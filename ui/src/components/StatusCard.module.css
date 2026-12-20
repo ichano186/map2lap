@@ -22,8 +22,9 @@
 .phase span { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
 .bar { height: 8px; border-radius: 99px; background: var(--line); overflow: hidden; position: relative; }
 .bar i { position: absolute; inset: 0 auto 0 0; border-radius: 99px; background: var(--accent); transition: width .4s; }
-.bar.indet i { width: 30%; animation: slide 1.2s ease-in-out infinite; }
-@keyframes slide { from { left: -30%; } to { left: 100%; } }
+.bar.indet i { width: 30%; animation: slide 1.2s ease-in-out infinite alternate; }
+@keyframes slide { from { left: 0; } to { left: 70%; } }
+.progressNote { min-height: 1lh; }
 .plan { min-height: 0; border-top: 1px solid var(--line); padding-top: 10px; }
 .plan h3 { margin: 0 0 6px; font-size: 13px; font-weight: 650; }
 .steps { list-style: none; padding: 0; margin: 0; }

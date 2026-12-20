@@ -8,6 +8,8 @@ import zlib
 
 import numpy as np
 
+from track import songbuild
+
 # Longest edge in metres: NEAR up to NEAR_TO metres from the road, then FAR_GAIN metres more per metre, so a triangle keeps
 # about its size on the screen. Rock further than CARVED metres from the road shows its painted structure only.
 NEAR, NEAR_TO, FAR_GAIN, CARVED = 4., 220., 1/40., 1000.
@@ -32,6 +34,7 @@ def split(points, triangles, longest):
     point_parent[t.ravel()] = np.repeat(np.arange(len(t)), 3)
     point_share[t.ravel()] = np.tile(np.eye(3), (len(t), 1))
     for _ in range(8):
+        songbuild.checkpoint()
         n = len(position)
         ends = np.sort(np.stack((t, np.roll(t, -1, axis=1)), axis=-1), axis=-1)            # edge k: corner k to k+1
         keys, edge, count = np.unique(ends[..., 0]*n+ends[..., 1], return_inverse=True, return_counts=True)
@@ -126,13 +129,13 @@ def rock(p, seed):
     return total+metres*bed*shown
 
 
-def carve(points, triangles, normal, depth, clearance, seed):
+def carve(points, triangles, normal, depth, clearance, seed, *, min_edge=NEAR):
     """The steep triangles of the terrain grid as carved rock. Pure.
 
     normal: the terrain's unit normals; depth: how far inside a cliff each point lies, 0 on its border to 1
     (songalpine.inside); clearance: metres to the road. Returns split's fields with points, flat (where each point lay
     before it moved) and normal."""
-    longest = np.clip(NEAR+(clearance-NEAR_TO)*FAR_GAIN, NEAR, None)
+    longest = np.clip(NEAR+(clearance-NEAR_TO)*FAR_GAIN, min_edge, None)
     mesh = split(points, triangles, np.where(clearance < CARVED, longest, np.inf))
 
     def at(values):

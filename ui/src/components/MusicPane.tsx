@@ -15,7 +15,10 @@ interface LayoutInfo {setting: string; design?: string; profile?: ElevationProfi
                       built?: number; kn5_bytes?: number; best_lap?: BestLap}
 type Variants = Partial<Record<string, Partial<Record<Layout, LayoutInfo & {name: string}>>>>;
 interface Song {variants?: Variants; planet?: string; id: string; title: string; duration?: number; bpm?: number; track?: string; circuit?: string; route_info?: LayoutInfo; circuit_info?: LayoutInfo}
-const designs = ["Alien", "Alpine", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"];
+const designGroups = [
+  {label: "Space", designs: ["Alien", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"]},
+  {label: "Earth", designs: ["Alpine", "Morocco"]},
+];
 const layouts = LAYOUTS.map(([key]) => key);
 const fewest = 2, most = 6;
 const maxLength = 500;
@@ -86,7 +89,7 @@ function Stage({song, installed, length, setting, kind, design}: {
   kind: Layout; song?: Song; installed?: string; length?: number; setting?: string; design: string;
 }) {
   const [missingMap, setMissingMap] = useState(false);
-  const caption = [KIND_LABELS[kind], designs.find(label => label.toLowerCase() === design),
+  const caption = [KIND_LABELS[kind], designGroups.flatMap(group => group.designs).find(label => label.toLowerCase() === design),
     length && fmtSize({area_m: null, length_m: length}), settingLabel(kind, setting), missingMap && "Layout unavailable"]
     .filter(Boolean).join(" · ");
   return <section className={styles.stage} aria-label="Music track layout">
@@ -215,6 +218,7 @@ function RadioPane({view, driveRadio, disabled, acOk, openSettings, balance, set
 export function MusicPane({view, detailsHost, details, status, busy, acOk, starting, build, stop, play, driveRadio, remove, playback, setPlayback, balance, setBalance, openSettings}: Props) {
   const [tab, setTab] = useState<typeof tabs[number]>("Single");
   const [songs, setSongs] = useState<Song[]>([]);
+  const [cliffDesigns, setCliffDesigns] = useState<string[]>([]);
   const [choice, setChoice] = useStored<string>("map2lap.musicSong", "");
   const [choiceKind, setKind] = useStored<Layout>("map2lap.musicLayout", "route", layouts);
   // Changes to the shown track that are not built yet. Choosing another track drops them.
@@ -271,10 +275,11 @@ export function MusicPane({view, detailsHost, details, status, busy, acOk, start
 
   useEffect(() => {
     const controller = new AbortController();
-    void get<{songs?: Song[]}>("/api/music/songs", controller.signal).then(data => {
+    void get<{songs?: Song[]; cliff_designs?: string[]}>("/api/music/songs", controller.signal).then(data => {
       if (controller.signal.aborted) return;
       if (Array.isArray(data?.songs)) {
         setSongs(data.songs);
+        setCliffDesigns(data.cliff_designs ?? []);
         setCatalogue("ready");
       } else setCatalogue("failed");
     });
@@ -345,7 +350,7 @@ export function MusicPane({view, detailsHost, details, status, busy, acOk, start
   // The built track's own facts say nothing about a track with other settings.
   const facts = changed ? {} : {built: info?.built, length_m: installedLength, kn5_bytes: info?.kn5_bytes, best_lap: info?.best_lap};
   const picked: SongChoice | undefined = song && {title: song.title, duration: song.duration, bpm: song.bpm, ...settings,
-    state: !installed ? "new" : changed ? "changed" : "built", ...facts};
+    cliffs: cliffDesigns.includes(design), state: !installed ? "new" : changed ? "changed" : "built", ...facts};
 
   const tabBar = <div role="tablist" aria-label="Music mode" className={styles.segments}>
     {tabs.map((name, i) => <button key={name} type="button" role="tab" id={`music-tab-${name}`} aria-controls="music-panel"
@@ -410,7 +415,9 @@ export function MusicPane({view, detailsHost, details, status, busy, acOk, start
         <label className="label-row" htmlFor="music-design">Design</label>
         <select id="music-design" value={design} disabled={locked || !song}
                 onChange={event => setDraft({...draft, design: event.target.value})}>
-          {designs.map(label => <option key={label} value={label.toLowerCase()}>{label}</option>)}
+          {designGroups.map(group => <optgroup key={group.label} label={group.label}>
+            {group.designs.map(label => <option key={label} value={label.toLowerCase()}>{label}</option>)}
+          </optgroup>)}
         </select>
       </div>
       <section className={styles.buildOptions} aria-labelledby="music-build-options">

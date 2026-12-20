@@ -11,10 +11,12 @@ const ROAD_PHASES = {route: "Calculating route", download: "Downloading map data
                                         tiles: "Building road tiles",
                                         scenery: "Terrain, trees & buildings", distant: "Distant terrain",
                                         kn5: "Writing track file", ai_line: "Generating AI line …", clean: "Cleaning up"};
-const SONG_PHASES = {song_road: "Laying out road", song_scenery: "Scenery & pit lane", song_files: "Writing track file",
+const SONG_PHASES = {song_road: "Laying out road", song_terrain: "Terrain & track edges", song_cliffs: "Cliffs & ground textures",
+                     song_scenery: "Trackside scenery", song_pit: "Pit lane & markings", song_files: "Writing track file",
                      ai_line: ROAD_PHASES.ai_line, install: "Installing in Assetto Corsa"};
 const PHASES: Record<string, string> = {...ROAD_PHASES, ...SONG_PHASES};
-const SONG_STEPS = Object.keys(SONG_PHASES);
+const MOUNTAIN_STEPS = Object.keys(SONG_PHASES);
+const SONG_STEPS = MOUNTAIN_STEPS.filter(phase => phase !== "song_cliffs");
 const ROUTE_STEPS = Object.keys(ROAD_PHASES);
 const AREA_STEPS = ROUTE_STEPS.filter(phase => phase !== "route" && phase !== "ai_line");
 
@@ -35,17 +37,20 @@ function fetched(p: BuildProgress) {
 
 function Progress({status}: {status: BuildStatus}) {
   const p = status.progress;
-  const part = p?.total ? p.done / p.total : null;
-  const note = p?.total ? `${p.done} / ${p.total} ${p.phase === "tiles" || p.phase === "download" ? "tiles" : "parts"}${fetched(p)}`
-    : " ";
+  const part = p?.total && (p.total > 1 || p.done > 0) ? p.done / p.total : null;
+  const note = p && p.total > 1 ? `${p.done} / ${p.total} ${p.phase === "tiles" || p.phase === "download" ? "tiles" : "parts"}${fetched(p)}`
+    : "";
   return (
     <>
       <div className={styles.phase} data-testid="build-phase">
         {p ? PHASES[p.phase] ?? p.phase : "Starting build"}
         {p?.steps && <span>step {p.step} of {p.steps}</span>}
       </div>
-      <div className={`${styles.bar}${part === null ? ` ${styles.indet}` : ""}`}><i style={{width: `${part === null ? 30 : (100 * part).toFixed(1)}%`}} /></div>
-      <p data-testid="build-progress-note" className="small muted">{note}</p>
+      <div className={`${styles.bar}${part === null ? ` ${styles.indet}` : ""}`} role="progressbar"
+           aria-label={p ? PHASES[p.phase] ?? p.phase : "Starting build"} aria-valuenow={part === null ? undefined : Math.round(100 * part)}>
+        <i style={part === null ? undefined : {width: `${(100 * part).toFixed(1)}%`}} />
+      </div>
+      <p data-testid="build-progress-note" className={`small muted ${styles.progressNote}`}>{note}</p>
     </>
   );
 }
@@ -326,7 +331,8 @@ export function StatusCard(props: Parameters<typeof shownOf>[0] & {footer: React
   const options = job ? status.plan?.options ?? installed : props.options;
   const songJob = job ? !!status.plan?.music_song_id : music;
   const generateAiLine = music && !job ? choice?.generate_ai_line : options?.generate_ai_line;
-  const phases = (job && status.plan?.phases) || (songJob ? SONG_STEPS : area ? AREA_STEPS : ROUTE_STEPS);
+  const songSteps = choice?.cliffs ? MOUNTAIN_STEPS : SONG_STEPS;
+  const phases = (job && status.plan?.phases) || (songJob ? songSteps : area ? AREA_STEPS : ROUTE_STEPS);
   const corridor = job ? status.plan?.width : picked && !area ? props.width : undefined;
   return (
     <div className={styles.card} data-job={job || undefined} data-testid="status-card">

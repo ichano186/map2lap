@@ -17,10 +17,11 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Presets and playback of older installs | `track/songpresets.py` (`PRESETS`, `PLAYBACK`) |
 | Space | `track/songspace.py` (shipyard, asteroid belt and solar observatory), `map2lap_orbital.lua` (bearings, running lights and mirror) |
 | Sky, planets, orbit debris | `track/songsky.py`, `track/songorbit.py`, `src/track/map2lap_moon.lua`; textures baked by `tools/planet_textures.py` |
-| Worlds (terrain per design) | `track/songmars.py` (`planet`, `LANDSCAPES`, kerbs), `songice`, `songlava`, `songjungle`, `songocean`, `songalien`, `songpolar`, `songlandscape`, `songcanopy`, `songaquarium`, `songground` |
+| Worlds (terrain per design) | `track/songmars.py` (`planet`, `LANDSCAPES`, kerbs), `songcliffs` (escarpments and rock textures), `songice`, `songlava`, `songjungle`, `songocean`, `songalien`, `songpolar`, `songlandscape`, `songcanopy`, `songaquarium`, `songground` |
 | Ocean | `songocean.py` (reef, schools, passages), `songaquarium.py` (tube, backdrop and sand), `map2lap_swim.lua`, `map2lap_ocean.lua` and `map2lap_ocean.hlsl` |
 | Desert | `track/songdesert.py` (dunes, salt pans, verge, pump pivots and modular oil works), `map2lap_desert.lua` (pump drive, wind and flares) |
 | Alpine | `track/songalpine.py` (massifs, rock styles, photo ground, GrassFX, trees), `songalpinepit.py` (pit village, grandstand, gates), `songalpinepaving.py` (the pit lane's painted floor), `songalpinevillage.py` (village, inn, cable car, flyers), `songalpinefarm.py` (farms, chapels, herds, flowers, boulders, pasture fence, marker posts) + `map2lap_alpine.lua` (instances), `map2lap_alpineair.lua` (moving cabins, gliders, balloons, birds), `map2lap_alpinesky.lua` (panorama) |
+| Morocco | `track/songatlas.py` (Atlas relief, dry washes and TreeFX oases), `songmorocco.py` (bay, villages, markets, arches and pit), `map2lap_morocco.lua` (model instances) |
 | City | `track/songfrontages.py`, `songcity.py`, `songskyline.py`, `songoverhead.py`, `songunderpass.py`, `map2lap_neoncity.lua`, `map2lap_shops.hlsl` |
 | Tunnels, portals, fans | `track/songstructures.py` (`tunnel_layout`, `_vault`), `songportal.py`, `songglacier.py`, `songlavatube.py` |
 | Installed Route barriers | `track/songbarriers.py` (models and placements), `map2lap_barriers.lua` (CSP rendering) |
@@ -39,6 +40,15 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 
 ## Rules and traps
 
+- `songmars.CLIFF_WORLDS` supplies both the song catalogue and the phase list in `songtrack.build_steps`.
+  The resolved design determines the steps, including on an automatically assigned Circuit. Alpine and Morocco
+  bake separate cliff maps. Desert, Lava, Ice and Alien raise escarpments before placing their scenery, then split
+  the final steep faces with the same carver. Each wall uses an upright tiling scan and the planet's mesh prefix
+  for its CSP passes. Preserve the unsplit border with the basin and keep the bank on its original texture.
+  The shared terrain arrays stay in one process. `songbuild` runs the road and pit textures alongside the terrain, partitions
+  erosion and cliff samples, and collects tiles in input order. Draw random lattices before partitioning so a change
+  in worker count cannot move a ridge. The server checks for Stop between steps and at checkpoints in each worker.
+  A native operation in progress runs to its next checkpoint. The temporary track is discarded on cancellation.
 - `songcourse.lane_split` places the double line, traffic and merge rails together. Magenta is on the
   left, cyan on the right. With oncoming traffic the extra lane on an odd-width road goes forward.
   A third lane opens on the right, a fourth on the left. A direct change between two and four opens
@@ -71,6 +81,21 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
   The freighter's plasma core and blue ring share one textured surface. Rebuild the packed library and the
   matching `map2lap_plasma.png` together so older freighters can pick up the same artwork on Play.
   The live script drops the bearing and face references when their road piece retires.
+- Morocco starts at 16:00. Like Alpine it is a choice for installed Routes and Circuits only. Automatic selections and
+  the live worlds stay unchanged. `songmorocco.quarters` expands tunnel spans into streets, reserving both pit mouths.
+  Only the gravel narrows in town. Both the wall and the pavement follow `field_edges`. The gates fit across both walls.
+  At the timing line, the outer piers stand behind the wall. The pit-side pier narrows at its foot to fit the divider.
+  Both daylight designs reuse compressed texture maps in the server. Cache keys include source pixels and mip settings.
+- Morocco shares Alpine's erosion, displaced cliff faces and upright texture mapping. Carve the bay before baking the
+  terrain and use that same grid for the hill villages. Fit the entire ellipse clear of all returns or skip the bay.
+  Open the mouth to the horizon only if the widening channel clears every other road segment. In the water mesh,
+  UV axes run along and away from shore, one repeat per 12 m. The surf pass in `map2lap_morocco.lua` uses that frame,
+  the sea bed's shoreline function and simulation time over CSP's `Material_Water`.
+  Each building or market model is stored once in `map2lap_morocco.kn5`. Its placement row holds the name, foot, side,
+  up and look in AC coordinates. Fronts face local −Z. Stands and pots follow the street grade. Paint the lower
+  facade and trim as successive rings of the same wall to keep depth stable at a distance.
+  On open sections, markers and chevrons stand on the wall cap. Pebbles, aloe and flowering shrubs form scattered groups in the outer half of the
+  banked runoff. Fit each crown across the narrowest of three adjacent rows. Preserve the `1GRAVEL` contact strip and set its WAV and CSP surface type to sand in Morocco.
 - Alpine is daylight: `songalpine.daylight` replaces the neon deck's self-lit materials by name, so a new glowing
   material on the shared deck needs an entry in `DAYLIGHT`. Alpine is only chosen, never drawn by a song's hash, and
   live drives fall back to another design. Play starts it at 13:00.
@@ -128,7 +153,7 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
   Use the local gravel slope as up so thin patches follow changes in bank. Local −Z faces the road
   on manufactured objects. All meshes are `nocol_`. Only flying props have a radius and height in the plan.
   Lua tests them against moving cars for animation alone. They return when the camera reloads the stretch.
-- **`LANDSCAPES` order and size pick the planet by hash**: changing the table moves existing songs to other planets.
+- **`PLANETS` order and size pick the planet by hash**: changing the table moves existing songs to other planets.
 - Alien uses `mycelium.glb` because `alien.glb` is the pit crew. `songalien.passages` shuffles reef, fossil and
   ruin assemblies over the clear tunnel spans. The Blender sockets at ±20 m fit the two outer barriers, leaving
   the gravel open. `songalien.sites` spreads the shoals across both banks and the gaps between passages.

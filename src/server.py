@@ -291,7 +291,7 @@ def start_music_build(song_id, kind="route", setting=None, mixed_lanes=False, pr
         lanes = songtrack.build_lanes(kind, lanes)
         profile = songtrack.build_profile(kind, profile)
         curviness = songcourse.curviness_percent(curviness)
-        songtrack.resolve_design(kind, song_id, design)
+        scene = songtrack.resolve_design(kind, song_id, design)
     except ValueError as error:
         return 400, {"error": str(error)}
     if not isinstance(mixed_lanes, bool):
@@ -308,7 +308,7 @@ def start_music_build(song_id, kind="route", setting=None, mixed_lanes=False, pr
             return 409, {"error": "A track is already being installed"}
         if play_lock.locked() or route_race.ac_running():
             return 409, {"error": "Close Assetto Corsa before generating a music track."}
-        plan = {"title": song["title"], "phases": [*songtrack.BUILD_STEPS, "ai_line", "install"],
+        plan = {"title": song["title"], "phases": [*songtrack.build_steps(scene), "ai_line", "install"],
                 "options": {"generate_ai_line": generate_ai_line}, "music_song_id": song_id, "music_kind": kind,
                 "music_setting": setting, "music_curviness": curviness, "music_lanes": lanes, "music_mixed_lanes": mixed_lanes,
                 "music_preset": preset, "music_design": design}
@@ -324,6 +324,13 @@ def start_music_build(song_id, kind="route", setting=None, mixed_lanes=False, pr
 
 class _MusicStopped(Exception):
     """Stop was pressed during a music build."""
+
+
+def _check_music_stop():
+    """Cancel in the current phase without resetting the progress display."""
+    with lock:
+        if job["state"] == "stopping":
+            raise _MusicStopped
 
 
 def _music_step(phase):
@@ -352,7 +359,7 @@ def run_music_build(ac, song_id, started, kind, setting, lanes, mixed_lanes, pre
                     design="auto", profile=None, curviness=None):
     """Write the selected stage to a temporary directory, then publish it under a free name."""
     try:
-        from track import songtrack
+        from track import songbuild, songtrack
         title, analysis = musicsource.analysis(song_id)
         scene = songtrack.resolve_design(kind, song_id, design)
         for line in _music_heading(title, analysis, song_id, kind, setting, lanes, mixed_lanes, scene):
@@ -361,7 +368,9 @@ def run_music_build(ac, song_id, started, kind, setting, lanes, mixed_lanes, pre
             log(f"Elevation profile: {profile.title()}")
         if curviness is not None:
             log(f"Curviness: {curviness}%")
-        with tempfile.TemporaryDirectory(prefix=".map2lap-music-", dir=Path(ac, "content/tracks")) as temp:
+        with (songbuild.checking(_check_music_stop, settings.load()["cores"]/100.),
+              tempfile.TemporaryDirectory(prefix=".map2lap-music-", dir=Path(ac, "content/tracks")) as temp):
+            _check_music_stop()
             archive = songtrack.build_song({**analysis, "song_id": song_id}, title, Path(temp), kind=kind, setting=setting,
                                            lanes=lanes, mixed_lanes=mixed_lanes, preset=preset, design=design, profile=profile,
                                            curviness=curviness, step=_music_step, say=log)

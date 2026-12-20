@@ -182,7 +182,8 @@ test("the music workspace imports a song, builds its track and launches it in AC
   await expect(outline).toHaveCount(0);
   await page.getByTestId("nav-new-track").click();
   const details = page.getByTestId("status-card");
-  await expect(details.getByText("Scenery & pit lane")).toBeVisible();
+  await expect(details.getByText("Trackside scenery")).toBeVisible();
+  await expect(details.getByText("Pit lane & markings")).toBeVisible();
   await expect(details.getByText("Terrain grid")).toHaveCount(0);
   await page.getByRole("button", {name: "Music tracks", exact: true}).click();
   await length.fill("300");
@@ -467,7 +468,7 @@ test("all layouts offer the same range of lengths and lanes", async ({page}) => 
 
 test("a running music build shows in the details panel and posts no notification", async ({page}) => {
   const song = {id: "a", title: "Test song"};
-  const plan = {music_song_id: song.id, title: song.title, music_kind: "route", music_setting: "125", phases: ["song_road", "song_scenery", "song_files", "install"]};
+  const plan = {music_song_id: song.id, title: song.title, music_kind: "route", music_setting: "125", phases: ["song_road", "song_terrain", "song_cliffs", "song_scenery", "song_pit", "song_files", "install"]};
   let phase = "";
   await page.route("**/api/music/songs", route => route.fulfill({json: {songs: [song]}}));
   await page.route("**/api/music/build", route => {
@@ -475,14 +476,23 @@ test("a running music build shows in the details panel and posts no notification
     return route.fulfill({json: {ok: true, plan}});
   });
   await page.route("**/api/status", route => route.fulfill({json: phase
-    ? {state: "running", plan, progress: {phase, step: phase === "install" ? 4 : 1, steps: 4, done: 0, total: 1}}
+    ? {state: "running", plan, progress: {phase, step: plan.phases.indexOf(phase) + 1, steps: plan.phases.length, done: 0, total: 1}}
     : {state: "idle"}}));
   await page.goto("/");
   await page.getByRole("button", {name: "Music tracks", exact: true}).click();
   await page.getByRole("button", {name: "Generate track"}).click();
   const running = page.getByTestId("status-card").getByRole("listitem").and(page.locator("[aria-current=step]"));
   await expect(running).toContainText("Laying out road");
+  const card = page.getByTestId("status-card");
+  await expect(card.getByTestId("build-progress-note")).toBeEmpty();
+  const bar = card.getByRole("progressbar");
+  await expect(bar).not.toHaveAttribute("aria-valuenow");
+  await expect(bar.locator("i")).toHaveCSS("animation-direction", "alternate");
   await expect(page.getByRole("switch", {name: "AI line"})).toBeDisabled();
+  phase = "song_cliffs";
+  await expect(running).toContainText("Cliffs & ground textures");
+  phase = "song_pit";
+  await expect(running).toContainText("Pit lane & markings");
   phase = "install";
   await expect(running).toContainText("Installing");
   await expect(page.getByLabel("Notifications").getByText(song.title)).toHaveCount(0);
@@ -626,7 +636,18 @@ test("the details panel shows the chosen song, its build steps and the build log
   await expect(card).toContainText("Not built");
   await expect(card).toContainText("0:36");
   await expect(card).toContainText("120 BPM");
-  await expect(steps).toHaveCount(5);
+  await expect(steps).toHaveCount(7);
+  const design = page.getByRole("combobox", {name: "Design", exact: true});
+  for (const world of ["desert", "lava", "ice", "alien", "alpine", "morocco"]) {
+    await design.selectOption(world);
+    await expect(steps).toHaveCount(8);
+  }
+  await expect(steps.nth(1)).toContainText("Terrain & track edges");
+  await expect(steps.nth(2)).toContainText("Cliffs & ground textures");
+  await expect(steps.nth(3)).toContainText("Trackside scenery");
+  await expect(steps.nth(4)).toContainText("Pit lane & markings");
+  await design.selectOption("space");
+  await expect(steps).toHaveCount(7);
   await expect(card).not.toContainText("Terrain grid");
   await page.getByRole("button", {name: "Generate track"}).click();
   await expect(card).toContainText("Done");
@@ -748,12 +769,14 @@ test("Design is independent of the layout and restores the built choice", async 
   const layout = page.getByRole("combobox", {name: "Layout", exact: true});
   await expect(layout.locator("option")).toHaveText(["Route", "Circuit"]);
   const preview = page.getByRole("region", {name: "Music track layout"});
-  for (const [kind, saved, design] of [["route", "space", "ocean"], ["circuit", "lava", "city"]]) {
+  for (const [kind, saved, design] of [["route", "space", "morocco"], ["circuit", "lava", "city"]]) {
     await layout.selectOption(kind);
     await expect(select).toHaveValue(saved);
     const caption = new RegExp(kind + " · " + saved, "i");
     await expect(preview).toContainText(caption);
-    await expect(select.locator("option")).toHaveText(["Alien", "Alpine", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"]);
+    await expect(select.locator("optgroup")).toHaveCount(2);
+    await expect(select.locator('optgroup[label="Space"] option')).toHaveText(["Alien", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"]);
+    await expect(select.locator('optgroup[label="Earth"] option')).toHaveText(["Alpine", "Morocco"]);
     const length = page.getByRole("slider", {name: /length$/});
     const lanes = page.getByRole("slider", {name: "Lanes", exact: true});
     await expect(length).toHaveAttribute("min", "100");

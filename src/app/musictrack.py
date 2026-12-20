@@ -81,6 +81,7 @@ def song_choice(song):
 
 def catalogue(ac):
     """List local songs with their installed graphics and layout variants for the generator page."""
+    from track import songmars
     songs = [song_choice(song) for song in musicsource.songs()]
     by_id = {song["id"]: song for song in songs}
     for (song_id, kind, preset), (built, folder, source) in _latest(ac).items():
@@ -93,7 +94,8 @@ def catalogue(ac):
         if preset == "space":
             song["track" if kind == "route" else kind] = folder.name
             song[kind+"_info"] = info
-    return {"songs": songs, "presets": [(p.key, p.label) for p in songpresets.PRESETS.values()]}
+    return {"songs": songs, "cliff_designs": sorted(songmars.CLIFF_WORLDS),
+            "presets": [(p.key, p.label) for p in songpresets.PRESETS.values()]}
 
 
 def _track_ui(folder):
@@ -587,7 +589,7 @@ def prepare_playback(folder, song_id=None, *, ac=None, preset="space", live=Fals
     # Use the installed scene even if the song was built before underwater Circuits.
     worlds = {_track_ui(folder).get("map2lap_music_world"), *following}
     # Underwater and on the daylight Alpine pass there is no starfield: they bring their own sky.
-    starfield = graphics.starfield and not worlds <= {"ocean", "alpine"}
+    starfield = graphics.starfield and not worlds <= {"ocean", "alpine", "morocco"}
     names = ["map2lap_soundtrack.lua"]
     if "ice" in worlds or (ext/"map2lap_sand.png").is_file():
         names.append("map2lap_flurry.lua")
@@ -609,7 +611,7 @@ def prepare_playback(folder, song_id=None, *, ac=None, preset="space", live=Fals
         names.append("map2lap_orbital.lua")
         if installed:
             names.append("map2lap_plasma.png")
-    for library in ("map2lap_barriers", "map2lap_runoff", "map2lap_alpine"):
+    for library in ("map2lap_barriers", "map2lap_runoff", "map2lap_alpine", "map2lap_morocco"):
         if (ext / (library+".json")).is_file() and (ext / (library+".kn5")).is_file():
             names.append(library+".lua")
     if (ext / "map2lap_alpineair.json").is_file():
@@ -776,8 +778,8 @@ def prepare_live(ac, folder, live, alternatives):
             design = songtrack.resolve_design(live["kind"], key, world) if world else songmars.planet(key)
         except ValueError:
             design = songmars.planet(key)
-        # Live drives have no Alpine world: such a song drives on its automatic planet.
-        if design == "alpine":
+        # Live drives stream the original planets: such a song drives on its automatic planet.
+        if design in ("alpine", "morocco"):
             design = songmars.planet(key)
         _, other = musicsource.analysis(key)
         _live_sky(ext, skies, key, index, design)

@@ -55,6 +55,10 @@ class MusicServerTest(unittest.TestCase):
             zipfile.writestr(f"{folder}/extension/ext_config.ini", b"[LIGHT_...]\nRANGE=12\n")
         return archive
 
+    def build_thread(self):
+        """Intercept the server's launch only. The terrain pool still needs real threading.Thread workers."""
+        return self.patch(server, "threading").Thread
+
     def build(self):
         return self.request("POST", "/api/music/build", json.dumps({"song_id": self.song["id"]}).encode())
 
@@ -84,7 +88,7 @@ class MusicServerTest(unittest.TestCase):
         self.patch(musicsource, "songs", return_value=[self.song])
         self.patch(musicsource, "analysis", return_value=("Night", {"duration": 60}))
         self.patch(songtrack, "build_song", side_effect=self.export, create=True)
-        thread = self.patch(server.threading, "Thread")
+        thread = self.build_thread()
         code, reply = self.build()
         self.assertEqual(200, code)
         self.assertEqual(self.song["id"], reply["plan"]["music_song_id"])
@@ -220,7 +224,7 @@ class MusicServerTest(unittest.TestCase):
         self.patch(server.musicsource, "songs", side_effect=lambda: [dict(self.song)])
         self.patch(server.musicsource, "analysis", return_value=("Night", dict(
             duration=60, window_dt=1., energy=[.55]*60, bpm=120.)))
-        thread = self.patch(server.threading, "Thread")
+        thread = self.build_thread()
         def build(design):
             body = json.dumps(dict(song_id=self.song["id"], kind="route", design=design)).encode()
             return self.request("POST", "/api/music/build", body)
@@ -252,7 +256,7 @@ class MusicServerTest(unittest.TestCase):
         notes = [dict(t=t, band=2*(i%2), strength=1., source="harmonic") for i, t in enumerate(times)]
         self.patch(server.musicsource, "analysis", return_value=("Night", dict(
             duration=120, window_dt=1., energy=np.repeat([.4,.95,.6,.77],30), bpm=120., source_onsets=notes)))
-        thread = self.patch(server.threading, "Thread")
+        thread = self.build_thread()
         def build(kind, setting):
             body = json.dumps(dict(song_id=self.song["id"], kind=kind, setting=setting)).encode()
             return self.request("POST", "/api/music/build", body)[0]
@@ -291,7 +295,7 @@ class MusicServerTest(unittest.TestCase):
         """Builder for small real stages: call it with the request fields, it returns the installed folder."""
         self.patch(server.musicsource, "songs", side_effect=lambda: [dict(self.song)])
         self.patch(server.musicsource, "analysis", return_value=("Night", {"duration": 48, "energy": [.6]*48, "window_dt": 1}))
-        thread = self.patch(server.threading, "Thread")
+        thread = self.build_thread()
         def build(**fields):
             body = json.dumps({"song_id": self.song["id"], **fields}).encode()
             self.assertEqual(self.request("POST", "/api/music/build", body)[0], 200)
@@ -557,7 +561,7 @@ class MusicServerTest(unittest.TestCase):
         self.patch(musicsource, "songs", return_value=[self.song])
         self.patch(musicsource, "analysis", return_value=("Night", {}))
         self.patch(songtrack, "build_song", side_effect=self.export, create=True)
-        thread = self.patch(server.threading, "Thread")
+        thread = self.build_thread()
         self.assertEqual(404, self.request("POST", "/api/music/build", b'{"song_id":"other"}')[0])
         with mock.patch.object(server.route_race, "ac_running", return_value=True):
             self.assertEqual(409, self.build()[0])
@@ -570,7 +574,7 @@ class MusicServerTest(unittest.TestCase):
     def test_a_build_reports_its_steps_and_logs_what_it_made(self):
         self.patch(server.musicsource, "songs", side_effect=lambda: [dict(self.song)])
         self.patch(server.musicsource, "analysis", return_value=("Night", {"duration": 48, "bpm": 127.98, "energy": [.6]*48, "window_dt": 1}))
-        thread = self.patch(server.threading, "Thread")
+        thread = self.build_thread()
         seen = []
         real = server._music_step
         self.patch(server, "_music_step", side_effect=lambda phase: (real(phase), seen.append(dict(server.job["progress"])))[0])
@@ -579,17 +583,36 @@ class MusicServerTest(unittest.TestCase):
         self.assertEqual(server.job["state"], "done", server.job)
         self.assertEqual([p["phase"] for p in seen], plan["phases"])
         self.assertEqual(plan["phases"][-2:], ["ai_line", "install"])
-        self.assertEqual([(p["step"], p["steps"]) for p in seen], [(i, 5) for i in range(1, 6)])
+        self.assertEqual([(p["step"], p["steps"]) for p in seen], [(i, 7) for i in range(1, 8)])
         log = "\n".join(server.job["log"])
         self.assertIn("Song: Night, 0:48, 128 BPM", log)
         self.assertIn("Route, stage length 230%, Space", log)
         self.assertIn("20 starts and 20 pit boxes", log)
         self.assertIn("content/tracks/" + server.job["result"]["name"], log)
 
+    def test_mountain_build_has_separate_relief_cliff_scenery_and_pit_steps(self):
+        self.patch(server.musicsource, "songs", side_effect=lambda: [dict(self.song)])
+        self.build_thread()
+        rocks = {"morocco", "alpine", "desert", "lava", "ice", "alien"}
+        for design in (*sorted(rocks), "space", "city", "jungle", "ocean"):
+            server.job["state"] = "idle"
+            body = json.dumps(dict(song_id=self.song["id"], kind="route", design=design)).encode()
+            phases = self.request("POST", "/api/music/build", body)[1]["plan"]["phases"]
+            extra = ["song_cliffs"] if design in rocks else []
+            self.assertEqual(phases, ["song_road", "song_terrain", *extra, "song_scenery", "song_pit",
+                                      "song_files", "ai_line", "install"])
+
+        catalogue = self.request("GET", "/api/music/songs")[1]
+        self.assertEqual(set(catalogue["cliff_designs"]), rocks)
+        server.job["state"] = "idle"
+        body = json.dumps(dict(song_id=self.song["id"], kind="circuit", design="auto")).encode()
+        phases = self.request("POST", "/api/music/build", body)[1]["plan"]["phases"]
+        self.assertEqual("song_cliffs" in phases, catalogue["songs"][0]["planet"] in rocks)
+
     def test_stop_takes_effect_at_the_next_step(self):
         self.patch(server.musicsource, "songs", side_effect=lambda: [dict(self.song)])
         self.patch(server.musicsource, "analysis", return_value=("Night", {"duration": 48, "energy": [.6]*48, "window_dt": 1}))
-        thread = self.patch(server.threading, "Thread")
+        thread = self.build_thread()
         real = server._music_step
         def stop_in_scenery(phase):
             real(phase)
@@ -602,12 +625,39 @@ class MusicServerTest(unittest.TestCase):
         self.assertEqual(server.job["log"][-1], "Stopped.")
         self.assertEqual([], list(self.tracks.iterdir()))
 
+    def test_stop_during_morocco_erosion_skips_remaining_scenery(self):
+        import numpy as np
+        from track import songalpine
+
+        self.patch(server.musicsource, "songs", side_effect=lambda: [dict(self.song)])
+        self.patch(server.musicsource, "analysis", return_value=("Night", {"duration": 48}))
+        thread = self.build_thread()
+        finished = []
+        u = np.ones((8, 8))
+
+        def landscape(*args, step, **kwargs):
+            step("song_scenery")
+            self.assertEqual(self.request("POST", "/api/stop", b"{}")[0], 200)
+            songalpine._waves(u, u, u, u, np.random.default_rng(42))
+            finished.append("erosion")
+            step("song_files")
+
+        self.patch(songtrack, "build_song", side_effect=landscape)
+        body = json.dumps(dict(song_id=self.song["id"], kind="route", design="morocco")).encode()
+        self.assertEqual(self.request("POST", "/api/music/build", body)[0], 200)
+        thread.call_args.kwargs["target"](*thread.call_args.kwargs["args"])
+        self.assertEqual(server.job["state"], "stopped", server.job)
+        self.assertEqual(finished, [])
+        self.assertEqual([], list(self.tracks.iterdir()))
+        # Stopping one job must not cancel the next build on the same thread.
+        songalpine._waves(u, u, u, u, np.random.default_rng(42))
+
     def test_ac_opens_during_generation_leaves_no_partial_install(self):
         from app import musicsource
         self.patch(musicsource, "songs", return_value=[self.song])
         self.patch(musicsource, "analysis", return_value=("Night", {}))
         self.patch(songtrack, "build_song", side_effect=self.export)
-        thread = self.patch(server.threading, "Thread")
+        thread = self.build_thread()
         self.assertEqual(200, self.build()[0])
         thread.call_args.kwargs["target"](*thread.call_args.kwargs["args"])
         previous = self.tracks/server.job["result"]["name"]

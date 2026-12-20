@@ -16,7 +16,7 @@ class GroundTest(unittest.TestCase):
         from track import songground
         details = set()
         # The Alpine pass has photo ground and shoulders of its own (songalpine.finish).
-        for world in songmars.LANDSCAPES.keys() - {"alpine"}:
+        for world in songmars.PLANETS:
             with self.subTest(world=world):
                 base = songscenery._light_material("rock", (.5, .4, .3), "planet.jpg", lit=True)
                 span = np.array([2700., 7900.])

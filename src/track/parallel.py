@@ -21,11 +21,12 @@ ORDER_ENV = "BNGE_TILE_ORDER"       # the order a build hands out its tiles, to 
 HEADROOM = 1.1             # a measured peak times this is the need of each further job (the next tile may be bigger)
 
 
-def workers(jobs=None, gb_per_worker=GB_PER_WORKER):
+def workers(jobs=None, gb_per_worker=GB_PER_WORKER, *, share=None):
     """Processes: all logical cores but one (the machine stays usable) or the share SHARE of them, at most as many as
     free RAM allows at gb_per_worker each, and no more than there are jobs."""
     cpu = os.cpu_count() or 2
-    n = min(61 if system.WIN else cpu, max(1, cpu - 1), max(1, round(cpu * SHARE)))   # (61: the pool's Windows limit)
+    fraction = SHARE if share is None else share
+    n = min(61 if system.WIN else cpu, max(1, cpu - 1), max(1, round(cpu * fraction)))   # (61: the pool's Windows limit)
     ram = system.free_ram_gb()
     if ram is not None:
         n = min(n, max(1, int(ram / gb_per_worker)))
@@ -50,7 +51,8 @@ def peak_gb():
 def budgeted(jobs, n, budget_gb, need_gb, start, submit, peak_of, log=print):
     """Run jobs on a pool, yielding (job, result) as each ends, with no more at once than budget_gb holds.
 
-    n: the pool's processes; budget_gb: free RAM when it started (None: unknown); need_gb: the memory one job's process
+    n: worker limit. budget_gb: initial free RAM, None if unknown, or a live reading callback for shared memory.
+    need_gb: the memory one job's process
     is thought to need until one reports more; start(n): a new pool (ProcessPoolExecutor) of n; submit(pool, job): its
     future; peak_of(result): the peak GB its process reported, or None. Each reported peak times HEADROOM raises the
     need, so fewer run at once (a short HD track's scenery workers reach 3.5 GB, a long one's more).
@@ -67,7 +69,10 @@ def budgeted(jobs, n, budget_gb, need_gb, start, submit, peak_of, log=print):
         with start(limit) as pool:
             running = {}
             while todo or running:
-                k = min(limit, concurrency(budget_gb, need_gb, limit))
+                # Processes report their own peaks against a fixed budget. Threads share their
+                # terrain, so recheck free RAM instead of charging the same peak to every thread.
+                available = budget_gb() if callable(budget_gb) else budget_gb
+                k = concurrency(available, need_gb, limit)
                 while todo and len(running) < k:
                     job = todo.popleft()
                     running[submit(pool, job)] = job

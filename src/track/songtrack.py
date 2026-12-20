@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 
 from app import version
 from scenery import gates
-from track import kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefarm, songalpinepaving, songalpinepit, songaquarium, songbarriers, songcassette, songcity, songcourse, songdesert, songfrontages, songjet, songjungle, songline, songmars, songorbit, songpit, songpresets, songrace, songroute, songrunoff, songscenery, songstructures, songtraffic, songwear, songwet
+from track import kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefarm, songalpinepaving, songalpinepit, songaquarium, songatlas, songbarriers, songbuild, songcassette, songcity, songcourse, songdesert, songfrontages, songjet, songjungle, songline, songmars, songmorocco, songorbit, songpit, songpresets, songrace, songroute, songrunoff, songscenery, songstructures, songtraffic, songwear, songwet
 
 
 def _frames(rows):
@@ -210,7 +210,24 @@ DEFAULT_LENGTH = {"route": "230", "circuit": "100"}
 
 
 # The phases build_song goes through, as the generator page lists them.
-BUILD_STEPS = ("song_road", "song_scenery", "song_files")
+def build_steps(scene):
+    """Ordered progress markers for the selected song design. Pure."""
+    cliffs = ("song_cliffs",) if scene in songmars.CLIFF_WORLDS else ()
+    return ("song_road", "song_terrain", *cliffs, "song_scenery", "song_pit", "song_files")
+
+
+def surfaces(scene):
+    """AC contact sounds and CSP particle types for the selected racing landscape. Pure."""
+    if scene in ("city", "space"):
+        # The force field covers invisible gravel.
+        return make_track_folder.SURFACES_TEMPLATE.format(
+            gravel_wav="", gravel_dirt="DIRT_ADDITIVE=0\n_EXT_SURFACE_TYPE=GRAVEL")
+    if scene == "morocco":
+        # The same 1GRAVEL strip carries tyre contact and the AI line. CSP would
+        # infer grass from the default WAV even on a visibly sandy shoulder.
+        return make_track_folder.SURFACES_TEMPLATE.format(
+            gravel_wav="sand.wav", gravel_dirt="DIRT_ADDITIVE=1\n_EXT_SURFACE_TYPE=SAND")
+    return make_track_folder.SURFACES
 
 
 def build_setting(kind, setting):
@@ -273,7 +290,7 @@ def build_song(analysis, title, output, kind="route", setting=None, mixed_lanes=
                step=lambda phase: None, say=lambda line: None, *, design="auto", profile=None, curviness=None):
     """Write an installable, banked AC racing stage to the output directory from song analysis.
 
-    lanes: two to six. step: told each of BUILD_STEPS as it begins; raising there ends the build. say: told a line for the build's log."""
+    lanes: two to six. step: told each phase of build_steps as it begins; raising there ends the build. say: told a line for the build's log."""
     setting = build_setting(kind, setting)
     lanes = build_lanes(kind, lanes)
     profile = build_profile(kind, profile)
@@ -285,12 +302,18 @@ def build_song(analysis, title, output, kind="route", setting=None, mixed_lanes=
     if kind == "route":
         analysis = songroute.measured(analysis)     # the city beats to it as well
     rows = road_frames(analysis, kind, setting, lanes, mixed_lanes, profile, curviness)
-    return _write(rows, title, output, racing=True, kind=kind, setting=setting, lanes=lanes,
-                  mixed_lanes=mixed_lanes, analysis=analysis, preset=preset, step=step, say=say, design=design,
-                  profile=profile, curviness=curviness)
+    seed = analysis.get("song_id") or hashlib.sha256(np.asarray(analysis["energy"], "<f4").tobytes()).hexdigest()
+    scene = resolve_design(kind, seed, design)
+    count = songbuild.limit() if scene in songmars.CLIFF_WORLDS else 1
+    if count > 1:
+        say(f"Scenery using up to {count} threads")
+    with songbuild.workers(count, say):
+        return _write(rows, title, output, racing=True, seed=seed, scene=scene, kind=kind, setting=setting, lanes=lanes,
+                      mixed_lanes=mixed_lanes, analysis=analysis, preset=preset, step=step, say=say, design=design,
+                      profile=profile, curviness=curviness)
 
 
-def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mixed_lanes=False, analysis=None,
+def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", setting=None, lanes=2, mixed_lanes=False, analysis=None,
            preset=songpresets.SPACE, step=lambda phase: None, say=lambda line: None, design="auto", profile=None, curviness=None):
     """Export a staged AC zip from the sampled road and its presentation. step and say: see build_song."""
     circuit = kind == "circuit"
@@ -316,18 +339,20 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
         (folder / "ui").mkdir()
         usual, pitch, panels = lane_atlas(circuit, lanes, mixed_lanes)
         changing_width = racing and panels != usual
-        scene, world = None, None
+        world = None
         if racing:
-            seed = analysis.get("song_id") or hashlib.sha256(np.asarray(analysis["energy"], "<f4").tobytes()).hexdigest()
-            scene = resolve_design(kind, seed, design)
             world = scene if scene in songmars.LANDSCAPES else None
             say(f"Design: {scene.title()}")
-            if scene == "alpine":
-                # The pass has its own pit village, grandstand and gates (songalpinepit) and no alien crew.
+            if scene in songscenery.DAYLIGHT:
+                # Daylight worlds build their own pits and gates.
                 preset = replace(preset, garage=None, marshal=None)
         wet = scene in ("city", "ocean", "ice")
-        if scene == "alpine":
-            material, textures = songalpine.road_material(panels)
+        if scene in songscenery.DAYLIGHT:
+            # Neither atlas depends on the route. Keep the deck at material zero and collect
+            # its bytes before any material lookup, even when the scenery finishes first.
+            road = songbuild.background(songalpine.road_material, panels)
+            paving = songbuild.background(songalpinepaving.material, "music_pit_asphalt")
+            material, textures = None, []
         else:
             material, texture = _road_material(racing, panels, cassettes=preset.space_structures, wet=wet)
             textures = [texture]
@@ -339,12 +364,12 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
             uv[:,0] = panel_u(width, usual, panels).ravel()
         road_name = "1ROAD_deck_music" if racing else "1ROAD_music_ride"
         surface = _race_surface(vertices, uv) if racing else (vertices, uv, faces)
-        if scene == "alpine":
+        if scene in songscenery.DAYLIGHT:
             surface = surface[0], songalpine.edge_inset(surface[1], songline.DECK_STRIPS+1, panels), surface[2]
         root.children = obj_to_kn5.mesh_nodes(road_name, 0, True, *surface)
         grid, pit = [], None
         if racing:
-            step("song_scenery")
+            step("song_terrain")
             rows = vertices.reshape(-1, 3, 3)
             perimeter = songpit.perimeter_rows(rows, circuit)
             pit = songpit.PitLane(perimeter, circuit)
@@ -352,7 +377,11 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
             field = None if scene == "city" else songscenery.FIELD if circuit else songroute.fields(axis, edge)
             racing_shoulder = None
             if world or circuit:
+                songbuild.checkpoint()
                 layout = songstructures.tunnel_layout(pit.deck, circuit, pit, field)
+            if world == "morocco":
+                zones = songmorocco.quarters(pit, layout)
+                field = songmorocco.runoff(pit, field, zones)
             if world == "jungle":
                 zones = songjungle.stretches(layout)
                 field = songjungle.runoff(pit.deck.distance, field, zones, pit)
@@ -366,6 +395,12 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
                     materials.append(paint)
                     textures.append(sheet)
             effects, plan = [], {}
+            if scene in songmars.CLIFF_WORLDS:
+                plan["step"] = step
+            if world == "morocco":
+                coast = songmorocco.harbour(pit, zones)
+                if coast:
+                    plan["coast"] = coast
             if world:
                 swim_paths = {}
                 finishes, sheets, planet = songmars.scenery(pit, left, right, len(materials), seed, world,
@@ -374,6 +409,10 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
                 materials.extend(finishes)
                 textures.extend(sheets)
                 root.children.extend(planet)
+            step("song_scenery")
+            if scene in songscenery.DAYLIGHT:
+                materials[0], road_images = road()
+                textures[:0] = road_images
             fixtures_world = "space" if scene == "space" else world
             lights, images, scenery = songscenery.scenery(perimeter.reshape(-1, 3), len(materials),
                                                          circuit=circuit, pit=pit,
@@ -392,11 +431,13 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
             if preset.marshal:
                 songpit.write_ai_marshal(folder/"extension/map2lap_ai_marshal.kn5", preset.marshal)
             by_name = {m.name: i for i, m in enumerate(materials)}
-            if scene == "alpine":
-                fixtures, swatches, garages = songalpinepit.fittings(pit, len(materials), by_name["music_pit_paint"])
+            if scene in songscenery.DAYLIGHT:
+                builder = songmorocco if scene == "morocco" else songalpinepit
+                fixtures, swatches, garages = builder.fittings(pit, len(materials), by_name["music_pit_paint"])
                 songalpinepaving.lay(root.children, pit)
                 songalpine.lay_flat(root.children)
             else:
+                step("song_pit")
                 fixtures, swatches, garages = songpit.fittings(pit, len(materials), preset,
                     base_material=by_name["music_arch"], line_material=by_name["music_pit_paint"])
             materials.extend(fixtures)
@@ -405,6 +446,7 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
             line_materials, arrows = songline.arrows(rows, circuit, len(materials))
             materials.extend(line_materials)
             root.children.extend(arrows)
+            songbuild.checkpoint()
             grid = _song_grid(rows, slots, circuit, pit)
             paint, swatches, marks = _grid_marks({road_name: (0, vertices, uv, faces)}, grid, len(materials))
             materials.extend(paint)
@@ -417,8 +459,8 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
             if kind == "route" and world in songbarriers.KINDS:
                 songbarriers.write(folder/"extension", pit, left, right, seed, world)
                 scripts.append("map2lap_barriers.lua")
-            # The Alpine pass has no runoff props yet: its library holds none.
-            if kind == "route" and world and world != "alpine":
+            # Daylight designs furnish the verge along with the terrain.
+            if kind == "route" and world and world not in songscenery.DAYLIGHT:
                 songrunoff.write(folder/"extension", pit, left, right, seed, world)
                 scripts.append("map2lap_runoff.lua")
             if scene == "desert":
@@ -450,7 +492,19 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
                     known = {name for name, _ in textures}
                     textures.extend(item for item in swatches if item[0] not in known)
                     root.children.extend(buildings)
-                materials, images = songalpine.daylight(materials)
+            if scene == "morocco":
+                fixtures, swatches, buildings = songmorocco.build(folder/"extension", pit, left, right, zones, plan,
+                                                                  seed, len(materials))
+                materials.extend(fixtures)
+                textures.extend(swatches)
+                root.children.extend(buildings)
+                say(songatlas.write(folder/"extension", plan))
+                config += songmorocco.CONFIG
+                scripts.append("map2lap_morocco.lua")
+                root.children.extend(songmorocco.timing(pit, title, folder/"data", materials, textures))
+            if scene in songscenery.DAYLIGHT:
+                step("song_pit")
+                materials, images = songalpine.daylight(materials, paving=paving())
                 known = {name for name, _ in textures}
                 textures.extend(item for item in images.items() if item[0] not in known)
             if scene == "ice":
@@ -496,15 +550,15 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
                     songaquarium.effects(folder/"extension", pit, left, right, seed)
                     (folder/"extension/map2lap_swim.json").write_text(json.dumps(swim_paths, allow_nan=False))
                     scripts.extend(("map2lap_drips.lua", "map2lap_swim.lua", "map2lap_ocean.lua", "map2lap_flurry.lua"))
-                elif world != "alpine":
+                elif world not in songscenery.DAYLIGHT:
                     say(songorbit.write(folder/"extension", seed, pit, field, left, right, analysis, kind, setting,
                                         design=scene))
-                if scene != "alpine":
+                if scene not in songscenery.DAYLIGHT:
                     root.children.extend(songjet.boards(folder/"extension", title, rows, circuit, by_name, garages))
                     root.children.extend(songjet.start_lights(folder/"data", materials))
                     scripts.append("map2lap_jet.lua")
                 patches = songwear.write(folder/"extension", vertices.reshape(-1, 3, 3), uv, panels, pitch, d,
-                                         analysis, kind, setting, wet=wet, enamel=scene != "alpine")
+                                         analysis, kind, setting, wet=wet, enamel=scene not in songscenery.DAYLIGHT)
                 scripts.append("map2lap_roadwear.lua")
                 say(f"Road wear: {sum(p.kind != 'slow' for p in patches)} patches, "
                     f"{len({p.start for p in patches if p.kind == 'slow'})} SLOW")
@@ -519,14 +573,10 @@ def _write(rows, title, output, racing, kind="route", setting=None, lanes=2, mix
         model = folder / (name + ".kn5")
         kn5.write(model, textures, materials, root)
         say(f"Track file: {model.stat().st_size/1e6:.1f} MB")
-        surfaces = make_track_folder.SURFACES
+        surface_config = surfaces(scene) if racing else make_track_folder.SURFACES
         if racing:
-            if not world:
-                # The Space force field covers invisible gravel. Planets have loose ground.
-                surfaces = make_track_folder.SURFACES_TEMPLATE.format(
-                    gravel_wav="", gravel_dirt="DIRT_ADDITIVE=0\n_EXT_SURFACE_TYPE=GRAVEL")
-            surfaces += "ALLOW_NEW_MODE_SCRIPTS=1\nALLOW_TOOLS=1\n"
-            surfaces += """
+            surface_config += "ALLOW_NEW_MODE_SCRIPTS=1\nALLOW_TOOLS=1\n"
+            surface_config += """
 [SURFACE_4]
 KEY=PIT
 FRICTION=0.98
@@ -551,7 +601,7 @@ VIBRATION_LENGTH=0
                 end = songpit.APPROACH_STEPS + len(centre)
                 traffic = songtraffic.plan(axis[:end], edge[:end], False, usual, pitch)
             (folder/"data/traffic.json").write_text(json.dumps(traffic, separators=(",", ":")), encoding="utf-8")
-        (folder / "data/surfaces.ini").write_text(surfaces, encoding="utf-8")
+        (folder / "data/surfaces.ini").write_text(surface_config, encoding="utf-8")
         route = centre[:, [0, 2]] * [1, -1]
         if racing:
             # Synthetic stage, with no geographic anchor. The blank first line also supports
@@ -587,6 +637,7 @@ VIBRATION_LENGTH=0
         with ZipFile(staged, "w", ZIP_DEFLATED) as archive:
             for path in sorted(folder.rglob("*")):
                 if path.is_file():
+                    songbuild.checkpoint()
                     archive.write(path, path.relative_to(temp))
         staged.replace(target)
     return target

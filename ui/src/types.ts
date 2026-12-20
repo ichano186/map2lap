@@ -27,6 +27,7 @@ export type SongDrive = Pick<MusicTrack, "kind" | "lanes" | "mixed_lanes" | "wor
 
 /** The song, layout and settings chosen under Music tracks, with what is known of its track. */
 export interface SongChoice {
+  cliffs?: boolean;
   title: string; kind: MusicKind; setting: string; profile?: ElevationProfile; curviness?: number; lanes: number; mixed_lanes: boolean; generate_ai_line?: boolean;
   /** new: no such track yet. changed: its track has other settings. */
   state: "new" | "built" | "changed";

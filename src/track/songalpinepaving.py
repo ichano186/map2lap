@@ -10,7 +10,7 @@ import io
 import numpy as np
 from PIL import Image
 
-from track import kn5, songalpine, songpit, songscenery
+from track import kn5, songalpine, songbuild, songpit, songscenery
 
 # The picture covers the pit's full width (songpit.PitLane.width) and four boxes, after which it repeats.
 WIDTH, LENGTH = 23.5, 4*songpit.BAY
@@ -60,6 +60,7 @@ def floor():
     rng = np.random.default_rng(1935)
     along = (LENGTH*(1.-(np.arange(SIZE[0])+.5)/SIZE[0])).astype("f")[:, None]
     out = (WIDTH*(np.arange(SIZE[1])+.5)/SIZE[1]).astype("f")[None, :]
+    songbuild.checkpoint()
     large, small = _clouds(rng, 3.), _clouds(rng, .5)
     height = np.zeros(SIZE, "f")                       # metres, of what is drawn rather than photographed
 
@@ -73,6 +74,7 @@ def floor():
     shade = np.ones(SIZE, "f")
     # Repairs: cut rectangles of newer, darker asphalt inside a bitumen seam.
     for a, b, c, d, tone in ((3.1, 8.6, 2.5, 4.4, .80), (15.2, 17.6, 4.9, 9.2, .86), (27.4, 34.5, 6.3, 8.9, .76)):
+        songbuild.checkpoint()
         inside = (along > a) & (along < b) & (out > c) & (out < d)
         shade = np.where(inside, shade*tone, shade)
         edge = np.maximum(abs(along-(a+b)/2)-(b-a)/2, abs(out-(c+d)/2)-(d-c)/2)
@@ -94,6 +96,7 @@ def floor():
     for side in (-.8, .8):
         shade *= 1.-.17*np.exp(-.5*((out-DRIVEN-side)/.24)**2)*(1.+.25*large).clip(.4, 1.6)
     for box in range(4):
+        songbuild.checkpoint()
         middle = (box+.5)*songpit.BAY
         for leaves, strength in ((False, rng.uniform(.28, .5)), (True, rng.uniform(.38, .62))):
             # In over 11 m to the stop, out again over 9 m: lateral way on a smooth step.
@@ -112,6 +115,7 @@ def floor():
 
     # Cobbles: the apron the cars stop on.
     source, metres = COBBLES
+    songbuild.checkpoint()
     stones = _tiled(source, "Color", metres)
     # Granite, not the photo's ochre: half of its colour goes, and what shines white at noon.
     stones = .76*(.5*stones+.5*stones.mean(axis=2, keepdims=True))*(1.+.05*large)[..., None]
@@ -123,6 +127,7 @@ def floor():
 
     # Concrete slabs: the floor of the boxes, a saw cut between two boxes and across the middle of each.
     source, metres = CONCRETE
+    songbuild.checkpoint()
     slab = _tiled(source, "Color", metres, 1.2)
     grain = slab.mean(axis=2)/slab.mean()
     slab = np.array(CONCRETE_GREY, "f")*(1.+1.5*(grain-1.)+.07*large+.035*small)[..., None]
@@ -135,6 +140,7 @@ def floor():
 
     # Granite: the gutter, dished towards its middle, and the kerb before the boxes, in blocks with open joints.
     for (a, b), pitch, tone, dish in ((GUTTER, .5, (98., 96., 92.), .03), (KERB, 1.2, (116., 113., 107.), 0.)):
+        songbuild.checkpoint()
         strip = (out >= a) & (out <= b)
         block = np.floor(along/pitch).astype(int)
         each = rng.normal(1., .07, int(LENGTH/pitch)+2)[block]
@@ -148,12 +154,14 @@ def floor():
 
     # Oil where engines stand, in the stall and here and there in a box, with a few drops around it.
     for box in range(4):
+        songbuild.checkpoint()
         middle = (box+.5)*songpit.BAY
         spots = [(middle+rng.normal(1.4, .25), STALL+rng.normal(0., .25), rng.uniform(.12, .3), rng.uniform(.3, .55))]
         spots += [(middle+rng.uniform(-3.4, 3.4), rng.uniform(15., 21.5), rng.uniform(.08, .45), rng.uniform(.12, .42))
                   for _ in range(7)]
         spots += [(middle+rng.normal(1.2, .8), STALL+rng.normal(0., .6), rng.uniform(.02, .05), .5) for _ in range(14)]
         for s, o, radius, strength in spots:
+            songbuild.checkpoint()
             reach = np.hypot(_near(along, s), out-o)/radius+.22*small
             colour *= (1.-strength*np.clip(1.5-reach, 0., 1.))[..., None]
     # Dust and moss gather at the foot of the pit wall and of the box's back wall.

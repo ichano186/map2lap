@@ -8,6 +8,7 @@ from scenery import lamps
 from track import kn5, obj_to_kn5, songcassette, songglacier, songlavatube, songpit, songportal, songpresets, songrails, songspace, songstructures, songunderpass
 
 
+DAYLIGHT = ("alpine", "morocco")
 LAMP_GLASS = "music_lamp_glass"
 SODIUM_GLASS = "music_sodium_glass"
 SHOULDER_WIDTH = 1.8
@@ -278,7 +279,7 @@ def _shoulders(centre, edge, material, circuit, pit_width, pit_material, undersi
 
 def tunnel_lighting(world):
     """CSP light series for the two diffusers per 18 m bay. Pure."""
-    if world in ("ocean", "jungle", "alien", "space", "alpine"):
+    if world in ("ocean", "jungle", "alien", "space", *DAYLIGHT):
         return ""
     if world is None:
         return LIGHTING
@@ -425,10 +426,10 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
     stream = io.BytesIO()
     Image.new("RGB", (4, 4), "white").save(stream, "PNG")
     textures = [("music_light.png", stream.getvalue())] + [image for image in (panel, shoulder) if image]
-    # The Alpine pass is daylight: its own sky, white edge lines and a paved shoulder instead of the neon deck.
-    alpine = world == "alpine"
+    # Daylight roads use white edge lines and a paved shoulder.
+    daylight = world in DAYLIGHT
     edges = (first_material+5, first_material+2)
-    if alpine:
+    if daylight:
         from track import songalpine
         paved, asphalt = songalpine.shoulder_material()
         materials[8] = paved
@@ -436,7 +437,7 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         edges = (first_material+len(materials),)*2
         materials.append(line)
         textures += [asphalt, white]
-    nodes = _sky(vertices, first_material) if preset.starfield and world not in ("ocean", "alpine") else []
+    nodes = _sky(vertices, first_material) if preset.starfield and world not in ("ocean", *DAYLIGHT) else []
     left, centre, right = vertices.reshape(-1, 3, 3).transpose(1, 0, 2)
     distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(centre, axis=0), axis=1))]
     # A rail-sized strip along each edge, offset above the shared road geometry to avoid z-fighting. The pit lane
@@ -491,7 +492,7 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
             nodes += songspace.build(deck, layout, field, seed, first_material+len(materials))
             materials.extend(paint)
             textures.append(image)
-    elif preset.space_structures and world not in ("ocean", "jungle", "alien", "alpine"):
+    elif preset.space_structures and world not in ("ocean", "jungle", "alien", *DAYLIGHT):
         layout = songstructures.tunnel_layout(deck, circuit, pit, field)
         stations, spans = layout
         portals = [(stations[a], stations[b]) for a, b in spans]
@@ -517,8 +518,8 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
             textures.append(("music_portals.png", texture))
             materials.append(_light_material("music_portals", (1.7, 1.7, 1.85), "music_portals.png"))
             nodes += signs
-    # The merge rails' screens glow magenta and cyan: the Alpine pass shows its lanes by paint alone.
-    if base_lanes and not alpine:
+    # The merge rails' screens glow magenta and cyan: daylight roads show its lanes by paint alone.
+    if base_lanes and not daylight:
         signal = songstructures.diffuse_texture("rail_twin", "screen", "music_rail_signal.png")
         textures.append(signal)
         for side, tint in (("left", (2.6, .08, 1.3)), ("right", (.07, 1.85, 2.9))):

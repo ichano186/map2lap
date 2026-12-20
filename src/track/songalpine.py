@@ -18,7 +18,7 @@ from PIL import Image
 
 from app.paths import ROOT
 from scenery import treefx
-from track import groundmaterial, kn5, obj_to_kn5, songalpinefarm, songlandscape, songorbit, textures
+from track import groundmaterial, kn5, obj_to_kn5, songalpinefarm, songbuild, songlandscape, songorbit, textures
 
 # Photo layers by mask channel and their repeat in metres. Grass004: a mixed meadow sward, about 3 m across.
 # marble_cliff_05: a drone scan of smooth, cracked limestone.
@@ -239,6 +239,30 @@ def _noise_at(u, v, wavelength, rng):
     """Value noise in 0..1 at arbitrary points u, v (same shape), one lattice cell per wavelength. Pure given rng."""
     s, t = (u-u.min())/wavelength, (v-v.min())/wavelength
     lattice = rng.random((int(t.max())+3, int(s.max())+3))
+    # Draw once for the full extent. Split only the lookups, keeping their four corner
+    # indices and interpolation weights local to each task instead of the full cliff atlas.
+    if s.size <= SAMPLE_BLOCK:
+        return _interpolate(s, t, lattice)
+    u, v = s.ravel(), t.ravel()
+
+    def sample(part):
+        songbuild.checkpoint()
+        return _interpolate(u[part], v[part], lattice)
+
+    return np.concatenate(songbuild.ordered(sample, _blocks(len(u)))).reshape(s.shape)
+
+
+# About 8 MiB of interpolation scratch per worker. Larger batches hold up cancellation on long passes.
+SAMPLE_BLOCK = 128*1024
+
+
+def _blocks(count):
+    """Contiguous slices of count samples. Pure."""
+    return (slice(i, min(count, i+SAMPLE_BLOCK)) for i in range(0, count, SAMPLE_BLOCK))
+
+
+def _interpolate(s, t, lattice):
+    """Value noise at lattice coordinates s, t. Pure."""
     i, j = s.astype(int), t.astype(int)
     a, b = _smooth(s-i), _smooth(t-j)
     return ((lattice[j, i]*(1.-a)+lattice[j, i+1]*a)*(1.-b)+(lattice[j+1, i]*(1.-a)+lattice[j+1, i+1]*a)*b)
@@ -277,9 +301,27 @@ def _waves(u, v, side_u, side_v, rng):
     u, v = u-u.min()+1., v-v.min()+1.
     i, j = u.astype(int), v.astype(int)
     points = rng.random((int(j.max())+4, int(i.max())+4, 2))
+    # Draw all phases once. Each strip reads the same neighbouring lattice points and
+    # sums in the original order. About 64k samples keep each worker's scratch below 10 MiB.
+    rows = max(1, 65536 // u.shape[-1])
+    if len(u) <= rows:
+        return _wave_strip(u, v, i, j, side_u, side_v, points)
+
+    def stripe(start):
+        section = slice(start, start+rows)
+        return _wave_strip(u[section], v[section], i[section], j[section],
+                           side_u[section], side_v[section], points)
+
+    strips = songbuild.ordered(stripe, range(0, len(u), rows))
+    return tuple(np.concatenate(parts) for parts in zip(*strips))
+
+
+def _wave_strip(u, v, i, j, side_u, side_v, points):
+    """The erosion field over one row range of the shared point lattice. Pure."""
     total_c, total_s = np.zeros_like(u), np.zeros_like(u)
     for dj in range(-1, 3):
         for di in range(-1, 3):
+            songbuild.checkpoint()
             point = points[j+dj, i+di]
             du, dv = i+di-.5+point[..., 0]-u, j+dj-.5+point[..., 1]-v
             weight = np.maximum(np.exp(-2.*(du*du+dv*dv))-.0111, 0.)
@@ -343,6 +385,7 @@ def refine(x, z, y, clearance, seed, trace=None):
     carved = base+near*cut
     if trace is not None:
         trace["crest"] = _halved(near*crest)
+    songbuild.checkpoint()
     added = _halved(near*cut+_structure(x2, z2, carved, clear, seed))
     return xf, zf, _linear(x, z, y, xf, zf)+added, _linear(x, z, clearance, xf, zf)
 
@@ -501,7 +544,23 @@ def inside(shape, t, steep):
     return core*(.6+.4*_smooth((_blur(core, 1)-.35)/.6))
 
 
-def meshes(xf, zf, yf, ground, cliffs, rock, clearance, seed):
+def tiled(name, index, tile, p, uv, n, triangles):
+    """Mesh triangles in terrain tile order with shared positions, mapping and normals. Pure."""
+    nodes = []
+    songbuild.checkpoint()
+    order = np.argsort(tile, kind="stable")
+    sorted_tiles, triangles = tile[order], triangles[order]
+    def piece(part):
+        used, local = np.unique(part.ravel(), return_inverse=True)
+        return obj_to_kn5.mesh_nodes(name, index, True, p[used], uv[used], local.reshape(-1, 3), normals=n[used])
+
+    parts = np.split(triangles, np.flatnonzero(np.diff(sorted_tiles))+1)
+    for group in songbuild.ordered(piece, (part for part in parts if len(part))):
+        nodes.extend(group)
+    return nodes
+
+
+def meshes(xf, zf, yf, ground, cliffs, rock, clearance, seed, *, world="alpine"):
     """The refined terrain's KN5 nodes, tile by tile, and the layout of its cliff faces: (nodes, faces). Pure.
 
     The ground has the planar mapping of the multilayer material; cliff faces (steeper than CLIFF_ANGLE) are mapped along
@@ -519,18 +578,10 @@ def meshes(xf, zf, yf, ground, cliffs, rock, clearance, seed):
     t, face, steep, cell = steep_faces(xf, zf, yf)
     row, col = cell//(len(xf)-1), cell % (len(xf)-1)
     tile = row//TILE*(len(xf)//TILE+1)+col//TILE
-    nodes = []
-
-    def add(name, index, chosen, p, uv, n, triangles):
-        order = np.argsort(tile[chosen], kind="stable")
-        sorted_tiles, triangles = tile[chosen][order], triangles[order]
-        for part in np.split(triangles, np.flatnonzero(np.diff(sorted_tiles))+1):
-            if len(part):
-                used, local = np.unique(part.ravel(), return_inverse=True)
-                nodes.extend(obj_to_kn5.mesh_nodes(name, index, True, p[used], uv[used], local.reshape(-1, 3), normals=n[used]))
-    add("nocol_alpine_terrain", ground, ~steep, points, uv, normal, t[~steep])
+    nodes = tiled(f"nocol_{world}_terrain", ground, tile[~steep], points, uv, normal, t[~steep])
     block = row//FACE_BLOCK*(len(xf)//FACE_BLOCK+1)+col//FACE_BLOCK
     faces = _pack(points, t[steep], face[steep], block[steep])
+    songbuild.checkpoint()
     carved = songalpinecliffs.carve(points, t[steep], normal, inside(yf.shape, t, steep).ravel(), clearance.ravel(), seed)
     parent, count = carved["parent"], len(carved["points"])
     corners = faces["triangles"][parent]
@@ -543,8 +594,8 @@ def meshes(xf, zf, yf, ground, cliffs, rock, clearance, seed):
     for name, index in cliffs.items():
         here = style == name
         if here.any():
-            add("nocol_alpine_cliff", index, np.flatnonzero(steep)[parent[here]], carved["points"][at], face_uv[first],
-                carved["normal"][at], triangles[here])
+            nodes += tiled(f"nocol_{world}_cliff", index, tile[steep][parent[here]], carved["points"][at],
+                           face_uv[first], carved["normal"][at], triangles[here])
     faces["style"] = np.zeros(len(points), "i1")
     for k, name in enumerate(cliffs):
         faces["style"][rock.ravel() == name] = k
@@ -608,17 +659,17 @@ def _field(shape, size, rng):
     return (field/field.std()).astype("f")
 
 
-def cliff_material(source, scale):
+def cliff_material(source, scale, *, world="alpine", layers=LAYERS, cliffs=CLIFFS):
     """The cliff faces' multilayer material for the rock scan source: the scan with CSP's tiling fix, and the ground's rock,
     scree and meadow, mixed and coloured by the map of all faces (_faces) with scale pixels per metre. Returns (material,
     images). Pure."""
-    name = "alpine_cliff_"+next(name for name, scan in STYLES.items() if scan == source)
-    metres, grade, _ = CLIFFS[source]
+    name = world+"_cliff_"+next(name for name, scan in STYLES.items() if scan == source)
+    metres, grade, _ = cliffs[source]
     (colour, colour_data), (normal, normal_data) = photo(source, name)
     extent = FACE_SIZE/scale
     channels = {"R": (colour, normal, (extent/metres,)*2, True)}
     for channel, layer in (("G", "G"), ("B", "B"), ("A", "R")):
-        ground, label, repeat = LAYERS[layer]
+        ground, label, repeat = layers[layer]
         channels[channel] = (*(f for f, _ in photo(ground, label)), (extent/repeat,)*2, True)
     material = groundmaterial.classic(_material(name, FACE_MACRO), FACE_MACRO, FACE_MASK, channels)
     return material, [(colour, mipped(_graded(colour_data, *grade))), (normal, mipped(normal_data, .5))]
@@ -652,9 +703,9 @@ def _samples(triangles, pixel):
         a, b = np.meshgrid(np.arange(n+1), np.arange(n+1))
         a, b = a[a+b <= n]/n, b[a+b <= n]/n
         here = np.flatnonzero(steps == n)
-        index.append(np.repeat(here, len(a)))
-        shares.append(np.tile(np.column_stack((a, b, 1.-a-b)), (len(here), 1)))
-    return np.concatenate(index), np.concatenate(shares).astype("f")
+        index.append(np.repeat(here.astype("i4"), len(a)))
+        shares.append(np.tile(np.column_stack((a, b, 1.-a-b)).astype("f"), (len(here), 1)))
+    return np.concatenate(index), np.concatenate(shares)
 
 
 def _spread(total, weight):
@@ -668,64 +719,96 @@ def _spread(total, weight):
     return np.where(weight > 0, total/np.maximum(weight, 1e-9), coarse.repeat(2, axis=0).repeat(2, axis=1))
 
 
+def _paint_samples(xf, zf, yf, faces, sources, deep, tones, ground, rng):
+    """Paint the shared cliff samples in bounded batches. Release all scratch before building the image pyramid."""
+    index, share = _samples(faces["triangles"], faces["pixel"])
+    count = len(index)
+    vertex = faces["vertex"]
+    corners = faces["triangles"][index].astype("i4")
+    style = faces["style"][vertex[corners[:, 0]]]
+    del index
+
+    def at(values, part):
+        return sum(values[c]*w for c, w in zip(corners[part].T, share[part].T))
+
+    def grid(field):
+        return field.ravel()[vertex].astype("f")
+
+    # The noise spans all sides of every ridge. Its bounds and RNG sequence must not depend
+    # on the number of threads or which cliff happens to be painted first.
+    X, Z = np.meshgrid(xf, zf)
+    x, z, y = (at(grid(field), slice(None)) for field in (X, Z, yf))
+    wet_z = _noise_at(z, y*.07, 5., rng)
+    wet_x = _noise_at(x, y*.07, 5., rng)
+    clouds = _noise_at(x+z, y*.4, 60., rng)
+    gz, gx = np.gradient(_blur(yf, 2), zf, xf)
+    relief, fold, broad, shade, dx, dz = map(grid, (deep, tones["fold"], tones["broad"], tones["shade"], gx, gz))
+    pix = faces["pixel"].astype("f")
+    flat = np.empty(count, int)
+    colour, mask = np.empty((3, count)), np.empty((4, count))
+
+    def paint(part):
+        songbuild.checkpoint()
+        def local(values):
+            return at(values, part)
+
+        # The first quarter of the border keeps the ground colour, meeting the horizontal mesh.
+        depth = np.clip((local(relief)-.15)/.85, 0., 1.)
+        beds = np.interp(y[part]+local(fold), tones["steps"], tones["beds"])
+        along_x, along_z = np.abs(local(dx))+1e-4, np.abs(local(dz))+1e-4
+        turned = along_z**3/(along_x**3+along_z**3)
+        rough = np.zeros(len(turned), "f")
+        for k, source in enumerate(sources):
+            here = style[part] == k
+            if here.any():
+                seen = ((1.-turned[here])*_structure_at(source, z[part][here], -y[part][here])
+                        +turned[here]*_structure_at(source, x[part][here], -y[part][here]))
+                rough[here] = CLIFFS[source][2]*seen
+        stripes = (1.-turned)*wet_z[part]+turned*wet_x[part]
+        wet = np.clip(stripes*1.6-.85, 0., 1.)*_smooth((clouds[part]-.45)/.3)
+        base = local(broad)
+        tone = (.78+.07*beds+.05*base-.16*wet)*local(shade)*(1.+rough)
+        warm = .015*base+.012*beds-.01*wet
+        cliff = np.stack((tone*(1.+warm), tone, tone*(1.-1.2*warm)), axis=-1)
+        own = []
+        for image in ground:
+            h, w = image.shape[:2]
+            row = (z[part]-zf[0])/np.ptp(zf)*h-.5
+            col = (x[part]-xf[0])/np.ptp(xf)*w-.5
+            own.append(image[np.clip(np.rint(row), 0, h-1).astype(int), np.clip(np.rint(col), 0, w-1).astype(int)]/255.)
+        colour[:, part] = (own[0]*(1.-depth[:, None])+cliff*depth[:, None]).T
+        meadow, rock, scree, forest = own[1].T
+        mask[:, part] = (depth, *((1.-depth)*w for w in (rock, scree, meadow+forest)))
+        u, v = (np.clip(local(axis).astype(int), 0, FACE_SIZE-1) for axis in pix.T)
+        flat[part] = v*FACE_SIZE+u
+
+    songbuild.ordered(paint, _blocks(count))
+    return flat, colour, mask
+
+
 def _faces(xf, zf, yf, faces, sources, deep, tones, ground, rng):
     """The colour map and the layer mask of all cliff faces: (colour DDS, mask PNG). Pure given rng.
 
     faces: meshes' layout; sources: the scan of each style number in it. deep: inside's field. tones: _tones' fields.
     ground: the terrain's own (colour, mask) pixels, which the faces wear at their border."""
-    index, share = _samples(faces["triangles"], faces["pixel"])
-    corners, shares = faces["triangles"][index].T, share.T
-
-    def at(values):
-        values = values.astype("f")
-        return sum(values[c]*w for c, w in zip(corners, shares))
-
-    def grid(field):
-        return at(field.ravel()[faces["vertex"]])
-    X, Z = np.meshgrid(xf, zf)
-    x, z, y, depth = grid(X), grid(Z), grid(yf), grid(deep)
-    # The first quarter of the way in keeps the ground's look, so pixels on the border do not mix in the cliff's.
-    depth = np.clip((depth-.15)/.85, 0., 1.)
-    level = y+grid(tones["fold"])
-    beds = np.interp(level, tones["steps"], tones["beds"])
-    style = faces["style"][faces["vertex"][faces["triangles"][index, 0]]]
-    # Where a wall turns a corner its mapping switches from one plane to the other: painted from both, blended by how far
-    # the face looks along each, joints and stripes run around it.
-    gz, gx = np.gradient(_blur(yf, 2), zf, xf)
-    along_x, along_z = np.abs(grid(gx))+1e-4, np.abs(grid(gz))+1e-4
-    turned = along_z**3/(along_x**3+along_z**3)
-    rough = np.zeros(len(index), "f")
-    for k, source in enumerate(sources):
-        here = style == k
-        if here.any():
-            seen = (1.-turned[here])*_structure_at(source, z[here], -y[here])+turned[here]*_structure_at(source, x[here], -y[here])
-            rough[here] = CLIFFS[source][2]*seen
-    # Water paints dark stripes a few metres wide down the face, in groups.
-    stripes = (1.-turned)*_noise_at(z, y*.07, 5., rng)+turned*_noise_at(x, y*.07, 5., rng)
-    wet = np.clip(stripes*1.6-.85, 0., 1.)*_smooth((_noise_at(x+z, y*.4, 60., rng)-.45)/.3)
-    tone = (.78+.07*beds+.05*grid(tones["broad"])-.16*wet)*grid(tones["shade"])*(1.+rough)
-    warm = .015*grid(tones["broad"])+.012*beds-.01*wet
-    cliff = np.stack((tone*(1.+warm), tone, tone*(1.-1.2*warm)), axis=-1)
-    own = []
-    for image in ground:
-        h, w = image.shape[:2]
-        row, column = ((v-v0)/span*n-.5 for v, v0, span, n in ((z, zf[0], np.ptp(zf), h), (x, xf[0], np.ptp(xf), w)))
-        own.append(image[np.clip(np.rint(row), 0, h-1).astype(int), np.clip(np.rint(column), 0, w-1).astype(int)]/255.)
-    colour = own[0]*(1.-depth[:, None])+cliff*depth[:, None]
-    meadow, rock, scree, forest = own[1].T
-    mask = np.stack((depth, *((1.-depth)*w for w in (rock, scree, meadow+forest))), axis=-1)
-    pixel = np.clip(np.stack([at(faces["pixel"][:, k]) for k in (0, 1)], axis=-1).astype(int), 0, FACE_SIZE-1)
-    flat = pixel[:, 1]*FACE_SIZE+pixel[:, 0]
+    flat, colour, mask = _paint_samples(xf, zf, yf, faces, sources, deep, tones, ground, rng)
     weight = np.bincount(flat, minlength=FACE_SIZE**2).reshape(FACE_SIZE, FACE_SIZE).astype("f")
 
     def bake(values, small=1):
+        songbuild.checkpoint()
         total = np.bincount(flat, values, FACE_SIZE**2).reshape(FACE_SIZE, FACE_SIZE).astype("f")
         if small == 1:
             return _spread(total, weight)
         total, share = (a.reshape(FACE_SIZE//small, small, -1, small).sum(axis=(1, 3)) for a in (total, weight))
         return _spread(total, share)
-    painted = np.stack([np.clip(bake(colour[:, k])*255., 0., 255.).astype("uint8") for k in range(3)], axis=-1)
-    layers = np.stack([np.round(bake(mask[:, k], 2)*255.).astype("uint8") for k in range(4)], axis=-1)
+    def channel(k):
+        return np.clip(bake(colour[k])*255., 0., 255.).astype("uint8")
+
+    def layer(k):
+        return np.round(bake(mask[k], 2)*255.).astype("uint8")
+
+    painted = np.stack(songbuild.ordered(channel, range(3)), axis=-1)
+    layers = np.stack(songbuild.ordered(layer, range(4)), axis=-1)
     stream = io.BytesIO()
     Image.fromarray(layers, "RGBA").save(stream, "PNG")
     return textures.dds_mipmaps(Image.fromarray(painted), smallest=1), stream.getvalue()
@@ -837,6 +920,9 @@ def _macro(x, z, colour, weights):
                      for channel in colour], axis=-1)
 
 
+# The server reuses the same photos, lane atlases and pit tiles from one song to the next.
+# One climate uses 21 maps. Bound the cache so changing regions can evict the previous set.
+@lru_cache(maxsize=24)
 def mipped(data, strength=1., bc7=False, calm=CALM):
     """A photo map (image bytes) as BC1 DDS (BC7 with bc7: BC1's ends turn plain grey asphalt blue and orange) whose smaller levels grow calm: each keeps calm of the contrast that averaging
     leaves, so no grain flickers in the distance. strength: the contrast of the first level. Pure."""
@@ -846,6 +932,7 @@ def mipped(data, strength=1., bc7=False, calm=CALM):
     values = np.asarray(image if sides == image.size else image.resize(sides, Image.Resampling.BICUBIC), "f")
     mean, (height, width), levels = values.mean(axis=(0, 1)), values.shape[:2], []
     while True:
+        songbuild.checkpoint()
         level = Image.fromarray(np.clip(mean+strength*calm**len(levels)*(values-mean)+.5, 0., 255.).astype("uint8"))
         if bc7:
             levels.append(textures._bc7_level(np.asarray(level.convert("RGBA")), textures._bc7_params()))
@@ -950,20 +1037,30 @@ def landscape(x, z, y, clearance, seed, material, plan=None, verge=None):
         homes = homes+songalpinefarm.life(xf, zf, yf, cf, weights, homes, seed)
         plan["homes"], plan["ground"] = homes, (xf, zf, yf)
         plan["trees"] = songalpinevillage.cut(songalpinefarm.clear(trees(xf, zf, yf, cf, weights, seed), homes), plan["air"])
+    if plan and "step" in plan:
+        plan["step"]("song_cliffs")
     tones = _tones(xf, zf, yf, weights, rng, trace["crest"])
     macro, mask = _macro(xf, zf, tones["colour"], weights), _mask(weights, rng)
+    return bake(xf, zf, yf, cf, seed, material, tones, macro, mask, rng)
+
+
+def bake(xf, zf, yf, cf, seed, material, tones, macro, mask, rng, *, world="alpine", layers=LAYERS, cliffs=CLIFFS):
+    """Carve the grid and bake its vertical cliff maps from the same tones, macro and mask as the ground."""
     sources = list(dict.fromkeys(STYLES.values()))
     rock = np.array(list(STYLES.values()))[styles(xf, zf, seed).argmax(axis=0)]
-    nodes, faces = meshes(xf, zf, yf, material, {source: material+1+k for k, source in enumerate(sources)}, rock, cf, seed)
+    nodes, faces = meshes(xf, zf, yf, material, {source: material+1+k for k, source in enumerate(sources)}, rock, cf, seed,
+                          world=world)
     t, _, steep, _ = steep_faces(xf, zf, yf)
+    songbuild.checkpoint()
     face_macro, face_mask = _faces(xf, zf, yf, faces, sources, inside(yf.shape, t, steep), tones, (macro, mask), rng)
     stream = io.BytesIO()
     Image.fromarray(mask, "RGBA").save(stream, "PNG")
     images = [(MACRO, textures.dds_mipmaps(Image.fromarray(macro), smallest=1)), (MASK, stream.getvalue()),
               (FACE_MACRO, face_macro), (FACE_MASK, face_mask)]
-    paint = [_material("alpine", MACRO)]
+    paint = [_material(world, MACRO)]
     for source in sources:
-        cliff, cliff_images = cliff_material(source, faces["scale"])
+        songbuild.checkpoint()
+        cliff, cliff_images = cliff_material(source, faces["scale"], world=world, layers=layers, cliffs=cliffs)
         paint.append(cliff)
         images += cliff_images
     return paint, images, nodes
@@ -995,19 +1092,19 @@ def _wrapped_blur(field, sigma):
     return np.fft.irfft2(np.fft.rfft2(field)*np.exp(-2.*np.pi**2*(u*u+v*v)), field.shape).astype("f")
 
 
-def finish(base, dx, dz):
+def finish(base, dx, dz, *, layers=LAYERS, grade=GRADE):
     """The terrain as multilayer photo ground, with its images: (material, images). The verge wears it as well.
 
     base: the landscape's ground material. dx, dz: the terrain's extent in metres (its UV spans 0..1)."""
     images = list(groundmaterial.textures())
     channels = {}
-    for channel, (source, name, metres) in LAYERS.items():
+    for channel, (source, name, metres) in layers.items():
         (colour, colour_data), (normal, normal_data) = photo(source, name)
-        if channel in GRADE:
-            colour_data = _graded(colour_data, *GRADE[channel])
+        if channel in grade:
+            colour_data = _graded(colour_data, *grade[channel])
         images += [(colour, mipped(colour_data)), (normal, mipped(normal_data))]
         channels[channel] = (colour, normal, (dx/metres, dz/metres), True)
-    return groundmaterial.classic(replace(base, name="alpine_terrain"), MACRO, MASK, channels), images
+    return groundmaterial.classic(replace(base, name=base.name+"_terrain"), MACRO, MASK, channels), images
 
 
 def _photo_tile(source, suffix, side):
@@ -1155,7 +1252,7 @@ DAYLIGHT = {"music_pit_asphalt": None, "music_pit_paint": PAINT, "music_grid_mag
             "music_rail_graphite": (84, 78, 70), "music_rail_ceramic": (142, 128, 110)}
 
 
-def daylight(materials):
+def daylight(materials, *, paving=None):
     """materials with every neon one in DAYLIGHT replaced by a matt one of the same name, and the images they need:
     (materials, {name: bytes}). Pure."""
     from track import songalpinepaving
@@ -1165,7 +1262,7 @@ def daylight(materials):
             result.append(material)
             continue
         if DAYLIGHT[material.name] is None:
-            paved, pictures = songalpinepaving.material(material.name)
+            paved, pictures = paving or songalpinepaving.material(material.name)
             result.append(paved)
             images.update(pictures)
             continue
@@ -1289,21 +1386,27 @@ def write(ext, plan):
     (landscape) into ext/trees for TreeFX. Returns a line for the build log."""
     for source, name in (("alpine_sky.jpg", SKY), ("alpine_sky_mask.png", "map2lap_alpine_range.png")):
         Path(ext, name).write_bytes(Path(ROOT, "assets/music", source).read_bytes())
-    placements = plan.get("trees", [])
+    return "Alpine: " + write_trees(ext, plan.get("trees", []))
+
+
+def write_trees(ext, placements, model_bytes=treefx.bin_bytes):
+    """Write TreeFX batches under ext from placements and their model_bytes(name). Return counts for the log."""
     folder = Path(ext, "trees")
     folder.mkdir(parents=True, exist_ok=True)
     batched = _batched(placements)
-    for model in treefx.write_models(str(folder), [t["model"] for t in placements]):
-        name, raw = model[:-4], treefx.without_spots((folder/model).read_bytes())
-        (folder/model).write_bytes(raw)
+    for name in sorted({t["model"] for t in placements}):
+        songbuild.checkpoint()
+        raw = treefx.without_spots(model_bytes(name))
+        (folder/(name+".bin")).write_bytes(raw)
         tints = {}
         for copy in {t["model"] for t in batched if t["model"].startswith(name+"_g")}:
             k = int(copy.rsplit("_g", 1)[1]) % len(TINTS) if name in treefx.ALPINE_TREES else 0
             if k not in tints:
+                songbuild.checkpoint()
                 tints[k] = _tinted(raw, name, k)
             (folder/(copy+".bin")).write_bytes(tints[k])
     treefx.write_text(str(folder), {"trees": {str(k): t for k, t in enumerate(batched)}})
     kinds = {}
     for t in placements:
         kinds[t["model"]] = kinds.get(t["model"], 0)+1
-    return "Alpine: " + ", ".join(f"{n} {name}" for name, n in sorted(kinds.items()))
+    return ", ".join(f"{n} {name}" for name, n in sorted(kinds.items()))
