@@ -141,6 +141,23 @@ def smooth(distance, values, reach):
     return np.interp(distance, even, level)
 
 
+def energy_rise(song, d, margins, peak):
+    """Vertical displacement per chord from song energy, limited to peak grade between gate margins. Pure."""
+    if not np.ptp(song.energy):
+        return np.zeros(len(d)-1)
+    at = (d[:-1]+d[1:])/2
+    level = np.interp(at, song.station*d[-1]/song.metres(song.duration), np.r_[song.energy, song.energy[-1]])
+    reach = min(d[-1]/4, song.metres(song.bar))
+    level = smooth(at, level, reach)
+    fade = np.clip(np.minimum(at-margins[0], d[-1]-at-margins[1])/reach, 0., 1.)
+    if not fade.any():
+        return np.zeros_like(at)
+    # Rejoin the grid level. Keep quiet recordings with less than 5.5%
+    # energy contrast from amplifying small fluctuations to full grade.
+    grade = fade*(level-np.average(level, weights=fade*np.diff(d)))
+    return grade*(peak/max(abs(grade).max(), np.ptp(song.energy)/2, .055))*np.diff(d)
+
+
 def lane_hold(distance, kind):
     """Metres to reserve for twenty seconds of steady width at the layout's reference speed. Pure."""
     # Stage length scales the song, not the car. A faster driver covers this distance sooner.

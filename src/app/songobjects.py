@@ -1,0 +1,288 @@
+"""Static Library views of the Blender kits used by song tracks. No models are installed in the Library."""
+from collections import defaultdict
+from functools import lru_cache
+import hashlib
+import io
+from pathlib import Path
+import re
+
+import numpy as np
+from PIL import Image
+
+from app import builtinobjects, modeldata, objectlibrary, paths, version
+
+MUSIC = Path(paths.ROOT, "assets/music")
+
+# Single assemblies. Kits below use their material role as the module boundary.
+EQUIPMENT = {
+    "grandstand": "grandstand", "pitlane": "pit lane", "pitwall": "pit wall", "alien": "alien pit crew",
+    "rail_panel": "guardrail panel", "rail_twin": "twin guardrail", "lamp": "lamp", "lamp_twin": "twin lamp",
+    "lamp_wing": "wing lamp", "sodium": "street lamp", "fan": "tunnel fan", "jet": "jet fan",
+    "portal": "portal", "tunnel": "tunnel section", "tunnel_lit": "lit tunnel section",
+}
+WORLDS = {"favelas": "Favelas", "beco": "Favelas", "medina": "Morocco", "souk": "Morocco",
+          "orbital": "Space", "mycelium": "Alien", "ice": "Ice", "polar": "Ice", "lava": "Lava",
+          "jungle": "Jungle", "rainforest": "Jungle", "ocean": "Ocean", "oceanpass": "Ocean",
+          "wasteland": "Desert", "streets": "Track"}
+LABELS = {
+    "pitlane": "pit lane", "pitstand": "pit stand", "pitwall": "pit wall", "boulderflat": "flat boulder",
+    "cowgraze": "cow grazing", "cowlie": "cow resting", "cowstand": "cow standing", "sheepgraze": "sheep grazing",
+    "carrier": "freighter", "cradle": "shipyard", "wheel": "orbital wheel", "casa": "house", "loja": "shop",
+    "laje": "tower block", "morro": "hillside house", "adobe": "adobe house", "moto": "motorcycle",
+    "rio_post": "Favelas lamp", "medina_post": "Morocco lamp", "sconce": "wall lamp", "work": "work lamp",
+    "turnleft": "left chevron", "turnright": "right chevron", "racegate": "race gate", "bab": "city gate",
+    "kasbah": "kasbah", "rugs": "rugs stall", "spices": "spice stall", "ceramics": "ceramics stall",
+    "produce": "produce stall", "pole": "utility pole", "pots": "potted plants", "steps": "stairs",
+}
+TAGS = {"farmhouse": "Bauernhaus Bauernhäuser Bauernhof", "barn": "Scheune", "church": "Kirche Kirchen", "chapel": "Kapelle",
+        "tractor": "Traktor Traktoren", "fence": "Zaun Zäune", "cow": "Kuh Kühe", "sheep": "Schaf", "house": "Haus Häuser",
+        "tower": "Turm Türme", "stall": "Marktstand Marktstände", "balcony": "Balkon Balkone",
+        "freighter": "spaceship Raumschiff Raumschiffe", "asteroid": "Asteroiden", "lamp": "Lampe Lampen Licht",
+        "grandstand": "Tribüne Tribünen", "guardrail": "Leitplanke Leitplanken", "pit": "Boxengasse Boxenanlage Boxenanlagen",
+        "plant": "Pflanzen", "rock": "Felsen", "building": "Gebäude"}
+BUILDINGS = {"barn", "beehouse", "chapel", "church", "farmhouse", "hut", "inn", "garage", "grandstand",
+             "pitlane", "kasbah", "mosque", "tower", "kiosk", "lodge", "market", "hall", "longhouse",
+             "roundhouse", "granary", "station", "pergola", "bab", "racegate"}
+PLANTS = set("agave aloe bamboo banana banyan bloom broom cactus canopy fan fern ferns flame flowers frond ginger "
+             "grass grove heliconia kapok kelp leaves monstera moss mushrooms oleander orchid palm raintree "
+             "rosette seagrass thicket treefern vine".split())
+
+
+def _category(asset, role):
+    """Editor category of a song assembly or material role. Pure."""
+    base = re.sub(r'_?\d+$', '', role)
+    if base in BUILDINGS or asset == "favelas" and base != "balcony":
+        return "building"
+    if asset != "fan" and (base in PLANTS or base.startswith("kapok_")):
+        return "plant"
+    if base in ("arnica", "bells", "daisies"):
+        return "flower"
+    if asset.startswith("orbit/rock") or base in ("basalt", "scoria", "boulder", "boulders", "boulderflat", "rock", "serac", "geode", "asteroid"):
+        return "rock"
+    return "prop"
+
+
+def _kits():
+    """Source names, worlds and complete-object labels. A blank label denotes a modular kit. Pure."""
+    for name in sorted(p.stem for p in MUSIC.glob("alpine_*.glb")):
+        role = name.removeprefix("alpine_")
+        yield name, "Alpine", LABELS.get(role, role)
+    for name, title in EQUIPMENT.items():
+        yield name, "Track", title
+    for name in ("station", "monolith", "rock1", "rock2", "rock3"):
+        yield "orbit/"+name, "Space", name.replace("rock", "asteroid ")
+    for name, world in WORLDS.items():
+        yield name, world, ""
+    for name in ("barriers", "runoff"):
+        yield name, "", ""
+
+
+def _modules(asset, model):
+    """Name and material roles of each high-detail object. Keep glass and glow with their supports. Pure."""
+    groups = defaultdict(list)
+    for mat in model.materials:
+        role = mat["name"]
+        if role.endswith("lod"):
+            continue
+        base = re.sub(r"_(glow|glass|lit|water|face)$", "", role)
+        groups[base].append(role)
+    yield from groups.items()
+    if asset == "medina":
+        for i in range(4):
+            yield f"tower{i}", ["kasbah"]
+    if asset == "favelas":
+        # These three street houses have a second-floor balcony without hanging laundry.
+        for i in (1, 4, 7):
+            yield f"balcony{i}", [f"casa{i}"]
+
+
+def _label(asset, world, role):
+    """World, object title and category for a material group. Pure."""
+    if not world:
+        world, role = role.split("_", 1)
+        world = world.title()
+    key, number = re.fullmatch(r"(.+?)(\d*)", role).groups()
+    key = key.rstrip("_")
+    label = LABELS.get(key, key.replace("_", " "))
+    if asset == "medina" and key not in BUILDINGS and key not in LABELS and key not in ("lantern", "boat", "waystone", "aloe", "shingle", "adobe"):
+        label = "house "+key.title()
+    category = "building" if label.startswith("house ") else _category(asset, role)
+    if asset == "streets" and key in ("alpine", "morocco", "favelas"):
+        return key.title(), "guardrail", "prop"
+    if asset == "barriers":
+        label += " barrier"
+    if number:
+        label += " "+str(int(number)+(asset in ("favelas", "medina")))
+    return world, label, category
+
+
+@lru_cache(maxsize=2)
+def _source(asset):
+    """Read the immutable source kit and index instances by material for selection."""
+    model = modeldata.load((MUSIC / (asset+".glb")).read_bytes())
+    groups = defaultdict(list)
+    for instance in model.instances:
+        for index in instance.primitives:
+            part = model.primitives[index]
+            groups[model.materials[part.material]["name"]].append((instance, part))
+    return model, groups
+
+
+def _balcony(p, faces):
+    """Select the slab, tiled lip and rail from a Rio facade in build_favelas.balcony. Pure."""
+    # The lip projects 1.18 m. Windows and sills stop short of the middle of
+    # the slab. Start below the rail top (1.145 m), then follow shared corners
+    # to retain the back faces and any planters, even across UV seams.
+    front, foot = p[:, 2].min(), p[:, 1].min()
+    tri = p[faces]
+    chosen = (tri[:, :, 2].min(1) < front+.6) & (tri[:, :, 1].max(1) < foot+1.15)
+    corners = np.unique(p, axis=0, return_inverse=True)[1].ravel()[faces]
+    while True:
+        connected = np.isin(corners, corners[chosen]).any(axis=1)
+        if np.array_equal(connected, chosen):
+            return faces[chosen]
+        chosen = connected
+
+
+def _geometry(asset, key, group, model):
+    """One indexed primitive per material, with all component transforms in metres. Pure."""
+    points, normals, coords, triangles, offset = [], [], [], [], 0
+    for instance, part in group:
+        node = model.document["nodes"][instance.node]["name"]
+        if asset == "medina" and key.startswith("tower"):
+            if node != "Battered corner tower"+(f".00{key[-1]}" if key[-1] != "0" else ""):
+                continue
+        balcony = asset == "favelas" and key.startswith("balcony")
+        if balcony and not node.startswith("Piso 2 | fachada"):
+            continue
+        axis = instance.transform[:3, :3]
+        p = part.positions @ axis.T + instance.transform[:3, 3]
+        n = part.normals @ np.linalg.inv(axis)
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        uv, faces = part.uvs, part.indices
+        if balcony:
+            used, inverse = np.unique(_balcony(p, faces).ravel(), return_inverse=True)
+            p, n, uv, faces = p[used], n[used], uv[used], inverse.reshape(-1, 3)
+        if np.linalg.det(axis) < 0:
+            faces = faces[:, ::-1]
+        points.append(p)
+        normals.append(n)
+        coords.append(uv)
+        triangles.append(faces.astype(np.uint32)+offset)
+        offset += len(p)
+    return tuple(np.concatenate(values) for values in (points, coords, triangles, normals))
+
+
+@lru_cache(maxsize=12)
+def _sheet(asset, index):
+    """A kit's shared base-colour sheet, limited to the native model texture resolution."""
+    from app import modelmesh
+    raw = _source(asset)[0].images[index]
+    with Image.open(io.BytesIO(raw)) as im:
+        # A tiny prop can refer to an entire kit atlas. Use the same compact
+        # colour sheet for all roles so the bank can store its DDS only once.
+        if max(im.size) <= modelmesh.MAX_SIDE and (im.format == "JPEG" or "A" in im.getbands()):
+            return raw
+        im.thumbnail((modelmesh.MAX_SIDE,)*2)
+        out = io.BytesIO()
+        if 'A' in im.getbands():
+            im.save(out, "PNG", compress_level=1)
+        else:
+            im.convert("RGB").save(out, "JPEG", quality=94)
+        return out.getvalue()
+
+
+def _paint(asset, role, material, uv, images):
+    """Resolve the same colour sheets as the track, including external Alpine photos and coats."""
+    pbr = dict(material.get("pbrMetallicRoughness", {}))
+    picture = None
+    if asset.startswith("alpine_"):
+        from track import songalpinepit as alpine
+        if role in alpine.SURFACES:
+            picture = alpine._photo(role)[0][1]
+            uv = (uv - [0., 1.])/alpine.SURFACES[role][1]
+        elif role == "cow":
+            coat = "fleck" if asset.startswith("alpine_cow") else "wool"
+            picture = (MUSIC / f"{asset}_{coat}.jpg").read_bytes()
+        elif role in alpine.SOLID:
+            pbr["baseColorFactor"] = [*((np.array(alpine.SOLID[role])/255)**2.2).tolist(), 1.]
+    elif texture := pbr.get("baseColorTexture"):
+        picture = _sheet(asset, _source(asset)[0].document["textures"][texture["index"]]["source"])
+    if picture:
+        if asset.startswith("alpine_"):
+            pbr.pop("baseColorFactor", None)
+        pbr["baseColorTexture"] = {"index": images.setdefault(picture, len(images))}
+    paint = {k: v for k, v in material.items() if k not in ("normalTexture", "emissiveTexture")}
+    # The song shaders cut leaves and reef cards out at 0.4. This also lets
+    # the Editor batch these cards while water and glass remain transparent.
+    if asset in ("jungle", "rainforest", "ocean") and paint.get("alphaMode") == "BLEND" and role != "bubble":
+        paint.update(alphaMode="MASK", alphaCutoff=.4)
+    return {**paint, "pbrMetallicRoughness": pbr}, uv
+
+
+def _render(asset, key, roles):
+    """Assemble a self-contained GLB in memory from the selected roles of a shipped kit."""
+    model, groups = _source(asset)
+    parts, images = [], {}
+    for role in roles:
+        group = groups[role]
+        p, uv, faces, normal = _geometry(asset, key, group, model)
+        material = model.materials[group[0][1].material]
+        paint, uv = _paint(asset, role, material, uv, images)
+        parts.append((p, uv, faces, paint, normal))
+    return builtinobjects._glb(parts, list(images), indexed=True)
+
+
+def _entry(asset, world, title, category, key, roles):
+    """Immutable Library description. Retain selectors and geometry facts only."""
+    raw = _render(asset, key, roles)
+    digest = hashlib.sha256(raw).hexdigest()
+    model = modeldata.load(raw)
+    low, high = model.bounds
+    # These kits sink roots, posts and foundations below their local ground.
+    # Detached or flying objects stand on their lowest point instead.
+    anchor = [(a+b)/2 for a, b in zip(low, high)]
+    grounded = (category == "building" or asset in ("jungle", "rainforest", "medina", "runoff", "barriers")
+                or asset.startswith("alpine_") and asset not in ("alpine_buzzard", "alpine_glider"))
+    anchor[1] = 0. if grounded and low[1] <= 0 <= high[1] else low[1]
+    meta = dict(name=world+" "+title, category=category, metres_per_unit=1, anchor=anchor, collision="none")
+    ident = objectlibrary.identity(digest, meta)
+    name = "song_"+asset.replace("/", "_")+("_"+key if key else "")
+    tags = ["Map2Lap", "Song", world, category, asset, key]
+    # The Library matches a whole phrase, including searches like “Alpine Kühe”.
+    for word, names in TAGS.items():
+        if word == category or word in title:
+            tags.extend(world+" "+name for name in names.split())
+    return dict(schema=objectlibrary.SCHEMA, kind="model", id=ident, **meta, creator="Map2Lap (zabooz)",
+                license="MIT", source_url=version.REPO_URL, material_lighting="matte", native_song=True,
+                tags=tags, geometry=objectlibrary._summary(model, cost=False),
+                builtin={"name": name, "source": "assets/music/"+asset+".glb"},
+                model=dict(file="original/model.glb", filename=name+".glb", sha256=digest, bytes=len(raw)))
+
+
+@lru_cache(maxsize=1)
+def _catalogue():
+    """Index the supplied song scenery once per process, without retaining generated GLBs."""
+    result = {}
+    for asset, world, title in _kits():
+        model, groups = _source(asset)
+        modules = [("", list(groups))] if title else _modules(asset, model)
+        for key, roles in modules:
+            if title:
+                label = world, title, _category(asset, asset.removeprefix("alpine_"))
+            else:
+                label = _label(asset, world, key)
+            record = _entry(asset, *label, key, roles)
+            result[record["id"]] = record, (asset, key, tuple(roles))
+    return result
+
+
+def entries():
+    """Library entries without preparing any persistent packages."""
+    with builtinobjects._gate:
+        return [meta for meta, _ in _catalogue().values()]
+
+
+def original(ident):
+    """Render a known immutable selector, never a path from the request."""
+    return _render(*_catalogue()[ident][1])

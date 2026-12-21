@@ -59,7 +59,8 @@ class RadioTest(unittest.TestCase):
         first = songradio.frames(a)
         second = songradio.frames(b)
         self.assertGreater(np.ptp(first["mountain"][:,1]-second["mountain"][:,1]), 20)
-        for profile in songroute.PROFILES:
+        self.assertEqual(set(first), {"mountain", "downhill", "alpine", "extreme"})
+        for profile in songroute.RADIO_PROFILES:
             road = first[profile]
             self.assertEqual(road.shape, (385,10))
             np.testing.assert_allclose(road[:,[0,1,3]], first["mountain"][:,[0,1,3]])
@@ -91,7 +92,7 @@ class RadioTest(unittest.TestCase):
             (ext/"live_audio.txt").write_text(str(listener.getsockname()[1]))
             (ext/"stream.txt").write_text("0123456789abcdef\nradio https://example.test/stream\n")
             (ext/"live_revision.txt").write_text("0")
-            (ext/"live_order.txt").write_text(" ".join(songroute.PROFILES))
+            (ext/"live_order.txt").write_text(" ".join(songroute.RADIO_PROFILES))
             session = songradio.Session(ext)
             self.addCleanup(session.close)
             session.poll()

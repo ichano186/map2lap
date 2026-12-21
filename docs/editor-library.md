@@ -25,6 +25,7 @@ Start with [editor.md](editor.md). Ground application: [editor-ground.md](editor
 | Applying models to a track, snapshots | `app/trackmodels.py` → `data/map2lap_models` |
 | Drawing and picking instances | `scene/modelDraw.ts` |
 | Built-in objects | `assets/builtin-objects.json`, `app/builtinobjects.py`, `scenery/catalogue.py` |
+| Song scenery | `assets/music`, `app/songobjects.py`, `app/parkedmodels.py` |
 | Parked cars, paints | `assets/parked-cars`, `scenery/parkedcars.py`, `app/parkedmodels.py` |
 | TreeFX library trees | `app/modeltrees.py`, `assets/deciduous-trees` |
 | House windows and doors (one CSP bank) | `app/housewindowbank.py` → `extension/map2lap_windows` |
@@ -38,8 +39,21 @@ Start with [editor.md](editor.md). Ground application: [editor-ground.md](editor
 |---|---|---|
 | **TreeFX** | a CSP tree model with LODs | a row in `extension/trees/trees.txt` |
 | **CSP parked car** | one model per vehicle and paint in `extension/map2lap_cars/models.kn5` | a transform in `extension/map2lap_parked_cars.lua`, optional collision box in the main KN5 |
+| **CSP scenery** | one visual per used song object in `extension/map2lap_scenery/models.kn5` | a transform in `extension/map2lap_scenery.lua`, optional collision mesh in the main KN5 |
 | **CSP window/door** | one mesh per shape in `extension/map2lap_windows/models.kn5` | a transform in `extension/map2lap_windows.lua` |
 | **Track KN5** | materials and textures | the geometry in the main KN5, faces named in the object list |
+
+## Song scenery
+
+Search by world or object name. The catalogue references the shipped Blender kits in `assets/music`.
+A kit can provide several independently placeable objects. Each includes its own glass and illuminated parts.
+These are static props with collision off by default. World animations, light scripts and driving surfaces
+belong to the song generator.
+
+Browsing keeps the catalogue metadata and resolves geometry from the kit in memory. The first placement freezes
+one portable GLB per used model in the draft and Save includes it in the track bundle. All placements of that
+model share the resource. The Editor instances opaque and alpha-tested parts in each spatial cell and sorts
+transparent parts separately. Save applies the same transforms through CSP, including anchor and scale exactly once.
 
 ## Rules and traps
 

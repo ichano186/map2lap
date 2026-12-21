@@ -1,0 +1,116 @@
+"""Song scenery is a reference in the Library and shared visuals in an editable track."""
+import hashlib
+from pathlib import Path
+import sys
+import unittest
+from unittest import mock
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
+from test_trackcopy import Base
+from app import builtinobjects, modeldata, objectlibrary, parkedmodels, songobjects, trackcopy, trackedits, trackmodels, trackview
+from track import kn5
+
+
+class SongObjects(Base):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.object(objectlibrary, "ROOT", self.ac))
+        Path(self.ac, "assets").mkdir()
+        Path(self.ac, "assets/builtin-objects.json").write_text('{"version":1,"songs":true}')
+
+    def test_world_search_keeps_source_kits_and_does_not_import_or_cache_glbs(self):
+        for query in ("Alpine farmhouse", "Kirche", "Alpine cow", "Traktor", "Alpine fence",
+                      "Favelas house", "Favelas balcony", "Favelas kiosk", "Morocco tower", "Morocco rugs",
+                      "Space freighter", "Space asteroid", "Alien", "Ice", "Lava", "Jungle", "Ocean",
+                      "Grandstand", "Pit lane", "Guardrail", "Lamp"):
+            with self.subTest(query=query):
+                hits = [a for a in objectlibrary.listing(query)["items"] if a.get("native_song")]
+                self.assertTrue(hits)
+                asset = hits[0]
+                self.assertTrue((ROOT / asset["builtin"]["source"]).is_file())
+                raw = objectlibrary.original(asset["id"])
+                meta = objectlibrary.get(asset["id"])
+                self.assertEqual(asset["id"], objectlibrary.identity(hashlib.sha256(raw).hexdigest(), meta))
+                self.assertGreater(len(modeldata.load(raw).instances), 0)
+        self.assertFalse(list(Path(self.ac, "cache").rglob("*.glb")))
+        self.assertFalse(Path(self.ac, "library/objects").exists())
+        self.assertTrue(objectlibrary.remove(asset["id"]))
+        self.assertNotIn(asset["id"], [a["id"] for a in objectlibrary.listing(query)["items"]])
+        self.assertEqual(raw, objectlibrary.original(asset["id"]))
+
+    def test_search_world_and_german_names_with_category(self):
+        for words, category in (("Alpine Traktoren", "prop"), ("Jungle Pflanzen", "plant"),
+                                ("Space Asteroiden", "rock"), ("Morocco Marktstände", "prop"),
+                                ("Favelas Häuser", "building"), ("Track tunnel fan", "prop")):
+            with self.subTest(words=words):
+                self.assertGreater(objectlibrary.listing(words, category)["total"], 0)
+
+    def test_house_is_one_textured_module_and_lights_stay_with_their_body(self):
+        for key, roles in (("song_favelas_casa0", {"casa0"}), ("song_orbital_carrier", {"carrier", "carrier_lit"}),
+                           ("song_barriers_alien_crystals_1", {"alien_crystals_1", "alien_crystals_1_glow"})):
+            asset = next(a for a in builtinobjects.catalogue(self.ac) if a["builtin"]["name"] == key)
+            model = modeldata.load(objectlibrary.original(asset["id"]))
+            self.assertEqual(roles, {m["name"] for m in model.materials})
+            self.assertTrue(model.images)
+
+    def test_ground_level_and_alpha_cutouts_follow_the_song_kits(self):
+        for title in ("Alpine fence", "Jungle bamboo", "Jungle kapok", "Morocco city gate"):
+            with self.subTest(title=title):
+                asset = objectlibrary.listing(title)["items"][0]
+                self.assertLess(asset["geometry"]["bounds"][0][1], 0.)
+                self.assertEqual(asset["anchor"][1], 0.)
+                if title.startswith("Jungle"):
+                    model = modeldata.load(objectlibrary.original(asset["id"]))
+                    self.assertEqual(model.materials[0]["alphaMode"], "MASK")
+
+    def test_balcony_slab_includes_the_back_of_the_slab_and_rails(self):
+        items = objectlibrary.listing("Favelas balcony")["items"]
+        self.assertEqual(len(items), 3)
+        for item in items:
+            part = modeldata.load(objectlibrary.original(item["id"])).primitives[0]
+            rear = part.positions[:, 2].max()
+            self.assertTrue(np.any((part.positions[part.indices, 2] == rear).all(axis=1)))
+
+    def test_repeated_placement_reuses_the_frozen_snapshot(self):
+        item = objectlibrary.listing("Alpine fence")["items"][0]
+        with mock.patch.object(songobjects, "original", wraps=songobjects.original) as render:
+            first = trackmodels.snapshot(item["id"])
+            self.assertEqual(first, trackmodels.snapshot(item["id"]))
+            self.assertEqual(render.call_count, 1)
+
+    def test_two_placements_save_one_visual_and_two_poses_then_remove_cleanly(self):
+        item = objectlibrary.listing("Alpine cow")["items"][0]
+        now = trackedits.load(self.ac, self.name)
+        models = [trackedits.model(self.ac, self.name, {"base": now["base"], "revision": now["revision"],
+                  "model": item["id"], "at": [x, 0, 5]})["model"] for x in (10, 25)]
+        self.assertEqual(models[0]["asset"], models[1]["asset"])
+        pose = dict(id=models[1]["id"]+"#0", x=1, y=2, z=0, turn=45, scale=1.5)
+        def keep(deleted):
+            current = trackedits.load(self.ac, self.name)
+            trackedits.save_telling(self.ac, self.name, dict(base=current["base"], revision=current["revision"],
+                id="song", models=models, placed=[pose], deleted=deleted))
+            trackcopy.save(self.ac, self.name)
+        keep([])
+        ext = Path(self.root, "extension")
+        bank, loader = ext / "map2lap_scenery/models.kn5", ext / "map2lap_scenery.lua"
+        self.assertEqual(len(list((Path(self.root) / trackmodels.BUNDLE).glob("assets/*/original/model.glb"))), 1)
+        self.assertFalse(any("m2l_model_" in m["name"] for m in kn5.scan(self.kn5)["meshes"]))
+        nodes = kn5.read(bank)["root"].children
+        self.assertTrue(nodes and all(n.name.startswith("nocol_m2lscenery_0_") for n in nodes))
+        rows = parkedmodels.placement_rows(loader.read_text())
+        self.assertEqual([r[0] for r in rows], ["0", "0"])
+        index = trackview.index(self.ac, self.name)
+        for instance, row in zip(models, rows):
+            matrix = index["model_matrices"][instance["id"]]
+            np.testing.assert_allclose(np.reshape(matrix, (4,4))[:, :3].ravel(), np.array(row[1:], float), atol=1e-8)
+        keep([{"id": m["id"]+"#0", "position": m["at"]} for m in models])
+        self.assertFalse(bank.exists())
+        self.assertFalse(loader.exists())
+        self.assertNotIn("map2lap_scenery.lua", (ext / "ext_config.ini").read_text())
+
+
+if __name__ == "__main__":
+    unittest.main()

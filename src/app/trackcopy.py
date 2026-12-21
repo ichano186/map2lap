@@ -356,6 +356,7 @@ def _written(ac, name, edits, own, source, objects, trees, copy_to, title):
                        if meta.get("builtin", {}).get("name") in builtinobjects.HAY_BALES}
         balesnow.export(Path(new_kn5), bale_assets)
         parkedmodels.export(temporary, scan, edits)
+        parkedmodels.export(temporary, scan, edits, parkedmodels.SCENERY)
         housewindowbank.export(temporary, {**visible_windows, **housewindowbank.manual(scan, edits, seen)})
         modeltrees.export(ac, name, scan, temporary, edits)
         trackdetail.write_bindings(ac, name, path, textures.values(), scan, new_kn5)

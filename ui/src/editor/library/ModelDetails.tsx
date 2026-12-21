@@ -10,6 +10,7 @@ export const modelName = (model: Pick<LibraryModel, "name">) => model.name.repla
 
 /** Storage used in the saved track for this model package. Pure. */
 export function modelStorage(model: LibraryModel) {
+  if (model.native_song) return "CSP scenery";
   if (model.native_tree) return "TreeFX";
   if (model.native_car) return "CSP parked car";
   if (model.native_window) return "CSP window";
@@ -24,15 +25,15 @@ export function ModelDetails({model}: {model: LibraryModel}) {
   const cost = known ?? (answer?.id === model.id ? answer.cost : undefined);
   const error = answer?.id === model.id ? answer.error : undefined;
   const native = model.native_tree;
-  const opening = model.native_window ?? model.native_door;
+  const shared = model.native_song || model.native_window || model.native_door;
   useEffect(() => {
-    if (known || native || model.native_car || opening) return;
+    if (known || native || model.native_car || shared) return;
     const controller = new AbortController();
     void libraryJson<TrackCost>(`/api/library/models/${model.id}/cost`, {signal: controller.signal})
       .then(value => { if (!controller.signal.aborted) setAnswer({id: model.id, cost: value}); })
       .catch((fault: Error) => { if (!controller.signal.aborted) setAnswer({id: model.id, error: fault.message}); });
     return () => controller.abort();
-  }, [model.id, model.native_car, known, native, opening]);
+  }, [model.id, model.native_car, known, native, shared]);
   const source = webSource(model.source_url);
   const creator = model.creator || /^(Kenney|Quaternius)\s*-\s*/i.exec(model.name)?.[1]
     || model.tags?.find(tag => ["Kenney", "Quaternius", "Poly Haven"].includes(tag));
@@ -42,7 +43,7 @@ export function ModelDetails({model}: {model: LibraryModel}) {
     <span>{model.metres_per_unit} m per unit · Collision: {model.collision === "none" ? "None" : model.native_car ? "Collision hull" : "Model mesh"}</span>
     {native ? <><span>Shared tree model · 3 detail levels</span><span>{(native.bytes / 1024).toFixed(1)} KiB per model. Each placement adds a tree list entry.</span></>
       : model.native_car ? <span>Shared parked car model. Each placement references its variant in the car model file.</span>
-      : opening ? <span>Each placement references the shared model in the track’s CSP model file.</span>
+      : shared ? <span>Each placement references the shared model in the track’s CSP model file.</span>
       : <><span>Geometry stored per placement in the track KN5.</span>
         {cost ? <ModelCost cost={cost} collision={model.collision} />
           : <span role="status">{error ? `Geometry cost unavailable: ${error}` : "Reading geometry cost…"}</span>}</>}

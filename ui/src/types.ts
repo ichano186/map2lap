@@ -11,7 +11,7 @@ export interface KunosTrack {
 export type MusicLayout = "route" | "circuit";
 /** Installed tracks can still use the retired Highway layout. */
 export type MusicKind = MusicLayout | "highway";
-export type ElevationProfile = "mountain" | "downhill" | "alpine" | "extreme";
+export type ElevationProfile = "mountain" | "downhill" | "alpine" | "extreme" | "flat";
 /** An installed song track (My tracks → Songs). setting: the length in percent; a circuit's is not shown. */
 export interface MusicTrack {
   name: string; title: string; song_id: string; kind: MusicKind; preset: string; preset_label: string; setting: string;

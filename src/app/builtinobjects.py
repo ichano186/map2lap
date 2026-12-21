@@ -66,7 +66,7 @@ def _png(image):
     return stream.getvalue()
 
 
-def _glb(parts, texture, extras=None, *, instances=None):
+def _glb(parts, texture, extras=None, *, instances=None, indexed=False):
     """Pack painted parts and an optional repeated mesh with column-major placement matrices. Pure."""
     binary = bytearray()
     views, accessors, primitives, materials = [], [], [], []
@@ -102,20 +102,26 @@ def _glb(parts, texture, extras=None, *, instances=None):
             return
         # The generator's boxes and rocks have hard edges: share the artwork, keep a face's normal on its face.
         positions, uv, triangles = map(np.asarray, (positions, uv, triangles))
-        p, tuv = positions[triangles].reshape(-1, 3), uv[triangles].reshape(-1, 2)
-        n = np.cross(positions[triangles[:, 1]] - positions[triangles[:, 0]], positions[triangles[:, 2]] - positions[triangles[:, 0]])
-        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
-        normals = np.asarray(part[4])[triangles].reshape(-1, 3) if len(part) > 4 else np.repeat(n, 3, axis=0)
+        if indexed:
+            p, tuv, normals, indices = positions, uv, part[4], triangles.ravel()
+        else:
+            p, tuv = positions[triangles].reshape(-1, 3), uv[triangles].reshape(-1, 2)
+            n = np.cross(positions[triangles[:, 1]] - positions[triangles[:, 0]], positions[triangles[:, 2]] - positions[triangles[:, 0]])
+            n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+            normals = np.asarray(part[4])[triangles].reshape(-1, 3) if len(part) > 4 else np.repeat(n, 3, axis=0)
+            indices = np.arange(len(p))
         destination.append({"attributes": {"POSITION": accessor(p, "VEC3"), "NORMAL": accessor(normals, "VEC3"),
                                             "TEXCOORD_0": accessor(tuv, "VEC2")},
-                           "indices": accessor(np.arange(len(p)), "SCALAR"), "material": len(materials)})
+                           "indices": accessor(indices, "SCALAR"), "material": len(materials)})
         materials.append({"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0, "roughnessFactor": 1},
                           **material})
     for group, destination in groups:
         for part in group:
             add_part(part, destination)
-    images = [{"bufferView": view(_png(img)), "mimeType": "image/png"}
-              for img in (texture if isinstance(texture, list) else [texture])]
+    images = []
+    for img in (texture if isinstance(texture, list) else [texture]):
+        data = img if isinstance(img, bytes) else _png(img)
+        images.append({"bufferView": view(data), "mimeType": "image/jpeg" if data.startswith(b"\xff\xd8") else "image/png"})
     document = {"asset": {"version": "2.0", "generator": "Map2Lap", "extras": extras or {}}, "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}],
                 "nodes": nodes, "meshes": meshes, "materials": materials,
                 "images": images, "textures": [{"source": k, "sampler": 0} for k in range(len(images))],
@@ -315,9 +321,12 @@ def catalogue(root):
     manifest = Path(root, "assets/builtin-objects.json")
     if not manifest.is_file():
         return []
-    if json.loads(manifest.read_text(encoding="utf-8")).get("version") != 1:
+    options = json.loads(manifest.read_text(encoding="utf-8"))
+    if options.get("version") != 1:
         raise ValueError("Unknown built-in object catalogue")
-    return [r for r, _ in _packages().values() if r["category"] != "vehicle" and r["builtin"]["name"] != "legacy_giveway"
+    from app import songobjects
+    songs = songobjects.entries() if options.get("songs") else []
+    return songs + [r for r, _ in _packages().values() if r["category"] != "vehicle" and r["builtin"]["name"] != "legacy_giveway"
             ] + [vehicle(key)[0] for key in parkedcars.KEYS]
 
 
@@ -349,7 +358,9 @@ def folder(root, id):
                     (ready / "original/model.glb").write_bytes(vehicle(asset["builtin"]["name"])[1])
                     notice = (parkedcars.PACK / "LICENSE.txt").read_text(encoding="utf-8")
                 else:
-                    (ready / "original/model.glb").write_bytes(_packages()[id][1])
+                    # Song objects resolve directly from a kit. Only metadata and credits are cached.
+                    if not asset.get("native_song"):
+                        (ready / "original/model.glb").write_bytes(_packages()[id][1])
                     project = Path(__file__).resolve().parents[2]
                     notice = (project / "LICENSE").read_text(encoding="utf-8") + "\n\n" + (project / "LICENSE-BeamNG.Earth").read_text(encoding="utf-8")
                 (ready / "LICENSE.txt").write_text(notice, encoding="utf-8")

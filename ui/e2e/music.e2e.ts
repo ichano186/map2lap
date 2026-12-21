@@ -755,7 +755,11 @@ test("Elevation profile applies only to Route and restores the installed choice"
   const layout = page.getByRole("combobox", {name: "Layout", exact: true});
   const play = page.getByRole("button", {name: "Play", exact: true});
   await expect(profile).toHaveValue("alpine");
-  await expect(profile.locator("option")).toHaveText(["Mountain", "Downhill", "Alpine", "Extreme"]);
+  await expect(profile.locator("option")).toHaveText(["Mountain", "Downhill", "Alpine", "Extreme", "Flat"]);
+  await profile.selectOption("flat");
+  await expect(page.locator("#music-profile-hint")).toHaveText("Same route, with gentle rises and dips of up to 1%.");
+  await expect(page.getByTestId("track-details")).toContainText("Flat");
+  await expect(play).toBeDisabled();
   await profile.selectOption("extreme");
   await expect(play).toBeDisabled();
   await expect(page.getByTestId("track-details")).toContainText("Extreme");

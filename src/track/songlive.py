@@ -104,7 +104,7 @@ def _radio_plans(ext, analysis, settings, rows, following, frames):
     # of banked axes once, independent of which world the driver enters.
     layout = options(settings)
     layout.pop("design")
-    profiles = [p for p in songroute.PROFILES if p != layout["profile"]]
+    profiles = [p for p in songroute.RADIO_PROFILES if p != layout["profile"]]
     if frames:
         (ext/"live_order.txt").write_text(" ".join([layout["profile"], *profiles]), encoding="ascii")
         # Include every runtime file in the launch receipt for cleanup.

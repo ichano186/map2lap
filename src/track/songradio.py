@@ -139,7 +139,7 @@ def frames(notes, *, grid=False):
     half = 6+songcourse.smooth(D, wide, songcourse.LANE_TAPER/2)
     result = {}
     raw = grades[np.searchsorted(apex, D)]
-    for profile in songroute.PROFILES:
+    for profile in songroute.RADIO_PROFILES:
         # Extend the level gates virtually, so the same Route grade filter
         # can blend a short phrase without consuming its whole approach.
         pad = 500

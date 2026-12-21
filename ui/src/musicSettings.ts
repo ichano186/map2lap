@@ -5,11 +5,12 @@ export const ELEVATION_PROFILES: Record<ElevationProfile, {label: string; hint: 
   downhill: {label: "Downhill", hint: "Mostly downhill. Up to 12% downhill and 4% uphill."},
   alpine: {label: "Alpine", hint: "Alternating climbs and descents of up to 12%."},
   extreme: {label: "Extreme", hint: "Steep climbs and descents of up to 18%."},
+  flat: {label: "Flat", hint: "Same route, with gentle rises and dips of up to 1%."},
 };
 
 /** The layouts in the order they are offered, with what each is for. */
 export const LAYOUTS: readonly (readonly [MusicLayout, string, string])[] = [
-  ["route", "Route", "A mountain road from start to finish, shaped by the song."],
+  ["route", "Route", "A road from start to finish, shaped by the song."],
   ["circuit", "Circuit", "A closed lap with tight corners."],
 ];
 export const LAYOUT_LABELS = Object.fromEntries(LAYOUTS) as Record<MusicLayout, string>;

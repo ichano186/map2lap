@@ -335,6 +335,18 @@ class MusicServerTest(unittest.TestCase):
         self.assertEqual(info["curviness"], 132)
         self.assertNotIn("profile", info)
 
+    def test_flat_route_keeps_separate_level_gates_and_its_saved_profile(self):
+        from track import kn5
+        build = self.real_builds()
+        folder = build(kind="route", profile="flat")
+        self.assertEqual(server.job["plan"]["music_profile"], "flat")
+        info = self.request("GET", "/api/music/songs")[1]["songs"][0]["route_info"]
+        self.assertEqual(info["profile"], "flat")
+        nodes = {n.name: n for n in kn5.read(folder/(folder.name+".kn5"))["root"].children}
+        start, finish = (nodes[f"AC_AB_{gate}_L"].matrix for gate in ("START", "FINISH"))
+        self.assertAlmostEqual(start[13], finish[13])
+        self.assertLess(finish[14], start[14])
+
     def test_route_profile_is_validated_built_and_remembered(self):
         from track import kn5
         build = self.real_builds()

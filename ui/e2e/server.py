@@ -1058,7 +1058,7 @@ class Handler(server.Handler):
                 server.multiplayer.restore(Path(server.race_ini()))
         elif self.path == "/__test/builtin-models":
             Path(TMP, "assets").mkdir(exist_ok=True)
-            Path(TMP, "assets/builtin-objects.json").write_text('{"version":1}', encoding="utf-8")
+            Path(TMP, "assets/builtin-objects.json").write_text(json.dumps({"version": 1, "songs": body.get("songs", False)}), encoding="utf-8")
             if places := body.get("settlements"):
                 folder = Path(AC, "content/tracks/alpha/data")
                 (folder / "map2lap_settlements.json").write_text(json.dumps({"version": 1, "places": places}), encoding="utf-8")

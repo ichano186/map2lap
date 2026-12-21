@@ -37,8 +37,9 @@ These features describe the current source tree. For a downloaded build, see its
 
 - **Route, Circuit and Area.** Set a start and finish for a Route. For a Circuit, place pins in driving order and click
   **Close circuit** to route back to the start. Both build a corridor along the roads. An Area builds the rectangle you draw.
-- **Music tracks.** Try the included song **Jupiter** or import an MP3, OGG, WAV or FLAC. Choose **Route** for a mountain road from start to finish
+- **Music tracks.** Try the included song **Jupiter** or import an MP3, OGG, WAV or FLAC. Choose **Route** for a point-to-point drive
   or **Circuit** for a closed lap. The melody steers a Route and musical accents place a Circuit’s apexes.
+  Choose **Flat** under **Elevation profile** to keep the same Route bends with gentle rises and dips.
   **Curviness** ranges from smooth bends to frequent turns on both layouts. Adjust length and lane count separately.
   **Mixed lanes** varies the width with the song.
   Choose a **Design** from Alien, City, Desert, Ice, Jungle, Lava, Ocean or Space. A Route starts in Space.

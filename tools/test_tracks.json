@@ -24,6 +24,17 @@
    }
   }
  },
+ "flat_test": {
+  "title": "Flat Test",
+  "about": "Flat song Route with gentle elevation changes and mixed lanes",
+  "song": {
+   "kind": "route", "design": "space", "lanes": 3, "mixed_lanes": true, "setting": "100", "profile": "flat",
+   "analysis": {
+    "song_id": "map2lap-flat-test", "duration": 120, "window_dt": 4,
+    "energy": [0.35,0.42,0.5,0.62,0.7,0.55,0.48,0.68,0.8,0.9,0.75,0.5,0.62,0.7,0.8,0.95,0.6,0.45,0.4,0.5,0.6,0.8,0.7,0.5,0.4,0.45,0.55,0.6,0.8,0.7]
+   }
+  }
+ },
  "alien_test": {
   "title": "Alien Test",
   "about": "Open mountain Route with bioluminescent banks, rock, spore colonies and fossil gates",

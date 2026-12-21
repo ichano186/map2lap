@@ -67,3 +67,12 @@ test("opening packages describe their shared visual models in the Library", () =
     expect(html).not.toContain("Reading geometry cost");
   }
 });
+
+test("song props share their saved visual geometry", () => {
+  const model = {id: "song", name: "Alpine cow", category: "prop", metres_per_unit: 1,
+    anchor: [0, 0, 0], collision: "none" as const, native_song: true};
+  const html = renderToStaticMarkup(<ModelDetails model={model} />);
+  expect(html).toContain("CSP scenery");
+  expect(html).toContain("Each placement references the shared model");
+  expect(html).not.toContain("Geometry stored per placement");
+});

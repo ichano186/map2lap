@@ -53,13 +53,13 @@ def _digest(path):
         return hashlib.file_digest(file, "sha256").hexdigest()
 
 
-def _summary(model):
+def _summary(model, *, cost=True):
     """Small source geometry facts in GLB metres; scene/object placement is not part of a model package. Pure."""
     return {"vertices": sum(len(part.positions) for part in model.primitives), "triangles": sum(len(part.indices) for part in model.primitives),
             "primitives": len(model.primitives), "instances": len(model.instances), "materials": len(model.materials), "images": len(model.images),
             "bounds": model.bounds, "anchor": model.anchor,
             "alpha_modes": sorted({material.get("alphaMode", "OPAQUE") for material in model.materials}),
-            "track_cost": modelmesh.track_cost(model)}
+            **({"track_cost": modelmesh.track_cost(model)} if cost else {})}
 
 
 def identity(model_sha, meta):
@@ -236,7 +236,11 @@ def original(id):
     asset = get(id)
     if asset["model"]["file"] != "original/model.glb":
         raise ValueError("Invalid original model path")
-    raw = (_folder(id) / "original/model.glb").read_bytes()
+    if asset.get("native_song"):
+        from app import songobjects
+        raw = songobjects.original(id)
+    else:
+        raw = (_folder(id) / "original/model.glb").read_bytes()
     if hashlib.sha256(raw).hexdigest() != _key(asset["model"]["sha256"]):
         raise ValueError("The retained original model has changed")
     return raw
@@ -257,6 +261,8 @@ def cost(id):
     known = asset["geometry"].get("track_cost")
     if known and known.get("version") == modelmesh.COST_VERSION:
         return known
+    if asset.get("native_song"):
+        return modelmesh.track_cost(modeldata.load(original(id)))
     path = _folder(id) / "original/model.glb"
     stat = path.stat()
     return _cost_at(str(path), (stat.st_mtime_ns, stat.st_ctime_ns, stat.st_size), asset["model"]["sha256"])
@@ -379,6 +385,6 @@ def listing(query="", category="", offset=0, limit=40):
                 items.append({**{k: asset[k] for k in ("id", "name", "tags", "metres_per_unit", "anchor", "collision", "geometry")},
                               'category': kind, 'creator': asset.get('creator') or _provider(asset),
                               'source_url': asset.get('source_url', ''), 'license': asset.get('license', ''),
-                              **{k: asset[k] for k in ("builtin", "native_tree", "native_car", "native_window", "native_door") if k in asset}})
+                              **{k: asset[k] for k in ("builtin", "native_tree", "native_car", "native_window", "native_door", "native_song") if k in asset}})
     items.sort(key=lambda item: (item["name"].casefold(), item["id"]))
     return {"items": items[offset:offset + limit], "total": len(items), "offset": offset, 'categories': list(CATEGORIES)}

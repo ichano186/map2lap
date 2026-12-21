@@ -262,7 +262,7 @@ def build_profile(kind, profile):
             return "mountain"
         if profile in songroute.PROFILES:
             return profile
-        raise ValueError("Choose Mountain, Downhill, Alpine or Extreme")
+        raise ValueError("Choose Mountain, Downhill, Alpine, Extreme or Flat")
     if profile is not None:
         raise ValueError("Elevation profiles are only available for Route")
     return None

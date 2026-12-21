@@ -426,7 +426,9 @@ def _half_widths(distance, plan, heading, curvature, analysis, song, lanes, mixe
     return half+songcourse.smooth(distance, wide, taper/2)
 
 
-PROFILES = ("mountain", "downhill", "alpine", "extreme")
+# The live radio packet has exactly four interchangeable height tables.
+RADIO_PROFILES = ("mountain", "downhill", "alpine", "extreme")
+PROFILES = (*RADIO_PROFILES, "flat")
 
 
 def _alternating_grades(distance, grade, song, start, end, peak):
@@ -473,6 +475,15 @@ def _profile(distance, grade, song, profile):
     return songcourse.smooth(distance, grade*(reach/needed), reach)
 
 
+def _flat_heights(song, distance):
+    """Gentle rises and dips from song energy along the same Route stations. Pure."""
+    rise = songcourse.energy_rise(song, distance, (START, FINISH), peak=.01)
+    height = np.r_[0., np.cumsum(rise)]
+    # Even at 1% a long loud passage could climb a hill. Keep the
+    # difference between crests and dips within a single storey (4 m).
+    return height*(4./max(4., np.ptp(height)))
+
+
 def frames(analysis, length_percent=125, mixed_lanes=False, lanes=2, *, profile="mountain", curviness=100):
     """Ride frames of a song's Route. length_percent: scales the metres each second of the song gets.
     lanes: of the road between its gates. curviness: how closely to follow the melody. Pure."""
@@ -487,12 +498,16 @@ def frames(analysis, length_percent=125, mixed_lanes=False, lanes=2, *, profile=
     pieces = _lay(swings, target, lanes*LANE/2, song.rng())
     turn = np.concatenate([p.turn for p in pieces])
     step = np.concatenate([np.full(len(p.turn), p.step) for p in pieces])
-    grade = np.concatenate([np.full(len(p.turn), p.grade) for p in pieces])
     distance = np.r_[0., np.cumsum(step)]
     heading = np.r_[0., np.cumsum(turn)]
     middle = (heading[:-1]+heading[1:])/2
-    grade = _profile(distance, np.interp(distance, distance[1:]-step/2, grade), song, profile)
-    rise = np.r_[0., np.cumsum(step*(grade[:-1]+grade[1:])/2)]
+    if profile == "flat":
+        rise = _flat_heights(song, distance)
+        grade = np.gradient(rise, distance)
+    else:
+        grade = np.concatenate([np.full(len(p.turn), p.grade) for p in pieces])
+        grade = _profile(distance, np.interp(distance, distance[1:]-step/2, grade), song, profile)
+        rise = np.r_[0., np.cumsum(step*(grade[:-1]+grade[1:])/2)]
     centre = np.column_stack((np.r_[0., np.cumsum(step*np.sin(middle))], rise, np.r_[0., np.cumsum(-step*np.cos(middle))]))
     curvature = np.gradient(heading, distance)
     # Six degrees at most: a steeper bank slides slow cars into the inside of a hairpin. Fast bends lean too, 3.4

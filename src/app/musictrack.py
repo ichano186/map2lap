@@ -736,7 +736,7 @@ def _radio_sample(url):
 def radio_options():
     """Choose the opening world and elevation independently for a three-lane mixed Route."""
     from track import songliveworld, songroute
-    return dict(kind="route", lanes=3, mixed_lanes=True, profile=random.choice(songroute.PROFILES),
+    return dict(kind="route", lanes=3, mixed_lanes=True, profile=random.choice(songroute.RADIO_PROFILES),
                 design=random.choice([*songliveworld.LANDMARKS, "city"]))
 
 

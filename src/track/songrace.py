@@ -302,21 +302,6 @@ def _outline(distance, rise, plan, song, lanes):
     return _close(distance, step, apex, np.zeros(2), np.full((2, 2), length/4-PIT)), rise
 
 
-def _rise(song, d):
-    """Vertical displacement per chord from the local energy surplus. Pure."""
-    if not np.ptp(song.energy):
-        return np.zeros(len(d)-1)
-    at = (d[:-1]+d[1:])/2
-    level = np.interp(at, song.station*d[-1]/song.metres(song.duration), np.r_[song.energy, song.energy[-1]])
-    reach = min(d[-1]/4, song.metres(song.bar))
-    level = songcourse.smooth(at, level, reach)
-    fade = np.clip((np.minimum(at, d[-1]-at)-PIT)/reach, 0., 1.)
-    # Subtract the weighted mean to rejoin the grid level. Cap sustained
-    # grades at 5.5% so the rising outside edge still has room for banking.
-    grade = fade*(level-np.average(level, weights=fade*np.diff(d)))
-    return grade*(.055/max(abs(grade).max(), np.ptp(song.energy)/2, .055))*np.diff(d)
-
-
 def frames(analysis, length_percent=100, lanes=3, *, curviness=100):
     """A periodic banked racing deck from the song's beats, notes and energy. Pure."""
     song = songcourse.Pace(analysis)
@@ -334,7 +319,9 @@ def frames(analysis, length_percent=100, lanes=3, *, curviness=100):
     # of the lap. With no contour keep the left-hand return
     # and the garage apron on the outside of the loop.
     direction = np.sign(lean[lean != 0][0]) if lean.any() else -1.
-    path, rise = _outline(d, _rise(song, d), (apex, direction*lean, span), song, lanes)
+    # Limit grades to 5.5% so the rising outside edge still has room for banking.
+    rise = songcourse.energy_rise(song, d, (PIT, PIT), peak=.055)
+    path, rise = _outline(d, rise, (apex, direction*lean, span), song, lanes)
     path[-1] = 0.
     height = np.r_[0., np.cumsum(rise)]
     grade = rise/abs(np.diff(path))

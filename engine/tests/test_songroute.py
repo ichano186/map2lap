@@ -100,6 +100,29 @@ def hairpins(rows):
 
 
 class SongRoute(unittest.TestCase):
+    def test_flat_preserves_route_bends_and_lane_changes_with_subtle_relief(self):
+        analysis = lively(3, 80.)
+        for value, lanes in ((50, 6), (100, 3), (150, 2)):
+            with self.subTest(curviness=value, lanes=lanes):
+                base = songroute.frames(analysis, 230, True, lanes, curviness=value)
+                rows = songroute.frames(analysis, 230, True, lanes, profile="flat", curviness=value)
+                np.testing.assert_array_equal(rows[:, [0, 1, 3]], base[:, [0, 1, 3]])
+                np.testing.assert_allclose(np.linalg.norm(rows[:, 4:7], axis=1), np.linalg.norm(base[:, 4:7], axis=1))
+                self.assertGreater(np.ptp(rows[:, 2]), .1)
+                self.assertLessEqual(np.ptp(rows[:, 2]), 4.000001)
+                grade = bends(rows)[2]
+                self.assertLess(grade.min(), 0.)
+                self.assertGreater(grade.max(), 0.)
+                self.assertLessEqual(abs(grade).max(), .010001)
+                gates = (rows[:, 0] <= songpit.ACCESS_END) | (rows[:, 0] >= rows[-1, 0]-songroute.FINISH_WIDTH)
+                np.testing.assert_allclose(rows[gates, 2], 0., atol=1e-8)
+
+    def test_flat_keeps_overlapping_gate_straights_level_on_short_clips(self):
+        analysis = dict(duration=2, window_dt=1., energy=[.2, .8])
+        rows = songroute.frames(analysis, profile="flat")
+        np.testing.assert_array_equal(rows, songroute.frames(analysis))
+        np.testing.assert_array_equal(rows[:, 2], 0.)
+
     def test_curviness_changes_steering_at_the_same_stage_length(self):
         counts, steering = [], []
         for seed in range(3):

@@ -442,7 +442,8 @@ def _prepared(folder, asset, stamp):
             current = b""
         opening = hashlib.sha256(current).hexdigest() == meta["model"]["sha256"]
     return {"stamp": (str(folder), stamp), "parts": parts, "materials": native, "recipes": recipes, "car_proxy": proxy,
-            "definitions": model.materials, "pieces": {}, "native_tree": meta.get("native_tree"), "shared_opening": bool(opening)}
+            "definitions": model.materials, "pieces": {}, "native_tree": meta.get("native_tree"), "shared_opening": bool(opening),
+            "shared_scenery": bool(meta.get("native_song"))}
 
 
 def _asset_pieces(ready, collision):
@@ -513,7 +514,7 @@ def _instance_meshes(instance, ready, banked=False):
     if banked:
         if instance["collision"] == "none":
             return []
-        if ready["shared_opening"]:
+        if ready["shared_opening"] or ready["shared_scenery"]:
             parts = [p for p in _asset_pieces(ready, "mesh") if not p["visible"]]
         else:
             parts = [ready["car_proxy"]]
@@ -577,12 +578,15 @@ def _extend(ac, name, scan, objects, models, for_save=False):
             if not ready["shared_opening"]:
                 assets[asset].pop("native_window", None)
                 assets[asset].pop("native_door", None)
-            if for_save and (meta.get("native_car") or ready["shared_opening"]):
+            if for_save and (meta.get("native_car") or ready["shared_opening"] or ready["shared_scenery"]):
                 # The hidden collider can use any material. All artwork is in the shared CSP bank.
                 if not materials:
                     materials.append(kn5.Material("parked_collision", "ksPerPixel", 0, 0, 0, [], []))
                 slots[asset] = [0] * max(1, len(native))
-                bank_geometry += meta["geometry"]["track_cost"]["bytes"]["none"]
+                if ready["shared_scenery"]:
+                    bank_geometry += sum(p["vertices"].nbytes + p["faces"].nbytes for p in _asset_pieces(ready, "none"))
+                else:
+                    bank_geometry += meta["geometry"]["track_cost"]["bytes"]["none"]
                 bank_images.update({name: recipe["bytes"] for name, recipe in recipes.items()})
                 native = []
             for material in native:
@@ -610,7 +614,7 @@ def _extend(ac, name, scan, objects, models, for_save=False):
         if editortownsigns.is_sign(meta):
             listed[instance["id"]]["details"][0].update(asset=editortownsigns.KEY, town_name=meta.get("town_name", editortownsigns.townsignasset.DEFAULT_NAME))
         ready = prepared[asset]
-        banked = bool(for_save and (meta.get("native_car") or ready["shared_opening"]))
+        banked = bool(for_save and (meta.get("native_car") or ready["shared_opening"] or ready["shared_scenery"]))
         key = (asset, ready["stamp"], _json(instance), banked)
         local = previous.get(key)
         if local is None:
@@ -644,7 +648,8 @@ def snapshot_description(meta):
 
 def snapshot(asset):
     """Freeze all semantic import settings and the original GLB before an instance can enter the draft."""
-    meta, raw = objectlibrary.get(asset), objectlibrary.original(asset)
+    meta = objectlibrary.get(asset)
+    raw = None if meta.get("native_song") else objectlibrary.original(asset)
     id, record = snapshot_description(meta)
     return _store_snapshot(asset, raw, id, record)
 
@@ -657,6 +662,9 @@ def _store_snapshot(asset, raw, id, record):
             _verified(destination, id)
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
+            # A song kit only needs to be assembled for the first placement.
+            if raw is None:
+                raw = objectlibrary.original(asset)
             with tempfile.TemporaryDirectory(prefix=".model_", dir=destination.parent) as temporary:
                 ready = Path(temporary, "ready"); (ready / "original").mkdir(parents=True)
                 (ready / "original/model.glb").write_bytes(raw)

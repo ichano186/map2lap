@@ -124,7 +124,7 @@ A snapshot freezes a model package when applied; a stable instance id binds it t
 
 **Built-in objects**:
 Map2Lap’s bundled scenery catalogue prepares model packages on demand. The [object storage label](docs/editor-library.md#how-objects-are-stored-in-a-track)
-identifies TreeFX trees, CSP parked cars and ordinary KN5 meshes.
+identifies TreeFX trees, shared CSP models (cars, song scenery, windows and doors) and ordinary KN5 meshes.
 
 **Custom Shaders Patch (CSP)**:
 The AC extension required for Map2Lap’s track rendering, installed separately in the AC folder. Settings

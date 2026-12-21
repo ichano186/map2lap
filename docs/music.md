@@ -1,6 +1,6 @@
 # Song tracks
 
-A song becomes a Route (point-to-point mountain road) or a Circuit (lap), each in a design
+A song becomes a Route (point-to-point road) or a Circuit (lap), each in a design
 (the world around it). Layout decides timing, lanes and road geometry; design decides surroundings, runoff, tunnels and
 effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 
@@ -11,9 +11,9 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Build a song track: steps, shared racing deck, lanes, design choice | `src/track/songtrack.py` (`build_song`, `BUILD_STEPS`, `DEFAULT_LANES`, `resolve_design`) |
 | Install, marker, listing, energy windows for the preview | `src/app/musictrack.py`, marker `data/map2lap_music.json` |
 | Melody notes of an import | `app/songnotes.py` → `notes.json` |
-| Route: melody steers the bends, elevation profiles | `track/songroute.py` |
+| Route profiles, melody steering, gate widths | `track/songroute.py` |
 | Circuit: apexes on musical accents, closing the lap | `track/songrace.py` |
-| Shared timing, banking and lane changes | `track/songcourse.py` |
+| Shared timing, banking, lane changes and energy-based elevation | `track/songcourse.py` |
 | Presets and playback of older installs | `track/songpresets.py` (`PRESETS`, `PLAYBACK`) |
 | Space | `track/songspace.py` (shipyard, asteroid belt and solar observatory), `map2lap_orbital.lua` (bearings, running lights and mirror) |
 | Sky, planets, orbit debris | `track/songsky.py`, `track/songorbit.py`, `src/track/map2lap_moon.lua`; textures baked by `tools/planet_textures.py` |
@@ -66,6 +66,9 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
   Circuit selects fewer bar accents or extra beat peaks and scales the heading changes before closing the lap.
   Keep the radius and clearance checks for every setting. At 100% use the original plan and omit the field
   from the export so identical rebuilds keep their AC folder.
+- All Route elevation profiles share the same horizontal centreline, banking and lane changes.
+  Flat uses the Circuit energy curve for height alone, with at most 1% grade and 4 m between the
+  lowest and highest points. The Radio packet carries the four profiles in `songroute.RADIO_PROFILES`.
 - Only Route and Circuit can be generated. Installed Highway loops still have lap timing and playback in My tracks.
 - City buildings start at full height. `songskyline.py` combines distant walls, roofs and luminous panels
   into one mesh per block of streets. Close and distant views use the same positions and colours.
