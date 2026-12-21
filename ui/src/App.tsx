@@ -398,7 +398,7 @@ export function App() {
           }} choice={shownEditTrack} status={editStatus} hidden={tab !== "edit"} fileRef={setFileHost} savedRef={setSavedHost} toolsRef={setToolsHost} onChoose={setEditTrack}
             importing={kunosImport.importing} onImport={() => void kunosImport.run(shownEditTrack, editorTrack?.title ?? shownEditTrack)} />
 
-          <Multiplayer visible={tab === "multiplayer"} sessionHost={sessionHost} acOk={acOk} settings={() => openInstallation("ac")}
+          <Multiplayer visible={tab === "multiplayer"} quietWhenIdle={studio} sessionHost={sessionHost} acOk={acOk} settings={() => openInstallation("ac")}
             previewInstall={officialMap && raceMode === "3d" && !sceneTrack ? raceCourse : undefined}
             dismissPreviewInstall={() => setRaceMode("auto")} details={raceDetails} onTrack={showRaceTrack} localTrack={raceTrack} live={live}
             kind={multiplayerKind} onKind={kind => { setMultiplayerKind(kind); setRaceMode("auto"); }} middle={lobbyList} />
@@ -496,7 +496,7 @@ export function App() {
             aria-labelledby={tab === "new" ? "new-tab-studio" : undefined} className={styles.studio} hidden={!studio}>
             {studioSeen && studioHost && <ErrorBoundary message="Track Studio could not start">
               <Suspense fallback={<div className="empty">Loading Track Studio…</div>}>
-                <TrackStudio active={studio && !settingsOpen && !feedbackOpen} panel={studioHost} />
+                <TrackStudio active={studio && !settingsOpen && !feedbackOpen} panel={studioHost} memoryGb={controls.memoryGb} />
               </Suspense>
             </ErrorBoundary>}
           </div>

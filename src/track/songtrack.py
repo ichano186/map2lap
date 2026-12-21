@@ -16,7 +16,7 @@ from app import version
 from scenery import gates
 from track import (kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefarm, songalpinepaving, songalpinepit,
                    songaquarium, songasfalto, songatlas, songbarriers, songbuild, songcassette, songcity, songcourse,
-                   songdesert, songfavelas, songfrontages, songjet, songjungle, songline, songmars, songmorocco,
+                   songdeck, songdesert, songfavelas, songfrontages, songjet, songjungle, songline, songmars, songmorocco,
                    songorbit, songpit, songpresets, songrace, songroute, songrunoff, songscenery, songstructures,
                    songtijuca, songtraffic, songwear, songwet)
 
@@ -55,21 +55,8 @@ def _deck(d, centre, side, forward, texture_length=4., circuit=False, slots=1):
 
 
 def _race_surface(vertices, uv):
-    """Subdivide each racing deck row and its lane atlas across the road. Pure."""
-    # A diagonal across 15 m cuts a twisted lane by centimetres as the bank
-    # reverses. Four strips per half shorten the ridge under each wheel.
-    strips = songline.DECK_STRIPS
-    def refine(values):
-        rows = values.reshape(-1, 3, values.shape[1])
-        t = np.linspace(0., 1., strips+1)[None, :, None]
-        result = rows[:, :1]*(1-t) + rows[:, 2:]*t
-        result[:, strips//2] = rows[:, 1]
-        return result.reshape(-1, values.shape[1])
-
-    width = strips+1
-    starts = np.arange(len(vertices)//3-1)[:,None]*width + np.arange(strips)
-    faces = starts[...,None] + [0,1,width,1,width+1,width]
-    return refine(vertices), refine(uv), faces.reshape(-1,3)
+    """Refine the installed racing deck and lane atlas independently of the scenery. Pure."""
+    return songdeck.Deck(vertices, uv).sample()
 
 
 def _marker(name, position, right, up, forward):
@@ -371,11 +358,8 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             width = np.linalg.norm(deck[:,2]-deck[:,0], axis=1)/pitch
             uv[:,0] = panel_u(width, usual, panels).ravel()
         road_name = "1ROAD_deck_music" if racing else "1ROAD_music_ride"
-        surface = _race_surface(vertices, uv) if racing else (vertices, uv, faces)
-        if scene in songscenery.DAYLIGHT:
-            surface = surface[0], songalpine.edge_inset(surface[1], songline.DECK_STRIPS+1, panels), surface[2]
-        if scene != "favelas":
-            root.children = obj_to_kn5.mesh_nodes(road_name, 0, True, *surface)
+        if not racing:
+            root.children = obj_to_kn5.mesh_nodes(road_name, 0, True, vertices, uv, faces)
         grid, pit = [], None
         if racing:
             step("song_terrain")
@@ -392,7 +376,11 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 zones = songmorocco.quarters(pit, layout)
             if world == "favelas":
                 zones = songfavelas.forest(pit, layout, seed)
-                root.children = songasfalto.deck(surface, zones, seed, circuit)
+            inset = partial(songalpine.edge_inset, strips=songdeck.STRIPS+1, panels=panels)
+            surface = songdeck.Deck(vertices, uv, atlas_width=pitch*panels if changing_width else None,
+                                    inset=inset if scene in songscenery.DAYLIGHT else None)
+            root.children = (songasfalto.deck(surface, zones, seed, circuit) if world == "favelas"
+                             else songdeck.mesh_nodes(surface))
             if world in ("morocco", "favelas"):
                 town = songmorocco if world == "morocco" else songfavelas
                 narrow = town.runoff(pit, field, zones)
@@ -600,7 +588,9 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
         step("song_files")
         root.children.extend(_markers(centre, side, up, forward, d, circuit, grid, pit))
         model = folder / (name + ".kn5")
-        kn5.write(model, textures, materials, root)
+        # Write one node at a time. A second full copy of the tyre mesh would
+        # otherwise be resident alongside all the scenery during serialisation.
+        kn5.write_streamed(model, textures, materials, root, [], 0)
         say(f"Track file: {model.stat().st_size/1e6:.1f} MB")
         surface_config = surfaces(scene) if racing else make_track_folder.SURFACES
         if racing:

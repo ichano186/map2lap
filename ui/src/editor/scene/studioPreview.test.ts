@@ -1,4 +1,5 @@
 import {expect, test} from "bun:test";
+import {indexAt} from "../../studio/curves";
 import {add, blank, patch, trace} from "../../studio/layout";
 import {profile, setLevel} from "../../studio/profile";
 import {ribbon} from "../../studio/road";
@@ -10,15 +11,90 @@ test("Studio pairs each left and right edge in the preview with the authored ele
   const surface = ribbon(plan,road,profile(plan,road));
   const mesh = courseGeometry(surface,1);
   const pos = mesh.getAttribute("position");
-  const i = 2*(surface.parts[0].rows.length-1);
+  const i = pos.array.findIndex((v,j)=>j%51===0 && v===120)/3;
+  expect(i).toBeGreaterThan(0);
   expect(pos.getX(i)).toBeCloseTo(120);
   expect(pos.getY(i)).toBeCloseTo(20+8*Math.tan(Math.PI/18));
-  expect(pos.getY(i+1)).toBeCloseTo(20-8*Math.tan(Math.PI/18));
+  expect(pos.getY(i+8)).toBeCloseTo(20);
+  expect(pos.getY(i+16)).toBeCloseTo(20-8*Math.tan(Math.PI/18));
   expect(pos.getZ(i)).toBeCloseTo(-8);
-  expect(pos.getZ(i+1)).toBeCloseTo(8);
-  expect(mesh.index?.count).toBe(6*surface.parts.reduce((n,part)=>n+part.rows.length-1,0));
+  expect(pos.getZ(i+16)).toBeCloseTo(8);
+  expect(pos.getX(i+17)).toBeCloseTo(120);
+  expect(pos.getY(i+17)).toEqual(pos.getY(i));
+  expect(mesh.index?.count).toBe(6*16*(pos.count/17-surface.parts.length));
   expect(mesh.getAttribute("normal").getY(0)).toBeGreaterThan(0);
   mesh.dispose();
+});
+
+test("the asphalt alone has 16 strips and quarter-metre rows even on a steady steep grade",()=>{
+  const plan=setLevel(add(blank(),[{x:0,y:0},{x:120,y:0}]),1,0,24);
+  const road=trace(plan), surface=ribbon(plan,road,profile(plan,road));
+  const mesh=courseGeometry(surface,-1), p=mesh.getAttribute("position");
+  expect(p.count%17).toBe(0);
+  expect(surface.parts[0].rows).toHaveLength(41);
+  for (let j=0;j<=16;j++) expect(p.getZ(j)).toBeCloseTo(-5+j*.625);
+  for (let i=17;i<p.count;i+=17) {
+    const step=Math.hypot(p.getX(i)-p.getX(i-17),p.getY(i)-p.getY(i-17));
+    expect(step).toBeLessThanOrEqual(.25001);
+    expect(step).toBeGreaterThan(.21);
+  }
+  mesh.dispose();
+});
+
+test("the inner rows follow the joint between two straight sections without turning triangles over",()=>{
+  const plan=add(blank(),[{x:0,y:0},{x:90,y:0},{x:180,y:36}]);
+  plan.nodes[0].curve=plan.nodes[1].curve={kind:"line"};
+  const road=trace(plan), surface=ribbon(plan,road,profile(plan,road));
+  const mesh=courseGeometry(surface,-1), p=mesh.getAttribute("position"), faces=mesh.index!.array;
+  let minimum=Infinity;
+  for (let i=0;i<faces.length;i+=3) {
+    const a=faces[i], b=faces[i+1], c=faces[i+2];
+    minimum=Math.min(minimum,(p.getZ(b)-p.getZ(a))*(p.getX(c)-p.getX(a))-
+      (p.getX(b)-p.getX(a))*(p.getZ(c)-p.getZ(a)));
+  }
+  expect(minimum).toBeGreaterThan(0);
+  mesh.dispose();
+});
+
+test("the lighting matches across section boundaries and the lap joint, including a banked crest",()=>{
+  const plan=setLevel(patch(add({...blank(),closed:true},[
+    {x:0,y:0},{x:120,y:-50},{x:180,y:80},{x:70,y:140}]),1,{bank:15}),1,0,24);
+  const road=trace(plan), surface=ribbon(plan,road,profile(plan,road));
+  const mesh=courseGeometry(surface,-1), normal=mesh.getAttribute("normal");
+  for (const end of mesh.userData.ends) {
+    for (let j=0;j<=16;j++) {
+      const a=(end-1)*17+j, b=end*17%normal.count+j;
+      expect(normal.getX(a)).toEqual(normal.getX(b));
+      expect(normal.getY(a)).toEqual(normal.getY(b));
+      expect(normal.getZ(a)).toEqual(normal.getZ(b));
+      expect(Math.hypot(normal.getX(a),normal.getY(a),normal.getZ(a))).toBeCloseTo(1,5);
+      expect(normal.getY(a)).toBeGreaterThan(0);
+    }
+  }
+  mesh.dispose();
+});
+
+test("fine rows sample the actual elevation curve and keep a changing bank against the original shoulders",()=>{
+  const points=add(blank(),[{x:0,y:0},{x:60,y:0},{x:120,y:0}]);
+  const plans=[setLevel(points,1,0,5), patch(points,1,{bank:12})];
+  for (const [k,plan] of plans.entries()) {
+    const road=trace(plan), elevation=profile(plan,road), guide=ribbon(plan,road,elevation);
+    const mesh=courseGeometry(guide,-1), p=mesh.getAttribute("position");
+    const steps:number[]=[];
+    for (let j=17;j<p.count;j+=17) {
+      const x=p.getX(j+8);
+      if (x<30 || x>48) continue;
+      steps.push(x-p.getX(j-9));
+      expect(p.getY(j+8)).toBeCloseTo(elevation.at(x).height,5);
+      const {rows}=guide.parts[0], i=indexAt(rows,x), a=rows[i], b=rows[i+1];
+      const t=(x-a.s)/(b.s-a.s);
+      expect(p.getY(j)).toBeCloseTo((1-t)*(a.h+a.rise)+t*(b.h+b.rise),5);
+      if (k===1) expect(p.getY(j+4)).toBeCloseTo(2.5*Math.tan(Math.PI/15*(x/60)**2*(3-2*x/60)),5);
+    }
+    expect(steps.length).toBeGreaterThan(170);
+    expect(Math.max(...steps)).toBeLessThanOrEqual(.10001);
+    mesh.dispose();
+  }
 });
 
 test("the height curtain meets every centreline row, including narrow dips and banked turns, down to one floor",()=>{
@@ -54,7 +130,7 @@ test("3D elevation colours follow centre height across a banked and selected sec
   expect(col.getX(end)).toEqual(1);
   expect(col.getX(end-1)).toEqual(1);
   expect(col.getZ(end)).toEqual(0);
-  expect(col.getY((col.count-2)/2)).toBeCloseTo(1);
+  expect(col.getY((col.count-1)/2)).toBeCloseTo(1);
   expect(mesh.getAttribute("position").array).toEqual(plain.getAttribute("position").array);
   expect(plain.getAttribute("color").getX(0)).toBeCloseTo(plain.getAttribute("color").getX(end));
   mesh.dispose();

@@ -20,11 +20,14 @@ class CityStreetsTest(unittest.TestCase):
         uv = np.array([[x,v] for v in (0,.125) for x in (0,.5,1.)])
         pos, tex, faces = songtrack._race_surface(rows.reshape(-1,3), uv)
         diagonal = pos[faces[::2,1:]].mean(axis=1)
-        self.assertLess(np.max(abs(diagonal[:,1]-.0014*diagonal[:,0])), .003)
+        # A 1.875 m strip and a 10 cm row shorten the diagonal error to 0.066 mm.
+        self.assertLess(np.max(abs(diagonal[:,1]+.0014*diagonal[:,2]*diagonal[:,0])), .000066)
         np.testing.assert_allclose(tex[:,0], pos[:,0]/30+.5)
         meshes = {"1ROAD_deck_music/0": (None,pos,tex,faces[:7]),
                   "1ROAD_deck_music_1/1": (None,pos,tex,faces[7:])}
-        np.testing.assert_array_equal(songline._deck(meshes), rows)
+        fine = songline._deck(meshes)
+        np.testing.assert_array_equal(fine, pos.reshape(21, 17, 3)[:, [0, 8, 16]])
+        np.testing.assert_array_equal(fine[[0, -1]], rows)
 
     def test_wall_meets_shoulder_and_shops_clear_the_pits(self):
         analysis = dict(duration=96., window_dt=1., energy=[.31]*32+[.96]*32+[.4]*32, bpm=125.)

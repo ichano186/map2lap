@@ -64,11 +64,12 @@ class AsfaltoTest(unittest.TestCase):
                         self.assertLess(float(np.mean(abs(layer - np.asarray(resized)))), tolerance)
 
     def test_patchwork_keeps_the_complete_road_in_order_for_ai(self):
-        from track import songasfalto as street
+        from track import songasfalto as street, songdeck
 
-        surface = songtrack._race_surface(*race()[:2])
+        road = songdeck.Deck(*race()[:2])
+        surface = road.sample()
         forest = [(1950., 2380.)]
-        nodes = street.deck(surface, forest, "rio", circuit=False)
+        nodes = street.deck(road, forest, "rio", circuit=False)
         self.assertEqual({n.material for n in nodes}, {0, 1, 2})
         meshes = {}
         for i, n in enumerate(nodes):
@@ -81,7 +82,11 @@ class AsfaltoTest(unittest.TestCase):
                 self.assertTrue(p[:, 2].min() > -1150. or p[:, 2].max() < -1580.)
             meshes[f"{n.name}/{i}"] = (None, p, uv, faces)
         self.assertEqual(len({n.name for n in nodes}), len(nodes))
-        np.testing.assert_array_equal(songline._deck(meshes), race()[0].reshape(-1, 3, 3).astype("f"))
+        rows = songline._deck(meshes)
+        np.testing.assert_array_equal(rows, surface[0].reshape(-1, 17, 3)[:, [0, 8, 16]].astype("f"))
+        guide = race()[0].reshape(-1, 3, 3)
+        indices = songline._guide_indices(rows, guide[1:-1, 1][:, [0, 2]], False)
+        np.testing.assert_array_equal(rows[indices], guide.astype("f"))
         recovered = np.concatenate([uv[faces] for _, _, uv, faces in meshes.values()])
         np.testing.assert_allclose(recovered, surface[1][surface[2]]*[1., -1.], atol=1e-5)
         self.assertTrue(any(n.material == street.STONE and np.ptp(n.vertices["pos"][:, 2]) >= 65. for n in nodes))

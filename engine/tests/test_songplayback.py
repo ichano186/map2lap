@@ -284,10 +284,16 @@ complete(0,72000,true,0,1); assert(#messages==count)
             np.testing.assert_allclose(np.linalg.norm(detail["normal"], axis=1), 1., atol=1e-6)
             # AC probes the road at the centre and 60 cm to either side. On
             # the straight grid all three used to land on one transverse join.
+            from track import songline
+            deck = songline._deck(inputs[2])
             joints = fastlane._distances(inputs[0])
             grid = (metres > joints[-1] - 100.) & (metres > 0.)
             self.assertTrue(grid.any())
             self.assertGreater(np.abs(metres[grid, None] - joints).min(), .1)
+            # Keep the short physical rows off the AI samples too. The final
+            # 100 m of the lap are the straight grid and run along minus Z.
+            z = deck[-500:, 1, 2]
+            self.assertGreater(np.abs(points["pos"][grid, None, 2] - z).min(), .04)
             for i in range(3):
                 hits, _ = fastlane._gate_crossings(np.vstack([points["pos"], points["pos"][0]])[:, [0, 2]],
                                                    inputs[1], f"AC_TIME_{i}")

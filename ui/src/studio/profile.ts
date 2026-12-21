@@ -1,5 +1,5 @@
 import {clamp, indexAt, station, type Route} from "./curves";
-import {isLap, type Layout, type Level} from "./layout";
+import {isLap, type Layout, type Level, type TrackShape} from "./layout";
 
 export interface HeightKey extends Level {s: number}
 
@@ -14,7 +14,7 @@ export function dropLevel(plan: Layout, key: Level): Layout {
   return {...plan, levels:plan.levels.filter(k => k.node !== key.node || k.t !== key.t)};
 }
 
-function heightKeys(plan: Layout, road: Route) {
+function heightKeys(plan: TrackShape, road: Route) {
   const keys: HeightKey[] = [];
   if (!road.length) return keys;
   const indices = new Map(plan.nodes.map((node, i) => [node.id, i]));
@@ -41,7 +41,7 @@ function slope(a: number, b: number) {
 }
 
 /** Elevation and instantaneous grade over horizontal travel, with a continuous seam for laps. Pure. */
-export function profile(plan: Layout, road: Route) {
+export function profile(plan: TrackShape, road: Route) {
   const keys = heightKeys(plan, road);
   const secants = keys.slice(1).map((b, i) => (b.h - keys[i].h) / (b.s - keys[i].s || 1));
   const seam = slope(secants[0], secants.at(-1)!);

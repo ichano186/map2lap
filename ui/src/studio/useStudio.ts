@@ -4,6 +4,7 @@ import {blank, count, isLap, remove, split, trace, type Layout, type Level} from
 import {ribbon} from "./road";
 import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
+import {DEFAULT_TERRAIN} from "./landscape";
 import {dropLevel, profile} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
 
@@ -48,7 +49,7 @@ function download(plan: Layout) {
 }
 
 /** Browser-owned editing session. Geometry, history, undo and file I/O never wait for an API. */
-export function useStudio(active: boolean) {
+export function useStudio(active: boolean,memoryGb:number) {
   const [initial] = useState(restore);
   const [timeline, dispatch] = useReducer(edit, initial.plan, history);
   const [selection, select] = useState<Selection>(null);
@@ -58,17 +59,41 @@ export function useStudio(active: boolean) {
   const [cursor, setCursor] = useState<number | null>(null);
   const [heightMode, setHeightMode] = useStored("map2lap.studio.elevation","on",["on","off"] as const);
   const [gridMode, setGridMode] = useStored("map2lap.studio.heightGrid","on",["on","off"] as const);
-  const showHeights = heightMode==="on", showGrid = gridMode==="on";
-  const toggleHeights = () => setHeightMode(showHeights ? "off" : "on");
-  const toggleGrid = () => setGridMode(showGrid ? "off" : "on");
-  const [preview3D, setPreview3D] = useState(false);
+  const [designMode,setDesignMode]=useState(false);
+  const [layout3D,setLayout3D]=useState(false);
+  const [design3D,setDesign3D]=useState(true);
+  const [designHeights,setDesignHeights]=useState(false);
+  const [terrainVisible,setTerrainVisible]=useState(!!(initial.plan.terrain || initial.plan.fastDesign));
   const [fit, fitView] = useReducer((n: number) => n+1, 0);
   const lastSaved = useRef(initial.plan);
   const plan = timeline.draft;
-  const road = useMemo(() => trace(plan), [plan]);
-  const elevation = useMemo(() => profile(plan, road), [plan, road]);
+  // Terrain sliders and name edits leave the sampled road and its triangulation intact.
+  const {nodes,levels,width,closed,datum}=plan;
+  const shape=useMemo(()=>({nodes,levels,width,closed,datum}),[nodes,levels,width,closed,datum]);
+  const road = useMemo(() => trace(shape), [shape]);
+  const elevation = useMemo(() => profile(shape, road), [shape, road]);
   const heightScale = useMemo(()=>heightRange(elevation.keys),[elevation]);
-  const surface = useMemo(() => ribbon(plan, road, elevation), [plan, road, elevation]);
+  const surface = useMemo(() => ribbon(shape, road, elevation), [shape, road, elevation]);
+  const design=designMode && !!road.length;
+  const preview3D=!!road.length && (design ? design3D : layout3D);
+  const setPreview3D=design ? setDesign3D : setLayout3D;
+  const showTerrain=!!road.length && (design || terrainVisible);
+  const terrain=plan.terrain ?? DEFAULT_TERRAIN;
+  const showHeights=design ? designHeights : heightMode==="on";
+  const showGrid=gridMode==="on" && !showTerrain;
+  const toggleHeights=()=>design ? setDesignHeights(!designHeights) : setHeightMode(showHeights ? "off" : "on");
+  const toggleGrid=()=>setGridMode(showGrid ? "off" : "on");
+  const switchMode=(toDesign:boolean)=>{
+    setDesignMode(toDesign);
+    setCursor(null);
+    if (toDesign) {
+      select(null);
+      setTerrainVisible(true);
+      setDesign3D(true);
+      setMoveMode(false);
+      setTool("points");
+    }
+  };
   const selectedNode = selection && "point" in selection ? selection.point : -1;
   const section = selection && "section" in selection ? selection.section : Math.min(selectedNode, count(plan)-1);
   const level = selection && "level" in selection ? selection.level : null;
@@ -114,7 +139,9 @@ export function useStudio(active: boolean) {
     clearSelection();
     setTool("points");
     setMoveMode(false);
-    setPreview3D(false);
+    setDesignMode(false);
+    setTerrainVisible(!!(value.terrain || value.fastDesign));
+    setLayout3D(false);
     change(value);
     fitView();
   };
@@ -165,6 +192,7 @@ export function useStudio(active: boolean) {
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
   return {plan, road, surface, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+    design, switchMode, showTerrain, setTerrainVisible, terrain, memoryGb,
     cursor, setCursor, location, pointStation, moveMode, setMoveMode, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, insert, closed:isLap(plan)};
 }

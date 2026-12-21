@@ -1,5 +1,13 @@
 import type {ElevationProfile, MusicKind, MusicLayout, TimedMode} from "./types";
 
+export const DESIGN_GROUPS = [
+  {label: "Space", designs: ["Alien", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"]},
+  {label: "Earth", designs: ["Alpine", "Favelas", "Morocco"]},
+] as const;
+export type SongDesign = Lowercase<(typeof DESIGN_GROUPS)[number]["designs"][number]>;
+export const SONG_DESIGNS = DESIGN_GROUPS.flatMap(group => [...group.designs]);
+export const designKey = (label: typeof SONG_DESIGNS[number]) => label.toLowerCase() as SongDesign;
+
 export const ELEVATION_PROFILES: Record<ElevationProfile, {label: string; hint: string}> = {
   mountain: {label: "Mountain", hint: "Mostly uphill. Up to 16% uphill and 4% downhill."},
   downhill: {label: "Downhill", hint: "Mostly downhill. Up to 12% downhill and 4% uphill."},

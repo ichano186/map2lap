@@ -1,5 +1,5 @@
 import {curveAt, dot, minus, mul, plus, right, sectionAt, unit, type Sample, type Route, type Vec} from "./curves";
-import {crossSection, isLap, type Layout} from "./layout";
+import {crossSection, isLap, type TrackShape} from "./layout";
 import type {Elevation} from "./profile";
 
 export interface Row extends Vec {
@@ -8,11 +8,13 @@ export interface Row extends Vec {
   right: Vec;
   h: number;
   rise: number;
+  grade: number;
+  crossSlope: number;
 }
 
 /** One shared strip for both views. Positive banking raises the left edge in driving direction.
  * Join different explicit curves on their bisector so neighbouring sections share the same end row. Pure. */
-export function ribbon(plan: Layout, road: Route, profile: Elevation) {
+export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
   let length = 0, maxGrade = 0;
   const {sections} = road;
   const extra = new Map<number,Sample[]>();
@@ -45,7 +47,8 @@ export function ribbon(plan: Layout, road: Route, profile: Elevation) {
         }
       }
       const offset = mul(normal,width/2), {height:h, grade} = profile.at(p.s);
-      const row = {...p, left:minus(p,offset), right:plus(p,offset), h, rise:Math.tan(bank*Math.PI/180)*width/2};
+      const crossSlope = Math.tan(bank*Math.PI/180);
+      const row = {...p, left:minus(p,offset), right:plus(p,offset), h, grade, crossSlope, rise:crossSlope*width/2};
       if (prev) length += Math.hypot(p.s-prev.s, h-prev.h);
       prev = row;
       maxGrade = Math.max(maxGrade,Math.abs(grade));
@@ -53,7 +56,8 @@ export function ribbon(plan: Layout, road: Route, profile: Elevation) {
     });
     return {rows, radius, tooTight:tight};
   });
-  return {parts,length,maxGrade};
+  return {parts,length,maxGrade,plan,road};
 }
 
 export type Ribbon = ReturnType<typeof ribbon>;
+export type RoadGuide = Pick<Ribbon,"parts"|"length">;

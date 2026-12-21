@@ -4,7 +4,7 @@ import {get} from "../api";
 import {fmtSize} from "../format";
 import type {RadioDrive} from "../hooks/usePlay";
 import {useStored} from "../hooks/useStored";
-import {DEFAULT_LANES, DEFAULT_LENGTH, ELEVATION_PROFILES, KIND_LABELS, LAYOUTS, LENGTH_LABELS, lanesLabel, legacyLanes, lengthPercent, settingLabel} from "../musicSettings";
+import {DEFAULT_LANES, DEFAULT_LENGTH, DESIGN_GROUPS, ELEVATION_PROFILES, KIND_LABELS, LAYOUTS, LENGTH_LABELS, SONG_DESIGNS, lanesLabel, legacyLanes, lengthPercent, settingLabel} from "../musicSettings";
 import type {BestLap, BuildStatus, ElevationProfile, MusicLayout as Layout, SongChoice, SongDrive} from "../types";
 import {CarSelect, usePlayCar} from "./CarSelect";
 import {OptionSwitch} from "./OptionSwitch";
@@ -15,10 +15,6 @@ interface LayoutInfo {setting: string; design?: string; profile?: ElevationProfi
                       built?: number; kn5_bytes?: number; best_lap?: BestLap}
 type Variants = Partial<Record<string, Partial<Record<Layout, LayoutInfo & {name: string}>>>>;
 interface Song {variants?: Variants; planet?: string; id: string; title: string; duration?: number; bpm?: number; track?: string; circuit?: string; route_info?: LayoutInfo; circuit_info?: LayoutInfo}
-const designGroups = [
-  {label: "Space", designs: ["Alien", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"]},
-  {label: "Earth", designs: ["Alpine", "Favelas", "Morocco"]},
-];
 const layouts = LAYOUTS.map(([key]) => key);
 const fewest = 2, most = 6;
 const maxLength = 500;
@@ -89,7 +85,7 @@ function Stage({song, installed, length, setting, kind, design}: {
   kind: Layout; song?: Song; installed?: string; length?: number; setting?: string; design: string;
 }) {
   const [missingMap, setMissingMap] = useState(false);
-  const caption = [KIND_LABELS[kind], designGroups.flatMap(group => group.designs).find(label => label.toLowerCase() === design),
+  const caption = [KIND_LABELS[kind], SONG_DESIGNS.find(label => label.toLowerCase() === design),
     length && fmtSize({area_m: null, length_m: length}), settingLabel(kind, setting), missingMap && "Layout unavailable"]
     .filter(Boolean).join(" · ");
   return <section className={styles.stage} aria-label="Music track layout">
@@ -415,7 +411,7 @@ export function MusicPane({view, detailsHost, details, status, busy, acOk, start
         <label className="label-row" htmlFor="music-design">Design</label>
         <select id="music-design" value={design} disabled={locked || !song}
                 onChange={event => setDraft({...draft, design: event.target.value})}>
-          {designGroups.map(group => <optgroup key={group.label} label={group.label}>
+          {DESIGN_GROUPS.map(group => <optgroup key={group.label} label={group.label}>
             {group.designs.map(label => <option key={label} value={label.toLowerCase()}>{label}</option>)}
           </optgroup>)}
         </select>

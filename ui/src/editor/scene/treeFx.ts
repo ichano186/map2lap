@@ -5,6 +5,7 @@
 // The track's trees come once when it opens (load); after that each answer of the draft names only the trees it changed (apply):
 // a tree that stays in its cell gets its slot rewritten, one that leaves or joins a cell only has those two batches built anew.
 import * as THREE from "three";
+import {CELL_M, cellOf} from "./instanceCells";
 import {tintSlot} from "./objectTint";
 import {boxMatrix, type FrameFit} from "./objectFrame";
 import type {TreeFxChange, TreeFxTree} from "../types";
@@ -13,7 +14,7 @@ import type {Season} from "./weather";
 
 export type {TreeFxChange, TreeFxTree};
 
-export const CELL_M = 256;
+export {CELL_M, cellOf};
 export const FAR_M = 3600;          // overview: three times the former reach, extending only the cheapest LOD
 const ALPHA_REF = 0.5;              // (obj_to_kn5.ALPHA_REF of the trees)
 
@@ -76,9 +77,6 @@ export function lodAt(distances: number[], distance: number, far = FAR_M) {
   const k = distances.findIndex(d => distance < d);
   return k >= 0 ? k : distance < far ? distances.length - 1 : -1;
 }
-
-/** A cell's key by a place. Pure. */
-export function cellOf(x: number, z: number) { return `${Math.floor(x / CELL_M)},${Math.floor(z / CELL_M)}`; }
 
 /** later's changes after earlier's, as one: a tree's last state counts, one gone and added again is there. Pure. */
 export function mergeChanges(earlier: TreeFxChange | null, later: TreeFxChange): TreeFxChange {

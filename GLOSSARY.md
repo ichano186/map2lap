@@ -11,7 +11,10 @@ _Avoid_: server, the page's server
 
 **Track Studio**
 The browser workspace in New Track for drawing routes and circuits from scratch. Its [layout](docs/track-studio.md)
-stores the editable plan, width, banking and elevation in a local draft or a `.m2l.json` file.
+stores the plan, width, banking, elevation, terrain and optional Fast Design in a local draft or a `.m2l.json` file.
+
+**Fast Design**
+A [Track Studio](docs/track-studio.md#fast-design) recipe that places Song Track scenery on the authored road and terrain. Its variation seed is independent of the hills.
 
 **Editor**:
 The generator page’s 3D tab for inspecting and editing an installed KN5 track. Draft edits become track files on

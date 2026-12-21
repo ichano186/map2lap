@@ -40,6 +40,8 @@ class SongJetTest(unittest.TestCase):
                     self.assertTrue(settings.exists())
                     road = songline._deck({n.name+"/0": (None,n.vertices["pos"],None,n.indices.reshape(-1,3))
                                            for n in nodes.values() if n.name.startswith("1ROAD_deck_music")})
+                    path = np.loadtxt(folder/"data/map2lap_route.txt")
+                    road = road[songline._guide_indices(road, path, kind == "circuit")]
                     self.check_grandstand(nodes, nodes["M2L_GRANDSTAND"], kind, road)
                     self.assertIn("MATERIALS = music_box_light", (ext/"ext_config.ini").read_text())
                     self.assertIn("EMISSIVE=255,0,0,255", settings.read_text())

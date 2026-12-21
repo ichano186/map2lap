@@ -9,6 +9,7 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | What | Where |
 |---|---|
 | Build a song track: steps, shared racing deck, lanes, design choice | `src/track/songtrack.py` (`build_song`, `BUILD_STEPS`, `DEFAULT_LANES`, `resolve_design`) |
+| Racing mesh, KN5 row splits, streamed Radio launch pad | `track/songdeck.py` |
 | Install, marker, listing, energy windows for the preview | `src/app/musictrack.py`, marker `data/map2lap_music.json` |
 | Melody notes of an import | `app/songnotes.py` → `notes.json` |
 | Route profiles, melody steering, gate widths | `track/songroute.py` |
@@ -69,6 +70,15 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 - All Route elevation profiles share the same horizontal centreline, banking and lane changes.
   Flat uses the Circuit energy curve for height alone, with at most 1% grade and 4 m between the
   lowest and highest points. The Radio packet carries the four profiles in `songroute.RADIO_PROFILES`.
+- `songdeck.Deck` retains the roughly two-metre guide for scenery, paved shoulders, pits, traffic and signs.
+  The driving surface has 16 strips across the width. Its target pitch along the centreline is 25 cm,
+  reduced to 10 cm across crests, dips and changes of grade or cross slope of one percentage point per
+  ten metres. A steady climb keeps the normal pitch. Cubic interpolation smooths the interior while the
+  outside edges stay on the original shoulder chords. Keep these pitches in step with [Track Studio](track-studio.md).
+  Radio keeps its original eight strips and two-metre spacing on the launch pad and streamed pieces.
+- The exporter packs complete rows under the 65,535 vertex limit. Adjacent patches share a row and sample
+  one extra interval for matching normals and tangents, including across changes of paving. Paving regions
+  are assigned on the original guides. The first and last lap rows share lighting across the texture wrap.
 - Only Route and Circuit can be generated. Installed Highway loops still have lap timing and playback in My tracks.
 - City buildings start at full height. `songskyline.py` combines distant walls, roofs and luminous panels
   into one mesh per block of streets. Close and distant views use the same positions and colours.
@@ -219,7 +229,10 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
   bell and its filaments after vertex reordering. Live owns the animation buffers on each streamed piece.
 - **No `1WALL_` mesh name may contain `pit`**: song tracks define the `PIT` surface ([ac-rules.md](ac-rules.md)).
 - **Keep six separate `KS_START_LIGHT_0`…`5` meshes** and `data/startinglights.ini`, so AC drives them with the HUD lamps.
-- **AI points lie between deck rows**: on a transverse triangle join AC's `AISpline::calculateNormals` can crash at load.
+- **AI points lie between deck rows.** On a transverse triangle join AC's `AISpline::calculateNormals` can crash
+  at load. `songline` matches the saved route to the original guides using the shoulder midpoints, fits the
+  line on those guides and places interior samples inside the finer panels. Older two- and eight-strip
+  decks retain their own row spacing.
 - **A changed road takes a new folder number**: AC keeps personal bests by folder name.
 - Keep `rocks` in `map2lap_orbit.json` paired with the textured meshes; older installs read hull colours from the UVs.
 - Live drives: CSP commits collision in the background, so keep retired buffers alive an extra frame. On Proton with

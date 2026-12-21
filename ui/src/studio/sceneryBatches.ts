@@ -1,0 +1,103 @@
+import {cellOf} from "../editor/scene/instanceCells";
+import type {Placement} from "./scenery";
+import type {ModelBank} from "./sceneryCatalog";
+import type {Bounds} from "./terrainField";
+
+/** Project soft contact shadows into the terrain shader, including on steep hillsides. */
+export function shadeMap(items:Placement[],pixels:Uint8Array,{x0,z0,x1,z1}:Bounds,width=Math.sqrt(pixels.length)) {
+  const height=pixels.length/width,sx=width/(x1-x0),sz=height/(z1-z0);
+  pixels.fill(0);
+  for (const {x,z,shade:r} of items) {
+    if (!r) continue;
+    const cx=(x-x0+r*.19)*sx,cz=(z-z0+r*.13)*sz;
+    const rx=Math.max(1,r*sx*1.35),rz=Math.max(1,r*sz*1.24);
+    const coverage=Math.min(1,r*r*sx*sz);
+    for (let j=Math.max(0,Math.floor(cz-rz));j<height && j<=cz+rz;j++) {
+      for (let i=Math.max(0,Math.floor(cx-rx));i<width && i<=cx+rx;i++) {
+        const weight=1-((i+.5-cx)/rx)**2-((j+.5-cz)/rz)**2;
+        if (weight>0) pixels[j*width+i]=Math.min(190,pixels[j*width+i]+130*coverage*weight*weight);
+      }
+    }
+  }
+}
+
+/** Use square metres per pixel in both directions. A square texture turns a tree's shadow
+ * into a long stripe on a narrow stage. Keep the image around one megapixel at most. Pure. */
+export function shadowField(items:Placement[],bounds:Bounds) {
+  const w=bounds.x1-bounds.x0,d=bounds.z1-bounds.z0;
+  const pitch=Math.max(1.5,Math.max(w,d)/4096,Math.sqrt(w*d)/1024);
+  const width=Math.ceil(w/pitch),height=Math.ceil(d/pitch);
+  const pixels=new Uint8Array(width*height);
+  shadeMap(items,pixels,bounds,width);
+  return {pixels,width,height};
+}
+
+export interface InstanceCell {
+  start:number;
+  count:number;
+  x:number;
+  h:number;
+  z:number;
+  radius:number;
+  extent:number;
+}
+export interface InstanceBatch {key:string; cells:InstanceCell[]; matrices:Float32Array}
+export interface SceneryPacket {batches:InstanceBatch[]; trees:number; count:number}
+
+/** Write one column-major transform without constructing a renderer in the worker.
+ * A local Z rotation pitches the rail before the world Y rotation turns it along the road. */
+function write(m:Float32Array,k:number,p:Placement,base:boolean,bank:ModelBank) {
+  const {x,h,z,yaw,scale,stretch=1,tilt=0,foundation=0}=p;
+  const [width,,depth]=bank[p.key].size;
+  const w=base ? width*scale*.92 : scale*stretch;
+  const y=base ? foundation : scale,d=base ? depth*scale*.92 : scale;
+  const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(tilt),v=Math.sin(tilt);
+  m[k]=c*u*w; m[k+1]=v*w; m[k+2]=-s*u*w;
+  m[k+4]=-c*v*y; m[k+5]=u*y; m[k+6]=s*v*y;
+  m[k+8]=s*d; m[k+10]=c*d;
+  m[k+12]=x; m[k+13]=h-(base ? foundation/2 : 0); m[k+14]=z; m[k+15]=1;
+}
+
+function batch(key:string,groups:Map<string,Placement[]>,bank:ModelBank):InstanceBatch {
+  const cells:InstanceCell[]=[];
+  let count=0;
+  for (const group of groups.values()) count+=group.length;
+  const matrices=new Float32Array(count*16);
+  let index=0;
+  for (const group of groups.values()) {
+    const start=index;
+    let x0=Infinity,h0=Infinity,z0=Infinity,x1=-Infinity,h1=-Infinity,z1=-Infinity,extent=0;
+    for (const p of group) {
+      write(matrices,16*index++,p,!key,bank);
+      x0=Math.min(x0,p.x); x1=Math.max(x1,p.x);
+      h0=Math.min(h0,p.h); h1=Math.max(h1,p.h);
+      z0=Math.min(z0,p.z); z1=Math.max(z1,p.z);
+      const [w,h,d]=bank[p.key].size;
+      extent=Math.max(extent,Math.max(w*(p.stretch ?? 1),h,d)*p.scale);
+    }
+    // Include a complete model beyond the outermost foot so that tall canopies stay in view.
+    cells.push({start,count:index-start,x:(x0+x1)/2,h:(h0+h1)/2,z:(z0+z1)/2,extent,
+      radius:.5*Math.hypot(x1-x0,h1-h0,z1-z0)+1.25*extent});
+  }
+  return {key,cells,matrices};
+}
+
+/** Group the worker's transforms into transferable arrays, one range per cell and model.
+ * Crossing a cell boundary with the camera never requires regenerating the landscape. Pure. */
+export function packScenery(items:Placement[],bank:ModelBank):SceneryPacket {
+  const models=new Map<string,Map<string,Placement[]>>();
+  let trees=0;
+  function push(key:string,p:Placement,cell:string) {
+    if (!models.has(key)) models.set(key,new Map());
+    const groups=models.get(key)!;
+    if (!groups.has(cell)) groups.set(cell,[]);
+    groups.get(cell)!.push(p);
+  }
+  for (const item of items) {
+    const cell=cellOf(item.x,item.z);
+    push(item.key,item,cell);
+    if (item.foundation) push("",item,cell);
+    if (item.key.startsWith("tree/")) trees++;
+  }
+  return {batches:Array.from(models,([key,groups])=>batch(key,groups,bank)),trees,count:items.length};
+}

@@ -1,14 +1,20 @@
 import {useRef} from "react";
 import {Seg} from "../components/Seg";
+import {OptionSwitch} from "../components/OptionSwitch";
 import {clamp, curveAt, PHI, suggestedSweep, type Curve} from "./curves";
 import {add, applyCurve, blank, handles, patch, reverse, setStart} from "./layout";
 import {BANK, WIDTH} from "./project";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
+import {LandscapePicker} from "./LandscapePicker";
+import {DesignPicker} from "./DesignPicker";
+import {DEFAULT_DESIGN, DESIGN_LIMITS, type FastDesign} from "./fastDesign";
+import {TERRAIN_LIMITS, type TerrainSettings} from "./landscape";
 import {metres, type Studio} from "./useStudio";
 import styles from "./StudioPanel.module.css";
 
 const modes = [["route","Route"],["circuit","Circuit"]] as const;
+const workspaces = [["layout","Layout"],["design","Design"]] as const;
 const tools = [["points",<><Icon name="points" /> Points</>], ["freehand",<><Icon name="freehand" /> Freehand</>]] as const;
 const shapes = [
   ["auto", "Auto", "M2 16C8 16 7 4 14 4S21 16 28 16"],
@@ -49,6 +55,82 @@ function Slider({label, value, min, max, step = 1, set}: {
     onPointerDown={e => { dragging.current = true; e.currentTarget.setPointerCapture(e.pointerId); }}
     onChange={e => set(e.currentTarget.valueAsNumber, dragging.current)}
     onLostPointerCapture={e => { if (dragging.current) set(e.currentTarget.valueAsNumber,false); dragging.current=false; }} />;
+}
+
+function FastDesignControls({model}:{model:Studio}) {
+  const {plan,change}=model;
+  const active=plan.fastDesign;
+  const apply=(fastDesign?:FastDesign,live=false)=>change({...plan,fastDesign},live);
+  const [min,max]=DESIGN_LIMITS.density;
+  return <section className={styles.block} aria-label="Fast Design">
+    <div className={styles.row}>
+      <h3>Fast Design</h3>
+      {active && <button className={styles.small} aria-label="Remove design" onClick={()=>apply()}>
+        <Icon name="trash" size={14}/>Remove</button>}
+    </div>
+    <DesignPicker world={active?.world} choose={world=>{
+      if (world!==active?.world) apply({...active ?? DEFAULT_DESIGN,world});
+    }}/>
+    {active ? <>
+      <div className={styles.stack}>
+        <div className={styles.row}>Scenery density
+          <NumberBox label="Scenery density" value={active.density} min={min} max={max} step={1} suffix="%"
+            set={density=>apply({...active,density})}/>
+        </div>
+        <Slider label="Adjust scenery density" min={min} max={max} value={active.density}
+          set={(density,live)=>apply({...active,density},live)}/>
+      </div>
+      <div className={styles.row}>
+        Roadside
+        <OptionSwitch label="Roadside" checked={active.roadside} onToggle={()=>apply({...active,roadside:!active.roadside})}/>
+      </div>
+      <div className={styles.row}>
+        <button className={styles.small} onClick={()=>apply({...active,seed:active.seed%DESIGN_LIMITS.seed[1]+1})}>
+          <Icon name="cycle" size={14}/>Shuffle scenery</button>
+        <span className={styles.metrics}>Variation {active.seed}</span>
+      </div>
+    </> : <p className={styles.note}>Add scenery to your terrain. Your road and hills stay as drawn.</p>}
+  </section>;
+}
+
+function TerrainControls({model}:{model:Studio}) {
+  const {plan,terrain,change}=model;
+  const update=(patch:Partial<TerrainSettings>,preview=false)=>change({...plan,terrain:{...terrain,...patch}},preview);
+  const dimension=(key:"width"|"relief"|"scale"|"blend",label:string)=>{
+    const [min,max]=TERRAIN_LIMITS[key];
+    const set=(value:number,live=false)=>update({[key]:value},live);
+    return <div className={styles.stack}>
+      <div className={styles.row}>{label}
+        <NumberBox label={label} value={terrain[key]} min={min} max={max} step={1} suffix="m" set={set}/>
+      </div>
+      <Slider label={"Adjust "+label.toLowerCase()} min={min} max={max} value={terrain[key]} set={set}/>
+    </div>;
+  };
+  return <>
+    <section className={styles.block} aria-label="Terrain">
+      <div className={styles.row}>
+        <h3>Terrain</h3>
+        <button type="button" className={styles.small} aria-label="Reset terrain" disabled={!plan.terrain}
+          onClick={()=>change({...plan,terrain:undefined})}><Icon name="cycle" size={14}/>Reset</button>
+      </div>
+      <LandscapePicker value={terrain.form} choose={form=>{if (terrain.form!==form) update({form});}}/>
+      {dimension("width","Terrain width")}
+      {dimension("blend","Slope width")}
+      <p className={styles.note}>Width extends past the road on both sides. A wider slope softens cuts and embankments.</p>
+    </section>
+    {terrain.form!=="flat" && <section className={styles.block} aria-label="Landform">
+      <div className={styles.row}>
+        <h3>Relief</h3>
+        <button className={styles.icon} aria-label="Previous variation" onClick={()=>update({seed:terrain.seed===1 ? TERRAIN_LIMITS.seed[1] : terrain.seed-1})}>
+          <Icon name="left"/></button>
+        <span className={styles.metrics}>Variation {terrain.seed}</span>
+        <button className={styles.icon} aria-label="Next variation" onClick={()=>update({seed:terrain.seed%TERRAIN_LIMITS.seed[1]+1})}>
+          <Icon name="right"/></button>
+      </div>
+      {dimension("relief","Hill height")}
+      {dimension("scale","Hill size")}
+    </section>}
+  </>;
 }
 
 function Turn({model, shape}: {model:Studio; shape:Extract<Curve,{kind:"arc"|"spiral"}>}) {
@@ -169,9 +251,12 @@ function example() {
 export function StudioPanel({model}: {model:Studio}) {
   const file = useRef<HTMLInputElement>(null);
   const {plan, change, tool, setTool, level, section, selectedNode, select, replace, closed} = model;
-  return <div className={styles.panel} data-studio-controls="">
+  return <div className={styles.panel} data-studio-controls="" data-studio-design={model.design}>
     <div className={styles.row}>
-      <h2>Layout</h2>
+      <Seg choices={workspaces} value={model.design ? "design" : "layout"} className={styles.steps}
+        tabs={{label:"Track Studio tools",buttonPrefix:"studio-tab-",panelPrefix:"studio-tools-"}}
+        disabledChoice={model.road.length ? undefined : "design"}
+        onChoose={step=>model.switchMode(step==="design")}/>
       <button className={styles.icon} aria-label="New layout" title="New layout" onClick={() => replace(blank())}><Icon name="new"/></button>
       <button className={styles.icon} aria-label="Open layout" title="Open layout" onClick={() => file.current?.click()}><Icon name="open"/></button>
       <button className={styles.icon} aria-label="Save layout" title="Save layout file (Ctrl+S)" onClick={model.save}><Icon name="save"/></button>
@@ -185,6 +270,9 @@ export function StudioPanel({model}: {model:Studio}) {
     <input type="text" aria-label="Layout name" placeholder="Layout name" maxLength={120} value={plan.name}
       onChange={e => change({...plan,name:e.target.value},true)}
       onBlur={() => change(plan)} onKeyDown={e => {if (e.key==="Enter") e.currentTarget.blur();}}/>
+    <div role="tabpanel" className={styles.content} id={"studio-tools-"+(model.design ? "design" : "layout")}
+      aria-labelledby={"studio-tab-"+(model.design ? "design" : "layout")}>
+    {model.design ? <><FastDesignControls model={model}/><TerrainControls model={model}/></> : <>
     <Seg choices={modes} value={plan.closed ? "circuit" : "route"} onChoose={mode => {
       if ((mode === "circuit") !== plan.closed) { change({...plan,closed:mode==="circuit"}); select(null); }
     }}/>
@@ -214,6 +302,7 @@ export function StudioPanel({model}: {model:Studio}) {
     </section>
     {section >= 0 && <SectionSettings model={model}/>}
     {selectedNode >= 0 && <PointSettings model={model}/>}
+    </>}
     {level && <section className={styles.block}>
       <div className={styles.row}><h3>Elevation</h3>
         <button className={styles.icon} title="Remove height" aria-label="Remove height" onClick={model.erase}><Icon name="trash"/></button>
@@ -231,5 +320,6 @@ export function StudioPanel({model}: {model:Studio}) {
         <path d="M12 43H56 Q73 42 61 27 Q56 22 67 15 Q76 6 50 5 C42 5 38 24 29 18 Q13 8 6 26 Q1 43 12 43Z" /></svg>
       <span><b>Try an example</b>Summit loop · Circuit</span><Icon name="right" />
     </button>}
+    </div>
   </div>;
 }

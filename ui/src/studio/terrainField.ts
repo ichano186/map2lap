@@ -1,0 +1,129 @@
+import {clamp} from "./curves";
+import {smooth, TERRAIN_LIMITS} from "./landscape";
+import type {RoadGuide, Row} from "./road";
+
+export interface GroundPoint {x:number; z:number; h:number}
+export interface Bounds {x0:number; z0:number; x1:number; z1:number}
+interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number}
+interface Branch extends Bounds {from:number; to:number; left?:Branch; right?:Branch}
+
+/** One pair per row. Walk both sides with the pavement to the right, and cap open routes. Pure. */
+export function roadBoundary(surface:RoadGuide) {
+  const points:GroundPoint[]=[], edges:Edge[]=[], guide:Row[]=[];
+  for (const {rows} of surface.parts) {
+    for (let j=points.length ? 1 : 0;j<rows.length;j++) {
+      const {left,right,h,rise}=rows[j];
+      guide.push(rows[j]);
+      points.push({x:left.x,z:left.y,h:h+rise},{x:right.x,z:right.y,h:h-rise});
+    }
+  }
+  const join=(i:number,j:number)=>{
+    const a=points[i], b=points[j], dx=b.x-a.x, dz=b.z-a.z;
+    if (dx || dz) edges.push({a,b,dx,dz,length2:dx*dx+dz*dz});
+  };
+  for (let i=2;i<points.length;i+=2) {
+    join(i-2,i);
+    join(i+1,i-1);
+  }
+  const last=points.length-2;
+  const open=last>0 && (points[0].x!==points[last].x || points[0].z!==points[last].z ||
+      points[1].x!==points[last+1].x || points[1].z!==points[last+1].z);
+  if (open) {
+    join(1,0);
+    join(last,last+1);
+  }
+  return {points,edges,open,guide};
+}
+
+/** A hierarchy over successive stretches prunes distant bends even on very long, narrow routes. Pure. */
+function tree(edges:Edge[],from:number,to:number):Branch {
+  if (to-from>12) {
+    const mid=(from+to)>>>1, left=tree(edges,from,mid), right=tree(edges,mid,to);
+    return {from,to,left,right,x0:Math.min(left.x0,right.x0),z0:Math.min(left.z0,right.z0),
+      x1:Math.max(left.x1,right.x1),z1:Math.max(left.z1,right.z1)};
+  }
+  let x0=Infinity, x1=-Infinity, z0=Infinity, z1=-Infinity;
+  for (let i=from;i<to;i++) {
+    const {a,b}=edges[i];
+    x0=Math.min(x0,a.x,b.x); x1=Math.max(x1,a.x,b.x);
+    z0=Math.min(z0,a.z,b.z); z1=Math.max(z1,a.z,b.z);
+  }
+  return {from,to,x0,z0,x1,z1};
+}
+
+function boxDistance(b:Bounds,x:number,z:number) {
+  const dx=Math.max(0,b.x0-x,x-b.x1), dz=Math.max(0,b.z0-z,z-b.z1);
+  return dx*dx+dz*dz;
+}
+
+/** Exact distance and interpolated height on the closest banked edge. Negative is under the asphalt. Pure. */
+export function edgeField(edges:Edge[]) {
+  const root=tree(edges,0,edges.length);
+  let best=Infinity, height=0, inside=false, nearX=0, nearZ=0;
+  let oppositeX=0, oppositeZ=0;
+  function visit(branch:Branch,x:number,z:number) {
+    // On the second pass only a bank on the far side of the query can contribute.
+    if (oppositeX || oppositeZ) {
+      const farX=oppositeX>0 ? branch.x1 : branch.x0;
+      const farZ=oppositeZ>0 ? branch.z1 : branch.z0;
+      if ((farX-x)*oppositeX+(farZ-z)*oppositeZ<=0) return;
+    }
+    const {left,right,from,to}=branch;
+    if (left && right) {
+      const a=boxDistance(left,x,z), b=boxDistance(right,x,z);
+      if (Math.min(a,b)<best) visit(a<b ? left : right,x,z);
+      if (Math.max(a,b)<best) visit(a<b ? right : left,x,z);
+      return;
+    }
+    for (let i=from;i<to;i++) {
+      const {a,b,dx,dz,length2}=edges[i], px=x-a.x, pz=z-a.z;
+      const t=clamp((px*dx+pz*dz)/length2,0,1);
+      const ux=px-t*dx, uz=pz-t*dz, d=ux*ux+uz*uz;
+      if (d>=best) continue;
+      if ((oppositeX || oppositeZ) && (ux*oppositeX+uz*oppositeZ>=0 || dx*pz>dz*px)) continue;
+      best=d;
+      nearX=ux;
+      nearZ=uz;
+      height=a.h+(b.h-a.h)*t;
+      inside=dx*pz>dz*px;
+    }
+  }
+  return (x:number,z:number,blend=false)=>{
+    best=Infinity;
+    oppositeX=oppositeZ=0;
+    visit(root,x,z);
+    const d=Math.sqrt(best)*(inside ? -1 : 1), h=height;
+    if (!blend || d<=0 || d>TERRAIN_LIMITS.blend[1]+2) return {d,h};
+    // Interpolate across the middle three quarters of a narrow gap. At its centre the
+    // two banks contribute equally, so changing which one is nearest cannot leave a step.
+    oppositeX=nearX;
+    oppositeZ=nearZ;
+    best=(7*d)**2;
+    visit(root,x,z);
+    const weight=smooth(clamp((d/(d+Math.sqrt(best))-.125)/.75,0,.5));
+    return {d,h:h+(height-h)*weight};
+  };
+}
+
+/** Blur the road levels over roughly a city block. The surrounding land follows long climbs
+ * while a short dip cuts into it and a crest needs a fill. Pure. */
+export function regionalHeight(bounds:Bounds, nearest:ReturnType<typeof edgeField>) {
+  const {x0,z0,x1,z1}=bounds;
+  const cell=Math.max(48,(x1-x0)/64,(z1-z0)/64);
+  const xStart=Math.floor(x0/cell)-3, zStart=Math.floor(z0/cell)-3;
+  const w=Math.ceil(x1/cell)-xStart+4, h=Math.ceil(z1/cell)-zStart+4;
+  let values=new Float64Array(w*h);
+  for (let j=0;j<h;j++) for (let i=0;i<w;i++) {
+    values[j*w+i]=nearest((xStart+i)*cell,(zStart+j)*cell).h;
+  }
+  for (const step of [1,w,1,w]) {
+    const next=values.slice();
+    for (let i=step;i<values.length-step;i++) next[i]=(values[i-step]+2*values[i]+values[i+step])/4;
+    values=next;
+  }
+  return (x:number,z:number)=>{
+    const u=x/cell-xStart, v=z/cell-zStart, i=Math.floor(u), j=Math.floor(v), k=j*w+i;
+    const f=smooth(u-i), g=smooth(v-j);
+    return (values[k]*(1-f)+values[k+1]*f)*(1-g)+(values[k+w]*(1-f)+values[k+w+1]*f)*g;
+  };
+}

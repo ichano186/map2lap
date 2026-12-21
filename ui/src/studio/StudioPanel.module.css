@@ -2,6 +2,11 @@
   scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 12px; font-size: var(--sidebar-label);
   font-variant-numeric: tabular-nums; }
 .panel > * { flex: none; }
+.content { display: flex; flex-direction: column; gap: 12px; }
+.row .steps { flex: 1; background: var(--raised); padding: 3px; border: 1px solid var(--line); border-radius: 9px; margin-right: 4px; }
+.row .steps button { padding: 6px 2px; font-size: 14px; }
+.row .steps button[aria-selected=true] { color: var(--accent); }
+.row .steps > span { top: 0; bottom: 0; height: auto; border-radius: 6px; background: var(--panel); }
 .panel h2, .panel h3 { margin: 0 auto 0 0; font-size: var(--sidebar-heading); font-weight: 650; letter-spacing: -.01em; }
 .panel h3 { font-size: 15px; }
 .panel h3 span { color: var(--muted); font-weight: 400; }

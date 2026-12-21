@@ -6,7 +6,7 @@ import io
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from track import obj_to_kn5, songalpine, songbuild, songline, songorbit, songpit
+from track import songalpine, songbuild, songdeck, songorbit, songpit
 
 # Two normal song tiles per image leave room for long cracks and patched service trenches.
 TILE = 32.
@@ -49,28 +49,9 @@ def _streets(centre, zones, seed, circuit):
 
 
 def deck(surface, zones, seed, circuit):
-    """Split only at material changes, preserving the original face order and normals for songline._deck. Pure."""
-    points, uv, faces = surface
-    strips = songline.DECK_STRIPS
-    centres = points[strips//2::strips+1]
-    materials = _streets(centres, zones, seed, circuit)
-    cuts = np.r_[0, np.flatnonzero(np.diff(materials))+1, len(materials)]
-    # The normal on each material seam needs contributions from both surfaces through a bank change.
-    normals = np.zeros_like(points)
-    per_face = obj_to_kn5.face_normals(points, faces)
-    for k in range(3):
-        np.add.at(normals, faces[:, k], per_face)
-    result = []
-    for a, b in zip(cuts[:-1], cuts[1:]):
-        first, stop = a*(strips+1), (b+1)*(strips+1)
-        batch = obj_to_kn5.mesh_nodes("1ROAD_deck_music", int(materials[a]), True,
-                                      points[first:stop], uv[first:stop],
-                                      faces[2*strips*a:2*strips*b]-first, normals=normals[first:stop])
-        for node in batch:
-            if result:
-                node.name = f"1ROAD_deck_music_{len(result)}"
-            result.append(node)
-    return result
+    """Apply the paving along the race deck without breaking its continuous row order."""
+    materials = _streets(surface.rows[:, 1], zones, seed, circuit)
+    return songdeck.mesh_nodes(surface, materials)
 
 
 def _noise(shape, scale, rng):

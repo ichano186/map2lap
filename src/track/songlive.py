@@ -5,7 +5,7 @@ import shutil
 
 import numpy as np
 
-from track import kn5, make_track_folder, obj_to_kn5, songaquarium, songcassette, songliveworld, songmars, songorbit, songroute, songscenery, songtrack
+from track import kn5, make_track_folder, obj_to_kn5, songaquarium, songcassette, songdeck, songliveworld, songmars, songorbit, songroute, songscenery, songtrack
 
 
 def _edge_materials(root, materials, textures, worlds):
@@ -137,7 +137,7 @@ def start(folder, kind, analysis, *, following=(), rolling=False, **settings):
     road, texture = songtrack._road_material(True, panels, wet=design in ("city", "ocean", "ice"))
     materials = [road]
     root = kn5.Node(1, "map2lap", 1, matrix=tuple(np.eye(4).ravel()))
-    root.children = obj_to_kn5.mesh_nodes("1ROAD_live", 0, True, *songtrack._race_surface(v, uv))
+    root.children = obj_to_kn5.mesh_nodes("1ROAD_live", 0, True, *songdeck.live_grid(v, uv))
     _starter_edges(root, centre, edge, field[:len(centre)], design == "city")
     worlds = {design, *following}
     textures = [texture]

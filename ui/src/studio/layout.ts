@@ -1,5 +1,7 @@
 import {clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepThrough, unit,
   type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
+import type {TerrainSettings} from "./landscape";
+import type {FastDesign} from "./fastDesign";
 
 export interface Knot extends Vec {
   id: number;
@@ -9,20 +11,24 @@ export interface Knot extends Vec {
 }
 /** Anchor to the section's stable start ID, so editing earlier corners never moves this mark to a different bend. */
 export interface Level {node: number; t: number; h: number}
-export interface Layout {
-  version: 1;
-  name: string;
+export interface TrackShape {
   closed: boolean;
   width: number;
-  nextId: number;
   nodes: Knot[];
   levels: Level[];
   datum?: number; // original default height landmark when the lap start moves
 }
+export interface Layout extends TrackShape {
+  version: 1;
+  name: string;
+  nextId: number;
+  terrain?: TerrainSettings;
+  fastDesign?: FastDesign;
+}
 export const blank = (): Layout => ({version: 1, name: "Untitled track", closed: false, width: 10, nextId: 1, nodes: [], levels: []});
-export const isLap = (plan: Layout) => plan.closed && plan.nodes.length >= 3;
-export const next = (plan: Layout, i: number) => (i+1) % plan.nodes.length;
-export const count = (plan: Layout) => Math.max(0, plan.nodes.length - (isLap(plan) ? 0 : 1));
+export const isLap = (plan: TrackShape) => plan.closed && plan.nodes.length >= 3;
+export const next = (plan: TrackShape, i: number) => (i+1) % plan.nodes.length;
+export const count = (plan: TrackShape) => Math.max(0, plan.nodes.length - (isLap(plan) ? 0 : 1));
 
 /** Append clicks and simplified strokes with the same stable anchors. Pure. */
 export function add(plan: Layout, points: Vec[]): Layout {
@@ -47,7 +53,7 @@ function explicit(a: Knot, b: Knot): Geometry | null {
 }
 
 /** Smooth automatic spans share their bisector even when the point spacing is uneven. Pure. */
-export function trace(plan: Layout): Route {
+export function trace(plan: TrackShape): Route {
   const {nodes} = plan, closed = isLap(plan);
   const fixed = nodes.slice(0, count(plan)).map((a, i) => explicit(a, nodes[next(plan, i)]));
   const tangents = nodes.map((p, i) => {
@@ -138,7 +144,7 @@ export function dragHandle(plan: Layout, i: number, side: "out" | "in", to: Vec,
 }
 
 /** Smooth change of road width and bank between authored cross sections. Pure. */
-export function crossSection(plan: Layout, i: number, t: number) {
+export function crossSection(plan: TrackShape, i: number, t: number) {
   const a = plan.nodes[i], b = plan.nodes[next(plan, i)], u = t*t*(3-2*t);
   return {width: (a.width ?? plan.width)*(1-u) + (b.width ?? plan.width)*u,
     bank: (a.bank ?? 0)*(1-u) + (b.bank ?? 0)*u};

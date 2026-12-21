@@ -112,7 +112,7 @@ export const MULTIPLAYER_KINDS: readonly (readonly [MultiplayerKind, string])[] 
 type Props = {
   acOk: boolean; settings: () => void; details: HTMLElement | null; onTrack: (courses: RaceMapCourses) => void; localTrack?: InstalledTrack;
   previewInstall?: MapCourse; dismissPreviewInstall: () => void;
-  live: LiveRace | null; visible: boolean; sessionHost: HTMLElement | null;
+  live: LiveRace | null; visible: boolean; sessionHost: HTMLElement | null; quietWhenIdle?: boolean;
 };
 
 /** The Multiplayer tab: the official races on our server, or lobbies players host on their own PC (the lobby list
@@ -129,7 +129,7 @@ export function Multiplayer({kind, onKind, middle, ...props}: Props & {
 }
 
 /** One official grid subscription owns the global card and the Official tab's race panels. */
-function OfficialRaces({acOk, settings, details, onTrack, localTrack, live, visible, sessionHost, previewInstall, dismissPreviewInstall}: Props) {
+function OfficialRaces({acOk, settings, details, onTrack, localTrack, live, visible, sessionHost, previewInstall, dismissPreviewInstall, quietWhenIdle}: Props) {
   const [grid, setGrid] = useState<Grid | null>(null);
   const [car, setCar] = useState("");
   const [lobbies, setLobbies] = useState<SessionLobby[]>([]);
@@ -261,7 +261,9 @@ function OfficialRaces({acOk, settings, details, onTrack, localTrack, live, visi
 
   useMultiplayerNotice("lobby-build", "Lobby track build failed", lobbies.find(lobby => lobby.build_error)?.build_error);
   useMultiplayerNotice("lobby-host", "Hosting failed", hostError);
-  useMultiplayerNotice("race-offline", "Map2Lap races", offline);
+  // Drawing in Studio works offline. Keep warnings for drivers with a session to join or a download in progress.
+  const idle=!grid?.entry && !grid?.preparing && !ticket && !lobbies.length && !installing && !launched;
+  useMultiplayerNotice("race-offline", "Map2Lap races", quietWhenIdle && idle ? "" : offline);
   useMultiplayerNotice("race-install", "Track installation failed", (previewProgress?.state === "error" && previewProgress.error) || installError);
   const frozen = ticket ?? grid?.preparing;
   const queued = !!grid?.entry;

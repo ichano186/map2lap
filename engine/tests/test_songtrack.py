@@ -76,9 +76,8 @@ class SongTrackTest(unittest.TestCase):
                     for i in range(20):
                         mat = model["materials"][nodes[f"nocol_grid_{i}"].material]
                         self.assertEqual(mat.name, "music_grid_magenta" if i%2 == 0 else "music_grid_cyan")
-                    road = nodes["1ROAD_deck_music"]
-                    pos = road.vertices["pos"]
-                    mesh = {"1ROAD_deck_music": (None, pos, None, road.indices.reshape(-1,3))}
+                    mesh = {n.name: (None, n.vertices["pos"], None, n.indices.reshape(-1, 3))
+                            for n in nodes.values() if re.fullmatch(r"1ROAD_deck_music(?:_\d+)?", n.name)}
                     pit = nodes["1PIT_music_lane"]
                     pit_surface = {"1ROAD_sample": (None, pit.vertices["pos"], None, pit.indices.reshape(-1, 3))}
                     self.assertIn("IS_PITLANE=1", (folder/"data/surfaces.ini").read_text())
@@ -172,11 +171,12 @@ class SongTrackTest(unittest.TestCase):
                     nodes = kn5.read(folder/(archive.stem + ".kn5"))["root"].children
                     deck = deck_rows(nodes)
                     # Long diagonals across a bank transition lift the wheel path between rows.
-                    # Keep each transverse edge within one eighth of the road.
+                    # Check all sixteen strips, including the two tied to the coarser shoulders.
                     limit = np.linalg.norm(deck[:-1, 2]-deck[:-1, 0], axis=1)/8
                     faces = np.concatenate([n.vertices["pos"][n.indices.reshape(-1, 3)] for n in nodes
                                             if re.fullmatch(r"1ROAD_deck_music(?:_\d+)?", n.name)])
                     across = np.linalg.norm(faces[::2, 1]-faces[::2, 0], axis=1).reshape(len(limit), -1)
+                    self.assertEqual(across.shape[1], 16)
                     self.assertTrue(np.all(across <= limit[:, None]+.001), across.max())
                     arrows = [n for n in nodes if n.name.startswith("nocol_music_ideal_")]
                     self.assertGreater(len({n.material for n in arrows}), 2)
@@ -186,6 +186,7 @@ class SongTrackTest(unittest.TestCase):
                     self.assertIn("SCRIPT=map2lap_songline.lua", (folder/"extension/ext_config.ini").read_text())
                     self.assertTrue((folder/"extension/map2lap_songline.lua").is_file())
                     centre = deck[:,1]
+                    metres = np.r_[0., np.linalg.norm(np.diff(centre.astype(float), axis=0), axis=1).cumsum()]
                     side = deck[:,2] - centre
                     half = np.linalg.norm(side, axis=1)
                     right = side / half[:,None]
@@ -204,11 +205,11 @@ class SongTrackTest(unittest.TestCase):
                                 height = delta @ up / np.linalg.norm(up)
                                 self.assertTrue(-.01 < height < .10)
                             offsets.append(x)
-                            stations.append(i)
+                            stations.append(metres[i])
                     self.assertGreater(max(offsets)-min(offsets), 2)
-                    self.assertLessEqual(min(stations), 1)
-                    # Arrows stand 4 m apart and none starts in the last metre: at most 5 m of 2 m rows stay free.
-                    self.assertGreaterEqual(max(stations), len(deck)-4)
+                    # The first guide at or after 2 m carries an arrow, then one every 4 m.
+                    self.assertLessEqual(min(stations), 4.2)
+                    self.assertGreaterEqual(max(stations), metres[-1]-5.2)
 
     def test_banked_road_timed_between_supported_start_and_runout(self):
         from track import songtrack
@@ -362,7 +363,7 @@ class SongTrackTest(unittest.TestCase):
                     self.assertGreaterEqual(at[-1]-at[runs[-1][-1]+1]+at[runs[0][0]], 20*speed/3.6)
 
     def test_mixed_lanes_open_and_merge_with_fixed_lane_pitch_and_edge_guides(self):
-        from track import songpit, songtrack
+        from track import songline, songpit, songtrack
         a = dict(duration=75, window_dt=1., energy=np.repeat([.3,.96,.35],25), bpm=120.)
         with tempfile.TemporaryDirectory() as temp:
             for mixed in (False, True):
@@ -372,9 +373,12 @@ class SongTrackTest(unittest.TestCase):
                 folder = Path(temp, "content/tracks", archive.stem)
                 nodes = kn5.read(folder/(archive.stem+".kn5"))["root"].children
                 points = deck_rows(nodes)
+                path = np.loadtxt(folder/"data/map2lap_route.txt")
+                guides = songline._guide_indices(points, path, False)
+                points = points[guides]
                 centre = points[:,1]
                 width = np.linalg.norm(points[:,2]-points[:,0], axis=1)
-                # The first long quad ends at the gate. Skip the pit exit and the 180 m merge beyond it.
+                # The first guide span ends at the gate. Skip the pit exit and the 180 m merge beyond it.
                 distance = np.cumsum(np.linalg.norm(np.diff(centre[1:], axis=0), axis=1))
                 middle = slice(2+np.searchsorted(distance, songpit.ACCESS_END+180.),
                                2+np.searchsorted(distance, distance[-2]-200.))
@@ -411,7 +415,7 @@ class SongTrackTest(unittest.TestCase):
                 self.assertGreater(np.diff(width).max(), .01)
                 self.assertLess(np.diff(width).min(), -.01)
                 self.assertLess(np.abs(np.diff(width)).max(), .30)
-                u = deck_rows(nodes, "uv")[:, :, 0]
+                u = deck_rows(nodes, "uv")[guides, :, 0]
                 np.testing.assert_allclose(u[:,2]-u[:,0], width/20, atol=.0001)
                 # The third lane opens on the forward side of the double line at u = 2/5.
                 np.testing.assert_allclose(u[width.argmin(),[0,2]], [.2,.6], atol=.0001)

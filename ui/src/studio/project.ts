@@ -1,5 +1,8 @@
 import {distance, project, type Curve, type Vec} from "./curves";
 import {count, next, type Layout} from "./layout";
+import {TERRAIN_LIMITS} from "./landscape";
+import {DESIGN_LIMITS} from "./fastDesign";
+import {designKey, SONG_DESIGNS} from "../musicSettings";
 
 export const STORAGE_KEY = "map2lap.studio.layout.v1";
 // The local draft holds a compact editing recipe. Cap imported point counts before building any sampled arrays.
@@ -54,6 +57,15 @@ export function validate(value: unknown): Layout {
       typeof plan.closed !== "boolean" || !valid(plan.width, ...WIDTH) || !Array.isArray(plan.nodes) ||
       plan.nodes.length > MAX_NODES || !Number.isSafeInteger(plan.nextId) || plan.nextId < 1 ||
       !Array.isArray(plan.levels) || plan.levels.length > MAX_LEVELS) throw invalid;
+  const land = plan.terrain;
+  if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) ||
+      !Number.isInteger(land.seed) || !valid(land.seed,...TERRAIN_LIMITS.seed) ||
+      !valid(land.width,...TERRAIN_LIMITS.width) || !valid(land.relief,...TERRAIN_LIMITS.relief) ||
+      !valid(land.scale,...TERRAIN_LIMITS.scale) || !valid(land.blend,...TERRAIN_LIMITS.blend))) throw invalid;
+  const design=plan.fastDesign;
+  if (design !== undefined && (!design || !SONG_DESIGNS.some(label=>designKey(label)===design.world) ||
+      !Number.isInteger(design.seed) || !valid(design.seed,...DESIGN_LIMITS.seed) ||
+      !valid(design.density,...DESIGN_LIMITS.density) || typeof design.roadside!=="boolean")) throw invalid;
   for (const p of plan.nodes) {
     if (!vec(p) || !validShape(p.curve) || !Number.isSafeInteger(p.id) || ids.has(p.id) ||
         p.id < 1 || p.id >= plan.nextId || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||

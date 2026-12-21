@@ -6,9 +6,9 @@ import re
 import numpy as np
 
 from app import mytracks
-from track import airacing, fastlane, songscenery
+from track import airacing, fastlane, songdeck, songscenery
 
-DECK_STRIPS = 8
+DECK_STRIPS = songdeck.STRIPS
 
 
 def _straight(a, b):
@@ -69,21 +69,70 @@ def _original(model):
         return False
 
 
+def _strip_count(parts):
+    """Count the connected transverse edges of the first row, even across a mesh split. Pure."""
+    # The first triangle of each cell starts on the last cell's right vertex.
+    # After the outer edge, the next pair of faces starts a new row on the left.
+    head = []
+    remaining = 2*DECK_STRIPS
+    for pos, indices in parts:
+        head.append(pos[indices[:remaining, :2]])
+        remaining -= len(head[-1])
+        if not remaining:
+            break
+    edges = np.concatenate(head)[::2]
+    breaks = np.flatnonzero(np.any(edges[:-1, 1] != edges[1:, 0], axis=1))
+    return int(breaks[0]+1) if len(breaks) else len(edges)
+
+
 def _deck(meshes):
-    """Recover left, centre and right vertices from songtrack._deck in face order. Pure."""
-    # KN5 splits can fall inside a row and repeat only some of its vertices.
-    # Older racing decks have two strips. All refined layouts
-    # keep the same centre vertex. Match consecutive cross sections at the joins.
-    faces = np.concatenate([pos[indices] for name, (_, pos, _, indices) in meshes.items()
-                            if re.fullmatch(r"1ROAD_deck_music(?:_\d+)?/\d+", name)])
-    for strips in (2, DECK_STRIPS):
-        if len(faces) % (2*strips):
-            continue
-        pairs = faces.reshape(-1, strips, 2, 3, faces.shape[-1])
-        rows = np.stack((pairs[:,0,0,0], pairs[:,strips//2,0,0], pairs[:,-1,0,1]), axis=1)
-        ends = np.stack((pairs[:,0,0,2], pairs[:,strips//2,0,2], pairs[:,-1,1,1]), axis=1)
-        if np.array_equal(rows[1:], ends[:-1]):
-            return np.concatenate((rows, ends[-1:]))
+    """Recover the three reference points of each physical row in face order. Pure."""
+    parts = [(pos, indices) for name, (_, pos, _, indices) in meshes.items()
+             if re.fullmatch(r"1ROAD_deck_music(?:_\d+)?/\d+", name)]
+    total = sum(len(indices) for _, indices in parts)
+    if not total:
+        return None
+    strips = _strip_count(parts)
+    pitch = 2*strips
+    if strips not in (DECK_STRIPS, 8, 2) or total % pitch:
+        return None
+    # Gather just six corners per span without expanding millions of faces.
+    pos = parts[0][0]
+    rows = np.empty((total//pitch+1, 3, pos.shape[1]), pos.dtype)
+    ends = np.empty_like(rows[:-1])
+    offset = 0
+    for pos, indices in parts:
+        for dest, col, face, vertex in ((rows, 0, 0, 0), (rows, 1, strips, 0), (rows, 2, pitch-2, 1),
+                                        (ends, 0, 0, 2), (ends, 1, strips, 2), (ends, 2, pitch-1, 1)):
+            first = (face-offset) % pitch
+            start = (offset+first)//pitch
+            take = indices[first::pitch, vertex]
+            dest[start:start+len(take), col] = pos[take]
+        offset += len(indices)
+    if np.array_equal(rows[1:-1], ends[:-1]):
+        rows[-1] = ends[-1]
+        return rows
+
+
+def _guide_indices(deck, path, circuit):
+    """Match saved route positions to ordered physical rows including the two Route extensions. Pure."""
+    if len(deck) == len(path)+(0 if circuit else 2):
+        return np.arange(len(deck))
+    # The shoulders follow the exact source chords. KN5 float rounding adds
+    # distance across many short intervals, so restart at each matched guide
+    # instead of accumulating centimetres of error over a long song.
+    axis = (deck[:, 0, fastlane.XZ].astype(float)+deck[:, 2, fastlane.XZ])*.5
+    d = fastlane._distances(axis)
+    mid = (d[1:]+d[:-1])*.5
+    spans = np.linalg.norm(np.diff(path, axis=0, prepend=axis[:1]), axis=1)
+    idx = np.empty(len(path), dtype=np.intp)
+    prev = 0
+    for j, span in enumerate(spans):
+        prev = idx[j] = mid.searchsorted(d[prev]+span)
+    if (np.any(np.diff(idx)<=0) or
+            np.max(np.linalg.norm(deck[idx, 1][:, fastlane.XZ]-path, axis=1)) > fastlane.GRID_XZ_TOL):
+        return None
+    return idx if circuit else np.r_[0, idx, len(deck)-1]
 
 
 def _race_rows(deck, path, grid, circuit):
@@ -95,7 +144,7 @@ def _race_rows(deck, path, grid, circuit):
         rear, _ = fastlane._project(path, metres, grid[0, [12, 14]])
         return deck[:-1], metres, (metres[:-1] >= rear) | (metres[:-1] == 0)
 
-    # The approach and braking area are each a single long quad. Begin a car
+    # The approach and braking area are each a single guide span. Begin a car
     # length behind the rear grid guide and keep a car length off the end wall.
     start = np.linalg.norm(grid[0, [12, 14]] - path[0]) + fastlane.GRID_RUN_IN
     approach = np.linalg.norm(deck[1, 1] - deck[0, 1])
@@ -118,6 +167,37 @@ def _between_rows(values, circuit):
     return np.concatenate((values[:1], middle, values[-1:]))
 
 
+def _inside_panels(deck, guide, path, rows, xyz, metres, circuit):
+    """Transfer the fitted offsets to the interior of actual collision panels. Pure."""
+    source = fastlane._distances(path)
+    if not circuit:
+        approach = np.linalg.norm(deck[guide[1], 1]-deck[0, 1])
+        runout = np.linalg.norm(deck[-1, 1]-deck[guide[-2], 1])
+        source = np.r_[-approach, source, source[-1]+runout]
+    stations = np.interp(np.arange(len(deck)), guide, source)
+    target = _between_rows(metres, circuit)
+    # Even subdivision puts the old midpoint precisely on a new seam. Always
+    # take the following cell at a tie so straight grids keep a uniform pitch.
+    index = np.searchsorted(stations, target, side="right").clip(1, len(deck)-1)
+    middle = slice(1, None if circuit else -1)
+    target[middle] = (stations[index[middle]-1]+stations[index[middle]])*.5
+    t = ((target-stations[index-1])/(stations[index]-stations[index-1]))[:, None, None]
+    sections = deck[index-1]*(1-t)+deck[index]*t
+    centre, side = sections[:, 1], (sections[:, 2]-sections[:, 0])*.5
+    right = fastlane._unit(side)
+    offset = np.sum((xyz-rows[:, 1])*fastlane._unit(rows[:, 2]-rows[:, 0]), axis=1)
+    if circuit:
+        offset = np.r_[offset, offset[0]]
+    lateral = np.interp(target, metres, offset)
+    # Allow for a narrowing panel and asymmetry at a curved shoulder.
+    spans = np.linalg.norm((sections[:, [0, 2]]-centre[:, None])[:, :, fastlane.XZ], axis=2)
+    room = (spans-fastlane.RACING_CLEARANCE)/np.linalg.norm(right[:, fastlane.XZ], axis=1)[:, None]
+    lateral = np.clip(lateral, -room[:, 0], room[:, 1])
+    placed = centre+right*lateral[:, None]
+    widths = np.linalg.norm((sections[:, [0, 2]]-placed[:, None])[:, :, fastlane.XZ], axis=2)
+    return placed, right, widths, target
+
+
 def race_line(model, inputs, circuit):
     """Fit the verified song deck. Fall back to the full collision search on other geometry."""
     path, markers, meshes, mapped, rings, origin, _ = inputs
@@ -125,9 +205,12 @@ def race_line(model, inputs, circuit):
     if mapped or rings or origin or not len(grid) or not _original(model):
         return None
     deck = _deck(meshes)
-    if deck is None or len(deck) != len(path) + (0 if circuit else 2):
+    if deck is None:
         return None
-    sampled = _race_rows(deck, path, grid, circuit)
+    guide = _guide_indices(deck, path, circuit)
+    if guide is None:
+        return None
+    sampled = _race_rows(deck[guide], path, grid, circuit)
     if sampled is None:
         return None
     rows, metres, fixed = sampled
@@ -138,11 +221,14 @@ def race_line(model, inputs, circuit):
     # grid all three can hit the same triangle seam and crash calculateNormals.
     # Sample inside each span, retaining the timing origin or the two open ends.
     # Interpolate the asphalt clearances with the line, excluding pit mouths.
-    widths = np.linalg.norm((rows[:, [0, 2]] - xyz[:, None])[:, :, fastlane.XZ], axis=2)
-    if circuit:
-        # Route metres already include the full lap. Close the fitted geometry too.
-        xyz, right, widths = (np.concatenate((v, v[:1])) for v in (xyz, right, widths))
-    xyz, right, widths, metres = (_between_rows(v, circuit) for v in (xyz, right, widths, metres))
+    if len(guide) != len(deck):
+        xyz, right, widths, metres = _inside_panels(deck, guide, path, rows, xyz, metres, circuit)
+    else:
+        widths = np.linalg.norm((rows[:, [0, 2]] - xyz[:, None])[:, :, fastlane.XZ], axis=2)
+        if circuit:
+            # Route metres already include the full lap. Close the fitted geometry too.
+            xyz, right, widths = (np.concatenate((v, v[:1])) for v in (xyz, right, widths))
+        xyz, right, widths, metres = (_between_rows(v, circuit) for v in (xyz, right, widths, metres))
     _, _, forward, left = fastlane._frame(xyz, circuit)
     normal = np.cross(right, forward)
     slope = -np.sum(normal * left, axis=1) / normal[:, 1]

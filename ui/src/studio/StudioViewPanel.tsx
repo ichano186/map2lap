@@ -11,7 +11,7 @@ const views = [["plan","2D"],["3d","3D"]] as const;
 export function StudioViewPanel({model,preview,drawer,collapse}: {
   model:Studio; preview:boolean; drawer:boolean; collapse:()=>void;
 }) {
-  const {plan,road,surface,elevation,showHeights,showGrid,heightScale} = model;
+  const {plan,road,surface,elevation,showHeights,showGrid,heightScale,showTerrain,design} = model;
   const widths = plan.nodes.map(p=>p.width ?? plan.width);
   const narrow = widths.length ? Math.min(...widths) : plan.width;
   const wide = widths.length ? Math.max(...widths) : plan.width;
@@ -35,10 +35,17 @@ export function StudioViewPanel({model,preview,drawer,collapse}: {
         Elevation
         <OptionSwitch label="Elevation colours" checked={showHeights} onToggle={model.toggleHeights}/>
       </div>
-      <div className={styles.row} data-muted={!preview} title="Show a vertical grid from the 3D road down to ground level">
-        Height grid
-        <OptionSwitch label="Height grid" checked={showGrid && preview} disabled={!preview} onToggle={model.toggleGrid}/>
-      </div>
+      {!design && <>
+        <div className={styles.row} data-muted={!road.length} title="Show the terrain from Design while editing the layout">
+          Terrain
+          <OptionSwitch label="Terrain" checked={showTerrain} disabled={!road.length} onToggle={()=>model.setTerrainVisible(!showTerrain)}/>
+        </div>
+        <div className={styles.row} data-muted={!preview || showTerrain}
+          title={showTerrain ? "Hide the terrain to see the height grid" : "Show a vertical grid from the 3D road down to ground level"}>
+          Height grid
+          <OptionSwitch label="Height grid" checked={showGrid && preview} disabled={!preview || showTerrain} onToggle={model.toggleGrid}/>
+        </div>
+      </>}
     </div>
     <section className={styles.section} aria-label="Track statistics">
       <h3>Track</h3>

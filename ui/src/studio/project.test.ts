@@ -2,9 +2,43 @@ import {expect, test} from "bun:test";
 import {add, applyCurve, blank, dragCurve, movePoint, trace} from "./layout";
 import {PHI} from "./curves";
 import {setLevel} from "./profile";
+import {DEFAULT_TERRAIN} from "./landscape";
 import {decode, edit, history, simplify, validate, type Timeline} from "./project";
 
 const stroke = Array.from({length:301}, (_, x) => ({x, y: 25*Math.sin(x/35) + .4*Math.cos(x)}));
+
+test("Fast Design is independent of the road profile and terrain and validated even on older layouts",()=>{
+  const design={world:"alpine" as const,seed:123,density:80,roadside:true};
+  const plan=setLevel(add(blank(),[stroke[0],stroke[100]]),0,.3,14);
+  const chosen={...plan,fastDesign:design};
+  expect(decode(JSON.stringify(chosen))).toEqual(chosen);
+  const hills={...chosen,terrain:{...DEFAULT_TERRAIN,seed:32}};
+  expect(movePoint(hills,1,stroke[200]).fastDesign).toBe(design);
+  const switched={...hills,fastDesign:{...design,world:"ice" as const}};
+  const undo=edit(edit(history(hills),{commit:switched}),"undo");
+  expect(undo.saved).toEqual(hills);
+  expect(edit(undo,"redo").saved).toEqual(switched);
+  for (const bad of [false,null,{}, {...design,world:"forest"},{...design,world:"constructor"},
+    {...design,density:-1},{...design,density:201},{...design,seed:1.5},{...design,seed:0},
+    {...design,roadside:"true"}]) expect(()=>validate({...plan,fastDesign:bad})).toThrow();
+});
+
+test("terrain settings are optional in old layouts, validated on import and undoable with the track",()=>{
+  const first = add(blank(),[stroke[0],stroke[100]]);
+  expect(decode(JSON.stringify(first))).toEqual(first);
+  const settings = {...DEFAULT_TERRAIN, width:88, form:"ridges" as const, seed:43};
+  const next = {...first, terrain:settings};
+  expect(decode(JSON.stringify(next)).terrain).toEqual(settings);
+  const moved = movePoint(next,1,stroke[80]);
+  expect(moved.terrain).toBe(settings);
+  const h = edit(edit(history(first),{preview:{...first,terrain:DEFAULT_TERRAIN}}),{commit:next});
+  expect(edit(h,"undo").saved).toEqual(first);
+  expect(edit(edit(h,"undo"),"redo").saved).toEqual(next);
+  for (const bad of [null, {}, false, {...settings,width:-1},{...settings,form:"city"},{...settings,relief:Infinity},
+    {...settings,scale:0},{...settings,blend:-1},{...settings,seed:1.5}]) {
+    expect(()=>validate({...first,terrain:bad})).toThrow();
+  }
+});
 
 test("a freehand stroke becomes a small set of regular editable points with the exact endpoints", () => {
   const anchors = simplify(stroke, 4);

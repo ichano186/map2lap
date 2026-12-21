@@ -1,4 +1,6 @@
 import {memo, useEffect, useEffectEvent, useRef, useState} from "react";
+import {ErrorBoundary} from "../components/ErrorBoundary";
+import {StudioPreview} from "./StudioPreview";
 import {curveAt, handlePair, point, sectionAt, type Section, type Vec} from "./curves";
 import {drawStroke, fitCamera, tickStep, zoomAt, type Size} from "./drawing";
 import {trace, type Layout} from "./layout";
@@ -94,6 +96,10 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
   const marker = location !== null && road.sections.length ? sectionAt(road,location).position : null;
   const zoomBy = (factor:number) => move(zoomAt(camera,{x:cx,y:cy},size,factor));
   return <>
+    {(model.preview3D || model.showTerrain) && <ErrorBoundary message="Preview unavailable">
+      <StudioPreview model={model} planCamera={model.preview3D ? null : camera}/>
+    </ErrorBoundary>}
+    <div className={styles.overlay} hidden={model.preview3D}>
     <svg ref={svg} className={styles.canvas} data-testid="studio-plan" data-tool={tool} data-move={model.moveMode}
       data-elevation={showHeights && !!heightScale} data-thin={plan.width*zoom<6}
       aria-label="Layout plan" {...gestures.events}>
@@ -109,7 +115,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <rect width="100%" height="100%" fill="url(#studio-dots)"/>
       <path d="M-7 0H7 M0 -7V7" transform={"translate("+tx+" "+ty+")"} className={styles.origin}/>
       <g transform={"translate("+tx+" "+ty+") scale("+zoom+")"}>
-        {showHeights && heightScale && <HeightBands surface={surface} range={heightScale}/>}
+        {!model.preview3D && showHeights && heightScale && <HeightBands surface={surface} range={heightScale}/>}
         {road.sections.map((part,i) => <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]}
           index={i} active={i===section} zoom={zoom} width={plan.width}/>)}
         {gestures.ink.length>0 && <Sketch plan={plan} ink={gestures.ink} zoom={zoom} smoothing={model.smoothing}/>}
@@ -130,13 +136,14 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <button title="Zoom in" aria-label="Zoom in" onClick={()=>zoomBy(1.35)}><Icon name="plus"/></button>
       <button title="Fit layout (F)" aria-label="Fit layout" onClick={model.fitView}><Icon name="fit"/></button>
     </div>
+    </div>
   </>;
 }
 
-export function PlanView({model,hidden}: {model:Studio; hidden:boolean}) {
+export function PlanView({model}: {model:Studio}) {
   const host = useRef<HTMLDivElement>(null);
   const size = useSize(host);
-  return <div ref={host} className={styles.view} hidden={hidden}>
+  return <div ref={host} className={styles.view}>
     {size.width>0 && <Canvas key={model.fit} model={model} size={size}/>}
   </div>;
 }
