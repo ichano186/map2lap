@@ -2,7 +2,7 @@
 
 map2lap_roadwear.lua draws the deck once more and scales each finished pixel, so AC's lighting, shadows and the road's
 glow stay. It finds lane and metre in the deck's own UV: u across the lane atlas (songtrack._road_material), v the
-distance / 16, stored negated in the kn5. map2lap_roadwear.png holds one column per atlas lane and one row per row
+distance / tile, stored negated in the kn5. map2lap_roadwear.png holds one column per atlas lane and one row per row
 metres of that distance (row_length): R worn enamel, G swapped cassettes, B the lane lettering (where its word
 begins, see _mask), A 255 minus stardust. The extra column holds the paint tile in G.
 Everything is rare on purpose: the road should look lived in, not damaged.
@@ -10,6 +10,7 @@ Everything is rare on purpose: the road should look lived in, not damaged.
 from dataclasses import dataclass
 import json
 import os
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -250,13 +251,13 @@ def _mask(origin, length, panels, patches, row, marks=(), spans=()):
     return np.uint8(np.round(np.clip(data, 0, 1)*255))
 
 
-def lettering(marks):
+def lettering(marks, warning="SLOW"):
     """Padded square grid of paint tiles, SLOW followed by the kilometre marks in road order."""
     font = ImageFont.truetype(os.path.join(paths.FONTS, "LiberationSans-Bold.ttf"), 300)
     columns = int(np.ceil(np.sqrt(len(marks) + 1)))
     image = Image.new("L", (1024*columns, 320*columns), 0)
     draw = ImageDraw.Draw(image)
-    for tile, label in enumerate(["SLOW"] + [f"{m.km} KM" for m in marks]):
+    for tile, label in enumerate([warning] + [f"{m.km} KM" for m in marks]):
         x, y = tile % columns * 1024, tile // columns * 320
         box = draw.textbbox((0, 0), label, font=font)
         word = Image.new("L", (box[2] - box[0], box[3] - box[1]), 0)
@@ -271,14 +272,18 @@ def lettering(marks):
     return image, columns
 
 
-def write(extension, deck, uv, panels, pitch, ride_distance, analysis, kind, setting, *, wet=False, enamel=True):
+def write(extension, deck, uv, panels, pitch, ride_distance, analysis, kind, setting, *, wet=False, enamel=True,
+          tile=16., dampness=1., warning="SLOW"):
     """Write map2lap_roadwear.png, its lettering and .json for the Space deck into extension; return the patches.
 
     deck: (rows, 3, 3) left, middle and right of each deck row; uv: the deck's UV before the kn5 negates v;
     enamel: False on a road of plain asphalt, which keeps the lettering only: no scratches, cassettes or stardust.
-    pitch: metres per lane; ride_distance: the song frames' distance, without grid approach and runout."""
+    pitch: metres per lane; tile: metres along the road per repeat; dampness: share of the wet reflections.
+    ride_distance: the song frames' distance, without grid approach and runout."""
+    lines = Path(__file__).with_name("map2lap_markings.hlsl")
+    (extension/lines.name).write_bytes(lines.read_bytes())
     rows = np.asarray(uv).reshape(-1, 3, 2)
-    distance = rows[:, 0, 1]*16
+    distance = rows[:, 0, 1]*tile
     right = deck[:, 2] - deck[:, 0]
     right /= np.maximum(np.linalg.norm(right, axis=1), 1e-9)[:, None]
     signed = curvature(distance, deck[:, 1], right)
@@ -294,12 +299,15 @@ def write(extension, deck, uv, panels, pitch, ride_distance, analysis, kind, set
     length = float(distance.max() - origin)
     row = row_length(length)
     marks = kilometres((ride_distance[0], ride_distance[-1]), patches)
-    paint, columns = lettering(marks)
+    paint, columns = lettering(marks, warning)
     paint.save(extension/"map2lap_roadwear_paint.png")
     spans = [_lanes_over(distance, lanes, m.centre - SLOW_LENGTH/2, m.centre + SLOW_LENGTH/2) for m in marks]
     mask = _mask(origin, length, panels, patches, row, marks, spans)
     Image.fromarray(mask).save(extension/"map2lap_roadwear.png")
+    # Omit default fields so rebuilding an existing song preserves its folder and personal bests.
+    options = dict(tile=tile, dampness=dampness) if tile != 16. or dampness != 1. else {}
     (extension/"map2lap_roadwear.json").write_text(json.dumps({
         "panels": panels, "row": row, "origin": origin, "lane": pitch, "columns": columns, "wet": wet,
+        **options,
         "slow": dict(zip(("length", "step", "margin"), (SLOW_LENGTH, *slow_code(row))))}), encoding="utf-8")
     return patches

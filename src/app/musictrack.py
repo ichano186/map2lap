@@ -12,7 +12,7 @@ from zipfile import ZipFile
 
 from app import debugapp, musicsource, mytracks, weather
 from app.paths import SRC
-from track import songalpine, songpresets, songsky
+from track import songalpine, songpresets, songscenery, songsky
 
 MARKER = Path(mytracks.MUSIC_FILE)
 STEADY_LIGHT = "map2lap_steadylight.lua"    # (in a published song track: tools/publish_track.py)
@@ -269,7 +269,6 @@ def install(ac, folder, title, length):
 
 def _own_config(raw):
     """CSP config without the includes and script entries Map2Lap adds at Play. Pure."""
-    from track import songscenery
     raw = re.sub(rb"\[SCRIPT_\.\.\.\]\r?\nSCRIPT=map2lap_\w+\.lua\r?\n", b"", weather.without_config(raw))
     # Keep the original fingerprint when Play repairs an Ocean track's standalone lamps.
     raw = raw.replace(b"\r\n", b"\n")
@@ -537,14 +536,25 @@ def _install_scripts(source, target, names):
 
 def street_visuals(ext, changed):
     """Stage missing graphics data for an installed track or a publish copy. Return the matching scripts."""
+    from track import songrooms
+    songrooms.refresh(ext, changed)
     names = []
+    medina = ext/"map2lap_morocco.kn5"
+    if medina.is_file() and (ext/"map2lap_morocco.json").is_file():
+        from track import songmorocco
+        if updated := songmorocco.refresh_windows(medina):
+            changed[medina] = updated
     lights = ext/"map2lap_wet.json"
-    if lights.is_file() and (ext/"map2lap_roadwear.json").is_file():
+    wear = (ext/"map2lap_roadwear.json").is_file()
+    if wear and (lights.is_file() or ((ext/"map2lap_roadwear.png").is_file() and
+                                     (ext/"map2lap_roadwear_paint.png").is_file())):
+        names.extend(("map2lap_roadwear.lua", "map2lap_markings.hlsl"))
+    if wear and lights.is_file():
         from track import songwet
         if not all((ext/("map2lap_glints."+suffix)).is_file() for suffix in ("json", "png")):
             for name, data in songwet.glints(json.loads(lights.read_bytes())).items():
                 changed[ext/name] = data
-        names.extend(("map2lap_roadwear.lua", "map2lap_wet.hlsl"))
+        names.append("map2lap_wet.hlsl")
     if (ext/"map2lap_neoncity.json").is_file():
         shader = "map2lap_shops.hlsl" if (ext/"map2lap_shops.dds").is_file() else "map2lap_neoncity.hlsl"
         if shader == "map2lap_shops.hlsl" and not (ext/"map2lap_skyline.kn5").is_file():
@@ -582,14 +592,13 @@ def prepare_playback(folder, song_id=None, *, ac=None, preset="space", live=Fals
     original = config.read_bytes() if config.exists() else b""
     lighting = original
     if installed and graphics.space_structures:
-        from track import songscenery
         lighting = songscenery.refresh_lighting(original)
     additions, changed = [], {}
     crew = "map2lap_pitcrew.lua"
     # Use the installed scene even if the song was built before underwater Circuits.
     worlds = {_track_ui(folder).get("map2lap_music_world"), *following}
-    # Underwater and on the daylight Alpine pass there is no starfield: they bring their own sky.
-    starfield = graphics.starfield and not worlds <= {"ocean", "alpine", "morocco"}
+    # Underwater and in daylight landscapes the world brings its own sky.
+    starfield = graphics.starfield and not worlds <= {"ocean", *songscenery.DAYLIGHT}
     names = ["map2lap_soundtrack.lua"]
     if "ice" in worlds or (ext/"map2lap_sand.png").is_file():
         names.append("map2lap_flurry.lua")
@@ -611,7 +620,7 @@ def prepare_playback(folder, song_id=None, *, ac=None, preset="space", live=Fals
         names.append("map2lap_orbital.lua")
         if installed:
             names.append("map2lap_plasma.png")
-    for library in ("map2lap_barriers", "map2lap_runoff", "map2lap_alpine", "map2lap_morocco"):
+    for library in ("map2lap_barriers", "map2lap_runoff", "map2lap_alpine", "map2lap_morocco", "map2lap_favelas"):
         if (ext / (library+".json")).is_file() and (ext / (library+".kn5")).is_file():
             names.append(library+".lua")
     if (ext / "map2lap_alpineair.json").is_file():
@@ -779,7 +788,7 @@ def prepare_live(ac, folder, live, alternatives):
         except ValueError:
             design = songmars.planet(key)
         # Live drives stream the original planets: such a song drives on its automatic planet.
-        if design in ("alpine", "morocco"):
+        if design in songscenery.DAYLIGHT:
             design = songmars.planet(key)
         _, other = musicsource.analysis(key)
         _live_sky(ext, skies, key, index, design)

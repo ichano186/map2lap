@@ -30,6 +30,37 @@ local templates = {song_road=ac.findMeshes('1ROAD_live')}
 local pieces,energy={},0
 if oil then oil.pieces=pieces end
 
+-- The permanent grid and streamed rows use the same lane texture. A piece owns its pass
+-- until its graphics buffers are released. Other decks, barriers and scenery stay untouched.
+local lineShader = io.load(io.relative('map2lap_markings.hlsl')) .. [[
+float4 main(PS_IN pin) {
+  float3 base = txBase.Sample(samAnisotropic, pin.Tex).rgb;
+  float3 target = markings(pin.Tex, base);
+  return float4(lerp(target / max(base, 1e-4), 1, saturate(pin.Fog)), 1);
+}
+]]
+local function linePass(ref)
+  return {mesh=ref, transform='original', async=true, shader=lineShader,
+    textures={txBase='track::track::song_road.png'}, values={gPanels=deckPanels,gLane=4,gTile=16,gMarkings=1}}
+end
+do
+  local gridPass = linePass(templates.song_road)
+  local function paint(pass)
+    if pass and pass.mesh:isVisible() then
+      render.setCullMode(pass.mesh:cullMode())
+      render.mesh(pass)
+    end
+  end
+  local otherDraw = script.draw3D
+  function script.draw3D()
+    if otherDraw then otherDraw() end
+    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
+    render.setBlendMode(render.BlendMode.BlendMultiply)
+    paint(gridPass)
+    for _,piece in pairs(pieces) do paint(piece.linePass) end
+  end
+end
+
 local function csvRow(line)
   local row={}
   for n in line:gmatch('[^,]+') do row[#row+1]=tonumber(n) or n end
@@ -342,6 +373,7 @@ local function mesh(piece,name,vertices,faces,normal,uv)
   local ref=root:createMesh('nocol_'..name..'_'..#piece.graphics..'_'..piece.index,name,v,idx)
   piece.graphics[#piece.graphics+1]=ref
   ref:setMaterialsFrom(templates[name])
+  if name==piece.plan.deck then piece.linePass=linePass(ref) end
   if piece.plan.world=='ocean' and (name==piece.plan.deck or name==piece.plan.ground) then
     ocean.surface(piece,ref,name==piece.plan.ground)
   end
@@ -877,7 +909,7 @@ local function remove(i)
   if piece.road then pendingRemoval[#pendingRemoval+1]=piece end
   if piece.orbital then orbital.remove(piece) end
   -- A pending physics retirement must not retain disposed visual buffers.
-  piece.swimmers,piece.plants,piece.surfaces,piece.shoals=nil,nil,nil,nil
+  piece.swimmers,piece.plants,piece.surfaces,piece.shoals,piece.linePass=nil,nil,nil,nil,nil
   for _,ref in ipairs(piece.graphics) do ref:dispose() end
   pieces[i]=nil
 end

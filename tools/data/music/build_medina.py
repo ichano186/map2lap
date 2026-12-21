@@ -3,7 +3,8 @@
 import subprocess
 import sys
 import tempfile
-from math import cos, pi, sin
+from itertools import pairwise
+from math import cos, dist, pi, sin
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -159,6 +160,7 @@ class Builder:
         self.offset = offset
         self.turn = 0
         self.faces = []
+        self.window_trim = False
 
     def part(self, name):
         import bpy
@@ -167,14 +169,20 @@ class Builder:
             return
         mesh = bpy.data.meshes.new(name)
         points, indices, uv = [], [], []
-        for face, key in self.faces:
+        for face, key, crop in self.faces:
             indices.append(list(range(len(points), len(points) + len(face))))
             points.extend((x, -z, y) for x, y, z in face)
             k = list(PALETTE).index(key)
-            uv.extend(
-                ((k % 8 + 0.025 + 0.95 * u) / 8, 1 - (k // 8 + 0.025 + 0.95 * v) / 4)
-                for u, v in [(0, 1), (0, 0), (1, 0), (1, 1)][: len(face)]
-            )
+            if crop is None:
+                crop = [(0, 1), (0, 0), (1, 0), (1, 1)][: len(face)]
+                if self.window_trim and key in ("walnut", "cedar", "shadow", "dark", "lattice"):
+                    # Sampling a whole 512 px tile on a 10 cm timber picks mips shared
+                    # with its bright neighbours. Crop the grain to the piece's size.
+                    scale = 0.42 if key == "lattice" else 0.22
+                    w = min(0.83, dist(face[1], face[2]) * scale)
+                    h = min(0.83, dist(face[0], face[1]) * scale)
+                    crop = [(0.5 + w * (u - 0.5), 0.5 + h * (v - 0.5)) for u, v in crop]
+            uv.extend(((k % 8 + 0.025 + 0.95 * u) / 8, 1 - (k // 8 + 0.025 + 0.95 * v) / 4) for u, v in crop)
         mesh.from_pydata(points, [], indices)
         mesh.uv_layers.new().data.foreach_set("uv", [v for pair in uv for v in pair])
         mesh.materials.append(self.mat)
@@ -183,44 +191,110 @@ class Builder:
         obj.location = self.offset
         self.faces.clear()
 
-    def face(self, key, *points):
+    def face(self, key, *points, uv=None):
         a, b = round(cos(self.turn * pi / 2)), round(sin(self.turn * pi / 2))
-        self.faces.append(([(a * x - b * z, y, b * x + a * z) for x, y, z in points], key))
+        self.faces.append(([(a * x - b * z, y, b * x + a * z) for x, y, z in points], key, uv))
 
     def panel(self, key, x, y, z, w, h):
         self.face(key, (x - w / 2, y, z), (x - w / 2, y + h, z), (x + w / 2, y + h, z), (x + w / 2, y, z))
 
-    def adobe(self, key, x, y, z, w, h, d, radius=0.13, *, courses=()):
+    def wall(self, key, side, windows, a, b, c, d):
+        """Tile one course around the openings, in the coordinates of the elevation facing the street.
+
+        Each insert is (side, centre, sill, width, height, paint). A pre-modelled frame supplies
+        its own infill. The untouched plaster keeps its original continuous atlas projection.
+        """
+        holes = [
+            (x - w / 2, x + w / 2, y, y + h, fill)
+            for turn, x, y, w, h, fill in windows
+            if turn == side and a[1] < y + h and y < b[1]
+        ]
+        if not holes:
+            self.face(key, a, b, c, d)
+            return
+
+        def lateral(p):
+            return (p[0], p[2], -p[0], -p[2])[side]
+
+        def point(x, y, edge=None):
+            t = (y - a[1]) / (b[1] - a[1])
+            left = tuple(v + t * (w - v) for v, w in zip(a, b))
+            right = tuple(v + t * (w - v) for v, w in zip(d, c))
+            # The corner towers narrow with height. Solve U on the horizontal line at this sill.
+            u = edge if x is None else (x - lateral(left)) / (lateral(right) - lateral(left))
+            assert -1e-6 <= u <= 1 + 1e-6
+            return tuple(v + u * (w - v) for v, w in zip(left, right)), (u, 1 - t)
+
+        def plaster(left, right, y0, y1):
+            p, uv = zip(point(left, y0, 0), point(left, y1, 0), point(right, y1, 1), point(right, y0, 1))
+            # Adjacent inserts, e.g. four zellij panels, have no plaster between them.
+            if max(uv[3][0] - uv[0][0], uv[2][0] - uv[1][0]) < 1e-6:
+                return
+            self.face(key, *p, uv=uv)
+
+        levels = {a[1], b[1]}
+        for left, right, sill, head, fill in holes:
+            assert a[1] <= sill < head <= b[1], (sill, head, a, b)
+            levels.update((sill, head))
+            if fill:
+                self.face(
+                    fill,
+                    *(point(u, v)[0] for u, v in ((left, sill), (left, head), (right, head), (right, sill))),
+                )
+        holes.sort()
+        for low, high in pairwise(sorted(levels)):
+            last = None
+            for left, right, sill, head, _ in holes:
+                if sill <= low and high <= head:
+                    assert last is None or left >= last - 1e-6
+                    plaster(last, left, low, high)
+                    last = right
+            plaster(last, None, low, high)
+
+    def adobe(self, key, x, y, z, w, h, d, radius=0.13, *, courses=(), windows=()):
         """Sun-rounded hand plaster over earth. Keep a continuous course around each soft corner."""
         ring = []
         for j, (sx, sz) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
             for i in range(6):
                 a = pi / 2 * (j + i / 5)
-                ring.append((sx * (w / 2 - radius) + radius * cos(a), sz * (d / 2 - radius) + radius * sin(a)))
+                ring.append(
+                    (sx * (w / 2 - radius) + radius * cos(a), sz * (d / 2 - radius) + radius * sin(a))
+                )
         foot = []
         # Each painted course ends at its absolute height. Shared rings keep the
         # paint in the wall itself, so no second skin can flicker at a distance.
         rings = [(y, 0, key), *((level, 0, paint) for level, paint in courses)]
-        rings.extend(((y + h - radius, 0, key), (y + h - radius * 0.23, radius * 0.25, key), (y + h, radius, key)))
+        rings.extend(
+            ((y + h - radius, 0, key), (y + h - radius * 0.23, radius * 0.25, key), (y + h, radius, key))
+        )
         for k, (level, r, paint) in enumerate(rings):
             top = [(x + u * (1 - 2 * r / w), level, z + v * (1 - 2 * r / d)) for u, v in ring]
             if k:
                 for j in range(len(top)):
-                    self.face(paint, foot[j - 1], top[j - 1], top[j], foot[j])
+                    # Every sixth edge is the straight wall between two rounded corners.
+                    self.wall(
+                        paint,
+                        (j // 6 + 1) % 4,
+                        windows if j % 6 == 0 else (),
+                        foot[j - 1],
+                        top[j - 1],
+                        top[j],
+                        foot[j],
+                    )
             foot = top
         for j in range(len(top)):
             self.face(key, top[j], top[j - 1], (x, y + h, z))
 
-    def box(self, key, x, y, z, w, h, d, taper=1):
+    def box(self, key, x, y, z, w, h, d, taper=1, *, windows=()):
         a, b = w / 2, d / 2
         foot = [(x + i * a, y, z + j * b) for i, j in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
         top = [(x + (u - x) * taper, y + h, z + (v - z) * taper) for u, _, v in foot]
         for j in range(4):
-            self.face(key, foot[j - 1], top[j - 1], top[j], foot[j])
+            self.wall(key, (j - 1) % 4, windows, foot[j - 1], top[j - 1], top[j], foot[j])
         self.face(key, *foot)
         self.face(key, *top[::-1])
 
-    def arch(self, x, y, z, r, trim, fill="shadow"):
+    def arch(self, x, y, z, r, trim, fill="shadow", *, windows=None, wall=None):
         """Recess with a flared horseshoe head, a projecting surround and a deep reveal."""
         a = 1.91
         path = [(sin(t), cos(t)) for t in [-a + 2 * a * i / 28 for i in range(29)]]
@@ -233,8 +307,34 @@ class Builder:
         for i in range(len(path) - 1):
             self.face(trim, inside[i], outer[i], outer[i + 1], inside[i + 1])
             self.face("dark", back[i], inside[i], inside[i + 1], back[i + 1])
-            self.face(fill, back[i], back[i + 1], (x, y + h - 0.34 * r, z - 0.035))
-        self.panel(fill, x, y, z - 0.036, 1.89 * r, h - 0.33 * r)
+            if windows is None:
+                self.face(fill, back[i], back[i + 1], (x, y + h - 0.34 * r, z - 0.035))
+        if windows is None:
+            self.panel(fill, x, y, z - 0.036, 1.89 * r, h - 0.33 * r)
+        else:
+            # Keep one lattice projection across the curved crown and the rectangular body.
+            windows.append((self.turn, x, y, 2 * r, h + r, None))
+
+            def screen(*p):
+                self.face(
+                    fill, *p, uv=[(0.5 + 0.39 * (u - x), 0.5 + 0.39 * (y + (h + r) / 2 - v)) for u, v, _ in p]
+                )
+
+            screen((x - r, y, z), (x - r, y + h, z), (x + r, y + h, z), (x + r, y, z))
+            arc = [(x - r * cos(i * pi / 24), y + h + r * sin(i * pi / 24), z) for i in range(25)]
+            for i in range(24):
+                screen(arc[i], arc[i + 1], (x, y + h, z))
+                corner = (x - r if i < 12 else x + r, y + h + r, z)
+                self.face(
+                    wall,
+                    arc[i + 1],
+                    arc[i],
+                    corner,
+                    uv=[
+                        (0.5 + 0.09 * (u - x), 0.5 + 0.09 * (y + h - v))
+                        for u, v, _ in (arc[i + 1], arc[i], corner)
+                    ],
+                )
         self.box(trim, x, y - 0.095, z - 0.1, 2.58 * r, 0.11, 0.44)
         for s in (-1, 1):
             self.box(trim, x + s * r * 1.05, y, z - 0.13, 0.22 * r, h - 0.32 * r, 0.24)
@@ -242,6 +342,7 @@ class Builder:
 
 
 def house(b, index):
+    b.window_trim = True
     wall, base, trim, floors = [
         ("rose", "clay", "plaster", 3),
         ("ochre", "earth", "cream", 2),
@@ -251,7 +352,7 @@ def house(b, index):
         ("plaster", "rose", "green", 3),
     ][index]
     w, d, h = 10.4, 8.0, 3.18 * floors + 0.55
-    b.adobe(wall, 0, -4, 0, w, h + 4, d, courses=((2.75, base),))
+    windows = []
     b.box(trim, 0, h - 0.19, 0, w + 0.34, 0.23, d + 0.36)
     b.adobe(wall, 0, h, 0, w, 0.68, d)
     b.box(trim, 0, h + 0.66, 0, w + 0.08, 0.11, d + 0.08)
@@ -270,10 +371,14 @@ def house(b, index):
                 if (index + j + floor + s) % 7 == 0:
                     continue
                 if not s and (index + floor) % 2:
-                    b.arch(x, y, z, 0.49, trim, "lattice")
+                    b.arch(x, y, z, 0.49, trim, "lattice", windows=windows, wall=wall)
                 else:
-                    b.panel("shadow", x, y, z - 0.024, 0.88, 1.45)
-                    b.panel("lattice", x, y + 0.16, z - 0.05, 0.77, 1.18)
+                    windows.append((s, x, y, 0.88, 1.45, None))
+                    b.panel("shadow", x, y, z, 0.88, 0.16)
+                    b.panel("shadow", x, y + 1.34, z, 0.88, 0.11)
+                    for side in (-1, 1):
+                        b.panel("shadow", x + side * 0.4125, y + 0.16, z, 0.055, 1.18)
+                    b.panel("lattice", x, y + 0.16, z, 0.77, 1.18)
                     b.box(trim, x, y + 1.43, z - 0.12, 1.1, 0.13, 0.29)
                     if not s:
                         for a in (-1, 1):
@@ -289,9 +394,17 @@ def house(b, index):
                 b.box(trim, x, y - 0.1, z - 0.12, 1.12, 0.13, 0.3)
         if s:
             for j in (-1, 0, 1):
-                b.panel("walnut", j * 2.35, 0.96, z - 0.07, 0.42, 0.86)
+                windows.append((s, j * 2.35, 0.96, 0.42, 0.86, "walnut"))
     b.turn = 0
     b.part("Carved doors, lattices and shutters")
+    # End the inlay at the rounded corners, so its outer edges meet the wall.
+    pitch = (w - 0.26) / 4
+    windows.extend(
+        (0, (i - 1.5) * pitch, h - 0.83, pitch, 0.51, "zellij" if index % 3 == 2 else "diamonds")
+        for i in range(4)
+    )
+    b.adobe(wall, 0, -4, 0, w, h + 4, d, courses=((2.75, base),), windows=windows)
+    b.part("Cut window walls")
     if index in (0, 2, 3, 5):
         x, y = (-1.9 if index % 2 else 1.9), h - 3.52
         b.box("cedar", x, y, -4.58, 5.25, 0.25, 1.28)
@@ -315,8 +428,6 @@ def house(b, index):
     else:
         for i in range(-5, 6):
             b.box("walnut", i * 0.98, h - 0.43, -4.14, 0.19, 0.18, 0.52)
-    for i in range(4):
-        b.panel("zellij" if index % 3 == 2 else "diamonds", i * 2.58 - 3.87, h - 0.83, -4.02, 2.58, 0.51)
     b.part("Roof terrace")
 
 
@@ -369,12 +480,13 @@ def oriel(b, x, y, z, width, trim):
     for u in (-0.37, 0, 0.37):
         b.box("walnut", x + width * u, y - 0.4, z - 0.37, 0.15, 0.46, 0.91, 0.68)
     b.box("cedar", x, y, z - 0.39, width, 0.18, 1.0)
-    b.box("walnut", x, y + 0.16, z - 0.35, width - 0.2, 1.97, 0.78)
+    windows = []
     for k in range(3):
         cx = x + (k - 1) * width * 0.295
-        b.panel("lattice", cx, y + 0.45, z - 0.755, width * 0.26, 1.45)
+        windows.append((0, cx, y + 0.45, width * 0.26, 1.45, "lattice"))
         for j in range(6):
             b.box("cedar", cx, y + 0.52 + j * 0.25, z - 0.78, width * 0.26, 0.037, 0.062)
+    b.box("walnut", x, y + 0.16, z - 0.35, width - 0.2, 1.97, 0.78, windows=windows)
     for j in range(4):
         b.box(trim, x + (j - 1.5) * width * 0.295, y + 0.19, z - 0.79, 0.085, 1.93, 0.085)
     b.box(trim, x, y + 2.06, z - 0.48, width + 0.31, 0.28, 1.23, 0.9)
@@ -382,6 +494,7 @@ def oriel(b, x, y, z, width, trim):
 
 def court(b, spec):
     """A stepped street frontage with a separate side wing, street door and inhabited terrace."""
+    b.window_trim = True
     wall, base, trim, w, n, m, style = spec
     for wing, (x, width, count, z) in enumerate(((w * 0.5 - 5.2, w, n, -4.0), (w * 0.5, 10.4 - w, m, -3.3))):
         h = count * 3.23 + 0.46
@@ -389,17 +502,22 @@ def court(b, spec):
         if style == "fort" and count == 1:
             # The carved frieze of a one-storey wing occupies the trim course.
             courses = (courses[0], (h - 0.94, wall), (h - 0.29, "sebka"))
-        b.adobe(wall, x, -4.0, (4.0 + z) * 0.5, width, h + 4, 4.0 - z, courses=courses)
+        windows = []
         b.box(trim, x, h - 0.24, (4.0 + z) * 0.5, width + 0.22, 0.19, 4.31 - z)
         b.part("Stepped limewashed walls")
         if not wing:
             bays = 3 if style == "arcade" else 1
             for j in range(bays):
                 b.arch(
-                    x + (j - (bays - 1) / 2) * 2.18, 0.06, z - 0.06, 0.88, trim, "door" if j == 0 else "walnut"
+                    x + (j - (bays - 1) / 2) * 2.18,
+                    0.06,
+                    z - 0.06,
+                    0.88,
+                    trim,
+                    "door" if j == 0 else "walnut",
                 )
         else:
-            b.panel("lattice", x, 0.82, z - 0.08, 1.12, 0.87)
+            windows.append((0, x, 0.82, 1.12, 0.87, "lattice"))
             b.box(trim, x, 1.69, z - 0.16, 1.37, 0.14, 0.45)
         for storey in range(1, count):
             level = storey * 3.23 + 0.43
@@ -410,21 +528,25 @@ def court(b, spec):
                 for k in range(number):
                     cx = x + width * ((k + 0.5) / number - 0.5)
                     if style == "fort":
-                        b.panel("shadow", cx, level + 0.34, z - 0.03, 0.46, 1.16)
+                        windows.append((0, cx, level + 0.34, 0.46, 1.16, "shadow"))
                         b.box(base, cx, level + 1.5, z - 0.11, 0.8, 0.18, 0.3)
-                        b.panel("diamonds", cx, level + 1.72, z - 0.03, 0.77, 0.48)
+                        windows.append((0, cx, level + 1.72, 0.77, 0.48, "diamonds"))
                     else:
-                        b.arch(cx, level, z, 0.53, trim, "lattice")
+                        b.arch(cx, level, z, 0.53, trim, "lattice", windows=windows, wall=wall)
                 if style == "arcade" and not wing:
                     gallery(b, x, level, z, width - 0.2)
             # Side alleys and the back of a returned bend see the other elevations.
             for k in (-1, 1):
-                b.turn = 2
-                b.panel("lattice", -x - k * width * 0.24, level + 0.18, -4.03, 0.82, 1.52)
-                b.turn = 0
+                windows.append((2, -x - k * width * 0.24, level + 0.18, 0.82, 1.52, "lattice"))
                 b.box(trim, x + k * width * 0.24, level, 4.07, 1.16, 0.19, 0.32)
-                b.box("walnut", 5.2 if wing else -5.2, level + 0.31, k * 1.94, 0.16, 1.31, 0.69)
+                windows.append((1 if wing else 3, k * 1.94, level + 0.31, 0.69, 1.31, "walnut"))
         b.part("Street entrance and cedar screens")
+        if style == "fort" and count > 1:
+            windows.append((0, x, h - 0.94, width - 0.26, 0.65, "sebka"))
+        elif not wing and style not in ("gable", "fort"):
+            windows.append((0, x, h - 0.7, width - 0.26, 0.41, "zellij"))
+        b.adobe(wall, x, -4.0, (4.0 + z) * 0.5, width, h + 4, 4.0 - z, courses=courses, windows=windows)
+        b.part("Cut window walls")
         if not wing and style == "gable":
             pitched(b, x, h, width, wall, "red" if base == "cobalt" else "tile")
         else:
@@ -442,14 +564,10 @@ def court(b, spec):
                         0.45,
                         0.56,
                     )
-                if count > 1:
-                    b.panel("sebka", x, h - 0.94, z - 0.027, width - 0.2, 0.65)
             elif wing:
                 for j in range(3):
                     b.box("clay", x + (j - 1) * 0.53, h + 0.69, z + 0.34, 0.4, 0.45, 0.4, 0.7)
                     b.box("green", x + (j - 1) * 0.53, h + 1.1, z + 0.34, 0.38, 0.41, 0.35, 0.55)
-            else:
-                b.panel("zellij", x, h - 0.7, z - 0.02, width - 0.12, 0.41)
         b.part("Ridge, roof terrace and parapets")
 
 
@@ -461,6 +579,7 @@ def merlons(b, width, y, key, count, cx=0, cz=0):
 
 
 def kasbah(b):
+    b.window_trim = True
     b.box("earth", 0, -9, 0, 22, 18, 16, 0.91)
     b.box("clay", 0, 8, 2, 15, 5, 10, 0.94)
     b.box("ochre", 0, 12, 2, 15, 0.47, 10)
@@ -468,18 +587,16 @@ def kasbah(b):
     b.arch(0, -0.2, -8.0, 1.43, "sand")
     b.part("Keep")
     for x, z, h in ((-9, -6, 16), (9, -6, 20), (-9, 6, 22), (9, 6, 15)):
-        b.box("clay", x, -9, z, 7, h + 9, 7, 0.72)
+        windows = []
         b.box("earth", x, h - 0.6, z, 5.64, 0.52, 5.64)
         b.box("rose", x, h - 0.2, z, 5.74, 0.35, 5.74)
         merlons(b, 5.0, h, "rose", 5, x, z)
-        for a in range(4):
-            b.turn = a
-            u, v = [(x, z), (z, -x), (-x, -z), (-z, x)][a]
-            b.panel("sebka", u, h - 3.38, v - 2.67, 4.5, 2.8)
+        for a, u in enumerate((x, z, -x, -z)):
+            windows.append((a, u, h - 3.38, 4.5, 2.8, "sebka"))
             for i in (-1, 0, 1):
-                b.panel("dark", u + 1.2 * i, h - 5.3, v - 2.77, 0.36, 1.16)
-                b.panel("dark", u + 1.2 * i, h - 9, v - 2.91, 0.28, 1.0)
-        b.turn = 0
+                windows.append((a, u + 1.2 * i, h - 5.3, 0.36, 1.16, "dark"))
+                windows.append((a, u + 1.2 * i, h - 9, 0.28, 1.0, "dark"))
+        b.box("clay", x, -9, z, 7, h + 9, 7, 0.72, windows=windows)
         b.part("Battered corner tower")
 
 
@@ -651,10 +768,11 @@ def hamlet(b, index):
     from random import Random
 
     rng = Random(index)
+    b.window_trim = True
     wall, parapet = [("clay", "rose"), ("earth", "clay"), ("rose", "ivory"), ("ochre", "clay")][index]
     floors = [2, 3, 1, 2][index]
     h = floors * 2.9
-    b.adobe(wall, 0, -8, 0, 10, h + 8, 8, 0.23)
+    windows = []
     b.adobe("stone", 0, -7.95, 0, 10.17, 8.48, 8.14)
     b.adobe(parapet, 0, h - 0.2, 0, 10.2, 0.35, 8.2)
     for t in range(4):
@@ -670,19 +788,27 @@ def hamlet(b, index):
                     b.box("dark", 0, 2.16, -d - 0.17, 1.84, 0.17, 0.47)
                 elif rng.random() > 0.23:
                     width = rng.uniform(0.38, 0.87)
-                    b.panel("shadow", u, v, -d - 0.035, width, 0.85)
+                    windows.append((t, u, v, width, 0.85, "shadow"))
                     b.box("cedar", u, v + 0.82, -d - 0.1, width + 0.34, 0.15, 0.23)
                     b.box(parapet, u, v - 0.08, -d - 0.1, width + 0.15, 0.1, 0.23)
         if not t % 2:
             for j in range(-5, 6):
                 b.box("walnut", j * 0.85, h - 0.4, -d - 0.12, 0.13, 0.14, rng.uniform(0.39, 0.75))
     b.turn = 0
+    b.adobe(wall, 0, -8, 0, 10, h + 8, 8, 0.23, windows=windows)
     b.part("Rammed earth, lintels and roof timbers")
     x = 1.88 * (-1) ** index
-    b.adobe(wall, x, h, 1, 5.5, 2.78, 4.7)
+    b.adobe(
+        wall,
+        x,
+        h,
+        1,
+        5.5,
+        2.78,
+        4.7,
+        windows=[(0, x - 0.78, h + 0.1, 1.2, 2.1, "walnut"), (0, x + 1.15, h + 1.33, 0.51, 0.51, "dark")],
+    )
     b.adobe(parapet, x, h + 2.65, 1, 5.8, 0.24, 4.9)
-    b.panel("walnut", x - 0.78, h + 0.1, -1.39, 1.2, 2.1)
-    b.panel("dark", x + 1.15, h + 1.33, -1.4, 0.51, 0.51)
     if index % 2:
         for i in range(11):
             b.box("stone", -x - 1.6 + i * 0.29, h, -1.22, 0.32, 0.25 * (i + 1), 1.2)
@@ -815,6 +941,7 @@ def gravel(b, plant):
         spread = 0.09 + i * 0.018
         height = rng.uniform(0.39, 0.57) - i * 0.014
         key = ("mint", "green", "green", "brass")[i % 4]
+        prev = None
         for j in range(7):
             t = j / 6
             w = (0.07 - 0.068 * t**2) * (1 + 0.24 * sin(t * pi))
@@ -822,7 +949,7 @@ def gravel(b, plant):
             h = height * (1.45 * t - 0.45 * t**3) - 0.025
             line = [(cos(a) * d + sin(a) * k * w, h + abs(k) * w * 0.44, sin(a) * d - cos(a) * k * w)
                     for k in (-1, 0, 1)]
-            if j:
+            if prev is not None:
                 for k in range(2):
                     quad = (prev[k], line[k], line[k + 1], prev[k + 1])
                     b.face(key, *quad)
@@ -839,6 +966,7 @@ def build(sheet):
     image = bpy.data.images.load(sheet)
     image.pack()
     image.filepath = "//medina.jpg"
+    image.packed_files[0].filepath = image.filepath
     for i, role in enumerate(("rose", "ochre", "indigo", "riad", "blue", "peach")):
         house(Builder(role, image, ((i - 2.5) * 12, 0, 0)), i)
     for i, (role, spec) in enumerate(COURTS.items()):
@@ -872,7 +1000,7 @@ def build(sheet):
             view.region_3d.view_location = (0, -21, 9)
             view.region_3d.view_distance = 108.0
     bpy.context.preferences.filepaths.save_version = 0
-    bpy.ops.wm.save_as_mainfile(filepath=str(HERE / "song-medina.blend"), compress=True)
+    bpy.ops.wm.save_as_mainfile(filepath=str(HERE / "song-medina.blend"), compress=True, relative_remap=False)
     for obj in bpy.context.scene.objects:
         obj.location = (0, 0, 0)
     bpy.ops.export_scene.gltf(

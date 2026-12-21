@@ -62,7 +62,7 @@ float4 main(PS_IN pin) {
   float3 normal = normalize(cross(ddx(pin.PosC), ddy(pin.PosC)));
   float3 view = normalize(pin.PosC);
   float grazing = 1-saturate(abs(dot(normal, view)));
-  float2 metres = pin.Tex * float2(gWidth, -16);
+  float2 metres = pin.Tex * float2(gWidth, -gTile);
   float film = saturate(.62 + ripple(metres*float2(.7,.24)) - .18*cos(metres.x*3.77));
   float grain = ripple(metres*float2(6,13));
   float wave = ripple(metres*float2(2,4));
@@ -75,5 +75,14 @@ float4 main(PS_IN pin) {
   float fresnel = .12+.88*pow(grazing, 4);
   float3 sheen = float3(.014,.024,.054)*grazing;
   float strength = (.26+.74*film)*(.94+.7*grain);
+  // Thin damp patches catch a little sky in the dark joints and old tar repairs.
+  // The full City, Ice and Ocean pass still reflects all its lights.
+  if (gDampness < 1) {
+    float stone = txBase.Sample(samAnisotropic, pin.Tex).g;
+    float recess = 1-smoothstep(.15,.43,stone);
+    float patch = smoothstep(-.28,.34,ripple(metres*float2(.37,.19))+.28*wave);
+    strength *= gDampness*(.35+.63*recess+.42*patch);
+    sheen = float3(.034,.043,.049)*grazing;
+  }
   return float4((sheen + .84*light*fade)*strength*fresnel*gWhiteRefPoint*(1-saturate(pin.Fog)), 1);
 }

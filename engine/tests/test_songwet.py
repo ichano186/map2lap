@@ -102,6 +102,7 @@ render={on=noop, setDepthMode=noop,setBlendMode=noop,setCullMode=noop,
 dofile(arg[1]);script.draw3D()
 assert(table.concat(seen,',')=='1ROAD_deck_music,1ROAD_deck_music_1','paint must cover all road splits')
 info.wet=true
+info.dampness=.18;info.tile=32
 local camera={x=0,y=1,z=0}
 function ac.getSim()return {cameraPosition=camera,cameraLook={x=0,z=1}} end
 function vec3(x,y,z)return {x=x,y=y,z=z} end
@@ -112,6 +113,7 @@ function render.setBlendMode(m)mode=m end
 function render.mesh(p)
   if mode==4 then
     assert(p.shader=='map2lap_wet.hlsl' and p.transform=='original')
+    assert(p.values.gDampness==.18 and p.values.gTile==32 and p.textures.txBase)
     assert(p.textures.txGlints=='map2lap_glints.png' and p.values.gLightGrid.z==42)
     reflections[#reflections+1]=p.values.gLightSize.y
   end

@@ -260,6 +260,19 @@ test("the music panel remembers shuffle without rebuilding the track", async ({p
   expect(payload.clock).toBe(21);
 });
 
+test("Favelas opens a saved Route in afternoon light", async ({page}) => {
+  await page.route("**/api/music/songs", route => route.fulfill({json: {songs: [
+    {id: "first", title: "First", variants: {space: {route: {name: "alpha", design: "favelas", world: "favelas"}}}},
+  ]}}));
+  await page.goto("/");
+  await page.getByRole("button", {name: "Music tracks", exact: true}).click();
+  await expect(page.getByRole("combobox", {name: "Design", exact: true})).toHaveValue("favelas");
+  await page.getByRole("button", {name: "Play", exact: true}).click();
+  const launch = page.waitForRequest("**/api/play");
+  await startDriving(page);
+  expect((await launch).postDataJSON()).toMatchObject({name: "alpha", clock: 16});
+});
+
 test("oncoming traffic is an optional Practice setting on an existing music track", async ({page}) => {
   await page.route("**/api/music/songs", route => route.fulfill({json: {songs: [
     {id: "test", title: "Test", track: "alpha", route_info: {lanes: 3, traffic: true}},
@@ -638,7 +651,7 @@ test("the details panel shows the chosen song, its build steps and the build log
   await expect(card).toContainText("120 BPM");
   await expect(steps).toHaveCount(7);
   const design = page.getByRole("combobox", {name: "Design", exact: true});
-  for (const world of ["desert", "lava", "ice", "alien", "alpine", "morocco"]) {
+  for (const world of ["desert", "lava", "ice", "alien", "alpine", "morocco", "favelas"]) {
     await design.selectOption(world);
     await expect(steps).toHaveCount(8);
   }
@@ -776,7 +789,7 @@ test("Design is independent of the layout and restores the built choice", async 
     await expect(preview).toContainText(caption);
     await expect(select.locator("optgroup")).toHaveCount(2);
     await expect(select.locator('optgroup[label="Space"] option')).toHaveText(["Alien", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"]);
-    await expect(select.locator('optgroup[label="Earth"] option')).toHaveText(["Alpine", "Morocco"]);
+    await expect(select.locator('optgroup[label="Earth"] option')).toHaveText(["Alpine", "Favelas", "Morocco"]);
     const length = page.getByRole("slider", {name: /length$/});
     const lanes = page.getByRole("slider", {name: "Lanes", exact: true});
     await expect(length).toHaveAttribute("min", "100");

@@ -183,6 +183,8 @@ def start(folder, kind, analysis, *, following=(), rolling=False, **settings):
         prefix += b"local streamingOcean=true\n"
         for script in ("map2lap_swim.lua", "map2lap_ocean.lua"):
             prefix += Path(__file__).with_name(script).read_bytes()
+    prefix += f"local deckPanels={panels}\n".encode("ascii")
+    shutil.copyfile(Path(__file__).with_name("map2lap_markings.hlsl"), ext/"map2lap_markings.hlsl")
     (ext/"map2lap_live.lua").write_bytes(prefix+Path(__file__).with_name("map2lap_live.lua").read_bytes())
     config = "[SCRIPT_...]\nSCRIPT=map2lap_live.lua\n"
     if worlds & {"ice", "ocean"}:

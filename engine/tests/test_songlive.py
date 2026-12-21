@@ -259,6 +259,9 @@ class LiveRoadTest(unittest.TestCase):
         np.testing.assert_allclose(road[:, -1], plan[:49, 1:4]+plan[:49, 4:7], atol=1e-5)
         self.assertIn("ALLOW_TRACK_SCRIPTS=1", (folder/"data/surfaces.ini").read_text())
         self.assertIn("map2lap_live.lua", (folder/"extension/ext_config.ini").read_text())
+        self.assertIn("local deckPanels=7", (folder/"extension/map2lap_live.lua").read_text())
+        self.assertEqual((folder/"extension/map2lap_markings.hlsl").read_bytes(),
+                         Path(songlive.__file__).with_name("map2lap_markings.hlsl").read_bytes())
         self.assertFalse(any(name.startswith("AC_AB_FINISH") for name in nodes))
         with self.assertRaises(ValueError):
             songlive.start(self.root/"circuit", "circuit", song)

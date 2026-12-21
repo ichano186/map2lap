@@ -296,7 +296,10 @@ def fences(pit, left, right, ground):
         distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(line[:, [0, 2]], axis=0), axis=1))]
         ends = np.linspace(0., distance[-1], max(2, round(distance[-1]/BAY)+1))
         points = np.column_stack([np.interp(ends, distance, line[:, k]) for k in range(3)])
-        points[:, 1] = height(*ground, points[:, 0], points[:, 2])
+        # A fence stands on the grass strip the wheels touch. At a switchback the terrain grid
+        # beneath that strip follows the lower road and can be an entire hillside below this one.
+        surface = height(*ground, points[:, 0], points[:, 2])
+        points[:, 1] = np.clip(surface, points[:, 1]-.12, points[:, 1])
         away = np.array([abs(pit.offset(s)) for s in np.interp(ends, distance, deck.distance)])
         open_ = away > (pit.access_end+PIT_CLEAR if sign > 0 else STAND_CLEAR)
         for k in np.flatnonzero(open_[:-1] & open_[1:]):

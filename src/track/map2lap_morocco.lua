@@ -3,6 +3,8 @@ local rows = JSON.parse(io.load(io.relative('map2lap_morocco.json')))
 local root = ac.findNodes('luaRoot:yes')
 local sim = ac.getSim()
 local visible, pending = {}, {}
+local windows = io.fileExists and io.fileExists(io.relative('map2lap_rooms.json'))
+  and require(package.relative('map2lap_rooms'))(rows,visible,false)
 -- At 300 km/h even the smallest stones have six seconds of lead time.
 -- Spread the larger crowns and roadside signs over the approach to a bend.
 local ranges = {mosque=2300, kasbah=2000, boat=680, rugs=270, spices=270, produce=270, ceramics=270,
@@ -17,7 +19,7 @@ local function show(id)
   frame.up:set(row[8],row[9],row[10])
   frame.look:set(row[11],row[12],row[13])
   local model = holder:loadKN5({filename='map2lap_morocco.kn5', filter='nocol_morocco_'..row[1]..'_?'})
-  visible[id] = {node=holder, model=assert(model)}
+  visible[id] = {node=holder, frame=frame, model=assert(model)}
 end
 
 local x,y,z
@@ -43,10 +45,12 @@ function script.update()
     table.sort(pending, function(a,b) return a.d>b.d end)
   end
   -- Fill the foreground immediately after a teleport, then spread distant quarters over several frames.
+  local loading = #pending>0
   for i=1,#pending do
     if i>10 and pending[#pending].d>100^2 then break end
     show(table.remove(pending).id)
   end
+  if windows then windows.update(p,loading and #pending==0) end
 end
 
 -- Keep CSP's sea material as a base. Add the changing surface and surf in the same local
@@ -102,6 +106,7 @@ function script.frameBegin(dt,gameDT)
 end
 
 function script.draw3D()
+  if windows then windows.draw() end
   if sea==nil then
     local mesh=ac.findMeshes('nocol_morocco_bay?')
     if #mesh==0 then sea=false return end

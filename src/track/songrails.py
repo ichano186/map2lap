@@ -1,11 +1,13 @@
 """Fit Blender guardrails to song lane changes and the outer shoulders of the pit access roads."""
 import numpy as np
 
-from track import obj_to_kn5, songcourse, songpit, songstructures
-
+from track import obj_to_kn5, songcourse, songlandscape, songpit, songstructures
 
 # One second at 100 km/h from the shoulder to the full 85.5 cm height.
 RAMP = 28.
+# From the outside of a 1.8 m shoulder to the centre of its rail and lamp sockets.
+INSET = .33
+SHEET = "music_streets.jpg"
 
 
 def _open_sections(start, end, portals):
@@ -64,7 +66,7 @@ def _path(deck, sign, section, pit_width):
         rim += np.interp(at, deck.distance, pit_width)
     # The inner beam face meets the tunnel panel 1.37 m off the road. This leaves the
     # 14 cm luminous rim clear even beside the broader base of the pit panels.
-    foot = centre + (sign*(rim-.33))[:, None]*right
+    foot = centre + (sign*(rim-INSET))[:, None]*right
     # Keep full height at a portal even where the pit leaves less than a full ramp.
     ramp = min(RAMP, end-start) if join_start or join_end else RAMP
     rise = np.ones_like(at)
@@ -90,9 +92,30 @@ def _fit(vertices, path):
     return along(foot) + (y+.02)[:, None]*along(height) + z[:, None]*along(right)
 
 
-def _rail(deck, sign, section, name, materials, pit_width=None):
-    """Bend one run of twin beams or pit panels onto the banked deck."""
+def _panels(world, name, material, path):
+    """Fit the timber, stone or concrete module to the same ribs as the shoulder."""
+    v, f = songstructures._parts("streets")[world]
+    nodes = songlandscape.instances(world+"_"+name, material, _fit(v, path), v["uv"], f)
+    for node in nodes:
+        node.cast_shadows = 1
+    return nodes
+
+
+def divider(pit, material):
+    """Dress the 60 cm wide timing-wall collider up to the 94 cm top on both sides of the lap seam."""
+    at = np.arange(-songpit.GARAGE_END, songpit.GARAGE_END+1)
+    edge, right, up, _ = pit.axes(at)
+    # The broad foot of the sandstone is 45 cm wide and its coping sits at 87.8 cm.
+    path = edge+1.75*right-.02*up, right*(.30/.225), up*(.96/.898)
+    return _panels("morocco", "divider", material, path)
+
+
+def _rail(deck, sign, section, name, materials, pit_width=None, *, world=None):
+    """Bend one run of local panels or twin beams onto the banked deck."""
     path = _path(deck, sign, section, pit_width)
+    if world:
+        return _panels(world, name, materials["rail"], path)
+    name = "nocol_music_"+name
     asset = "rail_twin" if pit_width is None else "rail_panel"
     roles = {**materials, "accent": materials["magenta" if sign < 0 else "cyan"]}
     if pit_width is None:
@@ -114,8 +137,8 @@ def _rail(deck, sign, section, name, materials, pit_width=None):
     return nodes
 
 
-def merge_rails(deck, base_lanes, portals, materials, pit=None, *, circuit=False):
-    """Twin rails on the shoulder where a lane opens or closes, cut at tunnel portals."""
+def merge_rails(deck, base_lanes, portals, materials, pit=None, *, circuit=False, world=None):
+    """Local rails on the shoulder where a lane opens or closes, cut at tunnel portals."""
     pitch = songcourse.CIRCUIT_LANE if circuit else songcourse.ROUTE_LANE
     left, right = songcourse.lane_split(2*deck.width/pitch, base_lanes)
     nodes = []
@@ -132,11 +155,11 @@ def merge_rails(deck, base_lanes, portals, materials, pit=None, *, circuit=False
         runs = [deck.distance[[run[0], run[-1]+1]]
                 for run in np.split(section, np.flatnonzero(np.diff(section) != 1)+1)]
         for i, span in enumerate(_approaches(runs, portals, low, high)):
-            nodes.extend(_rail(deck, sign, span, f"nocol_music_merge_rail_{side}_{i}", materials))
+            nodes.extend(_rail(deck, sign, span, f"merge_rail_{side}_{i}", materials, world=world))
     return nodes
 
 
-def pit_rails(deck, pit, materials):
+def pit_rails(deck, pit, materials, *, world=None):
     """Follow the outer rim of the banked deck around both pit access roads."""
     width = pit.width(deck.distance)
     nodes = []
@@ -144,5 +167,5 @@ def pit_rails(deck, pit, materials):
                         ("exit", [songpit.GARAGE_END, songpit.ACCESS_END])):
         start, end = pit.station(ends)
         nodes.extend(_rail(deck, 1, (start, end, False, False),
-                           "nocol_music_pit_rail_"+label, materials, width))
+                           "pit_rail_"+label, materials, width, world=world))
     return nodes

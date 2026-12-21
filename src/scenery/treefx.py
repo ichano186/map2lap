@@ -919,7 +919,7 @@ def spotless(path):
         return b"[FAKE_SHADOW]\nSIZE=1.0\nOPACITY=0.0" in tree.read("tree.ini")
 
 
-def tree_ini(name, H, W, meshes, season='summer'):
+def tree_ini(name, H, W, meshes, season='summer', *, lod_distances=None):
     """tree.ini of a model H m high and W wide whose LOD meshes are named meshes, finest first. Pure."""
     # Keep transmission off. Rounded leaf crowns retain dome smoothing, while needle cones
     # use their surface normals to avoid the bright upper crown seen in the backlight comparison.
@@ -939,14 +939,16 @@ def tree_ini(name, H, W, meshes, season='summer'):
         # turned black on the side away from the sun.
         ini.append(f"[BAKING]\nAO_OPACITY={.35 if name in ALPINE_TREES else .75:.2f}\n")
     reach = PASTURE_LOD_M if name in PASTURE_TREES else ALPINE_LOD_M if name in ALPINE_TREES else LOD_M
+    if lod_distances is not None:
+        reach = lod_distances
     for i, fname in enumerate(meshes):                  # (beyond the last CSP's far image)
         ini.append(f"[LOD_{i}]\nMODEL={fname}\nDISTANCE={reach[i]}\n")
     return "\n".join(ini)
 
 
 @functools.lru_cache(maxsize=96)
-def bin_bytes(name, season='summer', *, bright_snow=False):
-    """One shared model/geometry for a species, with its selected foliage atlas. Pure."""
+def bin_bytes(name, season='summer', *, bright_snow=False, lod_distances=None):
+    """TreeFX bytes for a species and season. Generated trees can override LOD ranges in metres. Pure."""
     if name in LIBRARY_TREES and season == "summer":
         return (LIBRARY_TREE_DIR / (name + ".bin")).read_bytes()
     _, lods = model(name)
@@ -973,7 +975,8 @@ def bin_bytes(name, season='summer', *, bright_snow=False):
     textures = [(f"{prefix}_d.png", png(tex)), (f"{prefix}_n.png", png(Image.new("RGBA", (64, 64), (128, 128, 255, 255))))]
     meshes = [(f"{prefix}_lod{i}.mesh", mesh_bytes(m, textures, W / 2, H)[0]) for i, m in enumerate(lods)]
     marker = f'\n[MAP2LAP]\nTREE_FORMAT={model_format(name)}\nSPECIES={name}\nSEASON={season}\nDECIDUOUS={int(name in DECIDUOUS)}\n'
-    files = meshes + [("tree.ini", (tree_ini(name, H, W, [f for f, _ in meshes], season) + marker).encode())] + textures
+    ini = tree_ini(name, H, W, [f for f, _ in meshes], season, lod_distances=lod_distances)
+    files = meshes + [("tree.ini", (ini + marker).encode())] + textures
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as z:
         for fname, data in files:

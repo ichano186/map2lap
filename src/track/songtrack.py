@@ -14,7 +14,11 @@ from PIL import Image, ImageDraw
 
 from app import version
 from scenery import gates
-from track import kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefarm, songalpinepaving, songalpinepit, songaquarium, songatlas, songbarriers, songbuild, songcassette, songcity, songcourse, songdesert, songfrontages, songjet, songjungle, songline, songmars, songmorocco, songorbit, songpit, songpresets, songrace, songroute, songrunoff, songscenery, songstructures, songtraffic, songwear, songwet
+from track import (kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefarm, songalpinepaving, songalpinepit,
+                   songaquarium, songasfalto, songatlas, songbarriers, songbuild, songcassette, songcity, songcourse,
+                   songdesert, songfavelas, songfrontages, songjet, songjungle, songline, songmars, songmorocco,
+                   songorbit, songpit, songpresets, songrace, songroute, songrunoff, songscenery, songstructures,
+                   songtijuca, songtraffic, songwear, songwet)
 
 
 def _frames(rows):
@@ -321,7 +325,8 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
     length = np.linalg.norm(np.diff(centre, axis=0), axis=1).sum()
     say(f"Road: {length/1000:.2f} km, {np.ptp(centre[:, 1]):.0f} m height difference")
     slots = obj_to_kn5.SLOTS if racing else 1
-    vertices, uv, faces = _deck(d, centre, side, forward, texture_length=16. if racing else 4., circuit=circuit, slots=slots)
+    tile = songasfalto.TILE if scene == "favelas" else 16. if racing else 4.
+    vertices, uv, faces = _deck(d, centre, side, forward, texture_length=tile, circuit=circuit, slots=slots)
     slug = re.sub(r"[^a-z0-9]+", "_", title.lower()).strip("_")
     if not slug:
         slug = hashlib.sha256(title.encode()).hexdigest()[:12]
@@ -346,17 +351,20 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             if scene in songscenery.DAYLIGHT:
                 # Daylight worlds build their own pits and gates.
                 preset = replace(preset, garage=None, marshal=None)
-        wet = scene in ("city", "ocean", "ice")
+        wet = scene in ("city", "ocean", "ice", "favelas")
         if scene in songscenery.DAYLIGHT:
-            # Neither atlas depends on the route. Keep the deck at material zero and collect
-            # its bytes before any material lookup, even when the scenery finishes first.
-            road = songbuild.background(songalpine.road_material, panels)
+            # Reserve the deck slots before terrain or pit materials are numbered. None of the
+            # road atlases depends on the path taken by the song.
+            if scene == "favelas":
+                roads = [songbuild.background(songasfalto.material, k, panels, pitch)
+                         for k in range(len(songasfalto.NAMES))]
+            else:
+                roads = [songbuild.background(songalpine.road_material, panels)]
             paving = songbuild.background(songalpinepaving.material, "music_pit_asphalt")
-            material, textures = None, []
+            materials, textures = [None]*len(roads), []
         else:
             material, texture = _road_material(racing, panels, cassettes=preset.space_structures, wet=wet)
-            textures = [texture]
-        materials = [material]
+            materials, textures = [material], [texture]
         root = kn5.Node(1, "map2lap", 1, matrix=tuple(np.eye(4).ravel()))
         if changing_width:
             deck = vertices.reshape(-1, 3, 3)
@@ -366,7 +374,8 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
         surface = _race_surface(vertices, uv) if racing else (vertices, uv, faces)
         if scene in songscenery.DAYLIGHT:
             surface = surface[0], songalpine.edge_inset(surface[1], songline.DECK_STRIPS+1, panels), surface[2]
-        root.children = obj_to_kn5.mesh_nodes(road_name, 0, True, *surface)
+        if scene != "favelas":
+            root.children = obj_to_kn5.mesh_nodes(road_name, 0, True, *surface)
         grid, pit = [], None
         if racing:
             step("song_terrain")
@@ -381,7 +390,16 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 layout = songstructures.tunnel_layout(pit.deck, circuit, pit, field)
             if world == "morocco":
                 zones = songmorocco.quarters(pit, layout)
-                field = songmorocco.runoff(pit, field, zones)
+            if world == "favelas":
+                zones = songfavelas.forest(pit, layout, seed)
+                root.children = songasfalto.deck(surface, zones, seed, circuit)
+            if world in ("morocco", "favelas"):
+                town = songmorocco if world == "morocco" else songfavelas
+                narrow = town.runoff(pit, field, zones)
+                # The safe runoff calculated on this side already excludes the other leg of a return.
+                # Spend only the part behind the new curb on the pavement, stalls and their retaining wall.
+                room = field - narrow
+                field = narrow
             if world == "jungle":
                 zones = songjungle.stretches(layout)
                 field = songjungle.runoff(pit.deck.distance, field, zones, pit)
@@ -397,6 +415,11 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             effects, plan = [], {}
             if scene in songmars.CLIFF_WORLDS:
                 plan["step"] = step
+            if world in ("morocco", "favelas"):
+                # The pit apron has already consumed its allowance. The sidewalk behind it is clear.
+                room[pit.width(pit.deck.distance) > 0., 1] = songscenery.FIELD
+                plan["room"] = town.pavement(pit.deck.distance, zones, room)
+                plan["layout"] = layout
             if world == "morocco":
                 coast = songmorocco.harbour(pit, zones)
                 if coast:
@@ -411,8 +434,11 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 root.children.extend(planet)
             step("song_scenery")
             if scene in songscenery.DAYLIGHT:
-                materials[0], road_images = road()
-                textures[:0] = road_images
+                swatches = []
+                for i, road in enumerate(roads):
+                    materials[i], road_images = road()
+                    swatches.extend(road_images)
+                textures[:0] = swatches
             fixtures_world = "space" if scene == "space" else world
             lights, images, scenery = songscenery.scenery(perimeter.reshape(-1, 3), len(materials),
                                                          circuit=circuit, pit=pit,
@@ -432,7 +458,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 songpit.write_ai_marshal(folder/"extension/map2lap_ai_marshal.kn5", preset.marshal)
             by_name = {m.name: i for i, m in enumerate(materials)}
             if scene in songscenery.DAYLIGHT:
-                builder = songmorocco if scene == "morocco" else songalpinepit
+                builder = {"alpine": songalpinepit, "morocco": songmorocco, "favelas": songfavelas}[scene]
                 fixtures, swatches, garages = builder.fittings(pit, len(materials), by_name["music_pit_paint"])
                 songalpinepaving.lay(root.children, pit)
                 songalpine.lay_flat(root.children)
@@ -492,16 +518,17 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                     known = {name for name, _ in textures}
                     textures.extend(item for item in swatches if item[0] not in known)
                     root.children.extend(buildings)
-            if scene == "morocco":
-                fixtures, swatches, buildings = songmorocco.build(folder/"extension", pit, left, right, zones, plan,
-                                                                  seed, len(materials))
+            if scene in ("morocco", "favelas"):
+                fixtures, swatches, buildings = builder.build(folder/"extension", pit, left, right, zones, plan,
+                                                              seed, len(materials))
                 materials.extend(fixtures)
                 textures.extend(swatches)
                 root.children.extend(buildings)
-                say(songatlas.write(folder/"extension", plan))
-                config += songmorocco.CONFIG
-                scripts.append("map2lap_morocco.lua")
-                root.children.extend(songmorocco.timing(pit, title, folder/"data", materials, textures))
+                landscape = songatlas if scene == "morocco" else songtijuca
+                say(landscape.write(folder/"extension", plan))
+                config += builder.CONFIG
+                scripts.append(f"map2lap_{scene}.lua")
+                root.children.extend(builder.timing(pit, title, folder/"data", materials, textures))
             if scene in songscenery.DAYLIGHT:
                 step("song_pit")
                 materials, images = songalpine.daylight(materials, paving=paving())
@@ -557,11 +584,13 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                     root.children.extend(songjet.boards(folder/"extension", title, rows, circuit, by_name, garages))
                     root.children.extend(songjet.start_lights(folder/"data", materials))
                     scripts.append("map2lap_jet.lua")
+                options = dict(tile=tile, dampness=songasfalto.DAMPNESS, warning="DEVAGAR") if scene == "favelas" else {}
                 patches = songwear.write(folder/"extension", vertices.reshape(-1, 3, 3), uv, panels, pitch, d,
-                                         analysis, kind, setting, wet=wet, enamel=scene not in songscenery.DAYLIGHT)
+                                         analysis, kind, setting, wet=wet, enamel=scene not in songscenery.DAYLIGHT,
+                                         **options)
                 scripts.append("map2lap_roadwear.lua")
                 say(f"Road wear: {sum(p.kind != 'slow' for p in patches)} patches, "
-                    f"{len({p.start for p in patches if p.kind == 'slow'})} SLOW")
+                    f"{len({p.start for p in patches if p.kind == 'slow'})} {options.get('warning', 'SLOW')}")
             for name_lua in scripts:
                 player = Path(__file__).with_name(name_lua)
                 (folder / "extension" / player.name).write_bytes(player.read_bytes())

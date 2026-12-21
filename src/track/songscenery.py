@@ -8,7 +8,7 @@ from scenery import lamps
 from track import kn5, obj_to_kn5, songcassette, songglacier, songlavatube, songpit, songportal, songpresets, songrails, songspace, songstructures, songunderpass
 
 
-DAYLIGHT = ("alpine", "morocco")
+DAYLIGHT = ("alpine", "favelas", "morocco")
 LAMP_GLASS = "music_lamp_glass"
 SODIUM_GLASS = "music_sodium_glass"
 SHOULDER_WIDTH = 1.8
@@ -116,6 +116,30 @@ def field_edges(centre, edge, pit_width=0., field=FIELD):
     return centre-left, centre+right+expansion[..., None]*edge/length
 
 
+def _rounded_wall(line, closed):
+    """Round the contact normals between Favelas curb stations. Preserve open end caps. Pure."""
+    # A glancing tyre can catch on a four-degree joint at a pit mouth. Connect adjacent
+    # chord midpoints with a quadratic tangent to both. At 2 m pitch this rounds a
+    # four-degree joint by just 17 mm, keeping the invisible wall on the concrete lip.
+    mid = .5*(line[1:]+line[:-1])
+    if closed:
+        mid = np.vstack((mid[-1], mid))
+    control = line[:-1] if closed else line[1:-1]
+    a = control-mid[:-1]
+    b = mid[1:]-control
+    cross = a[:, 0]*b[:, 2]-a[:, 2]*b[:, 0]
+    dot = (a[:, ::2]*b[:, ::2]).sum(axis=1)
+    # Under a degree per collision face in a bend. Keep one face along a straight
+    # and avoid tiny triangles at a short final sample of a Route.
+    pieces = np.clip(np.ceil(abs(np.arctan2(cross, dot))/np.deg2rad(.8)), 1, 6).astype(int)
+    i = np.repeat(np.arange(len(pieces)), pieces)
+    t = ((np.arange(len(i))-np.repeat(pieces.cumsum()-pieces, pieces))/pieces[i])[:, None]
+    curve = control[i]-(1-t)**2*a[i]+t*t*b[i]
+    if closed:
+        return np.vstack((curve, mid[-1]))
+    return np.vstack((line[0], curve, mid[-1], line[-1]))
+
+
 def _boundary(line, side, material, height=6.):
     """Invisible, double-sided vertical collision ribbon at a runoff edge. Pure."""
     # Sink the toe below the tyres on banked seams; six metres also catches an overturned car.
@@ -202,7 +226,7 @@ def _underside(left, right, up, distance, material):
 
 
 def _shoulders(centre, edge, material, circuit, pit_width, pit_material, underside_material, field=FIELD,
-               rim_materials=None, concrete=None, racing_shoulder=None, planet=False):
+               rim_materials=None, concrete=None, racing_shoulder=None, planet=False, round_wall=False):
     """Banked shoulders, optionally partitioned into ROAD and KERB, and invisible GRAVEL beyond. Pure.
 
     field: see field_edges. rim_materials: (left, right) for the glowing rims of a Space shoulder, or None."""
@@ -267,7 +291,8 @@ def _shoulders(centre, edge, material, circuit, pit_width, pit_material, undersi
             nodes.extend(obj_to_kn5.mesh_nodes("nocol_music_shoulder_rim_"+side, rim_material, True,
                                                strip.reshape(-1, 3), uv, faces if sign > 0 else faces[:, ::-1]))
         if concrete is None:
-            nodes.extend(_boundary(rim, side, material))
+            line = _rounded_wall(rim, circuit) if round_wall else rim
+            nodes.extend(_boundary(line, side, material))
         else:
             nodes.extend(_boundary(rim, side, material, BARRIER))
             nodes.extend(_concrete(rim, side, concrete, closed=circuit))
@@ -429,7 +454,11 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
     # Daylight roads use white edge lines and a paved shoulder.
     daylight = world in DAYLIGHT
     edges = (first_material+5, first_material+2)
-    if daylight:
+    if world == "favelas":
+        from track import songasfalto
+        materials[8], asphalt = songasfalto.shoulder()
+        textures.append(asphalt)
+    elif daylight:
         from track import songalpine
         paved, asphalt = songalpine.shoulder_material()
         materials[8] = paved
@@ -444,6 +473,9 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
     # lies beside the right one.
     for edge, name, material in ((left, "nocol_music_edge_magenta", edges[0]),
                                  (right, "nocol_music_edge", edges[1])):
+        if world == "favelas":
+            # The broken edge blends into the asphalt apron. Only the pit keeps its working lines.
+            continue
         strip = _edge_strip(edge, centre, distance, pit if edge is right else None)
         if edge is right:
             strip = strip[:, ::-1]
@@ -472,11 +504,16 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         materials.append(_light_material("music_concrete", (.36, .38, .52), textures[-1][0], lit=True))
     nodes += _shoulders(centre, right-centre, first_material + 8, circuit, width, pit_material,
                         underside, field, (underside+1, underside+2) if glow else None, concrete, racing_shoulder,
-                        planet=world not in (None, "space"))
+                        planet=world not in (None, "space"), round_wall=world == "favelas")
     roles = {role: first_material+i for role, i in (("housing", 3), ("glass", 4), ("panel", 7),
              ("magenta", 5), ("cyan", 2), ("pearl", 6), ("rotor", 9))}
-    # The outer tunnel plates and the rail housings share the same two finishes.
-    if preset.space_structures or base_lanes or pit is not None:
+    # Local daylight furniture shares one atlas with the pit fittings and gate lights.
+    if daylight and (base_lanes or pit is not None):
+        from track import songalpine
+        roles["rail"] = first_material+len(materials)
+        materials.append(songalpine._material(world+"_rail", songrails.SHEET))
+        textures.append(songstructures.diffuse_texture("streets", world, songrails.SHEET))
+    elif not daylight and (preset.space_structures or base_lanes or pit is not None):
         for role, colour in (("graphite", (.035, .043, .075)), ("ceramic", (.38, .485, .584))):
             roles[role] = first_material + len(materials)
             materials.append(_light_material("music_rail_"+role, colour, lit=True))
@@ -518,7 +555,7 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
             textures.append(("music_portals.png", texture))
             materials.append(_light_material("music_portals", (1.7, 1.7, 1.85), "music_portals.png"))
             nodes += signs
-    # The merge rails' screens glow magenta and cyan: daylight roads show its lanes by paint alone.
+    # Only the space designs need the illuminated inserts.
     if base_lanes and not daylight:
         signal = songstructures.diffuse_texture("rail_twin", "screen", "music_rail_signal.png")
         textures.append(signal)
@@ -527,7 +564,9 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
             screen = _light_material("music_rail_screen_"+side, tint, signal[0])
             screen.blend = 1
             materials.append(screen)
-        nodes += songrails.merge_rails(deck, base_lanes, portals, roles, pit, circuit=circuit)
+    local = world if daylight else None
+    if base_lanes:
+        nodes += songrails.merge_rails(deck, base_lanes, portals, roles, pit, circuit=circuit, world=local)
     if pit is not None:
-        nodes += songrails.pit_rails(deck, pit, roles)
+        nodes += songrails.pit_rails(deck, pit, roles, world=local)
     return materials, textures, nodes

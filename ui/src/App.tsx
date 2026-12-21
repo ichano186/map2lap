@@ -71,8 +71,9 @@ const HINTS: Record<Mode | Exclude<Tab, "new">, string> = {
 
 const balanceSteps = Array.from({length: 101}, (_, i) => String(i));
 const SONG_START_HOUR = 21;
-/** The neon designs glow at night. Alpine and Morocco start in daylight. */
-const songStartHour = (world?: string | null) => world === "morocco" ? 16 : world === "alpine" ? 13 : SONG_START_HOUR;
+/** Start hillside streets in afternoon light and the Alpine pass in early afternoon. */
+const songStartHour = (world?: string | null) =>
+  world === "morocco" || world === "favelas" ? 16 : world === "alpine" ? 13 : SONG_START_HOUR;
 
 export function App() {
   const [tab, setTab] = useStored<Tab>("map2lap.tab", "new", TABS);

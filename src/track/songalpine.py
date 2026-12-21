@@ -967,7 +967,7 @@ def photo(source, name, size="2K"):
     return tuple(result)
 
 
-def raised_verge(xf, zf, yf, pit, left, right):
+def raised_verge(xf, zf, yf, pit, left, right, walks=None):
     """The ground yf with the meadow beside the road lifted to the height the car drives on there. Pure.
 
     The grass strip between the shoulder and the fence (songmars._runoff; left, right: songscenery.field_edges) carries on
@@ -975,7 +975,8 @@ def raised_verge(xf, zf, yf, pit, left, right):
     of every cell. The fence stands on the terrain: a metre lower, it was out of sight behind the end of that strip. The
     lifted ground stays LAWN metres under that plane, deeper below the paving, and falls back to yf behind the fence. A
     triangle whose corners all lie under a plane stays under it, so no grass comes through the asphalt. Where
-    two legs of the road pass each other, the lower one limits the ground."""
+    two legs of the road pass each other, the lower one limits the ground. walks gives each
+    side's extra horizontal pavement beyond the collision line in metres."""
     deck, distance = pit.deck, pit.deck.distance
     pitch = max(xf[1]-xf[0], zf[1]-zf[0])
     rise = np.gradient(deck.centre, axis=0)
@@ -984,9 +985,12 @@ def raised_verge(xf, zf, yf, pit, left, right):
     flat = np.hypot(deck.right[:, 0], deck.right[:, 2])
     across, bank = deck.right[:, [0, 2]]/flat[:, None], deck.right[:, 1]/flat
     rims = np.stack([np.linalg.norm((r-deck.centre)[:, [0, 2]], axis=1) for r in (left, right)])
+    shelf = rims if walks is None else rims+walks.T
     paved = np.stack((deck.rim, deck.rim+pit.width(distance)))
     span = 1.6*np.maximum(np.r_[np.diff(distance), 0.], np.r_[0., np.diff(distance)])
-    reach = int(np.ceil((rims.max()+1.+VERGE_FALL)/min(xf[1]-xf[0], zf[1]-zf[0])))+1
+    # Account for the entire triangle beside the lower bench, even when a long song has a coarse grid.
+    diagonal = np.hypot(xf[1]-xf[0], zf[1]-zf[0])
+    reach = int(np.ceil((shelf.max()+diagonal+VERGE_FALL)/min(xf[1]-xf[0], zf[1]-zf[0])))+1
     dz, dx = np.mgrid[-reach:reach+1, -reach:reach+1].reshape(2, -1)
     best = np.full(yf.size, np.inf)
     lift, limit = yf.ravel().copy(), np.full(yf.size, np.inf)
@@ -1001,10 +1005,12 @@ def raised_verge(xf, zf, yf, pit, left, right):
         t = ox*across[rows, :1]+oz*across[rows, 1:]
         side = (t > 0).astype(int)
         row = np.arange(len(distance))[rows][:, None]
-        beyond = np.abs(t)-rims[side, row]
+        beyond = np.abs(t)-shelf[side, row]
         inside = paved[side, row]-np.abs(t)
-        ok &= (np.abs(s) <= np.maximum(span[row], pitch*.75)) & (beyond < 1.+VERGE_FALL)
-        plane = cy+s*grade[row]+t*bank[row]-np.clip(LAWN+.17*inside, LAWN, .5)
+        ok &= (np.abs(s) <= np.maximum(span[row], pitch*.75)) & (beyond < diagonal+VERGE_FALL)
+        # A raised footpath is level across its width, even on a banked corner.
+        cross = np.clip(t, -rims[0, row], rims[1, row])
+        plane = cy+s*grade[row]+cross*bank[row]-np.clip(LAWN+.17*inside, LAWN, .5)
         index = (iz*len(xf)+ix)[ok]
         score = (10.*np.maximum(beyond, 0.)+np.abs(s))[ok]
         blend = 1.-_smooth((beyond[ok]-1.)/VERGE_FALL)
@@ -1013,8 +1019,9 @@ def raised_verge(xf, zf, yf, pit, left, right):
         first = order[np.unique(index[order], return_index=True)[1]]
         closer = first[score[first] < best[index[first]]]
         best[index[closer]], lift[index[closer]] = score[closer], target[closer]
-        near = inside[ok] > -1.5*pitch
-        np.minimum.at(limit, index[near], plane[ok][near])
+        # A grid point may belong to both terraces. Reserve the full lower verge and footpath
+        # before letting the hillside rise at up to 1:1 behind it. The upper bench has its own wall.
+        np.minimum.at(limit, index, plane[ok]+np.maximum(0., beyond[ok]-diagonal))
     return np.minimum(lift, limit).reshape(yf.shape)
 
 

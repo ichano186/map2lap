@@ -1,7 +1,7 @@
 -- Wear and road lettering on the Space deck (songwear.py places them). Drawn the way snow_cover.lua draws winter:
 -- the road mesh again with transform 'original', depth ReadOnlyLessEqual and BlendMultiply, so AC's own lighting,
 -- shadows and the road's glow stay and this pass only scales the finished pixel. Lane and metre come from the road's
--- UV: u across the lane atlas, v = -distance / 16 (obj_to_kn5 stores v negated, like ksEditor).
+-- UV: u across the lane atlas, v = -distance / tile (obj_to_kn5 stores v negated, like ksEditor).
 -- map2lap_roadwear.png holds one column per atlas lane and one row per info.row metres: R worn enamel, G swapped
 -- cassettes, B where lane lettering begins, A 255 minus stardust. Last column G selects paint.
 local info = JSON.parse(io.load(io.relative('map2lap_roadwear.json')) or '')
@@ -9,7 +9,7 @@ if not info then return end
 local wear = io.relative('map2lap_roadwear.png')
 local glyphs = io.relative('map2lap_roadwear_paint.png')
 
-local shader = [[
+local shader = io.load(io.relative('map2lap_markings.hlsl')) .. [[
 float hash(float2 p) { return frac(sin(dot(p, float2(127.1, 311.7))) * 43758.5453); }
 float noise(float2 x) {
   float2 i = floor(x), f = frac(x);
@@ -27,9 +27,9 @@ float4 wearAt(int lane, float d) {
 
 float4 main(PS_IN pin) {
   float3 base = txBase.Sample(samAnisotropic, pin.Tex).rgb;
-  float3 target = base;
+  float3 target = markings(pin.Tex, base);
   float x = pin.Tex.x * gPanels;            // lanes from the atlas's left edge
-  float d = -pin.Tex.y * 16;                // metres along the road: the kn5 holds v negated
+  float d = -pin.Tex.y * gTile;             // metres along the road: the kn5 holds v negated
   uint w, h;
   txWear.GetDimensions(w, h);
   int lane = clamp((int)floor(x), 0, (int)w - 2);
@@ -83,7 +83,8 @@ float4 main(PS_IN pin) {
   // Damp enamel is darker between the neon lines. Keep bright dividers and road lettering.
   float film = noise(float2(metresX*.7, d*.24));
   float paint = smoothstep(.27, .65, max(target.r,max(target.g,target.b)));
-  target *= lerp(.75-.22*film, 1, paint);
+  float damp = lerp(.75-.22*film, 1, paint);
+  target *= lerp(1, damp, gDampness);
 #endif
   float3 factor = target / max(base, 1e-4);
   return float4(lerp(factor, 1, saturate(pin.Fog)), 1);
@@ -100,12 +101,20 @@ end
 -- A fixed grid shared by every deck split. Each pixel looks up lights along its
 -- own reflected ray, so nearby signs never displace a distant street's lamps.
 local wetShader, uniforms, glints
+local tile, dampness = info.tile or 16, info.dampness or 1
+local function style(base)
+  -- The installed daylight deck uses BC7. Older songs have no style field in their JSON.
+  if base:find('favelas_setts', 1, true) then return 0 end
+  if tile == 32 or base:find('favelas_repair', 1, true) then return 3 end
+  if base:find('song_road.dds', 1, true) then return 2 end
+  return 1
+end
 if info.wet then
   local index = JSON.parse(io.load(io.relative('map2lap_glints.json')))
-  uniforms = {gWidth=info.panels*info.lane, gLightGrid=vec4(unpack(index.grid)),
+  uniforms = {gWidth=info.panels*info.lane, gTile=tile, gDampness=dampness, gLightGrid=vec4(unpack(index.grid)),
     gLightSize=vec4(unpack(index.size))}
   wetShader = io.load(io.relative('map2lap_wet.hlsl'))
-  glints = {txGlints=io.relative('map2lap_glints.png')}
+  glints = io.relative('map2lap_glints.png')
 end
 
 local passes
@@ -120,10 +129,12 @@ local function collect()
       if base then
         local lo, hi = mesh:getStaticAABB()
         result[#result + 1] = {center = (hi + lo) * 0.5, radius = (hi - lo):length() * 0.5,
-          wet = wetShader and {mesh=mesh, transform='original', async=true, shader=wetShader, textures=glints, values=uniforms},
+          wet = wetShader and {mesh=mesh, transform='original', async=true, shader=wetShader,
+            textures={txGlints=glints, txBase=base}, values=uniforms},
           pass = {mesh = mesh, transform = 'original', async = true, shader = shader, defines={WET=info.wet},
             textures = {txBase = base, txWear = wear, txPaint = glyphs},
             values = {gPanels = info.panels, gColumns = info.columns, gRow = info.row, gOrigin = info.origin, gLane = info.lane,
+              gTile = tile, gDampness = dampness, gMarkings = style(base),
               gSlowLength = info.slow.length, gSlowStep = info.slow.step, gSlowMargin = info.slow.margin}}}
       end
     end

@@ -17,7 +17,7 @@ type Variants = Partial<Record<string, Partial<Record<Layout, LayoutInfo & {name
 interface Song {variants?: Variants; planet?: string; id: string; title: string; duration?: number; bpm?: number; track?: string; circuit?: string; route_info?: LayoutInfo; circuit_info?: LayoutInfo}
 const designGroups = [
   {label: "Space", designs: ["Alien", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"]},
-  {label: "Earth", designs: ["Alpine", "Morocco"]},
+  {label: "Earth", designs: ["Alpine", "Favelas", "Morocco"]},
 ];
 const layouts = LAYOUTS.map(([key]) => key);
 const fewest = 2, most = 6;

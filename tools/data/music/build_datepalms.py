@@ -266,7 +266,7 @@ def export(collection, path):
     np.savez(path, p=points, n=normals, uv=uv, t=triangles)
 
 
-def package(folder, name):
+def package(folder, name, atlas="atlas_dates", source="dates.png"):
     """Pack the three exported meshes with the same atlas and a TreeFX distance per LOD."""
     from PIL import Image
     sys.path.insert(0, str(ROOT/"src"))
@@ -279,11 +279,11 @@ def package(folder, name):
         meshes.append(m)
     vertices = np.vstack([m.p for m in meshes])
     h, w = vertices[:, 1].max(), 2.*abs(vertices[:, (0, 2)]).max()
-    textures = [("atlas_dates_d.png", (folder/"dates.png").read_bytes()),
-                ("atlas_dates_n.png", treefx.png(Image.new("RGBA", (32, 32), (128, 128, 255, 255))))]
+    textures = [(atlas+"_d.png", (folder/source).read_bytes()),
+                (atlas+"_n.png", treefx.png(Image.new("RGBA", (32, 32), (128, 128, 255, 255))))]
     parts = [(f"{name}_{i}.mesh", treefx.mesh_bytes(m, textures, w/2., h)[0]) for i, m in enumerate(meshes)]
     ini = treefx.tree_ini(name, h, w, [key for key, _ in parts])
-    # Palm leaflets filter the sun like the Alpine trees. Dates disappear beyond 90 m, upright leaflets at 350 m.
+    # Leaves filter the sun. Keep small details to 90 m and the curved leaf sections to 350 m.
     ini = ini.replace("SUBSCATTERING=0.0", "SUBSCATTERING=0.5").replace("AO_OPACITY=0.75", "AO_OPACITY=0.40")
     for old, new in zip(treefx.LOD_M, (90, 350, 600)):
         ini = ini.replace(f"DISTANCE={old}\n", f"DISTANCE={new}\n")

@@ -22,12 +22,15 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Desert | `track/songdesert.py` (dunes, salt pans, verge, pump pivots and modular oil works), `map2lap_desert.lua` (pump drive, wind and flares) |
 | Alpine | `track/songalpine.py` (massifs, rock styles, photo ground, GrassFX, trees), `songalpinepit.py` (pit village, grandstand, gates), `songalpinepaving.py` (the pit lane's painted floor), `songalpinevillage.py` (village, inn, cable car, flyers), `songalpinefarm.py` (farms, chapels, herds, flowers, boulders, pasture fence, marker posts) + `map2lap_alpine.lua` (instances), `map2lap_alpineair.lua` (moving cabins, gliders, balloons, birds), `map2lap_alpinesky.lua` (panorama) |
 | Morocco | `track/songatlas.py` (Atlas relief, dry washes and TreeFX oases), `songmorocco.py` (bay, villages, markets, arches and pit), `map2lap_morocco.lua` (model instances) |
+| Favelas | `track/songtijuca.py` (granite domes and forest), `songasfalto.py` (patched asphalt, setts and gutters), `songfavelas.py` (street, garages and timing), `songbairros.py` (plots and plants), `songpostes.py` (wires and lamps), `map2lap_favelas.lua` (instances) |
+| Daylight streets | `track/songtown.py` (model libraries, timing signs and lights), `songretaining.py` and `songmasonry.py` (retaining walls) |
 | City | `track/songfrontages.py`, `songcity.py`, `songskyline.py`, `songoverhead.py`, `songunderpass.py`, `map2lap_neoncity.lua`, `map2lap_shops.hlsl` |
 | Tunnels, portals, fans | `track/songstructures.py` (`tunnel_layout`, `_vault`), `songportal.py`, `songglacier.py`, `songlavatube.py` |
 | Installed Route barriers | `track/songbarriers.py` (models and placements), `map2lap_barriers.lua` (CSP rendering) |
 | Installed Route runoff props | `track/songrunoff.py` (placements), `songlandscape.write_library` (shared with barriers), `map2lap_runoff.lua` (streaming and impacts) |
 | Pit, grandstand, displays, rails | `track/songpit.py`, `songjet.py` + `map2lap_jet.lua`, `songrails.py`, `map2lap_pitwall.lua` |
-| Road wear, wet look, cassettes | `track/songwear.py` + `map2lap_roadwear.lua`, `songwet.py` + `map2lap_wet.hlsl`, `songcassette.py` |
+| Morocco and Favelas at night | `track/songlamps.py` (fixed fittings), `songrooms.py` + `map2lap_rooms.lua` (house windows and nearby light sources) |
+| Road paint, wear, wet look, cassettes | `track/songwear.py` + `map2lap_roadwear.lua` + `map2lap_markings.hlsl`, `songwet.py` + `map2lap_wet.hlsl`, `songcassette.py` |
 | Scenery placement, clearances | `track/songscenery.py` |
 | Traffic: lanes, upgrade at launch, the CSP traffic mode | `track/songtraffic.py`, `src/acapp/map2lap-traffic/` (`mode`, `bends`, `merge`, `lamps`, `incidents`) |
 | AI line on song tracks | `track/songline.py`; generic AI line: [ac-rules.md](ac-rules.md#ai-line) |
@@ -41,7 +44,7 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 ## Rules and traps
 
 - `songmars.CLIFF_WORLDS` supplies both the song catalogue and the phase list in `songtrack.build_steps`.
-  The resolved design determines the steps, including on an automatically assigned Circuit. Alpine and Morocco
+  The resolved design determines the steps, including on an automatically assigned Circuit. The Earth designs
   bake separate cliff maps. Desert, Lava, Ice and Alien raise escarpments before placing their scenery, then split
   the final steep faces with the same carver. Each wall uses an upright tiling scan and the planet's mesh prefix
   for its CSP passes. Preserve the unsplit border with the basin and keep the bank on its original texture.
@@ -81,11 +84,47 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
   The freighter's plasma core and blue ring share one textured surface. Rebuild the packed library and the
   matching `map2lap_plasma.png` together so older freighters can pick up the same artwork on Play.
   The live script drops the bearing and face references when their road piece retires.
+- The lane atlas keeps its directional seam when the road changes width. At shallow angles a pixel can cover a whole
+  dash along the lane and only a fraction of its width across it. `map2lap_markings.hlsl` integrates the longitudinal
+  coverage of the dash and filters the paint across the lane separately. Keep the dash periods in sync with
+  `songalpine`, `songcassette` and `songasfalto`. Live uses the same filter on the grid and on streamed road meshes.
+  `musictrack.street_visuals` updates the wear pass at Play and when publishing a track with the wear maps.
+- On a switchback the two legs can be a storey or more apart in the same terrain cell. The lower leg limits all
+  corners of the terrain triangles under its verge and pavement. The upper one closes down to that ground with
+  a separate wall. Map stone courses in metres along the lip and in world height. Place the Alpine fence on the
+  actual grass strip. In town the unused part of `songroute.fields` limits the pavement and the fixtures it supports.
+- At changes in lane count and on the pit entry and exit, `songrails` fits four-metre modules to the banked
+  shoulder at one-metre intervals. Alpine uses timber on steel posts, Morocco uses stone with a tiled band and
+  Favelas uses painted concrete. Keep the outside rail and the lamp sockets on the same lateral inset.
+  The visible panels have no collision. The pit divider keeps its own `1WALL` even under a stone facing.
+- Morocco and Favelas share a street atlas and night fittings. `songlamps` places the actual light meshes on
+  the garage frames, pit divider, tapered approaches and timing gates. Each lens material drives a CSP light
+  series and emission at night. Keep the board backlight separate from the six signal lenses controlled by AC.
+  `songrooms` groups window triangles by shared corners and matches the distant panes to the near ones.
+  Keep the glass cells in sync with the Blender atlases. Integer U identifies a room. Both the additive shader
+  and the nearest 24 spill lights select it by room and placement, so it stays lit across a model change.
+  Play and publishing can add window templates to existing town libraries. Fixed fittings require a rebuild.
+- Favelas is an installed Route or Circuit. Keep the marked tunnel spans clear of forest and lookouts for the deepest
+  streets. Street plots use the horizontal road footprint, the sloping kerb and the final ground under the back wall.
+  The CSP library stores the used models once. A placement may specify a switch distance in its fourteenth field.
+  The two detail levels share a transform. During travel the script budgets model changes and retiring
+  nodes separately. A camera jump clears the old neighbourhood and fills the immediate street first.
+  `songtijuca` sets shorter detail distances on the two dense broadleaf crowns in the forest. The models
+  and placements stay the same. Keep those distances in the TreeFX cache key so Alpine keeps its own cuts.
+- On the Favelas deck each stretch of asphalt or granite is a consecutive run of triangles on the original
+  `1ROAD_deck_music` surface. Preserve row and face order for AI line recovery. The road detail and wear maps
+  share a 32 m repeat. Pavement damage comes from colour and normal maps. The wet pass uses a fraction of the
+  City reflections, leaving a subtle sheen in the joints. The curb bounds a driveable concrete drain.
+  At its outer edge `songscenery._rounded_wall` joins segment midpoints with tangent curves. Only this
+  invisible collision strip is rounded. The slabs, grilles and buildings have no collision.
 - Morocco starts at 16:00. Like Alpine it is a choice for installed Routes and Circuits only. Automatic selections and
   the live worlds stay unchanged. `songmorocco.quarters` expands tunnel spans into streets, reserving both pit mouths.
   Only the gravel narrows in town. Both the wall and the pavement follow `field_edges`. The gates fit across both walls.
   At the timing line, the outer piers stand behind the wall. The pit-side pier narrows at its foot to fit the divider.
-  Both daylight designs reuse compressed texture maps in the server. Cache keys include source pixels and mip settings.
+  The daylight designs reuse compressed texture maps in the server. Cache keys include source pixels and mip settings.
+  In the medina kit, cut the actual wall behind window panes so both surfaces cannot compete at distance.
+  `songmorocco.refresh_windows` recognises the old factory meshes by their index counts and checksums. Play and
+  publishing leave edited meshes, other models, the texture sheets and the placement list alone.
 - Morocco shares Alpine's erosion, displaced cliff faces and upright texture mapping. Carve the bay before baking the
   terrain and use that same grid for the hill villages. Fit the entire ellipse clear of all returns or skip the bay.
   Open the mouth to the horizon only if the widening channel clears every other road segment. In the water mesh,

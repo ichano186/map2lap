@@ -5,8 +5,8 @@ library, in AC axes with the fronts facing -Z. The hill villages and TreeFX shar
 """
 
 import io
-import json
 from dataclasses import dataclass
+import zlib
 
 import numpy as np
 from PIL import Image
@@ -21,18 +21,25 @@ from track import (
     songatlas,
     songbuild,
     songjet,
+    songlamps,
     songlandscape,
+    songmasonry,
     songorbit,
     songpit,
     songpresets,
+    songrails,
+    songretaining,
+    songrooms,
     songscenery,
     songstructures,
+    songtown,
     songwear,
 )
 
 CONFIG = (
     songatlas.CONFIG
     + lamps.config(["morocco_lantern"], colour="1, 0.53, 0.19", range_m=19, spot=146)
+    + songlamps.GATES + songlamps.workshop_config("morocco")
     + """
 [INCLUDE: common/materials_track.ini]
 
@@ -42,7 +49,7 @@ Type = SEA
 UseRecommendedTextures = 1
 """
 )
-UP = np.array([0.0, 1.0, 0.0])
+UP = songtown.UP
 WARM = ("rose", "peach", "riad", "ochre", "fondouk", "dar", "saffron", "almond", "citrus", "mint")
 COOL = ("blue", "indigo", "rif", "azure", "mint", "citrus", "peach", "dar")
 HOUSES = tuple(dict.fromkeys(WARM + COOL))
@@ -50,6 +57,49 @@ STALLS = ("rugs", "spices", "ceramics", "produce")
 # The plaster and the zellij are neighbouring cells in the packed Blender sheet.
 SHEET = "morocco_medina.jpg"
 GLASS = "morocco_lantern"
+
+# Index counts and checksums of the generated KN5 geometry with panes over continuous walls.
+# Each track includes a different subset of the kit. Identify each original mesh separately so
+# upgrading one window on Play never replaces a hand-edited neighbour or regenerates the town.
+OLD_WINDOWS = {
+    "adobe0": (7656, 0x1cf2b71d), "adobe1": (7836, 0x0969c054), "adobe2": (6798, 0xb0b69f4c),
+    "adobe3": (7446, 0x381cc606), "almond": (3354, 0x37369367), "azure": (8088, 0xa3f8e3d2),
+    "blue": (5082, 0x54cfa0a4), "citrus": (11538, 0x596b8cf9), "dar": (8088, 0x3af2de5f),
+    "fondouk": (12624, 0x411bbd52), "indigo": (7434, 0xbcf85d6e), "kasbah": (4734, 0xc112e3b9),
+    "mint": (7638, 0xdebf559f), "ochre": (3672, 0x3457b53a), "peach": (7020, 0x6e98c6d8),
+    "riad": (7908, 0x5739dec2), "rif": (12144, 0x248e52c4), "rose": (7842, 0x32a303b4),
+    "saffron": (4284, 0x973be4f1),
+}
+
+
+def refresh_windows(path):
+    """Rebuild only the original overlapping windows in a Morocco scenery library. Return new bytes or None."""
+    known = {f"nocol_morocco_{role}_model": (role, n, checksum) for role, (n, checksum) in OLD_WINDOWS.items()}
+    # Current builds need only a header scan, skipping the large meshes and both textures.
+    meshes = kn5.scan(path)["meshes"]
+    if not any(m["name"] in known and m["indices"] == known[m["name"]][1] for m in meshes):
+        return None
+    scene = kn5.read(path)
+    if scene["root"].name != "morocco" or scene["end"] != scene["size"] or scene["extra"] != 0:
+        return None
+    images = [(key, data) for key, active, data in scene["textures"] if active]
+    if len(images) != len(scene["textures"]) or songstructures.diffuse_texture("medina", "rose", SHEET) not in images:
+        return None
+    changed = False
+    for node in scene["root"].children:
+        if node.name not in known or node.cls != 2 or scene["materials"][node.material].name != "morocco_medina":
+            continue
+        role, count, checksum = known[node.name]
+        if len(node.indices) != count or zlib.crc32(node.indices, zlib.crc32(node.vertices)) != checksum:
+            continue
+        v, f = songstructures._parts("medina")[role]
+        new, = songalpinepit._mesh(node.name, node.material, v["pos"], v["uv"] * [1, -1], f, v["normal"])
+        node.vertices, node.indices = new.vertices, new.indices
+        node.bs_center, node.bs_radius = new.bs_center, new.bs_radius
+        changed = True
+    if changed:
+        return b"".join(kn5.header_bytes(images, scene["materials"]) + kn5.node_bytes(scene["root"]))
+    return None
 
 
 def quarters(pit, layout):
@@ -175,41 +225,6 @@ def harbour(pit, zones):
     return sheltered
 
 
-def _basis(look):
-    """Horizontal axes, columns expressed as AC vectors for a model whose front is -Z. Pure."""
-    outside = songstructures._unit(look * [1.0, 0.0, 1.0])
-    return np.stack((np.cross(UP, outside), UP, outside))
-
-
-def _put(rows, role, foot, frame, scale=1.0):
-    """Append one rigid pose. The last three vectors include the scale in metres per model metre."""
-    rows.append([role, *np.round(np.r_[foot, (frame * scale).ravel()], 5).tolist()])
-
-
-def _library(ext, rows):
-    """Write used models once each. Keep hard edges and the Blender normals across KN5 mesh splits."""
-    root = kn5.Node(1, "morocco", 1, matrix=tuple(np.eye(4).ravel()))
-    paint, images = [], []
-    needed = {r[0] for r in rows}
-    for asset, texture in (("medina", SHEET), ("souk", "morocco_souk.png")):
-        parts = songstructures._parts(asset)
-        roles = sorted(needed.intersection(parts))
-        if not roles:
-            continue
-        images.append(songstructures.diffuse_texture(asset, roles[0], texture))
-        paint.append(songalpine._material("morocco_" + asset, texture))
-        for role in roles:
-            v, f = parts[role]
-            root.children += songalpinepit._mesh(
-                "nocol_morocco_" + role + "_model", len(paint) - 1, v["pos"], v["uv"] * [1, -1], f, v["normal"]
-            )
-            needed.remove(role)
-    if needed:
-        raise ValueError(f"Unknown Morocco models {sorted(needed)}")
-    kn5.write(ext / "map2lap_morocco.kn5", images, paint, root)
-    (ext / "map2lap_morocco.json").write_text(json.dumps(rows, allow_nan=False, separators=(",", ":")))
-
-
 def _static(role, poses, material):
     """Batched arch, garage and lamp geometry at (origin, frame) pairs."""
     if not poses:
@@ -226,21 +241,32 @@ def _ribbon(name, material, a, b, sign, uv):
     """Follow both seams of the pavement or parapet, with the supplied per-row UV pair. Pure."""
     i = 2 * np.arange(len(a) - 1)[:, None, None]
     faces = (i + [[0, 1, 2], [1, 3, 2]]).reshape(-1, 3)
+    if name == "paving":
+        # Where the taper closes on the coping only one triangle has width. Match KN5 precision.
+        open_at = (a.astype(np.float32) != b.astype(np.float32)).any(axis=1)
+        faces = faces[np.column_stack((open_at[:-1], open_at[1:])).ravel()]
     p = np.stack((a, b), axis=1).reshape(-1, 3)
     return obj_to_kn5.mesh_nodes(
         "nocol_morocco_" + name, material, True, p, uv.reshape(-1, 2), faces if sign > 0 else faces[:, ::-1]
     )
 
 
-def _walk(pit, rim, sign, zones, material):
+def pavement(d, zones, room):
+    """Market depth from the parapet out to the safe edge of the bench on each side. Pure."""
+    width = np.full_like(d, .34)
+    for a, b in zones:
+        width = np.maximum(width, .34 + 6. * songalpine._smooth((9. - np.maximum(a-d, d-b))/8.))
+    # Always keep the narrow coping. A return can take away the rest of the market.
+    return np.minimum(width[:, None], np.maximum(.34, np.broadcast_to(room, (len(d), 2))))
+
+
+def _walk(pit, rim, sign, zones, material, plan):
     """A low masonry parapet on the collision line and a raised market pavement behind it. Pure."""
     d = pit.deck.distance
     out = _horizontal(pit.deck.right * sign)
     top = rim + 0.64 * UP
     # Plinth under the shopfronts. Between towns there is only a coping on the wall.
-    width = np.full_like(d, 0.34)
-    for a, b in zones:
-        width = np.maximum(width, 0.34 + 6.0 * songalpine._smooth((9.0 - np.maximum(a - d, d - b)) / 8.0))
+    width = pavement(d, zones, plan.get("room", songscenery.FIELD))[:, int(sign > 0)]
     outer = rim + width[:, None] * out + 0.26 * UP
     inner = rim + 0.34 * out + 0.26 * UP
 
@@ -252,18 +278,14 @@ def _walk(pit, rim, sign, zones, material):
     nodes = strip("parapet", rim - 0.35 * UP, top, 0 * ones, 0.33 * ones, sign)
     nodes += strip("cap", top, top + 0.34 * out, 0 * ones, 0.12 * ones, sign)
     nodes += strip("back", top + 0.34 * out, inner, 0 * ones, 0.13 * ones, sign)
-    if zones:
-        # Only the market blocks need a pavement and its retaining wall.
-        for lo, hi in zones:
-            mask = (d > lo - 9.0) & (d < hi + 9.0)
-            for label, a, b, across in (
-                ("paving", inner, outer, width / 3.0),
-                ("foundation", outer, outer - 6 * UP, 2 * ones),
-            ):
-                uv = np.stack(
-                    (np.column_stack((d / 3.0, 0 * ones)), np.column_stack((d / 3.0, across))), axis=1
-                )
-                nodes += _ribbon(label, material, a[mask], b[mask], sign, uv[mask])
+    # Include the first and last coping stations, otherwise the tapered pavement leaves a notch.
+    for lo, hi in zones:
+        s = slice(max(0, d.searchsorted(lo-9.)-1), d.searchsorted(hi+9.)+1)
+        uv = np.stack((np.column_stack((d[s]/3., 0*ones[s])), np.column_stack((d[s]/3., width[s]/3.))), axis=1)
+        nodes += _ribbon("paving", material, inner[s], outer[s], sign, uv)
+    label = "left" if sign < 0 else "right"
+    nodes += songretaining.wall("nocol_morocco_foundation_"+label, outer, sign, plan["terrain"],
+                                 plan.get("masonry", material), songmasonry.REPEAT)
     return nodes
 
 
@@ -292,12 +314,12 @@ def fittings(pit, first_material, line_material):
         pit, first_material, plain, base_material=first_material, line_material=line_material
     )
     nodes += songpit._mouth_lines(pit, line_material)
-    poses = []
-    for station in songpit.BAY * (np.arange(20) - 9.5):
-        edge, right, up, forward = pit.axes(station)
-        poses.append((edge + 18.95 * right, np.stack((forward, up, right))))
-    nodes += _static("garage", poses, first_material)
-    return [songalpine._material("morocco_garage", SHEET)], [], nodes
+    wall = next(node for node in nodes if node.name == "1WALL_music_lane_divider")
+    wall.renderable = wall.cast_shadows = 0
+    nodes += _static("garage", list(songlamps.bays(pit)), first_material)
+    lights, heads = songlamps.workshop(pit, "morocco", first_material+1)
+    nodes += songrails.divider(pit, first_material+1)
+    return [songalpine._material("morocco_garage", SHEET), *lights], [], nodes+heads
 
 
 class Plots:
@@ -306,6 +328,7 @@ class Plots:
     def __init__(self, pit, sides, plan):
         self.bay = plan.get("coast")
         self.grid = plan["terrain"][:3]
+        self.walks = plan.get("room")
         self.rows, self.plots = [], []
         self.occupied = {}
         self.road = {}
@@ -349,7 +372,7 @@ class Plots:
         q = p.copy()
         # In town the door opens onto the raised pavement, above the ungraded ground behind it.
         q[1] = min(h.min() + depth * scale - 0.45, p[1] if paved else h[4] + 0.16)
-        _put(self.rows, role, q, basis, scale)
+        songtown.put(self.rows, role, q, basis, scale)
         plot = q[0], q[2], radius
         self.plots.append(plot)
         self.occupied.setdefault(self.cell(q), []).append(plot)
@@ -406,7 +429,7 @@ def _market(plots, pit, rim, sign, zone, blue, rng, lamps_out, plants):
     for k, s in enumerate(places):
         songbuild.checkpoint()
         i = indices[np.searchsorted(length, s)]
-        basis = _basis(sign * pit.deck.right[i])
+        basis = songtown.basis(sign * pit.deck.right[i])
         side, _, out = basis
         origin = rim[i] + 0.26 * UP
         # A level shop floor meets the pavement at the door. The stands and planters follow its grade.
@@ -415,6 +438,17 @@ def _market(plots, pit, rim, sign, zone, blue, rng, lamps_out, plants):
         street = np.stack((side + grade * UP, UP, out))
         if abs(grade) > 0.25:
             continue
+        # A stall spans half the frontage. Its back, the canopy and the planters must fit
+        # on the raised deck across the plot, including its narrower end on a bend.
+        if plots.walks is not None:
+            span = indices[length.searchsorted(s-5.7):length.searchsorted(s+5.7)+1]
+            free = plots.walks[span, int(sign > 0)].min()
+            if free < 6.:
+                if free > 1.65 and k % 3 == 0:
+                    lamps_out.append((origin + out * 0.8, basis))
+                if free > 3.6 and k % 2:
+                    songtown.put(plots.rows, "flowers", origin + out * 2.3, street)
+                continue
         garden = k % 13 in (6, 7)
         if not garden and plots.house(style, origin + out * 10.4, basis, 5.55, paved=True):
             style = next(styles)
@@ -422,7 +456,7 @@ def _market(plots, pit, rim, sign, zone, blue, rng, lamps_out, plants):
             lamps_out.append((origin + out * 0.8 - 4.1 * street[0], basis))
         if garden:
             if k % 13 == 6 and abs(grade) < 0.045:
-                _put(plots.rows, "fountain", origin + out * 3.35, basis, 0.88)
+                songtown.put(plots.rows, "fountain", origin + out * 3.35, basis, 0.88)
             else:
                 plants.append(
                     songatlas.tree(
@@ -431,9 +465,9 @@ def _market(plots, pit, rim, sign, zone, blue, rng, lamps_out, plants):
                 )
         elif k % 11 in (2, 3, 4, 5, 6, 9):
             for u in (-2.64, 2.64):
-                _put(plots.rows, str(rng.choice(STALLS)), origin + out * 3.77 + u * street[0], street)
+                songtown.put(plots.rows, str(rng.choice(STALLS)), origin + out * 3.77 + u * street[0], street)
         else:
-            _put(plots.rows, str(rng.choice(("agave", "flowers"))), origin + out * 2.7, street)
+            songtown.put(plots.rows, str(rng.choice(("agave", "flowers"))), origin + out * 2.7, street)
         if k % 9 == 0:
             plots.house("riad", origin + out * 27.0, basis, 6.0)
         else:
@@ -459,7 +493,7 @@ def _groves(plots, pit, sides, zones, rng, plants):
                 continue
             # One grove several hundred metres long per valley, denser at the entrance to a town.
             grove = (s + sign * 115.0) % 1620.0 < 320.0 or any(15.0 < a - s < 170.0 for a, _ in zones)
-            frame = _basis(sign * pit.deck.right[i])
+            frame = songtown.basis(sign * pit.deck.right[i])
             for t in (4.0, 11.0, 18.0, 26.0, 34.0) if grove else (7.0,):
                 if rng.random() > (0.79 if grove else 0.24):
                     continue
@@ -486,11 +520,11 @@ def _coast(plots, plan, rng):
     for i in range(11):
         x, z = bay.centre + bay.along * rng.uniform(-128.0, 128.0) - bay.out * rng.uniform(62.0, 147.0)
         angle = rng.uniform(-np.pi, np.pi)
-        _put(
+        songtown.put(
             plots.rows,
             "boat",
             [x, bay.level, z],
-            _basis(np.array([np.sin(angle), 0.0, np.cos(angle)])),
+            songtown.basis(np.array([np.sin(angle), 0.0, np.cos(angle)])),
             rng.uniform(0.82, 1.3),
         )
     for sign in (-1, 1):
@@ -502,7 +536,7 @@ def _coast(plots, plan, rng):
                     plots.house(
                         role,
                         np.array([x, 0.0, z]),
-                        _basis(np.array([x - bay.centre[0], 0.0, z - bay.centre[1]])),
+                        songtown.basis(np.array([x - bay.centre[0], 0.0, z - bay.centre[1]])),
                         6.0,
                     )
 
@@ -548,7 +582,7 @@ def _thickets(rows, deck, edge, rim, along, clear, rng):
             theta = rng.uniform(0., 2.*np.pi)
             side = np.cos(theta) * deck.right[i] + np.sin(theta) * np.cross(up, deck.right[i])
             frame = np.stack((side, up, np.cross(side, up)))
-            _put(rows, role, local[1], frame, scale)
+            songtown.put(rows, role, local[1], frame, scale)
         centre += 2 * radius + rng.uniform(19., 86.)
 
 
@@ -583,16 +617,16 @@ def roadside(pit, sides, zones, seed):
             foot = rim[i] + .17 * out + .64 * UP
             if turn:
                 forward = _horizontal(deck.centre[i+1] - deck.centre[i-1])
-                _put(rows, "turnleft" if sign > 0 else "turnright", foot, _basis(forward + .55 * out))
+                songtown.put(rows, "turnleft" if sign > 0 else "turnright", foot, songtown.basis(forward + .55 * out))
             else:
-                _put(rows, "waystone", foot, _basis(out))
+                songtown.put(rows, "waystone", foot, songtown.basis(out))
                 interval = rng.uniform(38., 74.)
 
         _thickets(rows, deck, edge, rim, along, clear, rng)
     return rows
 
 
-def _crossings(pit, sides, zones, material):
+def _crossings(pit, sides, zones, material, paint):
     """Stretch the clear span to fit both rims, never putting a pier onto the verge."""
     portals, shades = [], []
     deck = pit.deck
@@ -603,12 +637,14 @@ def _crossings(pit, sides, zones, material):
             if np.linalg.norm(deck.right[i + 4] - deck.right[i - 4]) > 0.28:
                 continue
             across = _horizontal(deck.right[i])
-            axis = _basis(np.cross(across, UP))
+            axis = songtown.basis(np.cross(across, UP))
             opening = max(np.linalg.norm(r[i] - deck.centre[i]) for r in sides)
             gate = s in (a, b)
             axis[0] *= (opening + 1.1) / (8.8 if gate else 9.5)
             (portals if gate else shades).append((deck.centre[i], axis))
-    return _static("bab", portals, material) + _static("pergola", shades, material)
+    mounts = [(centre, songstructures._unit(axis), 10.83*np.linalg.norm(axis[0])) for centre, axis in portals]
+    return (_static("bab", portals, material) + _static("pergola", shades, material)
+            + songlamps.gates(mounts, paint, material))
 
 
 def build(ext, pit, left, right, zones, plan, seed, first_material):
@@ -625,11 +661,11 @@ def build(ext, pit, left, right, zones, plan, seed, first_material):
         mid = (a + b) / 2.0
         for sign, rim in zip((-1, 1), sides):
             c, rightward, _ = pit.deck.frame(mid)
-            frame = _basis(sign * rightward)
+            frame = songtown.basis(sign * rightward)
             if sign == (-1) ** n:
                 for s in (mid, a + 70.0, b - 90.0):
                     point, axis, _ = pit.deck.frame(s)
-                    basis = _basis(sign * axis)
+                    basis = songtown.basis(sign * axis)
                     if plots.house("mosque", point + basis[2] * 52.0, basis, 16.0, depth=6.0):
                         break
             _market(plots, pit, rim, sign, zone, (n + sign) % 3 == 0 or n % 3 == 1, rng, lights, plants)
@@ -639,12 +675,13 @@ def build(ext, pit, left, right, zones, plan, seed, first_material):
         if any(a - 150.0 < s < b + 150.0 for a, b in zones):
             continue
         c, axis, _ = pit.deck.frame(s)
-        _hill_village(plots, c, _basis(axis * (-1) ** (n + 1)), rng)
+        _hill_village(plots, c, songtown.basis(axis * (-1) ** (n + 1)), rng)
     _groves(plots, pit, sides, zones, rng, plants)
     songatlas.clear(plan, plots.plots)
     plan["trees"] += plants
     plots.rows.extend(roadside(pit, sides, zones, seed))
-    _library(ext, plots.rows)
+    songtown.library(ext, "morocco", plots.rows, [("medina", SHEET), ("souk", "morocco_souk.png")])
+    songrooms.write(ext, plots.rows, "morocco")
     masonry = "morocco_masonry.jpg"
     swatch = songalpine.photo("Bricks096", "morocco_stone")[0][1]
     image = np.asarray(Image.open(io.BytesIO(swatch)).convert("RGB"), float)
@@ -656,9 +693,9 @@ def build(ext, pit, left, right, zones, plan, seed, first_material):
         songalpine._material("morocco_bricks", masonry),
         songscenery._light_material(GLASS, (1.2, 0.64, 0.19)),
     ]
-    nodes = _crossings(pit, sides, zones, first_material)
+    nodes = _crossings(pit, sides, zones, first_material, paint)
     for sign, rim in zip((-1, 1), sides):
-        nodes += _walk(pit, rim, sign, zones, first_material + 1)
+        nodes += _walk(pit, rim, sign, zones, first_material + 1, plan)
     nodes += _static("lantern", lights, first_material) + _lamps(lights, first_material + 2)
     if plots.bay:
         nodes += plots.bay.water(first_material + len(paint))
@@ -675,6 +712,7 @@ def timing(pit, title, data, materials, textures):
     mat = len(materials)
     materials.append(songalpine._material("morocco_timing", SHEET))
     nodes = []
+    mounts = []
     starts = [("start", "DÉPART", pit.station(songalpinepit.START_AHEAD))]
     if not pit.circuit:
         starts.append(("finish", "ARRIVÉE", pit.deck.distance[-1] - songpit.RUNOUT))
@@ -690,6 +728,7 @@ def timing(pit, title, data, materials, textures):
         centre = centre + across * ((right - left) * 0.5)
         span = (right + left) * 0.5
         frame = np.stack((-across, UP, forward))
+        mounts.append((centre, frame, span))
         v, faces = songstructures._parts("medina")["racegate"]
         p = v["pos"].astype(float)
         # Stretch the central masonry, preserving both tower widths on two- and six-lane layouts.
@@ -703,45 +742,9 @@ def timing(pit, title, data, materials, textures):
         nodes += songalpinepit._mesh(
             "nocol_morocco_racegate", mat, centre + p @ frame, v["uv"] * [1, -1], faces, v["normal"] @ frame
         )
-        label = "morocco_" + role + ".jpg"
-        board = songalpinepit._board_image([(caption, 0.46), (title, 0.23)], (1792, 332), (11, 66, 74))
-        textures.append((label, board))
-        materials.append(songalpine._material("morocco_" + role, label))
-        width = 5.15 * (span - 1.4) / 8.6
-        corners = np.array([[-width, 6.6, 1.08], [width, 6.6, 1.08], [width, 8.3, 1.08], [-width, 8.3, 1.08]])
         axes = np.stack((across, UP, -forward))
-        nodes += obj_to_kn5.mesh_nodes(
-            "nocol_morocco_sign_" + role,
-            len(materials) - 1,
-            True,
-            centre + corners @ axes,
-            np.array([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]),
-            np.array([[0, 1, 2], [0, 2, 3]]),
-        )
+        width = 5.15 * (span - 1.4) / 8.6
+        nodes += songtown.sign("morocco", role, caption, title, centre, axes, width, (11, 66, 74), materials, textures)
         if role == "start":
-            nodes += _signals(centre, axes, (span - 1.4) * 10.0 / 8.6, materials, textures)
-    return nodes
-
-
-def _signals(centre, axes, span, materials, textures):
-    """The six lenses in the gantry housing, each driven separately by AC."""
-    stream = io.BytesIO()
-    Image.new("RGB", (4, 4), (73, 8, 7)).save(stream, "PNG")
-    label = "morocco_signal.png"
-    textures.append((label, stream.getvalue()))
-    nodes = []
-    t = np.linspace(0.0, 2 * np.pi, 24, endpoint=False)
-    radius = min(0.265, 0.031 * span)
-    faces = np.array([[0, i, i + 1] for i in range(1, len(t) - 1)])
-    for k in range(6):
-        props = songalpinepit._props(ksEmissive=(0.0, 0.0, 0.0))
-        materials.append(
-            kn5.Material(f"morocco_lens_{k}", "ksPerPixel", 0, 0, 0, props, [("txDiffuse", 0, label)])
-        )
-        ring = np.column_stack(
-            ((k - 2.5) * 0.078 * span + radius * np.cos(t), 6.12 + radius * np.sin(t), 0 * t + 0.75)
-        )
-        nodes += obj_to_kn5.mesh_nodes(
-            f"KS_START_LIGHT_{k}", len(materials) - 1, True, centre + ring @ axes, ring[:, :2], faces
-        )
-    return nodes
+            nodes += songtown.signals("morocco", centre, axes, (span - 1.4) * 10.0 / 8.6, materials, textures)
+    return nodes + songlamps.gates(mounts, materials, timing=True)
