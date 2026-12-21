@@ -3,6 +3,7 @@ import {curveAt, handlePair, point, sectionAt, type Section, type Vec} from "./c
 import {drawStroke, fitCamera, tickStep, zoomAt, type Size} from "./drawing";
 import {trace, type Layout} from "./layout";
 import {MAX_NODES} from "./project";
+import {HeightBands, HeightLabels} from "./PlanHeights";
 import type {Ribbon} from "./road";
 import {Icon} from "./StudioIcons";
 import {pixel, usePlanGesture} from "./usePlanGesture";
@@ -88,12 +89,13 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
     return () => area.removeEventListener("wheel",handler);
   },[]);
 
-  const {plan,road,surface,tool,section,location} = model;
+  const {plan,road,surface,tool,section,location,heightScale,showHeights} = model;
   const ruler = tickStep(95/zoom), spacing = ruler*zoom/5;
   const marker = location !== null && road.sections.length ? sectionAt(road,location).position : null;
   const zoomBy = (factor:number) => move(zoomAt(camera,{x:cx,y:cy},size,factor));
   return <>
     <svg ref={svg} className={styles.canvas} data-testid="studio-plan" data-tool={tool} data-move={model.moveMode}
+      data-elevation={showHeights && !!heightScale} data-thin={plan.width*zoom<6}
       aria-label="Layout plan" {...gestures.events}>
       <defs>
         <pattern id="studio-dots" width={spacing} height={spacing} patternUnits="userSpaceOnUse" x={tx-spacing/2} y={ty-spacing/2}>
@@ -107,6 +109,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <rect width="100%" height="100%" fill="url(#studio-dots)"/>
       <path d="M-7 0H7 M0 -7V7" transform={"translate("+tx+" "+ty+")"} className={styles.origin}/>
       <g transform={"translate("+tx+" "+ty+") scale("+zoom+")"}>
+        {showHeights && heightScale && <HeightBands surface={surface} range={heightScale}/>}
         {road.sections.map((part,i) => <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]}
           index={i} active={i===section} zoom={zoom} width={plan.width}/>)}
         {gestures.ink.length>0 && <Sketch plan={plan} ink={gestures.ink} zoom={zoom} smoothing={model.smoothing}/>}
@@ -114,6 +117,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         <Points model={model} zoom={zoom}/>
         {marker && <circle data-testid="studio-location" transform={place(marker,zoom)} className={styles.cursor} r={5}/>}
       </g>
+      <HeightLabels model={model} camera={camera} size={size}/>
     </svg>
     {!plan.nodes.length && !gestures.ink.length && <div className={styles.empty}>
       {tool === "pan" ? "Drag to pan" : tool === "freehand" ? "Drag to sketch your track" : "Click to place the start"}

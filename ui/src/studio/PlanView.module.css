@@ -44,3 +44,13 @@
   background: transparent; cursor: pointer; color: var(--muted); }
 .controls button:hover { color: var(--text); background: var(--raised); }
 .controls button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+
+.canvas[data-elevation=true] .part { --edge: color-mix(in srgb, var(--text) 45%, transparent); --paint: var(--height-ink); }
+.canvas[data-elevation=true] .asphalt { fill: transparent; }
+.canvas[data-elevation=true] .edges { stroke-width: 1; }
+.canvas[data-elevation=true] .part:is([data-active], :hover) { --edge: var(--text); }
+.canvas[data-elevation=true] .part:is([data-active], :hover) .edges { stroke-width: 2; }
+.canvas[data-elevation=true] .part[data-warning] { --edge: var(--error); }
+.canvas[data-elevation=true] .part[data-warning] .edges { stroke-width: 3; }
+.canvas[data-elevation=true][data-thin=true] .part:not([data-active],[data-warning]) .edges,
+.canvas[data-elevation=true][data-thin=true] .centre { display: none; }

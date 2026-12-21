@@ -1,0 +1,22 @@
+.panel { --sidebar-label: 13px; flex: none; width: clamp(222px, 18vw, 274px); min-height: 0; overflow: auto;
+  padding: 18px 16px; display: flex; flex-direction: column; gap: 16px; background: var(--panel);
+  border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.title, .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.title h2, .section h3 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+.title button { width: 31px; height: 31px; display: grid; place-items: center; padding: 0; background: var(--raised);
+  color: var(--muted); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.title button:hover { color: var(--accent); border-color: var(--accent); }
+.options { display: grid; gap: 14px; }
+.row[data-muted=true] { color: var(--muted); }
+.section { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 12px; }
+.section h3 { font-size: 15px; }
+.stats { margin: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px 6px; font-size: 14px; }
+.stats dt { color: var(--muted); }
+.stats dd { margin: 0; font-weight: 600; text-align: right; }
+.legend { display: grid; gap: 5px; font-size: 13px; font-weight: 550; }
+.ramp { height: 8px; border-radius: 5px;
+  background: linear-gradient(to right, var(--height-low), var(--height-mid), var(--height-high)); }
+.panel[data-drawer=true] { position: absolute; z-index: 1512; inset: 0 0 0 auto; max-width: 95%; box-shadow: var(--shadow);
+  gap: 11px; padding: 12px; }
+.panel[data-drawer=true] .stats { gap: 6px; font-size: 13px; }
+.panel[data-drawer=true] .section { gap: 6px; padding-top: 10px; }

@@ -77,7 +77,14 @@ export function profile(plan: Layout, road: Route) {
       stations.push(s>road.length ? s-road.length : s);
     }
   });
-  return {keys:markers,stations:stations.sort((a,b)=>a-b),at};
+  // Monotone intervals have no unrecorded rises or dips. Include the return to the start on a lap.
+  let ascent=0, descent=0;
+  for (let i=1; i<keys.length; i++) {
+    const dh = keys[i].h-keys[i-1].h;
+    if (dh>0) ascent+=dh;
+    else descent-=dh;
+  }
+  return {keys:markers,stations:stations.sort((a,b)=>a-b),ascent,descent,at};
 }
 
 export type Elevation = ReturnType<typeof profile>;

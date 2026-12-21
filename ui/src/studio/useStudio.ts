@@ -2,6 +2,8 @@ import {useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef,
 import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import {blank, count, isLap, remove, split, trace, type Layout, type Level} from "./layout";
 import {ribbon} from "./road";
+import {useStored} from "../hooks/useStored";
+import {heightRange} from "./heightMap";
 import {dropLevel, profile} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
 
@@ -54,12 +56,18 @@ export function useStudio(active: boolean) {
   const [moveMode, setMoveMode] = useState(false);
   const [smoothing, setSmoothing] = useState(5);
   const [cursor, setCursor] = useState<number | null>(null);
+  const [heightMode, setHeightMode] = useStored("map2lap.studio.elevation","on",["on","off"] as const);
+  const [gridMode, setGridMode] = useStored("map2lap.studio.heightGrid","on",["on","off"] as const);
+  const showHeights = heightMode==="on", showGrid = gridMode==="on";
+  const toggleHeights = () => setHeightMode(showHeights ? "off" : "on");
+  const toggleGrid = () => setGridMode(showGrid ? "off" : "on");
   const [preview3D, setPreview3D] = useState(false);
   const [fit, fitView] = useReducer((n: number) => n+1, 0);
   const lastSaved = useRef(initial.plan);
   const plan = timeline.draft;
   const road = useMemo(() => trace(plan), [plan]);
   const elevation = useMemo(() => profile(plan, road), [plan, road]);
+  const heightScale = useMemo(()=>heightRange(elevation.keys),[elevation]);
   const surface = useMemo(() => ribbon(plan, road, elevation), [plan, road, elevation]);
   const selectedNode = selection && "point" in selection ? selection.point : -1;
   const section = selection && "section" in selection ? selection.section : Math.min(selectedNode, count(plan)-1);
@@ -156,7 +164,7 @@ export function useStudio(active: boolean) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {plan, road, surface, elevation, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {plan, road, surface, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     cursor, setCursor, location, pointStation, moveMode, setMoveMode, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, insert, closed:isLap(plan)};
 }

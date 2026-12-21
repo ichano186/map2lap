@@ -26,3 +26,9 @@ tab has loaded, drawing, file I/O and both previews run locally. No layout edit 
 - `road.ts` calculates both edges and the 3D centreline length. Positive banking raises the left edge in driving
   direction. The plan and `ui/src/editor/scene/studioPreview.ts` use the same rows, including height keys and grade
   extrema. Geometry, picking samples, camera state and undo history stay out of the file.
+- `heightMap.ts` supplies the centreline height range for the plan, profile and 3D preview. The scale stays fixed
+  while panning and zooming. A constant height leaves the road uncoloured. Ascent and descent include the last
+  section back to the timing line on circuits.
+- The 3D height grid joins the centreline to a flat reference plane. It sits at zero or at least two metres below
+  the lowest banked edge, whichever is lower, rounded down to whole metres. The two switches for elevation colours
+  and the grid are browser preferences, independent of the layout file and undo history.

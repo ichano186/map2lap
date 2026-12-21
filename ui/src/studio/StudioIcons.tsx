@@ -1,4 +1,6 @@
 const paths = {
+  panelOpen: "M3 4H21V20H3Z M15 4V20 M11 9L8 12 11 15",
+  panelClose: "M3 4H21V20H3Z M15 4V20 M8 9L11 12 8 15",
   new: "M5 3h9l5 5v13H5z M14 3v6h5 M9 15h6m-3-3v6",
   open: "M3 19V5h7l2 3h8v3 M3 19l3-8h16l-3 8z",
   save: "M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4",

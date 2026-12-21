@@ -24,6 +24,7 @@ function Chart({model}: {model: Studio}) {
   const {plan,road,elevation,change,select,setCursor,level,section} = model;
   const cursor = model.location ?? model.pointStation;
   const {keys} = elevation;
+  const scale = model.showHeights ? model.heightScale : null;
   const drag = useRef<Drag | null>(null);
   const [frozen,setFrozen] = useState<ReturnType<typeof range> | null>(null);
   const {min,max,step} = frozen ?? range(keys);
@@ -102,6 +103,12 @@ function Chart({model}: {model: Studio}) {
           <stop offset="0" stopColor="var(--accent)" stopOpacity={.3}/>
           <stop offset="1" stopColor="var(--accent)" stopOpacity={.035}/>
         </linearGradient>
+        {scale && <linearGradient id="studio-height-profile" gradientUnits="userSpaceOnUse"
+          x1={0} x2={0} y1={y(scale.low.h)} y2={y(scale.high.h)}>
+          <stop offset="0" stopColor="var(--height-low)"/>
+          <stop offset=".5" stopColor="var(--height-mid)"/>
+          <stop offset="1" stopColor="var(--height-high)"/>
+        </linearGradient>}
       </defs>
       {part && <rect className={styles.span} x={x(part.s)} y={top} width={x(part.length)-left} height={h}/>}
       {rows.map(v=><g key={v} className={styles.tick}>
@@ -115,7 +122,7 @@ function Chart({model}: {model: Studio}) {
       {path && <>
         <text className={styles.end} x={left+w} y={top+h+19} textAnchor="end">{metres(road.length)}</text>
         <path d={path+"V"+(top+h)+"H"+left+"Z"} fill="url(#studio-elevation-fill)"/>
-        <path d={path} className={styles.profile}/>
+        <path d={path} className={styles.profile} style={scale ? {stroke:"url(#studio-height-profile)"} : undefined}/>
         {keys.map((key,i)=><g key={i} transform={"translate("+x(key.s)+" "+y(key.h)+")"} className={styles.mark}>
           <circle r={selected(key) ? 6 : 4.5} className={styles.handle} data-selected={selected(key)}/>
           <circle r={10} data-key={i} data-testid="studio-height" fill="transparent"/>
@@ -131,7 +138,7 @@ function Chart({model}: {model: Studio}) {
 
 export function ElevationView({model}: {model:Studio}) {
   const [open,setOpen] = useState(true);
-  const {road,elevation,surface} = model;
+  const {road,elevation} = model;
   const cursor = model.location ?? model.pointStation;
   const at = cursor===null ? null : elevation.at(cursor);
   return <section className={styles.panel} aria-label="Elevation">
@@ -141,7 +148,6 @@ export function ElevationView({model}: {model:Studio}) {
       </button>
       {at && cursor!==null ? <span className={styles.live}>{metres(cursor)} · {at.height.toFixed(1)} m · {(at.grade*100).toFixed(1)}%</span>
         : <span className={styles.help}>{road.length ? "Click to add height · Drag to adjust" : "Place two points to begin"}</span>}
-      <span className={styles.grade}>Max grade <b>{(surface.maxGrade*100).toFixed(1)}%</b></span>
     </div>
     {open && <Chart model={model}/>}
   </section>;
