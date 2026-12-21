@@ -10,6 +10,14 @@ def resize(values, shape):
     return np.asarray(Image.fromarray(values.astype("f", copy=False)).resize(shape[::-1], Image.Resampling.BICUBIC))
 
 
+def sidelight(dx, dz, x, z):
+    """Horizontal light on a unit surface normal for slopes dx and dz. Pure.
+
+    Using a raw gradient clips an entire scarp to one end of the planet's colour ramp.
+    """
+    return (x*dx+z*dz)/np.sqrt(1.+dx*dx+dz*dz)
+
+
 def embed(points, foot, x, z, y, depth=.25):
     """Extend every foot ring in float32 points beneath its local terrain cell by depth metres."""
     i = np.searchsorted(x, points[:, foot, 0])
@@ -30,21 +38,35 @@ def instances(name, material, points, uv, faces):
     return nodes
 
 
+def _library_finish(role):
+    """Material suffix, emitted RGB gain and headlight gloss for a Blender role. Pure."""
+    if role.startswith("desert_adobe_"):
+        # Dry clay sits just below the sand in brightness and reflects little headlight glare.
+        return "_adobe", (.32, .24, .18), .02
+    if role.endswith("_glow"):
+        # Frosted lanterns mark the snow without the hot cores of lava and spores.
+        gain = (1.12, 1.48, 1.56) if role.startswith("ice_beacon_") else (3.5, 3.5, 3.5)
+        return "_glow", gain, .22
+    return "", (.68, .69, .74), .22
+
+
 def write_library(ext, world, asset, prefix):
     """Write one copy of each world model from asset for CSP's prefix filters, with a shared atlas."""
     root = kn5.Node(1, asset, 1, matrix=tuple(np.eye(4).ravel()))
     name = "music_"+asset
     sheet = name+".png"
-    paint = [songscenery._light_material(name, (.68, .69, .74), sheet, lit=True)]
     parts = songstructures._parts(asset)
     roles = [role for role in parts if role.startswith(world+"_")]
+    paint, slots = [], {}
     for role in roles:
         verts, faces = parts[role]
-        glow = role.endswith("_glow")
-        if glow and len(paint) == 1:
-            paint.append(songscenery._light_material(name+"_glow", (3.5, 3.5, 3.5), sheet, lit=True))
-        mesh = prefix+"_"+role+("" if glow else "_body")
-        root.children.extend(instances(mesh, int(glow), verts["pos"][None], verts["uv"], faces))
+        suffix, gain, specular = _library_finish(role)
+        if suffix not in slots:
+            slots[suffix] = len(paint)
+            paint.append(songscenery._light_material(name+suffix, gain, sheet, lit=True, specular=specular))
+        slot = slots[suffix]
+        mesh = prefix+"_"+role+("" if role.endswith("_glow") else "_body")
+        root.children.extend(instances(mesh, slot, verts["pos"][None], verts["uv"], faces))
     texture = songstructures.diffuse_texture(asset, roles[0], sheet)
     kn5.write(ext/("map2lap_"+asset+".kn5"), [texture], paint, root)
 

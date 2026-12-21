@@ -6,9 +6,11 @@ from PIL import Image
 
 from track import songlandscape, songorbit, songscenery, songstructures
 
-
 # Entry, repeating assembly, optional socket. The Blender wall lines are at ±20 m.
 PASSAGES = (("reef", "medusa", "tendrils"), ("skull", "ribs", "horns"), ("relic", "obelisk", "halo"))
+FOSSIL = PASSAGES[1]
+# Light trapped in porous fossil bone. The gills and spores on the same atlas emit much more.
+BONE_LIGHT = (.94, 1., 1.15)
 RADIUS = 20.
 # The outer bell reaches 15 m. Allow another quarter for the trailing filaments.
 SHOAL_RADIUS = 19.
@@ -107,7 +109,7 @@ def _above_bank(deck, edges, terrain, station, side, offset, lift, local):
     return origin+local @ np.stack((across, up, np.cross(across, up)))
 
 
-def crossings(deck, layout, edges, seed, material, *, terrain=None, pit=None):
+def crossings(deck, layout, edges, seed, material, *, bone=None, terrain=None, pit=None):
     """Fit sockets to both actual wall lines and float loose shoals above the surrounding hills."""
     stations, spans = layout
     runs = [(stations[a], stations[b]) for a, b in spans]
@@ -130,7 +132,8 @@ def crossings(deck, layout, edges, seed, material, *, terrain=None, pit=None):
             # Keep the skull and its eye sockets centred between asymmetric banks.
             across = (outer-left)*.5+x*(outer+left)/(2*RADIUS)
             points = mid+right*across[:, None]+up*(height*y[:, None])
-        nodes += songlandscape.instances(f"alien_{role}_{i}", material, points[None], verts["uv"], faces)
+        slot = bone if role in FOSSIL and bone is not None else material
+        nodes += songlandscape.instances(f"alien_{role}_{i}", slot, points[None], verts["uv"], faces)
     return nodes
 
 
@@ -148,7 +151,7 @@ def _mycelium(x, z, y, clearance, seed):
     clumps = noise(26)+.45*noise(49)
     y += weight**2*(3.-2.*weight)*21.*np.exp(-songlandscape.resize(clumps, y.shape)**2)
     dz, dx = np.gradient(y, z, x)
-    shade = songlandscape.resize(.51+.29*dx-.41*dz, shape)
+    shade = songlandscape.resize(.51+songlandscape.sidelight(dx, dz, .23, -.29), shape)
     grain = noise(364)+.48*rng.standard_normal(shape, dtype="f")
     streak = noise(98)+.24*grain
     shade = shade+.13*clumps+.065*streak+.04*grain
@@ -173,7 +176,8 @@ def _mycelium(x, z, y, clearance, seed):
 def landscape(x, z, y, clearance, seed, material):
     """Sculpt y and return the violet ground, luminous Blender assemblies and two textures."""
     materials = [songscenery._light_material("music_alien_soil", (.58, .54, .71), "music_hyphae.jpg", lit=True),
-                 songscenery._light_material("music_alien_gills", (1.3, 1.4, 1.5), "music_gills.png", lit=True)]
+                 songscenery._light_material("music_alien_gills", (1.3, 1.4, 1.5), "music_gills.png", lit=True),
+                 songscenery._light_material("music_alien_fossil", BONE_LIGHT, "music_gills.png", lit=True)]
     images = [("music_hyphae.jpg", _mycelium(x, z, y, clearance, seed)),
               songstructures.diffuse_texture("mycelium", "canopy", "music_gills.png")]
     rng = songorbit._random(seed, "groves")
@@ -182,7 +186,92 @@ def landscape(x, z, y, clearance, seed, material):
     # through breaks in the tallest colonies reveal the skyline across the lap.
     for role, count, low, high, size in (("canopy", 38, 125., 385., 2.65), ("bell", 39, 81., 185., 2.04),
                                          ("crook", 31, 94., 198., 2.13), ("chalice", 38, 74., 130., 1.46),
-                                         ("frond", 62, 55., 93., 1.46), ("lantern", 142, 55., 82., 1.72)):
+                                         ("frond", 62, 55., 93., 1.46), ("lantern", 142, 55., 82., 1.72),
+                                         ("nursery", 140, 55., 105., 1.86), ("spire", 84, 76., 164., 1.93)):
         nodes += songlandscape.scatter(x, z, y, clearance, rng, "mycelium", role, material+1,
                                        count, low, high, size, world="alien")
     return materials, images, nodes
+
+
+def shelves(section, out, room, grid, label, material, rng):
+    """Grow small colonies from exposed rock, rooted part way down an actual wall section."""
+    from track import songtijuca
+
+    top = section[:, 0]
+    drop = top[:, 1]-songtijuca.height(grid, top[:, 0], top[:, 2])
+    # Stay a lamp's length clear of both the lip and the foot. The buried skirt is not a habitat.
+    usable = np.flatnonzero((drop > 2.6) & (room > .48))
+    if not len(usable):
+        return []
+    parts = songstructures._parts("mycelium")
+    groups = {"shelf": [], "veil": []}
+    # Clusters leave the main rock face visible. Bound the total on a very long mountain pass.
+    for i in rng.choice(usable, min(64, (len(usable)+3)//4), replace=False):
+        curtain = drop[i] > 5.6 and rng.random() < .47
+        root = rng.uniform(1., drop[i]-(4.4 if curtain else 1.4))
+        for j in range(1+int(rng.random() < .58)):
+            d = root-j*rng.uniform(.8, 1.4)
+            if d < .66:
+                continue
+            y = top[i, 1]-d
+            p = np.array([np.interp(-y, -section[i, :, 1], coord) for coord in section[i].T])
+            # The back is inside the face and the outer rim stays on this road's side.
+            across = np.cross([0., 1., 0.], out[i])
+            space = room[i]-np.dot(p-top[i], out[i])
+            role = "veil" if curtain and not j else "shelf"
+            local = parts[role][0]["pos"]
+            scale = min(rng.uniform(.72, 1.57)*(.68 if j else 1.), space/.9, d/.66)
+            if scale < .48:
+                continue
+            height = min(rng.uniform(.85, 1.2)*scale, (drop[i]-d-.45)/-local[:, 1].min())
+            basis = np.stack((across, [0., 1., 0.], out[i]))
+            groups[role].append(p+(local*[scale, height, scale]+[j*.57, 0., -.08]) @ basis)
+    nodes = []
+    for role, rows in groups.items():
+        if rows:
+            verts, faces = parts[role]
+            nodes += songlandscape.instances(f"alien_{role}_{label}", material, np.asarray(rows), verts["uv"], faces)
+    return nodes
+
+
+def verge(pit, rim, out, room, grid, label, material, rng):
+    """Plant short runs between the rail and distant groves, away from the pits and neighbouring road."""
+    from track import songtijuca
+
+    parts = songstructures._parts("mycelium")
+    roles = ("nursery", "spire", "frond", "lantern")
+    groups = {role: [] for role in roles}
+    d = pit.deck.distance
+    # Leave view corridors between clumps. On a long pass cap the number of clumps per side.
+    spacing = max(83., d[-1]/66.)
+    for start in np.arange(22., d[-1]-26., spacing):
+        at = start+rng.uniform(0., .52*spacing)
+        for j in range(rng.integers(2, 5)):
+            i = np.searchsorted(d, at)
+            at += rng.uniform(4.5, 10.5)
+            if i >= len(d)-1 or abs(pit.offset(d[i])) < pit.access_end+16.:
+                continue
+            role = str(rng.choice(roles, p=(.44, .14, .2, .22)))
+            v = parts[role][0]
+            a, b, c = v["pos"].T
+            size = rng.uniform(.58, 1.16)
+            radius = np.hypot(a, c).max()*size
+            lo, hi = np.searchsorted(d, d[i]+np.array([-radius-2., radius+2.]))
+            # A full footprint with a narrow strip clear for barrier fittings.
+            offset = radius+rng.uniform(1.7, 9.5)
+            if room[lo:hi].min() < offset+radius+1.:
+                continue
+            p = rim[i]+offset*out[i]
+            p[1] = songtijuca.height(grid, p[0], p[2])
+            angle = rng.uniform(0., 2.*np.pi)
+            u, w = size*np.cos(angle), size*np.sin(angle)
+            local = np.stack((a*u-c*w, b*size*rng.uniform(.85, 1.28), a*w+c*u), axis=1)
+            groups[role].append(p+local)
+    nodes = []
+    for role, plants in groups.items():
+        if plants:
+            v, f = parts[role]
+            points = np.asarray(plants, dtype="f")
+            songlandscape.embed(points, v["uv"][:, 1] > .99, *grid)
+            nodes += songlandscape.instances(f"alien_verge_{label}_{role}", material, points, v["uv"], f)
+    return nodes

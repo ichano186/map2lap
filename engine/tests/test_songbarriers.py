@@ -18,6 +18,21 @@ KINDS = {"jungle": ("fence", "wall"), "desert": ("adobe", "drums"), "ice": ("ban
 
 
 class BarrierTest(unittest.TestCase):
+    def test_desert_adobe_is_matte_and_dimmer_than_the_drum_barrier(self):
+        from track import kn5, songlandscape
+        with tempfile.TemporaryDirectory() as temp:
+            songlandscape.write_library(Path(temp), "desert", "barriers", "barrier")
+            model = kn5.read(Path(temp)/"map2lap_barriers.kn5")
+        for node in model["root"].children:
+            props = {p[0]: p for p in model["materials"][node.material].props}
+            red, green, blue = props["ksEmissive"][3]
+            if "_adobe_" in node.name:
+                # The sand has a red gain of .39. Keep the clay below that, even on the end caps.
+                self.assertTrue(.1 < blue < green < red < .39, node.name)
+                self.assertLess(props["ksSpecular"][1], .05)
+            else:
+                np.testing.assert_allclose((red, green, blue), (.68, .69, .74))
+
     def test_library_has_one_atlas_and_no_gallery_or_roadside_overhang(self):
         parts = songstructures._parts("barriers")
         roles = {f"{world}_{kind}_{part}" for world, kinds in KINDS.items() for kind in kinds

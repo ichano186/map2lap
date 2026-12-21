@@ -147,13 +147,16 @@ def icefall():
     return _jpeg(np.stack((snow*.87, snow+12., snow*.78+77.), axis=-1))
 
 
-def finish(world, base, dx, dz):
+def finish(world, base, dx, dz, *, mask=groundmaterial.MASK, rock=None):
     """Separate the gravel from the basin, scaling its detail by the landscape span in metres."""
     close, detail = _tiles(world)
     loose = "music_"+world+"_runoff.jpg"
     stone = "music_"+world+"_detail.jpg"
     layer = (stone, None, (dx/BANK_TILE, dz/BANK_TILE), True)
+    layers = {"R": layer}
+    if rock is not None:
+        layers["G"] = rock
     terrain = groundmaterial.classic(replace(base, name=base.name+"_terrain"), base.maps[0][2],
-                                     groundmaterial.MASK, {"R": layer})
+                                     mask, layers)
     runoff = replace(base, maps=[("txDiffuse", 0, loose)])
     return terrain, runoff, [(loose, close), (stone, detail), *groundmaterial.textures()]

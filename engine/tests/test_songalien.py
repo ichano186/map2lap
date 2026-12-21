@@ -14,7 +14,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from track import songalien, songscenery, songstructures
 
-PLANTS = {"canopy", "bell", "lantern", "chalice", "frond", "crook"}
+PLANTS = {"canopy", "bell", "lantern", "chalice", "frond", "crook", "nursery", "spire"}
 GATES = {"reef", "medusa", "skull", "ribs", "relic", "obelisk"}
 EXTRAS = {"tendrils", "horns", "halo"}
 
@@ -22,7 +22,7 @@ EXTRAS = {"tendrils", "horns", "halo"}
 class AlienTest(unittest.TestCase):
     def test_groves_and_gateways_share_one_packed_atlas(self):
         parts = songstructures._parts("mycelium")
-        self.assertEqual(set(parts), PLANTS | GATES | EXTRAS)
+        self.assertEqual(set(parts), PLANTS | GATES | EXTRAS | {"shelf", "veil"})
         sheet, = songstructures._model("mycelium").images
         self.assertGreaterEqual(min(Image.open(io.BytesIO(sheet)).size), 2048)
         for role, (verts, faces) in parts.items():
@@ -37,7 +37,14 @@ class AlienTest(unittest.TestCase):
                 uv[:, 0] -= groups
             self.assertTrue(np.all((uv >= 0.) & (uv <= 1.)))
             x, y, z = verts["pos"].T
-            if role in PLANTS:
+            if role in ("shelf", "veil"):
+                # The back plugs into the retaining face and a short lip looks down on the lower lane.
+                self.assertLess(z.min(), 0.)
+                self.assertGreater(z.max(), .25)
+                self.assertLess(z.max(), 1.)
+                if role == "veil":
+                    self.assertLess(y.min(), -3.)
+            elif role in PLANTS:
                 self.assertLess(y.min(), 0.)
                 if role in ("canopy", "bell"):
                     self.assertGreater(np.ptp(x[y > .6*y.max()]), 2*np.ptp(x[y < 1.]))
@@ -45,6 +52,68 @@ class AlienTest(unittest.TestCase):
                 if role in ("reef", "skull", "relic", "ribs", "obelisk"):
                     self.assertLess(y.min(), 0., role)
                 self.assertFalse(((abs(x) < 20.) & (y < 7.)).any(), role)
+
+    def test_sculpt_is_a_closed_shell_after_decimation(self):
+        verts, faces = songstructures._parts("mycelium")["skull"]
+        # The occlusion ramp in the fourth column of the second glTF row belongs to
+        # the sculpt. Tusks and buttresses are separate sweeps on other atlas tiles.
+        tile = (4*verts["uv"]).astype(int)
+        sculpt = faces[(tile[faces] == [3, 1]).all(axis=(1, 2))]
+        self.assertGreater(len(sculpt), 10000)
+        _, index = np.unique(verts["pos"], axis=0, return_inverse=True)
+        triangles = index[sculpt]
+        edges = np.stack((triangles, np.roll(triangles, 1, axis=1)), axis=-1).reshape(-1, 2)
+        _, counts = np.unique(np.sort(edges, axis=1), axis=0, return_counts=True)
+        self.assertEqual(np.count_nonzero(counts != 2), 0)
+        # Each vertex must have one cycle of incident triangles. A point shared
+        # by two otherwise separate sheets passes the edge count above.
+        fan = {}
+        for a, b, c in triangles.tolist():
+            for i, j, k in ((a, b, c), (b, c, a), (c, a, b)):
+                fan.setdefault(i, {})[j] = k
+        for around in fan.values():
+            start = next(iter(around))
+            at = around.pop(start)
+            while at != start:
+                at = around.pop(at)
+            self.assertFalse(around)
+
+    def test_fossil_has_actual_recessed_orbits_and_a_nasal_opening(self):
+        verts, faces = songstructures._parts("mycelium")["skull"]
+        triangle = verts["pos"][faces].astype(float)
+
+        def front(x, height):
+            # Intersect the actual exported faces with a ray from the approaching car.
+            a, b, c = triangle.transpose(1, 0, 2)
+            u, v = b-a, c-a
+            p, q = x-a[:, 0], height-a[:, 1]
+            determinant = u[:, 0]*v[:, 1]-u[:, 1]*v[:, 0]
+            with np.errstate(divide="ignore", invalid="ignore"):
+                r = (p*v[:, 1]-q*v[:, 0])/determinant
+                s = (q*u[:, 0]-p*u[:, 1])/determinant
+                hit = (r >= 0) & (s >= 0) & (r+s <= 1)
+            return (a[hit, 2]+u[hit, 2]*r[hit]+v[hit, 2]*s[hit]).max(initial=-20.)
+
+        for side in (-1, 1):
+            rim = front(side*5.7, 27.)
+            self.assertGreater(rim, 2.)
+            self.assertLess(front(side*5.7, 23.), rim-4.)
+        self.assertLess(front(0., 18.8), front(2.6, 18.8)-2.)
+
+    def test_fossil_keeps_the_weathered_bone_and_the_luminous_gills_separate(self):
+        d = np.arange(0., 4100., 2.)
+        deck = songstructures.Deck(np.column_stack((0*d, 0*d, -d)),
+                                   np.broadcast_to([6., 0., 0.], (len(d), 3)), 1.8)
+        layout = (d, [(90, 390), (550, 940), (1300, 1750)])
+        nodes = songalien.crossings(deck, layout, np.full((len(d), 2), 20.), "bones", 3, bone=7)
+        self.assertTrue(any("skull" in node.name for node in nodes))
+        for node in nodes:
+            fossil = node.name.split("_")[2] in ("skull", "horns", "ribs")
+            self.assertEqual(node.material, 7 if fossil else 3)
+        # Keep the bone readable at night without the orange cast of the warm gills.
+        r, g, b = songalien.BONE_LIGHT
+        self.assertGreaterEqual(b, r)
+        self.assertLess(max(r, g, b), 1.3)
 
     def test_built_reef_registers_the_swimmers_and_only_one_atlas(self):
         from track import kn5, songtrack

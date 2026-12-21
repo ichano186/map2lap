@@ -44,10 +44,14 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 ## Rules and traps
 
 - `songmars.CLIFF_WORLDS` supplies both the song catalogue and the phase list in `songtrack.build_steps`.
-  The resolved design determines the steps, including on an automatically assigned Circuit. The Earth designs
-  bake separate cliff maps. Desert, Lava, Ice and Alien raise escarpments before placing their scenery, then split
-  the final steep faces with the same carver. Each wall uses an upright tiling scan and the planet's mesh prefix
-  for its CSP passes. Preserve the unsplit border with the basin and keep the bank on its original texture.
+  The resolved design determines the steps, including on an automatically assigned Circuit. Alpine, Morocco,
+  Favelas, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
+  `songalpine`. Place scenery on the finished height field. `bake_faces` carves the steep faces while preserving
+  their border vertices, normals, diffuse colour and material weights. The planets provide their own relief,
+  colours and rock scans in `songcliffs` and spend fewer subdivisions on distant cliffs.
+  Where two roads approach at different heights, `songretaining.rock` extends the upper lip below every
+  crossed ground cell. Keep its relief and the Alien shelf colonies on their own side of the road bisector.
+  The visual bank leaves the tyre contact strip intact. Keep each planet's mesh prefix for the CSP passes.
   The shared terrain arrays stay in one process. `songbuild` runs the road and pit textures alongside the terrain, partitions
   erosion and cliff samples, and collects tiles in input order. Draw random lattices before partitioning so a change
   in worker count cannot move a ridge. The server checks for Stop between steps and at checkpoints in each worker.
@@ -96,7 +100,11 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 - At changes in lane count and on the pit entry and exit, `songrails` fits four-metre modules to the banked
   shoulder at one-metre intervals. Alpine uses timber on steel posts, Morocco uses stone with a tiled band and
   Favelas uses painted concrete. Keep the outside rail and the lamp sockets on the same lateral inset.
-  The visible panels have no collision. The pit divider keeps its own `1WALL` even under a stone facing.
+  Keep the visible panels non-colliding. `songrails` fits two smooth, double-sided contact faces to the
+  same ribs, down to the buried tips and up to full height at tunnel portals. Leave gaps between runs open.
+  Use `1WALL_music_merge_rail_` at lane changes and `1WALL_music_access_rail_` at both pit mouths.
+  The name must omit `PIT` because a second surface key cancels wall collision. The pit divider keeps
+  its own `1WALL` even under a stone facing.
 - Morocco and Favelas share a street atlas and night fittings. `songlamps` places the actual light meshes on
   the garage frames, pit divider, tapered approaches and timing gates. Each lens material drives a CSP light
   series and emission at night. Keep the board backlight separate from the six signal lenses controlled by AC.
@@ -184,6 +192,8 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
   CSP loads bays within 500 m of the camera and releases them beyond 600 m. Straight bays share
   the model buffers. Only curves and reflected caps need their own vertices. The invisible boundary
   stays in the main KN5 and runs through passages regardless of camera position. Live draws its own barriers.
+  Keep the raised Ice drift on Circuits only. The ploughed banks and snow fences on Routes already
+  have their own crest. The terrain seam under them must descend from the rim.
 - Installed Routes in all six landscapes load `extension/map2lap_runoff.kn5` from placements in
   `map2lap_runoff.json`. Ocean keeps its glass and protection rail and uses its own runoff atlas.
   The Blender export carries the class and rotation rules from `build_runoff.py` on each material.
@@ -192,10 +202,15 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
   Use the local gravel slope as up so thin patches follow changes in bank. Local −Z faces the road
   on manufactured objects. All meshes are `nocol_`. Only flying props have a radius and height in the plan.
   Lua tests them against moving cars for animation alone. They return when the camera reloads the stretch.
+  Ice mixes fractured glacier blocks with lanterns. Use the same placement for a lantern and its glass.
+  `songlandscape._library_finish` controls the glass brightness and gives Desert clay a separate matte
+  finish from the metal drums, including on the short end caps.
 - **`PLANETS` order and size pick the planet by hash**: changing the table moves existing songs to other planets.
 - Alien uses `mycelium.glb` because `alien.glb` is the pit crew. `songalien.passages` shuffles reef, fossil and
   ruin assemblies over the clear tunnel spans. The Blender sockets at ±20 m fit the two outer barriers, leaving
-  the gravel open. `songalien.sites` spreads the shoals across both banks and the gaps between passages.
+  the gravel open. `alien_fossil.py` sculpts the fossil's openings in the mesh. Its bone uses the gill atlas
+  with a separate light level. `songalien.sites` spreads the shoals across both banks and the gaps between passages.
+  The short verge colonies use the local terrain triangle and leave the pit access and the gravel clear.
   Only playlist transitions still use the common transfer tunnel.
 - Keep the integer U offsets of the three jellyfish in `medusa`. `map2lap_medusa.lua` uses them to recover each
   bell and its filaments after vertex reordering. Live owns the animation buffers on each streamed piece.

@@ -1,4 +1,4 @@
-"""Visible retaining faces under the outer edge of daylight song roads. The drivable rim stays untouched."""
+"""Visible retaining faces under the outer edge of song roads. The drivable rim stays untouched."""
 
 import numpy as np
 
@@ -71,3 +71,55 @@ def wall(name, top, sign, grid, slot, repeat):
         drop = top[:, 1]-songalpinefarm.height(*grid[:3], top[:, 0], top[:, 2])
         nodes += _pilasters(name, top, base, along, drop, sign, slot, repeat)
     return nodes
+
+
+def _courses(size, t):
+    """Triangles along the section rows. Collapse a straight row to a single edge on both sides. Pure."""
+    row = np.arange(len(size)*len(t)).reshape(len(size), len(t))
+    straight = size == 0.
+    row[straight] = row[straight, :1]+(t > .5)*(len(t)-1)
+    a, b = row[:-1], row[1:]
+    first = np.stack((a[:, :-1], a[:, 1:], b[:, :-1]), axis=-1)
+    second = np.stack((a[:, 1:], b[:, 1:], b[:, :-1]), axis=-1)
+    triangles = np.stack((first, second), axis=2).reshape(-1, 3)
+    a, b, c = triangles.T
+    return triangles[(a != b) & (b != c)]
+
+
+def rock(name, top, out, room, sign, grid, slot, rng):
+    """Close a bench down to the ground with fluted, vertically textured rock. Return its meshes and cross sections.
+
+    top is the exact outer lip. room is the remaining width on this side of the bisector between roads.
+    """
+    base = np.minimum(top[:, 1]-.35, _foot(top, grid))
+    along = np.r_[0., np.linalg.norm(np.diff(top[:, ::2], axis=0), axis=1).cumsum()]
+    # The start and finish of a lap share a row, including the two adjacent ground cells.
+    closed = np.array_equal(top[0], top[-1])
+    if closed:
+        base[[0, -1]] = min(base[0], base[-1])
+    drop = top[:, 1]-base
+    # Erode high faces into broad flutes with smaller joint lines. Keep their toes directly under
+    # the lip so the buried seam still follows exactly the cells measured by _foot.
+    a, b, c = rng.uniform(0., 2.*np.pi, 3)
+    t = np.array([0., .05, .18, .34, .53, .59, .83, 1.])
+    height = top[:, 1:2]-drop[:, None]*t
+    vein = along[:, None]+.38*np.sin(.4*height+b)
+    ribs = .5+.26*np.cos(1.05*vein+a)+.15*np.sin(.44*vein+.3*height+c)+.09*np.cos(2.4*vein)
+    # A two-metre buttress on open slopes shrinks to the available gap at a return.
+    size = np.minimum(np.clip((drop-1.6)*.32, 0., 2.3), room)
+    if closed:
+        size[[0, -1]] = min(size[0], size[-1])
+        ribs[-1] = ribs[0]
+    bulge = (ribs*size[:, None])*[0., .41, .83, .67, .93, .61, .85, 0.]
+    section = top[:, None]+out[:, None]*bulge[:, :, None]
+    section[:, :, 1] = height
+
+    faces = _courses(size, t)
+    points = section.reshape(-1, 3)
+    # One repeat per 16 m in both directions. A single road-width ledge still reads from the lower road.
+    u = along/16.
+    if closed:
+        u *= max(1, round(u[-1]))/u[-1]
+    uv = np.column_stack((u.repeat(len(t)), points[:, 1]/16.))
+    nodes = obj_to_kn5.mesh_nodes(name, slot, True, points, uv, faces if sign > 0 else faces[:, ::-1])
+    return nodes, section

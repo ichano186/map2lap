@@ -14,7 +14,7 @@ from track import (kn5, obj_to_kn5, songalien, songaquarium, songdesert, songgla
 
 # Foreground families first, skyline last. Dimensions come from the shipped Blender meshes.
 LANDMARKS = {
-    "alien": ("mycelium", ("lantern", "bell", "chalice", "frond"), ("canopy", "crook")),
+    "alien": ("mycelium", ("lantern", "bell", "chalice", "frond", "nursery"), ("canopy", "crook", "spire")),
     "desert": ("mars", (), ("rock0", "rock1")),
     "ice": ("ice", ("rubble", "serac"), ("front", "arch")),
     "jungle": ("jungle", ("fern", "bamboo", "screw", "bloom"), ("banyan", "flame")),
@@ -59,7 +59,8 @@ def _landmark(ext, asset, role, design):
     if sheet.startswith(b"\xff\xd8"):
         name = name[:-3]+"jpg"
     gain = {"alien": 1.35, "lava": 1.18, "jungle": .83, "space": .82}.get(design, .76)
-    mat = songscenery._light_material("live_"+role, (gain,)*3, name, lit=True)
+    light = songalien.BONE_LIGHT if design == "alien" and role in songalien.FOSSIL else (gain,)*3
+    mat = songscenery._light_material("live_"+role, light, name, lit=True)
     if design in ("jungle", "ocean"):
         mat.shader, mat.alpha_tested = "ksPerPixelAT", 1
         mat.props.append(("ksAlphaRef", .4, (0., 0.), (0., 0., 0.), (0., 0., 0., 0.)))

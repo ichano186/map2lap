@@ -1,13 +1,13 @@
 """The glacier meshes, wind-scoured basin and road clearance of an ice Circuit."""
 import io
 import json
-import tempfile
-from zipfile import ZipFile
-from pathlib import Path
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
+from pathlib import Path
+from zipfile import ZipFile
 
 import numpy as np
 from PIL import Image
@@ -17,6 +17,11 @@ from track import songstructures
 
 
 class IceTest(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("luajit"), "Requires LuaJIT for CSP drawing")
+    def test_cliffs_and_ground_receive_the_same_snow_lighting_at_their_border(self):
+        source = Path(songstructures.__file__).with_name("map2lap_frost.lua")
+        subprocess.run(["luajit", str(Path(__file__).with_name("songfrost_draw.lua")), str(source)], check=True)
+
     @unittest.skipUnless(shutil.which("luajit"), "Requires LuaJIT for CSP drawing")
     def test_snow_falls_in_open_air_and_pauses_under_cover(self):
         for mode in ("built", "live"):
@@ -133,6 +138,21 @@ class IceTest(unittest.TestCase):
         delta = np.diff(uv, axis=0)
         self.assertGreater(np.std(delta, axis=0).max(), .08)
         self.assertLess(np.linalg.norm(delta, axis=1).max(), 1.4)
+
+    def test_route_lip_does_not_cover_the_streamed_snow_banks(self):
+        from track import songmars, songpit, songscenery
+        d = np.arange(0., 1301., 2.)
+        mid = np.column_stack((0*d, 0*d, -d))
+        edge = np.broadcast_to([4., 0., 0.], mid.shape)
+        pit = songpit.PitLane(np.stack((mid-edge, mid, mid+edge), axis=1), False)
+        rims = songscenery.field_edges(mid, edge, pit.width(d))
+        x, z = np.arange(-80., 81., 4.), np.arange(-1360., 61., 4.)
+        ground = np.full((len(z), len(x)), -3.)
+        nodes = songmars._runoff(pit, *rims, x, z, ground, 0, 1, ice=True, cut=("ice", "polar", 2, 3))
+        for side in ("left", "right"):
+            lip = next(n for n in nodes if n.name == "nocol_mars_bank_"+side)
+            self.assertLessEqual(lip.vertices["pos"][:, 1].max(), 0.)
+            self.assertLess(lip.vertices["pos"][:, 1].min(), 0.)
 
     def test_drift_keeps_the_wall_and_buried_toe_fixed(self):
         from track import songice

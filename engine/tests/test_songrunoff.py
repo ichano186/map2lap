@@ -31,7 +31,7 @@ class RunoffTest(unittest.TestCase):
         self.assertEqual(len(model.images), 2)
         self.assertEqual(set(parts), {m["name"] for m in model.materials})
         roles = {r.removesuffix("_glow") for r in parts}
-        self.assertEqual(len(roles), 166)
+        self.assertEqual(len(roles), 169)
         self.assertIn("desert_cactus_4", roles)
         self.assertEqual(roles-set(parts), {f"{base}_{i}" for base in ("lava_ember", "alien_shards") for i in (1, 2, 3)})
         for m in model.materials:
@@ -39,6 +39,28 @@ class RunoffTest(unittest.TestCase):
             self.assertIn(m["extras"]["runoff"], ("flat", "wall", "fly"))
             if m["extras"]["runoff"] == "flat":
                 self.assertLessEqual(parts[role][0]["pos"][:, 1].max(), .120001, role)
+
+    def test_ice_mixes_snowbound_beacons_and_broken_blue_ice_instead_of_cones(self):
+        from track import songrunoff
+        parts = songstructures._parts("runoff")
+        props = dict(songrunoff._props("ice"))
+        self.assertFalse(any("cone" in role for role in props))
+        pit, sides = banked()
+        placed = {row[0] for row in songrunoff.placements(pit, *sides, "polar", "ice")}
+        for family in ("beacon", "serac"):
+            lamp = family == "beacon"
+            for i in range(1, 4):
+                role = f"ice_{family}_{i}"
+                self.assertIn(role, placed)
+                kind, made, radius, height = props[role]
+                self.assertEqual((kind, made), ("fly", lamp))
+                # Knock-away scenery must fit the outer half of a 5 m runoff, minus the last metre.
+                self.assertLess(radius, .75, role)
+                self.assertLessEqual(parts[role][0]["pos"][:, 1].min(), 0.)
+                self.assertEqual(role+"_glow" in parts, lamp)
+                if lamp:
+                    lens = parts[role+"_glow"][0]["pos"][:, 1]
+                    self.assertTrue(.1 < lens.min() < lens.max() < height, role)
 
     def test_ocean_models_share_a_marine_atlas_and_leave_room_under_the_glass(self):
         types = {"flat": ("stars", "scallops", "rope"), "wall": ("coral", "sponges", "anemone"),
@@ -95,6 +117,8 @@ class RunoffTest(unittest.TestCase):
                     material = bank["materials"][node.material]
                     glow = next(p[3] for p in material.props if p[0] == "ksEmissive")
                     self.assertEqual(min(glow)>1., node.name.endswith("_glow"))
+                    if world == "ice" and node.name.endswith("_glow"):
+                        self.assertLess(max(glow), 2.)  # Keep the lantern glass below the lava glow.
                 plan = json.loads((ext/"map2lap_runoff.json").read_bytes())
                 seen = set()
                 for role, x, y, z, *axes in plan:

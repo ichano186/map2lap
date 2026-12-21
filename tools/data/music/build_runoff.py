@@ -529,10 +529,75 @@ def ice_icicles(m, g, rng, k):
               SNOWICE, 6, rect=HIGH)
 
 
-def ice_cone(m, g, rng, k):
-    cone(m, (0., 0., 0.))
-    bud(m, (0., 0., .7), (.05, .05, .03), SNOWICE, None, 8, 4, rect=LOW)
-    bud(m, (0., 0., 0.), (.3, .28, .07), SNOWICE, None, 12, 4, rough=.2, rng=rng, rect=LOW)
+def ice_beacon(m, g, rng, k):
+    """Three battery lanterns with frosted glass, a guard, a carrying bail and wind-packed snow."""
+    # The wide bases sit in the drift. Keep the lowest lens above the snow even on a bank.
+    r, bottom, top, ribs = ((.155, .22, .45, 4), (.125, .255, .605, 6), (.18, .185, .37, 3))[k]
+    origin = (0., 0., 0.)
+    steel = band(GRANITE)
+    lathe(m, origin, [(r+.045, -.012), (r+.06, .026), (r+.052, .08), (r+.02, bottom-.03),
+                      (r+.04, bottom), (r+.035, bottom+.012)], RUBBER, sides=10)
+    lathe(m, origin, [(r+.048, .085), (r+.055, .1), (r+.034, bottom-.045), (r+.015, bottom-.03)],
+          ROCK, sides=10, rect=steel)
+    # Restrict the glass to the turquoise end of the glow strip on the shared sheet.
+    lens = [(r-.01, bottom), (r, bottom+.025), (r+(.014 if k == 2 else 0.), (bottom+top)/2),
+            (r, top-.023), (r-.015, top)]
+    lathe(g, origin, lens, ALIEN, sides=10, rect=(.758, .80, .1, .9))
+    if k == 1:
+        for h in (.35, .50):
+            lathe(m, origin, [(r+.005, h), (r+.01, h+.014)], ROCK, sides=9, rect=steel)
+    for i in range(ribs):
+        a = pi/2+tau*(i+.5)/ribs
+        x, y = (r+.022)*cos(a), (r+.022)*sin(a)
+        sweep(m, [(x, y, bottom, .013), (x, y, top, .011)], RUBBER, 4)
+    lathe(m, origin, [(r+.018, top-.01), (r+.045, top), (r+.044, top+.026), (r-.01, top+.059)],
+          RUBBER, sides=10)
+    # Carrying handle, upright on the field lantern and folded back on the squat marker.
+    tilt = (.2, .92, 1.38)[k]
+    handle = []
+    for a in np.linspace(0., pi, 9):
+        h = (r+.05)*sin(a)
+        handle.append(((r+.031)*cos(a), -h*sin(tilt), top+.01+h*cos(tilt), .012))
+    sweep(m, handle, ROCK, 4, rect=steel)
+    for side in (-1, 1):
+        bud(m, (side*(r+.034), 0., top+.01), (.022, .028, .028), ROCK, None, 5, 3, rect=steel)
+    bud(m, (.015, .02, top+.048), (r+.008, r, .047), SNOWICE, None, 8, 4, power=.65, rough=.13, rng=rng, rect=LOW)
+    bud(m, (.055, -.026, .015), (r+.17, r+.1, .115), SNOWICE, turn(.4, 0., -.13), 9, 4, rough=.19, rng=rng, rect=LOW)
+    # A recessed switch towards the driver.
+    bud(m, (0., r+.04, bottom-.06), (.05, .026, .04), RUBBER, None, 6, 3, power=.45)
+    bud(m, (0., r+.062, bottom-.06), (.027, .011, .023), ALIEN, None, 5, 3, power=.55, rect=TEAL)
+
+
+def _fracture(m, rng, x, y, width, depth, height, tilt, snow):
+    """Shear the broken faces of one ice slab. A thin bevel follows the sloping fracture plane."""
+    angles = np.arange(9)*tau/9+rng.uniform(-.17, .17, 9)
+    edge = rng.uniform(.86, 1.08, len(angles))
+    a = width*edge*np.cos(angles)
+    b = depth*edge*np.sin(angles)
+    cut = height*(1.+rng.uniform(-.22, .22)*np.sin(angles))+.46*tilt*a
+    rings = []
+    for t, scale in ((0., .86), (.16, 1.), (.63, .93), (.93, .79), (1., .63)):
+        jitter = rng.uniform(-.05, .05, len(angles))
+        z = (cut+.045)*t-.045
+        rings.append(np.column_stack((x+tilt*.12*height*t+a*(scale+jitter), y+b*(scale-jitter), z)))
+    m.grid(rings, SNOWICE, rect=HIGH)
+    if snow:
+        cap = rings[-1]
+        centre = cap.mean(axis=0)
+        m.grid([cap-[0., 0., .019], cap+[0., 0., .009], centre+.74*(cap-centre)+[0., 0., .034]],
+               SNOWICE, rect=LOW)
+
+
+def ice_serac(m, g, rng, k):
+    """Splintered glacial ice, ranging from a fallen slab to a pair of tall tilted blocks."""
+    width, height, tilt = ((.295, .37, -1), (.195, .62, 1), (.24, .49, -1))[k]
+    _fracture(m, rng, -.08, -.04, width, .22, height, tilt, k != 2)
+    _fracture(m, rng, .20, .04, .16, .15, (.19, .40, .32)[k], -tilt, k != 0)
+    for i in range(3+k):
+        a = i*2.4
+        size = rng.uniform(.052, .103)
+        _fracture(m, rng, .32*cos(a), .21*sin(a), size, .7*size, 1.3*size, 1, False)
+    bud(m, (.015, .03, -.012), (.38, .32, .085), SNOWICE, None, 9, 4, rough=.22, rng=rng, rect=LOW)
 
 
 # Lava --------------------------------------------------------------------------------------------
@@ -700,7 +765,7 @@ PROPS = {
     "desert": {"flat": ("oil", "scrap", "bones"), "wall": ("boulders", "cactus", "wreck", "drum"),
                "fly": ("tumbleweed", "cone", "jerrycan", "tyres")},
     "ice": {"flat": ("slabs", "puddle", "clods"), "wall": ("snowpile", "pole", "rock"),
-            "fly": ("chunks", "icicles", "cone")},
+            "fly": ("chunks", "icicles", "beacon", "serac")},
     "lava": {"flat": ("crack", "slag", "ash"), "wall": ("boulder", "vent", "tongue"), "fly": ("pumice", "ember")},
     "alien": {"flat": ("moss", "shards"), "wall": ("mushrooms", "pods", "ribs"), "fly": ("bubbles", "crystal")},
     "ocean": {"flat": ("stars", "scallops", "rope"), "wall": ("coral", "sponges", "anemone"),
@@ -718,7 +783,7 @@ ROW, VARIANTS, SPACING, GAP = 22., 3, 2.6, 1.6
 MORE = {"desert_cactus": 4}
 # Grown things that may be turned and stretched freely; the rest keep their made shape.
 MADE = {"jungle_bundle", "jungle_crate", "desert_scrap", "desert_wreck", "desert_drum", "desert_cone",
-        "desert_jerrycan", "desert_tyres", "ice_pole", "ice_cone", "ocean_rope", "ocean_buoy",
+        "desert_jerrycan", "desert_tyres", "ice_pole", "ice_beacon", "ocean_rope", "ocean_buoy",
         "ocean_float", "ocean_tank"}
 # The tallest a flat prop may stand, so cars drive over it.
 FLAT_TOP = .12

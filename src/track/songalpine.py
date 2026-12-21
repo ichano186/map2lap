@@ -364,7 +364,7 @@ def _fine_step(cells):
     return next(k for k in range(FINE, 0, -1) if cells*k*k <= FINE_CELLS or k == 1)
 
 
-def refine(x, z, y, clearance, seed, trace=None):
+def refine(x, z, y, clearance, seed, trace=None, *, max_step=FINE):
     """The terrain again on a grid FINE times finer, with cliff bands, buttresses and gullies carved into the massifs:
     (xf, zf, yf, clearance on it). Pure.
 
@@ -373,7 +373,7 @@ def refine(x, z, y, clearance, seed, trace=None):
     wander and dip, buttresses shift them block by block and gullies cut down the fall line. Within STRUCTURE[0] m of
     the road the surface is the coarse one (linear on its triangles). trace: a dict that receives the furrows' "crest" field."""
     cells = (len(x)-1)*(len(z)-1)
-    step = _fine_step(cells)
+    step = min(max_step, _fine_step(cells))
     xf = np.linspace(x[0], x[-1], (len(x)-1)*step+1)
     zf = np.linspace(z[0], z[-1], (len(z)-1)*step+1)
     # Carved twice as fine and averaged: a step only a cell or two wide that slants across the grid would become a
@@ -560,7 +560,7 @@ def tiled(name, index, tile, p, uv, n, triangles):
     return nodes
 
 
-def meshes(xf, zf, yf, ground, cliffs, rock, clearance, seed, *, world="alpine"):
+def meshes(xf, zf, yf, ground, cliffs, rock, clearance, seed, *, world="alpine", basin=None, budget=None):
     """The refined terrain's KN5 nodes, tile by tile, and the layout of its cliff faces: (nodes, faces). Pure.
 
     The ground has the planar mapping of the multilayer material; cliff faces (steeper than CLIFF_ANGLE) are mapped along
@@ -578,11 +578,21 @@ def meshes(xf, zf, yf, ground, cliffs, rock, clearance, seed, *, world="alpine")
     t, face, steep, cell = steep_faces(xf, zf, yf)
     row, col = cell//(len(xf)-1), cell % (len(xf)-1)
     tile = row//TILE*(len(xf)//TILE+1)+col//TILE
-    nodes = tiled(f"nocol_{world}_terrain", ground, tile[~steep], points, uv, normal, t[~steep])
+    nodes = tiled(basin or f"nocol_{world}_terrain", ground, tile[~steep], points, uv, normal, t[~steep])
     block = row//FACE_BLOCK*(len(xf)//FACE_BLOCK+1)+col//FACE_BLOCK
     faces = _pack(points, t[steep], face[steep], block[steep])
     songbuild.checkpoint()
-    carved = songalpinecliffs.carve(points, t[steep], normal, inside(yf.shape, t, steep).ravel(), clearance.ravel(), seed)
+    edge = songalpinecliffs.NEAR
+    if budget is not None:
+        # A joint seen across the valley can span more metres than one at the roadside.
+        # Sum the surface in squared target edge lengths so a long song spends its
+        # extra vertices on the foreground rather than on the whole horizon.
+        edge = np.maximum(edge, clearance.ravel()/18.)
+        area = np.linalg.norm(face[steep], axis=1)*.5
+        cost = np.sum(area/edge[t[steep]].mean(axis=1)**2)
+        edge *= max(1., np.sqrt(cost/budget))
+    carved = songalpinecliffs.carve(points, t[steep], normal, inside(yf.shape, t, steep).ravel(), clearance.ravel(),
+                                    seed, min_edge=edge)
     parent, count = carved["parent"], len(carved["points"])
     corners = faces["triangles"][parent]
     face_uv = np.einsum("nck,nkd->ncd", carved["share"], faces["uv"][corners]).reshape(-1, 2)
@@ -719,7 +729,7 @@ def _spread(total, weight):
     return np.where(weight > 0, total/np.maximum(weight, 1e-9), coarse.repeat(2, axis=0).repeat(2, axis=1))
 
 
-def _paint_samples(xf, zf, yf, faces, sources, deep, tones, ground, rng):
+def _paint_samples(xf, zf, yf, faces, sources, deep, tones, ground, rng, rock_colour=None):
     """Paint the shared cliff samples in bounded batches. Release all scratch before building the image pyramid."""
     index, share = _samples(faces["triangles"], faces["pixel"])
     count = len(index)
@@ -776,6 +786,8 @@ def _paint_samples(xf, zf, yf, faces, sources, deep, tones, ground, rng):
             row = (z[part]-zf[0])/np.ptp(zf)*h-.5
             col = (x[part]-xf[0])/np.ptp(xf)*w-.5
             own.append(image[np.clip(np.rint(row), 0, h-1).astype(int), np.clip(np.rint(col), 0, w-1).astype(int)]/255.)
+        if rock_colour is not None:
+            cliff = rock_colour(cliff, own[0])
         colour[:, part] = (own[0]*(1.-depth[:, None])+cliff*depth[:, None]).T
         meadow, rock, scree, forest = own[1].T
         mask[:, part] = (depth, *((1.-depth)*w for w in (rock, scree, meadow+forest)))
@@ -786,12 +798,12 @@ def _paint_samples(xf, zf, yf, faces, sources, deep, tones, ground, rng):
     return flat, colour, mask
 
 
-def _faces(xf, zf, yf, faces, sources, deep, tones, ground, rng):
+def _faces(xf, zf, yf, faces, sources, deep, tones, ground, rng, rock_colour=None):
     """The colour map and the layer mask of all cliff faces: (colour DDS, mask PNG). Pure given rng.
 
     faces: meshes' layout; sources: the scan of each style number in it. deep: inside's field. tones: _tones' fields.
     ground: the terrain's own (colour, mask) pixels, which the faces wear at their border."""
-    flat, colour, mask = _paint_samples(xf, zf, yf, faces, sources, deep, tones, ground, rng)
+    flat, colour, mask = _paint_samples(xf, zf, yf, faces, sources, deep, tones, ground, rng, rock_colour)
     weight = np.bincount(flat, minlength=FACE_SIZE**2).reshape(FACE_SIZE, FACE_SIZE).astype("f")
 
     def bake(values, small=1):
@@ -1051,23 +1063,42 @@ def landscape(x, z, y, clearance, seed, material, plan=None, verge=None):
     return bake(xf, zf, yf, cf, seed, material, tones, macro, mask, rng)
 
 
+def bake_faces(xf, zf, yf, cf, seed, material, slots, tones, macro, mask, rng, *, world, basin=None, budget=None,
+               rock_colour=None):
+    """Carve the finished grid and bake the upright charts with the ground colours at their edges.
+
+    slots maps each rock scan to its material. Single-rock worlds keep all four erosion styles.
+    rock_colour optionally blends the upright samples with the world's original diffuse colour.
+    """
+    sources = list(slots)
+    if len(sources) == 1:
+        rock = np.broadcast_to(sources[0], yf.shape)
+    else:
+        rock = np.array(list(STYLES.values()))[styles(xf, zf, seed).argmax(axis=0)]
+    nodes, faces = meshes(xf, zf, yf, material, slots, rock, cf, seed, world=world, basin=basin, budget=budget)
+    if not len(faces["triangles"]):
+        return nodes, [], faces["scale"]
+    t, _, steep, _ = steep_faces(xf, zf, yf)
+    songbuild.checkpoint()
+    face_macro, face_mask = _faces(xf, zf, yf, faces, sources, inside(yf.shape, t, steep), tones, (macro, mask),
+                                   rng, rock_colour)
+    return nodes, [(FACE_MACRO, face_macro), (FACE_MASK, face_mask)], faces["scale"]
+
+
 def bake(xf, zf, yf, cf, seed, material, tones, macro, mask, rng, *, world="alpine", layers=LAYERS, cliffs=CLIFFS):
     """Carve the grid and bake its vertical cliff maps from the same tones, macro and mask as the ground."""
     sources = list(dict.fromkeys(STYLES.values()))
-    rock = np.array(list(STYLES.values()))[styles(xf, zf, seed).argmax(axis=0)]
-    nodes, faces = meshes(xf, zf, yf, material, {source: material+1+k for k, source in enumerate(sources)}, rock, cf, seed,
-                          world=world)
-    t, _, steep, _ = steep_faces(xf, zf, yf)
-    songbuild.checkpoint()
-    face_macro, face_mask = _faces(xf, zf, yf, faces, sources, inside(yf.shape, t, steep), tones, (macro, mask), rng)
+    slots = {source: material+1+k for k, source in enumerate(sources)}
+    nodes, charts, scale = bake_faces(xf, zf, yf, cf, seed, material, slots, tones, macro, mask, rng, world=world)
     stream = io.BytesIO()
     Image.fromarray(mask, "RGBA").save(stream, "PNG")
-    images = [(MACRO, textures.dds_mipmaps(Image.fromarray(macro), smallest=1)), (MASK, stream.getvalue()),
-              (FACE_MACRO, face_macro), (FACE_MASK, face_mask)]
+    images = [(MACRO, textures.dds_mipmaps(Image.fromarray(macro), smallest=1)), (MASK, stream.getvalue()), *charts]
     paint = [_material(world, MACRO)]
+    if not charts:
+        return paint, images, nodes
     for source in sources:
         songbuild.checkpoint()
-        cliff, cliff_images = cliff_material(source, faces["scale"], world=world, layers=layers, cliffs=cliffs)
+        cliff, cliff_images = cliff_material(source, scale, world=world, layers=layers, cliffs=cliffs)
         paint.append(cliff)
         images += cliff_images
     return paint, images, nodes

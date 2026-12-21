@@ -3,13 +3,17 @@
 X crosses the road, Y follows it, Z is height. The wall sockets are at X ±20 m.
 Export removes only the layout translations, keeping the add-ons on the same sockets.
 """
-from math import cos, sin, pi, tau
+import sys
+from math import cos, pi, sin, tau
 from pathlib import Path
 
-import bpy
 import bmesh
+import bpy
 import numpy as np
 from mathutils import Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import alien_fossil
 
 ROOT, BARK, IVORY, BASALT, GILLS, CORAL, CAP, GOLD, JADE, ROSE, EYE, GLASS, RUNE, COPPER, LIME, MARROW = range(16)
 RNG = np.random.default_rng(7461)
@@ -48,7 +52,7 @@ def atlas():
 
     paint((59, 34, 86), .52+y*.68+fibre, (55, 205, 182), seam*y**2)
     paint((45, 28, 79), 1.+fibre+.18*warp, (72, 196, 190), .54*seam+thread*.42)
-    paint((205, 158, 130), .84+.42*fibre+.08*warp-.26*thread, (46, 61, 58), np.sin(pi*y)**3)
+    paint((188, 174, 152), .69+.26*fibre+.092*warp-.28*thread-.1*seam, (26, 34, 49), np.sin(pi*y)**2)
     paint((35, 29, 66), 1.+.21*warp+.16*pith, (81, 41, 90), thread)
     for base, light in [((36, 90, 127), (79, 212, 151)), ((135, 32, 87), (149, 142, 64))]:
         folds = (.5+.5*np.cos(tau*68*x+.64*warp))**2
@@ -56,8 +60,10 @@ def atlas():
     for base, light in [((66, 26, 116), (56, 246, 238)), ((142, 43, 82), (255, 171, 75))]:
         paint(base, .78+.21*warp+fibre+.24*y, light, .21*thread+pores+.89*(1-y)**9)
     for base, light in [((33, 207, 204), (104, 57, 48)), ((221, 55, 129), (77, 129, 42)),
-                        ((251, 134, 43), (71, 123, 123)), ((17, 10, 39), (46, 18, 75))]:
+                        ((251, 134, 43), (71, 123, 123))]:
         paint(base, .62+.46*np.sin(y*pi)+fibre*.35, light, seam+.61*y)
+    # V holds baked cavity shading on the skull. Preserve dark violet in the deepest openings.
+    paint((221, 204, 176), y**.82*(1.18+.15*fibre+.08*warp-.23*thread), (18, 12, 35), 1.-y)
     # Offset angular sigils, cut into dark ceramic with a bright inner channel.
     u, v = (x*8)%1-.5, (y*5)%1-.5
     glyph = np.minimum(abs(abs(u)+abs(v)-.31), np.where(abs(v) > .21, abs(u), 1.))
@@ -70,6 +76,8 @@ def atlas():
     image = bpy.data.images.new("Mycelium • nacre, phosphor, bone and bronze", 4*n, 4*n, alpha=False)
     image.pixels.foreach_set(rgba.ravel())
     image.pack()
+    image.filepath_raw = "//mycelium.png"
+    image.packed_files[0].filepath = image.filepath
     return image
 
 
@@ -158,16 +166,16 @@ def crown(m, x, y, z, width, height, warm=False, sides=40):
         row = []
         for i in range(sides):
             a = tau*i/sides
-            radius = width*r*(1+.048*cos(5*a)+.026*sin(3*a+.7))
-            ripple = width*(.054*sin(5*a)+.025*cos(9*a))*r*r
-            row.append((x+radius*cos(a), y+radius*sin(a), z+h*height+ripple))
+            radius = width*r*(1+.046*cos(5*a+.4*z)+.039*sin(3*a+.7)+.018*sin(7*a+.3*z))
+            ripple = width*(.048*sin(5*a)+.024*cos(9*a)+.056*sin(a+.3*z))*r*r
+            row.append((x+radius*cos(a)+.11*h*width, y+radius*sin(a), z+h*height+ripple))
         return row
 
     edge = ring(1., 0.)
-    m.skin([ring(r, .35*(1-r*r)) for r in np.linspace(0., .9, 6)]+[edge], CORAL if warm else GILLS)
+    m.skin([ring(r, .35*(1-r*r)) for r in (0., .25, .6, .9)]+[edge], CORAL if warm else GILLS)
     lip = ring(.995, .075)
     m.skin([edge, ring(1.015, .034), lip], EYE if warm else JADE)
-    m.skin([lip]+[ring(cos(t), sin(t)) for t in np.linspace(.19, pi/2, 10)], GOLD if warm else CAP)
+    m.skin([lip]+[ring(cos(t), sin(t)) for t in np.linspace(.19, pi/2, 8)], GOLD if warm else CAP)
 
 
 def flora():
@@ -178,18 +186,25 @@ def flora():
         m.sweep([(r*.16*sin(t*5), r*.07*cos(t*4), t*h, r*(.10+.15*(2*t-1)**4))
                  for t in np.linspace(-.11, 1.12, 13)], ROOT, 20)
         crown(m, -.16*r, 0, h, r, rise, role == "bell", n)
+        # A fringe with drooping, weighted tips, anchored inside the folds.
         for i in range(7):
             a = tau*i/7
-            m.bud((r*(.72*cos(a)-.16), r*.72*sin(a), h-.13*r*(1+sin(a))),
-                  (.027*r,)*3, JADE if i%2 else ROSE, 8, 5)
+            x, y = r*(.72*cos(a)-.16), r*.72*sin(a)
+            drop = r*(.22+.16*sin(a*3+1.3))
+            path = [(x+.05*r*sin(a+4*t), y+.04*r*t*t, h+.34*rise*(1-t)-drop*t,
+                     r*(.016-.008*t)) for t in np.linspace(0., 1., 5)]
+            m.sweep(path, BARK, 5)
+            m.bud(path[-1][:3], (.023*r, .023*r, .05*r), JADE if i%2 else ROSE, 6, 4)
         m.save(role, loc)
     m = Module()
     for i in range(4):
         a = i*2.4
         h = 10-i*1.6
         x, y = (i+1)*cos(a), (i+1)*sin(a)
-        m.sweep([(x*t, y*t, t*h, .27-.14*t) for t in np.linspace(-.19, 1., 7)], ROOT, 8)
-        m.bud((x, y, h), (1., 1., 1.8), (ROSE, EYE, JADE, ROSE)[i], 12, 8)
+        m.sweep([(x*t, y*t, t*h, .34-.20*t) for t in (-.19, .27, .7, 1.)], ROOT, 7)
+        m.sweep([(x+t*t*cos(a), y+t*t*sin(a), h+t*2., r) for t, r in (
+            (-.81, .02), (-.68, .69), (-.39, .92), (.02, .87), (.39, .68), (.72, .29), (1., .01))],
+            (ROSE, EYE, JADE, ROSE)[i], 9)
     m.save("lantern", (-10, 34, 0))
     m = Module()
     for i in range(7):
@@ -198,15 +213,15 @@ def flora():
         for t in np.linspace(-.2, 1., 10):
             r = (.8+t**2)*(2.+i*.25)
             path.append((r*cos(a), r*sin(a), t*(11.-i), .08+1.12*sin(pi*max(t, 0))**2))
-        m.sweep(path, (ROOT, BARK, JADE)[i%3], 10, .36)
+        m.sweep(path, (ROOT, BARK, JADE)[i%3], 8, .36)
     m.save("frond", (4, 33, 0))
     m = Module()
     for x, h in ((0., 16.), (-5., 8.), (4., 10.)):
         m.sweep([(x*t, .8*sin(t*4), h*t, h*(.047+.24*max(t, 0)**4))
-                 for t in np.linspace(-.16, 1., 10)], ROOT, 16)
+                 for t in np.linspace(-.16, 1., 9)], ROOT, 12)
         m.sweep([(x, -.6, h*t, h*r) for t, r in ((.98, .26), (1.01, .30), (1.04, .29),
                 (1.05, .26), (.99, .22), (.86, .13), (.8, .001))], CORAL, 16)
-        m.bud((x, -.6, h*1.01), (h*.11,)*3, EYE, 12, 7)
+        m.bud((x, -.6, h*1.01), (h*.11,)*3, EYE, 10, 6)
     m.save("chalice", (20, 33, 0))
     m = Module()
     for side, h in ((-1, 21), (1, 14)):
@@ -214,9 +229,78 @@ def flora():
         for t in np.linspace(.1, 5.3, 26):
             r = h*(.32-.042*t)
             path.append((side*(3+r*(1-cos(t))), .9*t, h+r*sin(t), .78-.085*t))
-        m.sweep(path, ROOT, 12)
+        m.sweep(path, ROOT, 10)
         m.bud(path[-1][:3], (1.4,)*3, LIME, 12, 8)
     m.save("crook", (43, 34, 0))
+
+
+def bracket(m, x, y, z, width, reach, warm, sides):
+    """An asymmetric shelf. On a bank the thick back goes into the wall along +Y."""
+    def ring(r, h):
+        row = []
+        for i in range(sides):
+            a = tau*i/sides
+            k = r*(1.+.11*cos(3*a+z)+.065*sin(5*a))
+            u, v = k*cos(a), k*sin(a)
+            row.append((x+width*(u-.14*v), y+reach*v, z+width*(h+.12*u+.07*cos(5*a)*r*r)))
+        return row
+
+    rim = ring(1., .07)
+    m.skin([ring(0., -.18), ring(.56, -.09), rim], CORAL if warm else GILLS)
+    m.skin([rim, ring(.97, .15), ring(.65, .25), ring(0., .35)], GOLD if warm else CAP)
+
+
+def flute(vent, i, x, y, h, r):
+    """Curl the layers of stalk i over the rim at height h and down its luminous throat."""
+    def section(t, width):
+        row = []
+        for j in range(9):
+            a = tau*j/9
+            radius = width*r*(1.+.13*cos(3*a-i)+.065*cos(7*a+t))
+            row.append((x+radius*cos(a)+t*t*(x-.8), y+radius*sin(a)+t*.7,
+                        h*t+r*(.29*cos(2*a+i)+.12*sin(5*a))))
+        return row
+
+    rim = section(1., .57)
+    vent.skin([section(t, w) for t, w in ((-.55, 1.3), (.16, 1.07), (.49, .85),
+               (.71, .59), (.88, .54), (.95, .63))]+[rim], ROOT)
+    vent.skin([rim, section(.99, .42), section(.84, .26), section(.72, 0.)], CORAL if i%2 else GILLS)
+
+
+def understory():
+    """Low fruiting beds, a cluster of volcanic flutes and a wall-mounted mycelium colony."""
+    bed, vent, shelf = Module(), Module(), Module()
+    for i, (x, y, h, r) in enumerate(((0., .21, 3.36, 1.86), (2., .32, 1.86, 1.31),
+                                       (-1.63, -1.04, 1.4, .94), (.47, -1.25, .93, .73))):
+        bed.sweep([(x*(.58+.42*t), y*t, h*t, r*(.19-.076*t))
+                   for t in (-.68, .28, .71, 1.06)], ROOT, 6)
+        bracket(bed, x, y, h, r, r*.8, i in (0, 3), 10)
+    bed.save("nursery", (-10, -9, 0))
+    for i, (x, y, h, r) in enumerate(((0., 0., 17., 2.64), (-2.6, .85, 11., 1.9),
+                                        (2.43, -.27, 8., 1.44), (-.92, -2.05, 5., 1.68))):
+        flute(vent, i, x, y, h, r)
+    vent.save("spire", (16, -9, 0))
+    for i, (x, z, width) in enumerate(((-.46, 0., .92), (.44, .31, .75), (.74, -.33, .49))):
+        bracket(shelf, x, -.19, z, width, width*.6, i == 2, 14)
+    for i in range(4):
+        x = -.48+i*.34
+        path = [(x+.05*sin(5*t+i), -.31-.1*t*t, -.67*t*(1+.52*cos(2*i)), .039-.024*t)
+                for t in np.linspace(0., 1., 5)]
+        shelf.sweep(path, BARK, 5)
+        shelf.bud(path[-1][:3], (.04, .05, .09), JADE if i%2 else ROSE, 6, 4)
+    shelf.save("shelf", (-6, -11, 1.4))
+    veil = Module()
+    bracket(veil, -.39, -.22, 0., 1.08, .64, True, 18)
+    bracket(veil, .56, -.21, .22, .89, .6, False, 14)
+    for i in range(11):
+        x = -.96+.18*i
+        h = 2.96+1.23*sin(1.7*i)+.71*cos(.61*i)
+        path = [(x+.13*t*sin(4*t+i), -.42-.16*t-.135*sin(7*t+i), .06-h*t,
+                 (.044+.023*cos(i))*(1.-t)+.01) for t in np.linspace(0., 1., 11)]
+        veil.sweep(path, (BARK, CORAL, BARK, GILLS)[i%4], 6)
+        for sample in ((5, -1) if i%2 else (-1,)):
+            veil.bud(path[sample][:3], (.08, .07, .16), ROSE if i%3 else JADE, 7, 5)
+    veil.save("veil", (-3, -11, 5.2))
 
 
 def arch(m, tile, height, radius, lean=0.):
@@ -305,35 +389,53 @@ def reef():
 
 
 def fossil():
-    """The eye sockets, swept cheek bones and hanging upper jaw face the approaching car."""
+    """Support the hollow cranium on fused cheekbones with weathered tusks and paired spinal ribs."""
     head, ribs, horns = Module(), Module(), Module()
-    arch(head, IVORY, 11., 2.15, 2)
-    head.bud((0, 1, 23), (12, 6, 10), IVORY, 48, 30)
-    head.bud((0, -3.1, 17.6), (7.4, 3.6, 4.4), IVORY, 36, 20)
+    arch(head, IVORY, 10.8, 2.1, 2.8)
     for s in (-1, 1):
-        head.bud((5.95*s, -4.1, 22.2), (4.9, 1.98, 3.06), GLASS, 32, 18, s*.42)
-        head.bud((5.6*s, -6., 22), (1.66, .32, 1.16), EYE, 26, 15, s*.42)
-        head.bud((5.6*s, -6.31, 22), (.19, .12, 1.04), GLASS, 16, 10)
-        head.bud((6.1*s, -4.8, 25.3), (6.4, 1.53, 1.27), IVORY, 28, 14, s*.46)
-        head.bud((s*1.05, -6.36, 18.1), (.75, .63, 1.58), GLASS, 18, 12, s*.32)
-        head.sweep([(s*(6+15*t), -3+3*t, 17+1.4*sin(t*5)-4*t, 1.55-t*.46)
-                    for t in np.linspace(0., 1., 19)], IVORY, 16)
-        for j in range(5):
-            length = (3.3, 2.6, 2.85, 6.7, 3.8)[j]
-            head.sweep([(s*(.83+j*1.46+.76*sin(t*pi)), -4.8-t*.55, 15.4+.22*j-t*length,
-                         .92*(1-t**1.6)+.012) for t in np.linspace(0., 1., 10)], IVORY, 13)
-        for i in range(3):
-            horns.sweep([(s*(7+(13-2*i)*t), 3*t+i, 26-3*i+(11-i)*t**2,
-                          (2.18-.26*i)*(1-t)**1.25+.012) for t in np.linspace(0., 1., 24)], IVORY, 16)
         for i in range(2):
-            h = 20.-6*i
-            path = [(s*(23.5+1.36*sin(t*pi)-t**3*(20-9*i)), 3*i+2*sin(4*t),
-                     -4+h*sin(t*1.76)+5*t, 1.55*(1.-t**4)+.04) for t in np.linspace(0., 1., 33)]
-            ribs.sweep(path, IVORY, 18)
-            ribs.bud((s*24., 1.2, 3.), (2.15, 3., 2.63), MARROW, 20, 12)
-    head.save("skull", (0, 0, 0))
+            # Two splayed struts grow from the same zygomatic arch and join at a thickened knee.
+            path = [(s*(8+15*t), -3+3*t+(i-.5)*8*sin(t*pi), 20-12*t*t+(2.-6*i)*sin(pi*t),
+                     1.15+.46*cos(t*6)+.14*sin(16*t+i)) for t in np.linspace(0., 1., 23)]
+            head.sweep(path, IVORY, 14)
+            head.sweep([(s*(23.+1.72*t*t), (i-.5)*(1.+5*t), 9-13*t, .8+.94*t*t)
+                        for t in np.linspace(0., 1., 10)], IVORY, 10)
+        # Growth from the outer cheekbones, with a few descending spore sacs.
+        for i in range(5):
+            t = .25+.07*i
+            x, y = 8+15*t, -3+3*t-4*sin(pi*t)
+            h = 20-12*t*t+2*sin(pi*t)
+            path = [(s*(x+.27*sin(4*u+i)), y-.56*u, h-u*(5+1.65*sin(4*i+s)), .15-.09*u)
+                    for u in np.linspace(0., 1., 11)]
+            head.sweep(path, BARK, 7)
+            head.bud(path[-1][:3], (.21, .18, .42), JADE if i%3 else ROSE, 8, 6)
+        # Different lengths and broken tips on either side of the upper palate.
+        for i, (x, y, length) in enumerate(((.56, -10.8, 3.2), (1.7, -10.5, 3.8), (2.9, -9.84, 6.7),
+                                             (4., -8.42, 4.3), (4.8, -6.88, 3.25), (5.16, -5.3, 2.8))):
+            scale = .94 if i == 2 else .65
+            broken = i == 3 and s == 1
+            path = [(s*(x+.48*sin(t*pi)-.42*t*t), y-.86*t+1.55*t*t, 15.56-length*t+.22*sin(i*s),
+                     scale*(1.-t**1.4)+.007) for t in np.linspace(0., .62 if broken else 1., 9)]
+            if broken:
+                path.append((*path[-1][:2], path[-1][2]-.1, .003))
+            head.sweep(path, IVORY, 12, 1.12)
+        for i in range(3):
+            reach = 11.+s*(1.-i*.76)
+            path = [(s*(7.8+.76*i+(13-1.6*i)*t), -.68+(11+1.94*i)*t*t, 27-2.91*i+reach*t**1.6-2.56*i*t,
+                     (2.12-.26*i)*(1-t)**1.17*(1.+.1*sin(t*49))+.009) for t in np.linspace(0., 1., 34)]
+            horns.sweep(path, IVORY, 16, 1.35)
+        for i in range(2):
+            h = 20.-6*i+.84*s
+            path = [(s*(23.5+1.36*sin(t*pi)-t**3*(20-9*i)), 3*i+2*sin(4*t)+s*t*t,
+                     -4+h*sin(t*1.76)+5*t, 1.44*(1.-t**4)*(1.+.14*cos(22*t))+.04)
+                    for t in np.linspace(0., 1., 33)]
+            ribs.sweep(path, IVORY, 16)
+            ribs.sweep([(x+s*(1.9*sin(j*pi/18)), y-1.95*sin(j*pi/18), z, .61*r)
+                        for j, (x, y, z, r) in enumerate(path[:19])], IVORY, 10)
+        ribs.bud((s*24., 1.2, 3.), (2.15, 3., 2.63), MARROW, 16, 9)
+    alien_fossil.sculpt(head.save("skull", (0, 0, 0)).data.materials[0], GLASS)
     horns.save("horns", (0, 0, 0))
-    ribs.save("ribs", (0, -24, 0))
+    ribs.save("ribs", (0, 24, 0))
 
 
 def ruins():
@@ -371,6 +473,7 @@ def ruins():
 bpy.ops.wm.read_factory_settings(use_empty=True)
 IMAGE = atlas()
 flora()
+understory()
 reef()
 fossil()
 ruins()
@@ -378,9 +481,12 @@ for area in bpy.context.screen.areas:
     if area.type == "VIEW_3D":
         view = area.spaces.active
         view.shading.color_type = "TEXTURE"
-        view.shading.light = "FLAT"
+        view.shading.light = "STUDIO"
+        view.shading.show_cavity = True
+        view.shading.cavity_type = "BOTH"
         view.overlay.show_overlays = False
-        view.region_3d.view_location = (0, 5, 13)
-        view.region_3d.view_rotation = Vector((0, 1, -.4)).to_track_quat('-Z', 'Y')
-        view.region_3d.view_distance = 178
+        view.region_3d.view_location = (0, 0, 18)
+        view.region_3d.view_rotation = Vector((-.14, 1, -.04)).to_track_quat('-Z', 'Y')
+        view.region_3d.view_distance = 66
+bpy.context.preferences.filepaths.save_version = 0
 bpy.ops.wm.save_as_mainfile(filepath=str(Path(__file__).with_name("song-alien.blend")), compress=True)

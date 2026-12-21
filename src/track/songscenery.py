@@ -33,10 +33,10 @@ BOX_LIGHTING = lamps.config([songpit.BOX_LIGHT], include=False, colour="1, 0.87,
 STANDALONE_BOX_LIGHTING = lamps.CONDITIONS + BOX_LIGHTING
 
 
-def _light_material(name, colour, texture="music_light.png", lit=False):
+def _light_material(name, colour, texture="music_light.png", lit=False, *, specular=.22):
     """A self-lit RGB material modulated by its diffuse texture. Pure."""
     props = [(key, value if lit else 0., (0., 0.), (0., 0., 0.), (0., 0., 0., 0.))
-             for key, value in (("ksAmbient", .18), ("ksDiffuse", .30), ("ksSpecular", .22), ("ksSpecularEXP", 32.))]
+             for key, value in (("ksAmbient", .18), ("ksDiffuse", .30), ("ksSpecular", specular), ("ksSpecularEXP", 32.))]
     props.append(("ksEmissive", 0., (0., 0.), colour, (0., 0., 0., 0.)))
     return kn5.Material(name, "ksPerPixel", 0, 0, 0, props, [("txDiffuse", 0, texture)])
 
@@ -116,43 +116,11 @@ def field_edges(centre, edge, pit_width=0., field=FIELD):
     return centre-left, centre+right+expansion[..., None]*edge/length
 
 
-def _rounded_wall(line, closed):
-    """Round the contact normals between Favelas curb stations. Preserve open end caps. Pure."""
-    # A glancing tyre can catch on a four-degree joint at a pit mouth. Connect adjacent
-    # chord midpoints with a quadratic tangent to both. At 2 m pitch this rounds a
-    # four-degree joint by just 17 mm, keeping the invisible wall on the concrete lip.
-    mid = .5*(line[1:]+line[:-1])
-    if closed:
-        mid = np.vstack((mid[-1], mid))
-    control = line[:-1] if closed else line[1:-1]
-    a = control-mid[:-1]
-    b = mid[1:]-control
-    cross = a[:, 0]*b[:, 2]-a[:, 2]*b[:, 0]
-    dot = (a[:, ::2]*b[:, ::2]).sum(axis=1)
-    # Under a degree per collision face in a bend. Keep one face along a straight
-    # and avoid tiny triangles at a short final sample of a Route.
-    pieces = np.clip(np.ceil(abs(np.arctan2(cross, dot))/np.deg2rad(.8)), 1, 6).astype(int)
-    i = np.repeat(np.arange(len(pieces)), pieces)
-    t = ((np.arange(len(i))-np.repeat(pieces.cumsum()-pieces, pieces))/pieces[i])[:, None]
-    curve = control[i]-(1-t)**2*a[i]+t*t*b[i]
-    if closed:
-        return np.vstack((curve, mid[-1]))
-    return np.vstack((line[0], curve, mid[-1], line[-1]))
-
-
 def _boundary(line, side, material, height=6.):
     """Invisible, double-sided vertical collision ribbon at a runoff edge. Pure."""
-    # Sink the toe below the tyres on banked seams; six metres also catches an overturned car.
-    points = np.stack((line - [0., .4, 0.], line + [0., height, 0.]), axis=1).reshape(-1, 3)
-    starts = (2*np.arange(len(line)-1))[:, None, None]
-    faces = (starts + np.array([[0, 1, 2], [1, 3, 2]])).reshape(-1, 3)
-    nodes = obj_to_kn5.mesh_nodes("1WALL_music_boundary_"+side, material, True,
-                                  points, np.zeros((len(points), 2)), faces)
-    for node in nodes:
-        front = node.indices.reshape(-1, 3)
-        node.indices = np.concatenate((front, front[:, ::-1])).ravel()
-        node.renderable = node.cast_shadows = 0
-    return nodes
+    # Sink the toe below the tyres on banked seams. Six metres also catches an overturned car.
+    rows = np.stack((line - [0., .4, 0.], line + [0., height, 0.]), axis=1)
+    return songrails.wall("boundary_"+side, material, rows)
 
 
 # A metre-high parapet catches a car at door height and leaves the shop signs in view.
@@ -291,7 +259,7 @@ def _shoulders(centre, edge, material, circuit, pit_width, pit_material, undersi
             nodes.extend(obj_to_kn5.mesh_nodes("nocol_music_shoulder_rim_"+side, rim_material, True,
                                                strip.reshape(-1, 3), uv, faces if sign > 0 else faces[:, ::-1]))
         if concrete is None:
-            line = _rounded_wall(rim, circuit) if round_wall else rim
+            line = songrails.rounded_wall(rim, circuit) if round_wall else rim
             nodes.extend(_boundary(line, side, material))
         else:
             nodes.extend(_boundary(rim, side, material, BARRIER))

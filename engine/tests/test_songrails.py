@@ -1,8 +1,8 @@
 """Modelled song guardrails stay on the shoulder and join the tunnel shell at its portals."""
 import io
-from pathlib import Path
 import sys
 import unittest
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
@@ -19,6 +19,58 @@ def positions(nodes, prefix):
 
 
 class SongRailsTest(unittest.TestCase):
+    def assert_contact(self, nodes, name):
+        """Check the AC contact faces and return their points in track coordinates."""
+        walls = [n for n in nodes if n.name.startswith("1WALL_music_"+name)]
+        self.assertTrue(walls, name)
+        for wall in walls:
+            self.assertFalse(wall.renderable or wall.cast_shadows)
+            for key in ("PIT", "ROAD", "KERB", "GRASS", "GRAVEL"):
+                self.assertNotIn(key, wall.name.upper())
+            faces, reverse = np.split(wall.indices.reshape(-1, 3), 2)
+            np.testing.assert_array_equal(faces, reverse[:, ::-1])
+            a, b, c = wall.vertices["pos"][faces].transpose(1, 0, 2)
+            self.assertTrue((np.linalg.norm(np.cross(b-a, c-a), axis=1) > 1e-6).all())
+        return positions(walls, "1WALL_")
+
+    def test_merge_contact_on_both_sides_of_the_rail_stops_at_each_buried_tip(self):
+        from track import songrails, songstructures
+        d = np.arange(0., 400., 2.)
+        mid = np.column_stack((0*d, 0*d, -d))
+        right, up = np.array([.96, .28, 0.]), np.array([-.28, .96, 0.])
+        # A direct two-to-four widening and back opens and closes both outside lanes.
+        width = 4+4*np.clip((d-40)/120, 0, 1)-4*np.clip((d-220)/120, 0, 1)
+
+        def offsets(p, sign):
+            return sign*(p@right)-np.interp(-p[:, 2], d, width)
+
+        deck = songstructures.Deck(mid, width[:, None]*right, songscenery.SHOULDER_WIDTH)
+        materials = dict.fromkeys(("housing", "magenta", "cyan", "ceramic", "pearl", "rail",
+                                   "screen_left", "screen_right"), 0)
+        for world in (None, *songscenery.DAYLIGHT):
+            nodes = songrails.merge_rails(deck, 3, [], materials, world=world)
+            for sign, side in ((-1, "left"), (1, "right")):
+                for i, start in enumerate((40, 220)):
+                    name = f"merge_rail_{side}_{i}"
+                    with self.subTest(world=world, name=name):
+                        wall = self.assert_contact(nodes, name)
+                        station = -wall[:, 2]
+                        visible = positions(nodes, f"nocol_{world or 'music'}_{name}")
+                        self.assertGreater(len(visible), 0)
+                        np.testing.assert_allclose([station.min(), station.max()], [start, start+120], atol=.002)
+                        self.assertLess((wall[(station == start) | (station == start+120)]@up).max(), .001)
+                        self.assertAlmostEqual((wall@up).max(), (visible@up).max(), delta=.03)
+                        # At every metre a car must meet either broad face, even between posts.
+                        across = offsets(visible, sign)
+                        actual = offsets(wall, sign)
+                        for edge in (across.min(), across.max()):
+                            samples = wall[abs(actual-edge) < .02]
+                            for heights in (samples@up < 0., samples@up > .75):
+                                at = np.unique(-samples[heights, 2])
+                                self.assertLessEqual(at.min(), start+30)
+                                self.assertGreaterEqual(at.max(), start+90)
+                                self.assertLess(np.diff(at).max(), 1.1)
+
     def test_merge_frames_have_one_unbroken_hologram_without_posts(self):
         d = np.arange(0., 201., 2.)
         mid = np.column_stack((0*d, 0*d, -d))
@@ -73,6 +125,11 @@ class SongRailsTest(unittest.TestCase):
             rail = positions(nodes, "nocol_music_merge_rail_"+side)
             self.assertGreater(len(rail), 0)
             self.assertFalse(((-rail[:, 2] > start+.001) & (-rail[:, 2] < end-.001)).any())
+            contact = self.assert_contact(nodes, "merge_rail_"+side)
+            self.assertFalse(((-contact[:, 2] > start+.001) & (-contact[:, 2] < end-.001)).any())
+            for at in (start, end):
+                join = contact[abs(-contact[:, 2]-at) < .001]
+                self.assertGreater((join @ up).max(), .8)
             # The frame follows the outside of the shoulder all the way to the portal.
             outside = songscenery.SHOULDER_WIDTH-songscenery.RIM_WIDTH
             across = sign*(rail @ right)-np.interp(-rail[:, 2], d, width)
@@ -112,6 +169,15 @@ class SongRailsTest(unittest.TestCase):
         for name, sign in (("entry", -1), ("exit", 1)):
             rail = positions(nodes, "nocol_music_pit_rail_"+name)
             self.assertGreater(len(rail), 0)
+            wall = self.assert_contact(nodes, "access_rail_"+name)
+            wx, wy, wz = wall.T
+            station = np.arctan2(-wz, wx)*pit.deck.distance[-1]/(2*np.pi)
+            np.testing.assert_allclose([min(sign*station), max(sign*station)],
+                                       [songpit.GARAGE_END, songpit.ACCESS_END], atol=.015)
+            # The entire joining apron is driveable, even at the widest point and across the lap seam.
+            across = .96*(np.hypot(wx, wz)-175)+.28*wy-7.5-pit.width(pit.station(station))
+            self.assertGreater(across.min(), 1.24)
+            self.assertLess(across.max(), 1.7)
             x, y, z = rail.T
             at = np.arctan2(-z, x)*pit.deck.distance[-1]/(2*np.pi)
             np.testing.assert_allclose([min(sign*at), max(sign*at)], [songpit.GARAGE_END, songpit.ACCESS_END], atol=.01)

@@ -10,6 +10,60 @@ INSET = .33
 SHEET = "music_streets.jpg"
 
 
+def rounded_wall(line, closed=False):
+    """Round contact normals along XYZ stations. Carry any extra profile coordinates on the same curve. Pure."""
+    # A glancing tyre can catch on a four-degree joint at a pit mouth. Connect adjacent
+    # chord midpoints with a quadratic tangent to both. At 2 m pitch this rounds a
+    # four-degree joint by just 17 mm, keeping the invisible wall on the concrete lip.
+    mid = .5*(line[1:]+line[:-1])
+    if closed:
+        mid = np.vstack((mid[-1], mid))
+    control = line[:-1] if closed else line[1:-1]
+    a = control-mid[:-1]
+    b = mid[1:]-control
+    cross = a[:, 0]*b[:, 2]-a[:, 2]*b[:, 0]
+    dot = (a[:, (0, 2)]*b[:, (0, 2)]).sum(axis=1)
+    # Under a degree per collision face in a bend. Keep one face along a straight
+    # and avoid tiny triangles at a short final sample of a Route.
+    pieces = np.clip(np.ceil(abs(np.arctan2(cross, dot))/np.deg2rad(.8)), 1, 6).astype(int)
+    i = np.repeat(np.arange(len(pieces)), pieces)
+    t = ((np.arange(len(i))-np.repeat(pieces.cumsum()-pieces, pieces))/pieces[i])[:, None]
+    curve = control[i]-(1-t)**2*a[i]+t*t*b[i]
+    if closed:
+        return np.vstack((curve, mid[-1]))
+    return np.vstack((line[0], curve, mid[-1], line[-1]))
+
+
+def wall(name, material, rows):
+    """Double-sided, hidden AC wall strips from successive rows of foot/top pairs. Pure."""
+    stride = rows.shape[1]
+    starts = np.arange(0, (len(rows)-1)*stride, 2)[:, None, None]
+    faces = (starts + np.array([[0, 1, stride], [1, stride+1, stride]])).reshape(-1, 3)
+    points = rows.reshape(-1, 3)
+    nodes = obj_to_kn5.mesh_nodes("1WALL_music_"+name, material, True,
+                                  points, np.zeros((len(points), 2)), faces)
+    for node in nodes:
+        front = node.indices.reshape(-1, 3)
+        node.indices = np.concatenate((front, front[:, ::-1])).ravel()
+        node.renderable = node.cast_shadows = 0
+    return nodes
+
+
+def _contact(name, material, path, parts):
+    """Continuous contact on the two faces of a fitted rail, clear of the lane and pit mouths. Pure."""
+    # Use the Blender envelope. Colliding with individual bolts, joints or posts would catch a sliding tyre.
+    height, half = np.max([np.abs(v["pos"][:, 1:]).max(axis=0) for v, _ in parts], axis=0)
+    foot, right, rise = path
+    # Match _fit at the crown, including the buried ends. Sink the toe 12 cm as on the
+    # garage divider. No transverse end faces or sloping top to trip a wheel at a taper.
+    toe = foot-.1*songstructures._unit(rise)
+    top = foot+(height+.02)*rise
+    offset = half*right
+    rows = np.column_stack((toe-offset, top-offset, toe+offset, top+offset))
+    # AC also looks for PIT anywhere in the name. A second surface key cancels WALL.
+    return wall(name.replace("pit_rail_", "access_rail_"), material, rounded_wall(rows).reshape(-1, 4, 3))
+
+
 def _open_sections(start, end, portals):
     """Parts of a taper outside the tunnel shells, with the two ends that meet a portal marked. Pure."""
     joined = False
@@ -114,14 +168,16 @@ def _rail(deck, sign, section, name, materials, pit_width=None, *, world=None):
     """Bend one run of local panels or twin beams onto the banked deck."""
     path = _path(deck, sign, section, pit_width)
     if world:
-        return _panels(world, name, materials["rail"], path)
-    name = "nocol_music_"+name
+        panels = _panels(world, name, materials["rail"], path)
+        return panels + _contact(name, materials["rail"], path, [songstructures._parts("streets")[world]])
     asset = "rail_twin" if pit_width is None else "rail_panel"
+    parts = songstructures._parts(asset)
+    nodes = _contact(name, materials["housing"], path, parts.values())
+    name = "nocol_music_"+name
     roles = {**materials, "accent": materials["magenta" if sign < 0 else "cyan"]}
     if pit_width is None:
         roles["screen"] = materials["screen_left" if sign < 0 else "screen_right"]
-    nodes = []
-    for role, (vertices, faces) in songstructures._parts(asset).items():
+    for role, (vertices, faces) in parts.items():
         points = _fit(vertices, path)
         triangles = faces + (np.arange(len(points))*len(vertices))[:, None, None]
         batch = obj_to_kn5.mesh_nodes(name+"_"+role, roles[role], True, points.reshape(-1, 3),

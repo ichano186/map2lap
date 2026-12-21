@@ -56,7 +56,7 @@ def _texture(x, z, y, field, glow):
         return songlandscape.resize(rng.standard_normal((n, n), dtype="f"), shape)
 
     dz, dx = np.gradient(y, z, x)
-    shade = songlandscape.resize(.4+.26*dx-.33*dz, shape)
+    shade = songlandscape.resize(.4+songlandscape.sidelight(dx, dz, .26, -.28), shape)
     grain = rng.standard_normal(shape, dtype="f")
     fragments = noise(258)+.55*noise(578)+.29*grain
     shade = shade+.11*shelf+.068*fragments+.043*grain
