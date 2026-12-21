@@ -9,6 +9,10 @@ grading and building code is based on BeamNG.Earth, a mod that streamed the real
 The local web page end users build and manage tracks with (`src/server.py`).
 _Avoid_: server, the page's server
 
+**Track Studio**
+The browser workspace in New Track for drawing routes and circuits from scratch. Its [layout](docs/track-studio.md)
+stores the editable plan, width, banking and elevation in a local draft or a `.m2l.json` file.
+
 **Editor**:
 The generator page’s 3D tab for inspecting and editing an installed KN5 track. Draft edits become track files on
 **Save**, without rebuilding from map data; see [editor.md](docs/editor.md).

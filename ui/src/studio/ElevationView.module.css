@@ -1,0 +1,29 @@
+.panel { flex: none; container-type: inline-size; border-top: 1px solid var(--line); background: var(--panel);
+  font-variant-numeric: tabular-nums; user-select: none; }
+.head { display: flex; align-items: center; gap: 18px; height: 42px; padding: 0 18px 0 12px; color: var(--muted); font-size: 13px; }
+.head button { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 4px; cursor: pointer;
+  font-size: 14px; font-weight: 600; color: var(--text); }
+.head button:hover { color: var(--accent); }
+.head button span { color: var(--muted); font-size: 13px; font-weight: 400; }
+.live { color: var(--accent); font-weight: 600; }
+.grade { margin-left: auto; }
+.grade b { color: var(--text); margin-left: 4px; font-weight: 600; }
+.chart { height: clamp(100px,18vh,230px); }
+.graph { width: 100%; height: 100%; display: block; touch-action: none; }
+.graph[data-enabled=true] { cursor: crosshair; }
+.tick, .end { font-size: 11px; fill: var(--muted); pointer-events: none; }
+.tick line { stroke: var(--line); }
+.profile { stroke: var(--accent); stroke-width: 2.4; fill: none; }
+.span { fill: var(--accent); opacity: .08; }
+.mark { cursor: grab; }
+.handle { stroke: var(--accent); stroke-width: 2.4; fill: var(--panel); pointer-events: none; }
+.handle[data-selected=true], .mark:hover .handle { fill: var(--accent); stroke: var(--panel); }
+.cursor { stroke: var(--warn); fill: var(--warn); pointer-events: none; }
+.cursor line { stroke-dasharray: 4 3; }
+@container (max-width: 580px) {
+  .help, .live + .grade { display: none; }
+  .head { font-size: 12px; gap: 6px; padding-inline: 5px 10px; height: 36px; }
+}
+@media (max-width: 760px) {
+  .chart { height: 110px; }
+}

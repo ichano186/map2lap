@@ -1,0 +1,148 @@
+import {useEffect, useRef, useState, type PointerEvent} from "react";
+import {clamp, sectionAt, type Vec} from "./curves";
+import {tickStep} from "./drawing";
+import type {Layout} from "./layout";
+import {dropLevel, setLevel, type HeightKey} from "./profile";
+import {Icon} from "./StudioIcons";
+import {pixel} from "./usePlanGesture";
+import {metres, useSize, type Studio} from "./useStudio";
+import styles from "./ElevationView.module.css";
+
+type Drag = {id:number; base:Layout; start:Vec; key?:HeightKey; distance:number};
+type ChartEvent = PointerEvent<SVGSVGElement>;
+
+function range(keys: HeightKey[]) {
+  const values = keys.map(k=>k.h);
+  const low = Math.min(-12,...values), high = Math.max(12,...values);
+  const step = tickStep((high-low)/4);
+  return {min:Math.floor(low/step)*step, max:Math.ceil(high/step)*step, step};
+}
+
+function Chart({model}: {model: Studio}) {
+  const host = useRef<HTMLDivElement>(null);
+  const {width,height} = useSize(host);
+  const {plan,road,elevation,change,select,setCursor,level,section} = model;
+  const cursor = model.location ?? model.pointStation;
+  const {keys} = elevation;
+  const drag = useRef<Drag | null>(null);
+  const [frozen,setFrozen] = useState<ReturnType<typeof range> | null>(null);
+  const {min,max,step} = frozen ?? range(keys);
+  const left = width>380 ? 54 : 38, top = 10;
+  const w = Math.max(1,width-left-25), h = Math.max(1,height-top-26);
+  const x = (s:number) => left + w*s/(road.length||1);
+  const y = (v:number) => top + h*(max-v)/(max-min);
+  const toS = (p:Vec) => clamp((p.x-left)/w,0,1)*road.length;
+  const selected = (key:HeightKey) => key.node===level?.node && key.t===level.t;
+
+  const update = (e: ChartEvent, finish=false) => {
+    if (!road.length) return;
+    const g = drag.current, p = pixel(e,e.currentTarget);
+    if (!g) { setCursor(toS(p)); return; }
+    if (g.id!==e.pointerId) return;
+    const {key,base,start} = g;
+    const fixed = key && (key.s===0 || key.s===road.length);
+    const s = fixed ? key.s : clamp(g.distance + (p.x-start.x)*road.length/w,0,road.length);
+    const v = key ? key.h + (start.y-p.y)*(max-min)/h : max-(p.y-top)*(max-min)/h;
+    const height = key && p.y===start.y ? key.h : clamp(Math.round(v*10)/10,-10000,10000);
+    setCursor(s);
+    if (finish) { drag.current=null; setFrozen(null); }
+    if (key && key.h===height && s===key.s) {
+      change(base,!finish);
+      select({level:key});
+      return;
+    }
+    const {i,t} = key && s===key.s ? {i:base.nodes.findIndex(n=>n.id===key.node),t:key.t} : sectionAt(road,s);
+    const draft = setLevel(key ? dropLevel(base,key) : base,i,t,height);
+    if (change(draft,!finish)) select({level:draft.levels.at(-1)!});
+  };
+  const begin = (e: ChartEvent) => {
+    if (e.button!==0 || !road.length || drag.current) return;
+    const start = pixel(e,e.currentTarget);
+    const key = keys[Number((e.target as SVGElement).dataset.key)];
+    drag.current = {id:e.pointerId,base:plan,start,key,distance:key?.s ?? toS(start)};
+    e.currentTarget.setPointerCapture(e.pointerId);
+    setFrozen({min,max,step});
+    update(e);
+  };
+  const cancel = () => {
+    if (!drag.current) return;
+    drag.current=null;
+    setFrozen(null);
+    model.cancel();
+    select(null);
+  };
+  useEffect(() => {
+    const interrupt = (e:KeyboardEvent) => {
+      if (drag.current && e.key==="Escape") { drag.current=null; setFrozen(null); }
+    };
+    window.addEventListener("keydown",interrupt);
+    return () => window.removeEventListener("keydown",interrupt);
+  },[]);
+
+  const steps = Math.ceil(w/3);
+  const distances = Array.from({length:steps+1},(_,i)=>road.length*i/steps);
+  const path = road.length ? [...distances,...elevation.stations].sort((a,b)=>a-b).map((s,i) => {
+    return (i===0 ? "M" : "L")+x(s).toFixed(2)+","+y(elevation.at(s).height).toFixed(2);
+  }).join("") : "";
+  const tick = tickStep(road.length/Math.max(1,w/105));
+  const rows = Array.from({length:Math.round((max-min)/step)+1},(_,i)=>min+i*step);
+  const columns = Array.from({length:Math.ceil(road.length/tick)},(_,i)=>i*tick);
+  const part = road.sections[section];
+  return <div ref={host} className={styles.chart}>
+    <svg data-testid="studio-elevation" aria-label="Elevation profile" className={styles.graph}
+      data-enabled={!!road.length} onPointerDown={begin} onPointerMove={e=>update(e)} onPointerUp={e=>update(e,true)}
+      onLostPointerCapture={cancel} onPointerCancel={cancel} onPointerLeave={()=>setCursor(null)}
+      onContextMenu={e=>{
+        e.preventDefault();
+        const key = keys[Number((e.target as SVGElement).dataset.key)];
+        if (key) {change(dropLevel(plan,key));select(null);}
+      }}>
+      <defs>
+        <linearGradient id="studio-elevation-fill" x1="0" x2="0" y1="0" y2="1">
+          <stop offset="0" stopColor="var(--accent)" stopOpacity={.3}/>
+          <stop offset="1" stopColor="var(--accent)" stopOpacity={.035}/>
+        </linearGradient>
+      </defs>
+      {part && <rect className={styles.span} x={x(part.s)} y={top} width={x(part.length)-left} height={h}/>}
+      {rows.map(v=><g key={v} className={styles.tick}>
+        <line x1={left} y1={y(v)} x2={left+w} y2={y(v)} opacity={v===0 ? 1 : .46}/>
+        <text x={left-12} y={y(v)+4} textAnchor="end">{v}</text>
+      </g>)}
+      {columns.map(s=><g key={s} className={styles.tick}>
+        <line x1={x(s)} y1={top} x2={x(s)} y2={top+h} opacity={.5}/>
+        {x(s)<left+w-52 && <text x={x(s)} y={top+h+19} textAnchor="middle">{metres(s)}</text>}
+      </g>)}
+      {path && <>
+        <text className={styles.end} x={left+w} y={top+h+19} textAnchor="end">{metres(road.length)}</text>
+        <path d={path+"V"+(top+h)+"H"+left+"Z"} fill="url(#studio-elevation-fill)"/>
+        <path d={path} className={styles.profile}/>
+        {keys.map((key,i)=><g key={i} transform={"translate("+x(key.s)+" "+y(key.h)+")"} className={styles.mark}>
+          <circle r={selected(key) ? 6 : 4.5} className={styles.handle} data-selected={selected(key)}/>
+          <circle r={10} data-key={i} data-testid="studio-height" fill="transparent"/>
+        </g>)}
+        {cursor!==null && <g className={styles.cursor}>
+          <line x1={x(cursor)} x2={x(cursor)} y1={top} y2={top+h}/>
+          <circle cx={x(cursor)} cy={y(elevation.at(cursor).height)} r={4}/>
+        </g>}
+      </>}
+    </svg>
+  </div>;
+}
+
+export function ElevationView({model}: {model:Studio}) {
+  const [open,setOpen] = useState(true);
+  const {road,elevation,surface} = model;
+  const cursor = model.location ?? model.pointStation;
+  const at = cursor===null ? null : elevation.at(cursor);
+  return <section className={styles.panel} aria-label="Elevation">
+    <div className={styles.head}>
+      <button onClick={()=>setOpen(!open)} aria-expanded={open}>
+        <Icon name={open ? "unfold" : "fold"} size={16}/>Elevation <span>(m)</span>
+      </button>
+      {at && cursor!==null ? <span className={styles.live}>{metres(cursor)} · {at.height.toFixed(1)} m · {(at.grade*100).toFixed(1)}%</span>
+        : <span className={styles.help}>{road.length ? "Click to add height · Drag to adjust" : "Place two points to begin"}</span>}
+      <span className={styles.grade}>Max grade <b>{(surface.maxGrade*100).toFixed(1)}%</b></span>
+    </div>
+    {open && <Chart model={model}/>}
+  </section>;
+}

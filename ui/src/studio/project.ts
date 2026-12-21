@@ -1,0 +1,98 @@
+import {distance, project, type Curve, type Vec} from "./curves";
+import {count, next, type Layout} from "./layout";
+
+export const STORAGE_KEY = "map2lap.studio.layout.v1";
+// The local draft holds a compact editing recipe. Cap imported point counts before building any sampled arrays.
+export const MAX_NODES = 2048;
+export const MAX_LEVELS = 4096;
+export const WIDTH = [3, 40] as const;
+export const BANK = 35;
+
+/** Iterative Ramer-Douglas-Peucker. Tolerance is converted from screen pixels to metres by the drawing tool. Pure. */
+export function simplify(stroke: Vec[], tolerance: number): Vec[] {
+  if (stroke.length < 2) return stroke.slice();
+  const keep = new Set([0, stroke.length-1]);
+  const todo = [[0, stroke.length-1]];
+  while (todo.length) {
+    const [from, to] = todo.pop()!;
+    let at = -1, max = tolerance;
+    for (let i=from+1; i<to; i++) {
+      const error = project(stroke[i], stroke[from], stroke[to]).distance;
+      if (error > max) { at = i; max = error; }
+    }
+    if (at >= 0) {
+      keep.add(at);
+      todo.push([from, at], [at, to]);
+    }
+  }
+  const result: Vec[] = [];
+  stroke.forEach((p,i)=>{
+    if (keep.has(i) && (!result.length || distance(result.at(-1)!,p)>0)) result.push(p);
+  });
+  return result;
+}
+
+const valid = (v: number, min: number, max: number) => Number.isFinite(v) && v >= min && v <= max;
+const vec = (p: Vec) => p && valid(p.x, -1e7, 1e7) && valid(p.y, -1e7, 1e7);
+
+function validShape(shape: Curve) {
+  switch (shape?.kind) {
+    case "auto": case "line": return true;
+    case "bezier": return vec(shape.out) && vec(shape.in);
+    case "arc": case "spiral":
+      return valid(Math.abs(shape.sweep), 1e-8, 330) && Number.isFinite(shape.sweep)
+        && (shape.kind === "arc" || valid(shape.ratio, 1/3, 3));
+    default: return false;
+  }
+}
+
+/** Check the whole editing recipe including cross references. Never swap in a partially readable project. Pure. */
+export function validate(value: unknown): Layout {
+  const plan = value as Layout, ids = new Set<number>();
+  const invalid = new Error("Choose a valid Track Studio layout file.");
+  if (!plan || plan.version !== 1 || typeof plan.name !== "string" || plan.name.length > 120 ||
+      typeof plan.closed !== "boolean" || !valid(plan.width, ...WIDTH) || !Array.isArray(plan.nodes) ||
+      plan.nodes.length > MAX_NODES || !Number.isSafeInteger(plan.nextId) || plan.nextId < 1 ||
+      !Array.isArray(plan.levels) || plan.levels.length > MAX_LEVELS) throw invalid;
+  for (const p of plan.nodes) {
+    if (!vec(p) || !validShape(p.curve) || !Number.isSafeInteger(p.id) || ids.has(p.id) ||
+        p.id < 1 || p.id >= plan.nextId || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||
+        (p.bank !== undefined && !valid(p.bank, -BANK, BANK))) throw invalid;
+    ids.add(p.id);
+  }
+  for (let i=0; i<count(plan); i++) {
+    if (!distance(plan.nodes[i],plan.nodes[next(plan,i)])) throw invalid;
+  }
+  if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
+  const seen = new Set<string>();
+  for (const k of plan.levels) {
+    if (!k || !ids.has(k.node) || !valid(k.t, 0, 1) || k.t >= 1 || !valid(k.h, -10000, 10000)) throw invalid;
+    const id = k.node+"/"+k.t;
+    if (seen.has(id)) throw invalid;
+    seen.add(id);
+  }
+  return plan;
+}
+
+export function decode(text: string) {
+  return validate(JSON.parse(text));
+}
+
+export interface Timeline {past: Layout[]; saved: Layout; draft: Layout; future: Layout[]}
+export type Change = {preview: Layout} | {commit: Layout} | "undo" | "redo" | "cancel";
+export const history = (plan: Layout): Timeline => ({saved:plan, draft:plan, past:[], future:[]});
+
+/** Only a completed gesture changes the autosaved project. Nodes outside an edit are shared across undo steps. Pure. */
+export function edit(h: Timeline, action: Change): Timeline {
+  if (action === "undo" && h.past.length) {
+    return {...history(h.past.at(-1)!), past:h.past.slice(0,-1), future:[h.saved, ...h.future]};
+  }
+  if (action === "redo" && h.future.length) {
+    return {...history(h.future[0]), past:[...h.past, h.saved], future:h.future.slice(1)};
+  }
+  if (typeof action === "string") return {...h, draft:h.saved};
+  if ("preview" in action) return {...h, draft:action.preview};
+  if (action.commit === h.saved) return {...h, draft:h.saved};
+  // Keep the most recent 100 complete edits, independent of how many pointer events each one produced.
+  return {...history(action.commit), past:[...h.past, h.saved].slice(-100)};
+}

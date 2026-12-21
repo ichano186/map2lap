@@ -107,7 +107,7 @@ export async function openEditor(page: Page, name = "alpha") {
 /** The Settings popup on the tab named, from a closed one. */
 export async function openSettings(page: Page, tab: "General" | "Map2Lap" | "Editor" = "General") {
   await page.getByTestId("nav-settings").click();
-  await page.getByRole("tab", {name: tab}).click();
+  await page.getByRole("dialog", {name: "Settings"}).getByRole("tab", {name: tab, exact: true}).click();
 }
 
 /** The 3D view as an image, once it stands still. */

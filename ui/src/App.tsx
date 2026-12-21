@@ -24,6 +24,7 @@ import {useLiveRace} from "./hooks/useLiveRace";
 import {fmtBytes} from "./format";
 import {MusicPane} from "./components/MusicPane";
 import {NewTrackPane} from "./components/NewTrackPane";
+import {Seg} from "./components/Seg";
 import {SettingsDialog} from "./components/SettingsDialog";
 import {CardCode, PlayButton, StatusCard} from "./components/StatusCard";
 import {LayoutMap} from "./components/LayoutMap";
@@ -50,9 +51,11 @@ function installedCourse(tracks: Track[], course: MapCourse | undefined) {
   return course && tracks.find(t => t.name === course.name && t.kn5_bytes && (course.version == null || t.official?.version === course.version));
 }
 
+const TrackStudio = lazy(() => import("./studio/TrackStudio"));
 const EditorScene = lazy(() => import("./editor/EditorScene"));
 
 const TABS: readonly Tab[] = ["new", "mine", "edit", "multiplayer", "music", "garage"];
+const NEW_TRACK_TABS = [["map", "Map2Lap"], ["studio", "Track Studio"]] as const;
 const GROUPS = TRACK_SOURCES.map(([source]) => source);
 
 const NO_AC = "Assetto Corsa not found: choose its folder under Settings";
@@ -77,6 +80,10 @@ const songStartHour = (world?: string | null) =>
 
 export function App() {
   const [tab, setTab] = useStored<Tab>("map2lap.tab", "new", TABS);
+  const [newTrackTab, setNewTrackTab] = useStored("map2lap.newTrackTab", "map", NEW_TRACK_TABS.map(([id]) => id));
+  const studio = tab === "new" && newTrackTab === "studio";
+  const [studioSeen, setStudioSeen] = useState(newTrackTab === "studio");
+  const [studioHost, setStudioHost] = useState<HTMLDivElement | null>(null);
   const panelBody = useRef<HTMLDivElement>(null);
   const previousTab = useRef(tab);
   useLayoutEffect(() => {
@@ -167,7 +174,7 @@ export function App() {
     if (t === "edit") setEditorSeen(true);
     if (t !== "new") void reload();
   };
-  const track = useNewTrack(() => setShowResult(false), () => setTab("new"), setMove);
+  const track = useNewTrack(() => setShowResult(false), () => { setNewTrackTab("map"); setTab("new"); }, setMove);
   const closeSettings = useCallback(() => { setSettingsOpen(false); setSettingsTarget(null); }, []);
   const openInstallation = (target: InstallationTarget) => { setSettingsTarget(target); setSettingsOpen(true); };
 
@@ -338,7 +345,7 @@ export function App() {
   const feedback = useFeedback();
   const unread = feedback.reports.some(feedback.unread);
   const openFeedback = () => { setFeedbackOpen(true); void feedback.reload(true); };
-  const hint = !kunos && !songs && HINTS[tab === "new" ? track.mode : tab];
+  const hint = !studio && !kunos && !songs && HINTS[tab === "new" ? track.mode : tab];
 
   return (
     <>
@@ -413,7 +420,13 @@ export function App() {
             balance={Number(musicBalance)} setBalance={setMusicBalance}
             driveRadio={(live, initialCar) => choose({name: "m2l_live", live, initialCar}, undefined, SONG_START_HOUR)}
             remove={deleteMusicTrack} play={playSong} openSettings={() => openInstallation("ac")} />}
-          <div id="work" className="view" hidden={tab !== "new" && !mine}>
+          {tab === "new" && <Seg choices={NEW_TRACK_TABS} value={newTrackTab} onChoose={value => {
+            setNewTrackTab(value);
+            if (value === "studio") setStudioSeen(true);
+          }}
+            tabs={{label: "New track", buttonPrefix: "new-tab-", panelPrefix: "new-panel-", testPrefix: "new-tab-"}} />}
+          <div className={styles.studioHost} ref={setStudioHost} hidden={!studio} />
+          <div id="work" className="view" hidden={studio || (tab !== "new" && !mine)}>
             <div className={`${styles.panes}${mine ? ` ${styles.mine}` : ""}`}>
               <NewTrackPane track={track} off={tab !== "new"} busy={busy} onMove={setMove} />
               {mine && <MyTracksPane tracks={shownTracks} group={group} pick={pick} search={trackSearch} filter={trackFilter} note={official.note}
@@ -474,12 +487,22 @@ export function App() {
         </div>
       </aside>
 
-      <main className={`${styles.main} ${tab !== "edit" ? styles.withDetails : ""}`} inert={settingsOpen}>
+      <main className={`${styles.main} ${tab !== "edit" && !studio ? styles.withDetails : ""}`} inert={settingsOpen}>
         <div ref={setSessionHost} className={styles.sessionHost} />
         <div ref={mapSpace} className={styles.mapSpace}>
           {tab === "music" && <div ref={setMusicView} />}
           {tab === "garage" && <div ref={setGarageView} />}
-          <div hidden={show3D || kunos || songs || tab === "music" || tab === "garage"}>
+          <div id="new-panel-studio" role={tab === "new" ? "tabpanel" : undefined}
+            aria-labelledby={tab === "new" ? "new-tab-studio" : undefined} className={styles.studio} hidden={!studio}>
+            {studioSeen && studioHost && <ErrorBoundary message="Track Studio could not start">
+              <Suspense fallback={<div className="empty">Loading Track Studio…</div>}>
+                <TrackStudio active={studio && !settingsOpen && !feedbackOpen} panel={studioHost} />
+              </Suspense>
+            </ErrorBoundary>}
+          </div>
+          <div id="new-panel-map" role={tab === "new" ? "tabpanel" : undefined}
+               aria-labelledby={tab === "new" ? "new-tab-map" : undefined} className={styles.mapLayer}
+               hidden={studio || show3D || kunos || songs || tab === "music" || tab === "garage"}>
             <TrackMap tab={tab} track={track} picked={tab === "multiplayer" ? viewedTrack : picked} move={move}
                       cars={show3D ? undefined : liveRace?.cars} trail={trail} />
           </div>
@@ -521,7 +544,7 @@ export function App() {
         {tab === "multiplayer" && <aside ref={setRaceDetails} className={styles.details} aria-label="Race details" />}
         {tab === "garage" && <aside ref={setGarageDetails} data-garage="" className={styles.details} aria-label="Garage inspector" />}
         {tab === "music" && <aside ref={setMusicDetails} data-testid="track-details" data-music="" className={styles.details} aria-label="Track details" />}
-        {(tab === "new" || mine) && <aside data-testid="track-details" className={styles.details} aria-label="Track details">
+        {((tab === "new" && !studio) || mine) && <aside data-testid="track-details" className={styles.details} aria-label="Track details">
           {statusCard()}
           {showBuildOptions && <BuildLog box={buildLog} text={build.log} started={status.started} />}
         </aside>}

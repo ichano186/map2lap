@@ -1,0 +1,219 @@
+import {clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepThrough, unit,
+  type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
+
+export interface Knot extends Vec {
+  id: number;
+  curve: Curve; // outgoing segment
+  width?: number;
+  bank?: number;
+}
+/** Anchor to the section's stable start ID, so editing earlier corners never moves this mark to a different bend. */
+export interface Level {node: number; t: number; h: number}
+export interface Layout {
+  version: 1;
+  name: string;
+  closed: boolean;
+  width: number;
+  nextId: number;
+  nodes: Knot[];
+  levels: Level[];
+  datum?: number; // original default height landmark when the lap start moves
+}
+export const blank = (): Layout => ({version: 1, name: "Untitled track", closed: false, width: 10, nextId: 1, nodes: [], levels: []});
+export const isLap = (plan: Layout) => plan.closed && plan.nodes.length >= 3;
+export const next = (plan: Layout, i: number) => (i+1) % plan.nodes.length;
+export const count = (plan: Layout) => Math.max(0, plan.nodes.length - (isLap(plan) ? 0 : 1));
+
+/** Append clicks and simplified strokes with the same stable anchors. Pure. */
+export function add(plan: Layout, points: Vec[]): Layout {
+  let nextId = plan.nextId;
+  const nodes = [...plan.nodes];
+  for (const {x, y} of points) {
+    nodes.push({x, y, id: nextId++, curve: {kind: "auto"}});
+  }
+  return {...plan, nextId, nodes};
+}
+
+/** Explicit arcs, straights and user handles take precedence over automatic tangents. Pure. */
+function explicit(a: Knot, b: Knot): Geometry | null {
+  const shape = a.curve;
+  switch (shape.kind) {
+    case "arc": return spiral(a, b, shape.sweep, 1);
+    case "spiral": return spiral(a, b, shape.sweep, shape.ratio);
+    case "bezier": return {a, b, c: plus(a, shape.out), d: plus(b, shape.in)};
+    case "line": return {a, b, c: mix(a, b, 1/3), d: mix(a, b, 2/3)};
+    case "auto": return null;
+  }
+}
+
+/** Smooth automatic spans share their bisector even when the point spacing is uneven. Pure. */
+export function trace(plan: Layout): Route {
+  const {nodes} = plan, closed = isLap(plan);
+  const fixed = nodes.slice(0, count(plan)).map((a, i) => explicit(a, nodes[next(plan, i)]));
+  const tangents = nodes.map((p, i) => {
+    const prev = i ? i-1 : closed ? nodes.length-1 : -1;
+    const before = fixed[prev], after = fixed[i];
+    if (before) return curveAt(before, 1).direction;
+    if (after) return curveAt(after, 0).direction;
+    const last = nodes[prev], following = nodes[i+1] ?? (closed ? nodes[0] : undefined);
+    const incoming = unit(minus(p, last ?? p)), outgoing = unit(minus(following ?? p, p));
+    const sum = plus(incoming, outgoing);
+    return norm(sum) > 1e-8 ? unit(sum) : outgoing;
+  });
+  // Bound the SVG and WebGL working set even for imports with thousands of very long sections.
+  const limit = Math.min(1024,Math.floor(131072/(fixed.length||1)));
+  const sections: Section[] = [];
+  let length = 0;
+  for (let i=0; i<fixed.length; i++) {
+    const j = next(plan, i), a = nodes[i], b = nodes[j];
+    const arm = distance(a, b)/3;
+    const section = sample(fixed[i] ?? {a, b, c: plus(a, mul(tangents[i], arm)), d: minus(b, mul(tangents[j], arm))}, length, limit);
+    sections.push(section);
+    length += section.length;
+  }
+  return {sections, length};
+}
+
+/** Change one knot without disturbing the other IDs. Pure. */
+export function patch(plan: Layout, index: number, patch: Partial<Knot>): Layout {
+  return {...plan, nodes: plan.nodes.map((node, i) => index === i ? {...node, ...patch} : node)};
+}
+
+export function movePoint(plan: Layout, index: number, {x, y}: Vec) {
+  return patch(plan, index, {x, y});
+}
+
+export function applyCurve(plan: Layout, index: number, curve: Curve) {
+  return patch(plan, index, {curve});
+}
+
+/** Freeze the automatic controls at their current positions. Spiral conversion keeps the end tangents. Pure. */
+export function handles(g: Geometry): Extract<Curve, {kind:"bezier"}> {
+  const arms = handlePair(g);
+  if (arms) return {kind:"bezier", out: minus(arms[0], g.a), in: minus(arms[1], g.b)};
+  const length = distance(g.a, g.b)/3;
+  return {kind:"bezier", out: mul(curveAt(g, 0).direction, length), in: mul(curveAt(g, 1).direction, -length)};
+}
+
+/** Move a whole section while keeping its original shape, even between automatic neighbours. Pure. */
+export function translate(plan: Layout, i: number, delta: Vec, part?: Section) {
+  const j = next(plan, i);
+  const fixed = plan.nodes[i].curve.kind === "auto" ? applyCurve(plan, i, handles(part ?? trace(plan).sections[i])) : plan;
+  return movePoint(movePoint(fixed, i, plus(plan.nodes[i], delta)), j, plus(plan.nodes[j], delta));
+}
+
+/** Pull a bend between fixed endpoints. Two cubic handles share the smallest change that reaches the cursor.
+ * On a spiral the radius ratio stays fixed, so the drag controls the turn angle instead. Pure. */
+export function dragCurve(plan: Layout, i: number, t: number, delta: Vec, linked = true, g = trace(plan).sections[i]): Layout {
+  if (!norm(delta)) return plan;
+  const shape = plan.nodes[i].curve;
+  if (shape.kind === "spiral" || shape.kind === "arc") {
+    const ratio = shape.kind==="arc" ? 1 : shape.ratio;
+    const sweep = sweepThrough(g.a,g.b,plus(point(g,t),delta),ratio,t,shape.sweep);
+    return applyCurve(plan, i, {...shape, sweep});
+  }
+  const u = clamp(t, .08, .92), v = 1-u;
+  const left = 3*v*v*u, end = 3*v*u*u, total = left*left + end*end;
+  const {out, in: incoming} = handles(g);
+  const curve = {kind:"bezier", out:plus(out,mul(delta,left/total)), in:plus(incoming,mul(delta,end/total))} as const;
+  const edited = applyCurve(plan,i,curve);
+  if (!linked) return edited;
+  return align(align(edited,i,"out",curve.out),i,"in",curve.in);
+}
+
+/** Rotate the manual handle across a joint without changing its length. Pure. */
+function align(plan: Layout, i: number, side: "out" | "in", offset: Vec) {
+  const other = side==="out" ? (i-1+plan.nodes.length)%plan.nodes.length : next(plan,i);
+  const opposite = side==="out" ? "in" : "out";
+  const shape = plan.nodes[other].curve;
+  if (other>=count(plan) || shape.kind!=="bezier" || norm(offset)===0) return plan;
+  return applyCurve(plan,other,{...shape,[opposite]:mul(unit(offset),-norm(shape[opposite]))});
+}
+
+/** Move a control handle, aligning its paired manual handle unless the user breaks the tangent. Pure. */
+export function dragHandle(plan: Layout, i: number, side: "out" | "in", to: Vec, linked: boolean, g = trace(plan).sections[i]) {
+  const index = side==="out" ? i : next(plan,i), offset = minus(to,plan.nodes[index]);
+  const edited = applyCurve(plan,i,{...handles(g),[side]:offset});
+  return linked ? align(edited,i,side,offset) : edited;
+}
+
+/** Smooth change of road width and bank between authored cross sections. Pure. */
+export function crossSection(plan: Layout, i: number, t: number) {
+  const a = plan.nodes[i], b = plan.nodes[next(plan, i)], u = t*t*(3-2*t);
+  return {width: (a.width ?? plan.width)*(1-u) + (b.width ?? plan.width)*u,
+    bank: (a.bank ?? 0)*(1-u) + (b.bank ?? 0)*u};
+}
+
+/** Cut the selected span in place, using de Casteljau subdivision for cubic sections. Pure. */
+export function split(plan: Layout, i: number, t: number): Layout {
+  if (t <= 0 || t >= 1) return plan;
+  const section = trace(plan).sections[i], p = point(section, t);
+  const a = plan.nodes[i], b = plan.nodes[next(plan, i)], shape = a.curve;
+  let left: Curve = shape, end: Curve = shape;
+  if (shape.kind === "arc" || shape.kind === "spiral") {
+    left = {...shape, sweep: shape.sweep*t};
+    end = {...shape, sweep: shape.sweep*(1-t)};
+  } else if (shape.kind !== "line" && "c" in section) {
+    const ac = mix(a, section.c, t), cd = mix(section.c, section.d, t), db = mix(section.d, b, t);
+    left = {kind:"bezier", out: minus(ac,a), in: minus(mix(ac,cd,t),p)};
+    end = {kind:"bezier", out: minus(mix(cd,db,t),p), in: minus(db,b)};
+  }
+  const nodes = plan.nodes.slice(), id = plan.nextId;
+  const {width, bank} = crossSection(plan,i,t);
+  nodes.splice(i, 1, {...a, curve:left}, {...p, id, curve:end, width: a.width || b.width ? width : undefined, bank});
+  const levels = plan.levels.map(k => k.node !== a.id ? k : k.t < t ?
+    {...k, t: k.t/t} : {...k, node:id, t:(k.t-t)/(1-t)});
+  return {...plan, nextId:id+1, nodes, levels};
+}
+
+/** Merge the two affected sections into an automatic span and retain interior height keys. Pure. */
+export function remove(plan: Layout, i: number): Layout {
+  const nodes = plan.nodes.slice(), previous = i ? i-1 : isLap(plan) ? nodes.length-1 : -1;
+  const {sections} = trace(plan);
+  const merging = sections[previous] && sections[i] && nodes.length > 2;
+  const before = sections[previous]?.length ?? 0, after = sections[i]?.length ?? 0;
+  const cut = before / (before+after || 1);
+  const levels: Level[] = [];
+  for (const k of plan.levels) {
+    if (k.node === nodes[i].id) {
+      if (merging) levels.push({...k, node:nodes[previous].id, t:cut + k.t*(1-cut)});
+    } else if (k.node === nodes[previous]?.id && k.t > 0) {
+      if (merging) levels.push({...k, t:k.t*cut});
+    } else levels.push(k);
+  }
+  if (previous >= 0) nodes[previous] = {...nodes[previous], curve:{kind:"auto"}};
+  const datum = nodes[i].id===plan.datum ? undefined : plan.datum;
+  nodes.splice(i, 1);
+  return {...plan, nodes, levels, datum};
+}
+
+/** Rotate the lap ordering, leaving all section IDs in place. Pure. */
+export function setStart(plan: Layout, i: number) {
+  if (!isLap(plan) || !i) return plan;
+  const datum = plan.levels.length ? plan.datum ?? plan.nodes[0].id : undefined;
+  return {...plan,datum,nodes:[...plan.nodes.slice(i), ...plan.nodes.slice(0, i)]};
+}
+
+function reversed(curve: Curve): Curve {
+  switch (curve.kind) {
+    case "auto": case "line": return curve;
+    case "arc": return {...curve, sweep: -curve.sweep};
+    case "spiral": return {...curve, sweep: -curve.sweep, ratio: 1/curve.ratio};
+    case "bezier": return {kind:"bezier", out: curve.in, in: curve.out};
+  }
+}
+
+/** Reverse travel, keeping the circuit start, elevations and physical banking in place. Pure. */
+export function reverse(plan: Layout): Layout {
+  const nodes = plan.nodes.map((p, i) => {
+    const before = plan.nodes[(i+plan.nodes.length-1)%plan.nodes.length];
+    return {...p, bank: p.bank && -p.bank, curve: reversed(before.curve)};
+  }).reverse();
+  if (isLap(plan)) nodes.unshift(nodes.pop()!);
+  const levels = plan.levels.map(k => {
+    if (!k.t) return k;
+    const i = plan.nodes.findIndex(p => p.id === k.node);
+    return {...k, node:plan.nodes[next(plan,i)].id, t:1-k.t};
+  });
+  return {...plan, nodes, levels};
+}
