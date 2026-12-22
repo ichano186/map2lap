@@ -8,6 +8,7 @@ import threading
 import numpy as np
 from PIL import Image
 
+from app.garageerrors import GarageError
 from app import garagecoats, garagepaint, garagerims, garagesidewall, racecarassets
 from track import kn5
 
@@ -50,7 +51,7 @@ def _mapping(vertices, faces, pivot, profile):
     valid = np.isfinite(maps).all(axis=2)
     rows = np.flatnonzero(valid.any(1))
     if not len(rows):
-        raise ValueError("The donor has no readable tread")
+        raise GarageError("The donor has no readable tread")
     for row in np.flatnonzero(~valid.all(1)):
         source = row if valid[row].any() else rows[np.argmin(abs(rows-row))]
         cols = np.flatnonzero(valid[source])
@@ -65,7 +66,7 @@ def _mapping(vertices, faces, pivot, profile):
 
 def _sample(raw, coords, basis, normal):
     """Sample the original wrapping texture, including UVs outside the unit square. Pure."""
-    with Image.open(BytesIO(raw)) as image:
+    with garagecoats.open_image(raw) as image:
         pixels = np.asarray(image.convert("RGBA"))
     h, w = pixels.shape[:2]
     u, v = np.moveaxis(coords, -1, 0)
@@ -121,7 +122,7 @@ def _strip(path, revision, overrides, corner):
     """Unwrap a specific wheel, preserving handedness and different front/rear designs."""
     donor, images = _donor(path, revision, overrides)
     if corner not in donor:
-        raise ValueError("The donor has no tread on this wheel")
+        raise GarageError("The donor has no tread on this wheel")
     vertices, faces, pivot, profile, slots = donor[corner]
     coords, basis = _mapping(vertices, faces, pivot, profile)
     result = {}
@@ -132,14 +133,14 @@ def _strip(path, revision, overrides, corner):
             step = 8 if "Blur" in key else 1
             result[key] = _sample(raw, coords[::step], basis[::step], "Normal" in key)
     if "txDiffuse" not in result:
-        raise ValueError("The donor has no tyre texture")
+        raise GarageError("The donor has no tyre texture")
     return result
 
 
 def strip(path, corner):
     """Decode one local tyre at a time to bound memory when four wheels load concurrently."""
     if corner not in garagesidewall.CORNERS:
-        raise ValueError("Invalid tyre corner")
+        raise GarageError("Invalid tyre corner")
     files = racecarassets._images(path.parent/"texture")
     overrides = tuple((f, racecarassets._stamp(f)) for f in files.values() if not f.is_symlink())
     with _decode:
@@ -212,7 +213,7 @@ def _wrap(node, vertices, pivot, band, faces, material):
     n = len(vertices)
     ids, indices = np.unique((faces+seam*n).ravel(), return_inverse=True)
     if len(ids) > 65535:
-        raise ValueError("Too many vertices in the tyre tread")
+        raise GarageError("Too many vertices in the tyre tread")
     used = ids % n
     v = node.vertices[used].copy()
     v["uv"] = np.column_stack(((vertices[used, 0]-band["start"])/band["width"],
@@ -256,4 +257,4 @@ def apply(groups, nodes, pivots, materials, images, splits, designs, main, rims,
             splits[id(node)] = [*rest, tread]
             fitted.add(corner)
     if main and fitted != set(designs):
-        raise ValueError("No matching tyre tread")
+        raise GarageError("No matching tyre tread")

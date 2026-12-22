@@ -53,3 +53,12 @@
 .slip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 9px; text-align: center; }
 .slip div + div { border-left: 1px solid var(--line); }
 .slip b { display: block; color: var(--text); margin-top: 2px; font-size: clamp(11px, 4cqw, 14px); }
+.runs { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; color: var(--muted); }
+.runs select { color: var(--text); font-size: 13px; }
+.metrics small { display: block; font-size: 11px; font-weight: 500; margin-top: 3px; color: var(--muted); }
+.summary { color: var(--muted); line-height: 1.4; font-size: 11px; }
+.shifts { margin-block: 12px; font-size: 12px; }
+.shifts div { display: flex; justify-content: space-between; gap: 5px; }
+.shifts th,.shifts td { padding-block: 4px; }
+.slipLabel { margin-top: 8px; font-weight: 600; }
+.slipLabel + .slip { margin-top: 3px; }

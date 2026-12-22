@@ -11,6 +11,7 @@ import threading
 import uuid
 from urllib.parse import parse_qs, quote, unquote, urlencode, urlsplit
 
+from app.garageerrors import GarageError
 from app import (garagebodydecals, garagebrakes, garagecaps, garagecoats, garagecontrols, garagedecals, garageengine, garagepaint, garagepaintwrite, garageparts,
                  garagephysics as physics, garagerims, garagesidewall, garagesize, garagerates, garagesuspension, garagetransmission, garagetread, garagetuning, racecarassets as assets)
 from app.racecarassets import _child, _header, _images, _stamp
@@ -44,11 +45,11 @@ def _main(root):
         lods = physics.ini({"lods.ini": (root / "data/lods.ini").read_bytes()}, "lods")
         name = lods["LOD_0"]["FILE"]
         if not name.lower().endswith(".kn5"):
-            raise ValueError("Invalid LOD 0")
+            raise GarageError("Invalid LOD 0")
         return _child(root, name)
     candidates = [p for p in root.glob("*.kn5") if p.name.lower() != "collider.kn5" and not p.is_symlink()]
     if not candidates:
-        raise ValueError("No readable car model")
+        raise GarageError("No readable car model")
     return max(candidates, key=lambda p: p.stat().st_size)
 
 
@@ -170,10 +171,10 @@ def appearance(ac, model, skin):
     root = _child(Path(ac, "content/cars"), model)
     skins = _skins(root)
     if not skins:
-        raise ValueError("No installed skins")
+        raise GarageError("No installed skins")
     skin = skin or ("Brilliant_red" if "Brilliant_red" in skins else skins[0])
     if skin not in skins:
-        raise ValueError("Unknown skin")
+        raise GarageError("Unknown skin")
     main = _main(root)
     revision = _stamp(main)
     embedded, materials = _header(main, revision)
@@ -198,35 +199,63 @@ def appearance(ac, model, skin):
 def _original(folder, name):
     """Resolve an installed source car without following links to another data directory."""
     if not isinstance(name, str):
-        raise ValueError("Invalid source car")
+        raise GarageError("Invalid source car")
     root = _child(folder, name)
     if (not root.is_dir() or root.is_symlink() or root.is_junction() or (root/"map2lap_garage.json").exists()
             or any(p.is_symlink() or p.is_junction() for p in (root/"data.acd", root/"data"))):
-        raise ValueError("Select an original source car")
+        raise GarageError("Select an original source car")
     return root
 
 
-@functools.lru_cache(maxsize=256)
-def _engine(root, revision):
-    """Cache only curve data, invalidated on local car or display card changes."""
+def _data_revision(root, *names):
+    """Stamp the packed archive or the loose physics files used by one resource."""
+    archive = root/"data.acd"
+    if archive.is_file():
+        return (("data.acd", _stamp(archive)),)
+    files = [root/"data"/name for name in names] if names else sorted((root/"data").glob("*"))
+    return tuple((f.name, _stamp(f)) for f in files if f.is_file())
+
+
+def _engine(root):
+    """Read the display card, physics and gearing together for one original car."""
     data = read_data(root)
     return dict(garageengine.catalogue_entry(root, data), gearbox=garagetransmission.describe(data, gearing=True), **garagecontrols.describe(data))
 
 
-def _engines(ac):
-    """Collect original motors, skipping cars with missing or unsupported maps."""
+# Retain just the current installation per catalogue. A fixed-size LRU can
+# evict every entry on the next sequential scan of a large car collection.
+_catalogues = {}
+
+
+def _catalogue(ac, kind):
+    """Reuse unchanged entries, dropping removed cars and obsolete revisions after a scan."""
     folder = Path(ac, "content/cars")
-    result = {}
+    previous = _catalogues.get(kind, {})
+    current = {}
     for entry in folder.iterdir():
         try:
             root = _original(folder, entry.name)
-            archive = root/"data.acd"
-            files = [archive] if archive.is_file() else sorted((root/"data").glob("*"))
-            files.append(root/"ui/ui_car.json")
-            result[root.name] = _engine(root,tuple((f.name,_stamp(f)) for f in files if f.is_file()))
-        except (OSError,ValueError,KeyError,OverflowError,configparser.Error):
+            if kind == "engines":
+                card = root/"ui/ui_car.json"
+                key = root, _data_revision(root), _stamp(card) if card.is_file() else None
+            else:
+                main = _main(root)
+                if main.is_symlink():
+                    continue
+                key = root, _data_revision(root, "brakes.ini"), main, _stamp(main)
+            if key in previous:
+                current[key] = previous[key]
+            else:
+                current[key] = _engine(root) if kind == "engines" else garagebrakes.describe(main, read_data(root))
+        except (OSError,ValueError,KeyError,OverflowError,configparser.Error,AssertionError):
             continue
-    return result
+    _catalogues[kind] = current
+    return {key[0].name:value for key,value in current.items()}
+
+
+def _engines(ac):
+    """Collect original motors, skipping cars with missing or unsupported maps."""
+    return _catalogue(ac, "engines")
 
 
 @functools.lru_cache(maxsize=512)
@@ -267,7 +296,7 @@ def _fit_chassis(root, data, paint, kit):
         choice = paint["compound"]
         if isinstance(choice, dict):
             if set(choice) != {"model", "index"} or choice["model"] == root.name:
-                raise ValueError("Choose another car for the compound")
+                raise GarageError("Choose another car for the compound")
             donor = _original(root.parent, choice["model"])
             donor_data = read_data(donor)
         else:
@@ -305,7 +334,7 @@ def _rate_sets(ac, model, params):
     target = garagerates.describe(data)
     drop = {k:physics._number(params.get(axle.lower()+"Drop", 0)) for k,axle in garagesuspension.AXLES.items()}
     if any(abs(v) > garagesuspension.LIMITS["height"] for v in drop.values()):
-        raise ValueError("Invalid suspension drop")
+        raise GarageError("Invalid suspension drop")
     dynamics = garagetuning.dynamics(data, target, drop)
     result = {model:{k:garagerates.options(row, None, drop[k], dynamics.get(k)) for k,row in target.items()}}
     for entry in folder.iterdir():
@@ -326,33 +355,39 @@ def _brake_source(root, name):
     """Resolve the original car for a complete brake set."""
     donor = _original(root.parent, name)
     if donor == root:
-        raise ValueError("Choose another car for its brakes")
+        raise GarageError("Choose another car for its brakes")
     return donor
 
 
 def _brakes(ac):
     """Read the local mount catalogue only when the brake editor opens."""
-    folder = Path(ac, "content/cars")
-    result = {}
-    for entry in folder.iterdir():
-        try:
-            root = _original(folder, entry.name)
-            main = _main(root)
-            if not main.is_symlink():
-                result[root.name] = garagebrakes.describe(main, read_data(root))
-        except (OSError, ValueError, KeyError, configparser.Error, AssertionError):
-            continue
-    return result
+    return _catalogue(ac, "brakes")
+
+
+def geometry_tag(ac, url):
+    """Revalidate the showroom mesh and its wheel dimensions before reading the KN5."""
+    path = urlsplit(url)
+    model, action = map(unquote, path.path[len(PREFIX):].split("/", 1))
+    if action != "geometry":
+        return None
+    root = _child(Path(ac, "content/cars"), model)
+    main = _main(root)
+    revision = _stamp(main)
+    if revision != parse_qs(path.query).get("r", [None])[0]:
+        raise GarageError("Car changed")
+    # Change the format version when the preview batches change.
+    inputs = (1, str(main), revision, _data_revision(root, "tyres.ini", "suspensions.ini"))
+    return '"' + hashlib.sha256(repr(inputs).encode()).hexdigest() + '"'
 
 
 def _tread_paths(root, choices):
     """One real source car per selected tyre."""
     if not isinstance(choices, dict) or not choices:
-        raise ValueError("Choose a tread source")
+        raise GarageError("Choose a tread source")
     paths = {}
     for corner, name in choices.items():
         if corner not in garagesidewall.CORNERS or name == root.name:
-            raise ValueError("Invalid tread source")
+            raise GarageError("Invalid tread source")
         paths[corner] = _main(_original(root.parent, name))
     return paths
 
@@ -360,15 +395,15 @@ def _tread_paths(root, choices):
 def _rim_paths(root, choices):
     """Resolve named donor cars within this installation only."""
     if not isinstance(choices, dict) or not choices:
-        raise ValueError("Choose a rim design")
+        raise GarageError("Choose a rim design")
     paths = {}
     for corner, name in choices.items():
         if corner not in garagesidewall.CORNERS or not isinstance(name, str):
-            raise ValueError("Invalid wheel or rim source")
+            raise GarageError("Invalid wheel or rim source")
         donor = _child(root.parent, name)
         if (donor == root or donor.is_symlink() or donor.is_junction() or not donor.is_dir()
                 or (donor/"map2lap_garage.json").exists()):
-            raise ValueError("Select another original car for its rims")
+            raise GarageError("Select another original car for its rims")
         paths[corner] = _main(donor)
     return paths
 
@@ -438,19 +473,19 @@ def serve(ac, url):
     if action == "geometry":
         main = _main(root)
         if _stamp(main) != params["r"]:
-            raise ValueError("Car changed")
+            raise GarageError("Car changed")
         try:
             sizes = garagesize.wheel_sizes(read_data(root))
         except (OSError, ValueError):
             sizes = {}
         return assets.geometry(main, showroom=True, sizes=sizes), "application/octet-stream"
     if action != "image":
-        raise ValueError("Unknown Garage asset")
+        raise GarageError("Unknown Garage asset")
     name = params["file"]
     if params["source"] == "main":
         main = _main(root)
         if _stamp(main) != params["r"]:
-            raise ValueError("Car changed")
+            raise GarageError("Car changed")
         offset, size = _header(main, params["r"])[0][name]
         with main.open("rb") as f:
             f.seek(offset)
@@ -459,7 +494,7 @@ def serve(ac, url):
         folder = _child(root / "skins", skin) if params["source"] == "skin" else root / "texture"
         image = _images(folder)[name]
         if image.is_symlink() or _stamp(image) != params["r"]:
-            raise ValueError("Image changed")
+            raise GarageError("Image changed")
         raw = image.read_bytes()
     if params.get("mips") == "1":
         raw = garagecoats.preview_detail(raw)
@@ -469,19 +504,19 @@ def serve(ac, url):
 def _selection(ac, request, *, visual_only=False, bench=False):
     """Check the vehicle and recalculate every value from local source files."""
     if not isinstance(request, dict) or not isinstance(request.get("model"), str):
-        raise ValueError("Choose an installed car")
+        raise GarageError("Choose an installed car")
     model = request["model"]
     if not bench and model != E30 and not any(request.get(k) for k in ("paint","stance","engine","transmission","controls",*garagerates.KINDS)):
-        raise ValueError("Choose the original BMW M3 E30")
+        raise GarageError("Choose the original BMW M3 E30")
     root = _child(Path(ac, "content/cars"), model)
     if root.is_symlink() or root.is_junction() or (root / "map2lap_garage.json").exists():
-        raise ValueError("Choose an original car")
+        raise GarageError("Choose an original car")
     skin = request.get("skin")
     if skin not in _skins(root):
-        raise ValueError("Select an installed skin")
+        raise GarageError("Select an installed skin")
     front, rear, final = (request.get(key) for key in ("front", "rear", "final"))
     if model != E30 and (front, rear, final) != ("stock", "stock", "stock"):
-        raise ValueError("This car supports paint only")
+        raise GarageError("This car supports paint only")
     data = read_data(root)
     paint = request.get("paint")
     if visual_only:
@@ -515,7 +550,7 @@ def _sound(ac, stage, model):
     lines = [event.sub(lambda m: m[1]+stage.name, line) for line in source.read_text(encoding="utf-8-sig").splitlines()
              if event.search(line)]
     if not any("event:/cars/" in line for line in lines):
-        raise ValueError("Missing car sound events")
+        raise GarageError("Missing car sound events")
     guids.write_text("\n".join(lines)+"\n", encoding="utf-8")
     bank = next((p for p in sfx.iterdir() if p.name.casefold() == model.casefold()+".bank"), None)
     if not bank or not bank.is_file():
@@ -529,7 +564,7 @@ def _contents(root, skin):
     for path in sorted(root.rglob("*")):
         relative = path.relative_to(root)
         if path.is_symlink() or path.is_junction():
-            raise ValueError("Use an original car folder without redirected files")
+            raise GarageError("Use an original car folder without redirected files")
         if skin is not None and relative.parts[0] == "skins" and relative.parts[1:2] != (skin,):
             continue
         if not path.is_file() or relative == Path("map2lap_garage.json"):
@@ -653,7 +688,10 @@ def _build_title(model, number, visual_only):
 def build_entries(cars):
     """Return display and comparison identities together from the same receipt bytes as /draft."""
     entries = {}
-    for model, group in _build_numbers(cars).items():
+    with _install_lock:
+        _recover_backups(cars)
+        groups = _build_numbers(cars)
+    for model, group in groups.items():
         try:
             base = _model_title(_child(cars, model))
             for number, (name, visual, revision) in group.items():
@@ -697,7 +735,7 @@ def _write_copy(ac, root, stage, skin, keys, data, title, info, number):
                 continue
             name = lods[section]["FILE"]
             if not name.lower().endswith(".kn5") or name.lower() == "collider.kn5":
-                raise ValueError("Invalid car level of detail")
+                raise GarageError("Invalid car level of detail")
             source = _child(root, name)
             if source not in models:
                 models.append(source)
@@ -725,7 +763,7 @@ def _write_copy(ac, root, stage, skin, keys, data, title, info, number):
         for filename, raw in data.items():
             _child(stage / "data", filename).write_bytes(raw)
     if read_data(stage) != data:
-        raise ValueError("Physics verification failed")
+        raise GarageError("Physics verification failed")
     _sound(ac, stage, root.name)
     ui = stage / "ui/ui_car.json"
     card = json.loads(ui.read_text(encoding="utf-8-sig"), strict=False)
@@ -755,7 +793,11 @@ def _verified_copy(ac, model):
     """Check the Garage receipt and installed files before reusing, updating or deleting a car."""
     if not isinstance(model, str) or not re.fullmatch(r"m2l_(?:e30|paint)_[0-9a-f]{10}", model):
         raise InstallConflict("Only a Garage export can be changed.")
-    folder = _child(Path(ac, "content/cars"), model)
+    return _check_copy(_child(Path(ac, "content/cars"), model), model)
+
+
+def _check_copy(folder, model):
+    """Verify installed or interrupted copies against their original receipt."""
     marker = folder / "map2lap_garage.json"
     if folder.is_symlink() or folder.is_junction() or marker.is_symlink() or not marker.is_file():
         raise InstallConflict("Cannot verify this Garage export.")
@@ -768,6 +810,34 @@ def _verified_copy(ac, model):
     if not skin or _skins(folder) != [skin] or _contents(folder, skin) != receipt.get("contents"):
         raise InstallConflict("This car was edited outside the Garage. No files were changed.")
     return folder, recipe, hashlib.sha256(raw).hexdigest()
+
+
+def _backups(cars):
+    """Find interrupted saves and the destination indicated by each sound bank."""
+    for folder in cars.glob(".m2l-backup-*"):
+        if not re.fullmatch(r"\.m2l-backup-[a-f0-9]{32}", folder.name) or folder.is_symlink() or folder.is_junction():
+            continue
+        try:
+            # Backup names contain only a UUID. The fingerprinted
+            # sound bank still carries the exact ID required by packed physics.
+            banks = [p for p in (folder/"sfx").glob("m2l_*.bank") if p.is_file()]
+            if len(banks) != 1 or not re.fullmatch(r"m2l_(?:e30|paint)_[0-9a-f]{10}", banks[0].stem):
+                continue
+            yield folder, cars/banks[0].stem
+        except OSError:
+            continue
+
+
+def _recover_backups(cars):
+    """Restore a verified previous export if Save stopped between its two renames."""
+    for folder, target in _backups(cars):
+        try:
+            if target.exists() or target.is_symlink() or target.is_junction():
+                continue
+            _check_copy(folder, target.name)
+            folder.rename(target)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
 
 
 def _destination(ac, request, recipe, digest):
@@ -823,14 +893,14 @@ def _bench_driver(data):
     if version in ("1","2"):
         physics._set(data, "car", "HEADER", "VERSION", "extended-"+version)
     elif not version.startswith("extended-"):
-        raise ValueError("This car needs Manual mode for its physics version.")
+        raise GarageError("This car needs Manual mode for its physics version.")
     # Headless Practice can switch back to Street regardless of slot order.
     # Offer only the selected pair and its thermal curves in this disposable copy.
     tyres = physics.ini(data, "tyres")
     index = tyres.getint("COMPOUND_DEFAULT", "INDEX", fallback=0)
     suffix = f"_{index}" if index else ""
     if index and not all(axle+suffix in tyres for axle in ("FRONT","REAR")):
-        raise ValueError("Missing selected tyre compound")
+        raise GarageError("Missing selected tyre compound")
 
     def selected(match):
         if (match[2] or b"") != suffix.encode("ascii"):
@@ -858,7 +928,7 @@ def bench_copy(ac, model, skin):
         else:
             root = _original(cars,model)
         if skin not in _skins(root):
-            raise ValueError("Choose an installed skin.")
+            raise GarageError("Choose an installed skin.")
         _contents(root, skin)
         data = read_data(root)
         _bench_driver(data)
@@ -876,14 +946,15 @@ def install(ac, request, *, bench_model=None, headless=False):
     """Publish a variant. A draft for bench_model always uses its own temporary car ID."""
     with _install_lock:
         if not isinstance(request, dict) or request.get("exportMode", "physics") not in ("visual", "physics"):
-            raise ValueError("Choose an export mode")
+            raise GarageError("Choose an export mode")
         if bench_model is not None:
             if "exportMode" not in request or request.keys() & {"replace", "saveAs", "revision"}:
-                raise ValueError("The test bench only accepts unsaved builds.")
+                raise GarageError("The test bench only accepts unsaved builds.")
             if request.get("model") != bench_model:
                 _, previous, _ = _verified_copy(ac, bench_model)
                 if previous["source"] != request.get("model"):
                     raise InstallConflict("This draft belongs to another car.")
+        _recover_backups(Path(ac, "content/cars"))
         visual_only = request.get("exportMode") == "visual"
         root, skin, data, info = _selection(ac, request, visual_only=visual_only, bench=bench_model is not None)
         keys = [k for k in (request["front"], request["rear"]) if k != "stock"]
@@ -898,7 +969,7 @@ def install(ac, request, *, bench_model=None, headless=False):
             visual = garagesuspension.validate(data, request["visualStance"], visual=True)
             stance = recipe.get("stance", {})
             if visual.keys() != stance.keys() or any(v["height"] != stance[k]["height"] for k,v in visual.items()):
-                raise ValueError("Visual and physical stance must use the same axle heights")
+                raise GarageError("Visual and physical stance must use the same axle heights")
             recipe["visualStance"] = visual
         if request.get("exportMode") == "physics":
             for kind in ("engine","transmission","controls"):
@@ -965,6 +1036,8 @@ def install(ac, request, *, bench_model=None, headless=False):
             if "rimPaint" in request["paint"]:
                 recipe["rimPaint"] = garagerims.validate_paint(request["paint"]["rimPaint"], recipe.get("rimSources", {}),
                                                              recipe.get("rims", {}))
+        if any(recipe.get(key) for key in ("paint", "treads", "sidewalls", "caps", "rimPaint", "brakes")):
+            recipe["textureVersion"] = 2
         if bench_model is not None:
             if headless:
                 _bench_driver(data)
@@ -1024,6 +1097,15 @@ def delete(ac, model):
     """Remove one intact, separately installed Garage export from ac. Leave original and foreign cars alone."""
     with _install_lock:
         folder, _, _ = _verified_copy(ac, model)
+        # A previous Save could have stopped after publishing but before cleanup.
+        # Preserve its files without resurrecting this ID after an explicit Delete.
+        for backup, target in _backups(folder.parent):
+            if target == folder:
+                try:
+                    _check_copy(backup, model)
+                except (ValueError, KeyError, TypeError):
+                    continue
+                backup.rename(backup.with_name(backup.name+"-superseded"))
         # Move the whole car out of AC's list before cleaning up. A locked folder stays intact.
         with tempfile.TemporaryDirectory(dir=folder.parent, prefix=".m2l-remove-") as tmp:
             folder.rename(Path(tmp, model))

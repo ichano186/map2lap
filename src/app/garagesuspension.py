@@ -5,6 +5,7 @@ import re
 
 import numpy as np
 
+from app.garageerrors import GarageError
 from app import garagephysics, racecarassets
 
 
@@ -111,7 +112,7 @@ def _toe_change(section, degrees):
     x, y, z = garagephysics._xyz(section["WBTYRE_STEER"])
     anchor = garagephysics._xyz(section["WBCAR_STEER"])
     if upper[1] == lower[1]:
-        raise ValueError("No steering axis")
+        raise GarageError("No steering axis")
     fraction = (y-lower[1])/(upper[1]-lower[1])
     cx, cz = (lower[i]+fraction*(upper[i]-lower[i]) for i in (0,2))
     angle = math.radians(degrees)
@@ -121,7 +122,7 @@ def _toe_change(section, degrees):
     tip = (cx+c*(x-cx)-s*(z-cz), y, cz+s*(x-cx)+c*(z-cz))
     change = math.dist(tip, anchor)-math.dist((x,y,z), anchor)
     if not math.isfinite(change) or change == 0:
-        raise ValueError("Missing steering lever")
+        raise GarageError("Missing steering lever")
     return change
 
 
@@ -147,22 +148,22 @@ def validate(data, stance, *, visual=False):
     """Check axle corrections and optional resting targets against the receiving car. Pure."""
     specs = describe(data).get("suspension", {})
     if not isinstance(stance, dict) or not stance or not specs:
-        raise ValueError("Missing suspension settings")
+        raise GarageError("Missing suspension settings")
     for key, edit in stance.items():
         if key not in AXLES or not isinstance(edit, dict) or edit.keys()-{"target"} != LIMITS.keys():
-            raise ValueError("Invalid stance settings")
+            raise GarageError("Invalid stance settings")
         controls = specs[AXLES[key].lower()]["controls"]
         for field, limit in LIMITS.items():
             value = edit[field]
             if (type(value) not in (int,float) or not -limit <= value <= limit
                     or (value and field not in controls)):
-                raise ValueError("Unsupported suspension adjustment")
+                raise GarageError("Unsupported suspension adjustment")
         if "target" in edit:
             target = edit["target"]
             if (visual or not isinstance(target,dict) or not target or any(
                     field not in controls or field not in TARGETS or type(value) not in (int,float)
                     or not -TARGETS[field] <= value <= TARGETS[field] for field,value in target.items())):
-                raise ValueError("Invalid wheel alignment target")
+                raise GarageError("Invalid wheel alignment target")
     return stance
 
 
@@ -214,7 +215,7 @@ def pose(root, pivots, stance, main):
             corner = side+key
             if corner not in pivots:
                 if main:
-                    raise ValueError("No separate wheel pair for this axle")
+                    raise GarageError("No separate wheel pair for this axle")
                 continue
             # Row-vector form of the showroom rotation, in AC coordinates.
             toe = sign*math.radians(edit["toe"])

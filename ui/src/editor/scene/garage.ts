@@ -507,17 +507,23 @@ export function garageView(canvas: HTMLCanvasElement, url: string, report: (mess
   const images = new Map<string, Promise<THREE.Texture | null>>();
   const turn = oneByOne(5);
   function texture(url: string) {
-    if (!images.has(url)) images.set(url, turn(async () => {
+    const cached = images.get(url);
+    if (cached) return cached;
+    const pending = turn(async () => {
       const file = new URL(url, location.href).searchParams.get("file")!;
-      const tex = await makeTexture(await fetchBytes(url, signal), file, 4);
+      const tex = await makeTexture(await fetchBytes(url, signal, {retryServerErrors:true}), file, 4);
       if (signal.aborted) {
         if (tex.image instanceof ImageBitmap) tex.image.close();
         tex.dispose();
         return null;
       }
       return tex;
-    }).catch(() => null));
-    return images.get(url)!;
+    }).catch(() => {
+      if (images.get(url) === pending) images.delete(url);
+      return null;
+    });
+    images.set(url, pending);
+    return pending;
   }
   const surfaces = new Map<number, THREE.Mesh<THREE.BufferGeometry, THREE.MeshStandardMaterial>[]>();
   async function load() {

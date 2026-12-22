@@ -251,6 +251,7 @@ function useAppearance(model: string, skin: string): {info?: Appearance; error?:
 
 function useFigures(model: string, skin: string, kit: Kit, sizes: Sizes, compound?: CompoundChoice, engine?:EngineEdit, transmission?:Transmission): {baseline?: Figures; figures?: Figures; error?: string; pending?: boolean} {
   const [data, set] = useState<{key: string; baseline?: Figures; figures?: Figures; error?: string}>();
+  const baseline = useRef<{model:string; skin:string; figures:Figures} | undefined>(undefined);
   const diameter = sizes.R?.diameter ?? 0;
   const frontDiameter = sizes.F?.diameter ?? 0;
   const key = JSON.stringify({model, skin, ...kit, diameter, frontDiameter, compound, engine, transmission});
@@ -261,13 +262,19 @@ function useFigures(model: string, skin: string, kit: Kit, sizes: Sizes, compoun
       paint: change || front || tyre != null ? {compound:tyre, sizes:change || front ? {
         F:front ? {diameter:front,rim:0,width:0,offset:0} : undefined,
         R:change ? {diameter:change,rim:0,width:0,offset:0} : undefined} : undefined} : undefined});
-    const base = run(STOCK);
-    void Promise.all([base, !engine && !transmission && compound == null && !diameter && !frontDiameter && sections.every(([k]) => kit[k] === "stock") ? base : run(kit, diameter, frontDiameter, compound, engine, transmission)]).then(([stock, result]) => {
-      if (alive) set(stock.speeds && result.speeds
+    const original = !engine && !transmission && compound == null && !diameter && !frontDiameter && sections.every(([k]) => kit[k] === "stock");
+    // Let a continuous slider movement settle, as for the suspension catalogue.
+    const timer = window.setTimeout(async () => {
+      const cached = baseline.current;
+      const base:ReturnType<typeof run> = cached?.model === model && cached.skin === skin ? Promise.resolve(cached.figures) : run(STOCK);
+      const [stock, result] = await Promise.all([base, original ? base : run(kit, diameter, frontDiameter, compound, engine, transmission)]);
+      if (!alive) return;
+      if (stock.speeds) baseline.current = {model,skin,figures:stock as Figures};
+      set(stock.speeds && result.speeds
         ? {key, baseline: stock as Figures, figures: result as Figures}
         : {key, error: stock.error || result.error || "Physics unavailable"});
-    });
-    return () => { alive = false; };
+    }, original ? 0 : 150);
+    return () => { alive = false; window.clearTimeout(timer); };
   }, [key, kit, model, skin, diameter, frontDiameter, compound, engine, transmission]);
   return data?.key === key ? data : {baseline: data?.baseline, figures: data?.figures, pending: true};
 }

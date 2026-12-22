@@ -8,6 +8,7 @@ import numpy as np
 from PIL import Image
 
 from app import garagephysics, modeldata, paths
+from app.garageerrors import GarageError
 from app.racecarassets import _header, _stamp
 from track import kn5, textures
 
@@ -77,7 +78,7 @@ def append(source, target, keys):
         cls, root = r.take("<i"), r.string()
         count, active, matrix = r.take("<i"), r.take("<B"), r.take("<16f")
         if cls != 1 or not np.allclose(np.array(matrix).reshape(4, 4), np.eye(4)):
-            raise ValueError("Incompatible E30 model origin")
+            raise GarageError("Incompatible E30 model origin")
         out.writelines(kn5.node_bytes(kn5.Node(1, root, active, matrix=matrix), children=count+len(nodes)))
         shutil.copyfileobj(f, out)
         for node in nodes:

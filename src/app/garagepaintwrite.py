@@ -5,6 +5,7 @@ import struct
 
 import numpy as np
 
+from app.garageerrors import GarageError
 from app import garageassemblies, garagebodydecals, garagebrakes, garagecaps, garagecoats, garagepaint, garagerims, garagesidewall, garagesize, garagesuspension, garagetread, racecarassets
 from track import kn5
 
@@ -95,7 +96,7 @@ def _original(groups, materials, layers, nodes, layout, partition, regions=None)
                 # can carry the same projection, including panels with a different coat.
                 printable = not key[0] and zone not in ("tyres","rims","suspension","grille")
                 if layer and not printable:
-                    raise ValueError("Choose a body panel")
+                    raise GarageError("Choose a body panel")
                 layer = region+1 if printable else 0
             if zone == "rims" and key[0] and key[0] not in rim_coats:
                 rim_coats[key[0]] = layers[layer-1]["coat"] if layer else None
@@ -120,7 +121,7 @@ def _original(groups, materials, layers, nodes, layout, partition, regions=None)
     if choices and not regions:
         _details(groups,layout,materials,details,choices,result,samples,len(layers))
     if choices:
-        raise ValueError("Selected paint surface is not on this car")
+        raise GarageError("Selected paint surface is not on this car")
     reference = {kind: (np.vstack([p for p, _ in rows]), np.concatenate([v for _, v in rows]))
                  for kind, rows in samples.items() if any(v.any() for _, v in rows)}
     return result, reference, rim_coats
@@ -178,7 +179,7 @@ def _tree(node, splits, skin):
         yield from _tree(child, splits, skin)
 
 
-def _rewrite(source, target, layers, read, reference, sidewalls, donors, rim_coats, rim_paint, caps, sizes, treads, brakes, kit, stance, aliases, decals, decal_reference):
+def _rewrite(source, target, layers, read, reference, sidewalls, donors, rim_coats, rim_paint, caps, sizes, treads, brakes, kit, stance, aliases, decals, decal_reference, level):
     """Write all colours at one detail level, preserving materials and pixels of every unselected face."""
     skin, groups, nodes, pivots = {}, {}, {}, {}
     model = kn5.read(source, bind_pose=True, skin_bytes=skin)
@@ -244,12 +245,17 @@ def _rewrite(source, target, layers, read, reference, sidewalls, donors, rim_coa
     if stance:
         garagesuspension.pose(model["root"], pivots, stance, main)
     if splits or fitted or positions or sizes or stance:
+        # Only generated maps carry our BGRA mip chain. Preserve donor files
+        # and exact lettering shared with the body decal preview.
+        images = [(name, garagecoats.export_texture(raw, level)
+                   if name.startswith(("M2LP_", "M2LT_", "M2L_Cap_")) and not name.startswith("M2LP_Decal_")
+                   else raw) for name, raw in images]
         with source.open("rb") as f, target.open("wb") as out:
             kn5._copy_header(f, out, None, materials, images)
             out.writelines(_tree(model["root"], splits, skin))
         check = kn5.read(target, bind_pose=True)
         if check["size"] != check["end"] or len(check["materials"]) != len(materials):
-            raise ValueError("Could not verify painted model")
+            raise GarageError("Could not verify painted model")
     return reference, rim_coats, decal_reference
 
 
@@ -304,7 +310,7 @@ def apply(root, stage, skin, models, layers, sidewalls=None, rims=None, rim_pain
     donors = garagerims.sources(rims or {})
     kit = garagebrakes.donor(brake_source) if brake_source else None
     rim_coats, aliases = {}, {}
-    for source in models:
+    for level, source in enumerate(models):
         reference, rim_coats, decal_reference = _rewrite(source, stage / source.name, layers, read, reference,
-                                        sidewalls, donors, rim_coats, rim_paint or {}, caps, sizes, treads, brakes, kit, stance, aliases, decals, decal_reference)
+                                        sidewalls, donors, rim_coats, rim_paint or {}, caps, sizes, treads, brakes, kit, stance, aliases, decals, decal_reference, level)
     return aliases

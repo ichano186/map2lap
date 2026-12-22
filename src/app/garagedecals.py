@@ -7,6 +7,7 @@ import zipfile
 
 from PIL import Image
 
+from app.garageerrors import GarageError
 from app import paths
 
 ASSETS = Path(paths.ROOT, "assets/garage")
@@ -30,7 +31,7 @@ def serve(key):
     if key == "catalogue":
         return _files()["catalogue.json"], "application/json"
     if not contains(key):
-        raise ValueError("Unknown decal")
+        raise GarageError("Unknown decal")
     return _files()[key+".webp"], "image/webp"
 
 
@@ -39,17 +40,17 @@ def image(key, upload=None):
     if key == "upload":
         # A 320 px RGBA canvas needs about 550 kB as uncompressed base64 including PNG framing.
         if not isinstance(upload, str) or not upload.startswith(PNG) or len(upload) > 600_000:
-            raise ValueError("Invalid decal")
+            raise GarageError("Invalid decal")
         raw = base64.b64decode(upload[len(PNG):], validate=True)
     else:
         raw = serve(key)[0]
     try:
         with Image.open(BytesIO(raw), formats=["PNG" if key == "upload" else "WEBP"]) as source:
             if max(source.size) > 320 or source.is_animated:
-                raise ValueError("Invalid decal dimensions")
+                raise GarageError("Invalid decal dimensions")
             rgba = source.convert("RGBA")
     except (OSError, Image.DecompressionBombError) as error:
-        raise ValueError("Invalid decal") from error
+        raise GarageError("Invalid decal") from error
     if not rgba.getchannel("A").point(lambda a: 255 if a >= 128 else 0).getbbox():
-        raise ValueError("Empty decal")
+        raise GarageError("Empty decal")
     return rgba

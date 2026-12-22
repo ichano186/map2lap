@@ -6,6 +6,7 @@ import re
 
 import numpy as np
 
+from app.garageerrors import GarageError
 from app import garageassemblies, garagecoats, garagepaint, racecarassets
 from track import kn5
 
@@ -35,7 +36,7 @@ class Mount:
         if np.ptp(edge) < .7*max(self.tyre_width, np.ptp(points[:, 0])):
             edge = points[radial >= .7*radius, 0]
         if radius <= 0 or np.ptp(edge) < max(.1*radius, .5*self.tyre_width):
-            raise ValueError("No measurable rim barrel")
+            raise GarageError("No measurable rim barrel")
         return radius, np.ptp(edge), (edge.max()+edge.min())/2
 
 
@@ -85,7 +86,7 @@ def _classify(mount, outside, materials):
         mat = materials[mesh.material]
         shape = _shape(mesh, frame, mount.pivot)
         if mesh.cls != 2 or re.search(r"caliper|suspension", mat.name, re.I):
-            raise ValueError("Rim shares its group with another part")
+            raise GarageError("Rim shares its group with another part")
         if mat.shader == "ksTyres" or re.search(r"tyre|tire|rubber|brake|disc", mat.name, re.I):
             ambiguous.append((mat, shape))
         else:
@@ -100,7 +101,7 @@ def _classify(mount, outside, materials):
             continue
         if mat.shader != "ksTyres" and re.search(r"brake|disc", mat.name, re.I) and _hardware(shape, lip):
             continue
-        raise ValueError("Rim shares its group with another part")
+        raise GarageError("Rim shares its group with another part")
     for parent, mesh, frame, shape in shapes:
         if shape is tread:
             continue
@@ -292,12 +293,12 @@ def sources(paths):
 def validate_paint(value, revisions, rims):
     """Check each wheel against its own installed donor revision. Pure."""
     if not isinstance(value, dict):
-        raise ValueError("Invalid rim paint")
+        raise GarageError("Invalid rim paint")
     result = {}
     for corner, item in value.items():
         if (corner not in rims or not isinstance(item, dict)
                 or item.get("revision") != revisions[rims[corner]]["model"]):
-            raise ValueError("Rim changed. Reload the Garage.")
+            raise GarageError("Rim changed. Reload the Garage.")
         result[corner] = dict(revision=item["revision"], layers=garagepaint.validate_layers(item.get("layers")))
     return result
 
@@ -325,7 +326,7 @@ def fit(model, donors, build, *, main):
         source = mounts.get((corner, False))
         if not source or not sharp:
             if main:
-                raise ValueError("No separate rim on this wheel")
+                raise GarageError("No separate rim on this wheel")
             continue
         try:
             mapping = _mapping(source, sharp)
@@ -415,7 +416,7 @@ def install(model, donors, coats, added, main, rim_paint):
 
     changed = fit(model, donors, build, main=main)
     if main and any(selections.values()):
-        raise ValueError("Unknown rim piece")
+        raise GarageError("Unknown rim piece")
     return changed
 
 
@@ -444,7 +445,7 @@ def preview(path, paths, describe):
                                  start=start, counts=counts, revision=racecarassets._stamp(donor)))
             buffers.extend([vertices.astype("<f4").tobytes(), faces.astype("<u4").tobytes()])
     if set(paths) != {part["wheel"]["corner"] for part in manifest}:
-        raise ValueError("Missing fitted rim")
+        raise GarageError("Missing fitted rim")
     return racecarassets.pack_batches(manifest, buffers)
 
 

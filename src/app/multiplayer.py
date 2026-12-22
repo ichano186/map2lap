@@ -396,6 +396,7 @@ def prepare_session(path, ini, *, password=None, precipitation=None, disabled_as
             saved["headless"] = dict(token=token, exists=general.exists())
         if bench_car:
             saved["bench_car"] = bench_car
+            saved["bench_ini"] = base64.b64encode(data).decode()
         if live_folder:
             # Only the session's own files. A user file added mid-drive keeps its parent.
             saved["live"] = dict(folder=str(live_folder), files=[
@@ -438,6 +439,32 @@ def prepare_session(path, ini, *, password=None, precipitation=None, disabled_as
             raise
 
 
+def _restore_bench_selection(path, saved, data):
+    """Undo only the temporary car's session fields that another launcher left intact."""
+    installed = _ini(base64.b64decode(saved["bench_ini"]))
+    previous = _ini(base64.b64decode(saved["original"] or ""))
+    current = _ini(data)
+    model = Path(saved["bench_car"]["folder"]).name
+    same = current.get("RACE", "MODEL", fallback="") == model
+    token = installed.get("RACE", "__MAP2LAP_BENCH", fallback="")
+    if not same and (not token or current.get("RACE", "__MAP2LAP_BENCH", fallback="") != token):
+        return
+    for section in installed.sections():
+        if section not in current:
+            continue
+        for key, value in installed[section].items():
+            flag = section == "RACE" and key.startswith(("__MAP2LAP_BENCH", "__MAP2LAP_HEADLESS"))
+            if (not same and not flag) or current[section].get(key) != value:
+                continue
+            if previous.has_option(section, key) and not flag:
+                current[section][key] = previous[section][key]
+            else:
+                current.remove_option(section, key)
+        if section not in previous and not current[section]:
+            current.remove_section(section)
+    _write(path, _ini_bytes(current))
+
+
 def restore(path):
     """Return AC to the exact previous session; preserve later edits made by another launcher."""
     with _files:
@@ -467,6 +494,8 @@ def restore(path):
                 path.unlink(missing_ok=True)
             else:
                 _write(path, base64.b64decode(saved["original"]))
+        elif "bench_ini" in saved:
+            _restore_bench_selection(path, saved, data)
         else:
             ini = _ini(data)
             password = ini.get("REMOTE", "PASSWORD", fallback="")

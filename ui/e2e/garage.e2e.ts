@@ -3156,6 +3156,67 @@ test("Paint suspension parts by axle without recolouring the body",async ({page,
   await expect(page.getByLabel("Garage car")).toHaveValue(/^m2l_e30_/);
 });
 
+test("a burst of E30 limiter edits sends only the final preview and reuses stock", async ({page,backend})=>{
+  await backend.post("/__test/garage-engine");
+  await page.goto("/");
+  const baseline = page.waitForResponse("**/api/garage/preview");
+  await page.getByTestId("nav-garage").click();
+  await baseline;
+  for (const name of ["Customize","Engine"]) await page.getByRole("button",{name,exact:true}).click();
+  const slider = page.getByRole("slider",{name:"Rev limiter"});
+  await expect(slider).toBeVisible();
+  const requests:number[] = [];
+  page.on("request", r=>{
+    if (r.url().endsWith("/api/garage/preview")) requests.push(r.postDataJSON().engine?.limiter ?? 0);
+  });
+  await slider.evaluate(element=>{
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,"value")!.set!;
+    for (let n=1;n<=20;n++) {
+      set.call(element,String(7250-n*10));
+      element.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+  });
+  await expect.poll(()=>requests.includes(7050)).toBe(true);
+  expect(requests).toEqual([7050]);
+});
+
+test("Chrome revalidates unchanged showroom geometry without transferring the model again",async ({page,backend})=>{
+  await backend.post("/__test/garage-rims");
+  // Playwright routing disables the browser HTTP cache. Stay on a local JSON
+  // document so that these two asset reads are the only requests to observe.
+  await page.unrouteAll();
+  await page.goto("/api/cars");
+  const session = await page.context().newCDPSession(page);
+  await session.send("Network.enable");
+  const codes:number[] = [];
+  session.on("Network.responseReceivedExtraInfo",event=>{
+    if (Object.keys(event.headers).some(key=>key.toLowerCase()==="etag")) codes.push(event.statusCode);
+  });
+  const sizes = await page.evaluate(async ()=>{
+    const {geometry} = await (await fetch("/api/garage/bmw_m3_e30/appearance")).json();
+    const read = async ()=>(await (await fetch(geometry)).arrayBuffer()).byteLength;
+    return [await read(), await read()];
+  });
+  expect(sizes[0]).toBeGreaterThan(0);
+  expect(sizes[1]).toBe(sizes[0]);
+  await expect.poll(()=>codes).toEqual([200,304]);
+});
+
+test("a transient texture failure retries without reloading the car",async ({page,backend})=>{
+  await backend.post("/__test/garage-rims");
+  let failed="", attempts=0;
+  await page.route("**/bmw_m3_e30/image?*",route=>{
+    const url=route.request().url();
+    if (!failed) failed=url;
+    if (url===failed && ++attempts===1) return route.fulfill({status:503,body:"Busy"});
+    return route.continue();
+  });
+  await page.goto("/");
+  await page.getByTestId("nav-garage").click();
+  await expect.poll(()=>attempts,{timeout:5000}).toBe(2);
+  await expect(page.getByTestId("garage-view")).toHaveAttribute("aria-busy","false");
+});
+
 test("Engine compares stock and donor curves, tunes the draft and exports only with physics",async ({page,backend})=>{
   await backend.post("/__test/garage-engine");
   await page.goto("/");

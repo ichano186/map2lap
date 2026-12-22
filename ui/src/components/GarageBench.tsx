@@ -35,16 +35,58 @@ const instructions = {
   fortyTo80:"Accelerate through 40 km/h to 80 km/h.",
   brake80:"Reach 90 km/h, then brake through 80 km/h to a stop.",
 };
-type Metric = Exclude<Test,"full">;
+type Metric = Exclude<Test,"full">|"topSpeed";
+type Values = Partial<Record<Metric,number|null>>;
+type Session = {token:string; stock:boolean; recipe?:string; skin:string; count:1|3; passes:Values[]};
 type Aid = "ready"|"active"|"off";
 type Run = Omit<Reading,"time"> & Record<Metric,number|null> & {
   model:string; status:"starting"|"driving"|"ready"|"empty"; phase?:keyof typeof phases; message?:string;
   slip?:number[]|null; peakSlip?:number[]|null; tc?:Aid; abs?:Aid; tcUsed?:boolean; absUsed?:boolean;
   pedals?:[number,number]; longitudinalG?:number; boostBar?:number|null; clutchSlipRpm?:number|null; tyreCoreC?:number[];
+  driveSlip?:number[]|null; brakeSlip?:number[]|null; loadedClutchRpm?:number|null;
+  shifts?:{from:number;to:number;time:number;seconds:number|null}[];
+  spread?:Values;
   trace:Reading[]; liveWheels?:Wheel[]; wheels:Wheel[]; wheelsAt100?:Wheel[]; topSpeed:number;
 };
-function measurements(test:Test):Array<Metric|"topSpeed"> {
+function measurements(test:Test):Metric[] {
   return test==="full" ? ["zeroTo100","fortyTo80","brake80","topSpeed"] : [test,"topSpeed"];
+}
+
+/** Retain the last pass's chart and telemetry. Average only metrics present on every pass. Pure. */
+function summarize(test:Test, passes:Values[], run:Run):Run {
+  if (!passes.length) return run;
+  const means:Values={}, spread:Values={};
+  for (const k of measurements(test)) {
+    const values=[...passes,run].map(p=>p[k]).filter((v):v is number=>v!=null);
+    if (values.length!==passes.length+1) {
+      means[k]=null;
+      continue;
+    }
+    const mean=values.reduce((sum,n)=>sum+n,0)/values.length;
+    means[k]=mean;
+    spread[k]=Math.sqrt(values.reduce((sum,n)=>sum+(n-mean)**2,0)/values.length);
+  }
+  return {...run,...means,topSpeed:means.topSpeed ?? run.topSpeed,spread};
+}
+
+function resume(key:string, recipe?:string):Session|undefined {
+  try {
+    const saved=JSON.parse(sessionStorage.getItem(key) ?? "null");
+    if (saved?.recipe===recipe && typeof saved?.token==="string" && Array.isArray(saved.passes)
+      && (saved.count===1 || saved.count===3) && saved.passes.length<saved.count) return saved;
+  } catch { /* Reload support is optional. */ }
+}
+
+async function begin(key:string, model:string, mode:Mode, test:Test, plan:Omit<Session,"token">) {
+  const build=!plan.stock && plan.recipe ? JSON.parse(plan.recipe) : undefined;
+  const reply=await post<{token:string}>("/api/garage/bench/start",{model,skin:plan.skin,mode,test,build});
+  if (!reply.token) {
+    notify(reply.error ?? "Could not start Assetto Corsa.");
+    return;
+  }
+  const session={...plan,token:reply.token};
+  try {sessionStorage.setItem(key,JSON.stringify(session));} catch { /* Continue without reload support. */ }
+  return session;
 }
 function key(id:string, mode:Mode, test:Test) {
   // Runs saved before mode selection were automatic full tests.
@@ -58,25 +100,73 @@ function last(id:string, mode:Mode, test:Test, revision?:string, draft?:string):
   } catch { /* Results are optional when browser storage is blocked. */ }
 }
 
-function Chart({run,stock}:{run?:Run; stock?:Run}) {
+function Chart({run,stock,rpm=false}:{run?:Run; stock?:Run; rpm?:boolean}) {
   const traces=[run?.trace ?? [],stock?.trace ?? []];
   const duration=Math.max(...traces.map(t=>t.at(-1)?.time ?? 0));
   const end=Math.max(1,duration);
-  const top=Math.max(100,run?.topSpeed ?? 0,stock?.topSpeed ?? 0);
+  const field=rpm ? "rpm" : "speed";
+  const top=Math.max(rpm ? 1000 : 100,...traces.flat().map(p=>p[field]));
   const x=(t:number)=>6+288*t/end, y=(v:number)=>95-83*v/top;
   return <div className={styles.chart}>
-    <svg viewBox="0 0 300 102" role="img" aria-label="Vehicle speed over time">
+    <svg viewBox="0 0 300 102" role="img" aria-label={rpm?"Engine speed over time":"Vehicle speed over time"}>
       {[0,.25,.5,.75,1].map(f=><path key={f} d={`M6 ${y(top*f)}H294 M${x(end*f)} 12V95`} stroke="var(--line)" strokeWidth=".65"/>)}
-      {traces.map((points,i)=><polyline key={i} points={points.map(p=>x(p.time)+","+y(p.speed)).join(" ")}
+      {rpm && run?.shifts?.map((shift,i)=><path key={i} d={`M${x(shift.time)} 12V95`}
+        stroke="var(--accent)" strokeDasharray="2 3" opacity=".65"/>)}
+      {traces.map((points,i)=><polyline key={i} points={points.map(p=>x(p.time)+","+y(p[field])).join(" ")}
         stroke={i?"var(--muted)":"var(--accent)"} strokeDasharray={i?"4 3":undefined} strokeWidth="2" fill="none"/>)}
     </svg>
-    <div><span>Speed · km/h</span>{stock && <span>┄ Stock</span>}<span>{duration ? end.toFixed(1) : "—"} s</span></div>
+    <div><span>{rpm ? Math.round(top)+" rpm" : "Speed · km/h"}</span>{stock && <span>┄ Stock</span>}<span>{duration ? end.toFixed(1) : "—"} s</span></div>
   </div>;
 }
 
 function signed(value:number, digits:number) {
   const magnitude=Math.abs(value).toFixed(digits);
   return (Number(magnitude)===0 ? "" : value<0 ? "−" : "+")+magnitude;
+}
+
+function Results({test,stock,current,source,active,testingStock}:{test:Test;stock?:Run;current?:Run;source?:string;
+  active:boolean;testingStock:boolean}) {
+  return <>
+    <table className={styles.metrics}>
+      <thead><tr><th>Measurement</th>
+        {source && <th>{testingStock && active ? "Stock · Live" : "Stock"}</th>}
+        <th>{active && !testingStock ? "Live" : source ? "Build" : "Stock"}</th>
+      </tr></thead>
+      <tbody>{measurements(test).map(k=>{
+        const label=k==="topSpeed" ? "Peak speed" : tests[k];
+        const unit=k==="topSpeed" ? "km/h" : k==="brake80" ? "m" : "s";
+        const digits=unit==="s" ? 2 : 1;
+        const format=(row?:Run)=>row?.[k]==null ? "—" : <>
+          {row[k].toFixed(digits)} {unit}
+          {row.spread?.[k]!=null && <small>±{row.spread[k].toFixed(digits)} {unit}</small>}
+        </>;
+        const base=stock?.[k], value=current?.[k];
+        return <tr key={k}><th>{label}
+          {!active && base!=null && value!=null && base>0 && <small title="Build minus stock">
+            {signed(value-base,digits)} {unit} · {signed(100*(value-base)/base,1)}%
+          </small>}
+        </th>{source && <td>{format(stock)}</td>}<td>{format(current)}</td></tr>;
+      })}</tbody>
+    </table>
+    {(stock?.spread || current?.spread) && <p className={styles.summary}>
+      Mean ± standard deviation of 3 runs. Charts and telemetry show the last run.
+    </p>}
+  </>;
+}
+
+function Drivetrain({run}:{run:Run}) {
+  return <section className={styles.shifts} aria-label="Drivetrain">
+    <div title="Maximum slip from 0.5 s after launch with at least 80% throttle for 0.2 s in gear">
+      Peak clutch slip under load <b>{run.loadedClutchRpm==null?"—":Math.round(run.loadedClutchRpm)+" rpm"}</b>
+    </div>
+    {!!run.shifts?.length && <table>
+      <thead><tr><th>Upshift</th><th>At</th><th>In neutral</th></tr></thead>
+      <tbody>{run.shifts.map((shift,i)=><tr key={i}>
+        <th>{shift.from} → {shift.to}</th><td>{shift.time.toFixed(2)} s</td>
+        <td>{shift.seconds==null ? "—" : Math.round(1000*shift.seconds)+" ms"}</td>
+      </tr>)}</tbody>
+    </table>}
+  </section>;
 }
 
 function Instruments({run}:{run?:Run}) {
@@ -100,7 +190,8 @@ function Instruments({run}:{run?:Run}) {
 
 function Traction({run}:{run?:Run}) {
   const finished=run?.status==="ready";
-  const values=finished ? run.peakSlip : run?.slip;
+  const split=finished && run.driveSlip!==undefined;
+  const values=split ? run.driveSlip : finished ? run.peakSlip : run?.slip;
   const assist=(name:string, state?:Aid, used?:boolean)=>{
     const label=!finished ? state : used ? "used" : state==="ready" ? "idle" : state;
     return <span data-lit={label==="active" || label==="used"}>{name} {label ?? "—"}</span>;
@@ -112,14 +203,24 @@ function Traction({run}:{run?:Run}) {
       {assist("TC",run?.tc,run?.tcUsed)}
       {assist("ABS",run?.abs,run?.absUsed)}
     </div>
+    {split && <div className={styles.slipLabel}>Acceleration</div>}
     <div className={styles.slip}>
       {corners.map((corner,i)=><div key={corner}>{corner}
         <b>{values?.[i]==null ? "—" : signed(values[i]*100,1)+"%"}</b>
-        <span title={finished ? "Final tyre core temperature" : "Tyre core temperature"}>
+        {!split && <span title={finished ? "Final tyre core temperature" : "Tyre core temperature"}>
           {run?.tyreCoreC?.[i]?.toFixed(1) ?? "—"}°C
-        </span>
+        </span>}
       </div>)}
     </div>
+    {split && <>
+      <div className={styles.slipLabel}>Braking</div>
+      <div className={styles.slip}>
+        {corners.map((corner,i)=><div key={corner}>
+          <b>{run.brakeSlip?.[i]==null ? "—" : signed(run.brakeSlip[i]*100,1)+"%"}</b>
+          <span title="Final tyre core temperature">{run.tyreCoreC?.[i]?.toFixed(1) ?? "—"}°C</span>
+        </div>)}
+      </div>
+    </>}
   </section>;
 }
 
@@ -146,7 +247,8 @@ type Props={compare:boolean; setCompare:(on:boolean)=>void; details:HTMLElement|
 export function GarageBench(props:Props) {
   const [mode,setMode]=useStored<Mode>("map2lap.benchMode","auto",["auto","manual"]);
   const [test,setTest]=useStored<Test>("map2lap.benchTest","full",Object.keys(tests) as Test[]);
-  return <Measurement key={mode+test} {...props} mode={mode} test={test} setMode={setMode} setTest={setTest}/>;
+  const identity=JSON.stringify([mode,test,props.car.id,props.car.revision,props.build]);
+  return <Measurement key={identity} {...props} mode={mode} test={test} setMode={setMode} setTest={setTest}/>;
 }
 
 function Measurement({compare,setCompare,car,skin,details,build,busy,drive,running,close,mode,test,setMode,setTest}:Props & {
@@ -160,11 +262,10 @@ function Measurement({compare,setCompare,car,skin,details,build,busy,drive,runni
   const buildKey=key(car.id,mode,test)+(recipe ? ".draft" : "");
   const sessionKey=buildKey+"."+(car.revision ?? "stock");
   // A refresh can reopen this build while its original car is still running in AC.
-  const [session,setSession]=useState(()=>{
-    try {return sessionStorage.getItem(sessionKey) ?? "";} catch {return "";}
-  });
-  const testingStock=!!source && (session ? session.startsWith("stock:") : compare);
-  const token=session.replace(/^stock:/,"");
+  const [session,setSession]=useState(()=>resume(sessionKey,recipe));
+  const [count,setCount]=useState<1|3>(session?.count ?? 1);
+  const testingStock=!!source && (session?.stock ?? compare);
+  const token=session?.token;
   const model=testingStock ? source : car.id;
   const revision=testingStock ? undefined : car.revision;
   const draft=testingStock ? undefined : recipe;
@@ -193,12 +294,13 @@ function Measurement({compare,setCompare,car,skin,details,build,busy,drive,runni
   },[active,close]);
 
   useEffect(()=>{
-    if (!token) return;
+    if (!session) return;
+    const pass=session;
     const abort=new AbortController();
     let timer:ReturnType<typeof setTimeout>;
     let retries=0;
     async function poll() {
-      const data=await get<Run & {error?:string}>("/api/garage/bench?token="+encodeURIComponent(token),abort.signal);
+      const data=await get<Run & {error?:string}>("/api/garage/bench?token="+encodeURIComponent(pass.token),abort.signal);
       if (abort.signal.aborted) return;
       if (!data && ++retries<=5) {
         timer=setTimeout(poll,1000);
@@ -211,36 +313,42 @@ function Measurement({compare,setCompare,car,skin,details,build,busy,drive,runni
         timer=setTimeout(poll,data.status==="starting"?1000:350);
         return;
       }
-      if (data?.status==="ready" && data.model===model && data.trace.length>1) {
-        if (testingStock) setBaseline(data);
-        else setResult(data);
-        try { localStorage.setItem(resultKey,JSON.stringify({revision,draft,run:data})); }
-        catch { notify("Storage full. This run is available until you leave the test bench.","warning"); }
-      } else if (data?.phase==="cancelled") {
-        notify(data.message || "Run cancelled.","info");
-      } else notify(data?.error ?? data?.message ?? (data ? "No complete run recorded." : "Lost connection to AC. Reopen Test bench to reconnect."));
       if (data) {
         try {sessionStorage.removeItem(sessionKey);} catch { /* Session storage may be disabled. */ }
       }
+      if (data?.status==="ready" && data.model===model && data.trace.length>1 && !cancelling) {
+        if (mode==="auto" && pass.passes.length+1<pass.count) {
+          const values=Object.fromEntries(measurements(test).map(k=>[k,data[k]]));
+          start(true);
+          setLive(undefined);
+          drive(stopped);
+          const next=await begin(sessionKey,model,mode,test,{...pass,passes:[...pass.passes,values]});
+          setSession(next);
+          start(false);
+          return;
+        }
+        const run=summarize(test,pass.passes,data);
+        if (testingStock) setBaseline(run);
+        else setResult(run);
+        try { localStorage.setItem(resultKey,JSON.stringify({revision,draft,run})); }
+        catch { notify("Storage full. This run is available until you leave the test bench.","warning"); }
+      } else if (data?.phase==="cancelled" || cancelling) {
+        notify(data?.message || "Run cancelled.","info");
+      } else notify(data?.error ?? data?.message ?? (data ? "No complete run recorded." : "Lost connection to AC. Reopen Test bench to reconnect."));
       setCancelling(false);
       setLive(undefined);
-      setSession("");
+      setSession(undefined);
       drive(stopped);
     }
     void poll();
     return ()=>{abort.abort(); clearTimeout(timer);};
-  },[token,model,revision,drive,sessionKey,resultKey,draft,testingStock]);
+  },[session,model,revision,drive,sessionKey,resultKey,draft,testingStock,mode,test,cancelling]);
 
   async function launch() {
     start(true);
     toasts.remove(BENCH_TOAST);
     drive(stopped);
-    const reply=await post<{token:string}>("/api/garage/bench/start",{model,skin,mode,test,build:testingStock ? undefined : build});
-    if (reply.token) {
-      const next=testingStock ? "stock:"+reply.token : reply.token;
-      try {sessionStorage.setItem(sessionKey,next);} catch { /* Continue without reload support. */ }
-      setSession(next);
-    } else notify(reply.error ?? "Could not start Assetto Corsa.");
+    setSession(await begin(sessionKey,model,mode,test,{stock:testingStock,recipe,skin,count,passes:[]}));
     start(false);
   }
   async function cancel() {
@@ -264,7 +372,13 @@ function Measurement({compare,setCompare,car,skin,details,build,busy,drive,runni
         {Object.entries(tests).map(([id,label])=><option key={id} value={id}>{label}</option>)}
       </select></label>
     </div>
+    {mode==="auto" && <label className={styles.runs}>Runs
+      <select aria-label="Runs" disabled={active} value={count} onChange={e=>setCount(e.target.value==="3"?3:1)}>
+        <option value="1">Single run</option><option value="3">3 runs · mean ± SD</option>
+      </select>
+    </label>}
     <div className={styles.notice}>
+      {active && count===3 && <div>Run {Math.min(3,(session?.passes.length ?? 0)+1+(starting && session ? 1 : 0))} of 3</div>}
       {active && <strong role="status">{cancelling ? "Cancelling…" :
         live?.phase==="failed" || live?.phase==="cancelled" ? "Finishing…" :
         live?.message || (live?.phase ? phases[live.phase] : "Starting AC…")}</strong>}
@@ -272,7 +386,7 @@ function Measurement({compare,setCompare,car,skin,details,build,busy,drive,runni
         <>AC accelerates, shifts and brakes automatically. Keep clear of the wheel and pedals.</>}
     </div>
     <div className={styles.actions}>
-      {active ? <button onClick={cancel} disabled={!token || cancelling}>Cancel run</button> :
+      {active ? <button onClick={cancel} disabled={!token || cancelling || starting}>Cancel run</button> :
         <button onClick={launch} disabled={busy}>Start</button>}
     </div>
     {details && createPortal(<div className={styles.panel}>
@@ -285,19 +399,12 @@ function Measurement({compare,setCompare,car,skin,details,build,busy,drive,runni
         <div className={styles.power}>Driven wheels <strong>{run?.poweredSpeed==null ? "—" : Math.round(run.poweredSpeed)} km/h</strong></div>
         <Instruments run={run}/>
         <Traction run={run}/>
+        <Results test={test} stock={stock} current={current} source={source} active={active} testingStock={testingStock}/>
         <Chart run={current} stock={stock}/>
-        <table className={styles.metrics}>
-          <thead><tr><th>Measurement</th>
-            {source && <th>{testingStock && active ? "Stock · Live" : "Stock"}</th>}
-            <th>{active && !testingStock ? "Live" : source ? "Build" : "Stock"}</th>
-          </tr></thead>
-          <tbody>{measurements(test).map(k=>{
-            const label=k==="topSpeed" ? "Peak speed" : tests[k];
-            const unit=k==="topSpeed" ? "km/h" : k==="brake80" ? "m" : "s";
-            const format=(row?:Run)=>row?.[k]==null ? "—" : row[k].toFixed(unit==="s"?2:1)+" "+unit;
-            return <tr key={k}><th>{label}</th>{source && <td>{format(stock)}</td>}<td>{format(current)}</td></tr>;
-          })}</tbody>
-        </table>
+        {run?.status==="ready" && <>
+          <Chart run={current} stock={stock} rpm/>
+          <Drivetrain run={run}/>
+        </>}
         <Wheels key={model+testingStock+active} run={run}/>
       </div>
     </div>,details)}

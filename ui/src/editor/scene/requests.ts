@@ -6,6 +6,7 @@ const IDLE_MS = 30_000;
 
 interface RequestOptions {
   tries?: number;
+  retryServerErrors?: boolean;
   idleMs?: number;
   retryMs?: number;
   init?: Omit<RequestInit, "signal">;
@@ -109,13 +110,14 @@ async function retryPause(ms: number, signal: AbortSignal) {
   }
 }
 
-/** Read bytes with bounded connection retries. HTTP refusals and leaving the track never retry. */
+/** Read bytes with bounded connection retries. Only opted-in assets retry 5xx responses. */
 export async function fetchBytes(url: string, signal: AbortSignal, options: RequestOptions = {}): Promise<ArrayBuffer> {
   const tries = options.tries ?? FETCH_TRIES;
   for (let attempt = 1; ; attempt++) {
     try { return await readAttempt(url, signal, attempt, options); }
     catch (error) {
-      if (signal.aborted || error instanceof MeshFetchError || attempt >= tries) throw error;
+      if (signal.aborted || attempt >= tries ||
+          (error instanceof MeshFetchError && (!options.retryServerErrors || error.status < 500))) throw error;
       await retryPause(options.retryMs ?? FETCH_WAIT_MS, signal);
     }
   }
