@@ -127,6 +127,45 @@ class CircuitRequestTest(unittest.TestCase):
 
 
 class CircuitLapTest(unittest.TestCase):
+    def test_rounded_ids_on_the_return_are_distinct_at_different_coordinates(self):
+        # Two runs of rounded IDs on the Paris return, including a false A-B-A reversal.
+        x, y, z = 1.339522595e10, 1.181332012e10, 1.161487962e10
+        start, last = (2.294725, 48.865780), (2.282538, 48.873664)
+        outward = answer([([1, 2], [5422.4])], [start, last])
+        coords = [last, (2.277054, 48.872335), (2.277051, 48.872311), (2.277036, 48.872289),
+                  (2.293742, 48.864574), (2.293832, 48.864557), (2.293925, 48.864560), start]
+        distances = [470.34, 2.68, 2.68, 1643.20, 6.87, 6.83, 165.71]
+        returning = answer([([2, x, x, x, y, z, y, 1], distances)], [last, start], coords)
+        lap = circuitlap.close(outward, returning)
+        self.assertAlmostEqual(lap.length_m, 7720.7, places=1)
+        self.assertEqual(lap.twice, [])
+
+    def test_rounded_ids_keep_a_twice_driven_edge_split_at_start(self):
+        route = dumbbell(start_on_stem=True)
+        for leg in route["routes"][0]["legs"]:
+            annotation = leg["annotation"]
+            annotation["nodes"] = [1.339522595e10 if n in (1, 2, 3) else n for n in annotation["nodes"]]
+        self.assertEqual(circuitlap.lap(route).twice, [(0, 160), (760, 960), (1060, 1100)])
+
+    def test_consecutive_pins_on_a_rounded_edge_across_start(self):
+        x, y = 1.339522595e10, 1.181332012e10
+        start, last = (14.606, 46.60), (14.604, 46.60)
+        legs = [([x, y, 3], [40, 100]), ([3, x, y], [100, 40]), ([x, y], [20])]
+        route = answer(legs, [start, C, last, start], [start, B, C, A, last, start])
+        self.assertEqual(circuitlap.lap(route).twice, [])
+
+    def test_rounded_ids_still_refuse_reversals_inside_a_leg_and_at_a_pin(self):
+        x = 1.339522595e10
+        coords = [A, B, C, B, D, A]
+        for legs, pin, message in [
+            ([([1, x, x, x, 4], [100, 50, 50, 200]), ([4, 1], [300])], D, "Near pin 1"),
+            ([([1, x, x], [100, 50]), ([x, x, 4, 1], [50, 200, 300])], C, "At pin 2"),
+        ]:
+            with self.subTest(pin=pin), self.assertRaisesRegex(
+                circuitlap.NoLap, message + " the car would have to turn around"
+            ):
+                circuitlap.lap(answer(legs, [A, pin, A], coords))
+
     def test_ring_has_no_twice_driven_span(self):
         lap = circuitlap.lap(ring())
         self.assertAlmostEqual(lap.length_m, 900)
