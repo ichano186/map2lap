@@ -113,6 +113,9 @@ function strip(world:SongDesign|undefined,s:number,zones:Zone[],edge:Edge|undefi
   return {shoulder,field,walk,rise:base.rise};
 }
 
+/** Whether the author fixed anything about the shoulder itself. Pure. */
+export const paves=(edge?:Edge)=>edge?.shoulder!==undefined || !!edge?.shoulderSurface;
+
 /** The shoulder and runoff that a side has while none is entered, at their widest. Pure. */
 export function automaticWidths(edge:Edge,world?:SongDesign,bridge=false) {
   // The middle of a Rio forest and the open quay between two Moroccan towns.
@@ -151,17 +154,20 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
     if (s>course.start+12 && s<length-12 && !(side && pit && s>=pit.start && s<=pit.end)) kerbs[j]|=1<<side;
   }
   /** Two stretches meet at the narrower of their strips, so a wider one grows inside its own section.
-   * The reach is the shoulder and the runoff together. */
+   * The reach is the shoulder and the runoff together. An entered shoulder is `held`, see below. */
   function target(i:number,side:number) {
     const s=guide[i].s;
     const own=(j:number)=>{
-      const {shoulder,field,walk,rise}=strip(world,s,zones,edgeAt(j,side),options,bridge?.[j],tunnel?.[j]);
-      return {apron:shoulder,reach:shoulder+field,walk,rise};
+      const edge=edgeAt(j,side),own=strip(world,s,zones,edge,options,bridge?.[j],tunnel?.[j]);
+      const held=paves(edge) ? own.shoulder : undefined;
+      const apron=held===undefined ? own.shoulder : strip(world,s,zones,undefined,options,bridge?.[j],tunnel?.[j]).shoulder;
+      return {apron,reach:apron+own.field,walk:own.walk,rise:own.rise,held};
     };
     const next=own(i<last ? i : open ? last-1 : 0);
     if (!beside && !built) return next;
     const before=own(i ? i-1 : open ? 0 : last-1);
-    return {apron:Math.min(before.apron,next.apron),reach:Math.min(before.reach,next.reach),walk:Math.min(before.walk,next.walk),rise:next.rise};
+    return {apron:Math.min(before.apron,next.apron),reach:Math.min(before.reach,next.reach),walk:Math.min(before.walk,next.walk),rise:next.rise,
+      held:before.held===undefined ? next.held : Math.max(before.held,next.held ?? 0)};
   }
   const rows=points.map((p,k)=>{
     const i=k>>1,side=k&1,op=points[k^1],s=guide[i].s;
@@ -180,12 +186,13 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
     return {p,ux,uz,s,side,...target(i,side),cosine,slope,projection,limit:0,kerb:!!(kerbs[i]&(1<<side)),edge,bridge:over,tunnel:under,
       // Rails of a design stand in the ground. A bridge has its own parapet instead.
       concrete:!under && !(auto && walled(world)) && (over ? edge?.barrier!==false : !!edge?.barrier && !options.rails),
-      shoulder:0,rim:0,cap:0,outer:0,lift:0,tight:false};
+      paving:edge?.shoulderSurface,source:-1,shoulder:0,rim:0,cap:0,outer:0,lift:0,tight:false};
   });
   // Entered widths jump from section to section. Ease them before the footway is laid beside them.
   if (beside || built) {
     taper("reach");
     taper("apron");
+    if (rows.some(r=>r.held!==undefined)) holdShoulders();
   }
   const width=(r:typeof rows[number])=>r.reach*r.cosine;
   rows.forEach((r,k)=>{
@@ -205,6 +212,42 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
   }
   // Only a lack of room counts here, not the taper into the next section.
   for (const r of rows) r.tight=r.limit<width(r)-.05;
+  /** An entered shoulder is part of the road, so it has its width on the whole of its section, however short that is. It runs out at
+   * 1:3 beside the neighbours. Between two entered ones the wider holds. The runoff behind it only moves outward. */
+  function holdShoulders() {
+    // The widest and narrowest that the held rows allow, and the row that the widest comes from.
+    const low=rows.map(r=>r.held ?? 0),high=rows.map(r=>r.held ?? Infinity),from=rows.map((r,k)=>r.held===undefined ? -1 : k);
+    const pass=(k:number,j:number)=>{
+      const drop=Math.abs(rows[k].s-rows[j].s)/3;
+      if (low[j]-drop>low[k]+1e-9) { low[k]=low[j]-drop; from[k]=from[j]; }
+      if (rows[k].held===undefined) high[k]=Math.min(high[k],high[j]+drop);
+    };
+    const seam=()=>{
+      if (!open) for (const a of [0,1]) for (const [k,j] of [[a,2*last+a],[2*last+a,a]]) {
+        if (low[j]>low[k]) { low[k]=low[j]; from[k]=from[j]; }
+        high[k]=Math.min(high[k],high[j]);
+      }
+    };
+    for (let round=0;round<(open ? 1 : 2);round++) {
+      seam();
+      for (let k=2;k<rows.length;k++) pass(k,k-2);
+      for (let k=rows.length-3;k>=0;k--) pass(k,k+2);
+    }
+    seam();
+    rows.forEach((r,k)=>{
+      const apron=Math.max(low[k],r.held ?? Math.min(high[k],r.apron));
+      if (apron>r.apron+1e-9) r.source=from[k];
+      r.reach+=apron-r.apron;
+      r.apron=apron;
+    });
+    // Beside the neighbours the end of a shoulder keeps its surface.
+    rows.forEach((r,k)=>{
+      const j=r.source>=0 ? r.source : rows[k+2]?.source ?? -1;
+      if (paves(r.edge) || j<0) return;
+      const section=rows[j];
+      r.paving=(paves(section.edge) ? section : rows[j-2])?.edge?.shoulderSurface;
+    });
+  }
   // A 1:3 taper gives the driver time to see the verge run out. Propagate
   // across the start line on a lap, including a pinch at the very last knot.
   function taper(key:"limit"|"reach"|"apron") {

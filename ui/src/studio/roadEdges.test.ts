@@ -54,11 +54,11 @@ test("an asphalt shoulder lies between the road and the runoff", () => {
   expect(reach("shoulder_left")[0]).toEqual([expect.closeTo(0, 4), expect.closeTo(2, 4)]);
   expect([Math.min(...reach("gravel_left").map(v => v[0])), Math.max(...reach("gravel_left").map(v => v[1]))])
     .toEqual([expect.closeTo(2, 4), expect.closeTo(14, 4)]);
-  // Both together run out at 1:3, the shoulder first.
+  // The shoulder keeps its width up to both ends and runs out beside the neighbours. The runoff grows inside.
   for (const r of rows(0)) {
-    const inside = Math.max(0, Math.min(r.s-200, 400-r.s))/3;
-    expect(r.rim).toBeCloseTo(Math.min(14, inside), 2);
-    expect(r.shoulder).toBeCloseTo(Math.min(2, inside), 2);
+    const inside = Math.min(r.s-200, 400-r.s)/3;
+    expect(r.shoulder).toBeCloseTo(Math.max(0, Math.min(2, 2+inside)), 2);
+    expect(r.rim-r.shoulder).toBeCloseTo(Math.max(0, Math.min(12, inside)), 2);
   }
   expect([edgeShoulder(plan, 1, "left"), edgeWidth(plan, 1, "left")]).toEqual([2, 12]);
   const [strip] = edgeStrips(surfaceOf(plan)), k = strip.outer.findIndex(p => p.x >= 300);
@@ -81,6 +81,33 @@ test("a shoulder has a surface of its own, and choosing one lays a shoulder of t
   expect(shell("shoulder_gravel_left")!.surface).toBe("gravel");
   expect(rows(0).find(r => r.s >= 300)!.shoulder).toBeCloseTo(1.8, 4);
   expect(edgeStrips(surfaceOf(edged({shoulderSurface: "grass"})))[0].shoulderSurface).toBe("grass");
+});
+
+test("a shoulder has its width on the whole of even a short section, and the wider of two neighbours holds", () => {
+  const short = add(blank(), [0,100,110,120,220].map(x => ({x, y:0})));
+  const at = (plan: Layout, s: number, design?: FastDesign) => build(plan, design).rows(0).reduce((a, b) => Math.abs(b.s-s) < Math.abs(a.s-s) ? b : a);
+  const one = setEdge(short, 1, "left", {shoulder: 3, shoulderSurface: "gravel"});
+  for (const s of [100, 105, 110]) expect(at(one, s).shoulder).toBeCloseTo(3, 4);
+  expect(at(one, 90).shoulder).toBeLessThan(.1);
+  // The end that lies beside the neighbour has the same surface.
+  expect(build(one).names).toEqual(["shoulder_gravel_left"]);
+  const [strip] = edgeStrips(surfaceOf(one));
+  expect(Math.min(...strip.shoulder.map(p => p.x))).toBeLessThan(93);
+  expect(Math.max(...strip.shoulder.map(p => p.x))).toBeGreaterThan(116);
+  const [plain] = edgeStrips(surfaceOf(setEdge(short, 1, "left", {surface: "grass"})));
+  expect([Math.min(...plain.inner.map(p => p.x)), Math.max(...plain.inner.map(p => p.x))]).toEqual([100, 110]);
+  const two = setEdge(one, 2, "left", {shoulder: 1});
+  expect(at(two, 110).shoulder).toBeCloseTo(3, 4);
+  expect(at(two, 120).shoulder).toBeCloseTo(1, 4);
+  // A narrower one holds against the automatic shoulder of a design too.
+  const narrow = setEdge(short, 1, "left", {shoulder: .5});
+  for (const s of [100, 105, 110]) expect(at(narrow, s, designed("alpine")).shoulder).toBeCloseTo(.5, 4);
+  expect(at(narrow, 60, designed("alpine")).shoulder).toBeCloseTo(1.8, 4);
+  // Over the start of a lap as well.
+  const lap = {...add(blank(), [[0,0],[200,0],[200,200],[0,200]].map(([x,y]) => ({x,y}))), closed: true};
+  const rows = build(setEdge(lap, 0, "left", {shoulder: 3})).rows(0);
+  expect([rows[0].shoulder, rows.at(-1)!.shoulder]).toEqual([expect.closeTo(3, 4), expect.closeTo(3, 4)]);
+  expect(rows.at(-2)!.shoulder).toBeGreaterThan(1);
 });
 
 test("a design keeps its own shoulder until one is entered", () => {

@@ -6,7 +6,7 @@ import type {Layout} from "./layout";
 import {generatedTerrain} from "./landscape";
 import type {RoadGuide} from "./road";
 import {boundary, edgeField, roadBoundary} from "./terrainField";
-import {atRow, automaticWidths, vergePlan, type VergeRow, type VergeSite} from "./vergePlan";
+import {atRow, automaticWidths, paves, vergePlan, type VergeRow, type VergeSite} from "./vergePlan";
 
 /** The road and pit boundary with the structures that a design puts beside it. Pure. */
 export function edgeSite(surface: RoadGuide, design?: FastDesign) {
@@ -91,6 +91,22 @@ function runs(rows: VergeRow[], at: (r: VergeRow) => EdgePoint, test: (r: VergeR
   return result.filter(line => line.length > 1);
 }
 
+/** The rows beside a section, with the ends of its shoulder beside the neighbours. Pure. */
+function stretch(rows: VergeRow[], first: number, count: number, side: number, open: boolean, ends: boolean) {
+  const n = rows.length/2, last = first+count-1, result = Array.from({length: count}, (_, k) => rows[2*(first+k)+side]);
+  // A lap has its first and last row at the same place.
+  const at = (k: number) => open ? rows[2*k+side] : rows[2*((k+n-1)%(n-1))+side];
+  const ours = (r?: VergeRow) => r && r.source >= 2*first && r.source <= 2*last+1;
+  for (const [end, step] of [[first, -1], [last, 1]]) for (let k = end+step, more = ends; more && Math.abs(k-end) < n-1; k += step) {
+    const r = at(k);
+    if (!r || result.includes(r)) break;
+    // One row further the shoulder has run out.
+    more = !!ours(r);
+    if (step < 0) result.unshift(r); else result.push(r);
+  }
+  return result;
+}
+
 /** The entered road edges as flat bands for the plan. Uses the same rows as the terrain and the export. Pure. */
 export function edgeStrips(surface: RoadGuide, design?: FastDesign): EdgeStrip[] {
   if (!surface.parts.some(part => part.edges)) return [];
@@ -107,7 +123,7 @@ export function edgeStrips(surface: RoadGuide, design?: FastDesign): EdgeStrip[]
     for (const side of ["left", "right"] as const) {
       const edge = edges?.[side];
       if (!edge) continue;
-      const mine = rows.slice(2*first, 2*(first+own.length)).filter(r => r.side === (side === "right" ? 1 : 0));
+      const mine = stretch(rows, first, own.length, side === "right" ? 1 : 0, driving.open, paves(edge));
       const outer = point(r => r.rim);
       strips.push({section, side, surface: edge.surface, shoulderSurface: edge.shoulderSurface, barrier: !!edge.barrier && !tunnel, inner: mine.map(point(() => 0)),
         shoulder: mine.map(point(r => r.shoulder)), outer: mine.map(outer), kerb: edge.kerb ? runs(mine, point(() => .4), r => r.kerb) : [], tight: runs(mine, outer, r => r.tight)});

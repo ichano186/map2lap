@@ -71,10 +71,10 @@ const across:MapUV=(r,p)=>[distance(r,p)/(Math.min(r.shoulder,rules.shoulder*r.c
 function shoulders(draw:Draw,rows:VergeRow[],plan:VergePlan,skin?:TerrainSkin) {
   const edge:Vertex=r=>atRow(r,r.shoulder);
   // Every surface has a mesh of its own, since its name decides the grip in Assetto Corsa.
-  const parts=(["asphalt","gravel","grass"] as const).filter(type=>type==="asphalt" || rows.some(r=>r.edge?.shoulderSurface===type)).map(type=>{
+  const parts=(["asphalt","gravel","grass"] as const).filter(type=>type==="asphalt" || rows.some(r=>r.paving===type)).map(type=>{
     const {paint,repeat}=type==="asphalt" ? {paint:asphalt(plan.family),repeat:0} : ground(type,plan,skin);
     const uv:MapUV=(r,p,j,i)=>repeat ? [p.x/repeat,p.z/repeat] : across(r,p,j,i);
-    const own:Active=a=>(a.edge?.shoulderSurface ?? "asphalt")===type;
+    const own:Active=a=>(a.paving ?? "asphalt")===type;
     return (a:Vertex,b:Vertex,active?:Active)=>draw(type==="asphalt" ? "shoulder" : "shoulder_"+type,paint,a,b,uv,type==="asphalt" ? "road" : type,
       (p,q,i)=>own(p,q,i) && (!active || active(p,q,i)));
   });

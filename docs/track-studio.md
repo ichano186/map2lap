@@ -117,8 +117,10 @@ A section can hold `edges` for its left and right side: a shoulder directly besi
 surface and a width, a kerb and a barrier. `edges.ts` owns these values. A missing one is automatic: a design with generated terrain supplies its own, any other track has none.
 The layout tools carry the values with their stretch of road, and Reverse swaps the sides.
 
-- `roadBoundary` hands the entered edges to `vergePlan.ts` per stretch between two rows. At a joint the narrower strip applies, so a
-  wider one grows at 1:3 inside its own section, the shoulder first. This 1:3 holds for shoulder and runoff together. Terrain, plan and export all use these rows.
+- `roadBoundary` hands the entered edges to `vergePlan.ts` per stretch between two rows. An entered shoulder belongs
+  to the road: it has its width on the whole of its section and runs out at 1:3 beside the neighbours. Between two entered ones the wider
+  holds. For the runoff and everything automatic the narrower strip applies at a joint, so a wider one grows at 1:3 inside its own
+  section. Terrain, plan and export all use these rows.
 - `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands and marks in
   red where the entered width does not fit. That is not the taper, but a lack of room beside another leg or inside a bend.
 - The automatic shoulder is asphalt, 1.8 m wide in a design and none elsewhere. Choosing a surface for it lays one of 1.8 m. An entered surface starts behind the shoulder, or behind the kerb
