@@ -16,6 +16,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 from app import songobjects
+from track import songdesign
 import studio_fixtures
 
 
@@ -209,11 +210,13 @@ def _export_model(key, sheets, *, fitted=False, full=True):
 
 def shell_kit(sheets, full):
     """Keep the original seam vertices in both workers. Only the texture resolution changes."""
-    keys = ["glacier:bay", "glacier:portal", "glacier:sign", "lavatube:bay", "lavatube:portal",
-            "aquarium:pane", "aquarium:ring", "tunnel", "tunnel_lit", "wasteland:arch"]
+    keys = songdesign.shells()
+    result = {key: _export_model(key, sheets, fitted=True, full=full)["parts"] for key in keys if key != "overpass"}
+    if "tunnel_lit" in result:
+        result["tunnel_lit"] = [part for part in result["tunnel_lit"] if part["name"] != "glass"]
+    if "overpass" not in keys:
+        return result
     model, _ = songobjects._source("overpass")
-    result = {key: _export_model(key, sheets, fitted=True, full=full)["parts"] for key in keys}
-    result["tunnel_lit"] = [part for part in result["tunnel_lit"] if part["name"] != "glass"]
     for i, instance in enumerate(model.instances):
         name = model.document["nodes"][instance.node]["name"]
         result["overpass:"+name] = _export_model(f"overpass#{i}", sheets, fitted=True, full=full)["parts"]
@@ -236,7 +239,7 @@ def _webp(image, full):
 
 def road_kit(sheets, full):
     """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
-    from track import songalpine, songalpinepaving, songasfalto, songcassette, songground
+    from track import songalpine, songalpinepaving, songasfalto, songcassette
 
     def store(name, raw, edges=()):
         tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
@@ -260,27 +263,23 @@ def road_kit(sheets, full):
             sheets[name] = _webp(tile, full)
     daylight = [(218, 215, 200)]*2
     result = {}
-    for name, worlds, (colour, normal), metres in (
-            ("alpine", ("alpine", "morocco"), songalpine.road(2), 16.),
-            ("favelas", ("favelas",), songasfalto.surface(0, 2, 4., resolution=1024), songasfalto.TILE),
-            ("cassette", ("city", "space", *songground.BEDS), (songcassette.road(2), None), 16.)):
+    for name, (colour, normal), metres in (
+            ("alpine", songalpine.road(2), 16.),
+            ("favelas", songasfalto.surface(0, 2, 4., resolution=1024), songasfalto.TILE),
+            ("cassette", (songcassette.road(2), None), 16.)):
         emissive = name == "cassette"
         edges = [(200, 61, 235), (46, 194, 238)] if emissive else daylight
         tile = dict(texture=store(name+"_road", colour, edges), metres=metres, emissive=emissive)
         if full and normal is not None:
             tile["normal"] = store(name+"_road_nm", normal)
-        for world in worlds:
-            result[world] = dict(tile, wet=world in ("city", "ocean", "ice", "favelas"))
-    return result
+        result[name] = tile
+    return {key: dict(result[w["road"]["material"]], wet=w["road"]["wet"]) for key, w in songdesign.WORLDS.items()}
 
 
 def ground_kit(sheets, full, worlds=None):
     """Pack the song worlds' graded scans, shared normal maps and repeat lengths in metres."""
-    from track import songalpine, songasfalto, songatlas, songcassette, songcliffs, songground, songtijuca
+    from track import songalpine, songasfalto, songcassette, songcliffs, songground, songmars
 
-    earth = {"alpine": songalpine, "morocco": songatlas, "favelas": songtijuca}
-    # One upright scan per climate. The browser does not need all four distant mountain styles.
-    styles = {"alpine": "bands", "morocco": "walls", "favelas": "slabs"}
     side = 2048 if full else 256
 
     def store(name, raw, grade=None):
@@ -304,15 +303,17 @@ def ground_kit(sheets, full, worlds=None):
         return layer
 
     result = {}
-    for world in worlds or (*earth, *songground.BEDS, "city", "space"):
-        if world in earth:
-            song = earth[world]
+    for world in songdesign.texture_order(songdesign.WORLDS) if worlds is None else worlds:
+        terrain = songdesign.WORLDS[world]["terrain"]
+        if world in songmars.MOUNTAINS:
+            song = songmars.MOUNTAINS[world]
             layers = [scan(key, source, metres, song.GRADE[channel])
                       for channel, (source, key, metres) in song.LAYERS.items()]
-            source = songalpine.STYLES[styles[world]]
+            # A single upright scan covers the Studio slopes of this climate.
+            source = songalpine.STYLES[terrain["cliffStyle"]]
             metres, grade, _ = song.CLIFFS[source]
             result[world] = dict(layers=layers, cliff=scan(world+"_cliff", source, metres, grade))
-        elif world == "space":
+        elif terrain["builder"] == "space":
             # Keep the cassette lights on the deck. Exposed Studio ground uses planetary
             # gravel at the Song kit's scale in the dark graphite of the Space hardware.
             source = songground.BEDS["lava"][0]
@@ -321,7 +322,7 @@ def ground_kit(sheets, full, worlds=None):
             rock = np.clip(songcassette.NIGHT_GRAPHITE + grain[..., None], 0, 255)
             key = store("space_soil", songground._jpeg(rock))
             result[world] = dict(layers=[dict(texture=key, metres=songground.RUNOFF_TILE)])
-        elif world == "city":
+        elif terrain["builder"] == "city":
             # The song city is elevated. Keep the user's terrain and pave it with the song kit's concrete.
             tile = songasfalto._slabs((side, side), 5, 6, np.random.default_rng(430))
             sheets["city_slabs"] = _webp(Image.fromarray(np.uint8(np.clip(tile*[.34, .42, .55], 0, 255))), full)

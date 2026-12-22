@@ -15,8 +15,11 @@ layout can also be undone in the current session. Only the current draft survive
 In 3D the camera and its orbit centre travel together on the horizontal plane, relative to the view direction.
 Both use the Editor's movement speed and scale travel with the visible span. Camera movement leaves history unchanged.
 
-Save downloads the same JSON recipe as a `.m2l.json` file. The draft belongs to this browser and origin. Once the Studio
-tab has loaded, drawing, file I/O and both previews run locally. No layout edit calls the generator or Editor APIs.
+Save downloads the same JSON recipe as a `.m2l.json` file. The draft belongs to this browser and origin.
+On the first Studio visit after a page load, `offline.ts` gets both asset packs from the local Map2Lap app
+and keeps them in memory for the page lifetime. Drawing, switching designs, previewing and exporting GLB or
+AC ZIP then work with the connection closed. A page reload needs the local app again. Direct installation
+sends the finished ZIP to the local app so it can write to the game's tracks directory.
 
 ## Geometry
 
@@ -71,7 +74,8 @@ the roadside switch and an optional `hidden` list. Older layouts show all groups
 undo, draft storage, layout files and export. The centreline, profile, banking and terrain controls stay editable.
 Shuffling changes the scenery seed independently of the landscape.
 
-- `musicSettings.ts` lists the shared worlds. `sceneryCatalog.ts` defines the kit roles and spacing.
+- [Shared designs](music.md#shared-designs) supply both choosers, kit roles, dimensions and spacing.
+  `sceneryCatalog.ts` expands the authored variants and collects the dependencies for both offline workers.
   `designLayers.ts` groups objects by subject, independently of how they are placed. A cactus on a rocky
   slope still belongs to vegetation. Hidden scenery keeps its reserved space and placement order, so showing a layer
   again restores the same positions and their foundations.
@@ -121,8 +125,8 @@ starts enabled when the configured AC folder is available.
   The scenery library has one copy of each placed model. The region index in `map2lap_studio.json` covers
   the draw distances of the 256 m cells in each 1024 m square. `src/track/map2lap_studio.lua` reads only
   nearby regions, instantiates the nearest cells first and releases distant objects and their transforms.
-  Rail and tunnel collisions stay in the main KN5 even as scenery streams. `designEffects.ts` defines
-  animation and light parameters. `app/studiodesign.py` supplies the trusted scripts and assets for each world.
+  Rail and tunnel collisions stay in the main KN5 even as scenery streams. `designEffects.ts` evaluates
+  the catalogue's animation and light parameters. `app/studiodesign.py` supplies the trusted scripts and assets for each world.
   The export worker derives positions for local effects from the edited layout and retained objects.
 - `POST /api/studio/install` shares the launch and save locks. `app/studioinstall.py` checks the single-folder
   archive, bundled scripts and settings, meshes, markers and map files before publishing a new directory.

@@ -1,3 +1,4 @@
+import {worlds} from "../designCatalog";
 import {clamp} from "./curves";
 import {roadAt,pitWidth,type Frame,type Course,type Span} from "./designCourse";
 import {signs} from "./designSigns";
@@ -148,23 +149,24 @@ export function fitShells(course:Course,source:Source):Shell[] {
     if (!pieces.has(key)) pieces.set(key,[]);
     pieces.get(key)!.push(bay);
   }
-  if (world==="ocean") {
+  const {type}=worlds[world].structures;
+  if (type==="aquarium") {
     const to=guide.at(-1)!.s,bays=Math.max(1,Math.round(to/32)),span={from:0,to,bays};
     for (let i=0;i<bays;i++) add("aquarium:ring",{s:(i+.5)*to/bays,scale:1,index:i,span});
     result.push(...panes(course,source("aquarium:pane")[0],bays));
   }
-  const cave=world==="ice" ? "glacier" : world==="lava" ? "lavatube" : undefined;
+  const cave=type==="glacier" || type==="lavatube" ? type : undefined;
   spans.forEach((span,n)=>{
     const {from,to,bays}=span,step=(to-from)/bays,scale=step/18;
     if (cave) for (const s of [from,to]) {
       add(cave+":portal",{s,scale:s===from ? 1 : -1,index:n,span});
-      if (world==="ice") add("glacier:sign",{s,scale:1,index:n,span});
+      if (type==="glacier") add("glacier:sign",{s,scale:1,index:n,span});
     }
     for (let i=0;i<bays;i++) {
       const s=from+step*i,bay={s,scale,index:i,span};
       if (cave) add(cave+":bay",bay);
-      if (world==="desert") add("wasteland:arch",bay);
-      if (world!=="city") continue;
+      if (type==="refinery") add("wasteland:arch",bay);
+      if (type!=="city") continue;
       for (let j=0;j<3;j++) add(j===1 ? "tunnel_lit" : "tunnel",{...bay,s:s+j*step/3});
       const gates=["Gateway","Cinema","Works"],roofs=["Service","Tanks","Annex"];
       const reverse=i===bays-1;

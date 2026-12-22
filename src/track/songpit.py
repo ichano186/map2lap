@@ -5,14 +5,14 @@ from functools import lru_cache
 import numpy as np
 
 from app import modelmesh
-from track import kn5, obj_to_kn5, songpresets, songstructures
+from track import kn5, obj_to_kn5, songdesign, songpresets, songstructures
 
 
 # Blender's access roads taper for 63.6 m at both ends of a 192 m block of garages.
 GARAGE_END = 96.
-ACCESS_END = 159.6
+ACCESS_END = GARAGE_END+songdesign.COURSE["pitTaper"]
 # One garage: a 4.5 m car with more than its own length of room to steer in and out.
-BAY = 9.6
+BAY = songdesign.COURSE["garageBay"]
 # CSP replenishes traffic beyond 400 m. Leave another 400 m behind the start
 # for approaching cars, even while the player waits in the pits.
 APPROACH = 800.

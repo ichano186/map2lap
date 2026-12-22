@@ -18,19 +18,13 @@ from PIL import Image
 
 from app.paths import ROOT
 from scenery import treefx
-from track import groundmaterial, kn5, obj_to_kn5, songalpinefarm, songbuild, songlandscape, songorbit, textures
+from track import groundmaterial, kn5, obj_to_kn5, songalpinefarm, songbuild, songdesign, songlandscape, songorbit, textures
 
 # Photo layers by mask channel and their repeat in metres. Grass004: a mixed meadow sward, about 3 m across.
 # marble_cliff_05: a drone scan of smooth, cracked limestone.
 # Ground112: grey scree with stones. Ground048: dark humus and needles under spruce.
-LAYERS = {"R": ("Grass004", "alpine_meadow", 3.), "G": ("marble_cliff_05", "alpine_rock", 36.),
-          "B": ("Ground112", "alpine_scree", 7.), "A": ("Ground048", "alpine_forest", 4.)}
-# Detail photos show what lies near the car; across the valley the baked colour map (_macro) alone must speak, or every
-# mountainside becomes the same speckle. So each photo is evened out: (mean RGB or None to keep it, share of its own hue,
-# contrast of its grain, contrast of what is larger than an eighth of the tile). Rock and gravel become pale limestone,
-# and the lawn a duller alpine meadow.
-GRADE = {"R": ((92, 103, 60), .8, .8, .3), "G": ((143, 137, 126), .3, 1.2, .3), "B": ((142, 135, 123), .3, .7, .15),
-         "A": ((86, 80, 56), .8, .7, .2)}
+# GRADE is the target mean colour and retained hue, grain and broad contrast of each detail scan.
+LAYERS, GRADE = songdesign.mountain("alpine")
 SKY = "map2lap_alpine_sky.jpg"
 MASK, MACRO = "alpine_mask.png", "alpine_macro.dds"
 FACE_MASK, FACE_MACRO = "alpine_face_mask.png", "alpine_face_macro.dds"
@@ -103,11 +97,7 @@ FACE_BLOCK, FACE_SIZE, FACE_PAD = 64, 4096, 4
 #   walls: Dolomite, walls of 90 to 170 m, nearly vertical, broken into towers.
 #   slabs: inclined beds, smooth slabs dipping 20 to 35 degrees with short steps across them.
 #   crags: crystalline rock without beds, sharp ridges, deep gullies and blocky steps.
-STYLES = {"bands": "marble_cliff_06", "walls": "marble_cliff_04", "slabs": "marble_cliff_05", "crags": "marble_cliff_02"}
-# Metres per repeat of each scan, its GRADE and its structure's contrast. Scans are enlarged several times: from the road, at
-# 100 m and more, their joints must read as joints and not as grain. Their colour is that of the gentler rock around them.
-CLIFFS = {"marble_cliff_06": (34., ((143, 136, 124), .35, 1.3, 1.2), .13), "marble_cliff_04": (52., ((144, 138, 126), .35, 1.3, 1.2), .14),
-          "marble_cliff_05": (48., ((143, 137, 126), .3, 1.4, 1.1), .12), "marble_cliff_02": (40., ((139, 133, 123), .25, 1.2, 1.), .14)}
+STYLES, CLIFFS = songdesign.cliff_scans()
 # A style covers regions of about STYLE_SIZE metres and hands over to the next within about 40.
 STYLE_SIZE = 650.
 # Terrain tiles of TILE x TILE fine cells: CSP culls the mountains tile by tile.

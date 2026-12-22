@@ -8,10 +8,10 @@ import tempfile
 import numpy as np
 from PIL import Image
 
-from track import kn5, songcity, songoverhead, songskyline, songstructures, songwet, textures
+from track import kn5, songcity, songdesign, songoverhead, songskyline, songstructures, songwet, textures
 
 
-LIBRARIES = ("shophouses", "tenements", "towers", "overhead")
+LIBRARIES = tuple(dict.fromkeys(k.split("#")[0] for k in songdesign.models("city") if "#" in k))
 
 
 def _template(model, instance, asset, top, height):

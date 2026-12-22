@@ -4,7 +4,7 @@ import io
 import numpy as np
 from PIL import Image
 
-from track import (obj_to_kn5, songalien, songalpine, songaquarium, songasfalto, songatlas, songbarriers, songbuild, songcanopy, songcliffs, songdesert, songground, songice,
+from track import (obj_to_kn5, songalien, songalpine, songaquarium, songasfalto, songatlas, songbarriers, songbuild, songcanopy, songcliffs, songdesert, songdesign, songground, songice,
                    songjungle, songlandscape, songlava, songmasonry, songocean,
                    songorbit, songretaining, songroute, songscenery, songsky, songstructures, songtijuca, songwear)
 
@@ -482,14 +482,20 @@ def _desert(x, z, y, clearance, seed, material):
     return paint, images, nodes
 
 
-MOUNTAINS = {"alpine": songalpine, "morocco": songatlas, "favelas": songtijuca}
-LANDSCAPES = {"lava": songlava.landscape, "alien": songalien.landscape, "desert": _desert,
-              "jungle": songjungle.landscape, "ocean": songocean.landscape, "ice": songice.landscape,
-              **{name: module.landscape for name, module in MOUNTAINS.items()}}
-CLIFF_WORLDS = frozenset(songscenery.DAYLIGHT).union(songcliffs.STYLES)
-# The worlds an auto-design Circuit gets, by hash. The order and size determine which planet an existing song gets
-# when it is rebuilt: never change them. Daylight designs are only chosen, never assigned.
-PLANETS = ("lava", "alien", "desert", "jungle", "ocean", "ice")
+# Bind named terrain algorithms to the worlds selecting them. The City deck and the open Space
+# field are built directly in songscenery. They do not have a separate Song height field.
+_MOUNTAIN_BUILDERS = {"alpine": songalpine, "atlas": songatlas, "tijuca": songtijuca}
+_BUILDERS = {"lava": songlava.landscape, "alien": songalien.landscape, "desert": _desert,
+             "jungle": songjungle.landscape, "ocean": songocean.landscape, "ice": songice.landscape,
+             **{k: module.landscape for k, module in _MOUNTAIN_BUILDERS.items()}}
+MOUNTAINS = {k: _MOUNTAIN_BUILDERS[w["terrain"]["builder"]] for k, w in songdesign.WORLDS.items()
+             if k in songdesign.DAYLIGHT}
+PLANETS = songdesign.PLANETS
+# Keep the six seeded Circuit landscapes first, even when the chooser is sorted by label.
+LANDSCAPES = {k: _BUILDERS[songdesign.WORLDS[k]["terrain"]["builder"]]
+              for k in dict.fromkeys((*PLANETS, *songdesign.WORLDS))
+              if songdesign.WORLDS[k]["terrain"]["builder"] not in ("city", "space")}
+CLIFF_WORLDS = frozenset(songdesign.DAYLIGHT).union(songcliffs.STYLES)
 
 
 def planet(seed):

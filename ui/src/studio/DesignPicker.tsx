@@ -1,32 +1,19 @@
 import {useId, useRef} from "react";
 import {createPortal} from "react-dom";
 import {DESIGN_GROUPS, designKey, SONG_DESIGNS, type SongDesign} from "../musicSettings";
+import {worlds} from "../designCatalog";
 import {Icon} from "./StudioIcons";
 import styles from "./DesignPicker.module.css";
 
 // Small landscape illustrations stay legible in the chooser and in the compact sidebar.
-const skies:Record<SongDesign,string[]>={
-  alpine:["#467f9a","#ffe8be","#7794a1","#4a806f","#163f3d","#ffe8ac"],
-  favelas:["#278da5","#fade9d","#478588","#f4a367","#133f4b","#fff2b5"],
-  morocco:["#bd6058","#ffcf7e","#dd825b","#ac4939","#632c39","#fff4bb"],
-  alien:["#432a7b","#eb94c5","#9363bb","#392765","#151c47","#74fbeb"],
-  city:["#20205d","#fd739a","#6f478a","#2c2d62","#141935","#ffb976"],
-  desert:["#c96245","#ffe4a8","#d57c49","#9d4c37","#552c33","#fff0bc"],
-  ice:["#3586be","#caf7ff","#7dbdda","#397aa1","#183d65","#efffff"],
-  jungle:["#0e626b","#e9e785","#89aa59","#317856","#093a38","#ffefac"],
-  lava:["#3a2346","#f37643","#88303b","#4d2434","#211a2d","#ffbf5b"],
-  ocean:["#43dbd5","#03508e","#207098","#0f4977","#032d52","#7df0e3"],
-  space:["#14143d","#765baf","#574887","#392c5b","#151a38","#80e8ff"],
-};
-
 function Silhouette({world}:{world:SongDesign}) {
-  const [, ,far,mid,ink,light]=skies[world];
-  switch (world) {
+  const {shape,colours:[, ,far,mid,ink,light]}=worlds[world].illustration;
+  switch (shape) {
     case "alpine": case "ice": return <>
       <path fill={far} d="M0 50L30 30 49 41 83 11 109 40 122 30 157 58 200 30V96H0Z"/>
       <path fill="#f3ffff" d="M59 32L83 11 102 32 88 26 84 32 79 25Z M112 38L122 30 138 43 123 38Z"/>
       <path fill={mid} d="M0 52L24 42 98 67 156 44 185 50 200 37V96H0Z"/>
-      {world==="ice" ? <path fill="#c6f5ff" d="M0 86L12 50 29 62 39 34 57 72 110 64 105 85 143 68 155 82 178 23 200 58V96H0Z"/> :
+      {shape==="ice" ? <path fill="#c6f5ff" d="M0 86L12 50 29 62 39 34 57 72 110 64 105 85 143 68 155 82 178 23 200 58V96H0Z"/> :
         <path fill={ink} d="M20 78L28 59H24L33 38 41 59H37L45 78M43 79L54 54 65 79M139 76L152 47H147L159 25 171 47H166L178 76M175 72L185 47 196 72Z"/>}
     </>;
     case "morocco": return <>
@@ -36,12 +23,12 @@ function Silhouette({world}:{world:SongDesign}) {
     </>;
     case "favelas": case "city": return <>
       {Array.from({length:15},(_,i)=>{
-        const h=world==="city" ? 24+i*29%45 : 17+i*7%14+12*Math.sin(i/2);
+        const h=shape==="city" ? 24+i*29%45 : 17+i*7%14+12*Math.sin(i/2);
         return <g key={i} transform={"translate("+i*14+" "+(79-h)+")"}>
-          <path fill={world==="city" ? (i%2 ? mid : ink) : [mid,"#b45944","#eac874",far][i%4]}
+          <path fill={shape==="city" ? (i%2 ? mid : ink) : [mid,"#b45944","#eac874",far][i%4]}
             d={"M0 0H15V"+h+"H0Z"}/>
           <path stroke={i%3 ? light : "#66e3ee"} strokeWidth="2" d="M3 5H6 M8 5H11 M8 10H11"/>
-          {world==="city" && <path stroke="#69ecff" d="M1 0H12 M11 0v-7"/>}
+          {shape==="city" && <path stroke="#69ecff" d="M1 0H12 M11 0v-7"/>}
         </g>;
       })}
     </>;
@@ -77,13 +64,13 @@ function Silhouette({world}:{world:SongDesign}) {
 
 function Landscape({world}:{world:SongDesign}) {
   const id=useId();
-  const [sky,haze,far,,ink,light]=skies[world];
+  const {shape,colours:[sky,haze,far,,ink,light]}=worlds[world].illustration;
   return <svg viewBox="0 0 200 96" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
     <defs><linearGradient id={id} x2="0" y2="1">
       <stop stopColor={sky}/><stop offset="1" stopColor={haze}/>
     </linearGradient></defs>
     <path d="M0 0H200V96H0Z" fill={"url(#"+id+")"}/>
-    {world!=="ocean" && <circle cx="145" cy="28" r={world==="space" ? 5 : 15} fill={light}/>}
+    {shape!=="ocean" && <circle cx="145" cy="28" r={shape==="space" ? 5 : 15} fill={light}/>}
     <path fill={far} d="M0 54Q31 34 81 62T200 41V96H0Z"/>
     <Silhouette world={world}/>
     <path fill={ink} d="M0 66Q32 61 83 74T200 58V96H0Z"/>

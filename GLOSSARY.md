@@ -275,9 +275,8 @@ An older song track with a closed loop and sweeping bends. Existing Highways can
 [Song tracks](docs/music.md)
 
 **Design**:
-A song track's world determines its surroundings, runoff, tunnels and effects independently of the layout
-(`songtrack.resolve_design`). Earth groups Alpine, Favelas and Morocco, while Space groups Alien, City, Desert,
-Ice, Jungle, Lava, Ocean and Space.
+A [shared design](docs/music.md#shared-designs) describes a world's models, terrain materials, scenery, equipment and effects.
+Song tracks and Track Studio fit it to their own layout.
 
 **Shuffle**:
 Playing other local recordings after the installed one on a song track, through the music helper

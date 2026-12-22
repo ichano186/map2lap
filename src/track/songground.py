@@ -8,20 +8,15 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from app.paths import ROOT
-from track import groundmaterial
+from track import groundmaterial, songdesign
 
 # One texel per 8 mm grain at the track and per 19 mm pebble on the hills.
 RUNOFF_TILE, BANK_TILE = 16., 38.
 SIZE = 2048
 # Source aggregate, base colour and inclusions (shells, embers, leaf litter ...).
-BEDS = {
-    "ocean": ("Gravel043", (177, 188, 165), (72, 81, 87)),
-    "desert": ("Gravel043", (197, 138, 82), (41, 31, 18)),
-    "ice": ("Gravel043", (188, 218, 237), (-122, -89, -47)),
-    "lava": ("Gravel043", (67, 55, 59), (179, 46, 5)),
-    "jungle": ("Ground037", (49, 102, 54), (77, -31, -23)),
-    "alien": ("Ground037", (92, 63, 117), (44, 104, 108)),
-}
+BEDS = {key: (source, tuple(base), tuple(grain))
+        for key, world in songdesign.WORLDS.items() if "bed" in world["terrain"]
+        for source, base, grain in [world["terrain"]["bed"]]}
 
 
 def _field(rng, n):

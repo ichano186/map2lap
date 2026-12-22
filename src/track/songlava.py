@@ -4,7 +4,7 @@ import io
 import numpy as np
 from PIL import Image
 
-from track import songlandscape, songorbit, songscenery, songstructures
+from track import songdesign, songlandscape, songorbit, songscenery, songstructures
 
 
 def _basin(x, z, y, clearance, seed):
@@ -220,10 +220,11 @@ def landscape(x, z, y, clearance, seed, material):
     for role in ("caldera", "basalt", "ridge"):
         images.append(songstructures.diffuse_texture("lava", role, "music_lava_"+role+".jpg"))
     # Large vents along the skyline, jointed outcrops on the flanks, scattered scoria near the road.
-    cones = _outcrops(x, z, y, clearance, seed, material+1, "caldera", 13, 1.16, 510.)
-    nodes = _outcrops(x, z, y, clearance, seed, material+2, "basalt", 40, 2., 220.)
-    nodes += _outcrops(x, z, y, clearance, seed, material+2, "scoria", 72, 1.4, 97.)
-    ridges = _outcrops(x, z, y, clearance, seed, material+3, "ridge", 86, 1.28, 105.)
+    sites = songdesign.WORLDS["lava"]["song"]["outcrops"]
+    cones = _outcrops(x, z, y, clearance, seed, material+1, "caldera", *sites["caldera"])
+    nodes = _outcrops(x, z, y, clearance, seed, material+2, "basalt", *sites["basalt"])
+    nodes += _outcrops(x, z, y, clearance, seed, material+2, "scoria", *sites["scoria"])
+    ridges = _outcrops(x, z, y, clearance, seed, material+3, "ridge", *sites["ridge"])
     glow = np.zeros(field[0].shape, dtype="f")
     _spill(x, z, glow, cones, images[0][1])
     _spill(x, z, glow, ridges, images[2][1])

@@ -13,7 +13,7 @@ import numpy as np
 
 from app import modeldata
 from app.paths import ROOT
-from track import kn5, obj_to_kn5, songorbit, songscenery, songwear
+from track import kn5, obj_to_kn5, songdesign, songorbit, songscenery, songwear
 
 
 class Site(NamedTuple):
@@ -24,8 +24,9 @@ class Site(NamedTuple):
     count: int
 
 
-SITES = {"farmhouse": Site(12., (46., 95.), 420., 12), "barn": Site(10.5, (44., 180.), 300., 18),
-         "hut": Site(5.5, (60., 320.), 170., 30), "chapel": Site(5.5, (45., 130.), 1100., 3)}
+_RECIPE = songdesign.WORLDS["alpine"]
+SITES = {name: Site(radius, tuple(band), gap, count)
+         for name, (radius, band, gap, count) in _RECIPE["song"]["farms"].items()}
 # What songalpinevillage places, on plots it levels: the radius of each.
 VILLAGE = {"church": 19., "inn": 20., "terminal": 17., "tower": 4.}
 ROOM = {**{model: site.radius for model, site in SITES.items()}, **VILLAGE}
@@ -48,12 +49,13 @@ PROPS = ("trough", "cross", "signpost", "woodpile", "boulder", "boulderflat", "b
          "haystack", "beehouse", "tractor")
 # In the air (map2lap_alpineair.lua), and the sheep, each with its painted wool.
 FLYERS, SHEEP = ("glider", "balloon", "buzzard"), ("sheep", "sheepgraze", "lamb")
-POSES, BREEDS = {"graze": .58, "stand": .24, "lie": .18}, ("fleck", "braun", "pinz")
+POSES, BREEDS = _RECIPE["song"]["poses"], tuple(_RECIPE["song"]["breeds"])
 COWS = {f"cow{pose}{breed}": (pose, breed) for pose in POSES for breed in BREEDS}
 MODELS = (*SITES, "church", "inn", "fence", *PROPS, *LIBRARY, *COWS, *SHEEP, *FLYERS)
 # A herd of HERD cows keeps within HERD_RADIUS of its middle. Cows need COW metres each, about a body length, and ground
 # no steeper than 16 degrees to lie and graze on at ease. Beyond FIELD metres from the road the fence is behind them.
-HERD, HERD_RADIUS, HERD_GAP, COW, FIELD, EASY = (6, 13), 26., 330., 2.6, 41., .29
+HERD = (_RECIPE["herd"]["min"], _RECIPE["herd"]["max"])
+HERD_RADIUS, HERD_GAP, COW, FIELD, EASY = 26., 330., 2.6, 41., _RECIPE["herd"]["maxSlope"]
 # Austrian posts stand 33 m apart and closer in bends, where a driver sees fewer of them at once.
 POST_GAP, BEND_GAP = 33., 16.
 # Bends tighter than TIGHT metres carry stones STONE_GAP apart along their outer edge instead of posts.

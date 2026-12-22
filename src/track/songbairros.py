@@ -6,17 +6,15 @@ import math
 
 import numpy as np
 
-from track import (songalpine, songalpinepit, songatlas, songbuild, songorbit, songpit, songstructures,
+from track import (songalpine, songalpinepit, songatlas, songbuild, songdesign, songorbit, songpit, songstructures,
                    songtijuca, songtown)
 
 
 UP = songtown.UP
 KERB = .21  # Height of the concrete footway where it meets the gutter.
 # Stacked buildings form the deepest canyons. Shops and homes share the footpath between alley openings.
-STORES = tuple(f"loja{i}" for i in range(8))
-HOMES = tuple(f"casa{i}" for i in range(8))
-TALL = tuple(f"laje{i}" for i in range(4))
-DISTANT = tuple(f"morro{i}" for i in range(8))
+STORES, HOMES, TALL, DISTANT = (songdesign.roles("favelas", "favelas", prefix)
+                                 for prefix in ("loja", "casa", "laje", "morro"))
 PITCH = 32.  # A cell fits a whole three-house hillside row and both its eaves.
 
 

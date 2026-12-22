@@ -6,6 +6,7 @@ import type {TerrainSettings} from "../../studio/landscape";
 import {roadFinish} from "./studioMaterials";
 import type {Ribbon} from "../../studio/road";
 import type {TerrainJob,TerrainMesh,TerrainResult} from "../../studio/terrain.worker";
+import {worlds} from "../../designCatalog";
 import {colours} from "../../studio/terrainPalette";
 import {studioShells} from "./studioShells";
 import {studioScenery} from "./studioScenery";
@@ -259,7 +260,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     uniforms.wall.value=data.skin?.cliff ? scans.get(data.skin.cliff.texture)! : detail;
     uniforms.heights.value.set(min.y,Math.max(15,max.y-min.y));
     colours[world].forEach((colour,i)=>uniforms.palette.value[i].setHex(colour,THREE.LinearSRGBColorSpace));
-    uniforms.pattern.value=world==="lava" ? 1 : world==="ocean" ? 2 : world==="city" ? 3 : world==="desert" ? 4 : 0;
+    const pattern=world==="plain" ? undefined : worlds[world].terrain.pattern;
+    uniforms.pattern.value=pattern ? {lava:1,ocean:2,city:3,desert:4}[pattern] : 0;
     uniforms.bounds.value.set(min.x,min.z,max.x-min.x,max.z-min.z);
     const {pixels,width,height}=data.shadows;
     uniforms.shade.value.dispose();

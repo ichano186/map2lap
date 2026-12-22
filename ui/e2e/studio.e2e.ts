@@ -1,5 +1,6 @@
 import type {Page} from "@playwright/test";
 import {button, centre, dragMouse, expect, openSettings, startDriving, test} from "./fixtures";
+import {SONG_DESIGNS} from "../src/musicSettings";
 import type {Layout} from "../src/studio/layout";
 import {STORAGE_KEY} from "../src/studio/project";
 
@@ -584,6 +585,11 @@ test("Design builds real terrain offline, remembers the recipe and leaves the la
 
 test("Fast Design applies every song world offline over the existing hills without changing the route",async ({page})=>{
   await open(page);
+  const requests:string[]=[];
+  page.on("request",request=>{
+    const path=new URL(request.url()).pathname;
+    if (/^\/(?:api\/studio\/|studio-(?:models|textures)-)|\/designs\.json$/.test(path)) requests.push(path);
+  });
   await button(page,/Try an example/).click();
   await page.context().setOffline(true);
   const design=page.getByRole("tab",{name:"Design",exact:true});
@@ -594,7 +600,8 @@ test("Fast Design applies every song world offline over the existing hills witho
   const initial=await saved(page);
   // This switches every original model and texture set through the software WebGL renderer.
   test.slow();
-  const worlds=["Alpine","Favelas","Morocco","Alien","City","Desert","Ice","Jungle","Lava","Ocean","Space"];
+  // Finish on Space for the layout edit and undo below.
+  const worlds=[...SONG_DESIGNS.filter(name=>name!=="Space"),"Space"];
   for (const name of worlds) {
     await button(page,"Choose design").click();
     const picker=page.getByRole("dialog",{name:"Fast Design"});
@@ -629,6 +636,7 @@ test("Fast Design applies every song world offline over the existing hills witho
   await button(page,"Undo").click();
   await expect(canvas).toHaveAttribute("data-design","space");
   expect(await saved(page)).toEqual(moved);
+  expect(requests).toEqual([]);
 });
 
 test("the 3D preview binds the original Alpine ground and cliff scans with their normal maps",async ({page})=>{

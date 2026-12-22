@@ -4,10 +4,11 @@ import io
 import numpy as np
 from PIL import Image
 
-from track import songlandscape, songorbit, songscenery, songstructures
+from track import songdesign, songlandscape, songorbit, songscenery, songstructures
 
 # Entry, repeating assembly, optional socket. The Blender wall lines are at ±20 m.
-PASSAGES = (("reef", "medusa", "tendrils"), ("skull", "ribs", "horns"), ("relic", "obelisk", "halo"))
+_COLONY = songdesign.WORLDS["alien"]["song"]
+PASSAGES = tuple(map(tuple, _COLONY["passages"]))
 FOSSIL = PASSAGES[1]
 # Light trapped in porous fossil bone. The gills and spores on the same atlas emit much more.
 BONE_LIGHT = (.94, 1., 1.15)
@@ -184,10 +185,7 @@ def landscape(x, z, y, clearance, seed, material):
     nodes = []
     # Reserve most of the triangle budget for the understory. Long sight lines
     # through breaks in the tallest colonies reveal the skyline across the lap.
-    for role, count, low, high, size in (("canopy", 38, 125., 385., 2.65), ("bell", 39, 81., 185., 2.04),
-                                         ("crook", 31, 94., 198., 2.13), ("chalice", 38, 74., 130., 1.46),
-                                         ("frond", 62, 55., 93., 1.46), ("lantern", 142, 55., 82., 1.72),
-                                         ("nursery", 140, 55., 105., 1.86), ("spire", 84, 76., 164., 1.93)):
+    for role, (count, low, high, size) in _COLONY["scatter"].items():
         nodes += songlandscape.scatter(x, z, y, clearance, rng, "mycelium", role, material+1,
                                        count, low, high, size, world="alien")
     return materials, images, nodes

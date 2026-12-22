@@ -6,7 +6,7 @@ from functools import lru_cache, partial
 import numpy as np
 from PIL import Image
 
-from track import groundmaterial, songalpine, songbuild, songground, songorbit
+from track import groundmaterial, songalpine, songbuild, songdesign, songground, songorbit
 
 # A squared target edge on a split slope costs about five triangles. Leave room
 # for the moving foreground and sky on the planets, even on a long mountain pass.
@@ -14,13 +14,9 @@ CARVE_BUDGET = 145000
 
 # Tiling scan, width in metres, rock colour. The magma and frost passes
 # find these walls by their mesh prefix and read the same diffuse map.
-STYLES = {
-    "desert": ("marble_cliff_04", 58., (171, 87, 52)),
-    "lava": ("marble_cliff_06", 44., (62, 52, 69)),
-    "ice": ("marble_cliff_05", 64., (103, 175, 216)),
-    "alien": ("marble_cliff_02", 49., (91, 44, 131)),
-    "jungle": ("marble_cliff_05", 38., (73, 94, 70)),
-}
+STYLES = {key: (source, width, tuple(colour))
+          for key, world in songdesign.WORLDS.items() if "cliff" in world["terrain"]
+          for source, width, colour in [world["terrain"]["cliff"]]}
 
 
 def _margin(x, z):

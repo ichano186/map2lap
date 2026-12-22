@@ -1,3 +1,4 @@
+import {dimensions,pits,worlds} from "../designCatalog";
 import {BAY,roadAt,type Course,type Frame,type Span} from "./designCourse";
 import {gateSites} from "./designSigns";
 import type {FastDesign} from "./fastDesign";
@@ -31,36 +32,33 @@ function mount(key:string,f:Frame,bank:ModelSizes,{out=0,height=0,advance=0,alon
 /** Divide the 9.6 m working bays into the original two-bay modules, or one portico per car. */
 function garages({guide,pit,world}:Course,put:Put) {
   if (!pit) return;
-  const {slots,centre}=pit, alpine=world==="alpine";
-  const single=world==="morocco" || world==="favelas";
-  const count=single ? slots : Math.ceil(slots/2);
-  const part=world==="morocco" ? "medina:garage" : "beco:garage";
-  const paired=alpine ? "alpine_pitlane:pair" : "pitlane:pair";
+  const {slots,centre}=pit,kit=pits[worlds[world].pit];
+  const count=Math.ceil(slots/kit.slots);
   for (let i=0;i<count;i++) {
-    const f=roadAt(guide,centre+(i-(count-1)/2)*BAY*(single ? 1 : 2));
-    if (single) {
-      put(part,f,{along:true,out:f.half+18.95});
-      put("streets:work",f,{along:true,out:f.half+15.2,height:4});
+    const f=roadAt(guide,centre+(i-(count-1)/2)*BAY*kit.slots);
+    if (kit.slots===1) {
+      put(kit.garage,f,{along:true,out:f.half+18.95});
+      if (kit.work) put(kit.work,f,{along:true,out:f.half+15.2,height:4});
     } else {
-      put(paired,f,{along:true,out:f.half,anchor:true});
+      put(kit.garage,f,{along:true,out:f.half,anchor:true});
     }
   }
   // An 8 m divider module stops at the working apron. Both 63.6 m mouths stay open.
   const length=slots*BAY,n=Math.ceil(length/8);
   for (let i=0;i<n;i++) {
     const f=roadAt(guide,centre+length*((i+.5)/n-.5));
-    put(alpine ? "alpine_pitwall" : "pitwall",f,{along:true,out:f.half+1.75,width:length/n/8});
+    put(kit.wall,f,{along:true,out:f.half+1.75,width:length/n/8});
   }
-  if (alpine) for (const sign of [-1,1]) {
+  if (kit.side) for (const sign of [-1,1]) {
     const f=roadAt(guide,centre+sign*length/4);
-    put("alpine_pitstand",f,{along:true,out:f.half+1.75});
+    put(kit.side,f,{along:true,out:f.half+1.75});
   }
 }
 
 /** Check the whole seating block against the terrain and any adjacent leg before reserving it. */
 function stand(course:Course,bank:ModelSizes,ground:ReturnType<typeof terrainSampler>,sites:TerrainSites,put:Put) {
-  if (!course.pit || course.world==="ocean") return;
-  const key=course.world==="alpine" ? "alpine_grandstand" : "grandstand";
+  const key=worlds[course.world].stand;
+  if (!course.pit || !key) return;
   const f=roadAt(course.guide,course.pit.centre),[w,,d]=bank[key].size;
   const out=-(f.half+5+d/2);
   let low=Infinity,high=-Infinity;
@@ -76,26 +74,26 @@ function stand(course:Course,bank:ModelSizes,ground:ReturnType<typeof terrainSam
 }
 
 function gates(course:Course,put:Put) {
-  const {world}=course;
+  const {gate}=worlds[course.world];
   for (const {f} of gateSites(course)) {
     // The timing board and both tower faces have dedicated fittings in songlamps.gates.
-    if (world==="morocco" || world==="favelas") {
-      const medina=world==="morocco",span=medina ? 10*Math.max(1,(f.half+1)/6) : f.half+2.6;
+    if (gate==="medina" || gate==="beco") {
+      const medina=gate==="medina",span=medina ? 10*Math.max(1,(f.half+1)/6) : f.half+2.6;
       for (const side of [-1,1]) {
         put("streets:work",f,{anchor:true,out:side*.38*span,height:8.405,advance:medina ? -1.01 : -1.1,reverse:true});
         if (medina) for (const face of [-1,1])
           put("streets:sconce",f,{anchor:true,out:side*span,height:5.76,advance:face*1.225,reverse:face<0});
       }
     }
-    if (world==="alpine") {
+    if (gate==="alpine") {
       const out=f.half+3,n=Math.round(out);
       for (const side of [-1,1]) put("alpine_gate:tower",f,{out:out*side});
       for (let i=0;i<n;i++) put("alpine_gate:beam",f,{out:-out+(i+.5)*2*out/n,
         width:out/n,height:5.45});
       put("alpine_gate:board",f,{anchor:true,reverse:true});
-    } else if (world==="morocco") {
+    } else if (gate==="medina") {
       put("medina:racegate",f,{width:Math.max(1,(f.half+1)/6)});
-    } else if (world==="favelas") {
+    } else if (gate==="beco") {
       const out=f.half+2.6;
       put("beco:gantry",f,{height:5.5,width:out/10});
       for (const side of [-1,1]) put("beco:pier",f,{out:side*(out-.3)});
@@ -110,7 +108,8 @@ function gates(course:Course,put:Put) {
  * a straight sightline, three arms at 18 m pitch, then a clear gap before the wheel. */
 function orbit(course:Course,span:Span,number:number,seed:number,put:Put) {
   const {guide}=course,{from,to}=span;
-  const count=Math.max(1,Math.floor((to-from)/108)),step=(to-from)/count;
+  const length=worlds[course.world].structures.encounter!;
+  const count=Math.max(1,Math.floor((to-from)/length)),step=(to-from)/count;
   for (let i=0;i<count;i++) {
     const start=from+i*step,mid=start+step*.5,f=roadAt(guide,mid);
     const kind=(number+seed+i)%3;
@@ -137,16 +136,17 @@ function orbit(course:Course,span:Span,number:number,seed:number,put:Put) {
 /** Fixed hardware mounts along a fitted shell. The casing and fan share the same frame. */
 function tunnel(course:Course,span:Span,number:number,seed:number,put:Put) {
   const {guide,world}=course,{from,to,bays}=span;
-  if (world==="space") return orbit(course,span,number,seed,put);
-  if (world==="lava") return;
-  const city=world==="city",oil=world==="desert",step=(to-from)/bays;
+  const {type,crowns,roofs,equipment}=worlds[world].structures;
+  if (type==="shipyard") return orbit(course,span,number,seed,put);
+  if (type==="lavatube") return;
+  const city=type==="city",oil=type==="refinery",step=(to-from)/bays;
   const style=(number+seed)%3;
   if (city || oil) for (const s of [from,to]) {
     const f=roadAt(guide,s),width=Math.max(.78,f.half/6);
     const options={width,anchor:true,reverse:s===to};
     if (oil) {
       put("wasteland:gate",f,options);
-      put("wasteland:"+["header","crane","vents"][style],f,options);
+      put("wasteland:"+crowns![style],f,options);
     } else put("portal",f,options);
   }
   for (let i=0;i<bays;i++) {
@@ -155,17 +155,17 @@ function tunnel(course:Course,span:Span,number:number,seed:number,put:Put) {
     if (oil) {
       put("wasteland:glass",f,{width,height:7.55});
       if (i%4!==3) {
-        const key=["truss","pipes","shade"][(style+i)%3];
+        const key=roofs![(style+i)%3];
         put("wasteland:"+key,roadAt(guide,s),{width,depth:step/18,anchor:true});
       }
       if (i%3===0) {
-        const key=["tank","column","still"][style];
+        const key=equipment![style];
         put("wasteland:"+key,f,{out:-(f.half+5)});
       }
-      if (i===Math.floor(bays/2)) put("wasteland:flare",f,{out:f.half+4.15});
+      if (i===Math.floor(bays/2)) put("wasteland:"+equipment![3],f,{out:f.half+4.15});
     }
     if (i%4!==1 || i>=bays-1) continue;
-    if (world==="ice") {
+    if (type==="glacier") {
       // The Glacier shaft is at (5.45, 7.53, -7.46) in the full 18 m source bay.
       const offset=Math.min(7.7,4+f.half*.25);
       for (const out of [-offset,offset]) {
@@ -183,25 +183,26 @@ function tunnel(course:Course,span:Span,number:number,seed:number,put:Put) {
 export function occupied({pit,spans,start,finish,world}:Course,s:number,side:number,margin:number) {
   if (pit && side===1 && s>=pit.start-margin && s<=pit.end+margin) return true;
   if (Math.abs(s-start)<margin+2 || Math.abs(s-finish)<margin+2 ||
-      Math.abs(s-start-Math.min(16,(finish-start)*.42))<margin+2) return true;
-  return world!=="space" && spans.some(({from,to})=>s>=from-margin-4 && s<=to+margin+4);
+      Math.abs(s-start-Math.min(dimensions.gateLead,(finish-start)*.42))<margin+2) return true;
+  return worlds[world].structures.type!=="shipyard" && spans.some(({from,to})=>s>=from-margin-4 && s<=to+margin+4);
 }
 
 function crossings(course:Course,put:Put) {
   const {guide,world,pit,finish}=course;
+  const {gate,structures:{type,lamps}}=worlds[world];
   let index=0;
   // City skybridges and the open planet arches occupy clear stretches between vaults.
   for (let s=90;s<finish-42;s+=54) {
     if (occupied(course,s,1,18) || course.spans.some(span=>s>=span.from && s<=span.to) || pit && s>pit.start-18 && s<pit.end+18) continue;
     const f=roadAt(guide,s);
     const width=Math.max(.85,f.half/6);
-    if (world==="city") put("overhead#"+index%4,f,{width,anchor:true});
-    if (world==="space") put(index%2 ? "lamp_twin" : "lamp_wing",f,{width,height:6.5});
+    if (type==="city") put("overhead#"+index%4,f,{width,anchor:true});
+    if (lamps?.length) put(lamps[index%lamps.length],f,{width,height:6.5});
     if (index%5===0) {
-      if (world==="jungle") for (const role of ["bridge","vine","tree"]) put("canopy:"+role,f,{anchor:true,width});
-      if (world==="ocean") put(index%2 ? "oceanpass:rockgate" : "oceanpass:reefarch",f,{width});
+      if (type==="canopy") for (const role of ["bridge","vine","tree"]) put("canopy:"+role,f,{anchor:true,width});
+      if (type==="aquarium") put(index%2 ? "oceanpass:rockgate" : "oceanpass:reefarch",f,{width});
     }
-    if (world==="morocco") {
+    if (gate==="medina") {
       const a=roadAt(guide,s+20);
       const turn=f.forward[0]*a.forward[2]-f.forward[2]*a.forward[0];
       if (Math.abs(turn)>.17) put(turn<0 ? "medina:turnleft" : "medina:turnright",f,{out:f.half+2});
@@ -220,6 +221,7 @@ export function structures(sites:TerrainSites,design:FastDesign,bank:ModelSizes,
   gates(course,put);
   course.spans.forEach((span,i)=>tunnel(course,span,i,design.seed,put));
   const {world,covered,gates:showGates}=course;
-  if (world==="space" || (world==="morocco" ? showGates : covered)) crossings(course,put);
+  const {gate,structures:kit}=worlds[world];
+  if (kit.lamps || (gate==="medina" ? showGates : covered)) crossings(course,put);
   return items;
 }

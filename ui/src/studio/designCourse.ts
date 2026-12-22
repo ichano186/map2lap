@@ -1,5 +1,5 @@
 import type {DesignLayer} from "./fastDesign";
-import type {SongDesign} from "../musicSettings";
+import {dimensions,hasSpans,worlds,type SongDesign} from "../designCatalog";
 import {clamp} from "./curves";
 import {smooth} from "./landscape";
 import type {Row} from "./road";
@@ -40,8 +40,8 @@ export function roadAt(rows:Row[],s:number) {
 }
 
 /** Match the Song pit bays, apron and cubic approach taper in track/songpit.py. */
-export const BAY=9.6, APRON=23.5;
-const MOUTH=63.6;
+export const BAY=dimensions.garageBay, APRON=23.5;
+const MOUTH=dimensions.pitTaper;
 
 export function pitWidth(pit:Pit,s:number) {
   return APRON*smooth(clamp(Math.min(s-pit.start,pit.end-s)/MOUTH,0,1));
@@ -86,25 +86,27 @@ function pitSite(guide:Row[],nearest:Nearest,slots:number,start:number):Pit|unde
  * ends at its authored finish, with no synthetic braking road beyond it. Pure. */
 function tunnels(guide:Row[],nearest:Nearest,pit?:Pit) {
   const length=guide.at(-1)!.s,spans:Span[]=[];
-  const n=Math.ceil(length/18),step=(length-4)/n;
-  let from=-1,bays=0,after=160;
+  const rules=dimensions.tunnel;
+  const n=Math.ceil(length/rules.bay),step=(length-4)/n;
+  let from=-1,bays=0,after=rules.approach;
   function flush() {
-    if (bays>=5) {
+    if (bays>=rules.minBays) {
       const to=from+bays*step;
       spans.push({from,to,bays});
-      after=to+850;
+      after=to+rules.gap;
     }
     from=-1; bays=0;
   }
   for (let i=0;i<=n;i++) {
     const s=2+i*step;
-    if (s<after || s>length-90 || pit && s>=pit.start-22 && s<=pit.end+22) { flush(); continue; }
+    const nearPit=pit && s>=pit.start-rules.pitClearance && s<=pit.end+rules.pitClearance;
+    if (s<after || s>length-rules.exit || nearPit) { flush(); continue; }
     const a=roadAt(guide,s-step/2),b=roadAt(guide,s+step/2);
     const rate=Math.hypot(...b.right.map((v,k)=>v-a.right[k]))/step;
     // Keep at least the 12 m road-side reserve clear of other legs and switchbacks.
-    if (rate>=.01 || ![a,b].every(f=>room(f,nearest,-1,12) && room(f,nearest,1,12))) { flush(); continue; }
+    if (rate>=1/rules.minRadius || ![a,b].every(f=>room(f,nearest,-1,12) && room(f,nearest,1,12))) { flush(); continue; }
     if (from<0) from=s;
-    else if (++bays===19) flush();
+    else if (++bays===rules.maxBays) flush();
   }
   flush();
   return spans;
@@ -119,7 +121,7 @@ export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:Song
   const length=guide.at(-1)!.s,slots=gridSlots(length,!open),start=open ? slots*8 : 0;
   const pit=pitSite(guide,nearest,slots,start);
   // Space uses these stations for open shipyards. Ocean has a continuous pressure hull.
-  const intervals=["city","desert","ice","lava","space"].includes(world);
+  const intervals=hasSpans(worlds[world].structures.type);
   // Keep the pit reservation when choosing tunnel stations so hiding a pit never moves a tunnel.
   const covered=!hidden.includes("tunnels"),gates=!hidden.includes("gates");
   const spans=covered && intervals ? tunnels(guide,nearest,pit) : [];

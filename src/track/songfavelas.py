@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from track import (obj_to_kn5, songalpine, songalpinepit, songasfalto, songbairros, songbuild, songjet, songlamps,
+from track import (obj_to_kn5, songalpine, songalpinepit, songasfalto, songbairros, songbuild, songdesign, songjet, songlamps,
                    songmasonry, songorbit, songpit, songpostes, songpresets, songretaining, songrooms, songscenery, songstructures, songtijuca,
                    songtown, songwet)
 
@@ -105,9 +105,10 @@ def timing(pit, title, data, materials, textures):
     materials.append(songalpine._material("favelas_steel", BECO))
     nodes = []
     mounts = []
-    stations = [("start", "LARGADA", pit.station(songalpinepit.START_AHEAD))]
+    gate = songdesign.gate("favelas")
+    stations = [("start", gate["start"], pit.station(songalpinepit.START_AHEAD))]
     if not pit.circuit:
-        stations.append(("finish", "CHEGADA", pit.deck.distance[-1]-songpit.RUNOUT))
+        stations.append(("finish", gate["finish"], pit.deck.distance[-1]-songpit.RUNOUT))
     for role, caption, d in stations:
         centre, right, _ = pit.deck.frame(d)
         forward, _, across = songtown.basis(right)

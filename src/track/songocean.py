@@ -4,12 +4,12 @@ import io
 import numpy as np
 from PIL import Image
 
-from track import songaquarium, songlandscape, songorbit, songscenery, songstructures
+from track import songaquarium, songdesign, songlandscape, songorbit, songscenery, songstructures
 
 
 # Entrance, repeating section and fittings. All sockets share the glass reference section.
-PASSAGES = (("bow", "frames", "anchor"), ("rockgate", "reefarch", "anemones"),
-            ("lock", "pod", "antenna"), ("ventfield", "chimney", "plume"))
+_OCEAN = songdesign.WORLDS["ocean"]["song"]
+PASSAGES = tuple(map(tuple, _OCEAN["passages"]))
 
 
 def passages(runs, seed):
@@ -135,14 +135,7 @@ def _reef(x, z, y, clearance, seed, material):
 
 # Count, members, maximum scale, turning radius (m), cruising speed (m/s), beat frequency (Hz).
 # A whale shark needs a broad turn. Small fish travel in a tighter formation at a faster cadence.
-SWIMMERS = {
-    "manta": (18, 1, 1.72, 25., 3.2, .28), "shark": (32, 1, 1.76, 33., 3.9, .34),
-    "shoal": (32, 14, 1.23, 18., 2.8, 1.34), "tang": (24, 12, 1.15, 15., 2.4, 1.12),
-    "whale": (13, 1, 1.85, 39., 2.1, .16), "hammerhead": (22, 1, 1.52, 23., 3.6, .52),
-    "turtle": (32, 1, 1.61, 13., 1.32, .31), "barracuda": (21, 8, 1.19, 21., 4.7, 1.31),
-    "sardine": (20, 36, 1.14, 12., 3.2, 2.1), "bannerfish": (24, 10, 1.24, 16., 2.3, 1.06),
-    "mola": (24, 1, 1.32, 18., 1.42, .38), "octopus": (16, 1, 1.9, 23., 1.84, .24),
-}
+SWIMMERS = {role: tuple(settings) for role, settings in _OCEAN["swimmers"].items()}
 
 
 def _formation(role, centre, rng):

@@ -3,11 +3,10 @@ import json
 
 import numpy as np
 
-from track import songlandscape, songorbit, songstructures
+from track import songdesign, songlandscape, songorbit, songstructures
 
 
-KINDS = {"jungle": ("fence", "wall"), "desert": ("adobe", "drums"), "ice": ("bank", "fence"),
-         "lava": ("basalt", "shield"), "alien": ("growth", "crystals")}
+KINDS = {key: tuple(w["barriers"]) for key, w in songdesign.WORLDS.items() if "barriers" in w}
 # Metres along the wall in the Blender gallery. Two facing caps share each change.
 BAY, CAP = 6., 1.4
 

@@ -8,26 +8,20 @@ from pathlib import Path
 import tempfile
 
 from app import paths
+from track import songdesign
 
 TRACK = Path(paths.SRC, "track")
 MUSIC = Path(paths.ROOT, "assets/music")
-SCRIPTS = {
-    "alpine": ("alpinesky",), "favelas": (), "morocco": (),
-    "alien": ("moon",), "city": ("moon",), "space": ("moon", "forcefield"),
-    "desert": ("moon", "desert"), "jungle": ("moon", "fireflies"),
-    "ice": ("moon", "frost", "flurry"), "lava": ("moon", "magma", "embers"),
-    "ocean": ("ocean", "drips", "flurry"),
-}
-SOURCES = {"jungle": "map2lap_fireflies.csv", "desert": "map2lap_desert.csv",
-           "space": "map2lap_boundary.csv", "ocean": "map2lap_drips.json"}
+SCRIPTS = {key: tuple(w["effects"]["studio"]) for key, w in songdesign.WORLDS.items()}
+SOURCES = {key: w["effects"]["source"] for key, w in songdesign.WORLDS.items() if "source" in w["effects"]}
 
 
 def config(world):
     """CSP script list and the daylight ground settings with Studio material names. Pure."""
     result = "".join(f"[SCRIPT_...]\nSCRIPT=map2lap_{key}.lua\n" for key in SCRIPTS[world])
-    if world in ("alpine", "favelas", "morocco"):
-        from track import songalpine, songatlas, songtijuca
-        module = dict(alpine=songalpine, morocco=songatlas, favelas=songtijuca)[world]
+    if world in songdesign.DAYLIGHT:
+        from track import songmars
+        module = songmars.MOUNTAINS[world]
         # Studio places its trees as instances. No CSP tree list is needed.
         ground = module.CONFIG.partition("[TREES]")[0]
         ground = ground.replace(world+"_terrain", "studio_?_Landscape").replace(world+"_cliff_?", "studio_?_"+world+"_cliff")
@@ -58,10 +52,10 @@ def files(world):
         result.update({name: (TRACK / name).read_bytes() for name in sorted(images)})
         result[songsky.MODELS] = _planets()
         result[songsky.JSON] = planets
-    if world == "alpine":
+    if "alpinesky" in names:
         result["map2lap_alpine_sky.jpg"] = (MUSIC / "alpine_sky.jpg").read_bytes()
         result["map2lap_alpine_range.png"] = (MUSIC / "alpine_sky_mask.png").read_bytes()
-    if world == "ocean":
+    if "ocean" in names:
         from track import songaquarium
         with tempfile.TemporaryDirectory() as output:
             songaquarium.optics(Path(output))

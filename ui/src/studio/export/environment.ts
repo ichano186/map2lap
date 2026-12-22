@@ -1,4 +1,4 @@
-import type {SongDesign} from "../../musicSettings";
+import {worlds,type SongDesign} from "../../designCatalog";
 import {panorama} from "../terrainPalette";
 import {roadAt} from "../designCourse";
 import {modelLayers} from "../designLayers";
@@ -50,19 +50,22 @@ function sources({plan,meshes,surface,course}:Scene,add:Add) {
   }
   const csv=(...p:number[])=>p.map(x=>x.toFixed(4)).join(",");
   const lines:string[]=[];
-  if (design.world==="jungle") {
+  const {source,fireflies}=worlds[design.world].effects;
+  if (!source) return;
+  const path="extension/"+source;
+  if (fireflies) {
     const groups=modelLayers(design.world),pit=course?.pit,roll=placementRandom(design.seed);
     const plants=meshes.some(({name,matrices})=>matrices?.length && groups.get(name)==="vegetation");
     // Match songjungle.fireflies. One swarm per side in a 60 m view, with room for 2 m drift.
-    for (let s=0;plants && s<length;s+=29) {
+    for (let s=0;plants && s<length;s+=fireflies.spacing) {
       const side=roll()<.5 ? -1 : 1;
       if (pit && s>=pit.start && s<=pit.end) continue;
       const f=roadAt(rows,s),p=f.at(side*f.half),[x,,z]=f.right;
-      const step=side*2.4/(Math.hypot(x,z)||1);
+      const step=side*fireflies.offset/(Math.hypot(x,z)||1);
       lines.push(csv(p.x+step*x,p.h,p.z+step*z));
     }
-    add("extension/map2lap_fireflies.csv",lines.join("\n"));
-  } else if (design.world==="ocean") {
+    add(path,lines.join("\n"));
+  } else if (source==="map2lap_drips.json") {
     // At irregular seals, use the actual road normal to slope the splash ring.
     const drops:number[][]=[];
     for (let s=12;course?.covered && s<length;s+=27) {
@@ -71,12 +74,12 @@ function sources({plan,meshes,surface,course}:Scene,add:Add) {
       const phase=(design.seed+s)*.37;
       drops.push([p.x,p.h,p.z,7.4,4+Math.sin(phase),phase,-f.up[0]/f.up[1],-f.up[2]/f.up[1]]);
     }
-    add("extension/map2lap_drips.json",JSON.stringify(drops));
-  } else if (design.world==="desert") {
+    add(path,JSON.stringify(drops));
+  } else if (source==="map2lap_desert.csv") {
     positions(/^wasteland:flare$/,(x,h,z)=>lines.push("flare,"+lines.length+","+csv(x,h+20,z)));
     positions(/^runoff:desert_(tumbleweed|scrap|bones)/,(x,h,z)=>lines.push("sand,"+lines.length+","+csv(x,h,z)));
-    add("extension/map2lap_desert.csv",lines.join("\n"));
-  } else if (design.world==="space") {
+    add(path,lines.join("\n"));
+  } else if (source==="map2lap_boundary.csv") {
     // Separate actual collider segments. Joining runs would flash across gaps and pit mouths.
     for (const {matrices:m,parts,barrier} of meshes) if (m && barrier) {
       let half=0;
@@ -86,7 +89,7 @@ function sources({plan,meshes,surface,course}:Scene,add:Add) {
         lines.push(end(-half)+"\n"+end(half));
       }
     }
-    add("extension/map2lap_boundary.csv",lines.join("\n\n"));
+    add(path,lines.join("\n\n"));
   }
 }
 

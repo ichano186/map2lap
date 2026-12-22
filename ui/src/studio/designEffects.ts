@@ -1,52 +1,17 @@
+import {modelEffects} from "../designCatalog";
+
 /** Socket-local animation and colour shared by the preview, glTF and the trusted CSP script.
  * Periods divide the 24-second Blender clip. Rotations use a pivot so the bearing stays fixed. */
 export type Motion=[axis:number,period:number,turns:number,swing:number,bob:number,drift:number,
   pivotA:number,pivotB:number,linkage:0|1|2];
 export type Light=[height:number,r:number,g:number,b:number,range:number];
 export interface Effect {motion?:Motion;light?:Light}
-const fan:Motion=[2,1,2,0,0,0,0,.643,0];
-const neon:Light=[.25,1.8,2.7,4,26];
-const warm:Light=[5.7,3.8,2.1,.9,24];
+// The same model keeps its mounting point, animation and light in every world.
+const effects=new Map<string,Effect>();
+for (const {models,...fx} of modelEffects) for (const key of models) effects.set(key,fx as Effect);
 
-function motion(key:string):Motion|undefined {
-  if (key==="jet:rotor") return [2,1,2,0,0,0,0,.8184,0];
-  if (key==="glacier:rotor") return [2,1,2,0,0,0,0,.73,0];
-  if (key==="fan:spinner" || key.endsWith(":rotor")) return fan;
-  if (key==="alpine_balloon") return [1,24,0,.13,2.8,4,0,0,0];
-  if (key==="alpine_glider" || key==="alpine_buzzard") return [2,12,0,.22,1.4,11,0,0,0];
-  if (key==="mycelium:medusa") return [1,12,0,.24,2.6,.6,0,0,0];
-  if (key==="polar:dish") return [1,24,1,0,0,0,0,0,0];
-  if (key==="orbital:wheel") return [2,24,1,0,0,0,0,0,0];
-  if (key==="orbital:carrier") return [1,24,0,.03,.45,0,0,0,0];
-  if (key==="orbit/station") return [1,24,0,.19,4,20,0,0,0];
-  if (key==="orbital:debris" || key==="orbital:geode" || key.startsWith("orbit/rock"))
-    return [1,24,1,0,0,0,0,0,0];
-  // songdesert.PIVOTS minus the centres of the separate authored parts, in the XY plane.
-  if (key==="wasteland:crank") return [2,8,1,0,0,0,.235,.64,0];
-  if (key==="wasteland:beam") return [2,8,0,0,0,0,-.5075,2.015,1];
-  if (key==="wasteland:link") return [2,8,0,0,0,0,0,0,2];
-  if (key==="ocean:bubble") return [1,6,0,.21,2.8,.4,0,0,0];
-  if (/^ocean:(whale|shark|turtle|manta|hammerhead|octopus|mola|barracuda|bannerfish|shoal|tang|sardine)$/.test(key))
-    return [1,12,0,.19,1.6,key==="ocean:whale" ? 11 : 5,0,0,0];
-}
-
-/** Heights relative to the actual mount. Light only the lamps near the camera. Pure. */
-function light(key:string):Light|undefined {
-  if (key==="sodium") return [7.6,4.4,2.2,.72,28];
-  if (key==="streets:medina_post" || key==="streets:rio_post") return warm;
-  if (key==="medina:lantern" || key==="streets:sconce") return [1,2.4,1.25,.4,13];
-  if (key==="streets:work" || key==="wasteland:glass") return [0,3.1,2.35,1.6,21];
-  if (key==="pitlane:pair" || key==="alpine_pitlane:pair") return [3.7,2.5,2.1,1.6,16];
-  if (key==="wasteland:flare") return [20,6.1,1.5,.4,26];
-  if (key==="lamp_wing" || key==="lamp_twin") return neon;
-  if (key==="tunnel_lit:glass") return [0,1.8,2.7,4,26];
-  if (key==="glacier:mount") return [0,1.7,3.1,4,26];
-  if (key==="jet:case") return [.48,2.1,1.8,3.2,19];
-}
-
-export function effect(key:string):Effect|undefined {
-  const m=motion(key),l=light(key);
-  if (m || l) return {...(m && {motion:m}),...(l && {light:l})};
+export function effect(key:string) {
+  return effects.get(key);
 }
 
 /** Right-handed local rotation, translation and glTF quaternion at elapsed seconds. Pure. */

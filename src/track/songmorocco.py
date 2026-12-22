@@ -20,6 +20,7 @@ from track import (
     songalpinepit,
     songatlas,
     songbuild,
+    songdesign,
     songjet,
     songlamps,
     songlandscape,
@@ -50,10 +51,10 @@ UseRecommendedTextures = 1
 """
 )
 UP = songtown.UP
-WARM = ("rose", "peach", "riad", "ochre", "fondouk", "dar", "saffron", "almond", "citrus", "mint")
-COOL = ("blue", "indigo", "rif", "azure", "mint", "citrus", "peach", "dar")
+_TOWN = songdesign.WORLDS["morocco"]["song"]
+WARM, COOL = tuple(_TOWN["warm"]), tuple(_TOWN["cool"])
 HOUSES = tuple(dict.fromkeys(WARM + COOL))
-STALLS = ("rugs", "spices", "ceramics", "produce")
+STALLS = tuple(_TOWN["stalls"])
 # The plaster and the zellij are neighbouring cells in the packed Blender sheet.
 SHEET = "morocco_medina.jpg"
 GLASS = "morocco_lantern"
@@ -713,9 +714,10 @@ def timing(pit, title, data, materials, textures):
     materials.append(songalpine._material("morocco_timing", SHEET))
     nodes = []
     mounts = []
-    starts = [("start", "DÉPART", pit.station(songalpinepit.START_AHEAD))]
+    gate = songdesign.gate("morocco")
+    starts = [("start", gate["start"], pit.station(songalpinepit.START_AHEAD))]
     if not pit.circuit:
-        starts.append(("finish", "ARRIVÉE", pit.deck.distance[-1] - songpit.RUNOUT))
+        starts.append(("finish", gate["finish"], pit.deck.distance[-1] - songpit.RUNOUT))
     for role, caption, station in starts:
         centre, right, _ = pit.deck.frame(station)
         across = _horizontal(right)

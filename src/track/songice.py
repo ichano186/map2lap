@@ -4,7 +4,7 @@ import io
 import numpy as np
 from PIL import Image
 
-from track import songlandscape, songorbit, songpolar, songscenery, songstructures
+from track import songdesign, songlandscape, songorbit, songpolar, songscenery, songstructures
 
 
 def _ridges(x, z, clearance, seed):
@@ -80,8 +80,7 @@ def _glaciers(x, z, y, clearance, seed, material):
     rng = songorbit._random(seed, "icefall")
     nodes = []
     # Cap repetitions for the whole lap. A tall front is about 60 m high at unit scale.
-    for role, count, low, high, size in (("arch", 10, 170., 315., 1.15), ("front", 44, 217., 475., 1.9),
-                                         ("serac", 122, 80., 191., 1.85), ("rubble", 162, 55., 93., 1.83)):
+    for role, (count, low, high, size) in songdesign.WORLDS["ice"]["song"]["scatter"].items():
         # The vault unwraps from foot to foot along U. The towers unwrap upwards from the base.
         foot = None
         if role == "arch":

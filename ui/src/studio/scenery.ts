@@ -1,3 +1,4 @@
+import {worlds} from "../designCatalog";
 import {occupied,structures} from "./designStructures";
 import {modelLayers} from "./designLayers";
 import type {DesignLayer,FastDesign} from "./fastDesign";
@@ -218,13 +219,14 @@ interface Landscape {
 }
 
 /** Keep grazing animals together on walkable patches like the Alpine farms. */
-function herd({ground,sites,reserve,add}:Landscape,p:Placement,radius:number,roll:()=>number) {
-  const n=6+Math.floor(roll()*8);
+function herd({ground,sites,reserve,add,design}:Landscape,p:Placement,radius:number,roll:()=>number) {
+  const {min,max,maxSlope}=worlds[design.world].herd!;
+  const n=min+Math.floor(roll()*(max-min+1));
   for (let j=0;j<n;j++) {
     const x=p.x+18*(roll()-.5),z=p.z+18*(roll()-.5),h=ground(x,z);
     if (h===null || sites.nearest(x,z).d<radius+2) continue;
     const pad=range(ground,x,z,h,radius,radius,p.yaw);
-    if (pad && pad.high-pad.low<.29*2*radius && reserve(x,z,radius)) {
+    if (pad && pad.high-pad.low<maxSlope*2*radius && reserve(x,z,radius)) {
       add({...p,x,z,h,yaw:roll()*Math.PI*2,shade:radius});
     }
   }
@@ -255,7 +257,7 @@ function place(scene:Landscape,kind:Layer["kind"],p:Placement,radius:number,roll
   // City blocks can stand on a concrete podium up to two storeys high. Limit it to
   // roughly a 23% grade on smaller buildings to avoid skinny towers of foundation.
   const rise=pad.high-pad.low;
-  const limit=design.world==="city" ? Math.min(8,.46*radius) : Math.max(1.9,-bottom*scale*.75);
+  const limit=worlds[design.world].terrain.foundations==="concrete" ? Math.min(8,.46*radius) : Math.max(1.9,-bottom*scale*.75);
   if (rise>limit || !reserve(x,z,radius)) return;
   add({...p,h:pad.high,shade:radius,foundation:rise> -bottom*scale ? rise+.3 : undefined});
 }
@@ -282,13 +284,11 @@ function scatter(scene:Landscape,{kind,keys,scale:base}:Layer,index:number,targe
   }
 }
 
-const pumpParts=["wasteland:beam","wasteland:crank","wasteland:link"];
-
-/** Restore the moving parts in the pump's local frame after centring each original mesh.
+/** Restore moving parts in the assembly's local frame after centring each original mesh.
  * Only the base casts a contact shadow and receives a foundation. Pure. */
-function pumpAssembly(base:Placement,bank:ModelSizes) {
+function assembly(base:Placement,bank:ModelSizes,parts:string[]) {
   const {x,h,z,scale,yaw,layer}=base,c=Math.cos(yaw),s=Math.sin(yaw);
-  return pumpParts.map(key=>{
+  return parts.map(key=>{
     const [dx,dy,dz]=bank[key].origin ?? [0,0,0];
     return {key,scale,yaw,layer,x:x+scale*(c*dx+s*dz),h:h+scale*dy,z:z+scale*(c*dz-s*dx)};
   });
@@ -303,11 +303,11 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
   const lanes=[roadside(sites,0),roadside(sites,1)];
   // Count hidden models against the same quotas and reserve their footprints. This way
   // toggling a row never moves an unrelated house or changes which tree wins the last slot.
-  const groups=modelLayers(world);
+  const groups=modelLayers(world),{assemblies}=worlds[world];
   let used=0;
   const add=(p:Placement,fixture=false)=>{
-    const pump=p.key==="wasteland:pump";
-    const count=pump ? pumpParts.length+1 : 1;
+    const parts=assemblies?.[p.key];
+    const count=(parts?.length ?? 0)+1;
     if (used+count>capacity) return;
     used+=count;
     // An anchored assembly can reuse a loose prop, e.g. a pier on the Favelas start gate.
@@ -316,7 +316,7 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
     if (layer && design.hidden?.includes(layer)) return;
     if (layer) p.layer=layer;
     items.push(p);
-    if (pump) items.push(...pumpAssembly(p,bank));
+    if (parts) items.push(...assembly(p,bank,parts));
   };
   if (design.roadside) {
     for (const p of structures(sites,design,bank,ground)) {

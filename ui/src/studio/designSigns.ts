@@ -1,20 +1,13 @@
-import type {SongDesign} from "../musicSettings";
+import {dimensions,gates,worlds,type SongDesign} from "../designCatalog";
 import {roadAt,type Course,type Frame} from "./designCourse";
 import type {Shell} from "./designShells";
 import type {Paint} from "./model";
-
-const captions:Partial<Record<SongDesign,[string,string,string]>>={
-  alpine:["START","ZIEL","#224a30"],
-  favelas:["LARGADA","CHEGADA","#094b3a"],
-  morocco:["DÉPART","ARRIVÉE","#0b424a"],
-};
-const night=["START","FINISH","#102040"];
 
 /** Give the driver 16 m ahead of the line to see the lights, like songjet. Short stages keep
  * their start and finish apart. This moves the board only, leaving the timing gates in place. Pure. */
 export function gateSites({start,finish,open,guide,gates}:Course) {
   if (!gates || finish-start<12) return [];
-  const first=start+Math.min(16,(finish-start)*.42);
+  const first=start+Math.min(dimensions.gateLead,(finish-start)*.42);
   return (open ? [first,finish] : [first]).map((s,i)=>({f:roadAt(guide,s),finish:i===1}));
 }
 
@@ -40,10 +33,10 @@ function rectangle(w:number,bottom:number,top:number) {
  * material so the game can light it independently during a race start. Pure. */
 export function signs(course:Course):Shell[] {
   const output:Shell[]=[],{world}=course;
-  const alpine=world==="alpine",street=world==="favelas" || world==="morocco";
+  const {gate}=worlds[world],alpine=gate==="alpine",street=gate==="beco" || gate==="medina";
   for (const {f,finish} of gateSites(course)) {
     const texture=finish ? "title_finish" : "title_start";
-    const scale=world==="morocco" ? Math.max(1,(f.half+1)/6) : (f.half+2.6)/10;
+    const scale=gate==="medina" ? Math.max(1,(f.half+1)/6) : (f.half+2.6)/10;
     const jet=(f.half+2)/8;
     const rect=alpine ? rectangle(3.5,4.3,5.6) : street ? rectangle(5.15*scale,6.6,8.3) :
       rectangle(4.355*jet,5.41,7.53);
@@ -75,8 +68,8 @@ export function signs(course:Course):Shell[] {
 /** Draw the actual layout title in the Song world's lettering on an offline canvas. */
 export function board(key:string,world:SongDesign,title:string) {
   const finish=key==="title_finish",banner=key==="title_stand";
-  const [start,end,ground]=captions[world] ?? night;
-  const neon=!captions[world] && !banner;
+  const {gate}=worlds[world],{start,finish:end,colour:ground}=gates[gate];
+  const neon=gate==="jet" && !banner;
   const h=banner ? 96 : neon ? 248 : 190;
   const g=new OffscreenCanvas(1024,h).getContext("2d")!;
   g.fillStyle=banner ? "#761a16" : ground;

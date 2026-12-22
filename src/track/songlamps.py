@@ -6,6 +6,7 @@ from scenery import lamps
 from track import (
     songalpine,
     songalpinepit,
+    songdesign,
     songlandscape,
     songpit,
     songrails,
@@ -82,7 +83,7 @@ def _grid(pit, world, metal, glass):
             extra = np.interp(d, pit.deck.distance, pit.width(pit.deck.distance))
             origin = edge+(extra+songscenery.SHOULDER_WIDTH-songrails.INSET)*right
         poses.append((origin, np.stack((forward, up, right))))
-    role = "rio_post" if world == "favelas" else "medina_post"
+    role = songdesign.WORLDS[world]["lamp"].split(":")[1]
     return _fixture(world+"_grid_post", role, poses, metal, glass)
 
 

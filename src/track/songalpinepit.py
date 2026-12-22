@@ -10,7 +10,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from app import paths
-from track import kn5, obj_to_kn5, songalpine, songjet, songpit, songpresets, songscenery, songstructures
+from track import kn5, obj_to_kn5, songalpine, songdesign, songjet, songpit, songpresets, songscenery, songstructures
 
 # Photo, metres per repeat, tint (1 keeps the photo).
 SURFACES = {
@@ -36,7 +36,7 @@ GLOW = (1.1, .85, .5)
 # The crews' screens on the pit wall shine a little, by day and night.
 SCREEN = (.25, .5, .7)
 # The gate stands this far ahead of the start line (as songjet.boards), in view of the whole grid.
-START_AHEAD = 16.
+START_AHEAD = songdesign.COURSE["gateLead"]
 # The gate's right leg stands on the pit wall, whose middle is this far from the race edge, narrowed to its width there.
 PIT_WALL, SLIM = 1.75, .7
 SPAN = 2.
@@ -240,7 +240,8 @@ def gates(pit, title, data, first_material):
     Writes data/startinglights.ini."""
     shop = _Shop("alpine_gate", first_material)
     size, green = (1792, 332), (34, 74, 48)
-    shop.board("sign_start", _board_image([("START", .44), (title, .24)], size, green))
+    gate = songdesign.gate("alpine")
+    shop.board("sign_start", _board_image([(gate["start"], .44), (title, .24)], size, green))
     nodes, lenses = _gate(pit, "start", pit.station(START_AHEAD), PIT_WALL, SLIM, shop)
     songjet.enable_start_lights(data)
     stream = io.BytesIO()
@@ -251,7 +252,7 @@ def gates(pit, title, data, first_material):
                         {"alpine_lens.png": stream.getvalue()})
         nodes += obj_to_kn5.mesh_nodes(f"KS_START_LIGHT_{k}", lamp, True, points, uv, triangles, normals=normals)
     if not pit.circuit:
-        shop.board("sign_finish", _board_image([("ZIEL", .44), (title, .24)], size, green))
+        shop.board("sign_finish", _board_image([(gate["finish"], .44), (title, .24)], size, green))
         nodes += _gate(pit, "finish", pit.deck.distance[-1]-songpit.RUNOUT, songscenery.SHOULDER_WIDTH+1.4, 1.,
                        shop)[0]
     return shop.materials, list(shop.images.items()), nodes

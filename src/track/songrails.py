@@ -1,7 +1,7 @@
 """Fit Blender guardrails to song lane changes and the outer shoulders of the pit access roads."""
 import numpy as np
 
-from track import obj_to_kn5, songcourse, songlandscape, songpit, songstructures
+from track import obj_to_kn5, songcourse, songdesign, songlandscape, songpit, songstructures
 
 # One second at 100 km/h from the shoulder to the full 85.5 cm height.
 RAMP = 28.
@@ -146,9 +146,15 @@ def _fit(vertices, path):
     return along(foot) + (y+.02)[:, None]*along(height) + z[:, None]*along(right)
 
 
+def _panel(world):
+    """The visual panels and any paired contact run share their source. Pure apart from model loading."""
+    asset, module = songdesign.WORLDS[world]["rail"].split(":")
+    return songstructures._parts(asset)[module]
+
+
 def _panels(world, name, material, path):
     """Fit the timber, stone or concrete module to the same ribs as the shoulder."""
-    v, f = songstructures._parts("streets")[world]
+    v, f = _panel(world)
     nodes = songlandscape.instances(world+"_"+name, material, _fit(v, path), v["uv"], f)
     for node in nodes:
         node.cast_shadows = 1
@@ -169,7 +175,7 @@ def _rail(deck, sign, section, name, materials, pit_width=None, *, world=None):
     path = _path(deck, sign, section, pit_width)
     if world:
         panels = _panels(world, name, materials["rail"], path)
-        return panels + _contact(name, materials["rail"], path, [songstructures._parts("streets")[world]])
+        return panels + _contact(name, materials["rail"], path, [_panel(world)])
     asset = "rail_twin" if pit_width is None else "rail_panel"
     parts = songstructures._parts(asset)
     nodes = _contact(name, materials["housing"], path, parts.values())

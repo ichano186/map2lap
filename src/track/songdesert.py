@@ -4,16 +4,18 @@ from functools import lru_cache
 
 import numpy as np
 
-from track import kn5, obj_to_kn5, songlandscape, songorbit, songroute, songstructures
+from track import kn5, obj_to_kn5, songdesign, songlandscape, songorbit, songroute, songstructures
 
 SHEET = "music_oxide.png"
-CROWNS = ("header", "crane", "vents")
-ROOFS = ("truss", "pipes", "shade")
-EQUIPMENT = ("tank", "column", "still", "flare")
-VERGE = ("scree", "thorn", "wreck")
-CLIFFS = ("mesa", "butte", "ridgeback")
-# Local AC pivots of the walking beam, output shaft and connecting rod in build_wasteland.
-PIVOTS = {"beam": (0., 5.7, 0.), "crank": (-4.15, 2.3, 0.), "link": (-3.2, 2.3, 0.)}
+_WORLD = songdesign.WORLDS["desert"]
+_WORKS = _WORLD["structures"]
+CROWNS = tuple(_WORKS["crowns"])
+ROOFS = tuple(_WORKS["roofs"])
+EQUIPMENT = tuple(_WORKS["equipment"])
+VERGE = tuple(_WORLD["song"]["verge"])
+CLIFFS = tuple(key.split(":")[1] for key in _WORLD["layers"][0]["models"])
+# Original AC pivots of the walking beam, output shaft and connecting rod in build_wasteland.
+PIVOTS = {role: tuple(p) for role, p in _WORLD["song"]["pivots"].items()}
 
 
 def sculpt(x, z, y, clearance, seed):

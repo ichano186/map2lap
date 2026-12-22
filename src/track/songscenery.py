@@ -5,10 +5,10 @@ import numpy as np
 from PIL import Image
 
 from scenery import lamps
-from track import kn5, obj_to_kn5, songcassette, songglacier, songlavatube, songpit, songportal, songpresets, songrails, songspace, songstructures, songunderpass
+from track import kn5, obj_to_kn5, songcassette, songdesign, songglacier, songlavatube, songpit, songportal, songpresets, songrails, songspace, songstructures, songunderpass
 
 
-DAYLIGHT = ("alpine", "favelas", "morocco")
+DAYLIGHT = songdesign.DAYLIGHT
 LAMP_GLASS = "music_lamp_glass"
 SODIUM_GLASS = "music_sodium_glass"
 SHOULDER_WIDTH = 1.8
@@ -21,7 +21,7 @@ FIELD = 12.
 # The low side of a bank must still illuminate the uphill approach to a tunnel.
 LIGHTING = lamps.config([LAMP_GLASS], colour="0.70, 0.84, 1", spot=169, range_m=48)
 # Keep some white in the light falling on the road so the lane markings stay legible.
-VAULT_LIGHTS = {"desert": (1, .68, .36), "ice": (.41, .81, 1), "lava": (1, .34, .15)}
+VAULT_LIGHTS = {k: tuple(w["structures"]["light"]) for k, w in songdesign.WORLDS.items() if "light" in w["structures"]}
 ALIEN_LIGHT = (1, .39, .87)  # Live lamps and tunnel lighting in older installs.
 # Amber light covers the half interval to the next mast plus the reach across wide lanes.
 SODIUM_LIGHTING = lamps.config([SODIUM_GLASS], include=False, colour="1, 0.51, 0.18", spot=152, range_m=32)
@@ -272,7 +272,7 @@ def _shoulders(centre, edge, material, circuit, pit_width, pit_material, undersi
 
 def tunnel_lighting(world):
     """CSP light series for the two diffusers per 18 m bay. Pure."""
-    if world in ("ocean", "jungle", "alien", "space", *DAYLIGHT):
+    if world is not None and world not in VAULT_LIGHTS:
         return ""
     if world is None:
         return LIGHTING
@@ -480,7 +480,8 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         from track import songalpine
         roles["rail"] = first_material+len(materials)
         materials.append(songalpine._material(world+"_rail", songrails.SHEET))
-        textures.append(songstructures.diffuse_texture("streets", world, songrails.SHEET))
+        asset, module = songdesign.WORLDS[world]["rail"].split(":")
+        textures.append(songstructures.diffuse_texture(asset, module, songrails.SHEET))
     elif not daylight and (preset.space_structures or base_lanes or pit is not None):
         for role, colour in (("graphite", (.035, .043, .075)), ("ceramic", (.38, .485, .584))):
             roles[role] = first_material + len(materials)
@@ -490,22 +491,23 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         materials.append(_light_material(SODIUM_GLASS, (1., .51, .18)))
     portals = []
     deck = songstructures.Deck(centre, right-centre, SHOULDER_WIDTH)
-    if world == "space":
+    structure = songdesign.structure(world)
+    if structure == "shipyard":
         layout = songstructures.tunnel_layout(deck, circuit, pit, field)
         if layout[1]:
             paint, image = songspace.paint()
             nodes += songspace.build(deck, layout, field, seed, first_material+len(materials))
             materials.extend(paint)
             textures.append(image)
-    elif preset.space_structures and world not in ("ocean", "jungle", "alien", *DAYLIGHT):
+    elif preset.space_structures and structure in songdesign.SPANS:
         layout = songstructures.tunnel_layout(deck, circuit, pit, field)
         stations, spans = layout
         portals = [(stations[a], stations[b]) for a, b in spans]
         if world and spans:
             _vault_paint(world, first_material, materials, textures, roles)
-        if world == "ice":
+        if structure == "glacier":
             nodes += songglacier.build(deck, layout, roles, field)
-        elif world == "lava":
+        elif structure == "lavatube":
             nodes += songlavatube.build(deck, layout, roles, field)
         else:
             nodes += songstructures.structures(deck, roles, layout, circuit=circuit, pit=pit, world=world,

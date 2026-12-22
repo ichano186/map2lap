@@ -4,18 +4,19 @@ from math import cos, sin, tau
 
 import numpy as np
 
-from track import songlandscape, songorbit, songscenery, songstructures
+from track import songdesign, songlandscape, songorbit, songscenery, songstructures
 
 
 def _props(world):
     """Read the Blender placement rules and combined body/glow bounds of each model in world."""
     parts = songstructures._parts("runoff")
+    selected = set(songdesign.runoff(world))
     props = {}
     for mat in songstructures._model("runoff").materials:
         role = mat["name"]
-        if not role.startswith(world+"_"):
-            continue
         model = role.removesuffix("_glow")
+        if model not in selected:
+            continue
         pos = parts[role][0]["pos"]
         radius = float(np.linalg.norm(pos[:, (0, 2)], axis=1).max())
         height = float(pos[:, 1].max())
@@ -23,6 +24,8 @@ def _props(world):
             _, _, r, h = props[model]
             radius, height = max(radius, r), max(height, h)
         props[model] = mat["extras"]["runoff"], mat["extras"]["made"], radius, height
+    if missing := selected - props.keys():
+        raise ValueError(f"Unknown runoff models for {world}: {sorted(missing)}")
     return sorted(props.items())
 
 
