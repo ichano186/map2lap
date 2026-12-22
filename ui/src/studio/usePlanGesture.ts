@@ -1,8 +1,10 @@
 import {useEffect, useRef, useState, type MouseEvent, type PointerEvent} from "react";
-import {distance, minus, mul, nearest, plus, station, type Section, type Vec} from "./curves";
+import {curveAt, distance, dot, minus, mul, nearest, plus, point, right, station, type Section, type Vec} from "./curves";
 import {drawStroke, toWorld, type Camera, type Size} from "./drawing";
 import {add, dragCurve, dragHandle, movePoint, remove, translate, type Layout} from "./layout";
 import type {Spot} from "./cut";
+import type {Side} from "./edges";
+import {edgeWidth, setEdgeWidth} from "./roadEdges";
 import type {Studio} from "./useStudio";
 
 type Action =
@@ -12,6 +14,7 @@ type Action =
   | {kind:"sketch"; stroke: Vec[]}
   | {kind:"point"; index: number}
   | {kind:"bend" | "move"; index: number; t: number; linked: boolean; part: Section}
+  | {kind:"edge"; index: number; side: Side; part: Section}
   | {kind:"handle"; index: number; side: "out" | "in"; linked: boolean; part: Section};
 type Gesture = Action & {id: number; plan: Layout; start: Vec; screen: Vec; moved: boolean};
 type PlanEvent = PointerEvent<SVGSVGElement>;
@@ -21,12 +24,23 @@ export function pixel(e: {clientX: number; clientY: number}, viewport: Element) 
   return {x:e.clientX-box.left,y:e.clientY-box.top};
 }
 
+/** How far a place lies beside the road, measured outward on one side. Pure. */
+function beside(part: Section, p: Vec, side: Side) {
+  const t = nearest(part,p);
+  return dot(minus(p,point(part,t)),right(curveAt(part,t).direction))*(side==="right" ? 1 : -1);
+}
+
 /** Apply the displacement to the original geometry each frame. Pure. */
 function reshape(g: Gesture, delta: Vec) {
   switch (g.kind) {
     case "point": return movePoint(g.plan,g.index,plus(g.plan.nodes[g.index],delta));
     case "move": return translate(g.plan,g.index,delta,g.part);
     case "bend": return dragCurve(g.plan,g.index,g.t,delta,g.linked,g.part);
+    case "edge": {
+      // Half metres, as the wheel sets them. The road itself bends the direction of the pull.
+      const pull = beside(g.part,plus(g.start,delta),g.side)-beside(g.part,g.start,g.side);
+      return setEdgeWidth(g.plan,g.index,g.side,Math.round(2*(edgeWidth(g.plan,g.index,g.side)+pull))/2);
+    }
     case "handle": {
       const start = "c" in g.part ? (g.side==="out" ? g.part.c : g.part.d) : g.start;
       return dragHandle(g.plan,g.index,g.side,plus(start,delta),g.linked,g.part);
@@ -43,7 +57,7 @@ export function usePlanGesture(model: Studio, camera: Camera, size: Size, move: 
   const world = (e: MouseEvent<SVGSVGElement>) => toWorld(camera,pixel(e,e.currentTarget),size);
   const begin = (e: PlanEvent) => {
     if (e.button > 1 || current.current) return;
-    const {node,section,handle} = (e.target as SVGElement).dataset;
+    const {node,section,handle,edge,strip} = (e.target as SVGElement).dataset;
     const start = world(e), screen = pixel(e,e.currentTarget);
     let action: Action;
     if (e.button === 1 || tool === "pan") {
@@ -57,6 +71,11 @@ export function usePlanGesture(model: Studio, camera: Camera, size: Size, move: 
       action = {kind:"sketch",stroke:[start]};
     } else if (handle === "out" || handle === "in") {
       action = {kind:"handle",side:handle,index:model.section,linked:!e.altKey,part:road.sections[model.section]};
+    } else if (edge === "left" || edge === "right") {
+      const index = +strip!, part = road.sections[index];
+      action = {kind:"edge",index,side:edge,part};
+      select(plan.nodes[index].curve.kind === "corner" ? {point:index} : {section:index,t:nearest(part,start)});
+      model.setEdgeSide(edge);
     } else if (node !== undefined) {
       action = {kind:"point",index:+node};
       select({point:+node});

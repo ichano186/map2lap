@@ -106,12 +106,13 @@ function sections({guide,world,pit}:Course,seed:number) {
 
 /** Reserve an uninterrupted row for each access arm. Regular modules run
  * along the outside of the runoff, never in the first metre of asphalt. */
-function rails(scene:Landscape,side:number,put:(p:Placement)=>void,standWidth:number) {
+function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>void,standWidth:number) {
   const {sites,bank,ground,design}=scene,course=sites.course!;
   const {guide,pit,world}=course;
-  if (world==="city" && sites.verges) return; // the concrete parapet already has both faces
+  if (world==="city" && sites.verges?.auto) return; // the concrete parapet already has both faces
   const roll=placementRandom(design.seed+side*339);
   const length=guide.at(-1)!.s,urban=world==="favelas" || world==="morocco";
+  const edgeAt=(s:number)=>sites.sockets!.rows[2*roadAt(guide,s).row+side].edge;
   function run(start:number,end:number,style:string[],access:boolean,previous?:Foot) {
     const {size:[w,h,d],bottom,origin}=bank[style[0]];
     const cap=style.length>1 ? Math.min(rules.panelCap,bank[style[3]].size[0]) : 0;
@@ -119,8 +120,11 @@ function rails(scene:Landscape,side:number,put:(p:Placement)=>void,standWidth:nu
     const count=Math.max(1,Math.round((to-from)/(cap ? rules.panelBay : w)));
     function post(s:number):Foot|undefined {
       if (!access && occupied(course,s,side,w*.55)) return;
-      const f=roadAt(guide,s);
+      const f=roadAt(guide,s),own=edgeAt(s);
+      if (!access && own?.barrier===false) return;
       const p=socket(scene,f,side,r=>{
+        // An entered strip can end at the road. Its rail still needs room for the posts.
+        if (own && !access) return Math.max(r.rim-Math.max(rules.inset,d/2)*r.cosine,d/2+.55);
         if (access || world==="ocean" || world==="space") return r.shoulder-rules.inset*r.cosine;
         const outer=r.rim-Math.max(rules.inset,d/2)*r.cosine;
         if (side || !standWidth || !pit) return outer;
@@ -145,7 +149,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement)=>void,standWidth:nu
         // An inner return can fold an offset line back on itself. Leave
         // a real gap instead of stretching a panel across the other lane.
         if (span>pitch*.42 && span<pitch*1.65 && mid.d>d/2+.4) {
-          put(panel(key,a,b,side,bank[key].size[0],bank[key].origin?.[1] ?? 0));
+          put(panel(key,a,b,side,bank[key].size[0],bank[key].origin?.[1] ?? 0),!access && !!edgeAt(station-pitch/2)?.barrier);
         }
       }
       a=b;
@@ -163,20 +167,21 @@ function rails(scene:Landscape,side:number,put:(p:Placement)=>void,standWidth:nu
     run(pit.start,pit.start+dimensions.pitTaper,beam,true);
     run(pit.end-dimensions.pitTaper,pit.end,beam,true);
   }
-  if (urban && sites.verges) return; // The public pavement is protected by its own wall.
+  if (urban && sites.verges?.auto) return; // The public pavement is protected by its own wall.
   let previous:Foot|undefined;
   for (const {start,end,style} of sections(course,design.seed)) previous=run(start,end,style,false,previous);
 }
 
 export function streetEquipment(scene:Landscape,budget:number,standWidth:number) {
-  function put(p:Placement) {
+  /** A barrier that the author entered stays when the design hides its own. */
+  function put(p:Placement,fixed=false) {
     if (budget<=0) return;
     if (p.guard) {
       const {a,b}=p.guard;
       const w=Math.hypot(b.x-a.x,b.z-a.z)/2;
       scene.reserve(p.x,p.z,Math.hypot(w,a.half),{w,d:a.half,c:Math.cos(p.yaw),s:Math.sin(p.yaw)},true);
     }
-    scene.add(p);
+    scene.add(p,fixed);
     budget--;
   }
   posts(scene,put,standWidth);

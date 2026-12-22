@@ -1,6 +1,7 @@
 import {expect, test} from "bun:test";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
+import {setEdge, type Edge, type Sides} from "./edges";
 import {add, blank, patch, trace, type Layout} from "./layout";
 import {DEFAULT_TERRAIN,worldDefaults, type TerrainSettings} from "./landscape";
 import {setLevel, profile} from "./profile";
@@ -374,5 +375,35 @@ test("fitted song fixtures follow the road instead of scattering through the two
         expect(det).toBeGreaterThan(0);
       }
     }
+  }
+});
+
+test("an entered barrier decides about the guard rails of its section, and entered strips stay free of objects",()=>{
+  const line=add(blank(),[0,200,400,600].map(x=>({x,y:0})));
+  const place=(edge:Edge,extra:Partial<FastDesign>={},side:Sides="left")=>{
+    const plan=setEdge(line,1,side,edge),path=trace(plan),road=ribbon(plan,path,profile(plan,path));
+    const design={...alpine,generated:worldDefaults("alpine"),...extra},land=design.generated ?? flat;
+    const sites=terrainSites(road,land.width,design);
+    return {sites,items:scenery(sites,shapeTerrain(sites,land),design,bank)};
+  };
+  const within=(p:{x:number;z:number},side=-1)=>p.x>215 && p.x<385 && p.z*side>0;
+  const rails=(edge:Edge,extra?:Partial<FastDesign>)=>place(edge,extra).items.filter(p=>p.guard && within(p));
+  expect(rails({}).length).toBeGreaterThan(10);
+  expect(rails({barrier:false})).toHaveLength(0);
+  expect(place({barrier:false}).items.filter(p=>p.guard && within(p,1)).length).toBeGreaterThan(10);
+  expect(rails({},{hidden:["barriers"]})).toHaveLength(0);
+  expect(rails({barrier:true},{hidden:["barriers"]}).length).toBeGreaterThan(10);
+  // Without a strip the rail keeps just clear of the asphalt.
+  const near=rails({barrier:true,width:0});
+  expect(near.length).toBeGreaterThan(10);
+  expect(near.every(p=>p.z<-5.5 && p.z>-6.5)).toBe(true);
+  // On terrain that was not generated the rails move out behind the strip as well.
+  const plain=place({surface:"gravel",width:10},{generated:undefined}).items.filter(p=>within(p) && p.x>240 && p.x<360);
+  expect(plain.length).toBeGreaterThan(0);
+  expect(plain.every(p=>p.z<=-15)).toBe(true);
+  expect(place({barrier:false},{generated:undefined,density:0}).items.filter(p=>within(p) && p.z>-7)).toHaveLength(0);
+  for (const {sites,items} of [place({surface:"grass",width:40},{density:300},"both")]) {
+    const rim=5+Math.min(...sites.verges!.rows.filter(r=>r.s>300 && r.s<320).map(r=>r.rim));
+    expect(items.filter(p=>!p.guard && p.x>300 && p.x<320 && Math.abs(p.z)<rim-1)).toHaveLength(0);
   }
 });

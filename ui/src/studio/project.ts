@@ -2,6 +2,7 @@ import {distance, project, type Curve, type Vec} from "./curves";
 import {count, next, type Layout} from "./layout";
 import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
 import {worlds} from "../designCatalog";
+import {validEdges} from "./edges";
 import {DESIGN_LIMITS,LAYER_NAMES} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 
@@ -88,7 +89,7 @@ export function validate(value: unknown): Layout {
   for (const p of plan.nodes) {
     if (!vec(p) || !validShape(p.curve) || !Number.isSafeInteger(p.id) || ids.has(p.id) ||
         p.id < 1 || p.id >= plan.nextId || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||
-        (p.bank !== undefined && !valid(p.bank, -BANK, BANK))) throw invalid;
+        (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges))) throw invalid;
     ids.add(p.id);
   }
   for (let i=0; i<count(plan); i++) {

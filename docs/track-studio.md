@@ -30,6 +30,7 @@ It is hidden while nothing is selected.
 shape. As in the Editor, the wheel turns the values of the bar while Shift, Ctrl or Alt is held. One turn is one undo step.
 **Select** is the resting tool as soon as a road exists: a click on empty ground clears the selection and a drag moves the plan. Only
 **Points** and **Freehand** draw. A section's width and banking set both of its ends, so its neighbours taper to their own values.
+While **Road edges** is open for a side, Shift with the wheel turns the width of that runoff instead of the section's length or radius.
 `joints.ts` lists the problems: a joint that turns by more than one degree without a curve, and a bend tighter than half the road
 width. The button above the plan visits them in turn and the bar offers the repairs. Problems never block saving or export.
 
@@ -66,6 +67,24 @@ width. The button above the plan visits them in turn and the bar offers the repa
 - The 3D height grid joins the centreline to a flat reference plane. It sits at zero or at least two metres below
   the lowest banked edge, whichever is lower, rounded down to whole metres. The two switches for elevation colours
   and the grid are browser preferences, independent of the layout file and undo history.
+
+## Road edges
+
+A section can hold `edges` for its left and right side: a surface, a width from the road edge, a kerb and a barrier. `edges.ts`
+owns these values. A missing one is automatic: a design with generated terrain supplies its own, any other track has none.
+The layout tools carry the values with their stretch of road, and Reverse swaps the sides.
+
+- `roadBoundary` hands the entered edges to `vergePlan.ts` per stretch between two rows. At a joint the narrower strip applies, so a
+  wider one grows at 1:3 inside its own section. Terrain, plan and export all use these rows.
+- `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands and marks in
+  red where the entered width does not fit. That is not the taper, but a lack of room beside another leg or inside a bend.
+- An entered surface starts at the road or its kerb and covers the whole strip. It uses the design's own ground where that suits the
+  name, otherwise the Alpine scans. City and Space decks widen to the entered width.
+- A kerb needs no strip. It leaves 12 m free around the start and the outside of a pit lane.
+- With guard rails in the design, a barrier is that rail at the outside. City, Favelas and Morocco keep their own wall. Everywhere else
+  it is a plain concrete wall. Off removes the design's barrier on that side.
+- Entered edges belong to the road. They ignore the **Road edges** and **Barriers** switches of a design, and scenery keeps off them.
+- Asphalt exports as `1ROAD_`, gravel, grass and kerbs under their own AC surfaces, and concrete adds to `1WALL_studio`.
 
 ## Terrain
 
@@ -120,7 +139,7 @@ from the road edges, including any pit apron, without changing the layout, eleva
   inside bends and neighbouring return legs, including across the lap seam. `verges.ts` fills that strip
   with shoulders, bevelled kerbs, runoff, drains, pavement, walls or the two glowing Space rims.
   The ground triangulation begins at the outside of the strip. The **Road edges** switch restores the
-  ground to the pavement and retains the placement guides for independent lights and barriers.
+  ground to the pavement, except beside entered edges, and retains the placement guides for independent lights and barriers.
 - `streetPaving.ts` assigns granite and repair patches to complete rows of the existing Favelas asphalt.
   `harbour.ts` finds a clear side of a Morocco road for a bay, checks both road edges and the pit,
   then shapes its beach before cliff refinement. A short road, narrow terrain or a tight loop may

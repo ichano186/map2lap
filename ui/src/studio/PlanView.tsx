@@ -6,6 +6,7 @@ import {drawStroke, fitCamera, tickStep, zoomAt, type Size} from "./drawing";
 import {stretch} from "./cut";
 import {cornerOf, trace, type Layout} from "./layout";
 import {MAX_NODES} from "./project";
+import {EdgeBands, EdgeGrips} from "./EdgeBands";
 import {HeightBands, HeightLabels} from "./PlanHeights";
 import type {Ribbon} from "./road";
 import {Icon} from "./StudioIcons";
@@ -138,8 +139,10 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <path d="M-7 0H7 M0 -7V7" transform={"translate("+tx+" "+ty+")"} className={styles.origin}/>
       <g transform={"translate("+tx+" "+ty+") scale("+zoom+")"}>
         {!model.preview3D && showHeights && heightScale && <HeightBands surface={surface} range={heightScale}/>}
+        <EdgeBands strips={model.strips}/>
         {road.sections.map((part,i) => <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]}
           index={i} active={i===section} zoom={zoom} width={plan.width}/>)}
+        {(tool==="select" || tool==="points") && <EdgeGrips strips={model.strips} zoom={zoom}/>}
         {gestures.ink.length>0 && <Sketch plan={plan} ink={gestures.ink} zoom={zoom} smoothing={model.smoothing}/>}
         <CutMarks model={model} zoom={zoom}/>
         <Handles model={model} zoom={zoom}/>

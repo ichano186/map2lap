@@ -3,6 +3,8 @@ import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import type {Controls} from "../editor/scene/controls";
 import {settleCorners} from "./corners";
 import type {Spot} from "./cut";
+import type {Sides} from "./edges";
+import {edgeStrips} from "./roadEdges";
 import {problems} from "./joints";
 import {blank, cornerOf, count, isLap, remove, split, trace, type Layout, type Level} from "./layout";
 import {ribbon} from "./road";
@@ -67,6 +69,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const [tool, takeTool] = useState<Tool>(()=>restingTool(initial.plan));
   const [marks, setMarks] = useState<Spot[]>([]);
   const setTool = (value: Tool) => { setMarks([]); takeTool(value); };
+  const [edgeSide, setEdgeSide] = useState<Sides | null>(null);
   const [moveMode, setMoveMode] = useState(false);
   const [smoothing, setSmoothing] = useState(5);
   const [cursor, setCursor] = useState<number | null>(null);
@@ -89,6 +92,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const heightScale = useMemo(()=>heightRange(elevation.keys),[elevation]);
   const surface = useMemo(() => ribbon(shape, road, elevation), [shape, road, elevation]);
   const issues = useMemo(() => problems(shape, road, surface), [shape, road, surface]);
+  const strips = useMemo(() => edgeStrips(surface, plan.fastDesign), [surface, plan.fastDesign]);
   const design=designMode && !!road.length;
   const preview3D=!!road.length && (design ? design3D : layout3D);
   const setPreview3D=design ? setDesign3D : setLayout3D;
@@ -215,7 +219,7 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {plan, road, surface, issues, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, marks, setMarks, smoothing, setSmoothing,
+  return {plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, marks, setMarks, smoothing, setSmoothing,
     design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, moveMode, setMoveMode, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, insert, closed:isLap(plan)};

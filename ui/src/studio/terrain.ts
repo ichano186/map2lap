@@ -4,14 +4,14 @@ import {generatedHeights} from "./worldRelief";
 import {planetColours} from "./planetColours";
 import {deckRing,spaceDeck} from "./spaceDeck";
 import {shoulder} from "./songRules.json";
-import {designCourse} from "./designCourse";
+import {edgeSite} from "./roadEdges";
 import type {FastDesign} from "./fastDesign";
 import {clamp} from "./curves";
-import {generatedTerrain,reliefAt,smooth,type TerrainOptions} from "./landscape";
+import {reliefAt,smooth,type TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {carveCliffs} from "./terrainCliffs";
-import {boundary,edgeField, regionalHeight, roadBoundary, type GroundPoint} from "./terrainField";
-import {vergePlan} from "./vergePlan";
+import {boundary,edgeField, regionalHeight, type GroundPoint} from "./terrainField";
+import {vergePlan,walled} from "./vergePlan";
 import {vergeMeshes} from "./verges";
 import {forestZones,paving} from "./streetPaving";
 import {beach,harbour,water} from "./harbour";
@@ -73,18 +73,19 @@ function landscapePoints(points:GroundPoint[],width:number,detailed:boolean,add:
 /** Triangulate the shared land once for a road footprint and margin. Keep the samples for
  * subsequent hill, scale and slope edits, which only move vertices vertically. Pure. */
 export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) {
-  const road=roadBoundary(surface);
-  const generated=generatedTerrain(design);
-  const course=design?.roadside ? designCourse(road.guide,road.open,edgeField(road.edges),design.world,design.hidden,!!generated) : undefined;
-  const driving=course?.pit ? roadBoundary(surface,course.pit) : road;
-  const {open,guide}=driving,roadField=edgeField(driving.edges);
+  const {course,generated,driving,roadField,site}=edgeSite(surface,design);
+  const {open,guide,beside}=driving;
   const space=generated?.form==="space";
   const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
   const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit) : undefined;
   // The posts belong to their own layer. Keep their longitudinal stations
   // and lateral offsets even when the terrain reaches all the way to the road.
-  const sockets=generated && course ? vergePlan(course,driving.points,roadField,forest) : undefined;
-  const verges=design?.hidden?.includes("edges") ? undefined : sockets;
+  const automatic=generated && course,hidden=design?.hidden?.includes("edges");
+  const rails=!!automatic && (hidden || !walled(design!.world));
+  const sockets=automatic ? vergePlan(course,driving.points,roadField,forest,{beside,rails,auto:true}) : undefined;
+  // Entered edges are part of the road. They stay without a design and when its own edges are hidden.
+  const authored=()=>beside && vergePlan(site,driving.points,roadField,forest,{beside,rails});
+  const verges=sockets && !hidden ? sockets : authored();
   // Triangulate up to the outside of the runoff. Placement and clearance
   // still refer to the actual edge of the road or the pit apron.
   const points=verges?.outer ?? driving.points;
@@ -120,7 +121,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     }
   }
   const rim:number[]=[];
-  const remaining=space && verges ? width-shoulder : width;
+  const remaining=space && verges?.auto ? width-shoulder : width;
   if (space) deckRing(edges,remaining,(x,z)=>{
     const {d,h}=nearest(x,z,true);
     if (d>2.5) push(x,z,h,d);
@@ -208,7 +209,7 @@ function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:n
 /** Smoothly cut down or fill up from the undisturbed landscape to each banked shoulder. Pure. */
 export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:TerrainSkin) {
   if (settings.form==="space") {
-    const land=spaceDeck(sites,settings.width-(sites.verges ? shoulder : 0),settings.blend);
+    const land=spaceDeck(sites,settings.width-(sites.verges?.auto ? shoulder : 0),settings.blend);
     const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(sites.outerStart*3)) : [];
     return {...land,verges,bay:undefined};
   }

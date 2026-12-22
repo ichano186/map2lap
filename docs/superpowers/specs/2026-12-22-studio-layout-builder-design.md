@@ -1,6 +1,6 @@
 # Track Studio Layout, part 1: hot bar, corners, crossings and road edges
 
-Status: step A built. Step B in progress, step C follows.
+Status: steps A and B built. Step C follows.
 
 ## Intent
 

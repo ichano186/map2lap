@@ -290,6 +290,59 @@ test("cut a stretch out of a route or open a lap between two places on the road"
   await expect(page.getByTestId("studio-section")).toHaveCount(8);
 });
 
+test("runoff, kerb and barrier belong to one side of a section and the runoff can be pulled out in the plan",async ({page})=>{
+  await open(page);
+  await click(page,.25,.5);
+  await click(page,.7,.5);
+  await page.keyboard.press("v");
+  const road = await onPlan(page,.45,.5);
+  await page.mouse.click(road.x,road.y);
+  const edges = page.getByRole("region",{name:"Road edges"}), first = async ()=>(await saved(page)).nodes[0].edges;
+  await expect(edges.getByLabel("Runoff width",{exact:true})).toHaveCount(0);
+  await button(edges,"Right").click();
+  await button(edges,"Gravel").click();
+  expect(await first()).toEqual({right:{surface:"gravel"}});
+  await expect(edges.getByLabel("Runoff width",{exact:true})).toHaveValue("6");
+  await expect(page.getByTestId("studio-edge")).toHaveAttribute("data-surface","gravel");
+  // The bar has the same width, and Shift with the wheel turns it.
+  await expect(page.getByRole("toolbar",{name:"Selection"}).getByLabel("Edge width")).toHaveValue("6");
+  await page.mouse.move(road.x,road.y-120);
+  await page.keyboard.down("Shift");
+  await page.mouse.wheel(0,-100);
+  await page.keyboard.up("Shift");
+  await expect.poll(first).toEqual({right:{surface:"gravel",width:6.5}});
+  // Pull the outer line away from the road.
+  const grip = await page.getByTestId("studio-edge-grip").evaluate((line:SVGPolylineElement)=>{
+    const p = line.points.getItem(Math.floor(line.points.numberOfItems/2)), at = new DOMPoint(p.x,p.y).matrixTransform(line.getScreenCTM()!);
+    return {x:at.x,y:at.y};
+  });
+  await dragMouse(page,grip,{x:grip.x,y:grip.y+30});
+  const pulled = (await first())!.right!.width!;
+  expect(pulled).toBeGreaterThan(8);
+  expect(pulled*2).toBe(Math.round(pulled*2));
+  await button(page,"Undo").click();
+  expect(await first()).toEqual({right:{surface:"gravel",width:6.5}});
+  await page.mouse.click(road.x,road.y);
+  await button(edges,"Both").click();
+  await edges.getByRole("group",{name:"Kerb"}).getByRole("button",{name:"On"}).click();
+  await edges.getByRole("group",{name:"Barrier"}).getByRole("button",{name:"On"}).click();
+  expect(await first()).toEqual({left:{kerb:true,barrier:true},right:{surface:"gravel",width:6.5,kerb:true,barrier:true}});
+  await expect(button(edges,"Gravel")).toHaveAttribute("aria-pressed","false");
+  // The 3D view builds the same edges without any design.
+  await page.getByRole("tab",{name:"Design"}).click();
+  await expect.poll(()=>page.getByTestId("studio-preview").locator("canvas").getAttribute("data-verges"),{timeout:15000}).not.toBeNull();
+  await button(page,"Export").click();
+  await button(page,/Assetto Corsa/).click();
+  await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
+  const archive = page.waitForEvent("download");
+  await button(page,"Download ZIP").click();
+  const {unzipSync} = await import("fflate");
+  const files = unzipSync(new Uint8Array(await Bun.file(await (await archive).path()).arrayBuffer()));
+  const track = Buffer.from(files[Object.keys(files).find(name=>/tracks\/(\w+)\/\1\.kn5$/.test(name))!]);
+  for (const name of ["1GRAVEL_studio_edge_gravel_right","1KERB_studio_edge_kerb_left","1WALL_studio","nocol_barrier_left"])
+    expect(track.includes(name)).toBe(true);
+});
+
 test("a kink is reported, becomes a street corner with an exact radius and turns back into a point", async ({page}) => {
   await open(page);
   await page.context().setOffline(true);

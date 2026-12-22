@@ -3,6 +3,8 @@ import {ToolAction, ToolOptions, ToolValue} from "../editor/tools/ToolOptions";
 import {cornerInfo, CORNER_RADIUS, makeCorner, setCornerRadius} from "./corners";
 import {clamp, curveAt, distance} from "./curves";
 import {cut, cutKind, stretch} from "./cut";
+import {EDGE_WIDTH, type Sides} from "./edges";
+import {edgeWidth, setEdgeWidth} from "./roadEdges";
 import {foldEnds, jointAngle, smoothJoint} from "./joints";
 import {crossSection, patchPoint, patchSection, pointNumber, setStart, trace, type Layout} from "./layout";
 import {BANK, CORNER, WIDTH} from "./project";
@@ -20,9 +22,11 @@ const Key = ({children}: {children:string}) => <kbd className={styles.key} aria-
 const stepped = (value:number,by:number,step:number,[min,max]:readonly number[]) => clamp((Math.round(value/step+by*1e-6)+by)*step,min,max);
 const METRES = [1,1e5] as const, TILT = [-BANK,BANK] as const;
 
-/** Turn one size of the selected point or section by one notch. Null: this selection has no such size. Pure. */
-export function turned(plan:Layout, at:{point:number; section:number}, keys:"shift"|"ctrl"|"alt", by:number): Layout | null {
-  const {point,section:i} = at;
+/** Turn one size of the selected point or section by one notch. While its road edges are open, Shift sets the width
+ * of that strip. Null: this selection has no such size. Pure. */
+export function turned(plan:Layout, at:{point:number; section:number; edges?:Sides | null}, keys:"shift"|"ctrl"|"alt", by:number): Layout | null {
+  const {point,section:i,edges} = at;
+  if (keys==="shift" && edges) return setEdgeWidth(plan,i,edges,stepped(edgeWidth(plan,i,edges),by,.5,EDGE_WIDTH));
   if (point>=0) {
     const p = plan.nodes[point];
     if (keys==="ctrl") return patchPoint(plan,point,{width:stepped(p.width ?? plan.width,by,.5,WIDTH)});
@@ -134,23 +138,28 @@ function CutActions({model}: {model:Studio}) {
 function SelectionBar({model}: {model:Studio}) {
   const {plan,road,section,selectedNode:point,change} = model;
   const host = useRef<HTMLDivElement>(null), draft = useRef<Layout | null>(null);
+  const corner = point>=0 ? cornerInfo(plan,point) : null;
+  // The road beside a plain point belongs to its two sections.
+  const edges = point<0 || corner ? model.edgeSide : null;
   useBarWheel(host,(keys,by)=>{
     if (keys==="ctrlAlt") return false;
     // Notches can arrive faster than React draws. Continue from the last one.
-    const next = turned(draft.current ?? plan,{point,section},keys,by);
+    const next = turned(draft.current ?? plan,{point,section,edges},keys,by);
     if (next && change(next,true)) draft.current = next;
     return !!next;
   },()=>{
     if (draft.current) change(draft.current);
     draft.current = null;
   });
-  const p = plan.nodes[point], corner = point>=0 ? cornerInfo(plan,point) : null, shape = plan.nodes[section]?.curve;
+  const p = plan.nodes[point], shape = plan.nodes[section]?.curve;
   const {width,bank} = point>=0 ? {width:p.width ?? plan.width,bank:p.bank ?? 0} : crossSection(plan,section,.5);
   const size = (label:string,name:string,value:number,range:readonly [number,number],set:(v:number)=>void,step=1): ReactNode =>
     <span className={styles.group}><span className={styles.label}>{label}</span>
       <NumberBox label={name} value={value} min={range[0]} max={range[1]} step={step} suffix="m" set={set}/></span>;
   let shift: ReactNode = null;
-  if (corner) shift = size("Inside radius","Inside radius",corner.reduced ? Math.max(0,corner.radius) : wanted(model),CORNER,v=>change(setCornerRadius(plan,point,v)),.5);
+  if (edges) shift = size(edges==="both" ? "Edges" : edges==="left" ? "Left edge" : "Right edge","Edge width",edgeWidth(plan,section,edges),EDGE_WIDTH,
+    v=>change(setEdgeWidth(plan,section,edges,v)),.5);
+  else if (corner) shift = size("Inside radius","Inside radius",corner.reduced ? Math.max(0,corner.radius) : wanted(model),CORNER,v=>change(setCornerRadius(plan,point,v)),.5);
   else if (point<0 && shape.kind==="line") shift = size("Length","Section length",road.sections[section].length,METRES,v=>change(setLength(plan,section,v)));
   else if (point<0 && "sweep" in shape) shift = size(shape.kind==="spiral" ? "Start radius" : "Radius","Section radius",
     curveAt(road.sections[section],0).radius,METRES,v=>change(setRadius(plan,section,v)));

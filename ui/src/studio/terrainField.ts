@@ -1,6 +1,7 @@
 import {clamp} from "./curves";
 import {smooth, TERRAIN_LIMITS} from "./landscape";
 import {pitEdge,type Pit} from "./designCourse";
+import type {Edges} from "./edges";
 import type {RoadGuide, Row} from "./road";
 
 export interface GroundPoint {x:number; z:number; h:number}
@@ -8,17 +9,21 @@ export interface Bounds {x0:number; z0:number; x1:number; z1:number}
 interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number}
 interface Branch extends Bounds {from:number; to:number; left?:Branch; right?:Branch}
 
-/** One pair per row. Walk both sides with the pavement to the right, and cap open routes. Pure. */
+/** One pair per row. Walk both sides with the pavement to the right, and cap open routes.
+ * `beside` holds the entered road edges of the stretch that starts at each row. Pure. */
 export function roadBoundary(surface:RoadGuide,pit?:Pit) {
-  const points:GroundPoint[]=[], guide:Row[]=[];
-  for (const {rows} of surface.parts) {
+  const points:GroundPoint[]=[], guide:Row[]=[], beside:(Edges|undefined)[]=[];
+  for (const {rows,edges} of surface.parts) {
+    // Two sections share the row at their joint. The stretch from there on belongs to the second.
+    if (guide.length) beside[guide.length-1]=edges;
     for (let j=points.length ? 1 : 0;j<rows.length;j++) {
       const {left,right,h,rise}=rows[j];
       guide.push(rows[j]);
+      beside.push(edges);
       points.push({x:left.x,z:left.y,h:h+rise},pit ? pitEdge(pit,rows[j]) : {x:right.x,z:right.y,h:h-rise});
     }
   }
-  return {points,guide,...boundary(points)};
+  return {points,guide,beside:beside.some(Boolean) ? beside : undefined,...boundary(points)};
 }
 
 /** Reuse the same winding and end caps for the road, pit and outside of the verges. Pure. */

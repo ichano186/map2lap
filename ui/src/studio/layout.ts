@@ -1,5 +1,6 @@
 import {angle, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepThrough, unit,
   type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
+import {mirrored, type Edges} from "./edges";
 import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
 
@@ -8,6 +9,7 @@ export interface Knot extends Vec {
   curve: Curve; // outgoing segment
   width?: number;
   bank?: number;
+  edges?: Edges; // beside the outgoing segment
 }
 /** Anchor to the section's stable start ID, so editing earlier corners never moves this mark to a different bend. */
 export interface Level {node: number; t: number; h: number}
@@ -133,7 +135,7 @@ export function dissolve(plan: Layout, i: number): Layout {
   if (from < 0) return plan;
   const to = next(plan, from), a = plan.nodes[from], b = plan.nodes[to];
   if (a.curve.kind !== "corner") return plan;
-  const point: Knot = {...a, ...a.curve.at, curve: b.curve};
+  const point: Knot = {...a, ...a.curve.at, curve: b.curve, edges: b.edges};
   // Across the timing line the merged point takes the place of the first one.
   const nodes = plan.nodes.map((node, k) => k === Math.min(from, to) ? point : node);
   nodes.splice(Math.max(from, to), 1);
@@ -223,7 +225,7 @@ export function split(plan: Layout, i: number, t: number): Layout {
   }
   const nodes = plan.nodes.slice(), id = plan.nextId;
   const {width, bank} = crossSection(plan,i,t);
-  nodes.splice(i, 1, {...a, curve:left}, {...p, id, curve:end, width: a.width || b.width ? width : undefined, bank});
+  nodes.splice(i, 1, {...a, curve:left}, {...p, id, curve:end, width: a.width || b.width ? width : undefined, bank, edges: a.edges});
   const levels = plan.levels.map(k => k.node !== a.id ? k : k.t < t ?
     {...k, t: k.t/t} : {...k, node:id, t:(k.t-t)/(1-t)});
   return {...plan, nextId:id+1, nodes, levels};
@@ -275,7 +277,7 @@ function reversed(curve: Curve): Curve {
 export function reverse(plan: Layout): Layout {
   const nodes = plan.nodes.map((p, i) => {
     const before = plan.nodes[(i+plan.nodes.length-1)%plan.nodes.length];
-    return {...p, bank: p.bank && -p.bank, curve: reversed(before.curve)};
+    return {...p, bank: p.bank && -p.bank, curve: reversed(before.curve), edges: mirrored(before.edges)};
   }).reverse();
   if (isLap(plan)) nodes.unshift(nodes.pop()!);
   const levels = plan.levels.map(k => {

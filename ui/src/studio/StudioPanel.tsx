@@ -4,7 +4,9 @@ import {OptionSwitch} from "../components/OptionSwitch";
 import {curveAt, PHI, suggestedSweep, type Curve} from "./curves";
 import {makeCorner} from "./corners";
 import {add, applyCurve, blank, crossSection, dissolve, handles, movePoint, patchPoint, patchSection, next, pointNumber, reverse} from "./layout";
+import {edgeOf, EDGE_WIDTH, setEdge, type Edge, type Sides} from "./edges";
 import {BANK, WIDTH} from "./project";
+import {edgeWidth, edgeWorld, setEdgeWidth} from "./roadEdges";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
 import {NumberBox, Slider} from "./StudioFields";
@@ -34,6 +36,10 @@ const shapes = [
   ["arc","Arc","M2 16A13 13 0 0 1 28 16"],
   ["spiral","Spiral","M2 17C2 4 17 0 24 6S25 19 19 16Q15 14 18 11"],
 ] as const;
+
+const edgeSides = [["left","Left"],["right","Right"],["both","Both"]] as const;
+const edgeSurfaces = [["auto","Automatic"],["asphalt","Asphalt"],["gravel","Gravel"],["grass","Grass"]] as const;
+const switches = [["auto","Automatic"],["on","On"],["off","Off"]] as const;
 
 /** One titled group of controls, as in the Editor's sidebar. */
 function Group({title,label,actions,children}: {title:ReactNode; label:string; actions?:ReactNode; children:ReactNode}) {
@@ -273,6 +279,51 @@ function SectionSettings({model}: {model:Studio}) {
   </Group>;
 }
 
+/** Runoff, kerb and barrier beside the selected section, for one side or both. */
+function EdgeSettings({model}: {model:Studio}) {
+  const {plan,section:i,edgeSide:side,change} = model;
+  const world = edgeWorld(plan.fastDesign);
+  const choose = (value:Sides) => model.setEdgeSide(value===side ? null : value);
+  const body = (sides:Sides) => {
+    const edge = edgeOf(plan,i,sides), {left={},right={}} = plan.nodes[i].edges ?? {};
+    // Both sides together show a value only where they agree.
+    const mixed = (key:keyof Edge) => sides==="both" && left[key]!==right[key];
+    const set = (patch:Edge,live=false) => change(setEdge(plan,i,sides,patch),live);
+    const width = edgeWidth(plan,i,sides), resize = (value:number,live=false) => change(setEdgeWidth(plan,i,sides,value),live);
+    const toggle = (key:"kerb"|"barrier",label:string,hint:string) => <div className={styles.row} role="group" aria-label={label} title={hint}>
+      <span className={styles.name}>{label}</span>
+      <Seg className={styles.switch} choices={switches} value={mixed(key) ? null : edge[key]===undefined ? "auto" : edge[key] ? "on" : "off"}
+        onChoose={value=>set({[key]:value==="auto" ? undefined : value==="on"})}/>
+    </div>;
+    const tight = model.strips.some(s=>s.section===i && s.tight.length && (sides==="both" || s.side===sides));
+    return <>
+      <div className={styles.picker} role="group" aria-label="Surface">
+        {edgeSurfaces.map(([value,name])=><Pick key={value} name={name} on={!mixed("surface") && (edge.surface ?? "auto")===value}
+          onClick={()=>set({surface:value==="auto" ? undefined : value})}/>)}
+      </div>
+      <div className={styles.stack}>
+        <div className={styles.row}>Width
+          {[left,right].some((e,k)=>e.width!==undefined && sides!==(k ? "left" : "right")) &&
+            <button className={styles.small} title="Use the automatic width" onClick={()=>set({width:undefined})}>Reset</button>}
+          <NumberBox label="Runoff width" value={width} min={EDGE_WIDTH[0]} max={EDGE_WIDTH[1]} step={.5} suffix="m" set={resize}/>
+        </div>
+        <Slider label="Adjust runoff width" value={width} min={EDGE_WIDTH[0]} max={EDGE_WIDTH[1]} step={.5} set={resize}/>
+      </div>
+      {toggle("kerb","Kerb","Red and white kerb along the road")}
+      {toggle("barrier","Barrier","Guard rail or wall at the outside of the runoff")}
+      {tight && <p className={styles.tight}>Too wide in places. The runoff narrows where the plan shows a red line.</p>}
+      <p className={styles.note}>{world ? "Automatic follows the "+worlds[world].name+" design." :
+        "Automatic adds nothing here. A design with generated terrain brings its own edges."} Drag the outer line in the plan to change the width.</p>
+    </>;
+  };
+  return <Group title="Road edges" label="Road edges">
+    <div className={styles.thirds} role="group" aria-label="Side">
+      {edgeSides.map(([value,name])=><Pick key={value} name={name} on={side===value} onClick={()=>choose(value)}/>)}
+    </div>
+    {side && body(side)}
+  </Group>;
+}
+
 function PointSettings({model}: {model:Studio}) {
   const {plan, change, select, selectedNode:i} = model;
   const p = plan.nodes[i], corner = p.curve.kind==="corner" ? p.curve : null, at = corner?.at ?? p;
@@ -406,6 +457,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <TrackGroup model={model}/>
     <DrawGroup model={model}/>
     {selectedNode >= 0 ? <PointSettings model={model}/> : section >= 0 && <SectionSettings model={model}/>}
+    {section >= 0 && (selectedNode < 0 || plan.nodes[selectedNode].curve.kind==="corner") && <EdgeSettings model={model}/>}
     </>}
     {level && <section className={styles.block}>
       <div className={styles.row}><h3>Elevation</h3>

@@ -217,7 +217,26 @@ function overpasses({guide,spans}:Course,reserve:ReturnType<typeof footprints>) 
 
 type Sample=ReturnType<typeof terrainSampler>;
 type Lane=ReturnType<typeof roadside>;
-type Add=(p:Placement)=>void;
+type Add=(p:Placement,fixture?:boolean)=>void;
+
+/** Entered runoff is part of the road. Keep trees, houses and animals off it, right up to its outside. */
+function runoffs({verges}:TerrainSites,reserve:ReturnType<typeof footprints>) {
+  verges?.rows.forEach((a,k)=>{
+    const b=verges.rows[k+2];
+    if (!a.edge || !b || Math.max(a.rim,b.rim)<1) return;
+    // A rectangle over both ends of the stretch, from the road to the wider rim.
+    const d=Math.max(a.rim,b.rim)/2,dx=b.p.x-a.p.x,dz=b.p.z-a.p.z,length=Math.hypot(dx,dz)||1;
+    const x=(a.p.x+b.p.x)/2+(a.ux+b.ux)/2*d,z=(a.p.z+b.p.z)/2+(a.uz+b.uz)/2*d,w=length/2+.2;
+    reserve(x,z,Math.hypot(w,d),{w,d,c:dx/length,s:-dz/length},true);
+  });
+}
+
+/** Entered values and the width of the strip at one station beside the road. Pure. */
+function beside({verges,guide}:TerrainSites,s:number,side:number) {
+  if (!verges) return;
+  const {row,t}=roadAt(guide,s),a=verges.rows[2*row+side],b=verges.rows[2*row+side+2];
+  return {edge:a.edge,rim:a.rim+(b.rim-a.rim)*t};
+}
 
 /** Pitch each rail from its own two contact points. Gaps along the verges leave
  * stretches of the road open to the scenery, even on a closed loop. */
@@ -225,7 +244,10 @@ function equipment(lane:Lane,ground:Sample,sites:TerrainSites,bank:ModelSizes,
                    {world,seed}:FastDesign,side:number,room:number,add:Add) {
   const {rail,lamp}=SCENERY[world];
   const [length]=bank[rail].size,styles=railOptions(world);
-  const contact=(s:number,d:number)=>{
+  const contact=(s:number,offset:number,guard=false)=>{
+    const strip=beside(sites,lane.at(s,0).at,side),d=offset+(strip?.rim ?? 0);
+    // An entered barrier is a wall of its own here, and a barrier that is off leaves the outside open.
+    if (guard && strip?.edge?.barrier!==undefined) return null;
     const p=lane.at(s,d),h=ground(p.x,p.z);
     if (sites.course && occupied(sites.course,p.at,side,length)) return null;
     if (h===null || sites.nearest(p.x,p.z).d<d*.65) return null;
@@ -240,10 +262,10 @@ function equipment(lane:Lane,ground:Sample,sites:TerrainSites,bank:ModelSizes,
     const style=styles[Math.floor(roll()*styles.length)];
     const depth=Math.max(...style.map(key=>bank[key].size[2]));
     const offset=.72+depth/2;
-    let a=contact(start,offset);
+    let a=contact(start,offset,true);
     let first=true;
     for (let s=start+length;s<=stop;s+=length) {
-      const b=contact(s,offset);
+      const b=contact(s,offset,true);
       if (a && b) {
         const x=(a.x+b.x)/2,z=(a.z+b.z)/2;
         const dx=b.x-a.x,dz=b.z-a.z,dh=b.h-a.h,span=Math.hypot(dx,dz);
@@ -390,6 +412,7 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
       if (p.key===worlds[world].stand) standWidth=width;
       reserve(p.x,p.z,Math.max(width,depth)*p.scale/2);
     }
+    runoffs(sites,reserve);
     // On memory-constrained views leave at least three quarters for objects beyond the verges.
     const room=Math.ceil(capacity/(density ? 8 : 2));
     if (sites.sockets) {

@@ -54,7 +54,7 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
       maxGrade = Math.max(maxGrade,Math.abs(grade));
       return row;
     });
-    return {rows, radius, folds, tooTight:tight};
+    return {rows, radius, folds, tooTight:tight, edges:plan.nodes[i].edges};
   });
   return {parts,length,maxGrade,plan,road};
 }
