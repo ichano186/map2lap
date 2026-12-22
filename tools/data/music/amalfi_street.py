@@ -184,38 +184,178 @@ def vespa(m, name, paint="sun"):
     m.extend(part, (0., 0., 0.), np.array([[1., 0., 0.], [0., cos(lean), sin(lean)], [0., -sin(lean), cos(lean)]]))
 
 
-def bus(m):
-    """A blue country bus of the coast line, 9.6 m long, waiting in its bay. Nose towards -X."""
-    y0, y1, w = .42, 3.02, 1.2
-    n = 21
-    t = np.linspace(0., tau, 4*n+1)[:-1]
-    e = .22
-    ring = np.column_stack(((y0+y1)/2.+(y1-y0)/2.*np.sign(np.sin(t))*abs(np.sin(t))**e, w*np.sign(np.cos(t))*abs(np.cos(t))**e))
-    rows = []
-    for x, f in ((-4.78, .80), (-4.74, .90), (-4.62, .97), (-4.35, 1.), (-2., 1.), (2., 1.), (4.45, 1.), (4.68, .97), (4.78, .90)):
-        mid = (y0+y1)/2.
-        rows.append(np.column_stack((np.full(len(ring), x), mid+(ring[:, 0]-mid)*f, ring[:, 1]*f)))
-    loft(m, "sitablue", rows, close=True)
-    m.face("sitablue", rows[0][::-1], rows[0][::-1][:, [1, 0]])
-    m.face("sitablue", rows[-1], rows[-1][:, [1, 0]])
-    m.quad("glass", [(-4.83, 1.35, 1.02), (-4.83, 1.35, -1.02), (-4.80, 2.62, -1.0), (-4.80, 2.62, 1.0)][::-1])
-    m.quad("glass", [(-4.83, 1.35, 1.02), (-4.83, 1.35, -1.02), (-4.80, 2.62, -1.0), (-4.80, 2.62, 1.0)])
-    m.quad("glass", [(4.80, 1.5, 1.), (4.80, 1.5, -1.), (4.80, 2.5, -1.), (4.80, 2.5, 1.)])
-    m.quad("glass", [(4.80, 1.5, 1.), (4.80, 1.5, -1.), (4.80, 2.5, -1.), (4.80, 2.5, 1.)][::-1])
-    m.box("amber", (-4.82, 2.80, 0.), (.02, .20, 1.5))
+# The two axles and the arches above them share their centres. Nose towards -X, doors on the right (-Z).
+AXLES = (-3., 2.75)
+
+
+def _bus_wheel(m, x, s):
+    """Turn a tyre, its bead and a dished steel rim about the same axle. Dimensions along the axle are from the bus centre."""
+    wheel = kit.Part()
+    n = 12 if m.lod else 28
+    tyre = [(.0, .87), (.42, .87), (.47, .92), (.47, 1.14), (.435, 1.178), (.38, 1.19), (.29, 1.184), (.27, 1.15), (0., 1.15)]
+    rim = [(.285, 1.14), (.299, 1.19), (.27, 1.195), (.23, 1.164), (.145, 1.164), (.11, 1.19), (.09, 1.20), (0., 1.20)]
+    kit.lathe(wheel, "rubber", (0., 0., 0.), tyre if not m.lod else [tyre[i] for i in (0, 2, 3, 5, 8)], n)
+    kit.lathe(wheel, "steel", (0., 0., 0.), rim if not m.lod else [(.29, 1.19), (0., 1.19)], n)
+    if not m.lod:
+        for i in range(10):
+            t = i*tau/10.
+            for key, r, h, radius in (("dark", .20, 1.168, .031), ("chrome", .128, 1.19, .013)):
+                a = np.array([r*cos(t), h, r*sin(t)])
+                wheel.log(key, a-(0., .03, 0.), a, radius, 6, ends=True)
+        wheel.log("chrome", (0., 1.17, 0.), (0., 1.214, 0.), .083, 14)
+    m.extend(wheel, (x, .47, 0.), np.array([[1., 0., 0.], [0., 0., s], [0., -s, 0.]]))
+
+
+def _bus_skirt(m, s):
+    """Lower body panels stop at the curved wheel wells. The inner liners are behind the tyres."""
+    z = s*1.20
+    edge = -4.54
+    for x in AXLES:
+        a, b = x-.58, x+.58
+        m.quad("sitablue", [(edge, .38, z), (a, .38, z), (a, 1.10, z), (edge, 1.10, z)][::s])
+        edge = b
+        angles = np.linspace(pi, 0., 9 if m.lod else 21)
+        opening = [(a, .38, z), *((x+.58*cos(t), .47+.58*sin(t), z) for t in angles), (b, .38, z)]
+        for p, q in zip(opening, opening[1:]):
+            if q[0] > p[0]+1e-6:
+                m.quad("sitablue", [p, q, (q[0], 1.10, z), (p[0], 1.10, z)][::s])
+            m.quad("dark", [q, p, (*p[:2], s*.81), (*q[:2], s*.81)][::s])
+        kit.tube(m, "rubber", opening, .036, 6)
+        _bus_wheel(m, x, s)
+    m.quad("sitablue", [(edge, .38, z), (4.54, .38, z), (4.54, 1.10, z), (edge, 1.10, z)][::s])
+    # Baggage lockers between the axles; a raised latch and amber marker lights.
+    if not m.lod:
+        for x in np.linspace(-2.27, 2.02, 4):
+            m.box("dark", (x, .745, s*1.205), (.014, .64, .014))
+        for x in (-1.555, -.125, 1.305):
+            m.box("navy", (x, 1.005, s*1.215), (.22, .074, .032))
+            m.box("chrome", (x, 1.02, s*1.233), (.145, .025, .02))
+        for x in (-3.66, -2.13, 1.87, 3.43):
+            m.box("amber", (x, .54, s*1.214), (.104, .047, .035))
+
+
+def _bus_side(m, s):
+    """Seven deep blue windows with rubber surrounds, vents and a two-leaf door at either end of the kerb side."""
+    _bus_skirt(m, s)
+    z = s*1.20
+    # The window band and the livery meet at shared edges, including at a distance.
+    for key, a, b in (("sitablue", 1.10, 1.135), ("white", 1.135, 1.29), ("sitablue", 1.29, 1.37),
+                      ("navy", 1.37, 2.66), ("sitablue", 2.66, 2.74)):
+        m.quad(key, [(-4.54, a, z), (4.54, a, z), (4.54, b, z), (-4.54, b, z)][::s])
+    for a, b in zip(np.linspace(-4.54, 4.54, 8)[:-1], np.linspace(-4.54, 4.54, 8)[1:]):
+        if s < 0 and (a < -4. or b > 4.):
+            a, b = (-4.49, -3.69) if a < -4. else (3.45, 4.48)
+            m.box("rubber", ((a+b)/2., 1.51, -1.223), (b-a, 2.26, .054))
+            for x in ((3*a+b)*.25, (a+3*b)*.25):
+                m.box("coachglass", (x, 1.54, -1.259), ((b-a)/2.-.062, 2.08, .022))
+                if not m.lod:
+                    m.box("steel", (x, 1.3, -1.275), ((b-a)/2.-.036, .035, .02))
+            m.box("chrome", ((a+b)/2., .36, -1.22), (b-a, .06, .16))
+            continue
+        a, b = a+.046, b-.046
+        for key, y, top in (("coachglass", 1.425, 2.33), ("screen", 2.33, 2.595)):
+            m.quad(key, [(a, y, s*1.222), (b, y, s*1.222), (b, top, s*1.222), (a, top, s*1.222)][::s])
+        if not m.lod:
+            m.box("iron", ((a+b)/2., 2.33, s*1.233), (b-a, .025, .029))
+            m.box("iron", (a+.40, 2.46, s*1.233), (.027, .27, .03))
+    if not m.lod:
+        for x in (-4.10, -.25, 4.10):
+            m.box("amber", (x, 2.715, s*1.209), (.12, .044, .032))
+        if s > 0:
+            for y in np.arange(.58, 1.03, .065):
+                m.box("navy", (3.96, y, 1.211), (.93, .035, .028))
+
+
+def _destination(m):
+    """Amber dot matrix lettering seen through the top of the windscreen."""
+    letters = {"A": (14, 17, 31, 17, 17), "M": (17, 27, 21, 17, 17), "L": (16, 16, 16, 16, 31),
+               "F": (31, 16, 30, 16, 16), "I": (14, 4, 4, 4, 14)}
+    for j, char in enumerate("AMALFI"):
+        for row, bits in enumerate(letters[char]):
+            for k in range(5):
+                if bits & (1 << k):
+                    kit.pane(m, "amber", (.5+k-4-6*j+17.)*.034, 2.609-row*.032, -.026, .027, .025)
+
+
+def _bus_end(m, sign):
+    """Build the whole end facing out, from the bumper to the roof seam. Front and rear share the lower body pressing."""
+    front = sign < 0
+    p = kit.Part(m.lod)
+    glass = 1.19 if front else 1.55
+    kit.pane(p, "sitablue", 0., .38, 0., 2.06, glass-.38)
+    kit.pane(p, "navy", 0., glass, 0., 2.06, 2.68-glass)
+    kit.pane(p, "sitablue", 0., 2.68, 0., 2.06, .06)
+    kit.pane(p, "coachglass", 0., glass+.055, -.018, 1.94, 2.43-glass-.055)
+    kit.pane(p, "screen", 0., 2.43, -.018, 1.94, .19)
+    p.box("rubber", (0., .49, -.039), (2.18, .19, .145))
+    p.box("white", (0., .567, -.116), (2.09, .018, .027))
+    p.box("white", (0., .705, -.03), (.50, .115, .055))
     for s in (-1, 1):
-        m.box("white", (0., 1.22, s*1.205), (9.0, .16, .012))
-        for k in range(6):
-            q = [(-3.6+1.33*k, 1.45, s*1.212), (-2.42+1.33*k, 1.45, s*1.212), (-2.42+1.33*k, 2.52, s*1.212), (-3.6+1.33*k, 2.52, s*1.212)]
-            m.face("glass", q if s > 0 else q[::-1], [(p[0], p[1]) for p in q])
-        for x in (-3.0, 2.75):
-            wheel(m, x, .48, s*1.06, .48, .27)
-            kit.tube(m, "dark", [(x+.56*cos(a), .48+.56*sin(a), s*1.19) for a in np.linspace(0., pi, 6 if m.lod else 17)], .05, 6)
-        m.blob("white", (-4.80, .86, s*.86), .13, (.3, 1., 1.))
-        m.box("flag", (4.79, .95, s*.95), (.03, .35, .14))
-        kit.tube(m, "dark", [(-4.7, 2.45, s*1.1), (-4.95, 2.4, s*1.36), (-4.95, 1.95, s*1.38)], .02, 5)
-        m.box("dark", (-4.95, 2.05, s*1.39), (.04, .36, .2))
-    m.box("dark", (0., .40, 0.), (8.6, .2, 2.2))
+        p.box("majblue", (s*.225, .705, -.065), (.042, .114, .016))
+        if front:
+            p.box("navy", (s*.793, .829, -.03), (.43, .23, .085))
+            p.box("white", (s*.752, .846, -.078), (.29, .125, .036))
+            p.box("amber", (s*.955, .846, -.078), (.068, .14, .033))
+            if not m.lod:
+                p.box("chrome", (s*.762, .748, -.08), (.31, .018, .036))
+                p.beam("rubber", (s*.39, 1.218, -.059), (s*.39+.21, 1.485, -.060), .019, .025)
+                p.box("iron", (s*.39+.08, 1.46, -.063), (.73, .024, .031))
+        else:
+            p.box("navy", (s*.891, 1.026, -.034), (.186, .81, .08))
+            for i, key in enumerate(("flag", "white", "amber", "flag")):
+                p.box(key, (s*.891, .764+i*.174, -.08), (.128, .138, .05))
+    if not m.lod:
+        for i in range(4 if front else 8):
+            kit.pane(p, "navy", 0., .825+.058*i, -.024, 1.04 if front else 1.34, .032)
+        if front:
+            _destination(p)
+            p.box("chrome", (0., 1.103, -.035), (1.64, .035, .066))
+            for s in (-1, 1):
+                kit.tube(p, "iron", [(s*1.01, 2.47, 0.), (s*1.35, 2.44, -.13), (s*1.37, 2.33, -.16), (s*1.37, 2.04, -.16)], .027, 7)
+                p.box("navy", (s*1.37, 2.085, -.165), (.196, .36, .12))
+                p.box("steel", (s*1.37, 2.085, -.093), (.15, .31, .03))
+        else:
+            p.box("white", (0., 1.43, -.022), (1.54, .06, .05))
+            p.box("flag", (0., 2.65, -.025), (.63, .042, .052))
+    m.turned(p, sign*pi/2., (sign*4.78, 0., 0.))
+
+
+def _rim(y, inset):
+    """Octagonal ring of the coach in plan. Pure."""
+    x, z = 4.78-inset, 1.20-inset
+    return np.array([(-x, y, -z+.17), (-x, y, z-.17), (-x+.24, y, z), (x-.24, y, z),
+                     (x, y, z-.17), (x, y, -z+.17), (x-.24, y, -z), (-x+.24, y, -z)])
+
+
+def bus(m):
+    """A blue coast bus with two glass doors, radiused roof, engine vents and destination board."""
+    for s in (-1, 1):
+        _bus_side(m, s)
+        _bus_end(m, s)
+    # The chamfers connect both ends to the sides. The horizontal rings are counter-clockwise from above.
+    for y, h, key in ((.38, 1.37, "sitablue"), (1.37, 2.66, "navy"), (2.66, 2.74, "sitablue")):
+        bottom, top = _rim(y, 0.), _rim(h, 0.)
+        for k in (1, 3, 5, 7):
+            j = (k+1) % 8
+            m.quad(key, [bottom[k], bottom[j], top[j], top[k]])
+    bottom = _rim(2.74, 0.)
+    for y, inset in ((2.87, .018), (2.96, .09), (3.0, .19)):
+        top = _rim(y, inset)
+        for k in range(8):
+            j = (k+1) % 8
+            m.quad("sitablue" if y < 2.96 else "white", [bottom[k], bottom[j], top[j], top[k]])
+        bottom = top
+    m.quad("white", bottom)
+    m.box("dark", (0., .69, 0.), (9.17, .78, 1.64))
+    m.box("white", (.8, 3.08, 0.), (3.25, .19, 1.72))
+    m.box("steel", (-2.46, 3.035, 0.), (.96, .10, 1.31))
+    if not m.lod:
+        for s in (-1, 1):
+            m.box("navy", (.80, 3.08, .863*s), (2.93, .069, .026))
+            kit.lathe(m, "steel", (.80+.82*s, 3.17, 0.), [(.64, 0.), (.64, .04), (.58, .04), (.58, 0.)], 20)
+            kit.lathe(m, "iron", (.80+.82*s, 3.18, 0.), [(.6, 0.), (0., 0.)], 20)
+            for x in np.linspace(-.44, .44, 8):
+                m.box("steel", (.80+.82*s+x, 3.206, 0.), (.041, .023, .75))
 
 
 def stand(m, name, cloth=("lemoncloth", "white"), kind="lemons"):

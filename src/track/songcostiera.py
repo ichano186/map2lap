@@ -14,7 +14,7 @@ from PIL import Image, ImageDraw
 from app.paths import ROOT
 from scenery import treefx
 from track import songalpine as mountain
-from track import songalpinefarm, songbuild, songdesign, songkarst, songorbit
+from track import songalpinefarm, songamalfiroad, songbuild, songdesign, songkarst, songorbit
 
 STEEPEST = 1.6  # Bedded limestone, held in place by macchia and old terrace walls.
 # Dry grass, limestone, pebbles and bare earth, the leaf litter under the macchia.
@@ -32,7 +32,14 @@ STREET, LEDGE = 16., 1.2
 BEACH = 30.
 # Half the length of the mountain over a road tunnel, as in Ha Long.
 TUNNEL = songkarst.TUNNEL
-CONFIG = songkarst.CONFIG.replace("halong", "amalfi")
+
+
+def coast_config(config):
+    """Use Amalfi's material names for the grass mask, including the village basalt paving. Pure."""
+    return config.replace("halong_slabs", songamalfiroad.NAMES[songamalfiroad.BASALT]).replace("halong", "amalfi")
+
+
+CONFIG = coast_config(songkarst.CONFIG)
 # (model, lowest and highest height in metres) on the land's slopes, and their shares.
 CANOPY = (("amalfi_pine", 9., 15.), ("amalfi_cypress", 7., 13.), ("amalfi_olive", 3.6, 5.8), ("amalfi_macchia", 1.3, 3.),
           ("amalfi_broom", 1., 2.), ("amalfi_oleander", 1.8, 3.2), ("amalfi_pear", 1.2, 2.4), ("amalfi_agave", .9, 1.7))
@@ -268,15 +275,17 @@ def finish(base, dx, dz):
 
 
 @lru_cache(maxsize=None)
-def _height(name):
-    """The Blender plant's height in metres from its packed mesh."""
-    return treefx.read_bin(Path(ROOT, "assets/music", name+".bin"))["height"]
+def plant_bounds(name):
+    """TreeFX height, lowest leaf and crown radius in metres. A distant spray can be wider than the close-up leaves."""
+    tree = treefx.read_bin(Path(ROOT, "assets/music", name+".bin"))
+    points = np.concatenate([p["pos"] for lod in tree["lods"] for p in lod["parts"]])
+    return tree["height"], float(points[:, 1].min()), float(np.hypot(points[:, 0], points[:, 2]).max())
 
 
 def plant(name, pos, size, rng):
     """One TreeFX placement of a plant size metres high at pos. Pure given rng."""
     return {"model": name, "pos": [round(float(v), 2) for v in pos], "angle": int(rng.integers(360)),
-            "size": round(size/_height(name), 3), "width": 1.}
+            "size": round(size/plant_bounds(name)[0], 3), "width": 1.}
 
 
 def trees(x, z, y, clearance, weights, plan, seed):

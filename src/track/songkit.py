@@ -1,8 +1,8 @@
 """One village kit as one CSP library: its paints, three levels of detail and the file its Lua script reads.
 
-A house wears up to thirty paints. Plain colours therefore share one palette sheet, and beyond the last detail distance
-the whole model wears that sheet, so a village on the far shore costs one draw call per house. Ha Long and Amalfi each
-have a Kit; songhalongkit adds the limestone that both use.
+A house wears up to thirty paints. Plain colours share one palette sheet. The farthest view uses the palette or a
+baked facade, keeping the cost to one draw call per house. Ha Long and Amalfi each have a Kit. songhalongkit adds
+the limestone that both use.
 """
 
 from functools import lru_cache
@@ -179,6 +179,10 @@ class Kit:
         near, far = next((d for name, d in self.reach.items() if role.startswith(name)), self.street)
         return [round(near*scale), round(far*scale)]
 
+    def shadowless(self, name):
+        """Paints of this model and level that receive light but cast no shadow. Pure."""
+        return ()
+
     def library(self, ext, rows, extra, **scene):
         """Write the models that rows use to ext/map2lap_<world>.kn5, and rows with scene's values for the Lua script.
 
@@ -187,10 +191,15 @@ class Kit:
         for role in sorted({r[0] for r in rows}):
             songbuild.checkpoint()
             for name, parts in self.meshes(role, shop, extra):
+                no_shadow = {shop.index.get(key) for key in self.shadowless(name)}
                 for material, p, n, uv, t in parts:
                     # The Lua script finds what glows by this name and lights it after dark.
                     part = "glow" if material == shop.index.get("glow") else material
-                    root.children += songalpinepit._mesh(f"nocol_{self.world}_{name}_{part}", material, p, uv, t, n)
+                    nodes = songalpinepit._mesh(f"nocol_{self.world}_{name}_{part}", material, p, uv, t, n)
+                    if material in no_shadow:
+                        for node in nodes:
+                            node.cast_shadows = 0
+                    root.children += nodes
         kn5.write(ext/f"map2lap_{self.world}.kn5", list(shop.images.items()), shop.materials, root)
         data = [r+self.distances(r[0], float(np.linalg.norm(r[4:7]))) for r in rows]
         (ext/"map2lap_coast.lua").write_bytes(Path(__file__).with_name("map2lap_coast.lua").read_bytes())

@@ -26,7 +26,7 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Morocco | `track/songatlas.py` (Atlas relief, dry washes and TreeFX oases), `songmorocco.py` (bay, villages, markets, arches and pit), `map2lap_morocco.lua` (model instances) |
 | Favelas | `track/songtijuca.py` (granite domes and forest), `songasfalto.py` (patched asphalt, setts and gutters), `songfavelas.py` (street, garages and timing), `songbairros.py` (plots and plants), `songpostes.py` (wires and lamps), `map2lap_favelas.lua` (instances) |
 | Ha Long | `track/songkarst.py` (coast, sea level, rice terraces, stations of tunnels and arches), `songhalongbay.py` (limestone towers, tunnel mountain, boats, water), `songhalong.py` (villages, wayside, lamps, pit and timing), `songhalongroad.py` (asphalt, patches and concrete slabs), `songhalongkit.py` + `songhalongpaint.py` (limestone, model library and paints), `map2lap_halong.lua` (sea, fields, haze) |
-| Amalfi | `track/songcostiera.py` (cliff, sea on one side, beaches, macchia), `songamalfi.py` (stacked villages, lemon terraces, wayside, fleet, pit and timing), `songamalfiroad.py` (asphalt and basalt cobbles), `songamalfipaint.py`, `map2lap_amalfi.lua` (sea, haze) |
+| Amalfi | `track/songcostiera.py` (cliff, sea on one side, beaches, macchia), `songamalfi.py` (stacked villages, lemon terraces, wayside, fleet, pit and timing), `songamalfifar.py` (distant house façades), `songamalfiroad.py` (asphalt and basalt cobbles), `songamalfipaint.py`, `map2lap_amalfi.lua` (sea, haze) |
 | Both coasts | `track/songkit.py` (a village's model library with three levels of detail), `map2lap_coast.lua` (instances, rocking hulls, lamps after dark, wind) |
 | Norway | `track/songnorway.py` (sea, lakes, mountains, water's bed), `songnorwaycoast.py` (which side the water lies on, where bridges, tunnels and villages stand), `songnorwaybridge.py` (bridges and tunnels), `songnorwayside.py` (rails, snowbanks, villages, boats, lamps), `songnorwaykit.py` (models and paints), `songnorwaypit.py` (pit, start and finish gates), `songnorwayroad.py` (asphalt), `songnorwaytrees.py`, `map2lap_norway.lua` (instances, swell, windows, lighthouse), `map2lap_norwaysky.lua` (dusk, northern lights, haze, water) |
 | Touge | `track/songtouge.py` (hillside, cedar forest, yellow centre line, gutter), `songtougesites.py` (level places for buildings and lookouts), `songtougeside.py` (rails, walls, signs, village, lamps and timing), `map2lap_touge.lua` (instances), `map2lap_tougesky.lua` (town lights on the plain) |
@@ -189,8 +189,13 @@ The offline asset pack, application and browser bundle must come from the same c
   function of the distance to the road alone, evaluated on both grids, so land and sea meet without a step. The carver may
   add buttresses but only shallow gullies, or its gorges would fall below the road. Houses stand on the slope through
   `Coast.perch`: the floor at the ground under the front, the back in the hill, eight metres of foundation in the open.
-  The rocks and the tunnel are Ha Long's with a tint (`songhalongkit.Rocks`). A pane of a house needs the paint `glass`,
-  and nothing else in a house may wear it: `songrooms` pairs the panes of both levels of detail.
+  The rocks and the tunnel are Ha Long's with a tint (`songhalongkit.Rocks`). `songrooms` pairs the `glass` panes of
+  the two detailed models. Keep window openings at the same positions and reserve that paint for glass.
+  `songamalfifar` projects the second model onto four walls and a roof. The distant walls end at the glass so the
+  night pass can fade out over them. Plaster defines the roof height. The texture mipmaps average out distant
+  shutters and bars. Only the larger surfaces cast shadows on nearby buildings.
+  `_clear_road` checks the combined TreeFX list against both verges, pavements and the full pit apron. It checks all
+  crown sizes and keeps trees on the hills above tunnels. GrassFX separately needs the basalt in its occlusion list.
 - Touge is a night design, although `songscenery.DAYLIGHT` lists it: that list only means "no neon, own pit and gates".
   Its gutter `1ROAD_touge_gutter_` is driveable, 10 cm deep with flanks a tyre climbs. The terrain below it uses the
   deeper `songtouge.LAWN`. `songtougesites` grades the ground for buildings before the cedars are planted. Rails and

@@ -64,7 +64,8 @@ def sheet(m, key, points, uv=None, two=False, smooth=True, down=False):
                 corners, mapped = corners[1:], mapped[1:]
             elif np.linalg.norm(corners[2]-corners[3]) < 1e-6:
                 corners, mapped = corners[:3], mapped[:3]
-            if not flip:
+            # Row by column runs counter-clockwise seen from above. AC draws only that side.
+            if flip:
                 corners, mapped = corners[::-1], mapped[::-1]
             m.face(key, corners, mapped, smooth)
             if two:
@@ -90,10 +91,11 @@ def tube(m, key, path, radius, sides=8, caps=True):
     run = np.r_[0., np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
     for j in range(len(p)-1):
         for i in range(sides):
-            q = [(j, i), (j+1, i), (j+1, i+1), (j, i+1)]
+            # Ring tangent crossed with the path points away from the core. AC culls the reverse.
+            q = [(j, i), (j, i+1), (j+1, i+1), (j+1, i)]
             m.face(key, [rings[k] for k in q], [(t[k[1]]*r[j], run[k[0]])[::1 if key in GRAIN else -1] for k in q], True)
     if caps:
-        for ring, order in ((rings[0], 1), (rings[-1], -1)):
+        for ring, order in ((rings[0], -1), (rings[-1], 1)):
             m.face(key, ring[:-1][::order], np.column_stack((np.cos(t[:-1]), np.sin(t[:-1])))[::order]*r[0])
 
 
@@ -136,7 +138,8 @@ def wall(m, key, x0, x1, y0, y1, z, holes=(), depth=.2, base=None):
         a, b, c, d, e = x-w/2., x+w/2., sill, sill+h, z+depth
         for q in ([(a, c, z), (a, c, e), (a, d, e), (a, d, z)], [(b, c, e), (b, c, z), (b, d, z), (b, d, e)],
                   [(a, d, z), (a, d, e), (b, d, e), (b, d, z)], [(a, c, e), (a, c, z), (b, c, z), (b, c, e)]):
-            m.quad(key, q)
+            # The observer sees the inside of a reveal through the opening.
+            m.quad(key, q[::-1])
 
 
 def pane(m, key, x, y, z, w, h):
@@ -342,7 +345,7 @@ def gable_roof(m, w, d, y, rise, key="tiles", over=.55, trim="lime", x=0., z=0.,
 def gable(m, key, w, y, rise, z, face=-1):
     """The triangle of wall under a pitched roof whose ridge runs along X, at x = z facing outwards."""
     corners = [(z, y, -w/2.), (z, y+rise, 0.), (z, y, w/2.)]
-    if face > 0:
+    if face < 0:
         corners = corners[::-1]
     p = np.array(corners)
     m.face(key, p, np.column_stack((p[:, 2], p[:, 1])))

@@ -7,21 +7,49 @@ stands, with boats and sea stacks in the water. The ground is songcostiera's; pl
 
 import numpy as np
 
-from track import (songalpine, songamalfipaint, songbuild, songcostiera, songhalong, songhalongbay, songhalongkit, songlandscape,
+from track import (songalpine, songamalfifar, songamalfipaint, songbuild, songcostiera, songhalong, songhalongbay, songhalongkit, songlandscape,
                    songmorocco, songorbit, songpostes, songrails, songrooms, songscenery, songstructures, songtown)
 
 UP = songtown.UP
 GLOW = ("window", "shoplight", "bulb", "bulb_red", "bulb_blue", "bulb_green")
 HOMES = ("casa", "hotel")
-# Metres to which the full model and its first copy show, by the start of the role's name.
+# Metres to the full and textured models. Even after the incoming 8% margin and a 12 m camera step, a driver at
+# 250 km/h sees the shop fronts and bus at full detail for nearly two seconds before passing them.
 DISTANCES = {"needle": (240, 800), "stack": (280, 950), "fin": (240, 800), "islet": (130, 420), "dome": (260, 900), "wall": (280, 950),
-             "table": (260, 900), "arch": (300, 900), "tunnel": (420, 1100), "casa": (75, 330), "hotel": (110, 520), "church": (170, 700),
-             "tower": (150, 600), "garage": (110, 420), "timing": (160, 600), "yacht": (110, 480), "ferry": (170, 700), "gozzo": (55, 220),
-             "runabout": (60, 240), "macera": (80, 420), "luminaria": (110, 420), "lido": (90, 340)}
+             "table": (260, 900), "arch": (300, 900), "tunnel": (420, 1100), "casa": (155, 540), "hotel": (190, 680), "church": (220, 780),
+             "tower": (190, 700), "garage": (175, 560), "timing": (180, 640), "yacht": (150, 540), "ferry": (210, 760), "gozzo": (95, 320),
+             "runabout": (100, 320), "macera": (130, 500), "luminaria": (160, 520), "lido": (140, 450), "bus": (150, 420),
+             "cinquecento": (105, 290), "ape": (100, 280), "stand": (110, 320), "terrazza": (130, 360), "pier": (145, 460)}
+
+
+class Amalfi(songhalongkit.Rocks):
+    """Keep shadows of the building and its roof steady when small details change level."""
+
+    def meshes(self, role, shop, extra):
+        """Use a mipmapped elevation instead of thousands of tiny pieces on the far hillside."""
+        if not role.startswith("casa"):
+            yield from super().meshes(role, shop, extra)
+            return
+        yield role, self.pieces(role, shop)
+        yield role+"lod", self.pieces(role+"lod", shop)
+        model, dds = songamalfifar.house(self, role)
+        key = self.world+"_"+role+"far"
+        image = key+".dds"
+        material = shop.add(key, songalpine._material(key, image), {image: dds})
+        yield role+"far", [(material, *model)]
+
+    def shadowless(self, name):
+        """Slats, window bars, blossom and bulbs are narrower than a sun shadow texel at street distances. Pure."""
+        if name.startswith((*HOMES, "garage", "church", "tower")) and not name.endswith("far"):
+            return "glow", "palette", "greenpaint", "bluepaint", "whitepaint", "redpaint"
+        return ("glow",)
+
+
 # The stone of the Ha Long towers in the cream of this coast.
-KIT = songhalongkit.Rocks("amalfi", songamalfipaint, GLOW, DISTANCES, (45, 180), HOMES, tint=(1.14, 1.08, .98))
+KIT = Amalfi("amalfi", songamalfipaint, GLOW, DISTANCES, (90, 245), HOMES, tint=(1.14, 1.08, .98))
 # Every light and shader block of Ha Long applies here to the materials of the same name. The lamps are bulbs, not silk.
-CONFIG = songhalong.CONFIG.replace("halong", "amalfi").replace("HALONG", "AMALFI").replace("Ha Long", "Amalfi").replace("1, 0.55, 0.24", "1, 0.72, 0.42")
+CONFIG = songcostiera.coast_config(songhalong.CONFIG).replace(
+    "HALONG", "AMALFI").replace("Ha Long", "Amalfi").replace("1, 0.55, 0.24", "1, 0.72, 0.42")
 
 SHOPS = ("casa1", "casa2", "casa3", "casa5", "casa6", "casa7", "casa9", "casa10", "casa11")
 QUIET = ("casa4", "casa8", "casa12")
@@ -128,6 +156,29 @@ def _street(coast, kerb, zone, inland, rng):
         coast.lamps.append(foot+3.36*UP-.9*frame[2])
 
 
+def _bus_pose(kerb, at):
+    """Pitch a coach to the pavement under its axles. Return (foot, frame), or None on a tight bend. Pure."""
+    # Local X goes from nose to tail. The axle centres of the Blender model are at -3 and +2.75 m.
+    # The lamps stand 70 cm from the rim. Leave room for their posts and for the mirrors either side.
+    def axle(x):
+        point, frame, _, _ = kerb.at(at-x)
+        return point+2.55*frame[2]+.26*UP
+
+    front, back = axle(-3.), axle(2.75)
+    # Reject a clipped kerb end or a bend that shortens the 5.75 m wheelbase by more than a tyre's width.
+    if np.linalg.norm(back-front) < 5.5:
+        return None
+    along = songstructures._unit(back-front)
+    side = songstructures._unit(np.cross(along, UP))
+    origin = front+3.*along
+    for x in (-4.95, 0., 4.9):
+        point, frame, walk, _ = kerb.at(at-x)
+        out = (origin+x*along-point)@frame[2]
+        if out < 2.25 or out > walk-1.55:
+            return None
+    return origin, np.stack((along, np.cross(side, along), side))
+
+
 def _parked(coast, kerb, zone, rng):
     """Vespas, little cars and an Ape on the pavement, nose to tail along the kerb, and the bus at its stop."""
     a, b = np.interp(zone, kerb.d, kerb.run)
@@ -140,8 +191,11 @@ def _parked(coast, kerb, zone, rng):
             continue
         turn = frame*[[-1.], [1.], [-1.]] if kerb.sign > 0 else frame
         if at > bus:
-            bus = np.inf
-            if walk > 5. and coast.place("bus", point+1.65*frame[2]+.26*UP, turn, 1.3):
+            # Use two metres of the 14 m stop for the rear overhang. Its bumper reaches 4.91 m back,
+            # just enough to clip the last scooter or small car at the shortest parking interval.
+            pose = _bus_pose(kerb, at+2.)
+            if pose and coast.place("bus", *pose, 1.3):
+                bus = np.inf
                 at += 14.
                 continue
         role = next(cars)
@@ -488,13 +542,50 @@ def _parapet(pit, rim, sign, material):
     return songrails._panels("amalfi", "parapet_"+("left" if sign < 0 else "right"), material, path)
 
 
+def _clear_road(plants, pit, sides, walk):
+    """Keep the entire rotating crown off every leg, including the pit apron and the pavements. Pure."""
+    if not plants:
+        return []
+    deck = pit.deck
+    c, right = deck.centre, deck.right
+    limits = np.stack([np.linalg.norm((side-c)[:, [0, 2]], axis=1) for side in sides], axis=1)+walk
+    # A narrow verge can end inside the row of garages. Protect the full paved taper on the pit side alone.
+    limits[:, 1] = np.maximum(limits[:, 1], deck.width+pit.width(deck.distance))
+    low = np.minimum.reduce([c[:, 1], *(side[:, 1] for side in sides)])
+    high = np.maximum.reduce([c[:, 1], *(side[:, 1] for side in sides)])+songhalongbay.OVERHEAD
+    x, y, z = np.asarray([p["pos"] for p in plants]).T
+    size = np.asarray([p["size"] for p in plants])
+    height, foot, reach = np.asarray([songcostiera.plant_bounds(p["model"]) for p in plants]).T*size
+    # 35 cm covers the two-metre spacing of the road rows, rounding of placements and sway in the wind.
+    radius = reach*np.asarray([p["width"] for p in plants])+.35
+    widest = radius.max()
+    clear = np.ones(len(x), bool)
+    # Cull whole stretches in plan before comparing crowns with individual cross sections. On a hairpin both
+    # arms matter, whereas plants above the roof of a tunnel or below a bridge can stay.
+    for start in range(0, len(c), 64):
+        s = slice(start, start+64)
+        cx, _, cz = c[s].T
+        span = limits[s].max()+widest
+        i = np.flatnonzero(clear & (x > cx.min()-span) & (x < cx.max()+span) & (z > cz.min()-span) & (z < cz.max()+span))
+        if not len(i):
+            continue
+        dx, dz = x[i, None]-cx, z[i, None]-cz
+        width = np.where(dx*right[s, 0]+dz*right[s, 2] > 0., limits[s, 1], limits[s, 0])
+        beside = dx*dx+dz*dz < (width+radius[i, None])**2
+        across = (y[i, None]+height[i, None] >= low[s]) & (y[i, None]+foot[i, None] < high[s])
+        clear[i] = ~np.any(beside & across, axis=1)
+    return [p for p, keep in zip(plants, clear) if keep]
+
+
 def build(ext, pit, left, right, zones, plan, seed, first_material):
     """Write the shared models with all their places, and return the parts that belong in the track file: (materials,
     images, nodes). Completes the TreeFX list in plan."""
     sides = left, right
     coast, bent, discs = settle(pit, sides, zones, plan, seed)
     songhalong.clear_trees(plan, coast.plots+[(x, z, r) for x, z, r, _ in discs])
-    plan["trees"] += coast.plants+_greenery(coast.rocks, bent, pit, seed)
+    plants = plan["trees"]+coast.plants+_greenery(coast.rocks, bent, pit, seed)
+    walk = pavement(pit.deck.distance, zones, plan.get("room", songscenery.FIELD))
+    plan["trees"] = _clear_road(plants, pit, sides, walk)
     x, z = plan["terrain"][:2]
     rows = coast.rocks+coast.rows
     KIT.library(ext, rows, bent, sea=round(plan["sea"], 3), bounds=[float(v) for v in (x[0], z[0], x[-1], z[-1])], music=plan.get("music"))

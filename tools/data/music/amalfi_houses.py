@@ -42,8 +42,8 @@ def arcade(m, key, x0, x1, y0, y1, z, arches, depth=.35, trim=None):
         ring = np.concatenate(([[a, sill]], curve, [[b, sill]]))
         run = np.r_[0., np.cumsum(np.linalg.norm(np.diff(ring, axis=0), axis=1))]
         for k, (p, q) in enumerate(zip(ring, ring[1:])):
-            m.face(key, [(p[0], p[1], z), (p[0], p[1], z+depth), (q[0], q[1], z+depth), (q[0], q[1], z)],
-                   [(0., run[k]), (depth, run[k]), (depth, run[k+1]), (0., run[k+1])], 0 < k < len(ring)-2)
+            m.face(key, [(p[0], p[1], z), (q[0], q[1], z), (q[0], q[1], z+depth), (p[0], p[1], z+depth)],
+                   [(0., run[k]), (0., run[k+1]), (depth, run[k+1]), (depth, run[k])], 0 < k < len(ring)-2)
         m.face(key, [(b, sill, z), (a, sill, z), (a, sill, z+depth), (b, sill, z+depth)], [(0., 0.), (w, 0.), (w, depth), (0., depth)])
         if trim and not m.lod:
             kit.tube(m, trim, np.column_stack((ring, np.full(len(ring), z-.02))), .07, 6)
@@ -51,47 +51,121 @@ def arcade(m, key, x0, x1, y0, y1, z, arches, depth=.35, trim=None):
     kit.wall(m, key, edge, x1, y0, y1, z)
 
 
-def shell(m, paint, w, d, top, side=None, base="stone", low=.5):
-    """The side and back walls, standing on a rubble plinth that goes FOOT into the hill."""
-    x = w/2.
-    for s in (-1, 1):
-        for key, a, b, out in ((side or paint, low, top, 0.), (base, -FOOT, low, .05)):
-            p = [(s*(x+out), a, -out), (s*(x+out), a, d), (s*(x+out), b, d), (s*(x+out), b, -out)]
-            p = p if s > 0 else p[::-1]
-            m.face(key, p[::-1], [(q[2], q[1]) for q in p[::-1]])
-    m.quad(side or paint, [(-x, low, d), (x, low, d), (x, top, d), (-x, top, d)])
-    m.quad(base, [(-x, -FOOT, d), (x, -FOOT, d), (x, low, d), (-x, low, d)])
-    m.quad(base, [(x, -FOOT, -.05), (-x, -FOOT, -.05), (-x, 0., -.05), (x, 0., -.05)])
+def _cellar(m, span, top):
+    """A retaining wall cut into the slope. The grilles sit high enough to show even on a half-buried foundation."""
+    n = max(1, round(span/3.3))
+    xs = ((np.arange(n)+.5)/n-.5)*span
+    r, spring, sill = .61, -1.23, -2.05
+    # The upper courses are lighter dressed stone. Below the arches piers break up the full downhill face.
+    kit.wall(m, "drystone", -span/2., span/2., -FOOT, -3.1, -.05)
+    arcade(m, "stone", -span/2., span/2., -3.1, top, -.05, [(x, sill, 2*r, spring+r-sill) for x in xs], .25)
+    for y, h in ((top-.09, .18), (-3.10, .22)):
+        m.box("stone", (0., y, -.105), (span+.12, h, .19))
+    for k in range(n+1):
+        m.box("drystone", ((k/n-.5)*(span-.34), -5.56, -.10), (.34, 4.88, .21))
+    for x in xs:
+        kit.pane(m, "iron", x, sill, .20, 2*r, spring+r-sill)
+        m.box("stone", (x, sill-.065, -.08), (1.66, .13, .32))
+        if m.lod:
+            continue
+        for sign in (-1, 1):
+            m.box("drystone", (x+sign*(r+.09), (sill+spring)/2., -.095), (.18, spring-sill, .13))
+        # Tapered arch stones and a proud central keystone, with an iron grille behind the reveal.
+        for k in range(9):
+            a, b = k*pi/9., (k+1)*pi/9.
+            outer = r+(.26 if k == 4 else .18)
+            z = -.19 if k == 4 else -.16
+            front = [(x+u*cos(t), spring+u*sin(t), z) for u, t in ((r, a), (r, b), (outer, b), (outer, a))]
+            m.quad("stone" if k == 4 else "drystone", front)
+            for i, j in ((0, 1), (2, 3)):
+                m.quad("drystone", [front[j], front[i], (*front[i][:2], -.05), (*front[j][:2], -.05)])
+        for u in (-.4, -.2, 0., .2, .4):
+            high = spring+(r*r-u*u)**.5
+            m.box("steel", (x+u, (sill+high)/2., .075), (.025, high-sill, .03))
+        m.box("steel", (x, spring, .075), (2*r, .04, .03))
 
 
-def side_windows(m, w, d, floors, shutters, rng, trim="white"):
-    """Two shuttered windows per floor in each flank, a little proud of the wall. The hillside houses show their sides."""
-    rng = own(rng)
+def _casement(m, x, y, shutters, lit, swing, planter):
+    """A recessed sash with two folding shutters. No paint or trim runs behind the glass."""
+    kit.pane(m, "window" if lit else "glass", x, y, .18, .94, 1.48)
+    if m.lod:
+        for s in (-1, 1):
+            kit.pane(m, shutters, x+s*.73, y, -.14, .45, 1.48)
+        return
+    m.box("stone", (x, y-.065, -.095), (1.34, .13, .38))
+    m.box("white", (x, y+1.55, -.045), (1.21, .14, .15))
+    m.box("white", (x, y+.74, .10), (.055, 1.48, .055))
+    m.box("white", (x, y+.97, .10), (.94, .055, .055))
     for s in (-1, 1):
-        for f in range(floors):
-            for z in ((d*.28, d*.68) if d > 7. else (d*.45,)):
-                if rng.random() < .14:
-                    continue
-                y = f*STOREY+1.15
-                part = kit.Part(m.lod)
-                part.box(trim, (0., .7, -.03), (1.16, 1.66, .08))
-                kit.pane(part, "window" if rng.random() < .3 else "glass", 0., .0, -.075, .9, 1.4)
-                for k in (-1, 1):
-                    part.box(shutters, (k*(.45+.24), .7, -.07), (.46, 1.44, .05), grain=1)
-                    if not m.lod:
-                        for j in range(9):
-                            part.box(shutters, (k*.69, .10+.15*j, -.105), (.36, .035, .03))
-                if not m.lod:
-                    part.box(trim, (0., .7, -.085), (.05, 1.4, .03), grain=1)
-                    part.box(trim, (0., .85, -.085), (.9, .04, .03))
-                part.box("stone", (0., -.10, -.09), (1.3, .08, .2))
-                m.turned(part, s*pi/2., (s*w/2., y, z))
+        m.box("white", (x+s*.518, y+.74, -.025), (.096, 1.48, .10))
+        leaf = kit.Part()
+        leaf.box(shutters, (s*.225, .74, 0.), (.45, 1.48, .048), grain=1)
+        for u in (.09, .72, 1.39):
+            leaf.box(shutters, (s*.225, u, -.041), (.41, .072, .034))
+        leaf.box("iron", (s*.06, .35, -.045), (.095, .035, .045))
+        m.turned(leaf, -s*swing, (x+s*.50, y, -.108))
+    if planter is not None:
+        m.box("cotto", (x, y+.075, -.21), (.85, .17, .22))
+        bloom(m, (x, y+.24, -.25), (.44, .12, .15), 46, planter, ("leafdark", "leaf", "geranium"), .062, .19)
+
+
+def _windows(m, key, span, low, top, shutters, rng, rear):
+    """The flanks and the uphill face, with aligned openings on every habitable floor."""
+    n = max(1, round(span/(3.1 if rear else 3.8)))
+    centres = ((np.arange(n)+.5)/n-.5)*span
+    holes = []
+    for floor in range(round(top/STOREY)):
+        y = floor*STOREY+1.04
+        for i, x in enumerate(centres):
+            if not rear and i and rng.random() < .18:
+                continue
+            holes.append((x, y, .94, 1.48))
+            pot_rng = own(rng) if rear and floor and rng.random() < .36 else None
+            _casement(m, x, y, shutters, rng.random() < .18, rng.uniform(.14, .54), pot_rng)
+    kit.wall(m, key, -span/2., span/2., low, top, 0., holes, .18)
+    m.box("white", (0., top-.025, -.035), (span+.08, .18, .21))
+    if rear and not m.lod:
+        for s in (-1, 1):
+            x = s*(span/2.-.14)
+            m.log("teak", (x, low, -.09), (x, top, -.09), .052, 6)
+            for f in range(round(top/STOREY)):
+                m.box("iron", (x, f*STOREY+.85, -.09), (.135, .07, .14))
+
+
+def shell(m, paint, w, d, top, side=None, low=.5, shutters=None, rng=None):
+    """Turn each wall outwards. Plinths reach FOOT metres down, including the partly buried uphill side."""
+    for angle, origin, span in ((0., (0., 0., 0.), w), (pi, (0., 0., d), w),
+                                (-pi/2., (-w/2., 0., d/2.), d), (pi/2., (w/2., 0., d/2.), d)):
+        part = kit.Part(m.lod)
+        base = low if angle else 0.
+        if shutters:
+            _cellar(part, span+.1, base)
+            if angle:
+                _windows(part, side or paint, span, low, top, shutters, own(rng), angle == pi)
+        else:
+            kit.wall(part, "stone", -span/2.-.05, span/2.+.05, -FOOT, base, -.05)
+            if angle:
+                part.box("stone", (0., low-.04, -.04), (span+.10, .10, .12))
+                kit.wall(part, side or paint, -span/2., span/2., low, top, 0.)
+        m.turned(part, angle, origin)
+
+
+def _bracts(m, p, a, b, key):
+    """Three cupped papery bracts around a small cream flower, pointing out of the cluster."""
+    out = kit.unit(np.cross(a, b))*np.linalg.norm(a)
+    for angle in (0., tau/3., 2.*tau/3.):
+        ahead, side = a*cos(angle)+b*sin(angle), b*cos(angle)-a*sin(angle)
+        mid = p+.52*ahead+.09*out
+        m.quad(key, [p, mid-.37*side, p+ahead+.58*out, mid+.37*side])
+    c = p+.17*out
+    m.quad("crema2", [c-.11*a-.08*b, c+.11*a-.08*b, c+.14*b])
 
 
 def bloom(m, centre, spread, count, rng, keys=BLOOMS, size=.10, hang=0.):
     """Bougainvillea or any climber: count small folded leaves scattered over an ellipsoid spread, sinking by hang."""
     rng = own(rng)
-    count = count//7 if m.lod else count
+    clusters = keys == BLOOMS and not m.lod
+    count = count//7 if m.lod else count//2 if clusters else count
     size *= 2.4 if m.lod else 1.
     c, r = np.asarray(centre, float), np.asarray(spread, float)
     for _ in range(count):
@@ -103,6 +177,14 @@ def bloom(m, centre, spread, count, rng, keys=BLOOMS, size=.10, hang=0.):
         b = np.cross(a, rng.normal(size=3))
         b /= np.linalg.norm(b)
         s = size*rng.uniform(.6, 1.25)
+        if clusters:
+            if np.cross(a, b)@v < 0.:
+                b = -b
+            if rng.random() < .38:
+                _bracts(m, p, a*s, b*s, rng.choice(("bougain", "bougain", "carmine")))
+            else:
+                m.quad(rng.choice(("leaf", "leaf2")), [p-s*a, p-s*.51*b, p+s*a, p+s*(.51*b+.18*v)])
+            continue
         q = [p-a*s, p+b*s*.62, p+a*s, p-b*s*.62]
         key = keys[rng.integers(len(keys))]
         uv = [(0., 0.), (.1, 0.), (.1, .1), (0., .1)]
@@ -123,20 +205,92 @@ def creeper(m, path, rng, count=900, width=.45, keys=BLOOMS):
         bloom(m, c, (width*(.6+.6*f), width*.7, width*.55), int(count/steps), rng, keys, hang=.5*f)
 
 
+def _citrus_leaf(m, origin, direction, length, key):
+    """One pointed blade with a sunken midrib and a visible underside after welding the GLB."""
+    a = kit.unit(direction)
+    b = kit.unit(np.cross(a, (0., 1., 0.)))
+    up = np.cross(b, a)
+    tip = origin+length*(a-.16*up)
+    mid = origin+length*(.48*a+.06*up)
+    uv = [(0., .5), (.31, 1.), (.63, .93), (1., .5), (.48, .5)]
+    for sign in (-1, 1):
+        wing = sign*.235*b
+        q = [origin, origin+length*(.31*a+wing+.14*up), origin+length*(.63*a+.86*wing+.075*up), tip, mid]
+        m.face(key, q[::sign], uv[::sign])
+        q[-1] = mid-.045*length*up
+        m.face(key, q[::-sign], uv[::-sign])
+
+
+def _lemon(m, stem, rng):
+    """A hanging Sfusato, longer than wide with a pointed end and a green calyx."""
+    r = rng.uniform(.040, .054)
+    bottom = stem-(0., 2.85*r, 0.)
+    if m.lod:
+        m.blob("lemon", bottom+(0., 1.48*r, 0.), r*1.25, (1., 1.28, 1.))
+        return
+    outline = [(0., 0.), (.20, .04), (.29, .25), (.72, .58), (1., 1.23), (.96, 1.88), (.72, 2.46), (.33, 2.73), (0., 2.80)]
+    kit.lathe(m, "lemon", bottom, np.array(outline)*r, 9)
+    kit.lathe(m, "leafdark", stem, [(0., -.012), (.021, -.009), (.008, .004), (0., .007)], 6)
+
+
+def _citrus(m, root, rng):
+    """A forked potted tree tied to its stake. Keep the same limbs and fruit when changing level."""
+    up = np.array([0., 1., 0.])
+    trunk = root+np.array([[0., -.06, 0.], [-.043, .33, .02], [.016, .62, -.016], [.034, .98, .015], [-.035, 1.33, 0.]])
+    kit.tube(m, "wood", trunk, [.038, .032, .027, .016, .008], 9)
+    if not m.lod:
+        peg = root+(.075, 0., .028)
+        m.log("plank", peg, peg+up*.86, .014, 6)
+        for k in (1, 2):
+            m.log("rope", trunk[k], peg+up*(trunk[k, 1]-root[1]), .009, 5)
+    turn = rng.uniform(0., tau)
+    for k in range(13):
+        t = turn+k*2.4
+        out, side = np.array([cos(t), 0., sin(t)]), np.array([-sin(t), 0., cos(t)])
+        h = k/12.
+        start = trunk[2 if k < 6 else 3]
+        reach = rng.uniform(.32, .42)*(1.-.75*h**3)
+        tip = root+out*reach+up*(.84+.60*h+rng.uniform(-.07, .07))
+        fork = .47*start+.53*tip+side*rng.uniform(-.08, .08)+.04*up
+        kit.tube(m, "wood", [start, fork, tip], [.015, .010, .005], 5)
+        if k % 2 == 0:
+            end = tip+out*.022-.045*up
+            if not m.lod:
+                m.log("leafdark", tip, end, .004, 5)
+            _lemon(m, end, rng)
+        foliage = own(rng)
+        for s in (-1, 1):
+            twig = tip+s*side*foliage.uniform(.035, .12)+up*foliage.uniform(.05, .16)
+            if not m.lod:
+                m.log("wood", fork, twig, .0045, 4)
+            count = 3 if m.lod else 8
+            for j in range(count):
+                f = (j+.5)/count
+                theta = 2.4*j+s
+                d = .42*out+.85*cos(theta)*side+sin(theta)*out+up*foliage.uniform(-.6, .75)
+                key = foliage.choice(("leafdark", "leaf", "leaf", "leaf2") if f > .4 else ("leafdark", "leaf"))
+                p = fork+f*(twig-fork)
+                length = foliage.uniform(.14, .21)
+                if m.lod:
+                    p2 = p+kit.unit(d)*length*1.36
+                    mid = (p+p2)*.5
+                    m.quad(key, [p, mid+.08*side, p2, mid-.08*side+.04*up])
+                else:
+                    _citrus_leaf(m, p, d, length, key)
+
+
 def pot(m, x, y, z, rng, plant="geranium", r=.17):
     """A terracotta pot with a geranium, a succulent or a small lemon tree."""
     rng = own(rng)
-    kit.lathe(m, "cotto", (x, y, z), [(0., .01), (.70*r, 0.), (r, 1.45*r), (1.16*r, 1.5*r), (1.16*r, 1.8*r), (.95*r, 1.8*r), (.9*r, 1.6*r), (0., 1.6*r)], 14)
-    top = y+1.7*r
     if plant == "lemon":
-        m.log("wood", (x, top-.05, z), (x+.02, top+.75, z), .022, 6)
-        bloom(m, (x, top+1.1, z), (.42, .45, .42), 420, rng, ("leaf", "leaf", "leaf2"), .075)
-        for _ in range(3 if m.lod else 12):
-            v = rng.normal(size=3)
-            v /= np.linalg.norm(v)
-            m.blob("lemon", (x+.40*v[0], top+1.05+.40*v[1], z+.40*v[2]), .05, (1., 1.3, 1.), rng, .05)
+        profile = [(0., 0.), (.66, 0.), (.73, .08), (.73, .18), (.70, .2), (.94, 1.29), (1., 1.32), (1., 1.39),
+                   (.97, 1.42), (1., 1.52), (1.11, 1.56), (1.12, 1.78), (1.07, 1.82), (.98, 1.82), (.95, 1.56)]
+        kit.lathe(m, "cotto", (x, y, z), [(a*r, b*r) for a, b in profile], 24)
+        kit.lathe(m, "soil", (x, y, z), [(.98*r, 1.62*r), (.7*r, 1.66*r), (0., 1.69*r)], 18)
+        _citrus(m, np.array([x, y+1.66*r, z]), rng)
         return
-    bloom(m, (x, top+.16, z), (1.3*r, 1.0*r, 1.3*r), 170, rng, ("leaf", "leaf2", "leaf") if plant == "green" else ("leaf", "leaf", "geranium"), .05)
+    kit.lathe(m, "cotto", (x, y, z), [(0., .01), (.70*r, 0.), (r, 1.45*r), (1.16*r, 1.5*r), (1.16*r, 1.8*r), (.95*r, 1.8*r), (.9*r, 1.6*r), (0., 1.6*r)], 14)
+    bloom(m, (x, y+1.7*r+.16, z), (1.3*r, 1.0*r, 1.3*r), 170, rng, ("leaf", "leaf2", "leaf") if plant == "green" else ("leaf", "leaf", "geranium"), .05)
 
 
 def striped(m, x, y, z, w, reach, keys=("blue", "white"), drop=.55):
@@ -370,11 +524,12 @@ def shopfront(m, w, rng, kind, paint):
     xs = (np.arange(count)-(count-1)/2.)*(w/count)
     arcade(m, paint, -w/2., w/2., 0., STOREY, 0., [(x, 0., span, 2.75) for x in xs], .34, "stone")
     m.quad("cotto", [(-w/2., .02, 2.6), (w/2., .02, 2.6), (w/2., .02, 0.), (-w/2., .02, 0.)])
-    kit.pane(m, "shoplight", 0., 0., 2.6, w-.4, STOREY-.2)
+    kit.pane(m, "shoplight", 0., 0., 2.6, w-.4, STOREY)
+    m.quad("crema", [(-w/2., STOREY, 0.), (w/2., STOREY, 0.), (w/2., STOREY, 2.6), (-w/2., STOREY, 2.6)])
     for s in (-1, 1):
         x = s*(w/2.-.2)
         q = [(x, 0., .34), (x, 0., 2.6), (x, STOREY, 2.6), (x, STOREY, .34)]
-        m.quad("crema", q if s < 0 else q[::-1])
+        m.quad("crema", q if s > 0 else q[::-1])
     for x in xs:
         if kind == "ceramic":
             plates(m, x, span, rng)
@@ -446,8 +601,7 @@ def casa(m, name, w=6.4, d=8.5, floors=3, paint="pesca", shutters="greenpaint", 
     round arches, and a roof that is a terrace, a whitewashed vault or tiles. loggia: the floor that opens in arches."""
     rng = _rng(name)
     top = STOREY*floors
-    shell(m, paint, w, d, top, side)
-    side_windows(m, w, d, floors, shutters, rng)
+    shell(m, paint, w, d, top, side, shutters=shutters, rng=own(rng))
     shopfront(m, w, rng, ground, paint)
     n = max(2, round(w/2.5))
     xs = (np.arange(n)-(n-1)/2.)*(w/n)
@@ -497,7 +651,7 @@ def hotel(m):
         n = round(wide/2.6)
         xs = (np.arange(n)-(n-1)/2.)*(wide/n)
         top = floors*STOREY
-        shell(part, "bianco", wide, 4.4 if k < 2 else 6.5, top, low=.5)
+        shell(part, "bianco", wide, 4.4 if k < 2 else 6.5, top, shutters="bluepaint", rng=_rng(f"hotel{k}"))
         for f in range(max(0, floors-3), floors):
             y = f*STOREY
             if f == floors-1:
@@ -672,9 +826,9 @@ def garage(m, name, paint="crema", crown="vault"):
     for p, q in zip(ring, ring[1:]):
         if abs(p[0]-q[0]) > 1e-6:
             m.face(paint, [(q[0], q[1], 0.), (p[0], p[1], 0.), (p[0], high, 0.), (q[0], high, 0.)], [(-q[0], q[1]), (-p[0], p[1]), (-p[0], high), (-q[0], high)])
-        # The vault runs through to the back wall.
-        f = [(p[0], p[1], 0.), (p[0], p[1], d-.1), (q[0], q[1], d-.1), (q[0], q[1], 0.)]
-        m.face("lime", f, [(0., p[1]), (d, p[1]), (d, q[1]), (0., q[1])], True)
+        # Inside the garage the lit side of the vault faces the car, including at the spring of the arch.
+        f = [(p[0], p[1], 0.), (q[0], q[1], 0.), (q[0], q[1], d-.1), (p[0], p[1], d-.1)]
+        m.quad("lime", f, smooth=True)
     for s in (-1, 1):
         a, b = sorted((s*half, s*w/2.))
         kit.wall(m, paint, a, b, 0., high, 0.)
@@ -683,11 +837,13 @@ def garage(m, name, paint="crema", crown="vault"):
     shell(m, paint, w, d, high, low=.3)
     kit.pane(m, "crema", 0., 0., d-.12, w-.6, 4.1)
     m.quad("basalt", [(-w/2., .015, d), (w/2., .015, d), (w/2., .015, 0.), (-w/2., .015, 0.)])
-    m.box("white", (0., high+.05, -.06), (w+.1, .2, .3))
+    m.box("white", (0., high+.01, -.06), (w, .18, .3))
+    m.box(paint, (0., high+.035, d/2.), (w, .13, d))
     if crown == "vault":
         vault(m, -w/2.+.2, w/2.-.2, .2, d-.1, high+.1, 1.15)
     else:
-        hip_roof(m, w, d, high+.2, 1.45, .4, d/2.)
+        # The next bay starts at this eave. Keep the two roofs from overlapping along their full length.
+        hip_roof(m, w, d, high+.2, 1.45, 0., d/2.)
     # Majolica name board, work bench, tool wall, tyres.
     m.box("white", (0., 4.38, -.08), (3.2, .42, .06))
     if not m.lod:
@@ -700,7 +856,8 @@ def garage(m, name, paint="crema", crown="vault"):
     if not m.lod:
         for k in range(4):
             m.box("dark", (2.2, .33+.42*k, d-.71), (1.2, .02, .02))
-            kit.tube(m, "rubber", [(3.4, .13+.24*k, d-.8), (3.4, .33+.24*k, d-.8)], .33, 20)
+            kit.lathe(m, "rubber", (3.4, .015+.24*k, d-.8), [(.20, .0), (.30, .0), (.33, .03), (.33, .21),
+                       (.30, .24), (.20, .24), (.18, .21), (.18, .03), (.20, .0)], 20)
         for k in range(8):
             m.box("steel", (-3.2+.33*k, 1.7+.1*(k % 3), d-.15), (.04, .34, .03), grain=1)
     for x in (-3.95, 3.95):
