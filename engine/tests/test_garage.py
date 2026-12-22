@@ -231,6 +231,35 @@ class GarageTest(unittest.TestCase):
             garage.install(self.ac, request)
         self.assertEqual(extra.read_text(), "external")
 
+    def test_listing_recovers_only_a_verified_orphan_after_interrupted_save(self):
+        name = garage.install(self.ac, self.choice)["id"]
+        folder = self.root.parent/name
+        backup = folder.with_name(".m2l-backup-"+"a"*32)
+        folder.rename(backup)
+        folder.mkdir()
+        self.assertNotIn(name, garage.build_entries(self.root.parent))
+        self.assertTrue(backup.is_dir())
+        folder.rmdir()
+        foreign = backup/"extra.ini"
+        foreign.write_text("changed")
+        self.assertNotIn(name, garage.build_entries(self.root.parent))
+        foreign.unlink()
+        self.assertIn(name, garage.build_entries(self.root.parent))
+        self.assertTrue(folder.is_dir())
+        self.assertFalse(backup.exists())
+        self.assertEqual(garage._verified_copy(self.ac, name)[0], folder)
+
+    def test_deleted_car_does_not_return_from_an_old_backup(self):
+        import shutil
+        name = garage.install(self.ac, self.choice)["id"]
+        folder = self.root.parent/name
+        # The second rename succeeded, but cleanup of the previous copy did not.
+        backup = folder.with_name(".m2l-backup-"+"b"*32)
+        shutil.copytree(folder, backup)
+        garage.delete(self.ac, name)
+        self.assertNotIn(name, garage.build_entries(folder.parent))
+        self.assertFalse(folder.exists())
+
     def test_delete_owns_only_the_selected_export(self):
         before = garage._contents(self.root, self.choice["skin"])
         first = garage.install(self.ac, self.choice)

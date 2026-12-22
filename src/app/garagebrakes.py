@@ -7,6 +7,7 @@ import re
 
 import numpy as np
 
+from app.garageerrors import GarageError
 from app import garageassemblies, garagecoats, garagepaint, garagephysics, garagerims, racecarassets
 from track import kn5
 
@@ -18,21 +19,21 @@ THERMAL = ("TEMPS_FRONT", "TEMPS_REAR")
 def validate(value):
     """Check selected source and colours. Physical values always come from local files. Pure."""
     if not isinstance(value, dict) or set(value)-{"source", *KINDS}:
-        raise ValueError("Invalid brake set")
+        raise GarageError("Invalid brake set")
     result = {}
     if "source" in value:
         if not isinstance(value["source"], str) or not value["source"]:
-            raise ValueError("Invalid brake source")
+            raise GarageError("Invalid brake source")
         result["source"] = value["source"]
     for kind in KINDS:
         colors = value.get(kind, {})
         if not isinstance(colors, dict) or any(c not in CORNERS or not isinstance(colour, str)
                 or not re.fullmatch("#[0-9a-fA-F]{6}", colour) for c, colour in colors.items()):
-            raise ValueError("Invalid brake colour")
+            raise GarageError("Invalid brake colour")
         if colors:
             result[kind] = colors
     if not result:
-        raise ValueError("Choose a brake set or colour")
+        raise GarageError("Choose a brake set or colour")
     return result
 
 
@@ -41,7 +42,7 @@ def _physics(data):
     b = garagephysics.ini({"brakes.ini": b"[PREAMBLE]\n"+data["brakes.ini"]}, "brakes")
     torque, share = (garagephysics._number(b["DATA"][key]) for key in ("MAX_TORQUE", "FRONT_SHARE"))
     if torque <= 0 or not 0 <= share <= 1:
-        raise ValueError("Invalid brake torque or balance")
+        raise GarageError("Invalid brake torque or balance")
     # External LUT filenames belong to the source car. Only transfer self-contained pairs.
     thermal = all(b.get(section, "PERF_CURVE", fallback="").startswith("(|") for section in THERMAL)
     return b, dict(torque=torque, frontShare=share, thermal=thermal)
@@ -232,7 +233,7 @@ def _seat(parts, pivots, corner):
     centre = (caliper[:,1:].min(0)+caliper[:,1:].max(0))/2-axis[1:]
     width = np.abs(caliper[:,0]-axis[0]).max()
     if not min(radius, reach, width) > 0:
-        raise ValueError("No measurable brake assembly")
+        raise GarageError("No measurable brake assembly")
     return axis, radius, reach, width, math.atan2(centre[1], centre[0])
 
 
@@ -288,7 +289,7 @@ def _fitted(targets, pivots, source, main):
             mapping = _mapping(_seat(parts, hubs, corner), _seat(targets, pivots, corner))
         except (ValueError, KeyError):
             if main:
-                raise ValueError("A full set needs separate discs and calipers on all four wheels") from None
+                raise GarageError("A full set needs separate discs and calipers on all four wheels") from None
             continue
         for role in KINDS:
             old = sorted(targets[corner,role], key=lambda part: not part.solid)
@@ -365,7 +366,7 @@ def install(model, batches, design, source, splits, images, read, main):
             for c in design.get(role, {}):
                 group = targets.get((c,role), [])
                 if main and not any(p.solid for p in group):
-                    raise ValueError("No separate brake surface on this wheel")
+                    raise GarageError("No separate brake surface on this wheel")
                 for part in group:
                     if part.solid:
                         painted = replace(part.node, material=material(part,c,role))

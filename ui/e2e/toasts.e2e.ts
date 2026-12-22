@@ -176,17 +176,12 @@ test("an incomplete game folder warns even when content/tracks exists", async ({
   await expect(page.getByLabel("Assetto Corsa folder", {exact: true})).toBeFocused();
 });
 
-test("the warning fits a narrow dark window and respects reduced motion", async ({page}, testInfo) => {
-  await page.setViewportSize({width: 390, height: 640});
-  await page.emulateMedia({colorScheme: "dark", reducedMotion: "reduce"});
+test("the warning respects reduced motion", async ({page}) => {
+  await page.emulateMedia({reducedMotion: "reduce"});
   await page.route("**/api/csp", route => route.fulfill({json: missing}));
   await page.goto("/");
   const warning = page.getByRole("alert");
   await expect(warning).toBeVisible();
-  const bounds = (await warning.boundingBox())!;
-  expect(bounds.x).toBeGreaterThanOrEqual(0);
-  expect(bounds.x + bounds.width).toBeLessThanOrEqual(390);
   expect(await warning.evaluate(el => getComputedStyle(el).animationName)).toBe("none");
   await expect(warning.getByRole("button", {name: "Install CSP"})).toBeInViewport();
-  await page.screenshot({path: testInfo.outputPath("warning-toast-mobile-dark.png")});
 });

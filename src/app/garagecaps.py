@@ -8,6 +8,7 @@ import re
 import numpy as np
 from PIL import Image, ImageOps
 
+from app.garageerrors import GarageError
 from app import garagecoats, garagedecals, garagepaint, garagerims, garagesidewall
 from track import kn5
 
@@ -45,21 +46,21 @@ def brands(ac):
 def validate(caps):
     """Validate keyed cap colours, automatic or manual diameters in mm and local motifs."""
     if not isinstance(caps, dict) or not caps:
-        raise ValueError("Invalid centre caps")
+        raise GarageError("Invalid centre caps")
     result = {}
     for corner, item in caps.items():
         if corner not in garagesidewall.CORNERS or not isinstance(item, dict):
-            raise ValueError("Invalid wheel")
+            raise GarageError("Invalid wheel")
         diameter, symbol = item.get("diameter"), item.get("symbol")
         if (type(diameter) is not int or not (diameter == 0 or 20 <= diameter <= 120)
                 or not all(isinstance(item.get(k), str) and re.fullmatch("#[0-9a-fA-F]{6}", item[k])
                            for k in ("color", "symbolInk") if k == "color" or k in item)
                 or not (symbol in ("none", "upload") or garagedecals.contains(symbol))):
-            raise ValueError("Invalid centre cap")
+            raise GarageError("Invalid centre cap")
         result[corner] = {k: item[k] for k in ("color", "symbol", "diameter", "symbolInk") if k in item}
         if "matchRim" in item:
             if not isinstance(item["matchRim"], bool):
-                raise ValueError("Invalid centre cap colour mode")
+                raise GarageError("Invalid centre cap colour mode")
             result[corner]["matchRim"] = item["matchRim"]
         if "coat" in item:
             coat = garagepaint.validate_coat(item["coat"])
@@ -187,7 +188,7 @@ def seats(model, donors, designs, main=True):
         source = donors[corner][0].get((corner, False)) if corner in donors else target
         if not target or not source:
             if main:
-                raise ValueError("No rotating hub for this cap")
+                raise GarageError("No rotating hub for this cap")
             continue
         try:
             result[corner] = _seat(target, source, 1 if corner[0] == "L" else -1, design["diameter"])

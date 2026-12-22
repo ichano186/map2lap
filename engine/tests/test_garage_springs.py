@@ -32,6 +32,19 @@ class SpringTest(unittest.TestCase):
         self.request = dict(model=self.root.name,skin="red",front="stock",rear="stock",final="stock",
                             springs={"F":dict(source="donor", step=2)},exportMode="physics")
 
+    def test_zero_rebound_stop_is_disabled_only_on_double_wishbones(self):
+        data = garage.read_data(self.root)
+        original = data["suspensions.ini"]
+        for kind, stop, expected in [("DWB", 0, None), ("DWB", .02, 50), ("STRUT", 0, 70)]:
+            fields = f"TYPE={kind}\nROD_LENGTH=.07\nBUMPSTOP_DN={stop}\nBUMPSTOP_UP=.09"
+            data["suspensions.ini"] = original.replace(b"TYPE=AXLE", fields.encode())
+            rear = garagerates.describe(data)["R"]
+            if expected is None:
+                self.assertNotIn("rebound", rear)
+                self.assertGreater(garagerates.options(rear,None,0)["tuning"]["SPRING_RATE"]["sport"], 30)
+            else:
+                self.assertAlmostEqual(rear["rebound"], expected)
+
     def add_dampers(self):
         for car, rate, speed, bar in [(self.root,1000,.02,18000),(self.donor,2000,.04,0)]:
             path = car/"data/suspensions.ini"

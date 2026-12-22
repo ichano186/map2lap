@@ -32,6 +32,47 @@ def drive():
 
 
 class Measurements(unittest.TestCase):
+    def test_separate_launch_from_stop_and_measure_loaded_clutch_and_neutral_time(self):
+        run = bench.Run()
+        def tick(t, speed, gear, clutch, slip, brake=0, gas=1):
+            values = list(map(float, sample(t, speed, 0, brake).split()))
+            values[3] = gear
+            values[29:33] = [slip]*4
+            values[35], values[38] = gas, clutch
+            run.sample(values)
+
+        tick(0, 0, 1, 2000, .9)
+        tick(.2, 6, 1, 1900, .27)
+        tick(.4, 12, 1, 900, .18)
+        tick(.6, 18, 1, 130, .14)
+        tick(.8, 24, 1, 100, .15)
+        tick(.9, 25, 0, -1, .02, gas=0)
+        tick(1, 25, 0, -1, .02, gas=0)
+        tick(1.1, 25, 2, 700, .12)
+        tick(1.3, 32, 2, 300, .09, gas=.1)
+        tick(1.4, 30, 2, 900, -.8, brake=1, gas=0)
+        result = run.readout()
+        self.assertEqual(result["driveSlip"], [.27]*4)
+        self.assertEqual(result["brakeSlip"], [-.8]*4)
+        self.assertEqual(result["loadedClutchRpm"], 130)
+        self.assertEqual(len(result["shifts"]), 1)
+        shift = result["shifts"][0]
+        self.assertEqual((shift["from"], shift["to"]), (1, 2))
+        self.assertAlmostEqual(shift["seconds"], .2)
+        self.assertAlmostEqual(shift["time"], .9)
+        tick(2, 12, 1, 400, .01)
+        self.assertEqual(run.readout()["shifts"], [])
+        self.assertIsNone(run.readout()["loadedClutchRpm"])
+        self.assertIsNone(run.readout()["brakeSlip"])
+
+    def test_direct_gear_step_does_not_invent_a_shift_duration(self):
+        run = bench.Run()
+        for i, gear in enumerate((1,1,2,1)):
+            values = list(map(float, sample(i*.1, 10*i, 0).split()))
+            values[3] = gear
+            run.sample(values)
+        self.assertEqual(run.readout()["shifts"], [{"from":1, "to":2, "time":.2, "seconds":None}])
+
     def test_live_dashboard_uses_ac_pedals_g_boost_clutch_and_core_temperatures(self):
         run = bench.Run()
         run.feed(sample(0,40,0,.25))
@@ -247,6 +288,48 @@ class Practice(unittest.TestCase):
         multiplayer.restore(self.race)
         self.assertEqual(general.read_bytes(),b"[OTHER]\nUSER=123\n")
         self.assertEqual(bench.result(result["token"])["phase"], "cancelled")
+
+    def test_bench_clears_previous_handicap_for_practice_only(self):
+        previous = self.original + b"BALLAST=150\nRESTRICTOR=30\n"
+        self.race.write_bytes(previous)
+        self.start(mode="manual")
+        ini = configparser.ConfigParser()
+        ini.read(self.race)
+        multiplayer.restore(self.race)
+        self.assertEqual(self.race.read_bytes(), previous)
+        self.assertEqual([ini["CAR_0"][key] for key in ("BALLAST","RESTRICTOR")], ["0","0"])
+
+    def test_external_race_edit_never_leaves_a_deleted_bench_car_selected(self):
+        root, _ = self.draft()
+        car = root/"data/car.ini"
+        car.write_text("[HEADER]\nVERSION=2\n"+car.read_text())
+        self.csp.return_value.update(version="0.2.11",build=3465,status="installed")
+        for switched in (False, True):
+            self.race.write_bytes(self.original)
+            code, result = server.start_bench(dict(model=root.name,skin="red"))
+            self.assertEqual(code,200,result)
+            ini = configparser.ConfigParser()
+            ini.optionxform = str
+            ini.read(self.race)
+            copy = root.parent/ini["RACE"]["MODEL"]
+            if switched:
+                ini["RACE"].update(MODEL="other", SKIN="new")
+            ini["WIND"]["SPEED_KMH_MAX"] = "33"
+            ini["EXTRA"] = {"USER": "1"}
+            with self.race.open("w") as stream:
+                ini.write(stream)
+            multiplayer.restore(self.race)
+            self.assertFalse(copy.exists())
+            ini.clear()
+            ini.read(self.race)
+            self.assertEqual(ini["RACE"]["MODEL"], "other" if switched else "stock")
+            self.assertFalse(any(k.startswith("__MAP2LAP_") for k in ini["RACE"]))
+            self.assertEqual(ini["EXTRA"]["USER"], "1")
+            self.assertEqual(ini["WIND"]["SPEED_KMH_MAX"], "33")
+            if switched:
+                self.assertEqual(ini["RACE"]["SKIN"], "new")
+            else:
+                self.assertEqual(ini["CAR_0"]["SETUP"], "previous.ini")
 
     def test_headless_auto_uses_isolated_physics_and_restores_csp_after_exit(self):
         root, draft = self.draft()

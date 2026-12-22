@@ -68,6 +68,9 @@ class Run:
         self.zero = self.rolling = self.distance = self.braking = None
         self.zero_to_200 = self.eighty_to_160 = None
         self.slip = self.peak_slip = None
+        self.drive_slip = self.brake_slip = self.loaded_clutch = None
+        self.shifts = []
+        self.last_gear = self.neutral_since = self.loaded_since = None
         self.assists = {}
         self.last_active = {}
         self.top = 0
@@ -125,16 +128,53 @@ class Run:
 
     def _traction(self, now, slip, aids):
         """Keep signed AC ratios per wheel and brief TC/ABS pulses between polls."""
+        def peaks(previous):
+            """Largest signed slip by magnitude on each corner. Pure."""
+            return [max(a,b,key=abs) for a,b in zip(previous or slip, slip)]
+
         # Near zero speed the ratio is dominated by the small denominator and tyre jitter.
         self.slip = slip if now.speed >= 5 else None
         if self.slip:
-            self.peak_slip = [max(a,b,key=abs) for a,b in zip(self.peak_slip or slip, slip)]
+            self.peak_slip = peaks(self.peak_slip)
+            if now.brake > 0:
+                self.brake_slip = peaks(self.brake_slip)
+            elif now.instruments[0] > 0:
+                self.drive_slip = peaks(self.drive_slip)
+        if self.start is not None:
+            self._drivetrain(now)
         for name, state in zip(("tc","abs"),aids):
             if state > 0:
                 self.last_active[name] = now.time
             # The live dashboard polls every 350 ms. Keep short interventions visible.
             recent = now.time-self.last_active.get(name,-math.inf) < .5
             self.assists[name] = "off" if state < 0 else "active" if recent else "ready"
+
+    def _drivetrain(self, now):
+        """Track neutral intervals between forward gears and slip under sustained power."""
+        if now.gear == 0:
+            if self.neutral_since is None:
+                self.neutral_since = now.time
+        elif now.gear > 0:
+            if self.last_gear and now.gear > self.last_gear:
+                # Visible mode can skip the entire neutral interval between graphics frames.
+                t = self.neutral_since
+                self.shifts.append({"from": self.last_gear, "to": int(now.gear),
+                                    "time": (now.time if t is None else t)-self.start,
+                                    "seconds": None if t is None else now.time-t})
+            if self.last_gear != now.gear:
+                self.loaded_since = None
+            self.last_gear = int(now.gear)
+            self.neutral_since = None
+        gas, _, _, slip = now.instruments[:4]
+        # Ignore the automatic driver's half-second clutch ramp and short rev matching
+        # transients. Throttle is a proxy for load, especially on turbo cars.
+        if now.gear <= 0 or gas < .8 or now.brake > 0 or slip < 0:
+            self.loaded_since = None
+            return
+        if self.loaded_since is None:
+            self.loaded_since = now.time
+        if now.time-self.start >= .5 and now.time-self.loaded_since >= .2:
+            self.loaded_clutch = max(self.loaded_clutch or 0, slip)
 
     def _moving(self, old, now, dt, distance):
         """Time upward crossings and accumulate only the measured path under braking."""
@@ -188,6 +228,8 @@ class Run:
         if trace and now and now.speed > STOP and trace[-1]["time"] < now.time-self.start:
             trace.append(now.point(self.start))
         return dict(**point, **self.assists, slip=self.slip, peakSlip=self.peak_slip,
+                    driveSlip=self.drive_slip, brakeSlip=self.brake_slip,
+                    loadedClutchRpm=self.loaded_clutch, shifts=self.shifts.copy(),
                     tcUsed="tc" in self.last_active, absUsed="abs" in self.last_active,
                     trace=trace, wheels=self.wheels, wheelsAt100=self.wheels_at_100,
                     liveWheels=now.wheels() if now else [],

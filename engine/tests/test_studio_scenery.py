@@ -1,10 +1,15 @@
 """Compact previews are derived from the song assets at UI build time."""
 from base64 import b64decode
+import io
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import unittest
+import zlib
 
 import numpy as np
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -12,6 +17,90 @@ import studio_scenery
 
 
 class StudioScenery(unittest.TestCase):
+    def test_all_designs_share_their_song_road_families_including_wet_and_emissive_finishes(self):
+        sheets = {}
+        roads = studio_scenery.road_kit(sheets, True)
+        self.assertEqual(len(roads), 12)
+        self.assertEqual(roads["alpine"], roads["morocco"])
+        self.assertEqual(roads["favelas"]["metres"], 32.)
+        self.assertNotEqual(roads["favelas"]["texture"], roads["alpine"]["texture"])
+        self.assertNotEqual(roads["halong"]["texture"], roads["alpine"]["texture"])
+        self.assertIn(roads["alpine"]["normal"], sheets)
+        self.assertIn(roads["favelas"]["normal"], sheets)
+        self.assertTrue(roads["ice"]["wet"])
+        self.assertTrue(roads["space"]["emissive"])
+        self.assertEqual(roads["city"]["texture"], roads["space"]["texture"])
+        self.assertFalse(roads["alpine"].get("emissive"))
+        for road in roads.values():
+            with Image.open(io.BytesIO(b64decode(sheets[road["texture"]]))) as image:
+                self.assertGreaterEqual(image.height, 1024)
+                self.assertGreater(np.asarray(image).std(), 4)
+
+    def test_ground_kit_uses_song_scans_at_their_world_scale_and_shares_normal_maps(self):
+        from track import songalpine, songatlas
+
+        sheets = {}
+        terrain = studio_scenery.ground_kit(sheets, True, worlds=("alpine", "morocco"))
+        for world, song in [("alpine", songalpine), ("morocco", songatlas)]:
+            layers = terrain[world]["layers"]
+            self.assertEqual([layer["metres"] for layer in layers], [v[2] for v in song.LAYERS.values()])
+            for layer, channel in zip(layers, "RGBA"):
+                with Image.open(io.BytesIO(b64decode(sheets[layer["texture"]]))) as image:
+                    self.assertEqual(image.size, (2048, 2048))
+                    rgb = np.asarray(image).astype(float)
+                    self.assertGreater(rgb.std(axis=(0, 1)).mean(), 4)
+                    np.testing.assert_allclose(rgb.mean(axis=(0, 1)), song.GRADE[channel][0], atol=4)
+                with Image.open(io.BytesIO(b64decode(sheets[layer["normal"]]))) as image:
+                    self.assertEqual(image.size, (2048, 2048))
+            with Image.open(io.BytesIO(b64decode(sheets[terrain[world]["cliff"]["texture"]]))) as image:
+                self.assertEqual(image.size, (2048, 2048))
+        self.assertEqual(terrain["alpine"]["layers"][1]["normal"], terrain["morocco"]["layers"][1]["normal"])
+        self.assertNotEqual(terrain["alpine"]["layers"][1]["texture"], terrain["morocco"]["layers"][1]["texture"])
+
+    def test_space_ground_keeps_the_road_luminous_and_the_asteroid_soil_dark(self):
+        from track import songcassette
+        sheets = {}
+        layer, = studio_scenery.ground_kit(sheets, False, ["space"])["space"]["layers"]
+        image = np.array(Image.open(io.BytesIO(b64decode(sheets[layer["texture"]]))))
+        np.testing.assert_allclose(image.mean((0, 1)), songcassette.NIGHT_GRAPHITE, atol=4)
+        self.assertGreater(float(image[:, :, 0].std()), 2.)
+
+    def test_alpine_sky_fades_to_a_single_colour_below_the_ground(self):
+        sheets = {}
+        studio_scenery.panoramas(sheets, True)
+        sky = np.array(Image.open(io.BytesIO(b64decode(sheets["alpine_sky"]))))
+        self.assertGreaterEqual(sky.shape[1], 2048)
+        self.assertLess(float(np.max(sky[-8:].std(axis=1))), 2.)
+        self.assertGreater(float(np.max(sky[:270].std(axis=1))), 4.)
+
+    def test_studio_keeps_the_highest_tree_detail_and_native_building_textures(self):
+        pack = studio_scenery.export_pack(["tree/fir", "alpine_farmhouse"])
+        fir = pack["models"]["tree/fir"]["parts"]
+        triangles = sum((len(zlib.decompress(b64decode(p["data"])))-32*p["vertices"])//12 for p in fir)
+        self.assertGreater(triangles, 9000)
+        house = pack["models"]["alpine_farmhouse"]["parts"]
+        textures = [Image.open(io.BytesIO(b64decode(pack["sheets"][p["texture"]]))).size
+                    for p in house if "texture" in p]
+        self.assertIn((2048, 2048), textures)
+        self.assertIn((2048, 1024), textures)
+
+    def test_preview_has_the_song_cliff_worlds_and_skips_export_only_normals(self):
+        from track import songmars
+
+        sheets = {}
+        terrain = studio_scenery.ground_kit(sheets, False)
+        self.assertEqual(len(terrain), 12)
+        self.assertEqual({world for world, spec in terrain.items() if "cliff" in spec}, songmars.CLIFF_WORLDS)
+        for spec in terrain.values():
+            for layer in spec["layers"] + ([spec["cliff"]] if "cliff" in spec else []):
+                self.assertNotIn("normal", layer)
+                self.assertIn(layer["texture"], sheets)
+
+    @unittest.skipUnless(shutil.which("lua") or shutil.which("luajit"), "Lua unavailable")
+    def test_csp_loads_and_releases_cells_in_batches(self):
+        subprocess.run([shutil.which("lua") or "luajit", Path(__file__).with_name("studio_scenery.lua"),
+                        ROOT / "src/track/map2lap_studio.lua"], check=True)
+
     def test_keep_the_real_farm_foundation_and_colours_in_a_small_mesh(self):
         model = studio_scenery.preview("alpine_farmhouse")
         self.assertAlmostEqual(model["bottom"], -2)
@@ -22,10 +111,114 @@ class StudioScenery(unittest.TestCase):
         self.assertGreater(len(np.unique(triangles[:, 9:], axis=0)), 4)
         self.assertGreater(triangles[:, :9].max(), 240)
 
+    def test_a_ha_long_model_is_one_house_in_its_own_photos_and_plain_colours(self):
+        pack = studio_scenery.export_pack(["halong:tube1", "halong_buffalostand"])
+        house = pack["models"]["halong:tube1"]
+        self.assertLess(house["size"][0], 6.)  # the kit holds forty models at the same origin
+        parts = {part["name"]: part for part in house["parts"]}
+        self.assertTrue(any("texture" in part for part in parts.values()))
+        self.assertNotIn("texture", parts["glass"])
+        self.assertLess(max(parts["glass"]["colour"][:3]), .1)
+        self.assertIn("texture", pack["models"]["halong_buffalostand"]["parts"][0])
+
     def test_one_city_block_and_one_house_with_the_kit_level_of_detail(self):
         self.assertAlmostEqual(studio_scenery.preview("towers#0")["size"][1], 51.2, delta=.1)
         self.assertEqual(studio_scenery.preview("favelas:casa1lod")["bottom"], -4)
         self.assertGreater(studio_scenery.preview("tree/spruce")["size"][1], 12)
+
+    def test_export_keeps_original_geometry_materials_and_placement_bounds(self):
+        keys = ["tree/fir", "rainforest:treefern", "rainforest:palm", "alpine_farmhouse"]
+        full, preview = studio_scenery.export_pack(keys), studio_scenery.pack(keys)
+        for key in keys:
+            model = full["models"][key]
+            for field in ("size", "bottom"):
+                self.assertEqual(model[field], preview["models"][key][field])
+            for part in model["parts"]:
+                raw = zlib.decompress(b64decode(part["data"]))
+                count = part["vertices"]
+                vertices = np.frombuffer(raw, "<f4", count=count*8).reshape(-1, 8)
+                indices = np.frombuffer(raw, "<u4", offset=count*32)
+                self.assertLess(indices.max(), count)
+                self.assertTrue(np.all(np.isfinite(vertices)))
+                self.assertGreater(np.linalg.norm(vertices[:, 3:6], axis=1).mean(), .95)
+                if part.get("texture"):
+                    self.assertIn(part["texture"], full["sheets"])
+        fir = full["models"]["tree/fir"]["parts"][0]
+        self.assertGreater(fir["vertices"], 1500)
+        self.assertTrue(fir["cutout"])
+        self.assertEqual(full["models"]["rainforest:treefern"]["parts"][0]["texture"],
+                         full["models"]["rainforest:palm"]["parts"][0]["texture"])
+
+    def test_fitted_pit_modules_retain_two_bays_and_exclude_the_authored_track_floor(self):
+        for asset in ("alpine_pitlane", "pitlane"):
+            key = asset+":pair"
+            full = studio_scenery.export_pack([key])["models"][key]
+            small = studio_scenery.preview(key)
+            self.assertEqual(full["size"], small["size"])
+            self.assertEqual(full["origin"], small["origin"])
+            # The two neon canopies have a 22 mm expansion joint.
+            self.assertAlmostEqual(full["size"][0], 19.2, delta=.03)
+            self.assertLess(full["size"][2], 15.)
+            for part in full["parts"]:
+                raw = zlib.decompress(b64decode(part["data"]))
+                vertices = np.frombuffer(raw, "<f4", count=part["vertices"]*8).reshape(-1, 8)
+                self.assertTrue(np.all(np.isfinite(vertices)))
+                self.assertLessEqual(np.abs(vertices[:, 0]).max(), 9.61)
+                self.assertGreater((vertices[:, 2]+full["origin"][2]).min(), 9.)
+                self.assertGreater(np.linalg.norm(vertices[:, 3:6], axis=1).min(), .95)
+
+    def test_song_gate_towers_vaults_and_spinning_fans_are_separate_parts(self):
+        keys = ["alpine_gate:tower", "alpine_gate:beam", "alpine_gate:board", "vault_ice:bay",
+                "vault_ice:portal", "vault_ice:mount", "vault_ice:rotor", "tunnel_lit", "fan:spinner", "fan:case"]
+        pack = studio_scenery.export_pack(keys)["models"]
+        self.assertAlmostEqual(pack[keys[1]]["size"][0], 2., delta=.12)
+        self.assertGreater(pack[keys[2]]["origin"][1], 3.)
+        self.assertGreater(pack[keys[3]]["size"][2], 17.9)
+        self.assertFalse(any("rotor" in m["name"] for m in pack[keys[3]]["parts"]))
+        self.assertTrue(any("rotor" in m["name"] for m in pack[keys[6]]["parts"]))
+        self.assertTrue(any(m.get("emissive") for m in pack["tunnel_lit"]["parts"]))
+        self.assertTrue(any(m["name"]=="glass" for m in pack["tunnel_lit"]["parts"]))
+
+    def test_curved_structures_keep_their_full_section_and_the_aquarium_alpha(self):
+        for full in (False, True):
+            sheets = {}
+            kit = studio_scenery.shell_kit(sheets, full)
+            def vertices(key, role):
+                part = next(p for p in kit[key] if p["name"] == role)
+                data = zlib.decompress(b64decode(part["data"]))
+                return np.frombuffer(data, dtype="<f4", count=part["vertices"]*8).reshape(-1, 8)
+            for cave in ("glacier", "lavatube"):
+                p = vertices(cave+":bay", "liner")
+                np.testing.assert_allclose([min(p[:, 2]), max(p[:, 2])], [-18., 0.], atol=.0001)
+                self.assertLess(min(p[:, 0]), -20.)
+                self.assertGreater(max(p[:, 0]), 20.)
+                self.assertTrue(any(m["name"] == "face" for m in kit[cave+":portal"]))
+            for key in ("tunnel", "tunnel_lit"):
+                tags = {part["name"] for part in kit[key]}
+                self.assertIn("panel", tags)
+                self.assertNotIn("glass", tags)
+            self.assertIn("overpass:Gateway", kit)
+            self.assertIn("overpass:Cinema", kit)
+            self.assertIn("overpass:Works", kit)
+            self.assertIn("wasteland:arch", kit)
+            pane, = kit["aquarium:pane"]
+            self.assertTrue(pane["transparent"])
+            self.assertFalse(pane.get("cutout"))
+            image = Image.open(io.BytesIO(b64decode(sheets[pane["texture"]])))
+            self.assertIn("A", image.getbands())
+            self.assertLess(image.getextrema()[-1][0], 90)
+            p = vertices("aquarium:pane", "pane")
+            self.assertEqual(sum(p[:, 2] == 0.), 39)
+            self.assertEqual({m["name"] for m in kit["aquarium:ring"]}, {"clasp", "rib", "inlay", "guide"})
+            self.assertTrue(all(m["texture"] in sheets for model in kit.values() for m in model if "texture" in m))
+
+    def test_jet_rotors_have_separate_centres_and_ice_fans_own_their_bearings(self):
+        pack = studio_scenery.export_pack(["jet:rotor", "jet:case", "glacier:mount", "glacier:rotor"])["models"]
+        self.assertLess(pack["jet:rotor"]["size"][0], 2.)
+        self.assertGreater(pack["jet:rotor"]["origin"][0], 5.)
+        self.assertTrue(all(m["name"] != "screen" for m in pack["jet:case"]["parts"]))
+        np.testing.assert_allclose(pack["glacier:rotor"]["origin"], [5.45, 6.8, -7.45], atol=.03)
+        self.assertGreater(len(pack["glacier:mount"]["parts"]), 2)
 
     def test_unknown_roles_and_paths_fail_the_build(self):
         for key in ("medina:missing", "../outside", "towers#2222"):

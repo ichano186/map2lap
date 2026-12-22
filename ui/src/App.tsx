@@ -1,3 +1,4 @@
+import {prepareStudio} from "./studio/offline";
 import {lazy, Suspense, useCallback, useLayoutEffect, useRef, useState, type ReactNode} from "react";
 import {post} from "./api";
 import styles from "./App.module.css";
@@ -51,7 +52,10 @@ function installedCourse(tracks: Track[], course: MapCourse | undefined) {
   return course && tracks.find(t => t.name === course.name && t.kn5_bytes && (course.version == null || t.official?.version === course.version));
 }
 
-const TrackStudio = lazy(() => import("./studio/TrackStudio"));
+const TrackStudio = lazy(async () => {
+  const [studio] = await Promise.all([import("./studio/TrackStudio"), prepareStudio()]);
+  return studio;
+});
 const EditorScene = lazy(() => import("./editor/EditorScene"));
 
 const TABS: readonly Tab[] = ["new", "mine", "edit", "multiplayer", "music", "garage"];
@@ -496,7 +500,8 @@ export function App() {
             aria-labelledby={tab === "new" ? "new-tab-studio" : undefined} className={styles.studio} hidden={!studio}>
             {studioSeen && studioHost && <ErrorBoundary message="Track Studio could not start">
               <Suspense fallback={<div className="empty">Loading Track Studio…</div>}>
-                <TrackStudio active={studio && !settingsOpen && !feedbackOpen} panel={studioHost} memoryGb={controls.memoryGb} />
+                <TrackStudio active={studio && !settingsOpen && !feedbackOpen} panel={studioHost} controls={controls}
+                  acReady={!!settings.settings?.ac_ok} onInstalled={reload} />
               </Suspense>
             </ErrorBoundary>}
           </div>

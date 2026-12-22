@@ -126,6 +126,18 @@ class GarageTreadTest(unittest.TestCase):
             self.assertAlmostEqual(np.ptp(uv[:, 1]), 1)
             self.assertLess(np.ptp(uv[band.indices.reshape(-1,3),1],axis=1).max(), 1)
 
+    def test_export_compresses_tread_and_halves_dimensions_per_lod(self):
+        from track.textures import dds_size
+        self.make_donor()
+        self.paint["treads"] = {"LF": "donor"}
+        target = self.install()
+        for suffix, width, height in [("",256,2048), ("_LOD_B",128,1024)]:
+            model = kn5.read(target/(self.root.name+suffix+".kn5"))
+            raw, = [v for k,_,v in model["textures"] if k.startswith("M2LP_Tread") and k.endswith("txDiffuse.dds")]
+            self.assertEqual(raw[84:88], b"DXT5")
+            self.assertEqual(Image.open(BytesIO(raw)).size, (width,height))
+            self.assertEqual(len(raw), dds_size(width,height,alpha=True))
+
     def test_preview_reads_the_original_donor_map_and_no_synthetic_tiles(self):
         self.make_donor()
         raw, mime = garage.serve(self.ac, "/api/garage/donor/tread?corner=LF")

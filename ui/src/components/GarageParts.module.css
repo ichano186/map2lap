@@ -75,6 +75,3 @@
   .tools { margin-bottom: 4px; }
   .inspector h4, .inspector .row { padding-top: 10px; margin: 10px 0 4px; }
 }
-@media (max-width: 760px) {
-  .groups { max-height: 46vh; }
-}

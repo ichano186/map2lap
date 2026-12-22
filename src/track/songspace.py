@@ -4,10 +4,11 @@ from functools import lru_cache
 
 import numpy as np
 
-from track import kn5, obj_to_kn5, songsky, songstructures
+from track import kn5, obj_to_kn5, songdesign, songsky, songstructures
 
 
-MODELS = ("wheel", "carrier", "cradle", "geode", "debris", "mirror")
+MODELS = songdesign.roles("space", "orbital")
+ENCOUNTER = songdesign.WORLDS["space"]["structures"]["encounter"]
 SHEET = "music_orbital.png"
 # Cant the mirror toward an eye 17 m below it on the 100 m approach.
 TILT = np.arctan(.17)
@@ -19,7 +20,7 @@ def sites(spans, seed):
     bag, last = [], None
     for a, b in spans:
         # A ship needs 59 m plus a separate wheel and two clear sightlines.
-        cuts = np.linspace(a, b, max(1, int((b-a)/108))+1)
+        cuts = np.linspace(a, b, max(1, int((b-a)/ENCOUNTER))+1)
         for start, end in zip(cuts, cuts[1:]):
             if not bag:
                 bag = list(rng.permutation(["yard", "belt", "sun"]))

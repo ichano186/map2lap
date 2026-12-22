@@ -53,6 +53,28 @@ class GaragePaintTest(unittest.TestCase):
         self.root = make_e30(self.ac)
         panels(self.root)
 
+    def test_uncompressed_dds_uses_native_pixel_unpacking_and_keeps_masks(self):
+        from unittest.mock import patch
+        from app import garagecoats
+        for mode in ("RGB", "RGBA"):
+            image = Image.new(mode, (19,17), (156,23,117,0))
+            raw = BytesIO()
+            image.save(raw, "DDS")
+            with patch.object(Image, "open", side_effect=AssertionError("slow DDS decoder")):
+                self.assertEqual(garagecoats.base_colour(raw.getvalue()), "#9C1775")
+                with garagecoats.open_image(raw.getvalue()) as decoded:
+                    self.assertEqual(decoded.tobytes(), image.tobytes())
+
+    def test_compressed_paint_keeps_colour_under_zero_gloss(self):
+        from app import garagecoats
+        image = Image.new("RGBA", (256,256), (220,40,18,0))
+        raw = garagecoats.export_texture(garagecoats._dds(image), 1)
+        self.assertEqual(raw[84:88], b"DXT5")
+        with Image.open(BytesIO(raw)) as layer:
+            self.assertEqual(layer.size, (128,128))
+            self.assertGreater(layer.getpixel((1,1))[0], 205)
+            self.assertEqual(layer.getpixel((1,1))[3], 0)
+
     def test_body_decals_clip_to_the_selected_door_and_reopen_without_changing_stock(self):
         for name in (self.root.name, self.root.name+"_LOD_B"):
             self.assertEqual(len(kn5.walk_meshes(kn5.read(self.root/(name+".kn5"))["root"])), 2)

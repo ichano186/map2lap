@@ -116,14 +116,26 @@ def _png(pixels):
     return stream.getvalue()
 
 
-@lru_cache(maxsize=None)
-def _colour(key):
-    """The photo of a SURFACES entry brought to its colour, as DDS. Pure."""
+def _tinted(key):
+    """The photo of a SURFACES entry brought to its colour: float RGB. Pure."""
     scan, _, mean, _ = SURFACES[key]
     photo = _photo(scan, "Color")
-    if mean is not None:
-        photo = photo*(np.array(mean)/photo.mean(axis=(0, 1)))
-    return songalpine.mipped(_png(photo))
+    return photo if mean is None else photo*(np.array(mean)/photo.mean(axis=(0, 1)))
+
+
+@lru_cache(maxsize=None)
+def _colour(key):
+    """A SURFACES entry for the track, as DDS. Pure."""
+    return songalpine.mipped(_png(_tinted(key)))
+
+
+@lru_cache(maxsize=None)
+def picture(key):
+    """A SURFACES entry for Track Studio, half the track's size, as JPEG. Pure."""
+    stream = io.BytesIO()
+    image = Image.fromarray(np.clip(_tinted(key), 0., 255.).astype("uint8"))
+    image.resize((PIXELS//2, PIXELS//2), Image.Resampling.BOX).save(stream, "JPEG", quality=92)
+    return stream.getvalue()
 
 
 @lru_cache(maxsize=None)

@@ -4,8 +4,3 @@
        border: 1px solid var(--line); border-radius: 8px;
        font: 11.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
        overflow: auto; color: var(--muted); }
-
-@media (max-width: 760px) {
-  .section { flex: none; min-height: 0; }
-  .log { flex: auto; min-height: 0; max-height: 32dvh; }
-}

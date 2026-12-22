@@ -1,15 +1,13 @@
 import * as THREE from "three";
+import {daylight} from "./studioAtlas";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import type {Vec} from "../../studio/curves";
 import type {Ribbon} from "../../studio/road";
-import {EXTRA_PREVIEW_ROWS, pavement, STRIPS} from "../../studio/pavement";
-import {isLap} from "../../studio/layout";
+import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, STRIPS} from "../../studio/pavement";
 import {tickStep, type Camera} from "../../studio/drawing";
 import type {TerrainSettings} from "../../studio/landscape";
 import type {FastDesign} from "../../studio/fastDesign";
 import {studioTerrain} from "./studioTerrain";
-
-const PAINT_REPEAT = 12; // Length in metres of one dashed centre marking and gap.
 
 interface HeightPaint {min:number; max:number; colours:[string,string,string]}
 
@@ -106,52 +104,9 @@ function paintCourse(geometry:THREE.BufferGeometry, surface:Ribbon, selected:num
   colour.needsUpdate=true;
 }
 
-/** Take one derivative in each direction per vertex. Look past a duplicate seam
- * so both sections use the same normal, including the timing line on a lap. Pure. */
-function courseNormals(position:Float32Array, ends:number[], closed:boolean) {
-  const normal=new Float32Array(position.length), stride=3*(STRIPS+1), size=position.length/stride;
-  let start=0;
-  for (const end of ends) {
-    for (let row=start;row<end;row++) {
-      const prev=row>start ? row-1 : row>0 ? row-2 : closed ? size-2 : row;
-      const next=row<end-1 ? row+1 : end<size ? row+2 : closed ? 1 : row;
-      for (let j=0;j<=STRIPS;j++) {
-        const k=row*stride+j*3, a=k-(j ? 3 : 0), b=k+(j<STRIPS ? 3 : 0);
-        const c=prev*stride+j*3, d=next*stride+j*3;
-        const x=position[b]-position[a], y=position[b+1]-position[a+1], z=position[b+2]-position[a+2];
-        const u=position[d]-position[c], v=position[d+1]-position[c+1], w=position[d+2]-position[c+2];
-        const nx=y*w-z*v, ny=z*u-x*w, nz=x*v-y*u;
-        const length=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
-        normal[k]=nx/length;
-        normal[k+1]=ny/length;
-        normal[k+2]=nz/length;
-      }
-    }
-    start=end;
-  }
-  return new THREE.BufferAttribute(normal,3);
-}
-
 /** Plan metres become XZ. Adjacent sections duplicate the seam so selection has a clean end. Pure. */
 export function courseGeometry(surface:Ribbon, selected:number, paint?:HeightPaint) {
-  const {position,stations,ends}=pavement(surface,EXTRA_PREVIEW_ROWS);
-  const columns=STRIPS+1, size=stations.length;
-  const uv=new Float32Array(size*columns*2);
-  const indices=new Uint32Array((size-ends.length)*STRIPS*6);
-  let row=0,k=0;
-  for (const end of ends) {
-    for (;row<end;row++) {
-      const s=stations[row]/PAINT_REPEAT;
-      for (let j=0;j<columns;j++) {
-        const a=row*columns+j;
-        uv[a*2]=j/STRIPS;
-        uv[a*2+1]=s;
-        if (row+1===end || j===STRIPS) continue;
-        indices[k++]=a; indices[k++]=a+1; indices[k++]=a+columns;
-        indices[k++]=a+columns; indices[k++]=a+1; indices[k++]=a+columns+1;
-      }
-    }
-  }
+  const {position,normal,uv,indices,ends}=roadMesh(surface,EXTRA_PREVIEW_ROWS);
   const geometry=new THREE.BufferGeometry();
   geometry.userData.ends=ends;
   geometry.setAttribute("position",new THREE.BufferAttribute(position,3));
@@ -159,7 +114,7 @@ export function courseGeometry(surface:Ribbon, selected:number, paint?:HeightPai
   geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
   geometry.setIndex(new THREE.BufferAttribute(indices,1));
   paintCourse(geometry,surface,selected,paint);
-  geometry.setAttribute("normal",courseNormals(position,ends,isLap(surface.plan)));
+  geometry.setAttribute("normal",new THREE.BufferAttribute(normal,3));
   geometry.computeBoundingBox();
   return geometry;
 }
@@ -229,13 +184,11 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   overhead.up.set(0,0,-1);
   let plan:Camera|null=null;
   let land:ReturnType<typeof studioTerrain>|null=null;
-  let autoFit=true;
+  let autoFit=true,title="";
   const controls = new OrbitControls(camera,canvas);
   controls.maxPolarAngle = Math.PI*.496;
   controls.minDistance = 1;
   controls.screenSpacePanning = true;
-  const sun = new THREE.DirectionalLight(0xfff8ec,2.1);
-  sun.position.set(-2,4,3);
   const texture = roadPaint(), colours = roadPaint(true);
   const net = new THREE.Mesh(new THREE.BufferGeometry(),netMaterial());
   const heightPaint = new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,map:colours,
@@ -248,6 +201,9 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   const edges = new THREE.LineSegments(new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.84}));
   const course = new THREE.Mesh<THREE.BufferGeometry,THREE.Material>(new THREE.BufferGeometry(),asphalt);
+  function roadMaterial() {
+    course.material=current?.extrema ? heightPaint : land?.road ?? asphalt;
+  }
   const guide = new THREE.Mesh(new THREE.BufferGeometry(),asphalt);
   const shade = new THREE.Mesh(guide.geometry,new THREE.MeshBasicMaterial({
     side:THREE.DoubleSide,color:0x061812,transparent:true,opacity:.27,depthWrite:false,
@@ -257,7 +213,7 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   marker.visible=false;
   const layout=new THREE.Group();
   layout.add(ground,course,edges,shade,marker,net);
-  scene.add(sun,new THREE.HemisphereLight(0xe4f6ff,0xd4dedb,2.1),layout);
+  scene.add(...daylight(),layout);
   let current: {surface:Ribbon;selected:number;extrema:Extrema|null} | null = null;
   let focus:Pin|null = null;
   const screen = (pin?: Pin|null) => {
@@ -268,10 +224,12 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   };
   // A workspace switch changes the camera, grid, marker and mesh in one turn. Submit one
   // frame after those changes, especially when a long stage contains millions of triangles.
-  let pending:number|undefined;
+  let pending:number|undefined,animation:number|undefined;
   const render=()=>{ pending??=requestAnimationFrame(draw); };
   function draw() {
     pending=undefined;
+    if (animation!==undefined) { window.clearTimeout(animation); animation=undefined; }
+    scene.background=plan ? null : land?.sky ?? null;
     if (plan) {
       // Match the SVG's pan and pixel scale exactly. The SVG keeps all point and curve hit tests.
       const {x,y,zoom}=plan;
@@ -289,7 +247,8 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
     // Keep enough depth precision between the asphalt and its bed at kilometre-wide views.
     camera.near=Math.max(.02,controls.getDistance()*.006);
     camera.updateProjectionMatrix();
-    land?.follow(camera);
+    // Cap idle animation at 24 fps. Camera input and layout edits still request their own frames.
+    if (land?.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
     renderer.render(scene,camera);
     if (current) annotate({width:canvas.clientWidth,height:canvas.clientHeight,
       low:screen(current.extrema?.low),high:screen(current.extrema?.high),readout:screen(focus)});
@@ -375,7 +334,7 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
     const paint:HeightPaint|undefined = extrema ? {min:extrema.low.h,max:extrema.high.h,
       colours:[colour("low"),colour("mid"),colour("high")]} : undefined;
     net.material.uniforms.ink.value.set(css.getPropertyValue("--accent").trim());
-    course.material = paint ? heightPaint : asphalt;
+    roadMaterial();
     if (changed) {
       course.geometry.dispose();
       course.geometry=courseGeometry(surface,selected,paint);
@@ -421,6 +380,7 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   const removeTerrain=()=>{
     land?.dispose();
     land=null;
+    roadMaterial();
     ground.visible=shade.visible=true;
     asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=1;
   };
@@ -431,6 +391,19 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   };
   return {
     update,
+    rename(name:string) { title=name; land?.rename(name); render(); },
+    move(right:number,back:number) {
+      if (plan) return;
+      manual();
+      press=null;
+      clear();
+      // Move the orbit centre with the camera. Azimuth stays usable even looking straight down.
+      const span=2*controls.getDistance()*Math.tan(camera.fov*Math.PI/360);
+      const offset=new THREE.Vector3(right,0,back).applyAxisAngle(camera.up,controls.getAzimuthalAngle()).multiplyScalar(span);
+      controls.target.add(offset);
+      camera.position.add(offset);
+      controls.update();
+    },
     plan(view:Camera|null) {
       plan=view;
       controls.enabled=layout.visible=!view;
@@ -448,12 +421,14 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
       }
       if (!land) {
         try {
-          land=studioTerrain(canvas,()=>{
+          land=studioTerrain(canvas,renderer,()=>{
+            roadMaterial();
             if (!plan && autoFit) fit();
             else render();
           },terrainError);
         } catch { terrainError(); return; }
         scene.add(land.group);
+        land.rename(title);
         land.plan(!!plan);
         ground.visible=shade.visible=false;
         // A slope-dependent offset pushes asphalt behind its bed at overview zoom.
@@ -476,6 +451,7 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
     fit,
     dispose() {
       if (pending!==undefined) cancelAnimationFrame(pending);
+      if (animation!==undefined) window.clearTimeout(animation);
       observer.disconnect();
       theme.disconnect();
       removeTerrain();

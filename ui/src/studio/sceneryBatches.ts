@@ -1,7 +1,11 @@
 import {cellOf} from "../editor/scene/instanceCells";
+import type {DesignLayer} from "./fastDesign";
 import type {Placement} from "./scenery";
-import type {ModelBank} from "./sceneryCatalog";
+import type {ModelSizes} from "./sceneryCatalog";
 import type {Bounds} from "./terrainField";
+
+// Keep some ambient light in dense, overlapping shadows.
+const SHADE_LIMIT=190;
 
 /** Project soft contact shadows into the terrain shader, including on steep hillsides. */
 export function shadeMap(items:Placement[],pixels:Uint8Array,{x0,z0,x1,z1}:Bounds,width=Math.sqrt(pixels.length)) {
@@ -15,7 +19,7 @@ export function shadeMap(items:Placement[],pixels:Uint8Array,{x0,z0,x1,z1}:Bound
     for (let j=Math.max(0,Math.floor(cz-rz));j<height && j<=cz+rz;j++) {
       for (let i=Math.max(0,Math.floor(cx-rx));i<width && i<=cx+rx;i++) {
         const weight=1-((i+.5-cx)/rx)**2-((j+.5-cz)/rz)**2;
-        if (weight>0) pixels[j*width+i]=Math.min(190,pixels[j*width+i]+130*coverage*weight*weight);
+        if (weight>0) pixels[j*width+i]=Math.min(SHADE_LIMIT,pixels[j*width+i]+130*coverage*weight*weight);
       }
     }
   }
@@ -41,12 +45,50 @@ export interface InstanceCell {
   radius:number;
   extent:number;
 }
-export interface InstanceBatch {key:string; cells:InstanceCell[]; matrices:Float32Array}
+export interface InstanceBatch {layer?:DesignLayer;key:string; cells:InstanceCell[]; matrices:Float32Array}
 export interface SceneryPacket {batches:InstanceBatch[]; trees:number; count:number}
+
+export interface LayerMask {layer?:DesignLayer;trees:number;count:number;shade?:Uint8Array}
+
+/** A group and its foundations form one draw list. Cache their contact shadows separately so
+ * a visibility edit can run on the next frame, even when there are half a million trees. Pure. */
+export function previewLayers(items:Placement[],bank:ModelSizes,bounds:Bounds) {
+  const grouped=new Map<DesignLayer|undefined,Placement[]>();
+  for (const p of items) {
+    if (!grouped.has(p.layer)) grouped.set(p.layer,[]);
+    grouped.get(p.layer)!.push(p);
+  }
+  const packet:SceneryPacket={count:items.length,trees:0,batches:[]};
+  const shadows=shadowField([],bounds),layers:LayerMask[]=[];
+  for (const [layer,group] of grouped) {
+    const {batches,trees,count}=packScenery(group,bank);
+    for (const batch of batches) batch.layer=layer;
+    packet.batches.push(...batches);
+    packet.trees+=trees;
+    const shade=group.some(p=>p.shade) ? shadowField(group,bounds).pixels : undefined;
+    layers.push({layer,trees,count,shade});
+  }
+  return {packet,shadows,layers};
+}
+
+/** Combine contact shadows with the same capped addition as shadeMap so overlaps stay identical. */
+export function visibleLayers(layers:LayerMask[],pixels:Uint8Array,hidden:DesignLayer[]=[]) {
+  let trees=0,count=0;
+  pixels.fill(0);
+  for (const mask of layers) {
+    if (mask.layer && hidden.includes(mask.layer)) continue;
+    trees+=mask.trees;
+    count+=mask.count;
+    const shade=mask.shade;
+    if (shade) for (let i=0;i<shade.length;i++) pixels[i]=Math.min(SHADE_LIMIT,pixels[i]+shade[i]);
+  }
+  return {trees,count};
+}
 
 /** Write one column-major transform without constructing a renderer in the worker.
  * A local Z rotation pitches the rail before the world Y rotation turns it along the road. */
-function write(m:Float32Array,k:number,p:Placement,base:boolean,bank:ModelBank) {
+function write(m:Float32Array,k:number,p:Placement,base:boolean,bank:ModelSizes) {
+  if (p.pose && !base) { m.set(p.pose,k); return; }
   const {x,h,z,yaw,scale,stretch=1,tilt=0,foundation=0}=p;
   const [width,,depth]=bank[p.key].size;
   const w=base ? width*scale*.92 : scale*stretch;
@@ -58,7 +100,7 @@ function write(m:Float32Array,k:number,p:Placement,base:boolean,bank:ModelBank) 
   m[k+12]=x; m[k+13]=h-(base ? foundation/2 : 0); m[k+14]=z; m[k+15]=1;
 }
 
-function batch(key:string,groups:Map<string,Placement[]>,bank:ModelBank):InstanceBatch {
+function batch(key:string,groups:Map<string,Placement[]>,bank:ModelSizes):InstanceBatch {
   const cells:InstanceCell[]=[];
   let count=0;
   for (const group of groups.values()) count+=group.length;
@@ -84,7 +126,7 @@ function batch(key:string,groups:Map<string,Placement[]>,bank:ModelBank):Instanc
 
 /** Group the worker's transforms into transferable arrays, one range per cell and model.
  * Crossing a cell boundary with the camera never requires regenerating the landscape. Pure. */
-export function packScenery(items:Placement[],bank:ModelBank):SceneryPacket {
+export function packScenery(items:Placement[],bank:ModelSizes):SceneryPacket {
   const models=new Map<string,Map<string,Placement[]>>();
   let trees=0;
   function push(key:string,p:Placement,cell:string) {

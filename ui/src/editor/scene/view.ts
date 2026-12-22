@@ -10,7 +10,7 @@ import type {LoadAbout} from "../../types";
 
 /** What loading says: its text, how far (undefined: done, null: not known), and any failure or memory limit. */
 export type Say = (text: string, progress?: number | null, about?: LoadAbout) => void;
-import {Navigation, wheelNotches, VIEW_M, FLY_MAX_STEP_S} from "./navigation";
+import {Navigation, wheelNotches, VIEW_M} from "./navigation";
 import {FLOATS_PER_VERTEX, speedUpRays, meshBytes, meshUrl, fitSphere, makeGeometry} from "./geometry";
 import {screenPoint, LEFT_BUTTON, CLICK_PX} from "./pointer";
 import {Marquee, selectionVolume, type SelectionRectangle} from "./marquee";
@@ -27,7 +27,7 @@ import {GeometryPreview} from "./geometryPreview";
 import * as THREE from "three";
 import {makeTexture} from "./texture";
 import {oneByOne} from "./taskQueue";
-import {DEFAULT_CONTROLS, type Controls} from "./controls";
+import {DEFAULT_CONTROLS, FLY_MAX_STEP_S, type Controls} from "./controls";
 import type {Tool} from "../tools/toolDefs";
 import {cursorFor, type Pointed} from "./cursor";
 import {GRID_POINTS, gridHeight} from "../tools/groundGrid";

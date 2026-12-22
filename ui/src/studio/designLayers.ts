@@ -1,0 +1,40 @@
+import {worlds,type SongDesign} from "../designCatalog";
+import {LAYER_NAMES,type DesignLayer} from "./fastDesign";
+import {railOptions,runoffKeys,SCENERY,type Kind} from "./sceneryCatalog";
+
+const defaults:Record<Kind,DesignLayer>={
+  front:"buildings",building:"buildings",grove:"vegetation",pasture:"animals",stone:"rocks",air:"aircraft",verge:"props",
+};
+
+/** Group by subject independently of placement. A cactus on a rocky slope is still vegetation. Pure. */
+export function designLayers(world:SongDesign) {
+  const {layers,lamp,structures,subjects}=worlds[world];
+  const models=new Map<string,DesignLayer>();
+  for (const {kind,models:keys,runoff} of layers) {
+    if (keys) for (const key of keys) models.set(key,defaults[kind]);
+    else for (const [role,[count,subject]] of Object.entries(runoff)) {
+      for (const key of runoffKeys(world,role,count)) models.set(key,subject);
+    }
+  }
+  for (const [layer,keys] of Object.entries(subjects ?? {})) {
+    for (const key of keys) models.set(key,layer as DesignLayer);
+  }
+  const groups=new Set(models.values());
+  const scenery=(Object.keys(LAYER_NAMES) as DesignLayer[]).filter(layer=>groups.has(layer));
+  const roadside:DesignLayer[]=["barriers","gates","pits"];
+  if (lamp || structures.lamps?.length) roadside.push("lights");
+  if (structures.type!=="none") roadside.push("tunnels");
+  return {scenery,roadside,models};
+}
+
+export function layerLabel(world:SongDesign,layer:DesignLayer) {
+  return worlds[world].labels?.[layer] ?? LAYER_NAMES[layer];
+}
+
+export function modelLayers(world:SongDesign) {
+  const {models}=designLayers(world);
+  for (const key of railOptions(world).flat()) models.set(key,"barriers");
+  const lamp=SCENERY[world].lamp;
+  if (lamp) models.set(lamp,"lights");
+  return models;
+}

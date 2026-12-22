@@ -1,0 +1,315 @@
+import {expect, test} from "bun:test";
+import {unzlibSync,zlibSync} from "fflate";
+import {add, blank, patch, trace} from "../layout";
+import {setLevel, profile} from "../profile";
+import {ribbon} from "../road";
+import {pavement, STRIPS} from "../pavement";
+import {worldModels} from "../sceneryCatalog";
+import {trackScene,type Kit} from "./scene";
+import {glb} from "./glb";
+import {markings} from "./markings";
+import {markers} from "./markers";
+import {kn5, splitMesh} from "./kn5";
+import {writeRegions} from "./assetto";
+
+const plan=setLevel(patch(add(blank(),[{x:0,y:0},{x:500,y:0},{x:1000,y:0}]),1,{bank:6}),1,0,20);
+const kit={models:{},sheets:{}};
+const png=new Uint8Array([137,80,78,71]);
+const textures=new Map([["road",png],["ground",png]]);
+
+test("an eligible Studio layout has six separate AC pit spawns on a drivable apron in both exports",()=>{
+  const models:Kit["models"]={};
+  for (const key of worldModels("alpine")) models[key]={size:[4,3,2],bottom:0,parts:[]};
+  const straight=add(blank(),[{x:0,y:0},{x:1500,y:0}]);
+  const design={world:"alpine" as const,seed:1,density:0,roadside:true};
+  const make=(roadside:boolean,format:"ac"|"glb")=>trackScene({...straight,fastDesign:{...design,roadside}},
+    {...kit,models},2,format);
+  const scene=make(true,"ac"),glb=make(true,"glb"),plain=make(false,"ac");
+  const apron=scene.meshes.find(m=>m.name==="Pit lane");
+  expect(apron?.parts[0].indices.length).toBeGreaterThan(100);
+  expect(glb.meshes.find(m=>m.name==="Pit lane")?.parts[0].position).toEqual(apron!.parts[0].position);
+  expect(scene.deck.position).toEqual(plain.deck.position);
+  expect(plain.meshes.find(m=>m.name==="Pit lane")).toBeUndefined();
+  const pits=markers(scene).nodes.filter(n=>n.name.startsWith("AC_PIT_"));
+  expect(pits.length).toBe(6);
+  for (const [i,{matrix:m}] of pits.entries()) {
+    expect(m[14]).toBeCloseTo(17);
+    expect(m[13]).toBeCloseTo(.15);
+    if (i) expect(pits[i-1].matrix[12]-m[12]).toBeCloseTo(9.6);
+  }
+  expect(markers(scene).grid).toEqual(markers(plain).grid);
+});
+
+test("the selected road atlas repeats in road metres without changing the driving surface",()=>{
+  const design={world:"favelas" as const,seed:1,density:0,roadside:false};
+  const street={texture:"favelas",normal:"favelas_nm",metres:32,wet:true};
+  const original=trackScene(plan,kit,2);
+  const built=trackScene({...plan,fastDesign:design},{...kit,roads:{favelas:street}},2);
+  const [asphalt]=built.meshes[0].parts;
+  expect(asphalt.material.texture).toBe("favelas");
+  expect(asphalt.material.normalMap).toBe("favelas_nm");
+  expect(asphalt.material.wet).toBe(true);
+  expect(asphalt.uv.at(-1)).toBeCloseTo(built.deck.stations.at(-1)!/32,4);
+  expect(asphalt.position).toEqual(original.deck.position);
+  expect(asphalt.indices).toEqual(original.deck.indices);
+  expect(asphalt.tangent?.length).toBe(asphalt.position.length/3*4);
+});
+
+test("the AC terrain mask preserves meadow RGB even with no forest in the alpha channel",async ()=>{
+  const {maskPng}=await import("./mask");
+  const rgba=Uint8Array.of(255,0,0,0, 0,127,128,0, 0,0,0,255, 3,4,5,243);
+  const bytes=maskPng(2,2,rgba);
+  expect([...bytes.slice(0,8)]).toEqual([137,80,78,71,13,10,26,10]);
+  // One IDAT, each unfiltered row starts with a zero byte.
+  const length=new DataView(bytes.buffer).getUint32(33);
+  expect(unzlibSync(bytes.subarray(41,41+length))).toEqual(Uint8Array.of(0,...rgba.slice(0,8),0,...rgba.slice(8)));
+});
+
+test("Fast Design exports layered ground and upright rock while retaining the same deck and terrain in Blender",async ()=>{
+  const layers=[3,36,7,4].map((metres,i)=>({texture:"layer"+i,normal:"bump"+i,metres}));
+  const cliff={texture:"rock",normal:"rock_nm",metres:34};
+  const bank={...kit,ground:{alpine:{layers,cliff}}};
+  const layout={...add(blank(),[{x:0,y:0},{x:160,y:0}]),
+    terrain:{form:"ridges" as const,width:78,scale:70,relief:90,blend:40,seed:1},
+    fastDesign:{world:"alpine" as const,seed:1,density:0,roadside:false}};
+  const ac=trackScene(layout,bank,2,"ac"), blender=trackScene(layout,bank,2,"glb");
+  const [ground,stone]=ac.meshes[1].parts;
+  expect(ground.material.layers?.tiles).toEqual(layers);
+  expect(stone.material.texture).toBe("rock");
+  expect(stone.material.normalMap).toBe("rock_nm");
+  expect(stone.indices.length).toBeGreaterThan(0);
+  expect(stone.uv.every((v,i)=>!(i%2) || Math.abs(v*34+stone.position[3*(i>>1)+1])<.001)).toBe(true);
+  const images=new Map([...textures,["ground_mask",png] as const]);
+  for (const tile of [...layers,cliff]) {
+    images.set(tile.texture,png);
+    images.set(tile.normal,png);
+  }
+  const bytes=kn5([{...ac.meshes[1],name:"1GRASS_studio"}],images);
+  const text=new TextDecoder().decode(bytes);
+  for (const s of ["ksMultilayer_objsp_nm4","txMask","txDetailA","txNormalR","ksPerPixelNM","studio_rock_nm.png"]) {
+    expect(text.includes(s)).toBe(true);
+  }
+  expect(blender.meshes[0].parts[0].position).toEqual(ac.meshes[0].parts[0].position);
+  const parts=blender.meshes[1].parts;
+  expect(parts.reduce((n,p)=>n+p.indices.length,0)).toBe(ground.indices.length+stone.indices.length);
+  expect(parts.some(p=>p.material.texture==="layer0")).toBe(true);
+  expect(parts.some(p=>p.material.texture==="rock")).toBe(true);
+  expect(parts.every(p=>p.indices.every(i=>i<p.position.length/3))).toBe(true);
+  const file=glb(blender,images);
+  const length=new DataView(await file.slice(0,20).arrayBuffer()).getUint32(12,true);
+  const doc=JSON.parse(await file.slice(20,20+length).text());
+  for (const primitive of doc.meshes[1].primitives) {
+    expect(doc.materials[primitive.material].normalTexture.index).toBeGreaterThanOrEqual(0);
+    expect(primitive.attributes.TANGENT).toBeDefined();
+  }
+});
+
+test("the exported road keeps the uncapped driving grid and the terrain has no collision layer underneath",()=>{
+  const {meshes}=trackScene(plan,kit,2);
+  const road=trace(plan);
+  const deck=pavement(ribbon(plan,road,profile(plan,road)));
+  const [asphalt,land]=meshes.map(m=>m.parts[0]);
+  expect(asphalt.position).toEqual(deck.position);
+  expect(asphalt.indices.length).toEqual((deck.stations.length-2)*16*6);
+  expect(asphalt.normal[1]).toBeGreaterThan(.9);
+  expect(land.indices.every(i=>Math.abs(land.position[3*i+2])>=5 ||
+    land.position[3*i]<=0 || land.position[3*i]>=1000)).toBe(true);
+  expect(land.normal.every((x,i)=>Number.isFinite(x) && (i%3!==1 || x>=0))).toBe(true);
+  expect(()=>trackScene(blank(),kit,2)).toThrow(/road/i);
+});
+
+test("GLB aligns binary views and preserves a shared mesh across independent node transforms",async ()=>{
+  const scene=trackScene(plan,kit,2);
+  const matrices=Float32Array.from([1,0,0,0,0,1,0,0,0,0,1,0,4,0,6,1, 1,0,0,0,0,1,0,0,0,0,1,0,10,0,4,1]);
+  scene.meshes.push({name:"Tree",parts:scene.meshes[1].parts,matrices});
+  const file=glb(scene,textures);
+  const header=new DataView(await file.arrayBuffer());
+  expect(header.getUint32(4,true)).toBe(2);
+  expect(header.getUint32(8,true)).toBe(file.size);
+  const length=header.getUint32(12,true);
+  const doc=JSON.parse(await file.slice(20,20+length).text());
+  expect(doc.meshes.length).toBe(3);
+  expect(doc.nodes.slice(-2).map((n:{mesh:number})=>n.mesh)).toEqual([2,2]);
+  expect(doc.nodes.at(-1).matrix[12]).toBe(10);
+  expect(doc.buffers[0].byteLength).toBe(file.size-28-length);
+  for (const view of doc.bufferViews) {
+    expect(view.byteOffset%4).toBe(0);
+    expect(view.byteOffset+view.byteLength).toBeLessThanOrEqual(doc.buffers[0].byteLength);
+  }
+  expect(doc.accessors[doc.meshes[0].primitives[0].attributes.POSITION].max[1]).toBeGreaterThan(20);
+});
+
+test("AC splits between asphalt rows before either vertex or collision face IDs overflow",()=>{
+  const scene=trackScene(plan,kit,2);
+  const road=scene.meshes[0].parts[0];
+  const chunks=[...splitMesh(road,"1ROAD_studio")];
+  expect(chunks.length).toBeGreaterThan(1);
+  let k=0;
+  for (const {vertices,indices} of chunks) {
+    expect(vertices.length/11).toBeLessThanOrEqual(65535);
+    expect(indices.length/3).toBeLessThanOrEqual(65535);
+    expect(indices.length%(6*STRIPS)).toBe(0);
+    expect(indices.every(i=>{
+      const j=road.indices[k++];
+      return i<vertices.length/11 && [0,1,2].every(d=>vertices[i*11+d]===road.position[j*3+d]);
+    })).toBe(true);
+  }
+  expect(k).toBe(road.indices.length);
+  const points=markers(scene);
+  const file=kn5([{name:"1ROAD_studio",parts:[road]}],textures,points.nodes);
+  expect(new TextDecoder().decode(file.subarray(0,6))).toEqual("sc6969");
+});
+
+test("highly shared terrain and barriers respect the face limit without splitting visual scenery",()=>{
+  const part=trackScene(plan,kit,2).meshes[1].parts[0];
+  const indices=new Uint32Array(65536*3);
+  for (let i=0;i<indices.length;i++) indices[i]=i%3;
+  for (const name of ["1GRASS_studio","1WALL_studio","nocol_studio_0"]) {
+    const sizes=[...splitMesh({...part,indices},name)].map(chunk=>chunk.indices.length/3);
+    expect(sizes).toEqual(name.startsWith("nocol_") ? [65536] : name.startsWith("1WALL_") ? [65532,4] : [65535,1]);
+  }
+});
+
+test("swept glass stays transparent in Blender and generates a separate two-sided AC collider",async ()=>{
+  const models:Kit["models"]={};
+  for (const key of worldModels("ocean")) models[key]={size:[4,3,2],bottom:0,parts:[]};
+  const source=new ArrayBuffer(4*32+24);
+  new Float32Array(source,0,32).set([
+    -21,0,0,0,1,0,0,1, 21,0,0,0,1,0,0,0,
+    -21,0,-32,0,1,0,1,1, 21,0,-32,0,1,0,1,0,
+  ]);
+  new Uint32Array(source,128,6).set([0,2,1,1,2,3]);
+  const pane={name:"pane",texture:"pane",transparent:true,vertices:4,
+    data:btoa(String.fromCharCode(...zlibSync(new Uint8Array(source))))};
+  const shells={"aquarium:pane":[pane],"aquarium:ring":[]};
+  const base=add(blank(),[{x:0,y:0},{x:160,y:0}]);
+  const design={world:"ocean" as const,seed:1,density:0,roadside:true};
+  const make=(roadside:boolean)=>trackScene({...base,fastDesign:{...design,roadside}},{models,sheets:{},shells},2);
+  const scene=make(true),glass=scene.meshes.find(m=>m.name.startsWith("aquarium_pane"));
+  expect(!!glass).toBe(true);
+  const open=trackScene({...base,fastDesign:{...design,hidden:["tunnels","gates"]}},{models,sheets:{},shells},2);
+  expect(open.meshes.some(m=>/^(aquarium|oceanpass:reefarch|oceanpass:rockgate|jet:|KS_START_LIGHT)/.test(m.name))).toBe(false);
+  expect(open.meshes.some(m=>m.name==="rail_panel")).toBe(true);
+  expect(make(false).meshes.some(m=>m.name.startsWith("aquarium_pane"))).toBe(false);
+  const images=new Map([...textures,["pane",png] as const]);
+  const file=glb(scene,images);
+  const length=new DataView(await file.slice(0,20).arrayBuffer()).getUint32(12,true);
+  const doc=JSON.parse(await file.slice(20,20+length).text());
+  expect(doc.materials.find((p:{name:string})=>p.name==="pane").alphaMode).toBe("BLEND");
+  const {shellWalls}=await import("./assetto");
+  const walls=shellWalls(scene.meshes,scene.meshes[0].parts[0].material);
+  expect(walls).toHaveLength(1);
+  expect(walls[0].position).toBe(glass!.parts[0].position);
+  expect(walls[0].indices.length).toBe(2*glass!.parts[0].indices.length);
+  expect(walls[0].indices.slice(0,6)).toEqual(Uint32Array.of(0,2,1,1,2,0));
+  const data=kn5([{...glass!,name:"nocol_aquarium_pane"}],images);
+  const key="ksPerPixel",marker=Buffer.from(data).indexOf(key);
+  expect(data[marker+key.length]).toBe(1);
+});
+
+test("start lamps are independent AC signals, start boards sit in front of the grid and only routes get finish boards",()=>{
+  for (const world of ["alpine","favelas","morocco","space"] as const) {
+    const models:Kit["models"]={};
+    for (const key of worldModels(world)) models[key]={size:[4,3,2],bottom:0,parts:[]};
+    const plan=add(blank(),[{x:0,y:0},{x:500,y:0},{x:500,y:300},{x:0,y:300}]);
+    for (const closed of [true,false]) {
+      const scene=trackScene({...plan,closed,fastDesign:{world,seed:1,roadside:true,density:0}},{models,sheets:{}},2);
+      const boards=scene.meshes.filter(m=>m.parts[0]?.material.texture?.startsWith("title_"));
+      expect(boards.length).toBe(closed ? 1 : 2);
+      expect(boards[0].parts[0].material.texture).toBe("title_start");
+      if (!closed) {
+        expect(boards[0].parts[0].position[0]).toBeGreaterThan(scene.course!.start+13);
+        expect(boards[1].parts[0].material.texture).toBe("title_finish");
+      }
+      const lamps=scene.meshes.filter(m=>m.name.startsWith("KS_START_LIGHT_"));
+      expect(lamps.map(m=>m.name)).toEqual(Array.from({length:6},(_,i)=>"KS_START_LIGHT_"+i));
+      expect(new Set(lamps.map(m=>m.parts[0].material)).size).toBe(6);
+      const bytes=Buffer.from(kn5(lamps,new Map([["lens",png]])));
+      expect(bytes.includes("KS_START_LIGHT_0_")).toBe(false);
+      for (const lamp of lamps) expect(bytes.includes(lamp.name)).toBe(true);
+    }
+  }
+});
+
+test("route slots sit behind the start gate and follow the rise, lap markers span the bank",()=>{
+  const stage=markers(trackScene(plan,kit,2));
+  const frame=(name:string)=>stage.nodes.find(n=>n.name===name)!.matrix;
+  expect(stage.slots).toBeGreaterThan(1);
+  expect(frame("AC_PIT_"+(stage.slots-1))[12]).toBeGreaterThan(2);
+  expect(frame("AC_START_0")[12]).toBeLessThan(frame("AC_AB_START_L")[12]);
+  expect(frame("AC_HOTLAP_START_0")[8]).toBeGreaterThan(.95);
+  expect(frame("AC_AB_FINISH_R")[14]).toBeGreaterThan(frame("AC_AB_FINISH_L")[14]);
+  const lap=patch(add({...blank(),closed:true},[{x:0,y:0},{x:200,y:0},{x:200,y:200},{x:0,y:200}]),0,{bank:8});
+  const circuit=markers(trackScene(lap,kit,2));
+  const gates=circuit.nodes.filter(n=>n.name.startsWith("AC_TIME_"));
+  expect(gates.length).toBe(6);
+  expect(gates[0].matrix[13]).toBeGreaterThan(gates[1].matrix[13]);
+  expect(circuit.nodes.some(n=>n.name.startsWith("AC_AB"))).toBe(false);
+});
+
+test("the AI start guides follow the saved centreline through a banked bend despite the staggered grid",()=>{
+  const bend=patch(add(blank(),[{x:0,y:0},{x:85,y:35},{x:260,y:-60},{x:540,y:65}]),0,{bank:12});
+  const scene=trackScene(bend,kit,2), stage=markers(scene);
+  const rows=scene.surface.parts.flatMap(part=>part.rows);
+  expect(stage.slots).toBe(6);
+  for (const [i,{s}] of stage.grid.entries()) {
+    const node=stage.nodes.find(n=>n.name==="M2_GRID_"+i);
+    expect(node).toBeDefined();
+    const j=rows.findIndex(r=>r.s>=s), a=rows[j-1], b=rows[j], t=(s-a.s)/(b.s-a.s);
+    const [x,,z]=node!.matrix.slice(12);
+    expect(x).toBeCloseTo(a.x+t*(b.x-a.x),4);
+    expect(z).toBeCloseTo(a.y+t*(b.y-a.y),4);
+    const start=stage.nodes.find(n=>n.name==="AC_START_"+i)!.matrix;
+    expect(Math.hypot(start[12]-x,start[14]-z)).toBeGreaterThan(1.5);
+  }
+});
+
+test("visible AC paint follows the bank with a bracket for every slot and a single band across the lap seam",()=>{
+  const scene=trackScene(plan,kit,2), grid=markers(scene);
+  const paint=markings(scene,grid);
+  expect(paint.name.startsWith("nocol_")).toBe(true);
+  const [lines,boxes]=paint.parts;
+  const x=lines.position.filter((_,i)=>i%3===0);
+  expect(Math.min(...x)).toBeCloseTo(grid.start-.6,3);
+  expect(Math.max(...x)).toBeCloseTo(grid.finish+.6,3);
+  const starts=grid.nodes.filter(n=>n.name.startsWith("AC_START_"));
+  for (const {matrix} of starts) {
+    expect(boxes.position.some((v,i)=>i%3===0 && Math.abs(v-matrix[12]-2.75)<.02)).toBe(true);
+  }
+  const lap=trackScene(add({...blank(),closed:true},[{x:0,y:0},{x:120,y:0},{x:120,y:120},{x:0,y:120}]),kit,2);
+  const band=markings(lap,markers(lap)).parts[0];
+  expect(band.position.every(v=>Number.isFinite(v) && Math.abs(v)<6)).toBe(true);
+  expect(Math.min(...band.uv)).toBeCloseTo(0);
+  expect(band.uv.some(v=>v===.5)).toBe(true);
+  expect(band.indices.every(i=>i<band.position.length/3)).toBe(true);
+});
+
+test("large groups reach Blender in object name order while retaining their mesh indices",async ()=>{
+  const scene=trackScene(plan,kit,2);
+  const matrices=Float32Array.from({length:12*16},(_,i)=>i%16%5===0 ? 1 : 0);
+  for (const name of ["tree/spruce","tree/fir","alpine_boulder"]) {
+    scene.meshes.push({name,parts:scene.meshes[1].parts,matrices});
+  }
+  const file=glb(scene,textures);
+  const length=new DataView(await file.slice(0,20).arrayBuffer()).getUint32(12,true);
+  const doc=JSON.parse(await file.slice(20,20+length).text());
+  const names=doc.nodes.map((n:{name:string})=>n.name.toLowerCase());
+  expect(names).toEqual([...names].sort());
+  expect(doc.nodes[0].mesh).toBe(4);
+  expect(doc.nodes.at(-1).mesh).toBe(2);
+});
+
+test("CSP can read nearby model frames without parsing the whole forest",()=>{
+  const matrices=Float32Array.from({length:3*16},(_,i)=>i%16%5===0 ? 1 : 0);
+  const cells=[-400,2049,380].map((x,start)=>{
+    matrices[16*start+12]=x;
+    return {start,count:1,x,h:6,z:0,radius:25,extent:12};
+  });
+  const files=new Map<string,string>();
+  writeRegions([{name:"Oak",parts:[],matrices,cells}],(path,s)=>files.set(path,s));
+  const read=(suffix:string)=>JSON.parse(files.get("extension/map2lap_studio"+suffix+".json")!);
+  expect(files.size).toBe(3);
+  expect(read("")).toEqual([[0,0,725],[2048,0,326]]);
+  expect(read("_1").map((cell:[number,number])=>cell[1])).toEqual([-400,380]);
+  expect(read("_2")).toEqual([[0,2049,6,0,325,[[1,0,0,0,1,0,0,0,1,2049,0,0]]]]);
+});

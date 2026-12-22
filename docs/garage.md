@@ -127,6 +127,9 @@ Travel maps the longest donor packer setting to the recipient’s maximum, cappe
 compression stroke from `ROD_LENGTH + BUMPSTOP_UP`. Lowering the car shortens that cap.
 Bump stop rates scale with mass and use the native support floor for positive ranges.
 Mechanical limits stay with the recipient. Ambiguous source values are omitted individually.
+On a double wishbone (`DWB`), AC skips a zero stop distance. A strut still engages
+the stop at zero. This distinction matters for the rear rebound limit on the Giulietta
+and the 4C when computing spring ranges, profiles and static deflection.
 
 [Static suspension deflection](../ui/src/components/suspensionLoad.ts) accounts for the central
 spring shared across both sides, packer engagement and the stock compression and rebound limits.
@@ -164,6 +167,10 @@ windings in the preview and in the exported DDS.
 visibility conventions select the sharp rims and detailed interior and exclude blurred and inactive
 duplicates. The showroom keeps the original origin, with the nose along −Z, left along −X and up along +Y.
 The spectator keeps its smaller geometry format and its own LOD and ground alignment.
+The browser revalidates showroom geometry with an ETag covering the KN5, the wheel dimensions'
+physics files and the batch format. Bump the format in `garage.geometry_tag` when the wire layout changes.
+The engine and brake catalogues retain one entry per original car in the latest scan and
+recompute an entry when its local inputs change.
 
 An assembly is a suggested group of pieces such as the rear wing. A piece is one connected region in a
 visible source mesh. [garageassemblies.py](../src/app/garageassemblies.py) joins faces across coincident
@@ -565,6 +572,11 @@ opt-out in a saved draft remains in effect.
 An opaque racing livery can hide the paint until the driver chooses to cover it. Single-map materials
 retain the original shading when the texture is kept. The showroom and AC use different lighting and reflection models.
 
+Large generated paint, tread, sidewall and cap textures use DXT5 with a full mip chain.
+Each coarser car model starts one mip lower, retaining at least one block across narrow strips.
+Colour and alpha are averaged separately because transparent pixels may hold paint or normal data.
+Small swatches and body decal lettering retain exact pixels. Imported donor images keep their original encoding.
+
 ## What goes into a build
 
 - [Garage.tsx](../ui/src/components/Garage.tsx) keeps the selection in this browser. Comparing with stock
@@ -641,7 +653,10 @@ The clutch warning compares the peak base map value to `CLUTCH.MAX_TORQUE`, so a
 boost or electrical torque can cause slip even in the absence of a warning.
 
 Changing the rev limit scales the recipient's automatic shift thresholds by the ratio of
-rev limits. This is an experimental adaptation. A swap or a changed limit removes the
+rev limits. The AI separately tests RPM above `ai.ini [GEARS] UP`. Scale that point once
+for the engine, even on cars without `AUTO_SHIFTER`. A point at or above the original cut
+uses 98% of the new limit. Leave `DOWN` intact. AC reads it as a percentage from AI version
+4 onwards and ignores it on older versions. A swap or a changed limit removes the
 recipient's engine limiter setup override from the copy. Engine edits also clear stale
 factory performance claims and display curves in the exported car's UI card.
 
@@ -741,11 +756,20 @@ physics script. Removing the limits restores the original physics header on the 
 
 The Garage launches a solo offline Practice on the installed Kunos `ks_drag/drag2000`
 layout. Stock, saved and draft cars use dry weather at 13:00, zero wind,
-20 °C air, 26 °C road and Optimum grip. The temporary Play session restores `race.ini`
-on exit. Build tests the current draft or installed variant. Stock uses the original car data,
+20 °C air, 26 °C road and Optimum grip. Practice clears any player ballast and restrictor.
+The temporary Play session restores `race.ini` on exit. If another program edits it while the
+temporary car is selected, cleanup restores the unchanged session fields and keeps the edits.
+Build tests the current draft or installed variant. Stock uses the original car data,
 even when it has its own local draft. The browser keeps the latest completed result per model,
 test and driving mode. Stock results are shared by all builds of the original. A build result
-must match the installed receipt revision and any unsaved settings.
+must match the installed receipt revision and any unsaved settings. The same check applies
+when reconnecting to a running test after a reload.
+
+Auto offers either one run or three consecutive Practice sessions. The browser starts the
+next session only after a completed result and cleanup. Keep the bench open for the series.
+Only a complete series replaces the previous result. The table shows the arithmetic mean
+and population standard deviation of those three passes. Charts, wheel data and drivetrain
+readings describe the final pass. Differences use Build minus Stock, relative to Stock.
 
 An optional `build` on `POST /api/garage/bench/start` uses the Garage exporter with an
 explicit `physics` or `visual` export mode and the original model and skin as inputs.
@@ -826,9 +850,15 @@ fewer samples for long runs.
 - The four signed longitudinal slip ratios come from AC. Positive indicates wheelspin
   and negative indicates slower wheel rotation under braking. Below 5 km/h the ratio
   becomes unstable near rest, so those samples are excluded. Peak slip retains the
-  signed value with greatest magnitude per wheel, including the automatic stop.
+  signed value with greatest magnitude per wheel separately under throttle and braking.
+  Braking takes priority when the pedals overlap. The automatic stop counts as braking.
   TC and ABS interventions remain visible for half a second between polls. The result
   records whether each aid intervened at any point in the run.
+- Peak clutch slip under load starts after the half-second launch ramp and requires at
+  least 0.2 s in the same forward gear with 80% throttle or more, no braking and valid
+  slip readings. This filters short engagement spikes. Throttle only approximates engine
+  load. The RPM chart marks upshifts. The shift table measures time in neutral until the
+  next gear engages. A direct change between samples leaves the duration blank.
 - Live readings show wheel loads in N, camber and toe-in in degrees, and
   suspension travel in mm. A second at rest and the first frame reaching 100 km/h
   each capture all four corners. Positive toe-in is the opposite of the Garage toe-out edit.
@@ -886,7 +916,9 @@ Each variant has its own browser draft. Showroom displays the installed version 
 resumes the draft. Save keeps the selected car ID so packed physics and sound events still match
 its folder name. The server verifies the receipt revision and installed files before writing and
 again before publishing. It stages the replacement in full, moves the previous folder aside and
-restores it on a failed rename. If a normal export needs an ID now occupied by an updated build,
+restores it on a failed rename. After an interruption between renames, listing or exporting
+cars checks the backup's receipt and fingerprint and restores it only if the ID from the
+sound bank is vacant. If a normal export needs an ID now occupied by an updated build,
 it tries a second deterministic ID. Save as always installs a separate copy with a fresh ID.
 An in-place Save returns the edited settings and revision from the staged receipt. Customize
 keeps the active view and uses those settings as its new baseline. Compare stock still uses the

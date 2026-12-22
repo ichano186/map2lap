@@ -15,16 +15,13 @@ from PIL import Image
 from app.paths import ROOT
 from scenery import treefx
 from track import songalpine as mountain
-from track import songalpinefarm, songbuild, songlandscape, songorbit, songtijuca
+from track import songalpinefarm, songbuild, songdesign, songlandscape, songorbit, songtijuca
 from track.songpit import RUNOUT
 
 STEEPEST = 1.2  # Weathered limestone slopes that still hold jungle.
 # Paddy and verge grass, tower limestone, wet red earth with shingle at the waterline, jungle floor.
-LAYERS = {"R": ("Grass004", "halong_grass", 2.4), "G": ("marble_cliff_05", "halong_rock", 30.),
-          "B": ("Ground112", "halong_shore", 6.), "A": ("Ground048", "halong_jungle", 4.)}
-STONE = (126, 126, 116)
-GRADE = {"R": ((74, 91, 44), .7, .9, .35), "G": (STONE, .25, 1.2, .4),
-         "B": ((138, 118, 92), .4, .85, .25), "A": ((58, 80, 42), .45, .95, .35)}
+LAYERS, GRADE = songdesign.mountain("halong")
+STONE = GRADE["G"][0]
 CLIFFS = {source: (metres, (STONE, .22, *grade[2:]), contrast)
           for source, (metres, grade, contrast) in mountain.CLIFFS.items()}
 # The sea lies FREEBOARD metres under the lowest edge of the road: close enough for the water to fill the view beside

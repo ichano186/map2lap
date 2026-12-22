@@ -145,6 +145,12 @@ class SurfaceKinds(unittest.TestCase):
         # (an Auto-Stitch build drives its stitched surface; the cut source faces under it have no area)
         self.assertEqual(measure.surface_kind("1ROAD_stitch_3"), (True, False, False, True))
 
+    def test_studio_pavement_is_both_road_and_paint_and_its_terrain_is_ground(self):
+        self.assertEqual(measure.surface_kind("1ROAD_studio_14"), (True, True, False, True))
+        self.assertEqual(measure.surface_kind("1GRASS_studio_0"), (True, False, False, False))
+        self.assertEqual(measure.surface_kind("1WALL_studio_1"), (False, False, False, False))
+        self.assertEqual(measure.surface_kind("nocol_studio_lines_0"), (False, False, False, False))
+
     def test_paint_and_others(self):
         self.assertEqual(measure.surface_kind("nocol_road_asphalt_5_5"), (False, False, False, True))
         self.assertEqual(measure.surface_kind("1WALL_tunnel_5_5"), (False, False, False, False))

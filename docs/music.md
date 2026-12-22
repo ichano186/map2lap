@@ -43,6 +43,40 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Compare Circuits with Kunos layouts | `tools/circuit_reference.py` |
 | The page | `ui/src/components/MusicPane.tsx` |
 
+## Shared designs
+
+[The catalogue](../assets/music/designs.json) contains one entry per world under `worlds`. Its key is the
+lowercase ID stored in existing Song and Studio projects. The label and group feed both choosers.
+`track/songdesign.py` validates the catalogue and supplies Python lookups. `ui/src/designCatalog.ts` imports the
+same file at build time. The browser never has to request a recipe for a world switch.
+
+- Keep the existing `autoSlot` numbers and pool size. They map song hashes to Circuit worlds independently of the
+  menu order. Omit the slot for a new selectable world. Auto Route still selects Space.
+- `terrain` selects the Song terrain builder and the Studio palette. Earth layers are keyed by mask channel
+  in RGBA order and give scan, material, repeat length in metres and colour grade. The upright scan is selected
+  from `cliffStyles`. Planet beds and cut faces carry their scan and grading in the same world entry.
+  `textureSlot` preserves the order of the packed images across menu changes. Leave it out to append a new skin.
+  The `road` profile selects the asphalt family, wet finish and Song gravel response.
+- `layers` gives the placement kind, spacing in metres, optional scale and ordered model keys. A repeated key
+  weights that choice. Reordering layers changes the seeded scenery. A key selects a model, a kit material
+  (`medina:rose`) or an instance (`towers#0`). Runoff maps each role to its number of Blender variants and
+  Studio switch. Keep glass and glow with the base model. The `subjects` overrides separate switch groups from
+  physical placement. The `library` names refer to the original GLBs, stored once.
+- `course` supplies shared dimensions in metres. The pit and gate kits, barriers, signs and structure type
+  select the hardware. `structures` at the catalogue root defines which types need spans and which shells they
+  bend. Both generators use the same minimum radius, bay limits and clearances. Studio fits its own short pit
+  apron and keeps the author's terrain, banking and endpoints.
+- `effects` lists trusted scripts, with an optional Song override for different assemblies. Only layout-derived
+  numeric data travels in the named effect source. `modelEffects` gives socket motion and lamps in the units
+  defined by `ui/src/studio/designEffects.ts`. Studio shares those transforms between preview, GLB and AC.
+  The `song` section holds parameters specific to the music generator, including farm sites, animal motion,
+  rock counts and planting distances. Each generator retains its own placement and geometry code.
+
+To add a design using existing kits, add a world entry, select matching terrain and structure builders and
+reference the original assets. New kinds of geometry or motion need their own builder support. Run
+`tools/check.py test_songdesign test_studio_scenery test_studio_effects`, the Studio tests and the UI build.
+The offline asset pack, application and browser bundle must come from the same catalogue.
+
 ## Rules and traps
 
 - `songmars.CLIFF_WORLDS` supplies both the song catalogue and the phase list in `songtrack.build_steps`.

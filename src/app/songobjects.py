@@ -10,6 +10,7 @@ import numpy as np
 from PIL import Image
 
 from app import builtinobjects, modeldata, objectlibrary, paths, version
+from track import songdesign
 
 MUSIC = Path(paths.ROOT, "assets/music")
 
@@ -20,10 +21,8 @@ EQUIPMENT = {
     "lamp_wing": "wing lamp", "sodium": "street lamp", "fan": "tunnel fan", "jet": "jet fan",
     "portal": "portal", "tunnel": "tunnel section", "tunnel_lit": "lit tunnel section",
 }
-WORLDS = {"favelas": "Favelas", "beco": "Favelas", "medina": "Morocco", "souk": "Morocco",
-          "orbital": "Space", "mycelium": "Alien", "ice": "Ice", "polar": "Ice", "lava": "Lava",
-          "jungle": "Jungle", "rainforest": "Jungle", "ocean": "Ocean", "oceanpass": "Ocean",
-          "wasteland": "Desert", "streets": "Track", "halong_karst": "Ha Long", "halong_rail": "Ha Long"}
+WORLDS = {asset: world["name"] for world in songdesign.WORLDS.values() for asset in world.get("library", ())}
+WORLDS["streets"] = "Track"
 LABELS = {
     "pitlane": "pit lane", "pitstand": "pit stand", "pitwall": "pit wall", "boulderflat": "flat boulder",
     "cowgraze": "cow grazing", "cowlie": "cow resting", "cowstand": "cow standing", "sheepgraze": "sheep grazing",
@@ -107,7 +106,7 @@ def _label(asset, world, role):
     if asset == "medina" and key not in BUILDINGS and key not in LABELS and key not in ("lantern", "boat", "waystone", "aloe", "shingle", "adobe"):
         label = "house "+key.title()
     category = "building" if label.startswith("house ") else _category(asset, role)
-    if asset == "streets" and key in ("alpine", "morocco", "favelas"):
+    if asset == "streets" and key in songdesign.DAYLIGHT:
         return key.title(), "guardrail", "prop"
     if asset == "halong_rail":
         return world, "guardrail", "prop"
@@ -210,10 +209,19 @@ def _paint(asset, role, material, uv, images):
             picture = (MUSIC / f"{asset}_{coat}.jpg").read_bytes()
         elif role in alpine.SOLID:
             pbr["baseColorFactor"] = [*((np.array(alpine.SOLID[role])/255)**2.2).tolist(), 1.]
+    elif asset == "halong":
+        from track import songhalongkit, songhalongpaint
+        if role in songhalongpaint.SURFACES:
+            picture = songhalongkit.picture(role)
+            uv = (uv - [0., 1.])/songhalongpaint.SURFACES[role][1]
+        else:
+            pbr["baseColorFactor"] = [*((np.array(songhalongpaint.SOLID[role])/255)**2.2).tolist(), 1.]
+    elif asset.startswith("halong_buffalo"):
+        picture = (MUSIC / f"{asset}.jpg").read_bytes()
     elif texture := pbr.get("baseColorTexture"):
         picture = _sheet(asset, _source(asset)[0].document["textures"][texture["index"]]["source"])
     if picture:
-        if asset.startswith("alpine_"):
+        if asset.startswith(("alpine_", "halong")):
             pbr.pop("baseColorFactor", None)
         pbr["baseColorTexture"] = {"index": images.setdefault(picture, len(images))}
     paint = {k: v for k, v in material.items() if k not in ("normalTexture", "emissiveTexture")}

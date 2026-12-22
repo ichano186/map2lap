@@ -6,6 +6,7 @@ import math
 import numpy as np
 from PIL import Image
 
+from app.garageerrors import GarageError
 from app import garagecoats, garagesidewall
 from track import kn5
 
@@ -13,13 +14,13 @@ from track import kn5
 def _design(d):
     """Check the shared lettering and emblem controls using the tyre artwork rules."""
     if not isinstance(d, dict):
-        raise ValueError("Invalid decal")
+        raise GarageError("Invalid decal")
     keys = ("symbol", "image", "text", "ink", "letterHeight", "letterSpacing", "symbolInk")
     fields = {k:d[k] for k in keys if k in d}
     design = garagesidewall.validate({"text":"", "ink":"#FFFFFF", **fields, "style":"letters",
                                       "repeat":1, "width":1, "stripe":"#FFFFFF"})
     if not design["text"].strip() and design["symbol"] == "none":
-        raise ValueError("Choose a symbol or enter lettering")
+        raise GarageError("Choose a symbol or enter lettering")
     return design
 
 
@@ -27,25 +28,25 @@ def validate(decals):
     """Check projector poses in car space and the artwork saved with them."""
     # Each placement adds a draw call and a separate mip chain on every LOD.
     if not isinstance(decals, list) or not 1 <= len(decals) <= 32:
-        raise ValueError("Choose up to 32 body decals")
+        raise GarageError("Choose up to 32 body decals")
     for d in decals:
         if not isinstance(d, dict) or d.keys() - {"region","point","normal","right","size","angle","symbol",
                                                   "image","text","ink","letterHeight","letterSpacing","symbolInk"}:
-            raise ValueError("Invalid decal")
+            raise GarageError("Invalid decal")
         if not (type(d.get("region")) is int and d["region"] >= 0
                 and type(d.get("size")) is int and 20 <= d["size"] <= 2000
                 and type(d.get("angle")) is int and -180 <= d["angle"] <= 180):
-            raise ValueError("Invalid decal placement")
+            raise GarageError("Invalid decal placement")
         for key in ("point", "normal", "right"):
             v = d.get(key)
             if not isinstance(v, list) or len(v) != 3 or not all(type(x) in (float,int) and -100 < x < 100 for x in v):
-                raise ValueError("Invalid decal coordinates")
+                raise GarageError("Invalid decal coordinates")
         axes = np.array([d["normal"], d["right"]])
         if not np.allclose(axes @ axes.T, np.eye(2), atol=.001):
-            raise ValueError("Invalid decal orientation")
+            raise GarageError("Invalid decal orientation")
         design = _design(d)
         if "image" in d and design["symbol"] != "upload":
-            raise ValueError("Unexpected decal image")
+            raise GarageError("Unexpected decal image")
     return decals
 
 
@@ -156,7 +157,7 @@ def append(groups, nodes, materials, images, splits, designs, labels, main):
                     splits.setdefault(id(node),[node]).append(overlay)
                     count += 1
         if main and not (count and anchored):
-            raise ValueError("Place the decal on a painted body panel")
+            raise GarageError("Place the decal on a painted body panel")
         if count:
             name = f"M2LP_Decal_{i}"
             materials.append(kn5.Material(name,"ksPerPixelAT",0,1,0,props,[("txDiffuse",0,name+".dds")]))

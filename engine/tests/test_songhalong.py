@@ -191,8 +191,8 @@ class HalongTest(unittest.TestCase):
         self.assertLess(rooms["tube1"][0][5], -.9)
 
     def test_the_parapet_is_its_own_model_and_fits_the_ribs_of_the_rail(self):
-        self.assertEqual(songrails.module("halong"), "halong_rail")
-        self.assertEqual(songrails.module("alpine"), "streets")
+        self.assertEqual(songrails.sheet("halong"), "halong_rail.jpg")
+        self.assertEqual(songrails.sheet("alpine"), songrails.SHEET)
         vertices, faces = songstructures._parts("halong_rail")["halong"]
         low, high = vertices["pos"].min(axis=0), vertices["pos"].max(axis=0)
         np.testing.assert_allclose((low[0], high[0]), (-2., 2.), atol=1e-4)

@@ -36,6 +36,13 @@ class TransmissionTest(unittest.TestCase):
         self.assertNotIn("launch",donor)
         self.assertEqual(donor["ratios"],[3.5,2,1.2])
 
+    def test_engine_and_gearbox_swap_scale_recipient_ai_only_once(self):
+        (self.root/"data/ai.ini").write_text("[GEARS]\nUP=6900\nDOWN=85\n")
+        result = g.install(self.ac, self.request | dict(engine=dict(source="car_b", limiter=5500)))
+        data = g.read_data(self.root.parent/result["id"])
+        self.assertEqual(p.ini(data, "ai").getint("GEARS", "UP"), round(6900*5500/7250))
+        self.assertEqual(p.ini(data, "drivetrain").getint("AUTO_SHIFTER", "UP"), round(5500*5500/6000))
+
     def test_clutch_source_is_independent_and_survives_reopen(self):
         stock = g.read_data(self.root)
         edit = dict(source=self.root.name,clutchSource="car_b")

@@ -256,12 +256,12 @@ function View3D({controls, onChange}: {controls: Controls; onChange: (c: Control
       <div className="field">
         <div className="label-row"><span>Memory limit</span><span className="val">{controls.memoryGb} GB</span></div>
         <input id="control-memory" type="range" min={MEMORY_RANGE[0]} max={MEMORY_RANGE[1]} step={MEMORY_RANGE[2]}
-               value={controls.memoryGb} aria-label="Memory limit"
+               value={controls.memoryGb} aria-label="Memory limit" aria-describedby="control-memory-info"
                onChange={e => onChange({...controls, memoryGb: +e.target.value})} />
       </div>
-      <p className="small muted">Estimated memory per 3D view. Track Studio adjusts preview density to fit.
-        The Editor prioritises parts near the start when loading a track and may skip textures.
-        A limit too high for this computer can crash the browser tab.</p>
+      <p id="control-memory-info" className="small muted">Estimated memory per 3D view. Track Studio keeps full-size
+        textures and may place fewer objects in the preview and export. The Editor loads areas near the start first
+        and may skip textures. Setting this too high can crash the tab.</p>
       <p className="small muted">Light and water are simpler here than in Assetto Corsa: the drive decides how a track looks.</p>
     </Group>
   );

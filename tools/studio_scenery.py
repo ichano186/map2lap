@@ -1,4 +1,4 @@
-"""Bake small, flat-coloured previews of the requested song models for Track Studio's offline worker."""
+"""Bake previews and indexed export meshes from the same song models for Track Studio."""
 import argparse
 from base64 import b64encode
 from functools import lru_cache
@@ -8,6 +8,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import zlib
 
 import numpy as np
 from PIL import Image
@@ -15,7 +16,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 from app import songobjects
-from track import songhalongkit, songhalongpaint
+from track import songdesign
+import studio_fixtures
 
 
 @lru_cache(maxsize=12)
@@ -45,25 +47,21 @@ def _colours(asset, role, material, uv, faces):
     return np.uint8(rgb.clip(0, 255)), uv[faces], next(iter(images)) if cutout else None
 
 
-def _parts(key):
+def _primitives(key):
     """Select a song assembly, material module or one city building, in the kit's local metres."""
     match = re.fullmatch(r"((?:orbit/|tree/)?[\w-]+)(?::(\w+)|#(\d+))?", key)
     if not match:
         raise ValueError(key)
     asset, module, node = match.groups()
-    if asset == "halong":
-        # One object per model and paint, coloured by the palette of its farthest level.
-        for paint, (p, _, uv, faces) in songhalongkit.models()[module+"lod"].items():
-            colour = songhalongpaint.SOLID.get(paint) or songhalongpaint.SURFACES[paint][2]
-            yield p[faces], np.broadcast_to(np.uint8(colour), (len(faces), 3)), uv[faces], None
-        return
     if asset.startswith("tree/"):
         asset = "../alpine-trees/alpine_" + asset[5:]
     model, groups = songobjects._source(asset)
-    roles = groups if not module else dict(songobjects._modules(asset, model)).get(module, [module])
+    roles = studio_fixtures.roles(asset, module, groups)
+    if roles is None:
+        roles = groups if not module else dict(songobjects._modules(asset, model)).get(module, [module])
     if key.startswith("tree/"):
-        # The scan contains two coincident levels of detail.
-        node = next(i.node for i in model.instances if model.document["nodes"][i.node]["name"] == "lod1")
+        # The scan contains two coincident trees. Take the highest detail once and instance it.
+        node = next(i.node for i in model.instances if model.document["nodes"][i.node]["name"] == "lod0")
     elif node is not None:
         if int(node) >= len(model.instances):
             raise ValueError(key)
@@ -71,11 +69,25 @@ def _parts(key):
     for role in roles:
         if role not in groups:
             raise ValueError(key)
-        group = [(i, p) for i, p in groups[role] if node is None or i.node == node]
+        group = [(i, p) for i, p in groups[role] if (node is None or i.node == node)
+                 and studio_fixtures.keep(asset, module, model.document["nodes"][i.node]["name"])]
         if group:
-            p, uv, faces, _ = songobjects._geometry(asset, module or "", group, model)
+            p, uv, faces, normals = songobjects._geometry(asset, module or "", group, model)
+            if module == "pair" and asset in ("alpine_pitlane", "pitlane"):
+                pair = studio_fixtures.bays(asset, p, uv, faces, normals)
+                if pair is None:
+                    continue
+                p, uv, faces, normals = pair
+            if asset == "alpine_gate" and role == "sign" or asset == "alpine_grandstand" and role == "banner":
+                uv = (uv-uv.min(0))/np.maximum(np.ptp(uv, axis=0), 1e-8)
             material = model.materials[group[0][1].material]
-            yield p[faces], *_colours(asset, role, material, uv, faces)
+            yield asset, role, material, p, uv, faces, normals
+
+
+def _parts(key):
+    """Preview triangles and sampled colours per material."""
+    for asset, role, material, p, uv, faces, _ in _primitives(key):
+        yield p[faces], *_colours(asset, role, material, uv, faces)
 
 
 def _reduce(points, limit):
@@ -134,7 +146,10 @@ def preview(key, sheets=None):
     data = b64encode(np.column_stack((xyz, np.concatenate(paint)[keep])).tobytes()).decode("ascii")
     if not data:
         raise ValueError(f"No visible triangles in {key}")
-    result = dict(bottom=round(float(min(0, low[1])), 4), size=size.round(4).tolist(), data=data)
+    origin = (low+high)*.5
+    origin[1] = max(0, low[1])
+    result = dict(bottom=round(float(min(0, low[1])), 4), size=size.round(4).tolist(), data=data,
+                  origin=origin.round(4).tolist())
     if sheets is not None and len(images) == 1 and images[0]:
         name, image = _cutout(images[0])
         sheets[name] = image
@@ -149,11 +164,218 @@ def pack(keys):
     return dict(models=models, sheets=sheets)
 
 
+@lru_cache(maxsize=24)
+def _export_sheet(raw):
+    """Compress one shared atlas for the offline bundle. Pure."""
+    with Image.open(io.BytesIO(raw)) as im:
+        buf = io.BytesIO()
+        im.save(buf, "WEBP", quality=90)
+    return hashlib.sha256(raw).hexdigest()[:16], b64encode(buf.getvalue()).decode("ascii")
+
+
+def _export_model(key, sheets, *, fitted=False, full=True):
+    """Original indexed parts in the preview's local frame, including any sunken foundations."""
+    parts = list(_primitives(key))
+    bounds = [p[np.unique(faces)] for _, _, _, p, _, faces, _ in parts]
+    low = np.min([v.min(0) for v in bounds], 0)
+    high = np.max([v.max(0) for v in bounds], 0)
+    origin = (low+high)*.5
+    origin[1] = max(0, low[1])
+    if fitted:
+        # The leading rib is at Z=0. Recentring would separate adjacent bays on a bend.
+        origin[:] = 0.
+    meshes = []
+    for asset, role, material, p, uv, faces, normals in parts:
+        images = {}
+        paint, uv = songobjects._paint(asset, role, material, uv, images)
+        factor = paint["pbrMetallicRoughness"].get("baseColorFactor", [1., 1., 1., 1.])
+        vertices = np.column_stack((p-origin, normals, uv)).astype("<f4")
+        raw = vertices.tobytes() + faces.astype("<u4").tobytes()
+        mesh = dict(name=role, vertices=len(vertices), data=b64encode(zlib.compress(raw)).decode("ascii"),
+                    colour=np.clip(factor, 0, 1).tolist())
+        if emissive := studio_fixtures.emission(asset, role, material):
+            mesh["emissive"] = emissive
+        if images:
+            name, image = (_export_sheet if full else _cutout)(next(iter(images)))
+            sheets[name] = image
+            mesh["texture"] = name
+        if paint.get("alphaMode") == "BLEND" and asset not in ("tree", "rainforest", "jungle") and not asset.startswith("../alpine-trees/"):
+            mesh["transparent"] = True
+        elif paint.get("alphaMode") in ("MASK", "BLEND"):
+            mesh["cutout"] = True
+        meshes.append(mesh)
+    return dict(bottom=round(float(min(0, low[1])), 4), size=(high-low).round(4).tolist(), parts=meshes,
+                origin=origin.round(4).tolist())
+
+
+def shell_kit(sheets, full):
+    """Keep the original seam vertices in both workers. Only the texture resolution changes."""
+    keys = songdesign.shells()
+    result = {key: _export_model(key, sheets, fitted=True, full=full)["parts"] for key in keys if key != "overpass"}
+    if "tunnel_lit" in result:
+        result["tunnel_lit"] = [part for part in result["tunnel_lit"] if part["name"] != "glass"]
+    if "overpass" not in keys:
+        return result
+    model, _ = songobjects._source("overpass")
+    for i, instance in enumerate(model.instances):
+        name = model.document["nodes"][instance.node]["name"]
+        result["overpass:"+name] = _export_model(f"overpass#{i}", sheets, fitted=True, full=full)["parts"]
+    return result
+
+
+def export_pack(keys):
+    """One indexed source per kit selection, with shared colour and alpha sheets."""
+    sheets = {}
+    models = {key: _export_model(key, sheets) for key in sorted(set(keys))}
+    return dict(models=models, sheets=sheets)
+
+
+def _webp(image, full):
+    """Encode a tile for the offline browser workers. Pure."""
+    encoded = io.BytesIO()
+    image.save(encoded, "WEBP", quality=90 if full else 78)
+    return b64encode(encoded.getvalue()).decode("ascii")
+
+
+def road_kit(sheets, full):
+    """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
+    from track import songalpine, songalpinepaving, songasfalto, songcassette, songhalongroad
+
+    def store(name, raw, edges=()):
+        tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
+        if edges:
+            # Song edge lines are separate ribbons on variable lane counts. Studio's two outer
+            # edges stay at u=0 and u=1, so a 12 cm line can live on the atlas without z fighting.
+            width = max(1, round(tile.width*.12/8))
+            for x, colour in zip((width, tile.width-2*width), edges):
+                tile.paste(colour, (x, 0, x+width, tile.height))
+        if not full:
+            tile.thumbnail((512, 512), Image.Resampling.LANCZOS)
+        sheets[name] = _webp(tile, full)
+        return name
+
+    # Each apron repeat covers four garage bays. Preserve that scale independently of the lane count.
+    colour, normal = songalpinepaving.floor()
+    for name, image in (("pit", colour), ("pit_nm", normal)):
+        if full or name == "pit":
+            tile = Image.open(io.BytesIO(image))
+            tile.thumbnail((1024, 2048) if full else (256, 512), Image.Resampling.LANCZOS)
+            sheets[name] = _webp(tile, full)
+    daylight = [(218, 215, 200)]*2
+    result = {}
+    for name, (colour, normal), metres in (
+            ("alpine", songalpine.road(2), 16.),
+            ("favelas", songasfalto.surface(0, 2, 4., resolution=1024), songasfalto.TILE),
+            ("halong", songhalongroad.surface(songhalongroad.ASPHALT, 2, 4.), songhalongroad.TILE),
+            ("cassette", (songcassette.road(2), None), 16.)):
+        emissive = name == "cassette"
+        edges = [(200, 61, 235), (46, 194, 238)] if emissive else daylight
+        tile = dict(texture=store(name+"_road", colour, edges), metres=metres, emissive=emissive)
+        if full and normal is not None:
+            tile["normal"] = store(name+"_road_nm", normal)
+        result[name] = tile
+    return {key: dict(result[w["road"]["material"]], wet=w["road"]["wet"]) for key, w in songdesign.WORLDS.items()}
+
+
+def ground_kit(sheets, full, worlds=None):
+    """Pack the song worlds' graded scans, shared normal maps and repeat lengths in metres."""
+    from track import songalpine, songasfalto, songcassette, songcliffs, songground, songmars
+
+    side = 2048 if full else 256
+
+    def store(name, raw, grade=None):
+        if name not in sheets:
+            with Image.open(io.BytesIO(raw)) as image:
+                tile = image.convert("RGB")
+                tile.thumbnail((side, side), Image.Resampling.LANCZOS)
+            if grade:
+                pixels = io.BytesIO()
+                tile.save(pixels, "PNG", compress_level=0)
+                tile = Image.open(io.BytesIO(songalpine._graded(pixels.getvalue(), *grade)))
+            sheets[name] = _webp(tile, full)
+        return name
+
+    def scan(key, source, metres, grade=None, planet=None):
+        (_, raw), (_, normal) = songalpine.photo(source, key)
+        colour = songcliffs.cut_colour(planet, raw) if planet else raw
+        layer = dict(texture=store(key, colour, grade), metres=metres)
+        if full:
+            layer["normal"] = store(source+"_nm", normal)
+        return layer
+
+    result = {}
+    for world in songdesign.texture_order(songdesign.WORLDS) if worlds is None else worlds:
+        terrain = songdesign.WORLDS[world]["terrain"]
+        if world in songmars.MOUNTAINS:
+            song = songmars.MOUNTAINS[world]
+            layers = [scan(key, source, metres, song.GRADE[channel])
+                      for channel, (source, key, metres) in song.LAYERS.items()]
+            # A single upright scan covers the Studio slopes of this climate.
+            source = songalpine.STYLES[terrain["cliffStyle"]]
+            metres, grade, _ = song.CLIFFS[source]
+            result[world] = dict(layers=layers, cliff=scan(world+"_cliff", source, metres, grade))
+        elif terrain["builder"] == "space":
+            # Keep the cassette lights on the deck. Exposed Studio ground uses planetary
+            # gravel at the Song kit's scale in the dark graphite of the Space hardware.
+            source = songground.BEDS["lava"][0]
+            rng = np.random.default_rng(list(world.encode()))
+            grain = songground._aggregate(source, rng)*.56 + songground._field(rng, 9)*6.
+            rock = np.clip(songcassette.NIGHT_GRAPHITE + grain[..., None], 0, 255)
+            key = store("space_soil", songground._jpeg(rock))
+            result[world] = dict(layers=[dict(texture=key, metres=songground.RUNOFF_TILE)])
+        elif terrain["builder"] == "city":
+            # The song city is elevated. Keep the user's terrain and pave it with the song kit's concrete.
+            tile = songasfalto._slabs((side, side), 5, 6, np.random.default_rng(430))
+            sheets["city_slabs"] = _webp(Image.fromarray(np.uint8(np.clip(tile*[.34, .42, .55], 0, 255))), full)
+            result[world] = dict(layers=[dict(texture="city_slabs", metres=12.)])
+        else:
+            key = store(world+"_soil", songground._tiles(world)[0])
+            result[world] = dict(layers=[dict(texture=key, metres=songground.RUNOFF_TILE)])
+            if world in songcliffs.STYLES:
+                source, metres, _ = songcliffs.STYLES[world]
+                result[world]["cliff"] = scan(world+"_cliff", source, metres, planet=world)
+    return result
+
+
+def panoramas(sheets, full):
+    """Use the Song sky panorama and aquarium water shell. Pure except for the given atlas store."""
+    from track import songaquarium, songorbit
+    for name, source in [("nebula", songorbit._panorama("studio")), ("ocean_water", songaquarium._water("studio"))]:
+        image = Image.open(io.BytesIO(source))
+        image.thumbnail((2048, 1024) if full else (1024, 512), Image.Resampling.LANCZOS)
+        sheets[name] = _webp(image, full)
+    with Image.open(songobjects.MUSIC / "alpine_sky.jpg") as image:
+        width = 4096 if full else 1024
+        height = width//2
+        horizon = round(height*273/512)
+        upper = image.resize((width, horizon), Image.Resampling.LANCZOS)
+        sky = Image.new("RGB", (width, height))
+        sky.paste(upper)
+        # Looking down from the studio camera reveals the missing lower hemisphere.
+        # Blend the last mountain ridge into the workspace background below the horizon.
+        edge = np.asarray(upper.crop((0, horizon-1, width, horizon)), dtype="f")
+        fade = np.clip(np.arange(height-horizon, dtype="f")[:, None, None]/(height/8), 0., 1.)
+        fade = fade*fade*(3.-2.*fade)
+        lower = edge*(1.-fade)+np.array([18., 25., 31.])*fade
+        sky.paste(Image.fromarray(np.uint8(lower)), (0, horizon))
+        sheets["alpine_sky"] = _webp(sky, full)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("models", nargs="+", help="Kit, kit:role or kit#instance from the Studio presets")
+    parser.add_argument("--export", action="store_true", help="Keep the full indexed meshes for export")
     args = parser.parse_args()
-    print(json.dumps(pack(args.models), separators=(",", ":")))
+    result = (export_pack if args.export else pack)(args.models)
+    result["shells"] = shell_kit(result["sheets"], args.export)
+    result["ground"] = ground_kit(result["sheets"], args.export)
+    result["roads"] = road_kit(result["sheets"], args.export)
+    panoramas(result["sheets"], args.export)
+    if args.export:
+        from app import studiodesign, studioinstall, version
+        result.update(files=studioinstall.static_files(), effects=studiodesign.bundle(), version=version.VERSION,
+                      trackVersion=version.TRACK_VERSION)
+    print(json.dumps(result, separators=(",", ":")))
 
 
 if __name__ == "__main__":

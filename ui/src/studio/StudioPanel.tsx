@@ -7,8 +7,10 @@ import {BANK, WIDTH} from "./project";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
 import {LandscapePicker} from "./LandscapePicker";
+import {ExportDialog, type Installation} from "./ExportDialog";
 import {DesignPicker} from "./DesignPicker";
-import {DEFAULT_DESIGN, DESIGN_LIMITS, type FastDesign} from "./fastDesign";
+import {designLayers, layerLabel} from "./designLayers";
+import {DEFAULT_DESIGN, DESIGN_LIMITS, type DesignLayer, type FastDesign} from "./fastDesign";
 import {TERRAIN_LIMITS, type TerrainSettings} from "./landscape";
 import {metres, type Studio} from "./useStudio";
 import styles from "./StudioPanel.module.css";
@@ -57,6 +59,44 @@ function Slider({label, value, min, max, step = 1, set}: {
     onLostPointerCapture={e => { if (dragging.current) set(e.currentTarget.valueAsNumber,false); dragging.current=false; }} />;
 }
 
+function LayerControls({design,apply}:{design:FastDesign;apply:(value:FastDesign)=>void}) {
+  const {world,roadside,hidden=[],...rest}=design;
+  const layers=designLayers(world);
+  const showAll=layers.scenery.some(key=>hidden.includes(key));
+  function setVisible(keys:DesignLayer[],visible:boolean) {
+    const next=hidden.filter(key=>!keys.includes(key));
+    if (!visible) next.push(...keys);
+    const base={...rest,world,roadside};
+    apply(next.length ? {...base,hidden:next} : base);
+  }
+  function switches(keys:DesignLayer[],disabled=false) {
+    return <div className={styles.layers}>{keys.map(key=>{
+      const checked=!hidden.includes(key);
+      return <button key={key} type="button" className={styles.layer} role="switch" aria-checked={checked && !disabled}
+        disabled={disabled} onClick={()=>setVisible([key],!checked)}>
+        {layerLabel(world,key)}<span aria-hidden="true"/>
+      </button>;
+    })}</div>;
+  }
+  return <>
+    <div className={styles.layerGroup} role="group" aria-label="Scenery">
+      <div className={styles.row}>
+        Scenery
+        <button className={styles.all} onClick={()=>setVisible(layers.scenery,showAll)}>
+          {showAll ? "Show all" : "Hide all"}</button>
+      </div>
+      {switches(layers.scenery)}
+    </div>
+    <div className={styles.layerGroup} role="group" aria-label="Roadside objects">
+      <div className={styles.row}>
+        Roadside
+        <OptionSwitch label="Roadside" checked={roadside} onToggle={()=>apply({...design,roadside:!roadside})}/>
+      </div>
+      {switches(layers.roadside,!roadside)}
+    </div>
+  </>;
+}
+
 function FastDesignControls({model}:{model:Studio}) {
   const {plan,change}=model;
   const active=plan.fastDesign;
@@ -80,10 +120,7 @@ function FastDesignControls({model}:{model:Studio}) {
         <Slider label="Adjust scenery density" min={min} max={max} value={active.density}
           set={(density,live)=>apply({...active,density},live)}/>
       </div>
-      <div className={styles.row}>
-        Roadside
-        <OptionSwitch label="Roadside" checked={active.roadside} onToggle={()=>apply({...active,roadside:!active.roadside})}/>
-      </div>
+      <LayerControls design={active} apply={apply}/>
       <div className={styles.row}>
         <button className={styles.small} onClick={()=>apply({...active,seed:active.seed%DESIGN_LIMITS.seed[1]+1})}>
           <Icon name="cycle" size={14}/>Shuffle scenery</button>
@@ -248,10 +285,10 @@ function example() {
   return setLevel(setLevel(applyCurve(plan,0,{kind:"line"}),4,.3,28),7,.4,-6);
 }
 
-export function StudioPanel({model}: {model:Studio}) {
+export function StudioPanel({model,...installation}: {model:Studio} & Installation) {
   const file = useRef<HTMLInputElement>(null);
   const {plan, change, tool, setTool, level, section, selectedNode, select, replace, closed} = model;
-  return <div className={styles.panel} data-studio-controls="" data-studio-design={model.design}>
+  return <div className={styles.panel} data-studio-controls="">
     <div className={styles.row}>
       <Seg choices={workspaces} value={model.design ? "design" : "layout"} className={styles.steps}
         tabs={{label:"Track Studio tools",buttonPrefix:"studio-tab-",panelPrefix:"studio-tools-"}}
@@ -267,9 +304,12 @@ export function StudioPanel({model}: {model:Studio}) {
           if (chosen) void model.open(chosen);
         }}/>
     </div>
-    <input type="text" aria-label="Layout name" placeholder="Layout name" maxLength={120} value={plan.name}
-      onChange={e => change({...plan,name:e.target.value},true)}
-      onBlur={() => change(plan)} onKeyDown={e => {if (e.key==="Enter") e.currentTarget.blur();}}/>
+    <div className={styles.row}>
+      <input type="text" aria-label="Layout name" placeholder="Layout name" maxLength={120} value={plan.name}
+        onChange={e => change({...plan,name:e.target.value},true)}
+        onBlur={() => change(plan)} onKeyDown={e => {if (e.key==="Enter") e.currentTarget.blur();}}/>
+      <ExportDialog model={model} {...installation}/>
+    </div>
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+(model.design ? "design" : "layout")}
       aria-labelledby={"studio-tab-"+(model.design ? "design" : "layout")}>
     {model.design ? <><FastDesignControls model={model}/><TerrainControls model={model}/></> : <>
@@ -295,7 +335,7 @@ export function StudioPanel({model}: {model:Studio}) {
         <Slider label="Freehand smoothing" value={model.smoothing} min={1} max={16} set={model.setSmoothing}/>
       </div>}
       {section < 0 && !level && <p className={styles.note}>{tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points." :
-        tool === "pan" ? "Drag the grid to move. Scroll to zoom." :
+        tool === "pan" ? "Drag the grid or use WASD to move. Scroll to zoom." :
         "Click to place points. Drag a point to move it, or drag the road to shape a bend."}</p>}
       {plan.nodes.length >= 3 && !closed && <button className={styles.close} onClick={() => change({...plan,closed:true})}>
         <Icon name="cycle"/>Close circuit</button>}

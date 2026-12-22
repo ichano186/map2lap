@@ -7,17 +7,13 @@ import numpy as np
 from app.paths import ROOT
 from scenery import treefx
 from track import songalpine as mountain
-from track import songorbit
+from track import songdesign, songorbit
 
 # Sand, sandstone, broken stone and irrigated ground in the same channels as the Alpine pass. The cliff baker
 # carries G, B and R onto the faces, so palms and the darker oasis layer must stay in the flat valley.
-LAYERS = {"R": ("Gravel040", "atlas_sand", 3.), "G": ("marble_cliff_05", "atlas_stone", 36.),
-          "B": ("Ground112", "atlas_scree", 6.), "A": ("Ground048", "atlas_grove", 4.)}
-# Mean sRGB and the retained hue, grain and broad contrast of the detail scans. Keep the rock's rust colour across
-# every join between the ground and the carved, vertically mapped cliff mesh.
-STONE = (183, 109, 77)
-GRADE = {"R": ((226, 178, 124), .25, .48, .16), "G": (STONE, .22, 1.1, .32),
-         "B": ((189, 133, 95), .3, .81, .21), "A": ((122, 114, 68), .55, .8, .25)}
+LAYERS, GRADE = songdesign.mountain("morocco")
+# Match the upright cliff to the G stone channel so the rock colour carries across the seam.
+STONE = GRADE["G"][0]
 CLIFFS = {source: (metres, (STONE, .22, *grade[2:]), contrast)
           for source, (metres, grade, contrast) in mountain.CLIFFS.items()}
 STEEPEST = mountain.STEEPEST

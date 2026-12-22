@@ -27,6 +27,17 @@ class GarageBrakesTest(unittest.TestCase):
         self.paint = dict(geometry=url, layers=[], brakes=dict(source="donor"))
         self.request = dict(model=self.root.name, front="stock", rear="stock", final="stock", skin="red", paint=self.paint)
 
+    def test_cached_catalogue_rereads_only_changed_physics(self):
+        from unittest.mock import patch
+        garage._brakes(self.ac)
+        with patch.object(garage, "read_data", wraps=garage.read_data) as read:
+            self.assertEqual(garage._brakes(self.ac)["donor"]["torque"], 3100)
+            read.assert_not_called()
+            file = self.donor/"data/brakes.ini"
+            file.write_text(file.read_text().replace("3100","12345"))
+            self.assertEqual(garage._brakes(self.ac)["donor"]["torque"], 12345)
+            read.assert_called_once_with(self.donor)
+
     def test_catalogue_and_preview_keep_all_four_mounts(self):
         kits, _ = garage.serve(self.ac, "/api/garage/brakes/sets")
         self.assertEqual(kits["donor"]["torque"], 3100)

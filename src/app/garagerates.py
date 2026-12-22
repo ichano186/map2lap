@@ -1,6 +1,7 @@
 """Spring, damper and anti-roll bar choices from the installed cars."""
 import math
 
+from app.garageerrors import GarageError
 from app import garagephysics as physics, garagesuspension as suspension, garagetuning
 
 
@@ -47,7 +48,12 @@ def _extra_rates(cfg, setup, axle, section, corners):
     extra = {}
     for key, field, sign in (("compression","BUMPSTOP_UP",1), ("rebound","BUMPSTOP_DN",-1)):
         try:
-            extra[key] = 1000*(physics._number(section["ROD_LENGTH"])+sign*physics._number(cfg[axle][field]))
+            distance = physics._number(cfg[axle][field])
+            # Suspension::step skips a zero stop on double wishbones. A strut
+            # still engages it at zero, so keep its rod-length offset.
+            if distance == 0 and cfg[axle].get("TYPE", "").upper() == "DWB":
+                continue
+            extra[key] = 1000*(physics._number(section["ROD_LENGTH"])+sign*distance)
         except (ValueError, KeyError):
             pass
     if cfg.has_option("ARB",axle):
@@ -85,7 +91,7 @@ def describe(data):
     sprung = mass - sum(garagetuning.unsprung(cfg[a]) for a in suspension.AXLES.values())
     front = physics._number(cfg["BASIC"]["CG_LOCATION"])
     if not 0 < front < 1 or sprung <= 0:
-        raise ValueError("Invalid sprung mass")
+        raise GarageError("Invalid sprung mass")
     result = {}
     for key, axle in suspension.AXLES.items():
         central = physics._number(cfg[axle]["SPRING_RATE"]) == 0
@@ -93,7 +99,7 @@ def describe(data):
         rate = physics._number(section["SPRING_RATE"])/1000
         progressive = physics._number(section.get("PROGRESSIVE_SPRING_RATE") or 0)
         if rate <= 0 or progressive < 0:
-            raise ValueError("Invalid spring rate")
+            raise GarageError("Invalid spring rate")
         corners = ["H"+key] if central else ["L"+key,"R"+key]
         result[key] = dict(mass=sprung*(front if key=="F" else 1-front), rate=rate,
                            progressive=progressive, steps=_steps(setup,["SPRING_RATE_"+c for c in corners]), central=central,
@@ -227,7 +233,7 @@ def _position(fitted, kind, field, fraction):
     key = "HEAVE_"+field if kind=="heave" else field
     span = fitted["tuning"].get(key)
     if not span or type(fraction) not in (int,float) or not 0 <= fraction <= 1:
-        raise ValueError("Invalid suspension tuning position")
+        raise GarageError("Invalid suspension tuning position")
     return span["min"] + fraction*(span["max"]-span["min"])
 
 
@@ -242,7 +248,7 @@ def _rate(row, step):
     if step is None:
         return row["rate"]
     if type(step) is not int or not 0 <= step < len(row["steps"]):
-        raise ValueError("Choose an available setup step")
+        raise GarageError("Choose an available setup step")
     return row["steps"][step]
 
 
@@ -254,7 +260,7 @@ def _multi(data, kind, section, suffix, fitted, edit, donor, wheel_rate):
     if (not rows or not isinstance(steps,dict) or steps.keys()-rows.keys()
             or tune.keys()-rows.keys() or tune.keys() & steps.keys()
             or None in steps.values() or (not steps and not tune and not donor)):
-        raise ValueError("Invalid suspension settings")
+        raise GarageError("Invalid suspension settings")
     def selected(field):
         if field in tune:
             return _position(fitted, kind, field, tune[field])
@@ -298,13 +304,13 @@ def _write(data, kind, key, stock, fitted, edit, donor, wheel_rate):
     field = "ARB" if kind=="bars" else "SPRING_RATE"
     if "tune" in edit:
         if set(edit["tune"]) != {field} or "step" in edit:
-            raise ValueError("Invalid suspension adjustment")
+            raise GarageError("Invalid suspension adjustment")
         rate = _position(fitted,kind,field,edit["tune"][field])
     elif ("step" in edit and edit["step"] is None) or ("step" not in edit and not donor):
-        raise ValueError("Choose a setup step")
+        raise GarageError("Choose a setup step")
     elif kind == "bars":
         if "bars" not in fitted:
-            raise ValueError("Missing anti-roll bar data")
+            raise GarageError("Missing anti-roll bar data")
         rate = _rate(fitted["bars"],edit.get("step"))
     else:
         rate = _rate(fitted,edit.get("step"))
@@ -320,7 +326,7 @@ def apply(data, choices, model, load, kind="springs", stance=None, original=None
     """Resolve local clicks and normalised controls before writing one component."""
     if (kind not in KINDS or not isinstance(choices,dict)
             or not choices or choices.keys()-suspension.AXLES.keys()):
-        raise ValueError("Choose a suspension component and axle")
+        raise GarageError("Choose a suspension component and axle")
     target = original or describe(data)
     current = describe(data) if kind=="dampers" else target
     step = "step" if kind in ("springs","bars") else "steps"
@@ -328,7 +334,7 @@ def apply(data, choices, model, load, kind="springs", stance=None, original=None
         if (not isinstance(edit,dict) or edit.keys()-{"source",step,"tune"}
                 or not isinstance(edit.get("source"),str) or not edit["source"]
                 or "tune" in edit and (not isinstance(edit["tune"],dict) or not edit["tune"])):
-            raise ValueError("Invalid suspension selection")
+            raise GarageError("Invalid suspension selection")
         stock = target[key]
         donor = edit["source"] != model
         source = describe(load(edit["source"]))[key] if donor else None

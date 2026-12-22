@@ -13,6 +13,7 @@ Editor data, library and road-tool HTTP handlers live in server_editor.py, serve
 import configparser
 import json
 import gzip
+import logging
 import math
 import os
 import queue
@@ -46,7 +47,7 @@ from app import (acplugin, ailanejobs, builtroad, csp, debugapp, feedback, mapca
 from app.paths import ROOT, SRC  # noqa: E402
 from track import songpresets  # noqa: E402
 from app import garage, garagebench, garagebodydecals, garagesidewall, musicsource, musictrack, multiplayer, official, racecarassets, raceview, sitefeed  # noqa: E402
-from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh  # noqa: E402
+from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh, studioinstall  # noqa: E402
 from server_editor import EditorHandlers, IMAGE_TYPES  # noqa: E402
 from server_library import LibraryHandlers, MATERIAL_UPLOADS  # noqa: E402
 from server_roadtools import RoadToolHandlers  # noqa: E402
@@ -614,7 +615,8 @@ def cars():
     out = [{"id": d, "edited": os.path.isfile(os.path.join(root, d, "map2lap_garage.json")),
             **(entries.get(d) or {"name": car_name(d)})}
            for d in (os.listdir(root) if os.path.isdir(root) else [])
-           if os.path.isdir(os.path.join(root, d, "skins")) and not garage.is_bench_copy(Path(root, d))]
+           if not d.startswith(".m2l-backup-") and os.path.isdir(os.path.join(root, d, "skins"))
+           and not garage.is_bench_copy(Path(root, d))]
     return sorted(out, key=lambda c: c["name"].lower())
 
 
@@ -1273,6 +1275,11 @@ def _launch_play(ac, track_file, race_file, ini, selected_weather, effects, *, t
         ini.remove_option("RACE", "__MAP2LAP_HEADLESS")
         if bench:
             mode, test, draft = bench
+            # A previous grid can leave a handicap on CAR_0, even in solo Practice.
+            player = next(section for section in ini.sections() if section.upper() == "CAR_0")
+            for key in list(ini[player]):
+                if key.upper() in ("BALLAST", "RESTRICTOR"):
+                    ini[player][key] = "0"
             # CSP 0.2.11 is the first build verified with the limited physics channel.
             headless = mode == "auto" and (csp.inspect(ac).get("build") or 0) >= 3465
             selected = ini["RACE"]["MODEL"]
@@ -1291,12 +1298,14 @@ def _launch_play(ac, track_file, race_file, ini, selected_weather, effects, *, t
                         copy = garage.install(ac, draft, bench_model=selected, headless=headless)
                 except garage.InstallConflict as error:
                     return 409, {"error": str(error)}
+                except garage.GarageError as error:
+                    return 400, {"error": str(error)}
                 except (OSError, ValueError, KeyError, AttributeError, TypeError, EOFError,
                         struct.error, configparser.Error, AssertionError, ImportError):
+                    logging.exception("Could not prepare Garage test drive")
                     return 400, {"error": "Could not prepare the draft for AC. Check the original car and its parts."}
                 bench_car = dict(folder=str(Path(ac, "content/cars", copy["id"])), revision=copy["revision"])
                 ini["RACE"].update(MODEL=copy["id"], SKIN=skin)
-                player = next(section for section in ini.sections() if section.upper() == "CAR_0")
                 ini[player]["SKIN"] = skin
         try:
             track_dir = os.path.dirname(track_file)
@@ -1756,8 +1765,9 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
     def _send(self, code, body, ctype="application/json; charset=utf-8", headers=None):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
-        self.send_header("Content-Type", ctype)
-        self.send_header("Content-Length", str(len(data)))
+        if code != 304:  # Keep the cached representation's type and byte count.
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
         for name, value in (headers or {}).items():
             self.send_header(name, value)
         if self.command != "GET":       # (a request refused can leave its body unread: the next one would start in it)
@@ -1786,6 +1796,41 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
         answer to that here), nor reach this server under another name."""
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
         return host in LOCAL_HOSTS and (self.headers.get("Content-Type") or "").split(";", 1)[0].strip() == content_type
+
+    def _install_studio(self):
+        """One local upload. Serialize publishing with game launches and track saves."""
+        if not self._own_page("application/zip"):
+            return self._send(403, {"error": "Only Map2Lap can install a Studio track."})
+        length = self.headers.get("Content-Length", "")
+        if not length.isdecimal() or len(length) > 10 or not 0 < int(length) <= studioinstall.MAX_UPLOAD:
+            return self._send(413, {"error": "The Studio ZIP is empty or too large."})
+
+        def check_game():
+            if route_race.ac_running():
+                raise trackcopy.Refused("Close Assetto Corsa before installing a track.")
+
+        if not play_lock.acquire(blocking=False):
+            return self._send(409, {"error": "Wait for Assetto Corsa to finish starting."})
+        try:
+            check_game()
+            with lock:
+                if reason := _build_blocker():
+                    return self._send(409, {"error": reason})
+                if official_state["state"] == "downloading" or not trackcopy._making.acquire(blocking=False):
+                    return self._send(409, {"error": "A track is already being saved."})
+            try:
+                result = studioinstall.install(settings.ac_path(), self.rfile, int(length), check_game)
+                return self._send(200, result)
+            finally:
+                trackcopy._making.release()
+        except trackcopy.Refused as error:
+            return self._send(409, {"error": str(error)})
+        except ValueError as error:
+            return self._send(400, {"error": str(error)})
+        except OSError:
+            return self._send(500, {"error": "Could not install this track. Check the AC folder and free space."})
+        finally:
+            play_lock.release()
 
     def _import_kunos(self):
         """Import a stock Kunos layout as a new track (kunosimport.run); the answer {name, title} comes when it is whole. One
@@ -2078,9 +2123,18 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                     except ValueError as error:
                         return self._send(404, {"error": str(error)})
                     return self._send(200, result, headers={"Cache-Control": "no-store"})
-                body, mime = garage.serve(settings.ac_path(), self.path)
-                return self._send(200, body, mime, headers={"Cache-Control": "private, no-cache"})
+                ac = settings.ac_path()
+                headers = {"Cache-Control": "private, no-cache"}
+                if tag := garage.geometry_tag(ac, self.path):
+                    headers["ETag"] = tag
+                    if self.headers.get("If-None-Match") == tag:
+                        return self._send(304, b"", headers=headers)
+                body, mime = garage.serve(ac, self.path)
+                return self._send(200, body, mime, headers=headers)
+            except garage.GarageError as error:
+                return self._send(400, {"error": str(error)})
             except (OSError, ValueError, KeyError, TypeError, struct.error, configparser.Error, AssertionError):
+                logging.exception("Could not load Garage asset")
                 return self._send(404, {"error": "Car unavailable. Check the original model and its skins."})
         if window := re.fullmatch(r"/api/house-windows/([a-z_]+)/([a-z]+)\.glb", self.path):
             from app import housewindows
@@ -2310,6 +2364,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             self._send(400, {"error": str(error)})
 
     def do_POST(self):
+        if self.path == "/api/studio/install":
+            return self._install_studio()
         if self.path in ("/api/garage/preview", "/api/garage/export", "/api/garage/delete", "/api/garage/sidewall",
                          "/api/garage/decal", "/api/garage/caps", "/api/garage/bench", "/api/garage/bench/start", "/api/garage/bench/cancel"):
             if not self._own_page():
@@ -2348,10 +2404,13 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                     return self._send(200, garage.install(settings.ac_path(), body))
             except garage.InstallConflict as error:
                 return self._send(409, {"error": str(error)})
+            except garage.GarageError as error:
+                return self._send(400, {"error": str(error)})
             except ImportError:
                 return self._send(400, {"error": "The AC archive reader is missing. Install the dependencies in requirements.txt."})
             except (OSError, ValueError, KeyError, AttributeError, TypeError, EOFError,
                     struct.error, configparser.Error, AssertionError):
+                logging.exception("Garage request failed at %s", self.path)
                 if self.path.endswith("/delete"):
                     return self._send(400, {"error": "Could not remove this car. Check the Garage export and close Content Manager's preview."})
                 return self._send(400, {"error": "Check the original car, its physics and sound files, and write access to the cars folder."})

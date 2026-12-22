@@ -10,6 +10,9 @@ from dataclasses import dataclass, field
 import numpy as np
 
 VERTEX = np.dtype([("pos", "<f4", 3), ("normal", "<f4", 3), ("uv", "<f4", 2), ("tangent", "<f4", 3)])
+# Conservative AC collision budget. A dense grid can lose tyre contact even
+# with valid 16-bit vertex indices. Match Studio's export/kn5.ts.
+MAX_COLLISION_FACES = 65535
 # What a Save changes of a file's meshes: vertices {mesh number: all its vertices as they are to be}, grow {mesh number: how much its
 # bounding sphere needs to grow by}, points {name of a point: its matrix}.
 Moved = namedtuple("Moved", "vertices grow points")

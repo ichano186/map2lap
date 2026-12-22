@@ -8,14 +8,11 @@ import numpy as np
 from app.paths import ROOT
 from scenery import treefx
 from track import songalpine as mountain
-from track import songbuild, songorbit
+from track import songbuild, songdesign, songorbit
 
 STEEPEST = 1.65  # Steep, bare sides of a granite dome above the much gentler inhabited spurs.
-LAYERS = {"R": ("Grass004", "tijuca_moss", 3.), "G": ("marble_cliff_05", "tijuca_rock", 34.),
-          "B": ("Ground112", "tijuca_earth", 6.), "A": ("Ground048", "tijuca_forest", 4.)}
-STONE = (112, 104, 99)
-GRADE = {"R": ((78, 105, 46), .76, .86, .32), "G": (STONE, .22, 1.16, .43),
-         "B": ((133, 86, 62), .39, .87, .27), "A": ((50, 76, 43), .42, .95, .38)}
+LAYERS, GRADE = songdesign.mountain("favelas")
+STONE = GRADE["G"][0]
 CLIFFS = {source: (metres, (STONE, .22, *grade[2:]), contrast)
           for source, (metres, grade, contrast) in mountain.CLIFFS.items()}
 CONFIG = """
@@ -27,9 +24,8 @@ CAST_SHADOWS = TERRAIN
 LIST_0 = trees/trees.txt
 """
 # The two pasture meshes are the jacaranda and small broadleaf scans from the Alpine library.
-CANOPY = (("alpine_maple", 13., 21.), ("alpine_ash", 8., 14.), ("rio_embauba", 8., 14.),
-          ("rio_jucara", 10., 17.))
-UNDERSTORY = (("jungle_bush", 1.2, 2.8), ("shrub_flowers", .9, 2.), ("rio_banana", 2.8, 5.2))
+CANOPY = tuple(map(tuple, songdesign.WORLDS["favelas"]["song"]["canopy"]))
+UNDERSTORY = tuple(map(tuple, songdesign.WORLDS["favelas"]["song"]["understory"]))
 # The full broadleaf scans (23–42k triangles each) cover the roadside and the first rows up the hill.
 # Beyond 110 m the overlapping canopy hides small branches. Beyond 300 m a 20 m crown spans under
 # four degrees and CSP's baked far image carries its silhouette.

@@ -1,5 +1,6 @@
 import type {Page} from "@playwright/test";
-import {button, centre, dragMouse, expect, openSettings, test} from "./fixtures";
+import {button, centre, dragMouse, expect, openSettings, startDriving, test} from "./fixtures";
+import {designKey,SONG_DESIGNS} from "../src/musicSettings";
 import type {Layout} from "../src/studio/layout";
 import {STORAGE_KEY} from "../src/studio/project";
 
@@ -23,6 +24,10 @@ async function click(page: Page, x: number, y: number) {
 
 test("draw and reshape a section with fixed ends or move the whole curve offline", async ({page}) => {
   await open(page);
+  // Geometry and texture libraries must already be on hand before the first offline edit.
+  const packs=await page.evaluate(()=>performance.getEntriesByType("resource")
+    .filter(r=>/\/studio-(models|textures)-\w+\.bin$/.test(r.name)).length);
+  expect(packs).toBe(2);
   await page.context().setOffline(true);
   await click(page,.2,.6);
   await click(page,.7,.6);
@@ -265,6 +270,119 @@ test("Ctrl+S includes a name still being typed, and Ctrl+Z works from a focused 
   expect((await saved(page)).width).toBe(10);
 });
 
+test("WASD pans the active plan continuously and leaves drawing, fields, dialogs and other tabs alone",async ({page})=>{
+  await open(page);
+  await click(page,.45,.5);
+  await click(page,.75,.5);
+  await button(page,"Freehand").click();
+  const point=page.getByTestId("studio-point").first();
+  const start=await centre(point), draft=await saved(page);
+  await page.clock.install();
+  await page.clock.pauseAt(new Date(Date.now()+1000));
+  await page.keyboard.down("w");
+  await page.clock.runFor(96);
+  const first=await centre(point);
+  expect(first.y).toBeGreaterThan(start.y+10);
+  await page.keyboard.down("d");
+  await page.clock.runFor(96);
+  await page.keyboard.up("w");
+  await page.keyboard.up("d");
+  const diagonal=await centre(point);
+  expect(diagonal.x).toBeLessThan(first.x-10);
+  expect(diagonal.y).toBeGreaterThan(first.y+10);
+  expect(Math.hypot(diagonal.x-first.x,diagonal.y-first.y)).toBeCloseTo(first.y-start.y,0);
+  await page.clock.runFor(160);
+  expect(await centre(point)).toEqual(diagonal);
+  expect(await saved(page)).toEqual(draft);
+  const name=page.getByLabel("Layout name");
+  await name.fill("");
+  await name.pressSequentially("wasd");
+  await expect(name).toHaveValue("wasd");
+  await page.keyboard.down("a");
+  await page.clock.runFor(96);
+  await page.keyboard.up("a");
+  expect(await centre(point)).toEqual(diagonal);
+  await name.press("Enter");
+  await openSettings(page,"Editor");
+  await page.getByLabel("Move (W A S D)").fill("100");
+  await button(page,"Close settings").click();
+  await page.keyboard.down("s");
+  await page.clock.runFor(96);
+  const fast=await centre(point);
+  expect(diagonal.y-fast.y).toBeCloseTo(2*(first.y-start.y),0);
+  await page.evaluate(()=>window.dispatchEvent(new Event("blur")));
+  await page.clock.runFor(96);
+  await page.keyboard.up("s");
+  expect(await centre(point)).toEqual(fast);
+  await page.getByRole("tab",{name:"Map2Lap"}).click();
+  await page.keyboard.down("a");
+  await page.clock.runFor(96);
+  await page.keyboard.up("a");
+  await page.getByRole("tab",{name:"Track Studio"}).click();
+  expect(await centre(point)).toEqual(fast);
+});
+
+test("WASD moves the 3D camera and the Design plan offline without changing the other view or the project",async ({page})=>{
+  await open(page);
+  await button(page,/Try an example/).click();
+  await page.context().setOffline(true);
+  const point=page.getByTestId("studio-point").first(), start=await centre(point);
+  await button(page,"3D").click();
+  const preview=page.getByTestId("studio-preview"), high=preview.getByTestId("studio-height-high");
+  await expect(high).toBeVisible();
+  const before=await centre(high);
+  await page.keyboard.press("d");
+  await expect.poll(async ()=>(await centre(high)).x).toBeLessThan(before.x-5);
+  await button(page,"2D").click();
+  expect(await centre(point)).toEqual(start);
+  await page.getByRole("tab",{name:"Design"}).click();
+  await button(page,"Choose design").click();
+  await button(page,"Alpine").click();
+  await expect(preview.locator("canvas")).toHaveAttribute("data-design","alpine");
+  await page.getByRole("switch",{name:"Elevation colours"}).click();
+  await expect(high).toBeVisible();
+  const draft=await saved(page), design=await centre(high);
+  await page.keyboard.press("a");
+  await expect.poll(async ()=>(await centre(high)).x).toBeGreaterThan(design.x+5);
+  await button(page,"2D").click();
+  await page.keyboard.press("s");
+  await expect.poll(async ()=>(await centre(point)).y).toBeLessThan(start.y-5);
+  expect(await saved(page)).toEqual(draft);
+});
+
+test("Reset elevation to 0 m keeps the anchors, banking and design and undoes in one step",async ({page})=>{
+  await open(page);
+  const reset=button(page,"Reset elevation to 0 m");
+  await expect(reset).toBeDisabled({timeout:2000});
+  await button(page,/Try an example/).click();
+  await page.getByTestId("studio-point").nth(1).click();
+  const angle=page.getByLabel("Bank angle",{exact:true});
+  await angle.fill("6");
+  await angle.press("Enter");
+  await page.getByRole("tab",{name:"Design"}).click();
+  await button(page,"Ridges").click();
+  await button(page,"Choose design").click();
+  await button(page,"Alpine").click();
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-design","alpine");
+  await page.getByTestId("studio-height").nth(1).click();
+  const original=await saved(page);
+  expect(original.levels.some(k=>k.h>0)).toBe(true);
+  expect(original.levels.some(k=>k.h<0)).toBe(true);
+  await button(page,/^Elevation \(m\)/).click();
+  await reset.click();
+  await expect(reset).toBeDisabled();
+  await expect(page.getByLabel("Elevation height",{exact:true})).toHaveValue("0");
+  await expect(page.getByRole("region",{name:"Elevation statistics"})).toContainText("0.0%");
+  expect(await saved(page)).toEqual({...original,levels:original.levels.map(k=>({...k,h:0}))});
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(original);
+  await button(page,"Redo").click();
+  await page.getByRole("tab",{name:"Layout"}).click();
+  await expect(page.getByTestId("studio-height-bands")).toBeHidden();
+  await expect(reset).toBeDisabled();
+});
+
 test("the plan colours the actual height, labels both extremes and follows edits without changing the saved layout",async ({page})=>{
   await open(page);
   await click(page,.25,.5);
@@ -386,53 +504,6 @@ test("the right panel shares view settings and statistics across 2D and 3D witho
   expect(await saved(page)).toEqual(draft);
 });
 
-test("narrow screens keep the full drawing area when the view panel opens", async ({page})=>{
-  await page.setViewportSize({width:390,height:844});
-  await open(page);
-  await button(page,/Try an example/).click();
-  const plan = page.getByTestId("studio-plan");
-  const width = (await plan.boundingBox())!.width;
-  const bands = page.getByTestId("studio-height-bands");
-  const fittedWidth = (await bands.boundingBox())!.width;
-  const panel = page.getByRole("complementary",{name:"Studio view"});
-  const show = button(page,"Show view panel");
-  await expect(panel).toBeHidden();
-  await show.click();
-  await expect(panel).toBeVisible();
-  await button(page,"3D").click({timeout:2000});
-  const grid = panel.getByRole("switch",{name:"Height grid"});
-  await grid.click();
-  await expect(grid).not.toBeChecked();
-  const canvas = page.getByTestId("studio-preview").locator("canvas");
-  await expect(canvas).toBeVisible();
-  expect((await canvas.boundingBox())!.width).toBe(width);
-  await page.keyboard.press("Escape");
-  await expect(panel).toBeHidden();
-  await show.click();
-  await expect(grid).not.toBeChecked();
-  await button(page,"2D").click();
-  await button(page,"Collapse view panel").click();
-  await expect(plan).toBeVisible();
-  await expect(show).toBeVisible();
-  await page.reload();
-  await expect(bands).toBeVisible();
-  expect((await bands.boundingBox())!.width).toBeCloseTo(fittedWidth,1);
-  await show.click();
-  await button(page,"3D").click();
-  await expect(grid).not.toBeChecked();
-});
-
-test("the view shortcut leaves both history controls usable on a small phone",async ({page})=>{
-  await page.setViewportSize({width:320,height:615});
-  await open(page);
-  await button(page,/Try an example/).click();
-  await button(page,"Undo").click({timeout:2000});
-  await expect(page.getByTestId("studio-point")).toHaveCount(0);
-  await button(page,"Redo").click();
-  await button(page,"Show view panel").click();
-  await expect(button(page,"3D")).toBeEnabled();
-});
-
 test("in 3D the height readout follows the road and the chart, while the grid stays independent",async ({page})=>{
   await open(page);
   await click(page,.25,.5);
@@ -514,6 +585,11 @@ test("Design builds real terrain offline, remembers the recipe and leaves the la
 
 test("Fast Design applies every song world offline over the existing hills without changing the route",async ({page})=>{
   await open(page);
+  const requests:string[]=[];
+  page.on("request",request=>{
+    const path=new URL(request.url()).pathname;
+    if (/^\/(?:api\/studio\/|studio-(?:models|textures)-)|\/designs\.json$/.test(path)) requests.push(path);
+  });
   await button(page,/Try an example/).click();
   await page.context().setOffline(true);
   const design=page.getByRole("tab",{name:"Design",exact:true});
@@ -522,13 +598,20 @@ test("Fast Design applies every song world offline over the existing hills witho
   await button(page,"Ridges").click();
   await expect(canvas).toHaveAttribute("data-terrain","ready");
   const initial=await saved(page);
-  const worlds=["Alpine","Favelas","Ha Long","Morocco","Alien","City","Desert","Ice","Jungle","Lava","Ocean","Space"];
+  // This switches every original model and texture set through the software WebGL renderer.
+  test.slow();
+  // Finish on Space for the layout edit and undo below.
+  const worlds=[...SONG_DESIGNS.filter(name=>name!=="Space"),"Space"];
   for (const name of worlds) {
-    await button(page,"Choose design").click({timeout:3000});
+    await button(page,"Choose design").click();
     const picker=page.getByRole("dialog",{name:"Fast Design"});
     await picker.getByRole("button",{name,exact:true}).click();
     await expect(picker).toBeHidden();
-    await expect(canvas).toHaveAttribute("data-design",name.toLowerCase().replace(" ",""));
+    await expect(canvas).toHaveAttribute("data-design",designKey(name));
+    const sky=name==="Alpine" ? "alpine_sky" : name==="Ocean" ? "ocean_water" :
+      ["Favelas","Ha Long","Morocco"].includes(name) ? "daylight" : "nebula";
+    await expect(canvas).toHaveAttribute("data-sky",sky);
+    if (name==="Ocean") await expect(canvas).toHaveAttribute("data-shells",/^[1-9]/);
     await expect(canvas).toHaveAttribute("data-instances",/^[1-9]\d+$/);
     const {fastDesign,...rest}=await saved(page);
     expect(rest).toEqual(initial);
@@ -553,6 +636,73 @@ test("Fast Design applies every song world offline over the existing hills witho
   await button(page,"Undo").click();
   await expect(canvas).toHaveAttribute("data-design","space");
   expect(await saved(page)).toEqual(moved);
+  expect(requests).toEqual([]);
+});
+
+test("the 3D preview binds the original Alpine ground and cliff scans with their normal maps",async ({page})=>{
+  await page.addInitScript(()=>{
+    // This layout has no models. Each of four soils and the cliff uses two 2K scans.
+    const uploaded=new Set<ImageBitmap>();
+    const proto=WebGL2RenderingContext.prototype;
+    for (const name of ["texImage2D","texSubImage2D"] as const) {
+      Object.defineProperty(proto,name,{value:new Proxy(proto[name],{
+        apply(original,gl,args) {
+          const image=args.at(-1);
+          if (image instanceof ImageBitmap && image.width===2048 && image.height===2048) {
+            uploaded.add(image);
+            if (gl.canvas instanceof HTMLCanvasElement) gl.canvas.dataset.fullScans=String(uploaded.size);
+          }
+          return Reflect.apply(original,gl,args);
+        },
+      })});
+    }
+  });
+  await open(page);
+  await page.context().setOffline(true);
+  const plan:Layout={
+    version:1,width:10,name:"Rock face",closed:false,levels:[],nextId:3,
+    nodes:[{id:1,x:0,y:0,curve:{kind:"auto"}},{id:2,x:600,y:0,curve:{kind:"auto"}}],
+    terrain:{form:"ridges",width:220,relief:60,scale:125,blend:16,seed:1},
+    fastDesign:{world:"alpine",seed:1,density:0,roadside:false},
+  };
+  await page.getByTestId("studio-file").setInputFiles({
+    name:"ridge.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan)),
+  });
+  await page.getByRole("tab",{name:"Design"}).click();
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-instances","0");
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-full-scans"))).toBeGreaterThanOrEqual(10);
+});
+
+test("Fast Design can hide vegetation and houses independently and remembers the selection",async ({page})=>{
+  await open(page);
+  await click(page,.25,.5);
+  await click(page,.75,.5);
+  const design=page.getByRole("tab",{name:"Design",exact:true});
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await design.click();
+  await button(page,"Choose design").click();
+  await button(page,"Alpine").click();
+  const layer=(name:string)=>page.getByRole("switch",{name,exact:true});
+  await expect(canvas).toHaveAttribute("data-trees",/^[1-9]\d*$/);
+  const count=await canvas.getAttribute("data-instances");
+  await layer("Vegetation").click();
+  await expect(canvas).toHaveAttribute("data-trees","0");
+  const fewer=await canvas.getAttribute("data-instances");
+  expect(Number(fewer)).toBeLessThan(Number(count));
+  await layer("Buildings").click();
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-instances"))).toBeLessThan(Number(fewer));
+  await button(page,"Undo").click();
+  await expect(canvas).toHaveAttribute("data-instances",fewer!);
+  await expect(layer("Buildings")).toBeChecked();
+  await page.reload();
+  await design.click();
+  await expect(layer("Vegetation")).not.toBeChecked();
+  await expect(canvas).toHaveAttribute("data-trees","0");
+  await layer("Vegetation").click();
+  await expect(canvas).toHaveAttribute("data-instances",count!);
+  await expect(layer("Buildings")).toBeChecked();
+  expect((await saved(page)).fastDesign!.hidden).toBeUndefined();
 });
 
 test("Fast Design survives reopening a route with default terrain and the last density change wins",async ({page})=>{
@@ -594,34 +744,6 @@ test("Fast Design survives reopening a route with default terrain and the last d
   await design.click();
   await expect(density).toHaveValue("200");
   await expect(page.getByRole("switch",{name:"Roadside"})).not.toBeChecked();
-});
-
-test("Fast Design stays reachable on a phone and Escape cancels the picker without editing",async ({page})=>{
-  await page.setViewportSize({width:375,height:804});
-  await open(page);
-  await button(page,/Try an example/).click();
-  await page.getByRole("tab",{name:"Design"}).click();
-  const initial=await saved(page);
-  const choose=button(page,"Choose design");
-  await choose.click();
-  const picker=page.getByRole("dialog",{name:"Fast Design"});
-  await expect(picker).toBeInViewport({ratio:.99});
-  expect(await picker.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThan(2);
-  await page.keyboard.press("Escape");
-  await expect(picker).toBeHidden();
-  expect(await saved(page)).toEqual(initial);
-  await choose.click();
-  await picker.getByRole("button",{name:"Ocean"}).click();
-  const canvas=page.getByTestId("studio-preview").locator("canvas");
-  await expect(canvas).toHaveAttribute("data-design","ocean");
-  const slider=page.getByRole("slider",{name:"Adjust scenery density"});
-  await slider.scrollIntoViewIfNeeded();
-  const at=await centre(slider);
-  await dragMouse(page,at,{x:at.x+53,y:at.y});
-  await expect(canvas).toBeInViewport({ratio:.98});
-  expect((await saved(page)).fastDesign!.density).toBeGreaterThan(100);
-  await button(page,"Undo").click();
-  expect((await saved(page)).fastDesign!.density).toBe(100);
 });
 
 test("Fast Design retains a large forest in the browser without expanding the local layout",async ({page})=>{
@@ -742,25 +864,152 @@ test("changing the elevation reshapes the terrain and the 3D height grid returns
   expect(await saved(page)).toEqual(draft);
 });
 
-test("the small-screen Design preview stays visible at the last slider and a drag is one terrain edit",async ({page})=>{
-  await page.setViewportSize({width:375,height:804});
+test("export an Alpine scene offline with editable linked GLB objects and an AC circuit ZIP", async ({page})=>{
+  await open(page);
+  await expect(button(page,"Export")).toBeDisabled();
+  await button(page,/Try an example/).click();
+  await page.context().setOffline(true);
+  await page.getByRole("tab",{name:"Design"}).click();
+  await button(page,"Choose design").click();
+  await button(page,"Alpine").click();
+  await page.getByRole("switch",{name:"Buildings",exact:true}).click();
+  const original=await saved(page);
+  expect(original.fastDesign!.hidden).toEqual(["buildings"]);
+  await button(page,"Export").click();
+  await button(page,/Blender/).click();
+  const glb=page.waitForEvent("download");
+  await button(page,"Download GLB").click();
+  const file=await glb;
+  expect(file.suggestedFilename()).toMatch(/\.glb$/);
+  const bytes=await Bun.file(await file.path()).arrayBuffer();
+  const header=new DataView(bytes);
+  expect(header.getUint32(0,true)).toBe(0x46546c67);
+  expect(header.getUint32(8,true)).toBe(bytes.byteLength);
+  const json=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,header.getUint32(12,true))));
+  expect(json.meshes.slice(0,2).map((m:{name:string})=>m.name)).toEqual(["Road","Terrain"]);
+  expect(json.meshes.some((m:{name:string})=>/^alpine_(farmhouse|inn|hut|church|chapel|barn|beehouse)$/.test(m.name))).toBe(false);
+  const fir=json.meshes.find((m:{name:string})=>m.name==="tree/fir");
+  expect(json.accessors[fir.primitives[0].indices].count).toBeGreaterThan(9000*3);
+  const ground=json.meshes[1].primitives.map((p:{material:number})=>json.materials[p.material]);
+  expect(ground.some((m:{name:string})=>m.name==="alpine_meadow")).toBe(true);
+  for (const material of ground) expect(material.normalTexture.index).toBeGreaterThanOrEqual(0);
+  const placements=json.nodes.filter((n:{matrix?:number[]})=>n.matrix);
+  expect(placements.length).toBeGreaterThan(50);
+  expect(new Set(placements.map((n:{mesh:number})=>n.mesh)).size).toBeLessThan(placements.length);
+  expect(json.images.length).toBeGreaterThan(2);
+  expect(json.materials.some((m:{alphaMode:string})=>m.alphaMode==="MASK")).toBe(true);
+  await button(page,"Export").click();
+  await button(page,/Assetto Corsa/).click();
+  const toggle=page.getByRole("switch",{name:"Install directly in Assetto Corsa"});
+  await toggle.click();
+  const archive=page.waitForEvent("download");
+  await button(page,"Download ZIP").click();
+  const zip=await archive;
+  expect(zip.suggestedFilename()).toMatch(/\.zip$/);
+  const {unzipSync}=await import("fflate");
+  const bytesZip=Buffer.from(await Bun.file(await zip.path()).arrayBuffer());
+  const files=unzipSync(bytesZip);
+  const root=Object.keys(files)[0].split("/").slice(0,3).join("/");
+  expect(root).toMatch(/^content\/tracks\/m2l_studio_/);
+  const kn5=files[root+"/"+root.split("/")[2]+".kn5"];
+  expect(new TextDecoder().decode(kn5.subarray(0,6))).toBe("sc6969");
+  const model=Buffer.from(kn5);
+  for (const name of ["ksMultilayer_objsp_nm4","ground_mask","alpine_meadow","alpine_rock","alpine_scree","alpine_forest"])
+    expect(model.includes(name)).toBe(true);
+  expect(files[root+"/extension/map2lap_studio.kn5"].length).toBeGreaterThan(10000);
+  expect(new TextDecoder().decode(files[root+"/data/startinglights.ini"])).toContain("EMISSIVE=255,0,0,255");
+  for (let i=0;i<6;i++) expect(model.includes("KS_START_LIGHT_"+i)).toBe(true);
+  expect(model.includes("studio_title_start.png")).toBe(true);
+  expect(model.includes("studio_title_finish.png")).toBe(false);
+  expect(files[root+"/extension/map2lap_alpine_sky.jpg"].length).toBeGreaterThan(10000);
+  expect(new TextDecoder().decode(files[root+"/extension/ext_config.ini"])).toContain("SCRIPT=map2lap_alpinesky.lua");
+  expect(files[root+"/extension/map2lap_moon.lua"]).toBeUndefined();
+  expect(model.includes("studio_alpine_road.png")).toBe(true);
+  const readCells=(suffix:string)=>JSON.parse(new TextDecoder().decode(files[root+"/extension/map2lap_studio"+suffix+".json"]));
+  const regions=readCells("");
+  let copies=0;
+  for (let i=1;i<=regions.length;i++) {
+    expect(regions[i-1]).toHaveLength(3);
+    for (const cell of readCells("_"+i)) copies+=cell[5].length;
+  }
+  expect(copies).toBe(placements.length);
+  expect(JSON.parse(new TextDecoder().decode(files[root+"/data/studio.m2l.json"]))).toEqual(original);
+  expect(await saved(page)).toEqual(original);
+  await page.context().setOffline(false);
+  const installed=await page.request.post("/api/studio/install",{data:bytesZip,headers:{"Content-Type":"application/zip"}});
+  expect(await installed.json()).toMatchObject({name:"m2l_studio_summit_loop"});
+  expect(installed.ok()).toBe(true);
+});
+
+test("install a Studio route directly into AC, keeping the previous track on a second export", async ({page,backend})=>{
+  await open(page);
+  await page.getByLabel("Layout name").fill("Studio Ridge");
+  await click(page,.2,.6);
+  await click(page,.8,.6);
+  for (const name of ["m2l_studio_studio_ridge","m2l_studio_studio_ridge_2"]) {
+    await button(page,"Export").click();
+    await expect(page.getByRole("switch",{name:"Install directly in Assetto Corsa"})).toBeChecked();
+    const response=page.waitForResponse("**/api/studio/install");
+    await button(page,"Install track").click();
+    const installed=await response;
+    expect(await installed.json()).toMatchObject({name});
+    expect(installed.ok()).toBe(true);
+  }
+  const tracks=await (await page.request.get("/api/tracks")).json();
+  expect(tracks.tracks.filter((track:{studio?:boolean})=>track.studio)).toMatchObject([
+    {kind:"route",ab_timing:true},{kind:"route",ab_timing:true},
+  ]);
+  await page.getByTestId("nav-my-tracks").click();
+  const copy=page.getByTestId("my-tracks-list").getByRole("button",{name:/Studio Ridge \(2\)/});
+  await expect(copy).toContainText("Track Studio");
+  await copy.click();
+  await page.locator("#actions").getByRole("button",{name:"▶ Play"}).click();
+  await startDriving(page);
+  await expect.poll(backend.calls).toContainEqual(["offline layout","m2l_studio_studio_ridge_2",""]);
+});
+
+test("a running game blocks installation and keeps the finished Studio ZIP available",async ({page,backend})=>{
+  await backend.post("/__test/ac-running",{running:true});
+  await open(page);
+  await click(page,.25,.5);
+  await click(page,.75,.5);
+  await button(page,"Export").click();
+  await button(page,"Install track").click();
+  const error=page.getByTestId("toast-studio-export");
+  await expect(error).toContainText(/close Assetto Corsa/i);
+  const download=page.waitForEvent("download");
+  await error.getByRole("button",{name:"Download ZIP"}).click();
+  expect((await download).suggestedFilename()).toMatch(/\.zip$/);
+  const {tracks}=await (await page.request.get("/api/tracks")).json();
+  expect(tracks.some((track:{studio?:boolean})=>track.studio)).toBe(false);
+});
+
+test("an unavailable AC folder leaves both Studio downloads available",async ({page})=>{
+  await page.route("**/api/settings",async route=>{
+    const response=await route.fetch();
+    await route.fulfill({response,json:{...await response.json(),ac_ok:false}});
+  });
+  await open(page);
+  await click(page,.3,.5);
+  await click(page,.7,.5);
+  await button(page,"Export").click();
+  const toggle=page.getByRole("switch",{name:"Install directly in Assetto Corsa"});
+  await expect(toggle).not.toBeChecked();
+  await expect(toggle).toBeDisabled();
+  await expect(button(page,"Download ZIP")).toBeEnabled();
+  await button(page,/Blender/).click();
+  await expect(button(page,"Download GLB")).toBeEnabled();
+});
+
+test("cancel a Studio export without losing the layout or installing any files",async ({page})=>{
   await open(page);
   await button(page,/Try an example/).click();
-  await page.getByRole("tab",{name:"Design"}).click();
-  await button(page,"Next variation").click();
   const before=await saved(page);
-  expect(before.terrain?.seed).toBe(2);
-  const slider=page.getByRole("slider",{name:"Adjust hill size"});
-  await slider.scrollIntoViewIfNeeded();
-  const canvas=page.getByTestId("studio-preview").locator("canvas");
-  await expect(canvas).toBeInViewport({ratio:.98,timeout:1500});
-  const at=await centre(slider);
-  await dragMouse(page,at,{x:at.x+53,y:at.y});
-  await expect(canvas).toHaveAttribute("data-terrain","ready");
-  await expect.poll(async ()=>(await saved(page)).terrain!.scale).toBeGreaterThan(before.terrain!.scale);
-  await button(page,"Undo").click();
+  await button(page,"Export").click();
+  await button(page,"Install track").click();
+  await page.getByTestId("toast-studio-export").getByRole("button",{name:"Cancel"}).click();
+  await expect(button(page,"Export")).toBeEnabled();
   expect(await saved(page)).toEqual(before);
-  await button(page,"Reset terrain").click();
-  expect((await saved(page)).terrain).toBeUndefined();
-  await expect(page.getByRole("button",{name:"Hills"})).toHaveAttribute("aria-pressed","true");
+  const {tracks}=await (await page.request.get("/api/tracks")).json();
+  expect(tracks.some((track:{studio?:boolean})=>track.studio)).toBe(false);
 });

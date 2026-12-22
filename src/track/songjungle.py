@@ -4,7 +4,7 @@ import io
 import numpy as np
 from PIL import Image
 
-from track import songlandscape, songorbit, songroute, songscenery, songstructures
+from track import songdesign, songlandscape, songorbit, songroute, songscenery, songstructures
 
 
 def _hills(x, z, y, clearance, seed):
@@ -199,10 +199,10 @@ def runoff(distance, field, zones, pit):
 
 
 # Half widths of the eaves in metres, including the end caps of the rafters.
-_HOMES = {"lodge": 5., "market": 4.7, "hall": 5.8, "longhouse": 7.1, "roundhouse": 5.3, "granary": 3.7}
-_KAPOKS = ("kapok", "kapok_wide", "kapok_fork")
+_HOMES = songdesign.WORLDS["jungle"]["song"]["homes"]
+_KAPOKS = songdesign.roles("jungle", "rainforest", "kapok")
 # Crown radii of the freely turning trees behind the verge, in metres.
-_BACK_ROW = {"raintree": 17., "areca": 12., "treefern": 8.}
+_BACK_ROW = songdesign.WORLDS["jungle"]["song"]["backRow"]
 _DEPTH = {**_BACK_ROW, **dict.fromkeys(_KAPOKS, 21.), "fringe": 4., "heliconia": 7.}
 
 
@@ -368,9 +368,10 @@ def fireflies(ext, pit, left, right, seed):
     rng = songorbit._random(seed, "fireflies")
     d = pit.deck.distance
     # Roughly one visible swarm per side in a 60 m view. Their 2 m drift stays off the road.
-    rows = np.searchsorted(d, np.arange(0., d[-1], 29.))
+    swarms = songdesign.WORLDS["jungle"]["effects"]["fireflies"]
+    rows = np.searchsorted(d, np.arange(0., d[-1], swarms["spacing"]))
     rows = rows[abs(pit.offset(d[rows])) > pit.access_end]
     sign = rng.choice([-1, 1], size=(len(rows), 1))
     edge = np.where(sign < 0, left[rows], right[rows])
-    centres = edge+sign*2.4*songstructures._unit(pit.deck.right[rows]*[1., 0., 1.])
+    centres = edge+sign*swarms["offset"]*songstructures._unit(pit.deck.right[rows]*[1., 0., 1.])
     np.savetxt(ext/"map2lap_fireflies.csv", centres, delimiter=",", fmt="%.3f")

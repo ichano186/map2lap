@@ -14,6 +14,50 @@ function strip(plan:Layout) {
 const route = add(blank(),[{x:0,y:0},{x:120,y:0},{x:240,y:0}]);
 const flat:TerrainSettings = {...DEFAULT_TERRAIN,width:60,form:"flat"};
 
+test("Fast Design carves steep rock without moving the verge, bed or outer wall or opening a seam",()=>{
+  const settings:TerrainSettings={...flat,width:145,form:"ridges",relief:110,scale:95};
+  const sites=terrainSites(strip(route),settings.width);
+  const base=shapeTerrain(sites,settings), land=shapeTerrain(sites,settings,true);
+  expect(land.positions.length).toBeGreaterThan(base.positions.length);
+  expect(land.cliffStart).toBeLessThan(land.bedStart);
+  const bed=base.distances.indexOf(-1), after=land.distances.indexOf(-1);
+  expect(land.positions.subarray(after*3)).toEqual(base.positions.subarray(bed*3));
+  expect(land.triangles.length-land.bedStart).toBe(base.triangles.length-base.bedStart);
+  const rim=new Set(base.rim);
+  for (let i=0;i<bed;i++) {
+    if (base.distances[i]<=2 || rim.has(i))
+      expect(land.positions.subarray(3*i,3*i+3)).toEqual(base.positions.subarray(3*i,3*i+3));
+  }
+  function boundary({triangles:t,positions:p,bedStart}:typeof land) {
+    const edges=new Set<number>();
+    for (let i=0;i<bedStart;i+=3) {
+      const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
+      const det=(p[b+2]-p[a+2])*(p[c]-p[a])-(p[b]-p[a])*(p[c+2]-p[a+2]);
+      if (!(det>0)) throw new Error("Overturned face "+i);
+      for (let j=0;j<3;j++) {
+        const x=t[i+j],y=t[i+(j+1)%3];
+        const key=Math.min(x,y)*2**26+Math.max(x,y);
+        if (!edges.delete(key)) edges.add(key);
+      }
+    }
+    return [...edges].sort((a,b)=>a-b);
+  }
+  expect(boundary(land)).toEqual(boundary(base));
+  expect(shapeTerrain(sites,settings,true).positions).toEqual(land.positions);
+  expect(shapeTerrain(sites,settings).positions).toEqual(base.positions);
+  expect(shapeTerrain(sites,flat,true).positions).toEqual(shapeTerrain(sites,flat).positions);
+});
+
+test("the browser reproduces Song Tracks rock displacement in metres for both signs of coordinates",async ()=>{
+  const {rockField}=await import("./terrainRock");
+  const rock=rockField(37);
+  // track.songalpinecliffs.rock on the same four world positions.
+  expect(rock(0,0,0)).toBeCloseTo(3.55373467,6);
+  expect(rock(-15.72,17.4,32.8)).toBeCloseTo(1.48995347,6);
+  expect(rock(317.4,-121.4,-911.23)).toBeCloseTo(2.13210678,6);
+  expect(rock(10.7,170.8,31.98)).toBeCloseTo(1.32257196,6);
+});
+
 /** Vertical probe through every top face. Pure. */
 function heightAt(mesh:ReturnType<typeof shapeTerrain>, x:number, z:number) {
   const {positions:p, triangles:t} = mesh;

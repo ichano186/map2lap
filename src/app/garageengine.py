@@ -4,6 +4,7 @@ import json
 import math
 import re
 
+from app.garageerrors import GarageError
 from app import garagephysics as physics
 
 
@@ -23,7 +24,7 @@ def _rows(raw):
             continue
         rpm, torque = map(physics._number, line.split(b"|"))
         if not rpm.is_integer() or rows and rpm <= rows[-1][1]:
-            raise ValueError("Invalid engine curve")
+            raise GarageError("Invalid engine curve")
         rows.append((i, int(rpm), torque))
     return rows
 
@@ -47,12 +48,12 @@ def describe(data):
     """Derive editable ranges and the positive-speed curve from one engine. Pure."""
     cfg = physics.ini(data,"engine")
     if cfg["HEADER"]["POWER_CURVE"].lower() != "power.lut":
-        raise ValueError("Unsupported power curve")
+        raise GarageError("Unsupported power curve")
     engine = cfg["ENGINE_DATA"]
     idle, limit = (int(physics._number(engine[k])) for k in ("MINIMUM","LIMITER"))
     curve = [[rpm,t] for _,rpm,t in _rows(data["power.lut"]) if rpm>=0]
     if not 0 <= idle < limit or len(curve)<2 or not any(0<x<=limit and t>0 for x,t in curve):
-        raise ValueError("Invalid RPM range")
+        raise GarageError("Invalid RPM range")
     # Keep factory limiters even where a supplied curve ends just short of the limiter.
     damage = cfg.getfloat("DAMAGE","RPM_THRESHOLD",fallback=limit)
     ceiling = min(curve[-1][0],math.floor(damage))
@@ -61,7 +62,7 @@ def describe(data):
     maximum = MAX_BOOST_PERCENT
     for s, gate in zip(turbos,gates):
         if gate <= 0:
-            raise ValueError("Invalid wastegate pressure")
+            raise GarageError("Invalid wastegate pressure")
         maximum = min(maximum, math.floor(100*physics._number(cfg[s]["MAX_BOOST"])/gate + 1e-8))
     return dict(curve=curve, idle=idle, limiter=limit, minRpm=max(idle+1,math.ceil(limit/2)),
                 maxRpm=max(ceiling,limit), gates=gates, maxBoost=max(100,maximum),
@@ -94,7 +95,7 @@ def catalogue_entry(root, data):
 def _integer(value, low, high):
     """Validate an explicit integer control against the selected motor. Pure."""
     if type(value) is not int or not low <= value <= high:
-        raise ValueError("Engine setting out of range")
+        raise GarageError("Engine setting out of range")
     return value
 
 
@@ -102,7 +103,7 @@ def _torque(raw, scale, points):
     """Apply absolute source percentages at positive RPM only. Pure."""
     rows = _rows(raw)
     if not isinstance(points,dict) or points.keys()-{str(x) for _,x,t in rows if x>0 and t>0}:
-        raise ValueError("Choose an existing torque point")
+        raise GarageError("Choose an existing torque point")
     lines = raw.splitlines(keepends=True)
     for i,x,y in rows:
         if x<=0 or y<=0:
@@ -128,13 +129,32 @@ def _shift(data, old, limit):
                 physics._set(data,"drivetrain","AUTO_SHIFTER",key,min(limit-1,round(rpm*limit/old)))
 
 
+def _ai_shift(data, old, limit):
+    """Keep the recipient AI's upshift fraction across engine changes only."""
+    if "ai.ini" not in data:
+        return
+    # AC tests rpm > UP. DOWN is a percentage from AI version 4 on, ignored
+    # by older drivers. A gearbox swap may independently replace AUTO_SHIFTER.
+    def adjust(match):
+        rpm = int(match[2])
+        if not rpm or (limit == old and rpm < limit):
+            return match[0]
+        # A stock point at the cut has no usable margin. Allow the last 2%
+        # for RPM rise between the driver's decision and the torque cut.
+        point = round(limit * (rpm/old if rpm < old else .98))
+        return match[1] + str(min(limit-1, point)).encode()
+
+    data["ai.ini"] = re.sub(rb"(?im)(^[ \t]*\[GEARS\][^\[]*?^[ \t]*UP[ \t]*=[ \t]*)(\d+)\b",
+                            adjust, data["ai.ini"])
+
+
 def apply(data, edit, model, load):
     """Write the selected combustion engine to the copy and leave ERS and gearing with the car."""
     if not isinstance(edit,dict) or edit.keys()-{"source","torque","points","limiter","boost","clutch"}:
-        raise ValueError("Invalid engine selection")
+        raise GarageError("Invalid engine selection")
     source = edit.get("source")
     if not isinstance(source,str) or not source:
-        raise ValueError("Choose a local engine")
+        raise GarageError("Choose a local engine")
     old = describe(data)
     swap = source!=model
     donor = load(source) if swap else data
@@ -143,11 +163,11 @@ def apply(data, edit, model, load):
     limit = _integer(edit.get("limiter",motor["limiter"]),motor["minRpm"],motor["maxRpm"])
     boost = _integer(edit.get("boost",100),LOW,motor["maxBoost"])
     if "boost" in edit and not motor["gates"]:
-        raise ValueError("This engine has no wastegate")
+        raise GarageError("This engine has no wastegate")
     curve = _torque(donor["power.lut"],scale,edit.get("points",{}))
     if "clutch" in edit:
         if edit["clutch"] is not True or not swap or not _clutch(data) or not (capacity := _clutch(donor)):
-            raise ValueError("Choose a donor with clutch data")
+            raise GarageError("Choose a donor with clutch data")
         physics._set(data,"drivetrain","CLUTCH","MAX_TORQUE",f"{capacity:g}")
     if swap:
         # Only known AC files transfer. A naturally aspirated donor also removes
@@ -161,6 +181,7 @@ def apply(data, edit, model, load):
         physics._set(data,"engine","ENGINE_DATA","LIMITER",limit)
     if swap or limit!=old["limiter"]:
         _shift(data,old["limiter"],limit)
+        _ai_shift(data,old["limiter"],limit)
         if "setup.ini" in data:
             data["setup.ini"] = re.sub(rb"(?ims)^[ \t]*\[ENGINE_LIMITER\].*?(?=^[ \t]*\[|\Z)",b"",data["setup.ini"])
     if boost!=100:

@@ -4,6 +4,8 @@ import re
 
 import numpy as np
 
+from app.garageerrors import GarageError
+
 FINISHES = ("solid", "gloss", "satin", "matte", "metallic")
 CONTROLS = ("gloss", "metal", "flakes", "clear")
 PANELS = {"body", "hood", "trunk", "door_l", "door_r", "front_bumper", "rear_bumper", "fenders", "skirts",
@@ -13,29 +15,29 @@ PANELS = {"body", "hood", "trunk", "door_l", "door_r", "front_bumper", "rear_bum
 def validate(paint, geometry):
     """Validate a paint recipe against the selected revision. Pure."""
     if not isinstance(paint, dict) or paint.get("geometry") != geometry:
-        raise ValueError("Car geometry changed. Reload the Garage.")
+        raise GarageError("Car geometry changed. Reload the Garage.")
     layers = paint.get("layers")
     if not isinstance(layers, list) or not (layers or "compound" in paint or any(
             paint.get(k) for k in ("decals", "sidewalls", "rims", "caps", "sizes", "treads", "brakes", "tyreSetup"))):
-        raise ValueError("Choose a paint surface")
+        raise GarageError("Choose a paint surface")
     return validate_layers(layers)
 
 
 def validate_layers(layers):
     """Normalise disjoint paint layers for a car or a fitted rim. Pure."""
     if not isinstance(layers, list):
-        raise ValueError("Invalid paint layers")
+        raise GarageError("Invalid paint layers")
     seen, result = set(), []
     for layer in layers:
         if not isinstance(layer, dict):
-            raise ValueError("Invalid paint layer")
+            raise GarageError("Invalid paint layer")
         ids = layer.get("ids")
         if not isinstance(ids, list) or not ids:
-            raise ValueError("Invalid paint recipe")
+            raise GarageError("Invalid paint recipe")
         coat = validate_coat(layer.get("coat"))
         for idx in ids:
             if type(idx) is not int or idx < 0 or idx in seen:
-                raise ValueError("Invalid paint surface")
+                raise GarageError("Invalid paint surface")
             seen.add(idx)
         result.append(dict(ids=sorted(ids), coat=coat))
     return sorted(result, key=lambda row: row["ids"][0])
@@ -47,7 +49,7 @@ def validate_coat(coat):
             and isinstance(coat.get("color"), str) and re.fullmatch(r"#[a-fA-F0-9]{6}", coat["color"])
             and isinstance(coat.get("cover", False), bool)
             and all(type(coat.get(k)) is int and 0 <= coat[k] <= 100 for k in CONTROLS)):
-        raise ValueError("Invalid paint recipe")
+        raise GarageError("Invalid paint recipe")
     normalized = {k: coat[k] for k in CONTROLS}
     if coat.get("cover"):
         normalized["cover"] = True
@@ -391,7 +393,7 @@ def details(groups, layout, materials, zones, pivots):
 def split(node, labels, material, skin=None):
     """Subdivide a mesh in place in its hierarchy and register any new weighted vertex payloads."""
     if node.cls == 3 and skin is None:
-        raise ValueError("Missing animated mesh data")
+        raise GarageError("Missing animated mesh data")
     parts = []
     for layer in np.unique(labels):
         faces = node.indices.reshape(-1, 3)[labels == layer]

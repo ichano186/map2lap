@@ -1,0 +1,109 @@
+import * as THREE from "three";
+import type {SongDesign} from "../../musicSettings";
+import {board} from "../../studio/designSigns";
+import {PAINT_REPEAT} from "../../studio/pavement";
+import type {RoadTile} from "../../studio/terrainSkin";
+import type {Paint,Part} from "../../studio/model";
+
+/** Keep the song scan, relief and lighting together when a world changes. */
+export function roadFinish(surface:THREE.MeshPhongMaterial,scans:Map<string,THREE.Texture>,tile?:RoadTile) {
+  const map=tile ? scans.get(tile.texture) ?? null : null;
+  const normal=tile?.normal ? scans.get(tile.normal) ?? null : null;
+  const glow=tile?.emissive ? map : null;
+  if (!!normal!==!!surface.normalMap || !!map!==!!surface.map || !!glow!==!!surface.emissiveMap)
+    surface.needsUpdate=true;
+  surface.map=map;
+  surface.normalMap=normal;
+  surface.normalScale.set(1,-1); // The source is NormalDX. Three's tangent space expects +Y.
+  surface.emissiveMap=glow;
+  surface.emissive.setScalar(glow ? .4 : 0);
+  surface.specular.setScalar(tile?.wet ? .22 : .035);
+  if (map && tile) {
+    map.colorSpace=THREE.SRGBColorSpace;
+    map.repeat.y=PAINT_REPEAT/tile.metres;
+    if (normal) normal.repeat.copy(map.repeat);
+  }
+}
+
+export function partGeometry({position,normal,uv,indices}:Part) {
+  const geometry=new THREE.BufferGeometry();
+  geometry.setAttribute("position",new THREE.BufferAttribute(position,3));
+  geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
+  geometry.setAttribute("normal",new THREE.BufferAttribute(normal,3));
+  geometry.setIndex(new THREE.BufferAttribute(indices,1));
+  return geometry;
+}
+
+/** One full-size atlas per source, shared by every material, instance and fitted section. */
+export function studioMaterials() {
+  const scans=new Map<string,THREE.Texture>();
+  const materials=new Map<string,THREE.MeshLambertMaterial>();
+  const labels=new Map<string,THREE.CanvasTexture<OffscreenCanvas>>();
+  let title="",world:SongDesign|undefined;
+  function label(key:string) {
+    if (!labels.has(key)) {
+      const texture=new THREE.CanvasTexture(board(key,world!,title).canvas);
+      texture.colorSpace=THREE.SRGBColorSpace;
+      texture.flipY=false;
+      labels.set(key,texture);
+    }
+    return labels.get(key)!;
+  }
+  function rename(name:string) {
+    if (name===title) return;
+    title=name;
+    for (const [key,map] of labels) {
+      map.image=board(key,world!,title).canvas;
+      map.needsUpdate=true;
+    }
+  }
+  function load(images:Record<string,ImageBitmap>,sky?:string) {
+    for (const [key,bitmap] of Object.entries(images)) {
+      const map=new THREE.Texture(bitmap);
+      if (key===sky) {
+        map.mapping=THREE.EquirectangularReflectionMapping;
+        map.colorSpace=THREE.SRGBColorSpace;
+      } else {
+        map.wrapS=map.wrapT=THREE.RepeatWrapping;
+        map.anisotropy=4;
+      }
+      map.flipY=false;
+      map.needsUpdate=true;
+      scans.set(key,map);
+    }
+  }
+  function finish(p:Paint) {
+    const id=JSON.stringify(p);
+    let material=materials.get(id);
+    if (!material) {
+      const map=p.texture?.startsWith("title_") ? label(p.texture) : p.texture ? scans.get(p.texture) : null;
+      if (map) map.colorSpace=THREE.SRGBColorSpace;
+      const colour=p.colour ?? [1,1,1];
+      // The mip levels of a cutout atlas average thin leaves with transparent air.
+      material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,map:map ?? null,
+        color:new THREE.Color().fromArray(colour),alphaTest:p.cutout ? .23 : 0,
+        opacity:colour[3] ?? 1,transparent:!!p.transparent,depthWrite:!p.transparent});
+      material.name=p.name;
+      if (p.texture==="lens") material.color.setHex(0x460808);
+      if (p.emissive) {
+        material.emissive.fromArray(p.emissive);
+        material.emissiveMap=map ?? null;
+      }
+      materials.set(id,material);
+    }
+    return material;
+  }
+  function reset(next?:SongDesign) {
+    world=next;
+    for (const material of materials.values()) material.dispose();
+    materials.clear();
+    for (const map of labels.values()) map.dispose();
+    labels.clear();
+    for (const map of scans.values()) {
+      (map.image as ImageBitmap).close();
+      map.dispose();
+    }
+    scans.clear();
+  }
+  return {scans,load,rename,finish,reset};
+}

@@ -2,6 +2,7 @@
 import configparser
 import re
 
+from app.garageerrors import GarageError
 from app import garageengine, garagephysics as physics
 
 
@@ -28,7 +29,7 @@ def _differential(drive):
     if kind in ("FWD", "RWD"):
         return "DIFFERENTIAL", LOCKS
     if kind not in ("AWD", "AWD2"):
-        raise ValueError("Unsupported driveline")
+        raise GarageError("Unsupported driveline")
     axles = ["FRONT", "REAR"]
     if kind == "AWD":
         axles.append("CENTRE")
@@ -50,10 +51,10 @@ def _controllers(donor):
         if name.startswith(b"(") and name.endswith(b")"):
             return match[0]
         if not re.fullmatch(rb"[a-z0-9_-]+\.lut",name):
-            raise ValueError("Invalid differential table")
+            raise GarageError("Invalid differential table")
         source = name.decode("ascii")
         if not donor.get(source):
-            raise ValueError("Missing differential table")
+            raise GarageError("Missing differential table")
         files["m2l_drive_"+source] = donor[source]
         return match[1]+b"m2l_drive_"+name
 
@@ -153,7 +154,7 @@ def _fit_drive(data, donor):
     """Replace only the driven axles, differentials and their controllers."""
     box = describe(donor)
     if not box or not box["driveAvailable"]:
-        raise ValueError("Incomplete drive source")
+        raise GarageError("Incomplete drive source")
     drive = physics.ini(donor,"drivetrain")
     section, _ = _differential(drive)
     raw = _remove(data["drivetrain.ini"],["TRACTION","DIFFERENTIAL","AWD","AWD2"])
@@ -164,7 +165,7 @@ def _fit_drive(data, donor):
     fields += f"[{section}]\n"+"".join(f"{k}={v}\n" for k,v in box["diff"].items())
     controllers = _controllers(donor)
     if (controllers.keys() & data.keys()) - set(CONTROLLERS):
-        raise ValueError("Existing differential table name conflict")
+        raise GarageError("Existing differential table name conflict")
     for filename in CONTROLLERS:
         data.pop(filename,None)
     data.update(controllers)
@@ -174,14 +175,14 @@ def _fit_drive(data, donor):
 def _number(value, low, high):
     """Validate a numeric override in the receiving car's units. Pure."""
     if type(value) not in (int,float) or not low <= value <= high:
-        raise ValueError("Transmission setting out of range")
+        raise GarageError("Transmission setting out of range")
     return value
 
 
 def _tune_diff(data, changes, supported):
     """Write supported differential fields and clear only their individual setup overrides."""
     if not isinstance(changes,dict) or changes.keys()-supported.keys():
-        raise ValueError("Unsupported differential control")
+        raise GarageError("Unsupported differential control")
     section, _ = _differential(physics.ini(data,"drivetrain"))
     for key,value in changes.items():
         maximum = 100 if key == "FRONT_SHARE" else 1 if key.endswith(("POWER","COAST")) else 5000
@@ -192,35 +193,35 @@ def _tune_diff(data, changes, supported):
 def apply(data, edit, model, load):
     """Apply the gearbox after engine selection so automatic shift RPM scales exactly once."""
     if not isinstance(edit,dict) or edit.keys()-{"source","driveSource","clutchSource","diff","ratios",*CONTROLS}:
-        raise ValueError("Invalid transmission selection")
+        raise GarageError("Invalid transmission selection")
     source = edit.get("source")
     if not isinstance(source,str) or not source or not describe(data):
-        raise ValueError("Select an available gearbox")
+        raise GarageError("Select an available gearbox")
     limit = physics.ini(data,"engine").getint("ENGINE_DATA","LIMITER")
     if source != model:
         donor = load(source)
         if not describe(donor):
-            raise ValueError("Gearbox unavailable")
+            raise GarageError("Gearbox unavailable")
         _swap(data,donor,limit)
     if "clutchSource" in edit:
         clutch = edit["clutchSource"]
         if not isinstance(clutch,str) or not clutch or not garageengine._clutch(data):
-            raise ValueError("Select an available clutch")
+            raise GarageError("Select an available clutch")
         capacity = garageengine._clutch(load(clutch))
         if not capacity:
-            raise ValueError("Clutch unavailable")
+            raise GarageError("Clutch unavailable")
         physics._set(data,"drivetrain","CLUTCH","MAX_TORQUE",f"{capacity:g}")
     setup = []
     drive = edit.get("driveSource",model)
     if not isinstance(drive,str) or not drive:
-        raise ValueError("Select an available drive source")
+        raise GarageError("Select an available drive source")
     if drive != model:
         _fit_drive(data,load(drive))
         setup.extend(("(?:FRONT_|REAR_|CENTRE_|CENTER_)?DIFF_(?:POWER|COAST|PRELOAD)", "FRONT_SHARE",
                       "CENT(?:RE|ER)_(?:RAMP|MAX)_TORQUE"))
     box = describe(data)
     if not box:
-        raise ValueError("Unsupported gearbox")
+        raise GarageError("Unsupported gearbox")
     if source != model or "ratios" in edit:
         setup.extend(("GEARS", "GEAR_[0-9]+", "GEAR_SET_[0-9]+"))
     if source != model or "final" in edit:
@@ -228,23 +229,23 @@ def apply(data, edit, model, load):
     if "ratios" in edit:
         ratios = edit["ratios"]
         if not isinstance(ratios,list) or len(ratios) != len(box["ratios"]):
-            raise ValueError("Choose one ratio per forward gear")
+            raise GarageError("Choose one ratio per forward gear")
         for i,value in enumerate(ratios):
             _number(value,.1,10)
             if i and value >= ratios[i-1]:
-                raise ValueError("Gear ratios must decrease from first to last")
+                raise GarageError("Gear ratios must decrease from first to last")
             physics._set(data,"drivetrain","GEARS",f"GEAR_{i+1}",value)
     for k in edit.keys() & CONTROLS.keys():
         section,field,low,high = CONTROLS[k]
         if k not in box:
-            raise ValueError("Unsupported transmission control")
+            raise GarageError("Unsupported transmission control")
         value = _number(edit[k],low,high if high is not None else limit-1)
         if k.endswith(("Ms","Rpm")) and type(value) is not int:
-            raise ValueError("Use whole milliseconds and RPM")
+            raise GarageError("Use whole milliseconds and RPM")
         physics._set(data,"drivetrain",section,field,value)
     if edit.keys() & {"upRpm","downRpm"}:
         if edit.get("upRpm",box.get("upRpm",limit)) <= edit.get("downRpm",box.get("downRpm",0)):
-            raise ValueError("Downshift RPM must be lower than upshift RPM")
+            raise GarageError("Downshift RPM must be lower than upshift RPM")
     setup.extend(_tune_diff(data,edit.get("diff",{}),box["diff"]))
     if setup and "setup.ini" in data:
         data["setup.ini"] = _remove(data["setup.ini"],setup)

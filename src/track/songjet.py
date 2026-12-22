@@ -5,7 +5,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from app import paths
-from track import kn5, obj_to_kn5, songscenery, songstructures
+from track import kn5, obj_to_kn5, songdesign, songscenery, songstructures
 
 
 # Reuse the tunnel's luminous inserts and the fan metal. The screen uses the pit wall's material.
@@ -76,10 +76,12 @@ def _board(role, frame, materials, pane):
     return mount
 
 
+START_LIGHTS = "[SETTINGS]\nEMISSIVE=255,0,0,255\nINTENSITY=2\nDIFFUSE=0.3\n"
+
+
 def enable_start_lights(data):
     """Write the file without which AC leaves the KS_START_LIGHT_n meshes dark."""
-    (data/"startinglights.ini").write_text(
-        "[SETTINGS]\nEMISSIVE=255,0,0,255\nINTENSITY=2\nDIFFUSE=0.3\n", encoding="ascii")
+    (data/"startinglights.ini").write_text(START_LIGHTS, encoding="ascii")
 
 
 def start_lights(data, materials):
@@ -110,7 +112,7 @@ def boards(extension, title, rows, circuit, materials, garages):
     start = deck.distance[0 if circuit else 1]
     # At the grid's front the car is just 4 m behind timing. Give the 6.47 m high
     # display another 16 m so its centre is about 14 degrees above the driver's eye.
-    nodes = [_board("start", deck.frame(start+16.), materials, panes["nocol_music_pitwall_screen_cyan"])]
+    nodes = [_board("start", deck.frame(start+songdesign.COURSE["gateLead"]), materials, panes["nocol_music_pitwall_screen_cyan"])]
     if not circuit:
         nodes.append(_board("finish", deck.frame(deck.distance[-2]), materials,
                             panes["nocol_music_pitwall_screen_magenta"]))

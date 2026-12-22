@@ -1,11 +1,12 @@
 import {sectionAt} from "./curves";
-import {crossSection} from "./layout";
+import {crossSection, isLap} from "./layout";
 import {profile} from "./profile";
 import type {Ribbon, Row} from "./road";
 
 // Keep these in step with track/songdeck.py. Sixteen strips shorten a diagonal
 // across a changing bank to 62.5 cm on a ten-metre-wide road.
 export const STRIPS = 16;
+export const PAINT_REPEAT = 12; // Length in metres of one dashed centre marking and gap.
 // About 2.2 million extra vertices at most for the preview of a very long import.
 export const EXTRA_PREVIEW_ROWS = 131072;
 const PITCH = .25, FINE_PITCH = .10;
@@ -85,4 +86,53 @@ export function pavement(surface:Ribbon,extraBudget=Infinity) {
     }
   });
   return {position,stations,ends};
+}
+
+/** Take one derivative in each direction per vertex. Look past a duplicate seam
+ * so both sections use the same normal, including the timing line on a lap. Pure. */
+function courseNormals(position:Float32Array, ends:number[], closed:boolean) {
+  const normal=new Float32Array(position.length), stride=3*(STRIPS+1), size=position.length/stride;
+  let start=0;
+  for (const end of ends) {
+    for (let row=start;row<end;row++) {
+      const prev=row>start ? row-1 : row>0 ? row-2 : closed ? size-2 : row;
+      const next=row<end-1 ? row+1 : end<size ? row+2 : closed ? 1 : row;
+      for (let j=0;j<=STRIPS;j++) {
+        const k=row*stride+j*3, a=k-(j ? 3 : 0), b=k+(j<STRIPS ? 3 : 0);
+        const c=prev*stride+j*3, d=next*stride+j*3;
+        const x=position[b]-position[a], y=position[b+1]-position[a+1], z=position[b+2]-position[a+2];
+        const u=position[d]-position[c], v=position[d+1]-position[c+1], w=position[d+2]-position[c+2];
+        const nx=y*w-z*v, ny=z*u-x*w, nz=x*v-y*u;
+        const length=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
+        normal[k]=nx/length;
+        normal[k+1]=ny/length;
+        normal[k+2]=nz/length;
+      }
+    }
+    start=end;
+  }
+  return normal;
+}
+
+/** The shared road surface in metres. Only the interactive view may limit its extra rows. Pure. */
+export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT) {
+  const {position,stations,ends}=pavement(surface,extraBudget);
+  const columns=STRIPS+1, size=stations.length;
+  const uv=new Float32Array(size*columns*2);
+  const indices=new Uint32Array((size-ends.length)*STRIPS*6);
+  let row=0,k=0;
+  for (const end of ends) {
+    for (;row<end;row++) {
+      const s=stations[row]/repeat;
+      for (let j=0;j<columns;j++) {
+        const a=row*columns+j;
+        uv[a*2]=j/STRIPS;
+        uv[a*2+1]=s;
+        if (row+1===end || j===STRIPS) continue;
+        indices[k++]=a; indices[k++]=a+1; indices[k++]=a+columns;
+        indices[k++]=a+columns; indices[k++]=a+1; indices[k++]=a+columns+1;
+      }
+    }
+  }
+  return {position,normal:courseNormals(position,ends,isLap(surface.plan)),uv,indices,stations,ends};
 }

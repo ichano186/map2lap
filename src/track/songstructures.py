@@ -8,10 +8,11 @@ import numpy as np
 
 from app import modeldata, modelmesh
 from app.paths import ROOT
-from track import kn5, obj_to_kn5
+from track import kn5, obj_to_kn5, songdesign
 
 # Behind the finish of an open stage: braking from 180 km/h at about 0.8 g.
 RUNOUT = 160.
+TUNNEL = songdesign.COURSE["tunnel"]
 
 
 @lru_cache(maxsize=8)
@@ -77,20 +78,20 @@ def tunnel_spans(stations, side, finish, clear=True):
     """Inclusive portal indices on gentle stretches, with space for portal frames. Pure."""
     heading = np.unwrap(np.arctan2(side[:, 2], side[:, 0]))
     # Avoid wrapping a blind hairpin. At 100 m radius two successive 18 m ribs turn about ten degrees.
-    gentle = np.abs(np.gradient(heading, stations)) < 1/100
-    eligible = clear & gentle & (stations >= 160) & (stations <= finish-90)
+    gentle = np.abs(np.gradient(heading, stations)) < 1/TUNNEL["minRadius"]
+    eligible = clear & gentle & (stations >= TUNNEL["approach"]) & (stations <= finish-TUNNEL["exit"])
     boundaries = np.flatnonzero(np.diff(np.r_[False, eligible, False]))
     spans = []
     for first, stop in boundaries.reshape(-1, 2):
         i = first
         if spans:
-            i = max(i, np.searchsorted(stations, stations[spans[-1][1]] + 850))
+            i = max(i, np.searchsorted(stations, stations[spans[-1][1]] + TUNNEL["gap"]))
         # Six or more ribs make a distinct interior. Leave open sky between successive tunnels.
-        while i + 5 < stop:
+        while i + TUNNEL["minBays"] < stop:
             # Nineteen full rib intervals fit under 350 m at the 18 m pitch. A twentieth would reach 360 m.
-            end = min(i+19, stop-1)
+            end = min(i+TUNNEL["maxBays"], stop-1)
             spans.append((i, end))
-            i = np.searchsorted(stations, stations[end]+850)
+            i = np.searchsorted(stations, stations[end]+TUNNEL["gap"])
     return spans
 
 
@@ -242,9 +243,9 @@ def _open_road(deck, stations, field):
 def tunnel_layout(deck, circuit=False, pit=None, field=12.):
     """Rib stations and inclusive tunnel spans shared by the shell, lamps and guardrails. Pure."""
     # Leave space for the whole mounting flange inside both terminal ends of the deck.
-    stations = np.linspace(2., deck.distance[-1]-2., int(np.ceil(deck.distance[-1]/18))+1)
+    stations = np.linspace(2., deck.distance[-1]-2., int(np.ceil(deck.distance[-1]/TUNNEL["bay"]))+1)
     # Reserve one approach rib plus its mounting foot beyond both pit mouths.
-    clear = True if pit is None else abs(pit.offset(stations)) > pit.access_end+22.
+    clear = True if pit is None else abs(pit.offset(stations)) > pit.access_end+TUNNEL["pitClearance"]
     if field is not None:  # City has no variable runoff. Its walls follow the shoulder through the shell.
         clear = clear & _open_road(deck, stations, field)
     finish = deck.distance[-2] if circuit else deck.distance[-1]-RUNOUT

@@ -5,6 +5,7 @@ import re
 
 import numpy as np
 
+from app.garageerrors import GarageError
 from app import garagepaint, garagephysics, garagesidewall
 
 
@@ -44,7 +45,7 @@ def _width_response(data, tyres, section, width, reference):
     if not limit or math.isclose(width,reference):
         return
     if min(width,reference)<=0:
-        raise ValueError("Invalid tyre width")
+        raise GarageError("Invalid tyre width")
     row = tyres[section]
     change = max(-limit, min(limit, math.log(width / reference)))
     x, y = float(row["LS_EXPX"]), float(row["LS_EXPY"])
@@ -109,15 +110,15 @@ def apply_tyre_setup(data, edits):
     tyres = garagephysics.ini(data, "tyres")
     sections = _fitted_pair(tyres)
     if not isinstance(edits, dict) or not edits or edits.keys() - sections.keys():
-        raise ValueError("Invalid tyre axle")
+        raise GarageError("Invalid tyre axle")
     for axle, changes in edits.items():
         section = sections[axle]
         if not isinstance(changes, dict) or not changes or changes.keys() - TYRE_RANGES.keys():
-            raise ValueError("Invalid tyre settings")
+            raise GarageError("Invalid tyre settings")
         for key, value in changes.items():
             low, high = TYRE_RANGES[key]
             if not tyres.has_option(section, key) or type(value) not in (int, float) or not low <= value <= high:
-                raise ValueError(f"Invalid tyre setting for {section} / {key}")
+                raise GarageError(f"Invalid tyre setting for {section} / {key}")
             garagephysics._set(data, "tyres", section, key, value)
 
 
@@ -166,7 +167,7 @@ def choose_compound(data, index):
     """Change only the default pair in the staged tyres.ini, leaving all curves selectable."""
     options = compounds(data).get("compounds", [])
     if type(index) is not int or not 0 <= index < len(options):
-        raise ValueError("Choose a tyre compound available on this car")
+        raise GarageError("Choose a tyre compound available on this car")
     if "COMPOUND_DEFAULT" not in garagephysics.ini(data, "tyres"):
         data["tyres.ini"] += b"\n[COMPOUND_DEFAULT]\nINDEX=0\n"
     garagephysics._set(data, "tyres", "COMPOUND_DEFAULT", "INDEX", index)
@@ -176,7 +177,7 @@ def import_compound(data, donor, index):
     """Fit the donor's original curves to the target's final dimensions and wheel inertia."""
     stock, source = compounds(data), compounds(donor)
     if not stock or type(index) is not int or not 0 <= index < len(source.get("compounds", [])):
-        raise ValueError("Choose a tyre compound available on the donor")
+        raise GarageError("Choose a tyre compound available on the donor")
     tyres = garagephysics.ini(data, "tyres")
     other = garagephysics.ini(donor, "tyres")
     base = stock["compound"]
@@ -203,11 +204,11 @@ def import_compound(data, donor, index):
                 if not name or name.startswith("("):
                     continue
                 if not name.endswith(".lut") or name not in files or "/" in name or "\\" in name:
-                    raise ValueError("Missing donor tyre curve")
+                    raise GarageError("Missing donor tyre curve")
                 if name not in curves:
                     dest = f"m2l_tyre_{number}_{len(curves)}.lut"
                     if dest in existing:
-                        raise ValueError("Tyre curve name already in use")
+                        raise GarageError("Tyre curve name already in use")
                     curves[name] = dest
                     data[dest] = files[name]
                 values[key] = curves[name]
@@ -230,7 +231,7 @@ def _mass(data):
         mass = garagephysics._number(garagephysics.ini(data, "car").get("BASIC", "TOTALMASS", fallback="0"))
         if mass > 0:
             return mass
-    raise ValueError("A valid vehicle mass is required for the donor compound")
+    raise GarageError("A valid vehicle mass is required for the donor compound")
 
 
 def match_load(data, donor):
@@ -246,7 +247,7 @@ def match_load(data, donor):
     for section in sections:
         force = garagephysics._number(tyres[section].get("FZ0", "0"))
         if force <= 0:
-            raise ValueError("Invalid tyre reference load")
+            raise GarageError("Invalid tyre reference load")
         if mass != original:
             garagephysics._set(data, "tyres", section, "FZ0", f"{force * mass / original:.8f}")
 
@@ -254,12 +255,12 @@ def match_load(data, donor):
 def _offset(data, axle, offset):
     """Shift the tyre contact centres inwards by offset metres, keeping the hub mounts fixed."""
     if "suspensions.ini" not in data:
-        raise ValueError("Missing suspension data for wheel offset")
+        raise GarageError("Missing suspension data for wheel offset")
     suspension = garagephysics.ini(data, "suspensions")
     name = AXLES[axle]
     track = _track(suspension, name)
     if track is None or track <= 2*offset:
-        raise ValueError("Unsupported suspension for wheel offset")
+        raise GarageError("Unsupported suspension for wheel offset")
     section = suspension[name]
     garagephysics._set(data, "suspensions", name, "TRACK", f"{track - 2*offset:.8f}")
     # Independent link coordinates point inwards from the wheel centre.
@@ -291,15 +292,15 @@ def _offset(data, axle, offset):
 def validate(data, sizes, compound=None):
     """Check axle edits against the selected local tyre dimensions in both export modes. Pure."""
     if not isinstance(sizes, dict) or not sizes:
-        raise ValueError("Invalid wheel sizes")
+        raise GarageError("Invalid wheel sizes")
     nominal = dimensions(data, compound)
     for axle, change in sizes.items():
         if (axle not in AXLES or not isinstance(change, dict) or change.keys() != LIMITS.keys()
                 or any(type(n) is not int or n < -LIMITS[k] or (k != "width" and n > LIMITS[k])
                        for k, n in change.items())):
-            raise ValueError("Invalid wheel size")
+            raise GarageError("Invalid wheel size")
         if change["width"] > 0 and (axle not in nominal or nominal[axle]["width"] + change["width"] > MAX_WIDTH_MM):
-            raise ValueError(f"Tyre width cannot exceed {MAX_WIDTH_MM} mm")
+            raise GarageError(f"Tyre width cannot exceed {MAX_WIDTH_MM} mm")
 
 
 def adjust(data, sizes):
@@ -309,7 +310,7 @@ def adjust(data, sizes):
     for axle, change in sizes.items():
         sections = [s for s in tyres if re.fullmatch(AXLES[axle]+r"(_\d+)?", s)]
         if not sections:
-            raise ValueError("No matching tyre data")
+            raise GarageError("No matching tyre data")
         if change["offset"]:
             _offset(data, axle, change["offset"]/1000)
         for section in sections:
@@ -317,7 +318,7 @@ def adjust(data, sizes):
                          RIM_RADIUS=change["rim"]*.0127)
             values = {k: garagephysics._number(tyres[section][k])+d for k, d in delta.items()}
             if values["WIDTH"] <= 0 or not 0 < values["RIM_RADIUS"] < values["RADIUS"]:
-                raise ValueError("Rim must fit inside the tyre")
+                raise GarageError("Rim must fit inside the tyre")
             if change["width"]:
                 # Another selectable compound can start wider than the chosen one.
                 # Cap its fitted width before computing its own load response.
@@ -428,11 +429,11 @@ def apply(model, groups, nodes, pivots, rims, splits, sizes, main):
         if (seat["span"]+change["width"]*.001 <= 0 or
                 not 0 < seat["lip"]+change["rim"]*.0127 < seat["radius"]+change["diameter"]*.0005):
             if main:
-                raise ValueError("No room for a tyre around this rim")
+                raise GarageError("No room for a tyre around this rim")
             continue
         selected[corner] = change
     if main and len(selected) != 2*len(sizes):
-        raise ValueError("No separate rims and tyres on this axle")
+        raise GarageError("No separate rims and tyres on this axle")
     kinds = {}
     for key, group in groups.items():
         if key[0] not in selected or key[1]:

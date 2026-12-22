@@ -1,7 +1,7 @@
 import {distance, project, type Curve, type Vec} from "./curves";
 import {count, next, type Layout} from "./layout";
 import {TERRAIN_LIMITS} from "./landscape";
-import {DESIGN_LIMITS} from "./fastDesign";
+import {DESIGN_LIMITS,LAYER_NAMES} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 
 export const STORAGE_KEY = "map2lap.studio.layout.v1";
@@ -66,6 +66,9 @@ export function validate(value: unknown): Layout {
   if (design !== undefined && (!design || !SONG_DESIGNS.some(label=>designKey(label)===design.world) ||
       !Number.isInteger(design.seed) || !valid(design.seed,...DESIGN_LIMITS.seed) ||
       !valid(design.density,...DESIGN_LIMITS.density) || typeof design.roadside!=="boolean")) throw invalid;
+  const hidden=design?.hidden;
+  if (hidden!==undefined && (!Array.isArray(hidden) || hidden.length!==new Set(hidden).size ||
+      !hidden.every(k=>typeof k==="string" && Object.hasOwn(LAYER_NAMES,k)))) throw invalid;
   for (const p of plan.nodes) {
     if (!vec(p) || !validShape(p.curve) || !Number.isSafeInteger(p.id) || ids.has(p.id) ||
         p.id < 1 || p.id >= plan.nextId || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||

@@ -92,8 +92,14 @@ class OceanTest(unittest.TestCase):
 local empty={isPhysicsOnlyMesh=function()return false end,at=function(self)return self end,
   cullMode=function()return 0 end}
 empty[1]=true
+local sea={size=function()return 1 end,
+  getTextureSlotFilename=function(_,index,slot)
+    assert(index==1 and slot=='txDiffuse')
+    return arg[2]
+  end}
 local stages={}
 ac={getSim=function()return {} end,findMeshes=function(name)
+  if name=='nocol_aquarium_water' then return sea end
   return name:find('1ROAD') and empty or {} end}
 script={}
 io.relative=function(path)return path end
@@ -101,7 +107,10 @@ io.load=function(path)return 'shader source' end
 local function noop() end
 render={DepthMode={},BlendMode={},CullMode={},setDepthMode=noop,setBlendMode=noop,setCullMode=noop,
   mesh=function(pass)
-    if pass.textures.txWater then stages.shell=pass.shader end
+    if pass.textures.txWater then
+      assert(pass.textures.txWater=='track::track::'..arg[2])
+      stages.shell=pass.shader
+    end
     if pass.textures.txSand then stages.floor=pass.shader end
   end}
 dofile(arg[1])
@@ -109,7 +118,9 @@ script.draw3D()
 assert(stages.shell and stages.floor and stages.shell~=stages.floor)
 """
         script = Path(__file__).resolve().parents[2]/"src/track/map2lap_ocean.lua"
-        subprocess.run(["luajit", "-", str(script)], input=host, text=True, check=True)
+        for texture in ("music_deep_water.jpg", "studio_ocean_water.png"):
+            with self.subTest(texture=texture):
+                subprocess.run(["luajit", "-", str(script), texture], input=host, text=True, check=True)
 
     def test_submerged_lap_with_clear_dome_and_reef(self):
         from track import songocean, songstructures

@@ -8,6 +8,7 @@ import re
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from app.garageerrors import GarageError
 from app import garagecoats, garagedecals, garagepaint, paths
 from track import kn5
 
@@ -19,7 +20,7 @@ SYMBOLS = ("none", "star", "bolt", "flag", "diamond", "heart")
 def validate(design):
     """Check one wheel's artwork settings and the raster sent by the browser."""
     if not isinstance(design, dict):
-        raise ValueError("Invalid tyre sidewall design")
+        raise GarageError("Invalid tyre sidewall design")
     symbol = design.get("symbol")
     if not (design.get("style") in STYLES and (symbol in SYMBOLS or symbol == "upload" or garagedecals.contains(symbol))
             and type(design.get("repeat")) is int and 1 <= design["repeat"] <= 4
@@ -32,7 +33,7 @@ def validate(design):
             and type(design.get("letterHeight", 100)) is int and 50 <= design.get("letterHeight", 100) <= 150
             and type(design.get("letterSpacing", 0)) is int and -10 <= design.get("letterSpacing", 0) <= 50
             and type(design.get("symbolSize", 100)) is int and 50 <= design.get("symbolSize", 100) <= 150):
-        raise ValueError("Invalid tyre sidewall design")
+        raise GarageError("Invalid tyre sidewall design")
     result = {k: design[k] for k in ("style", "symbol", "repeat", "width", "text", "ink", "stripe")}
     for key in ("letterHeight", "letterSpacing"):
         if key in design:
@@ -50,7 +51,7 @@ def validate(design):
 def selections(value):
     """Validate a map of wheel corners to independent markings."""
     if not isinstance(value, dict) or any(c not in CORNERS for c in value):
-        raise ValueError("Invalid wheel")
+        raise GarageError("Invalid wheel")
     return {corner: validate(design) for corner, design in value.items()}
 
 
@@ -231,7 +232,7 @@ def preview(request):
     """Render the same artwork as the KN5 material for the requested sidewall profile."""
     inner = request["inner"]
     if type(inner) is not int or not 35 <= inner <= 90:
-        raise ValueError("Invalid tyre dimensions")
+        raise GarageError("Invalid tyre dimensions")
     stream = BytesIO()
     artwork(validate(request["design"]), inner).save(stream, "PNG", compress_level=1)
     return stream.getvalue()
@@ -288,4 +289,4 @@ def append(groups, nodes, pivots, materials, images, splits, designs, main, rims
             splits.setdefault(id(node), [node]).append(overlay)
             fitted.add(corner)
     if main and fitted != set(designs):
-        raise ValueError("No matching tyre sidewall")
+        raise GarageError("No matching tyre sidewall")

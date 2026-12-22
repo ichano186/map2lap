@@ -7,12 +7,51 @@ import struct
 import numpy as np
 from PIL import Image
 
+from app.garageerrors import GarageError
 from app import garagepaint
+from track import textures
+
+
+def open_image(raw):
+    """Open a Garage texture, unpacking standard uncompressed DDS in native code."""
+    if raw.startswith(b"DDS ") and len(raw) >= 128:
+        size, flags, height, width, stride = struct.unpack_from("<5I", raw, 4)
+        layout = struct.unpack_from("<8I", raw, 76)
+        # Pillow decodes arbitrary DDS masks one pixel at a time in Python.
+        # Only take the fast path for conventional BGR(A) with a valid pitch.
+        formats = {(32,64,0,24,0xff0000,0xff00,0xff,0): ("RGB","BGR"),
+                   (32,65,0,32,0xff0000,0xff00,0xff,0xff000000): ("RGBA","BGRA")}
+        if size == 124 and width and height and layout in formats:
+            mode, order = formats[layout]
+            row = width*len(mode)
+            if not flags & 8:
+                stride = row
+            if row <= stride and 128+height*stride <= len(raw):
+                return Image.frombytes(mode, (width,height), raw[128:], "raw", order, stride)
+    return Image.open(BytesIO(raw))
+
+
+def export_texture(raw, level):
+    """Encode a generated BGRA coat starting at the mip for this car LOD. Pure."""
+    height, width = struct.unpack_from("<II", raw, 12)
+    # Tiny solid swatches gain little from BC3 and need exact shader values.
+    if width*height < 128*128:
+        return raw
+    # Each coarser car model starts one mip lower. Retain at least a 4x4
+    # block on the short axis for narrow tyre strips and small details.
+    offset = 128
+    for _ in range(level):
+        if min(width,height) < 8:
+            break
+        offset += 4*width*height
+        width, height = width//2, height//2
+    image = Image.frombytes("RGBA", (width,height), raw[offset:], "raw", "BGRA")
+    return textures.dds_mipmaps(image, alpha=True, smallest=1, independent=True)
 
 
 def base_colour(raw):
     """Representative sRGB colour of the underlying paint, ignoring the gloss in its alpha. Pure."""
-    with Image.open(BytesIO(raw)) as image:
+    with open_image(raw) as image:
         colour = image.convert("RGB").resize((1, 1), Image.Resampling.BOX).getpixel((0, 0))
         return "#%02X%02X%02X" % colour
 
@@ -28,7 +67,7 @@ def solid_panels(material, textures, vertices, indices, zones):
             or "txDetail" not in slots or not any(k == "useDetail" and v for k, v, *_ in material.props)):
         return {}
     try:
-        with Image.open(BytesIO(raw)) as image:
+        with open_image(raw) as image:
             mask = np.asarray(image.convert("RGBA"))
     except (OSError, ValueError, NotImplementedError):
         return {}
@@ -60,7 +99,7 @@ def skin_pigment(raw):
     """Find a dominant opaque colour in a carbon skin, ignoring shading and neutral print. Pure."""
     if not raw:
         return None
-    with Image.open(BytesIO(raw)) as image:
+    with open_image(raw) as image:
         # Sample a small grid without averaging adjacent stickers into the paint.
         sample = np.asarray(image.resize((128, 128), Image.Resampling.NEAREST).convert("RGBA")).reshape(-1, 4)
     rgb = sample[:, :3].astype(np.float32)
@@ -83,7 +122,7 @@ def skin_pigment(raw):
 def _recolour(raw, pigment, colour):
     """Replace the main skin pigment at full resolution, retaining the original alpha. Pure."""
     key, target = (np.array(list(bytes.fromhex(c[1:])), dtype=np.float32) for c in (pigment, colour))
-    with Image.open(BytesIO(raw)) as image:
+    with open_image(raw) as image:
         pixels = np.array(image.convert("RGBA"))
     # Limit float buffers on 4K atlases. Match the preview shader in garageSpray.ts.
     for start in range(0, len(pixels), 128):
@@ -143,7 +182,7 @@ def _diffuse(coat, raw, *, tyre=False):
     """For single-map rims and solid panels keep the original shadow pattern and opacity. Pure."""
     if not raw:
         return _swatch(coat).convert("RGB").convert("RGBA")
-    with Image.open(BytesIO(raw)) as image:
+    with open_image(raw) as image:
         # Keep full-resolution cutouts on coils. A reduced atlas suffices for rim shading.
         if not coat.get("cover"):
             image.thumbnail((1024, 1024))
@@ -171,7 +210,7 @@ def _weave(raw, colour):
     target = np.array(list(bytes.fromhex(colour[1:])), dtype=np.float32)
     weights = np.array([.299, .587, .114], dtype=np.float32)
     pivot = np.clip(mean @ weights, 1, 254)
-    with Image.open(BytesIO(raw)) as image:
+    with open_image(raw) as image:
         pixels = np.array(image.convert("RGBA"))
     # Keep black gaps and bright fibres on either side of the tint. Match garageSpray.ts.
     for start in range(0,len(pixels),128):
@@ -206,7 +245,7 @@ def preview_detail(raw):
     if not raw.startswith(b"DDS ") or len(raw) < 128 or struct.unpack_from("<I", raw, 28)[0] > 1:
         return raw
     try:
-        with Image.open(BytesIO(raw)) as image:
+        with open_image(raw) as image:
             return _dds(image.convert("RGBA"))
     except (OSError, ValueError, NotImplementedError):
         return raw  # Leave formats supported only by the browser to the DDS loader.
@@ -221,7 +260,7 @@ def grain_mid(colour):
 def _grain(raw):
     """Neutral relief around the original grain's mean, preserving the specular mask. Pure."""
     mid = grain_mid(base_colour(raw))
-    with Image.open(BytesIO(raw)) as image:
+    with open_image(raw) as image:
         pixels = np.array(image.convert("RGBA"))
     for start in range(0,len(pixels),128):
         rgb = pixels[start:start+128,:,:3]
@@ -240,7 +279,7 @@ def detail_material(source, index, coat, read):
     slots = {k:fn for k,_,fn in source.maps}
     raw = read(slots["txDiffuse"]) if "txDiffuse" in slots else None
     if raw:
-        with Image.open(BytesIO(raw)) as image:
+        with open_image(raw) as image:
             pixels = np.array(image.convert("RGBA"))
         target = np.frombuffer(bytes.fromhex(coat["color"][1:]), dtype=np.uint8)
         # Keep contrast on dark springs and grilles without losing the tint
@@ -292,7 +331,7 @@ def material(source, index, coat, read):
     if carbon:
         thread = read(slots[carbon])
         if not thread:
-            raise ValueError("Missing carbon weave texture")
+            raise GarageError("Missing carbon weave texture")
         swatch = _weave(thread, coat["color"])
     elif pigment:
         detail = False

@@ -6,7 +6,7 @@ from functools import lru_cache, partial
 import numpy as np
 from PIL import Image
 
-from track import groundmaterial, songalpine, songbuild, songground, songorbit
+from track import groundmaterial, songalpine, songbuild, songdesign, songground, songorbit
 
 # A squared target edge on a split slope costs about five triangles. Leave room
 # for the moving foreground and sky on the planets, even on a long mountain pass.
@@ -14,13 +14,9 @@ CARVE_BUDGET = 145000
 
 # Tiling scan, width in metres, rock colour. The magma and frost passes
 # find these walls by their mesh prefix and read the same diffuse map.
-STYLES = {
-    "desert": ("marble_cliff_04", 58., (171, 87, 52)),
-    "lava": ("marble_cliff_06", 44., (62, 52, 69)),
-    "ice": ("marble_cliff_05", 64., (103, 175, 216)),
-    "alien": ("marble_cliff_02", 49., (91, 44, 131)),
-    "jungle": ("marble_cliff_05", 38., (73, 94, 70)),
-}
+STYLES = {key: (source, width, tuple(colour))
+          for key, world in songdesign.WORLDS.items() if "cliff" in world["terrain"]
+          for source, width, colour in [world["terrain"]["cliff"]]}
 
 
 def _margin(x, z):
@@ -59,11 +55,9 @@ def relief(x, z, clearance, seed, world):
     return rise*songalpine._blur(belt*shelf, 1)
 
 
-@lru_cache(maxsize=len(STYLES))
-def _maps(world):
-    """The cliff detail and its normal map plus a matching illuminated rock for the road cut."""
-    source, _, colour = STYLES[world]
-    (name, raw), (nm, normal) = songalpine.photo(source, "music_"+world+"_cliff")
+def cut_colour(world, raw):
+    """Colour the cliff scan for a planet's road cuts and Studio walls. Return a tiling PNG. Pure."""
+    colour = STYLES[world][2]
     image = Image.open(io.BytesIO(raw)).resize((1024, 1024)).convert("L")
     grey = np.asarray(image, "f")
     grain = grey/grey.mean()-1.
@@ -96,9 +90,17 @@ def _maps(world):
         pixels += fibres[..., None]*(cool+(warm-cool)*np.clip(.46+patch, 0., 1.)[..., None])
     stream = io.BytesIO()
     Image.fromarray(np.clip(pixels, 0., 255.).astype("uint8")).save(stream, "PNG", compress_level=1)
+    return stream.getvalue()
+
+
+@lru_cache(maxsize=len(STYLES))
+def _maps(world):
+    """The cliff detail and its normal map plus a matching illuminated rock for the road cut."""
+    source = STYLES[world][0]
+    (name, raw), (nm, normal) = songalpine.photo(source, "music_"+world+"_cliff")
     detail = songalpine._graded(raw, (219, 219, 219), .14, 1.15, .55)
     return (name, songalpine.mipped(detail)), (nm, songalpine.mipped(normal, .55)), (
-        "music_"+world+"_cut.dds", songalpine.mipped(stream.getvalue()))
+        "music_"+world+"_cut.dds", songalpine.mipped(cut_colour(world, raw)))
 
 
 def _colour(world, cliff, soil):

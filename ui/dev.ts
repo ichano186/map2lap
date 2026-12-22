@@ -1,7 +1,7 @@
 // Working on the page: `bun run dev`, then http://localhost:3000. It changes in the browser as its files are saved (hot
 // reloading); what it asks the server goes on to the running Map2Lap (src/server.py).
 import page from "./index.html";
-import {studioWorker} from "./tools/studioWorker";
+import {studioKit, studioWorker} from "./tools/studioWorker";
 
 const SERVER = Bun.env.MAP2LAP_SERVER ?? "http://127.0.0.1:8800";
 
@@ -10,6 +10,12 @@ Bun.serve({
   port: 3000,
   development: {hmr: true, console: true},
   routes: {"/": page,
+    "/studio-models.bin": async () => new Response((await studioKit()).models),
+    "/studio-textures.bin": async () => new Response((await studioKit()).textures),
+    "/src/studio/export.worker.js": async () => {
+      const result = await studioWorker(false,true);
+      return result.success ? new Response(result.outputs[0], {headers: {"Content-Type": "text/javascript"}}) : new Response("Worker build failed", {status: 500});
+    },
     "/src/studio/terrain.worker.js": async () => {
       const result = await studioWorker();
       return result.success ? new Response(result.outputs[0], {headers: {"Content-Type": "text/javascript"}}) : new Response("Worker build failed", {status: 500});

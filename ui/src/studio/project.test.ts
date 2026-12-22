@@ -1,5 +1,5 @@
 import {expect, test} from "bun:test";
-import {add, applyCurve, blank, dragCurve, movePoint, trace} from "./layout";
+import {add, applyCurve, blank, dragCurve, movePoint, trace, type Layout} from "./layout";
 import {PHI} from "./curves";
 import {setLevel} from "./profile";
 import {DEFAULT_TERRAIN} from "./landscape";
@@ -18,6 +18,10 @@ test("Fast Design is independent of the road profile and terrain and validated e
   const undo=edit(edit(history(hills),{commit:switched}),"undo");
   expect(undo.saved).toEqual(hills);
   expect(edit(undo,"redo").saved).toEqual(switched);
+  const filtered:Layout={...plan,fastDesign:{...design,hidden:["vegetation","buildings","pits"]}};
+  expect(decode(JSON.stringify(filtered))).toEqual(filtered);
+  for (const hidden of [null,false,"trees",{},["vegetation",5],["constructor"],["animals","animals"]])
+    expect(()=>validate({...plan,fastDesign:{...design,hidden}})).toThrow();
   for (const bad of [false,null,{}, {...design,world:"forest"},{...design,world:"constructor"},
     {...design,density:-1},{...design,density:201},{...design,seed:1.5},{...design,seed:0},
     {...design,roadside:"true"}]) expect(()=>validate({...plan,fastDesign:bad})).toThrow();

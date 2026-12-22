@@ -16,7 +16,3 @@
 .legend { display: grid; gap: 5px; font-size: 13px; font-weight: 550; }
 .ramp { height: 8px; border-radius: 5px;
   background: linear-gradient(to right, var(--height-low), var(--height-mid), var(--height-high)); }
-.panel[data-drawer=true] { position: absolute; z-index: 1512; inset: 0 0 0 auto; max-width: 95%; box-shadow: var(--shadow);
-  gap: 11px; padding: 12px; }
-.panel[data-drawer=true] .stats { gap: 6px; font-size: 13px; }
-.panel[data-drawer=true] .section { gap: 6px; padding-top: 10px; }

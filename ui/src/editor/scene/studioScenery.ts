@@ -1,138 +1,160 @@
 import * as THREE from "three";
+import {animate,effect,type Effect,type Light} from "../../studio/designEffects";
 import type {InstanceBatch,SceneryPacket} from "../../studio/sceneryBatches";
-import type {ModelBank, PreviewModel} from "../../studio/sceneryCatalog";
-
-/** Expand the kit preview once per model. Keep the below-ground parts at their original depth. Pure. */
-function unpack({data,bottom,size:[w,h,d],uv}:PreviewModel) {
-  const raw=atob(data), count=raw.length/12;
-  const xyz=new Float32Array(count*9),rgb=new Float32Array(count*9);
-  const number=(i:number)=>raw.charCodeAt(i)/255;
-  const tint=new THREE.Color();
-  for (let i=0;i<raw.length;i+=12) {
-    tint.setRGB(number(i+9),number(i+10),number(i+11),THREE.SRGBColorSpace);
-    for (let j=0;j<9;j+=3) {
-      const k=i*.75+j;
-      xyz[k]=(number(i+j)-.5)*w;
-      xyz[k+1]=bottom+number(i+j+1)*h;
-      xyz[k+2]=(number(i+j+2)-.5)*d;
-      tint.toArray(rgb,k);
-    }
-  }
-  const mesh=new THREE.BufferGeometry();
-  mesh.setAttribute("position",new THREE.BufferAttribute(xyz,3));
-  mesh.setAttribute("color",new THREE.BufferAttribute(rgb,3));
-  if (uv) mesh.setAttribute("uv",new THREE.BufferAttribute(Uint8Array.from(atob(uv),v=>v.charCodeAt(0)),2,true));
-  mesh.computeVertexNormals();
-  return mesh;
-}
-
-/** A solid silhouette for a model smaller than a few pixels. Preserve footprint, height and tint. Pure. */
-function distant(key:string,model:PreviewModel,source:THREE.BufferGeometry) {
-  const {size:[w,h,d],bottom}=model;
-  const tree=key.startsWith("tree/");
-  const building=/^(towers|tenements|shophouses|favelas|medina|streets|rail|halong)|^alpine_(hut|church|chapel|farmhouse|barn)/.test(key);
-  const conifer=tree && key!=="tree/maple";
-  const mesh=conifer ? new THREE.ConeGeometry(.5,h,5,1,true).scale(w,1,d) :
-    building ? new THREE.BoxGeometry(w,h,d) : new THREE.OctahedronGeometry(.5).scale(w,h,d);
-  mesh.translate(0,h/2+bottom,0);
-  const tint=new THREE.Color(conifer ? 0x254930 : 0x496d32);
-  if (!tree) {
-    const colours=source.getAttribute("color");
-    tint.setRGB(0,0,0);
-    for (let i=0;i<colours.count;i+=3) {
-      tint.r+=colours.getX(i); tint.g+=colours.getY(i); tint.b+=colours.getZ(i);
-    }
-    tint.multiplyScalar(3/colours.count);
-  }
-  const rgb=new Float32Array(mesh.getAttribute("position").count*3);
-  for (let i=0;i<rgb.length;i+=3) tint.toArray(rgb,i);
-  mesh.setAttribute("color",new THREE.BufferAttribute(rgb,3));
-  return mesh;
-}
+import type {DesignLayer} from "../../studio/fastDesign";
+import type {ModelBank,Part} from "../../studio/model";
+import type {SongDesign} from "../../musicSettings";
+import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
+import {CACHE_PIXELS,studioAtlas,worthCaching} from "./studioAtlas";
+import {partGeometry,studioMaterials} from "./studioMaterials";
 
 type Camera=THREE.PerspectiveCamera|THREE.OrthographicCamera;
-type Batch=InstanceBatch & {detail:Uint8Array; near:THREE.InstancedMesh; far?:THREE.InstancedMesh};
+type Batch=InstanceBatch & {fx?:Effect;detail:Uint8Array;near:THREE.InstancedMesh;cached?:THREE.InstancedMesh;cacheable:boolean;hidden?:boolean};
 
-/** Copy complete cell ranges only when crossing a visibility or detail boundary. */
-function refresh({cells,matrices,near,far,detail}:Batch) {
+/** One transform buffer per asset, including buildings with multiple textured material groups. */
+function original(parts:Part[],paints:ReturnType<typeof studioMaterials>) {
+  const materials=parts.map(p=>paints.finish(p.material));
+  const geometry=parts.length===1 ? partGeometry(parts[0]) : mergeGeometries(parts.map(partGeometry),true);
+  return {geometry,material:materials.length===1 ? materials[0] : materials};
+}
+
+/** Copy entire cell ranges only when crossing a visibility boundary. */
+function refresh({cells,matrices,near,cached,detail}:Batch) {
   near.count=0;
-  if (far) far.count=0;
+  if (cached) cached.count=0;
   cells.forEach(({start,count},i)=>{
     if (!detail[i]) return;
-    const target=detail[i]===1 ? near : far!;
+    const target=detail[i]===1 ? near : cached!;
     target.instanceMatrix.array.set(matrices.subarray(16*start,16*(start+count)),16*target.count);
     target.count+=count;
   });
-  for (const mesh of [near,far]) if (mesh) {
+  for (const mesh of [near,cached]) if (mesh) {
     mesh.visible=mesh.count>0;
     mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0,16*mesh.count);
-    mesh.instanceMatrix.needsUpdate=true;
+    if (mesh.visible) {
+      mesh.instanceMatrix.addUpdateRange(0,16*mesh.count);
+      mesh.instanceMatrix.needsUpdate=true;
+    }
   }
 }
 
-/** At most two draws per model, regardless of the number of cells visible in the overview. */
-export function studioScenery() {
-  const group=new THREE.Group(),bank:ModelBank={};
-  const geometries=new Map<string,THREE.BufferGeometry>();
-  const material=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
-  const foliage=new Map<string,THREE.MeshLambertMaterial>();
-  const plinth=new THREE.BoxGeometry(),stone=new THREE.MeshLambertMaterial({color:0x796f63});
-  const batches:Batch[]=[];
+export function studioScenery(renderer?:THREE.WebGLRenderer) {
+  const atlases=new Map<string,ReturnType<typeof studioAtlas>>();
+  const group=new THREE.Group(),paints=studioMaterials();
+  const assets=new Map<string,ReturnType<typeof original>>();
+  const batches:Batch[]=[],lights:THREE.PointLight[]=[];
+  const bulbs:{distance:number;spec:Light;matrix:Float32Array;k:number}[]=[];
   const frustum=new THREE.Frustum(),projection=new THREE.Matrix4(),sphere=new THREE.Sphere();
   const clear=()=>{
-    for (const {near,far} of batches) { near.dispose(); far?.dispose(); }
+    for (const {near,cached} of batches) { near.dispose(); cached?.dispose(); }
     batches.length=0;
+    for (const light of lights) light.dispose();
+    lights.length=bulbs.length=0;
     group.clear();
   };
-  function instances(key:string,count:number,far=false) {
-    const id=far ? key+"/far" : key;
-    if (key && !geometries.has(id)) {
-      geometries.set(id,far ? distant(key,bank[key],geometries.get(key)!) : unpack(bank[key]));
-    }
-    const paint=!key ? stone : far ? material : foliage.get(bank[key].sheet ?? "") ?? material;
-    const batch=new THREE.InstancedMesh(key ? geometries.get(id)! : plinth,paint,count);
+  function reset(world?:SongDesign) {
+    clear();
+    for (const {geometry} of assets.values()) geometry.dispose();
+    assets.clear();
+    for (const atlas of atlases.values()) atlas.dispose();
+    atlases.clear();
+    paints.reset(world);
+  }
+  function instances(key:string,count:number,asset:Pick<THREE.Mesh,"geometry"|"material">=assets.get(key)!) {
+    const {geometry,material}=asset;
+    const batch=new THREE.InstancedMesh(geometry,material,count);
+    batch.name=key || "Foundation";
     batch.frustumCulled=false; // follow culls individual cells inside this shared batch
     batch.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     group.add(batch);
     return batch;
   }
-  function follow(camera:Camera) {
-    if (!batches.length) return;
+  /** Update only visible, detailed instances. In plan view leave the model at its edit position. */
+  function move({fx,cells,matrices,near,detail}:Batch,camera:Camera,time:number) {
+    if (!fx || !near.count) return false;
+    const plan=camera instanceof THREE.OrthographicCamera;
+    let offset=0,moving=false;
+    for (let i=0;i<cells.length;i++) if (detail[i]===1) {
+      const {start,count}=cells[i];
+      for (let j=start;j<start+count;j++,offset+=16) {
+        const k=16*j;
+        // Beyond the local light pool, a small spinning rotor covers only a few pixels.
+        // Leave the overview idle, even when a large cell still intersects the camera.
+        const distance=plan ? Infinity : Math.hypot(matrices[k+12]-camera.position.x,
+          matrices[k+13]-camera.position.y,matrices[k+14]-camera.position.z);
+        if (fx.motion) {
+          const active=distance<120;
+          animate(fx.motion,matrices,k,near.instanceMatrix.array as Float32Array,offset,active ? time : 0);
+          moving ||= active;
+        }
+        if (fx.light && distance<120) bulbs.push({distance,spec:fx.light,matrix:matrices,k});
+      }
+    }
+    if (fx.motion) near.instanceMatrix.needsUpdate=true;
+    return moving;
+  }
+  function illuminate() {
+    bulbs.sort((a,b)=>a.distance-b.distance);
+    lights.forEach((lamp,i)=>{
+      const bulb=bulbs[i];
+      if (!bulb) { lamp.intensity=0; return; }
+      const {spec:[height,r,g,b,range],matrix:m,k}=bulb;
+      lamp.position.set(m[k+12]+height*m[k+4],m[k+13]+height*m[k+5],m[k+14]+height*m[k+6]);
+      lamp.color.setRGB(r,g,b);
+      lamp.distance=range;
+      lamp.intensity=22;
+    });
+  }
+  function follow(camera:Camera,time=0) {
+    if (!batches.length) return false;
+    let moving=false;
+    bulbs.length=0;
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-    const visibleHeight=2/camera.projectionMatrix.elements[5];
+    const view=camera.matrixWorldInverse.elements;
+    const pixels=(renderer?.domElement.height ?? 0)*camera.projectionMatrix.elements[5]*.5;
     const perspective=camera instanceof THREE.PerspectiveCamera;
     for (const batch of batches) {
-      let changed=false,needsFar=false;
+      if (batch.hidden) continue;
+      let changed=false;
       for (let i=0;i<batch.cells.length;i++) {
         const {x,h,z,radius,extent}=batch.cells[i];
         sphere.center.set(x,h,z);
         sphere.radius=radius;
-        const distance=perspective ? Math.max(0,camera.position.distanceTo(sphere.center)-radius) : 1;
-        // The distant shape takes over below about eight pixels on a 680 px high preview.
-        // Overhead views use their visible metres, independent of how high the camera sits.
-        const level=!frustum.intersectsSphere(sphere) ? 0 :
-          batch.key && extent*85<distance*visibleHeight ? 2 : 1;
-        if (level===2) needsFar=true;
+        let level=frustum.intersectsSphere(sphere) ? 1 : 0;
+        if (level && renderer) {
+          // Use the nearest possible depth in this cell, so no large visible model gets cached.
+          const depth=perspective ? -(x*view[2]+h*view[6]+z*view[10]+view[14])-radius : 1;
+          // Hundreds of shells on an ocean verge can cost millions of triangles while covering
+          // less than a pixel each. Keep dense stands in the atlas for their combined coverage.
+          if (!batch.cacheable && extent*pixels<depth) level=0;
+          else if (batch.cacheable && extent*pixels<CACHE_PIXELS*depth) {
+            if (!batch.cached) {
+              if (!atlases.has(batch.key)) atlases.set(batch.key,studioAtlas(renderer,batch.near));
+              batch.cached=instances(batch.key,batch.matrices.length/16,atlases.get(batch.key));
+            }
+            level=2;
+          }
+        }
         if (batch.detail[i]!==level) { batch.detail[i]=level; changed=true; }
       }
-      if (!changed) continue;
-      if (needsFar && !batch.far) batch.far=instances(batch.key,batch.matrices.length/16,true);
-      refresh(batch);
+      if (changed) refresh(batch);
+      if (move(batch,camera,time)) moving=true;
     }
+    illuminate();
+    return moving;
   }
   return {
-    group,follow,
-    load(models:ModelBank,sheets:Record<string,ImageBitmap>={}) {
-      Object.assign(bank,models);
-      for (const [name,bitmap] of Object.entries(sheets)) {
-        const map=new THREE.Texture(bitmap);
-        map.colorSpace=THREE.SRGBColorSpace;
-        map.flipY=false;
-        map.needsUpdate=true;
-        // Mipmaps average small leaves with air. A lower cutoff retains distant crowns.
-        foliage.set(name,new THREE.MeshLambertMaterial({map,alphaTest:.23,side:THREE.DoubleSide}));
+    group,follow,paints,reset,
+    load(models:ModelBank,sheets:Record<string,ImageBitmap>={},sky?:string) {
+      paints.load(sheets,sky);
+      for (const [key,{parts}] of Object.entries(models)) assets.set(key,original(parts,paints));
+    },
+    hide(hidden:DesignLayer[]=[]) {
+      for (const batch of batches) {
+        batch.hidden=!!batch.layer && hidden.includes(batch.layer);
+        batch.near.visible=!batch.hidden && batch.near.count>0;
+        if (batch.cached) batch.cached.visible=!batch.hidden && batch.cached.count>0;
       }
     },
     place(packet:SceneryPacket) {
@@ -140,20 +162,19 @@ export function studioScenery() {
       for (const batch of packet.batches) {
         const near=instances(batch.key,batch.matrices.length/16);
         near.instanceMatrix.array.set(batch.matrices);
-        batches.push({...batch,detail:new Uint8Array(batch.cells.length).fill(1),near});
+        const fx=effect(batch.key);
+        const cacheable=!!renderer && !fx && !!batch.key && worthCaching(near);
+        batches.push({...batch,fx,detail:new Uint8Array(batch.cells.length).fill(1),near,cacheable});
+      }
+      // A fixed small light pool avoids a shader rebuild at every street corner.
+      if (batches.some(b=>b.fx?.light)) for (let i=0;i<4;i++) {
+        const lamp=new THREE.PointLight(0xffffff,0);
+        lights.push(lamp);
+        group.add(lamp);
       }
     },
     dispose() {
-      clear();
-      for (const geometry of geometries.values()) geometry.dispose();
-      for (const paint of foliage.values()) {
-        (paint.map!.image as ImageBitmap).close();
-        paint.map!.dispose();
-        paint.dispose();
-      }
-      material.dispose();
-      stone.dispose();
-      plinth.dispose();
+      reset();
       group.removeFromParent();
     },
   };

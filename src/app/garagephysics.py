@@ -4,6 +4,8 @@ from dataclasses import dataclass
 import math
 import re
 
+from app.garageerrors import GarageError
+
 
 @dataclass(frozen=True)
 class Part:
@@ -55,7 +57,7 @@ def _number(value):
     """Finite scalar in AC's units. Pure."""
     n = float(value)
     if not math.isfinite(n):
-        raise ValueError("Non-finite car data")
+        raise GarageError("Non-finite car data")
     return n
 
 
@@ -85,7 +87,7 @@ def _shift(data, basic, parts, mass, total, front, wheelbase):
     origin = [base - shift for base, shift in zip(offset, delta)]
     fraction = front + delta[2] / wheelbase
     if not 0 < fraction < 1:
-        raise ValueError("Centre of gravity falls outside the wheelbase")
+        raise GarageError("Centre of gravity falls outside the wheelbase")
     _set(data, "car", "BASIC", "TOTALMASS", total)
     _set(data, "car", "BASIC", "INERTIA", _v(inertia))
     _set(data, "car", "BASIC", "GRAPHICS_OFFSET", _v(origin))
@@ -106,7 +108,7 @@ def _aero(data, keys, origin):
     aero = ini(data, "aero")
     wings = [s for s in aero if s.startswith("WING_")]
     if aero["HEADER"]["VERSION"] != "3" or set(wings) != {f"WING_{i}" for i in range(len(wings))}:
-        raise ValueError("Expected the original E30 aerodynamic model")
+        raise GarageError("Expected the original E30 aerodynamic model")
     for i, key in enumerate(keys, len(wings)):
         p = PARTS[key]
         pos = _v((0, p.y + origin[1], p.z + origin[2]))
@@ -126,7 +128,7 @@ def _aero(data, keys, origin):
 def validate_kit(front, rear, final):
     """Check the requested parts before building meshes or tuning physics. Pure."""
     if front not in FRONT or rear not in REAR or not isinstance(final, str) or final not in RATIOS:
-        raise ValueError("Choose compatible E30 parts")
+        raise GarageError("Choose compatible E30 parts")
 
 
 def tune(source, front, rear, final):
@@ -150,7 +152,7 @@ def tune(source, front, rear, final):
     ratio = RATIOS[final] or _number(gears["FINAL"])
     ratios = [_number(gears[f"GEAR_{i+1}"]) for i in range(int(gears["COUNT"]))]
     if not ratios or min(mass, wheelbase, rpm, radius, ratio, *ratios) <= 0 or not 0 < fraction < 1:
-        raise ValueError("Check the original E30 physics files")
+        raise GarageError("Check the original E30 physics files")
     total = mass + sum(p.mass for p in parts)
     if parts:
         origin, fraction = _shift(data, basic, parts, mass, total, fraction, wheelbase)

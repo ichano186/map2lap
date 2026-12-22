@@ -1,8 +1,8 @@
 # Track Studio layouts
 
 The Track Studio tab of New Track owns a browser-local drawing. The Map2Lap tab keeps its map pins independently.
-Layout and Design share one editable project. The [Editor](editor.md) works on installed tracks. Studio previews terrain
-and scenery locally. Its current file format is the editable layout recipe.
+Layout and Design share one editable project. The [Editor](editor.md) works on installed tracks. Studio builds the road, terrain,
+scenery and export files locally. The editable layout recipe remains the source for further changes.
 
 ## Project and undo
 
@@ -11,8 +11,15 @@ commit. Pointer moves preview a change against the layout at gesture start. Rele
 local draft under `map2lap.studio.layout.v1`. Cancel restores the last commit. Opening another file or starting a new
 layout can also be undone in the current session. Only the current draft survives a page reload.
 
-Save downloads the same JSON recipe as a `.m2l.json` file. The draft belongs to this browser and origin. Once the Studio
-tab has loaded, drawing, file I/O and both previews run locally. No layout edit calls the generator or Editor APIs.
+`useCameraKeys.ts` moves the active view with WASD in Layout and Design. The plan pans along its axes.
+In 3D the camera and its orbit centre travel together on the horizontal plane, relative to the view direction.
+Both use the Editor's movement speed and scale travel with the visible span. Camera movement leaves history unchanged.
+
+Save downloads the same JSON recipe as a `.m2l.json` file. The draft belongs to this browser and origin.
+On the first Studio visit after a page load, `offline.ts` gets both asset packs from the local Map2Lap app
+and keeps them in memory for the page lifetime. Drawing, switching designs, previewing and exporting GLB or
+AC ZIP then work with the connection closed. A page reload needs the local app again. Direct installation
+sends the finished ZIP to the local app so it can write to the game's tracks directory.
 
 ## Geometry
 
@@ -23,7 +30,8 @@ tab has loaded, drawing, file I/O and both previews run locally. No layout edit 
   right. A spiral stores the radius multiplier per 90 degrees, inverted for a tightening bend.
 - `profile.ts` anchors height keys to a knot ID and a fraction of its outgoing curve parameter. The graph uses horizontal
   distance. Splitting and reversing remap keys. Moving the lap start keeps the original zero-height datum in place.
-  The profile wraps across the timing line with matching grade.
+  The profile wraps across the timing line with matching grade. Resetting elevation sets all authored heights to zero
+  in one undo step, preserving the positions of the height keys, the timing line and banking.
 - `road.ts` calculates both edges and the 3D centreline length. Positive banking raises the left edge in driving
   direction. The plan, terrain, height grid and 3D picking share the guide rows, including height keys and grade
   extrema. Geometry, picking samples, camera state and undo history stay out of the file.
@@ -61,33 +69,76 @@ landscape beneath the drawing with five-metre contours.
 
 ## Fast Design
 
-The optional `fastDesign` in a version 1 layout holds the song world, scenery density in percent, a variation seed and
-the roadside switch. `musicSettings.ts` lists the choices for Song Tracks and Studio. A design changes the terrain
-material and placed objects. The road and the ground underneath come entirely from the layout and terrain settings.
-Shuffling uses a separate seed. Removing the design leaves those settings in place.
+A version 1 layout may have a `fastDesign` with a song world, scenery density in percent, a variation seed,
+the roadside switch and an optional `hidden` list. Older layouts show all groups. The selection participates in
+undo, draft storage, layout files and export. The centreline, profile, banking and terrain controls stay editable.
+Shuffling changes the scenery seed independently of the landscape.
 
-- `sceneryCatalog.ts` selects roles, dimensions and spacing from the song kits. These are Studio placement rules for a
-  user-drawn route or circuit. Song analysis, automatic road elevation and the game's scenery builders stay separate.
-- `scenery.ts` runs in the terrain worker. A spatial index samples the rendered triangles and excludes pavement beds,
-  even through crossings. Rail modules use two contacts on the same bank. Structures check their rotated footprint,
-  with deeper foundations for hillside houses and a concrete base for City. The Editor's 3D memory setting is shared
-  with Studio. The preview reserves space for the road, terrain and kit textures, then distributes available memory
-  among scenery layers. This can reduce preview density without changing the saved project.
-- `tools/studio_scenery.py` runs at UI build time and uses the project's Python environment. It reads the existing song
-  GLBs through the Library's kit and paint lookup. The Studio worker includes reduced geometry and shared foliage textures.
-  No model is added to the Library or saved in a project.
-- `sceneryBatches.ts` groups transforms by model and the same 256 m cells as the Editor's TreeFX view. The worker
-  sends packed matrices and contact shadows. `studioScenery.ts` culls offscreen cells and draws up to two instanced
-  batches per model. The projected size of each cell's models determines when distant silhouettes replace the
-  detailed preview meshes. Moving the camera never re-runs placement.
+- [Shared designs](music.md#shared-designs) supply both choosers, kit roles, dimensions and spacing.
+  `sceneryCatalog.ts` expands the authored variants and collects the dependencies for both offline workers.
+  `designLayers.ts` groups objects by subject, independently of how they are placed. A cactus on a rocky
+  slope still belongs to vegetation. Hidden scenery keeps its reserved space and placement order, so showing a layer
+  again restores the same positions and their foundations.
+- `designCourse.ts` checks the banked road and surrounding space for a pit apron and covered sections.
+  `designStructures.ts` places garages, stands, gates and assemblies using those same road frames.
+  `designShells.ts` bends the original sections around the road. `designSigns.ts` fits title boards and
+  six start lamps. Infrastructure follows edits to the layout. Switching off a pit also closes its terrain cut.
+- `scenery.ts` samples the terrain triangles and excludes pavement beds, including at crossings. Rail modules
+  follow both banked edges. Buildings need a supported footprint, with deeper foundations for hillside houses
+  and a concrete base for City. The Editor's 3D memory setting is shared with Studio.
+  The placement budget reserves room for the pavement, terrain and each distinct full-size surface scan.
+- The UI build runs `tools/studio_scenery.py --export` once. The preview and export workers share a compressed
+  model catalogue and a separate collection of original-size WebP sheets. Both use the Library's asset and paint
+  lookup, indexed triangles, authored normals and UVs, and the highest authored tree detail. Neither the layout
+  nor the Library holds another copy. `workerKit.ts` slices the packed images on demand.
+- `sceneryBatches.ts` groups transforms by layer, model and 256 m cell. The preview keeps contact shadows for
+  each layer. Toggling vegetation or buildings changes batch visibility and recombines shadows locally. Edits to
+  the road, terrain or fitted structures go through the terrain worker.
+- `studioScenery.ts` culls offscreen cells. For dense groups below the screen-size threshold, `studioAtlas.ts`
+  reuses 32 views rendered from the full model with the same materials and lighting. Zooming in switches back to
+  the indexed geometry. Small loose props below one pixel can be skipped. Changing worlds releases the previous
+  world's WebGL buffers and textures. Terrain shading uses the same ground and cliff scans as export.
 
-## Import and export boundary
+## Export
+
+The production UI bundles both workers into the lazy Studio module. Once loaded, GLB and ZIP downloads work
+offline. Only direct installation sends the completed ZIP to Map2Lap. The switch is a browser preference and
+starts enabled when the configured AC folder is available.
+
+- `export.worker.ts` takes a snapshot of the draft. `export/scene.ts` rebuilds it in metres with the full
+  pavement grid and the terrain surface up to its two edges. The underside used in the preview stays out of
+  collision geometry. Default terrain applies when the layout has no explicit terrain settings. The camera,
+  selection, elevation colours and Layout view switches have no effect on the file. Fast Design groups affect
+  both formats. The worker uses the same placement rules, dimensions, seeds and memory allowance as the preview,
+  then decodes only the visible models, independently of camera distance.
+- `export/glb.ts` writes self-contained glTF 2.0. Road and terrain have separate meshes. Each placement is a
+  node with its own transform and a reference to the shared model mesh. Blender imports these as independent
+  objects with linked mesh data. Editing one object's vertices affects every user of that mesh until the
+  object gets its own copy. Animated sockets retain their motion and light sources.
+- `export/assetto.ts` packages one `content/tracks/m2l_studio_…` folder, including `data/studio.m2l.json`.
+  [AC rules](ac-rules.md) apply. The static KN5 contains collision geometry, paint and markers. Lap timing
+  starts at the chosen seam. A route reserves space on its own pavement for the grid before the start and
+  four metres after the finish. There are up to six start and pit positions. Where the route has clearance,
+  pits use a separate `1PIT_studio` apron on the right with tapered entry and exit. Other layouts keep their
+  pit markers on the road. Disabling the start arches preserves the AC timing markers.
+  `M2_GRID_` guides follow the saved centreline so later AI calculations can ignore the stagger of the cars.
+  The scenery library has one copy of each placed model. The region index in `map2lap_studio.json` covers
+  the draw distances of the 256 m cells in each 1024 m square. `src/track/map2lap_studio.lua` reads only
+  nearby regions, instantiates the nearest cells first and releases distant objects and their transforms.
+  Rail and tunnel collisions stay in the main KN5 even as scenery streams. `designEffects.ts` evaluates
+  the catalogue's animation and light parameters. `app/studiodesign.py` supplies the trusted scripts and assets for each world.
+  The export worker derives positions for local effects from the edited layout and retained objects.
+- `POST /api/studio/install` shares the launch and save locks. `app/studioinstall.py` checks the single-folder
+  archive, bundled scripts and settings, meshes, markers and map files before publishing a new directory.
+  The folder, KN5 and display title receive matching suffixes on a name collision. `app/mytracks.py` treats
+  a Studio project as an independent track without a geographic route to rebuild.
+
+## Import boundary
 
 The long-term goal is one browser workspace for new layouts and the installed tracks handled by the Editor.
 Future local importers for Song Tracks, Map2Lap builds and Kunos tracks should keep any available editable source
 data and support mesh layers for finished geometry. A KN5 alone cannot reliably recover the original control points,
 height keys or procedural settings. Imported geometry needs its own identity so a layout edit cannot replace it.
 
-Keep the common project in metres with stable source references. Game-specific exporters can resolve the full source
-assets and translate surface types, collisions, timing, starts and other game conventions when writing files.
-The reduced WebGL meshes are for viewing. Game import and export are outside the current layout format.
+Keep game conventions in the individual exporters. The shared scene uses metres and stable model references.
+Changing an exported mesh in another tool does not update the Studio recipe.

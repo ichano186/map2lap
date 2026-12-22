@@ -24,10 +24,3 @@
 .options button:hover, .options button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .options button[aria-pressed=true] { box-shadow: 0 0 0 1px var(--accent); }
 .options button[aria-pressed=true] span::after { content: "✓"; float: right; }
-@media (max-width: 580px) {
-  .dialog { padding: 14px; }
-  .options { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 6px; }
-  .options button { font-size: 13px; }
-  .options svg { height: 58px; }
-  .options span { padding: 0 6px; }
-}

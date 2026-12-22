@@ -84,12 +84,14 @@ do
 
   if not streamingOcean then
     local sea = ac.findMeshes('nocol_aquarium_water')
+    local water = sea:size()>0 and sea:getTextureSlotFilename(1,'txDiffuse')
+    local studioWater = water and water:find('studio_ocean_water.png', 1, true) and 'track::track::studio_ocean_water.png' or nil
     local group = {}
     for _,name in ipairs({'nocol_ocean_kelp?', 'nocol_ocean_seagrass?'}) do
       local plants = ac.findMeshes(name)
       for i=1,#plants do ocean.plant(group,plants:at(i)) end
     end
-    for _,name in ipairs({'1ROAD_deck_music?', '1GRAVEL_music_sand_?', 'nocol_mars_bank_?', 'nocol_ocean_terrain?'}) do
+    for _,name in ipairs({'1ROAD_deck_music?', '1ROAD_studio_?', '1GRASS_studio_?', '1GRAVEL_music_sand_?', 'nocol_mars_bank_?', 'nocol_ocean_terrain?'}) do
       local surfaces=ac.findMeshes(name)
       for i=1,#surfaces do
         if not surfaces:isPhysicsOnlyMesh(i) then ocean.surface(group,surfaces:at(i),name:sub(1,5)~='1ROAD') end
@@ -100,7 +102,7 @@ do
       ocean.move(group)
     end
     function script.draw3D()
-      ocean.water(sea)
+      ocean.water(sea,studioWater)
       ocean.draw(group)
     end
   end

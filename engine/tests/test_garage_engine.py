@@ -27,6 +27,16 @@ class EngineTest(unittest.TestCase):
         self.assertEqual(g.install(self.ac, request), result)
         return self.root.parent/result["id"]
 
+    def test_large_engine_catalogue_does_not_evict_itself_on_each_scan(self):
+        from unittest.mock import patch
+        for i in range(268):
+            (self.root.parent/str(i)/"data").mkdir(parents=True)
+        with patch.object(g, "read_data", return_value=g.read_data(self.root)) as read:
+            self.assertEqual(len(g._engines(self.ac)), 270)
+            read.reset_mock()
+            self.assertEqual(len(g._engines(self.ac)), 270)
+            read.assert_not_called()
+
     def test_catalogue_separates_card_and_base_curves(self):
         catalogue, _ = g.serve(self.ac, "/api/garage/engines/sets")
         self.assertTrue(g.appearance(self.ac, self.root.name, "red")["engine"])
@@ -39,6 +49,27 @@ class EngineTest(unittest.TestCase):
         self.assertLessEqual(motor["maxRpm"], 7500)
         (self.donor/"data/power.lut").write_text("0|0\n0|bad")
         self.assertNotIn("car_b", g.serve(self.ac, "/api/garage/engines/sets")[0])
+
+    def test_ai_up_follows_limiter_even_without_auto_shifter(self):
+        for version, down in [(3, 3800), (4, 85)]:
+            data = g.read_data(self.donor)
+            data["ai.ini"] = f"[HEADER]\nVERSION={version}\n[GEARS]\nUP=5700 ; original\nDOWN={down}\n".encode()
+            expected = data["ai.ini"].replace(b"5700", b"4750")
+            g.garageengine.apply(data, dict(source="car_b", limiter=5000), "car_b", None)
+            self.assertEqual(data["ai.ini"], expected)
+
+    def test_ai_at_stock_limit_keeps_headroom_after_swap(self):
+        (self.root/"data/ai.ini").write_text("[GEARS]\nUP=7250\nDOWN=80\n")
+        data = g.read_data(self.copy())
+        self.assertLess(p.ini(data, "ai").getint("GEARS", "UP"), 6000)
+        self.assertEqual(p.ini(data, "ai").getint("GEARS", "DOWN"), 80)
+
+    def test_same_limit_swap_still_makes_an_unreachable_upshift_reachable(self):
+        data = g.read_data(self.root)
+        data["ai.ini"] = b"[GEARS]\nUP=7250\nDOWN=85\n"
+        g.garageengine.apply(data, dict(source="car_b", limiter=7250), self.root.name,
+                             lambda name: g.read_data(self.root.parent/name))
+        self.assertLess(p.ini(data, "ai").getint("GEARS", "UP"), 7250)
 
     def test_swap_and_tune(self):
         target, source = map(g.read_data, (self.root,self.donor))

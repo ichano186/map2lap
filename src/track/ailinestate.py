@@ -19,7 +19,7 @@ RECORDINGS = Path("data/map2lap_recordings")
 # For comments or refactors proven to leave the generated line unchanged, update only the test's source digest.
 CODE_VERSION = 21
 # Song-only changes invalidate generated song lines without expiring mapped tracks and recordings.
-SONG_CODE_VERSION = 2
+SONG_CODE_VERSION = 3
 ERRORS = (AssertionError, IndexError, KeyError, OSError, ValueError, struct.error)
 
 

@@ -8,6 +8,7 @@ import {MAX_NODES} from "./project";
 import {HeightBands, HeightLabels} from "./PlanHeights";
 import type {Ribbon} from "./road";
 import {Icon} from "./StudioIcons";
+import {useCameraKeys} from "./useCameraKeys";
 import {pixel, usePlanGesture} from "./usePlanGesture";
 import {metres, useSize, type Studio} from "./useStudio";
 import styles from "./PlanView.module.css";
@@ -77,6 +78,10 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
   const {zoom} = camera, cx = size.width/2, cy = size.height/2;
   const tx = cx-camera.x*zoom, ty = cy-camera.y*zoom;
   const gestures = usePlanGesture(model,camera,size,move);
+  useCameraKeys(model.active && !model.preview3D,model.controls.fly,(x,y)=>{
+    if (gestures.current.current) return;
+    move(c=>({x:c.x+x*size.height/c.zoom,y:c.y+y*size.height/c.zoom,zoom:c.zoom}));
+  });
   const svg = useRef<SVGSVGElement>(null);
   const wheel = useEffectEvent((e: WheelEvent) => {
     e.preventDefault();
@@ -130,7 +135,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
     </div>}
     <div className={styles.scale} style={{width:ruler*zoom}}>{metres(ruler)}</div>
     <div role="group" aria-label="Plan navigation" className={styles.controls}>
-      <button title="Pan · middle drag" aria-label="Pan" aria-pressed={tool==="pan"}
+      <button title="Pan (WASD or middle drag)" aria-label="Pan" aria-pressed={tool==="pan"}
         onClick={()=>model.setTool(tool==="pan" ? "points" : "pan")}><Icon name="pan"/></button>
       <button title="Zoom out" aria-label="Zoom out" onClick={()=>zoomBy(1/1.35)}><Icon name="minus"/></button>
       <button title="Zoom in" aria-label="Zoom in" onClick={()=>zoomBy(1.35)}><Icon name="plus"/></button>

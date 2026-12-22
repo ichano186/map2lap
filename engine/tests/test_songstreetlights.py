@@ -73,7 +73,7 @@ class StreetRailsTest(unittest.TestCase):
     def test_barriers_are_distinct_textured_modules_with_metre_joints(self):
         counts = set()
         for world in songscenery.DAYLIGHT:
-            v, f = songstructures._parts(songrails.module(world))[world]
+            v, f = songrails._panel(world)
             p = v["pos"]
             np.testing.assert_allclose([p[:, 0].min(), p[:, 0].max()], [-2., 2.], atol=.001)
             self.assertLessEqual(np.ptp(p[f, 0], axis=1).max(), 1.001)

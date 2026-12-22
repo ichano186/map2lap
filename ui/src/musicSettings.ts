@@ -1,13 +1,13 @@
 import type {ElevationProfile, MusicKind, MusicLayout, TimedMode} from "./types";
 
-export const DESIGN_GROUPS = [
-  {label: "Space", designs: ["Alien", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"]},
-  {label: "Earth", designs: ["Alpine", "Favelas", "Ha Long", "Morocco"]},
-] as const;
-type Key<Label extends string> = Label extends `${infer A} ${infer B}` ? Lowercase<`${A}${B}`> : Lowercase<Label>;
-export type SongDesign = Key<(typeof DESIGN_GROUPS)[number]["designs"][number]>;
-export const SONG_DESIGNS = DESIGN_GROUPS.flatMap(group => [...group.designs]);
-export const designKey = (label: typeof SONG_DESIGNS[number]) => label.toLowerCase().replace(" ", "") as SongDesign;
+import {worldIds,worlds,type SongDesign} from "./designCatalog";
+
+export type {SongDesign};
+export const DESIGN_GROUPS = [...new Set(worldIds.map(id=>worlds[id].group))].map(label=>({
+  label,designs:worldIds.filter(id=>worlds[id].group===label).map(id=>worlds[id].name),
+}));
+export const SONG_DESIGNS = DESIGN_GROUPS.flatMap(group => group.designs);
+export const designKey = (label:string) => label.toLowerCase().replaceAll(" ","") as SongDesign;
 
 export const ELEVATION_PROFILES: Record<ElevationProfile, {label: string; hint: string}> = {
   mountain: {label: "Mountain", hint: "Mostly uphill. Up to 16% uphill and 4% downhill."},

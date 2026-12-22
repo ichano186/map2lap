@@ -43,7 +43,7 @@ export function MyTracksPane({tracks, group, pick, search, filter, note, kunos, 
     <button key={t.name} className={`${styles.track}${t.name === pick ? ` ${styles.on}` : ""}`} aria-pressed={t.name === pick} onClick={() => onPick(t)}>
       <b title={t.title}>{t.title}</b>
       <small>{TYPE_LABELS[trackMode(t)]} · {t.official ? officialTag(t) : t.outdated
-         ? <span className={styles.old}>{versionTag(t)} – old</span> : versionTag(t)}{t.edited && " · Edited"}</small>
+         ? <span className={styles.old}>{versionTag(t)} – old</span> : versionTag(t)}{t.studio ? " · Track Studio" : t.edited && " · Edited"}</small>
       <span className={styles.when}>{t.official ? t.official.published ?? "" : fmtDate(t.saved ?? t.built)}</span>
     </button>
   ));
