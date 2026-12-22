@@ -1,4 +1,4 @@
-import {clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepThrough, unit,
+import {angle, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepThrough, unit,
   type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
 import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
@@ -40,14 +40,22 @@ export function add(plan: Layout, points: Vec[]): Layout {
   return {...plan, nextId, nodes};
 }
 
+const straight = (a: Vec, b: Vec): Geometry => ({a, b, c: mix(a, b, 1/3), d: mix(a, b, 2/3)});
+/** Heading change of a corner between its two ends, in degrees. Pure. */
+export const cornerTurn = (a: Vec, at: Vec, b: Vec) => angle(minus(at, a), minus(b, at));
+
 /** Explicit arcs, straights and user handles take precedence over automatic tangents. Pure. */
-function explicit(a: Knot, b: Knot): Geometry | null {
-  const shape = a.curve;
+export function explicit(shape: Curve, a: Vec, b: Vec): Geometry | null {
   switch (shape.kind) {
+    case "corner": {
+      // Both ends lie at the same distance from the apex, so one circle meets both legs.
+      const turn = cornerTurn(a, shape.at, b);
+      return Math.abs(turn) < .01 ? straight(a, b) : spiral(a, b, turn, 1);
+    }
     case "arc": return spiral(a, b, shape.sweep, 1);
     case "spiral": return spiral(a, b, shape.sweep, shape.ratio);
     case "bezier": return {a, b, c: plus(a, shape.out), d: plus(b, shape.in)};
-    case "line": return {a, b, c: mix(a, b, 1/3), d: mix(a, b, 2/3)};
+    case "line": return straight(a, b);
     case "auto": return null;
   }
 }
@@ -55,7 +63,7 @@ function explicit(a: Knot, b: Knot): Geometry | null {
 /** Smooth automatic spans share their bisector even when the point spacing is uneven. Pure. */
 export function trace(plan: TrackShape): Route {
   const {nodes} = plan, closed = isLap(plan);
-  const fixed = nodes.slice(0, count(plan)).map((a, i) => explicit(a, nodes[next(plan, i)]));
+  const fixed = nodes.slice(0, count(plan)).map((a, i) => explicit(a.curve, a, nodes[next(plan, i)]));
   const tangents = nodes.map((p, i) => {
     const prev = i ? i-1 : closed ? nodes.length-1 : -1;
     const before = fixed[prev], after = fixed[i];
@@ -85,8 +93,54 @@ export function patch(plan: Layout, index: number, patch: Partial<Knot>): Layout
   return {...plan, nodes: plan.nodes.map((node, i) => index === i ? {...node, ...patch} : node)};
 }
 
-export function movePoint(plan: Layout, index: number, {x, y}: Vec) {
-  return patch(plan, index, {x, y});
+/** First point of the corner that the point at this index belongs to, or -1. Pure. */
+export function cornerOf(plan: TrackShape, i: number) {
+  const n = count(plan), before = i ? i-1 : isLap(plan) ? plan.nodes.length-1 : -1;
+  return [i, before].find(k => k >= 0 && k < n && plan.nodes[k].curve.kind === "corner") ?? -1;
+}
+
+/** Either end of a corner stands for the whole corner. Pure. */
+export function movePoint(plan: Layout, index: number, {x, y}: Vec): Layout {
+  const from = cornerOf(plan, index);
+  if (from < 0) return patch(plan, index, {x, y});
+  const delta = minus({x, y}, plan.nodes[index]), to = next(plan, from);
+  return {...plan, nodes: plan.nodes.map((node, i) => {
+    if (i !== from && i !== to) return node;
+    const {curve} = node;
+    return {...node, ...plus(node, delta), curve: i === from && curve.kind === "corner" ? {...curve, at: plus(curve.at, delta)} : curve};
+  })};
+}
+
+/** Change the road at a point, at both ends of a corner. Pure. */
+export function patchPoint(plan: Layout, i: number, change: Pick<Partial<Knot>, "width" | "bank">): Layout {
+  const from = cornerOf(plan, i);
+  return from < 0 ? patch(plan, i, change) : patch(patch(plan, from, change), next(plan, from), change);
+}
+
+/** Give a whole section one width or banking. Its neighbours taper to their own values. Pure. */
+export function patchSection(plan: Layout, i: number, change: Pick<Partial<Knot>, "width" | "bank">): Layout {
+  return patchPoint(patchPoint(plan, i, change), next(plan, i), change);
+}
+
+/** The number shown to the author, who sees a corner as one point. Pure. */
+export function pointNumber(plan: TrackShape, i: number) {
+  return i+1-plan.nodes.slice(0, i).filter(p => p.curve.kind === "corner").length;
+}
+
+/** Turn a corner back into the one point where its legs meet. Pure. */
+export function dissolve(plan: Layout, i: number): Layout {
+  const from = cornerOf(plan, i);
+  if (from < 0) return plan;
+  const to = next(plan, from), a = plan.nodes[from], b = plan.nodes[to];
+  if (a.curve.kind !== "corner") return plan;
+  const point: Knot = {...a, ...a.curve.at, curve: b.curve};
+  // Across the timing line the merged point takes the place of the first one.
+  const nodes = plan.nodes.map((node, k) => k === Math.min(from, to) ? point : node);
+  nodes.splice(Math.max(from, to), 1);
+  const own = plan.levels.some(k => k.node === a.id && !k.t);
+  const levels = plan.levels.filter(k => !(k.node === a.id && k.t) && !(own && k.node === b.id && !k.t))
+    .map(k => k.node === b.id ? {...k, node: a.id} : k);
+  return {...plan, nodes, levels, datum: plan.datum === b.id ? a.id : plan.datum};
 }
 
 export function applyCurve(plan: Layout, index: number, curve: Curve) {
@@ -104,6 +158,7 @@ export function handles(g: Geometry): Extract<Curve, {kind:"bezier"}> {
 /** Move a whole section while keeping its original shape, even between automatic neighbours. Pure. */
 export function translate(plan: Layout, i: number, delta: Vec, part?: Section) {
   const j = next(plan, i);
+  if (plan.nodes[i].curve.kind === "corner") return movePoint(plan, i, plus(plan.nodes[i], delta));
   const fixed = plan.nodes[i].curve.kind === "auto" ? applyCurve(plan, i, handles(part ?? trace(plan).sections[i])) : plan;
   return movePoint(movePoint(fixed, i, plus(plan.nodes[i], delta)), j, plus(plan.nodes[j], delta));
 }
@@ -113,6 +168,7 @@ export function translate(plan: Layout, i: number, delta: Vec, part?: Section) {
 export function dragCurve(plan: Layout, i: number, t: number, delta: Vec, linked = true, g = trace(plan).sections[i]): Layout {
   if (!norm(delta)) return plan;
   const shape = plan.nodes[i].curve;
+  if (shape.kind === "corner") return movePoint(plan, i, plus(plan.nodes[i], delta));
   if (shape.kind === "spiral" || shape.kind === "arc") {
     const ratio = shape.kind==="arc" ? 1 : shape.ratio;
     const sweep = sweepThrough(g.a,g.b,plus(point(g,t),delta),ratio,t,shape.sweep);
@@ -154,7 +210,8 @@ export function crossSection(plan: TrackShape, i: number, t: number) {
 export function split(plan: Layout, i: number, t: number): Layout {
   if (t <= 0 || t >= 1) return plan;
   const section = trace(plan).sections[i], p = point(section, t);
-  const a = plan.nodes[i], b = plan.nodes[next(plan, i)], shape = a.curve;
+  const a = plan.nodes[i], b = plan.nodes[next(plan, i)];
+  const shape: Curve = a.curve.kind === "corner" ? {kind: "arc", sweep: cornerTurn(a, a.curve.at, b)} : a.curve;
   let left: Curve = shape, end: Curve = shape;
   if (shape.kind === "arc" || shape.kind === "spiral") {
     left = {...shape, sweep: shape.sweep*t};
@@ -174,6 +231,11 @@ export function split(plan: Layout, i: number, t: number): Layout {
 
 /** Merge the two affected sections into an automatic span and retain interior height keys. Pure. */
 export function remove(plan: Layout, i: number): Layout {
+  const corner = cornerOf(plan, i);
+  if (corner >= 0) {
+    const {id} = plan.nodes[corner], point = dissolve(plan, i);
+    return remove(point, point.nodes.findIndex(p => p.id === id));
+  }
   const nodes = plan.nodes.slice(), previous = i ? i-1 : isLap(plan) ? nodes.length-1 : -1;
   const {sections} = trace(plan);
   const merging = sections[previous] && sections[i] && nodes.length > 2;
@@ -202,7 +264,7 @@ export function setStart(plan: Layout, i: number) {
 
 function reversed(curve: Curve): Curve {
   switch (curve.kind) {
-    case "auto": case "line": return curve;
+    case "auto": case "line": case "corner": return curve;
     case "arc": return {...curve, sweep: -curve.sweep};
     case "spiral": return {...curve, sweep: -curve.sweep, ratio: 1/curve.ratio};
     case "bezier": return {kind:"bezier", out: curve.in, in: curve.out};

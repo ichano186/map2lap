@@ -49,7 +49,7 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
     <canvas ref={ref} aria-label={inPlan ? "Terrain plan" : "3D layout preview"}/>
     {!inPlan && <>
     <PreviewHeights model={model} screen={screen}/>
-    <span>Click to select · Drag to orbit · WASD or right-drag to move · Wheel to zoom</span>
+    {(model.design || section<0) && <span>Click to select · Drag to orbit · WASD or right-drag to move · Wheel to zoom</span>}
     <button aria-label="Fit 3D view" title="Fit 3D view (F)" onClick={()=>scene.current?.fit()}><Icon name="fit"/></button>
     </>}
   </div>;

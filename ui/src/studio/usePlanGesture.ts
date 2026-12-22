@@ -2,11 +2,13 @@ import {useEffect, useRef, useState, type MouseEvent, type PointerEvent} from "r
 import {distance, minus, mul, nearest, plus, station, type Section, type Vec} from "./curves";
 import {drawStroke, toWorld, type Camera, type Size} from "./drawing";
 import {add, dragCurve, dragHandle, movePoint, remove, translate, type Layout} from "./layout";
+import type {Spot} from "./cut";
 import type {Studio} from "./useStudio";
 
 type Action =
   | {kind:"pan"; origin: Camera}
   | {kind:"add"}
+  | {kind:"mark"; spot: Spot}
   | {kind:"sketch"; stroke: Vec[]}
   | {kind:"point"; index: number}
   | {kind:"bend" | "move"; index: number; t: number; linked: boolean; part: Section}
@@ -47,6 +49,10 @@ export function usePlanGesture(model: Studio, camera: Camera, size: Size, move: 
     if (e.button === 1 || tool === "pan") {
       e.preventDefault();
       action = {kind:"pan",origin:camera};
+    } else if (tool === "cut" && (node !== undefined || section !== undefined)) {
+      // The last point of a route has no section of its own.
+      const k = +(node ?? section)!, end = node !== undefined && k === road.sections.length;
+      action = {kind:"mark",spot:end ? {section:k-1,t:1} : {section:k,t:node !== undefined ? 0 : nearest(road.sections[k],start)}};
     } else if (tool === "freehand" && (node === undefined || +node === plan.nodes.length-1)) {
       action = {kind:"sketch",stroke:[start]};
     } else if (handle === "out" || handle === "in") {
@@ -54,11 +60,14 @@ export function usePlanGesture(model: Studio, camera: Camera, size: Size, move: 
     } else if (node !== undefined) {
       action = {kind:"point",index:+node};
       select({point:+node});
+    } else if (section !== undefined && plan.nodes[+section].curve.kind === "corner") {
+      action = {kind:"point",index:+section};
+      select({point:+section});
     } else if (section !== undefined) {
       const t = nearest(road.sections[+section],start);
       action = {kind:e.shiftKey || model.moveMode ? "move" : "bend",index:+section,t,linked:!e.altKey,part:road.sections[+section]};
       select({section:+section,t});
-    } else action = {kind:"add"};
+    } else action = tool === "points" ? {kind:"add"} : {kind:"pan",origin:camera};
     e.currentTarget.setPointerCapture(e.pointerId);
     current.current = {...action,id:e.pointerId,plan,start,screen,moved:false};
     setCursor(null);
@@ -79,7 +88,8 @@ export function usePlanGesture(model: Studio, camera: Camera, size: Size, move: 
     const screen = pixel(e,e.currentTarget), p = world(e);
     if (distance(g.screen,screen) >= 3) g.moved = true;
     if (g.kind === "pan") {
-      move({...minus(g.origin,mul(minus(screen,g.screen),1/g.origin.zoom)),zoom:g.origin.zoom});
+      if (finish && !g.moved && tool === "select") select(null);
+      else move({...minus(g.origin,mul(minus(screen,g.screen),1/g.origin.zoom)),zoom:g.origin.zoom});
     } else if (g.kind === "sketch") {
       if (distance(g.stroke.at(-1)!,p)*camera.zoom >= (finish ? .01 : 2)) g.stroke.push(p);
       if (finish) {
@@ -89,10 +99,12 @@ export function usePlanGesture(model: Studio, camera: Camera, size: Size, move: 
       } else setInk([...g.stroke]);
     } else if (g.kind === "add") {
       if (finish && !g.moved && change(add(g.plan,[p]))) select({point:g.plan.nodes.length});
+    } else if (g.kind === "mark") {
+      if (finish && !g.moved) model.setMarks(model.marks.length===1 ? [...model.marks,g.spot] : [g.spot]);
     } else if (g.moved) {
       change(reshape(g,minus(p,g.start)),!finish);
-    } else if (finish && g.kind === "point" && !g.index && !plan.closed && plan.nodes.length >= 3) {
-      change({...plan,closed:true});
+    } else if (finish && tool === "points" && g.kind === "point" && !g.index && !plan.closed && plan.nodes.length >= 3) {
+      if (change({...plan,closed:true})) model.setTool("select");
     }
   };
 
@@ -111,7 +123,7 @@ export function usePlanGesture(model: Studio, camera: Camera, size: Size, move: 
   },[]);
 
   const doubleClick = (e: MouseEvent<SVGSVGElement>) => {
-    if (tool !== "points") return;
+    if (tool !== "points" && tool !== "select") return;
     const hit = document.elementFromPoint(e.clientX,e.clientY) as SVGElement | null;
     const section = hit?.dataset.section;
     if (section !== undefined) model.insert(+section,nearest(road.sections[+section],world(e)));

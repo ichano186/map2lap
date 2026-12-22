@@ -1,0 +1,11 @@
+/* The bar borrows the Editor's frame and buttons. Only what the plan adds stands here. */
+.group { display: inline-flex; align-items: center; gap: 4px; }
+.group button { display: inline-flex; align-items: center; gap: 6px; }
+.group + .group { padding-left: 10px; border-left: 1px solid var(--line); }
+.icon { padding: 0 7px !important; }
+.key { padding: 1px 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--raised); color: var(--muted);
+  font: 600 10.5px/1.4 system-ui, sans-serif; }
+.label { color: var(--muted); }
+.warning { color: var(--warn); font-weight: 600; }
+.group button.fix { color: var(--warn); border-color: var(--warn); background: var(--warn-soft); }
+.group input[type=number] { width: 50px; }

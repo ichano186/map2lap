@@ -1,5 +1,6 @@
-.panel { --sidebar-label: 13px; flex: none; width: clamp(222px, 18vw, 274px); min-height: 0; overflow: auto;
-  padding: 18px 16px; display: flex; flex-direction: column; gap: 16px; background: var(--panel);
+/* As wide as the left sidebar */
+.panel { --sidebar-label: 14px; flex: none; box-sizing: border-box; width: var(--workspace-width); min-height: 0; overflow: auto;
+  padding: 18px; display: flex; flex-direction: column; gap: 16px; background: var(--panel);
   border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .title, .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .title h2, .section h3 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }

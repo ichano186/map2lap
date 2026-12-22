@@ -2,6 +2,7 @@ import {OptionSwitch} from "../components/OptionSwitch";
 import {Seg} from "../components/Seg";
 import {heightText} from "./heightMap";
 import {Icon} from "./StudioIcons";
+import {pointNumber} from "./layout";
 import {metres, type Studio} from "./useStudio";
 import styles from "./StudioViewPanel.module.css";
 
@@ -51,7 +52,7 @@ export function StudioViewPanel({model,preview,collapse}: {model:Studio; preview
       <h3>Track</h3>
       <dl className={styles.stats}>
         <dt>Length</dt><dd>{metres(surface.length)}</dd>
-        <dt>Points</dt><dd>{plan.nodes.length}</dd>
+        <dt>Points</dt><dd>{pointNumber(plan,plan.nodes.length)-1}</dd>
         <dt>Sections</dt><dd>{road.sections.length}</dd>
         <dt>Width</dt><dd>{format(narrow)}{wide!==narrow && "–"+format(wide)} m</dd>
       </dl>

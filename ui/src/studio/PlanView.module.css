@@ -17,10 +17,14 @@
 .ink { pointer-events: none; fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 .ink polyline { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .8; }
 .ink circle { fill: var(--panel); stroke-width: 2; }
+.cut { pointer-events: none; }
+.cut polyline { fill: none; stroke: var(--error); opacity: .75; stroke-linejoin: round; }
+.cut circle { fill: var(--error); stroke: var(--panel); stroke-width: 2; }
 .arms, .node { pointer-events: none; }
 .arms path { stroke: var(--warn); stroke-width: 1.6; stroke-dasharray: 5 4; }
 .arms rect { stroke: var(--warn); stroke-width: 2; fill: var(--warn-soft); }
 .node { color: var(--accent); }
+.node[data-warning] { color: var(--warn); }
 .node[data-end=Start] { color: var(--ok); }
 .node[data-end=Finish] { color: var(--error); }
 .node text { font-size: 12px; font-weight: 650; paint-order: stroke; stroke-width: 5; stroke-linejoin: round;
@@ -32,14 +36,16 @@
 .hit { pointer-events: all; fill: transparent; cursor: grab; }
 .cursor { fill: var(--warn); stroke: var(--panel); stroke-width: 2; pointer-events: none; }
 .canvas[data-move=true] :is(.target,.asphalt) { cursor: move; }
+.canvas[data-tool=select], .canvas[data-tool=cut] { cursor: default; }
+.canvas[data-tool=cut] :is(.target,.asphalt,.hit) { cursor: crosshair; }
 .canvas[data-tool=pan], .canvas[data-tool=pan] * { cursor: grab; }
 .canvas[data-tool=freehand] :is(.target,.asphalt) { cursor: crosshair; }
 .canvas[data-tool=pan]:active, .hit:active, .target:active { cursor: grabbing; }
 .empty { position: absolute; top: calc(50% + 24px); inset-inline: 8px; text-align: center; font-size: 14px;
   color: var(--muted); pointer-events: none; }
-.scale { position: absolute; bottom: 18px; left: 18px; text-align: center; border: 1.5px solid var(--muted); border-top: 0;
+.scale { position: absolute; bottom: 72px; left: 18px; text-align: center; border: 1.5px solid var(--muted); border-top: 0;
   font-size: 12px; height: 7px; line-height: 0; color: var(--muted); pointer-events: none; white-space: nowrap; }
-.controls { position: absolute; bottom: 14px; right: 14px; padding: 3px; display: flex; gap: 2px; background: var(--panel);
+.controls { position: absolute; top: 62px; right: 14px; padding: 3px; display: flex; flex-direction: column; gap: 2px; background: var(--panel);
   border-radius: 10px; border: 1px solid var(--line); }
 .controls button { display: grid; place-items: center; width: 33px; height: 32px; border: none; border-radius: 7px;
   background: transparent; cursor: pointer; color: var(--muted); }

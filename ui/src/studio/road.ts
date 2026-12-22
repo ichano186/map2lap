@@ -26,14 +26,14 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
     extra.get(i)!.push({...position,t,s});
   }
   const parts = sections.map((part, i) => {
-    let radius = Infinity, tight = false, prev: Row | undefined;
+    let radius = Infinity, folds = false, tight = false, prev: Row | undefined;
     const inserts = extra.get(i);
     const samples = inserts ? [...part.samples,...inserts].sort((a,b)=>a.s-b.s)
       .filter((p,j,all)=>!j || p.s!==all[j-1].s) : part.samples;
     const rows = samples.map((p): Row => {
       const curve = curveAt(part,p.t), {width,bank} = crossSection(plan,i,p.t);
       radius = Math.min(radius,curve.radius);
-      if (curve.radius <= width/2) tight = true;
+      if (curve.radius <= width/2) folds = tight = true;
       let normal = right(curve.direction);
       if (p.t === 0 || p.t === 1) {
         const k = i + (p.t ? 1 : -1);
@@ -54,7 +54,7 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
       maxGrade = Math.max(maxGrade,Math.abs(grade));
       return row;
     });
-    return {rows, radius, tooTight:tight};
+    return {rows, radius, folds, tooTight:tight};
   });
   return {parts,length,maxGrade,plan,road};
 }

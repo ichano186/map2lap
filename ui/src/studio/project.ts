@@ -11,6 +11,8 @@ export const MAX_NODES = 2048;
 export const MAX_LEVELS = 4096;
 export const WIDTH = [3, 40] as const;
 export const BANK = 35;
+// Inside edge in metres: from a yard entrance to a wide bend, where an arc is the better tool.
+export const CORNER = [2, 50] as const;
 
 /** Iterative Ramer-Douglas-Peucker. Tolerance is converted from screen pixels to metres by the drawing tool. Pure. */
 export function simplify(stroke: Vec[], tolerance: number): Vec[] {
@@ -53,6 +55,7 @@ function validShape(shape: Curve) {
   switch (shape?.kind) {
     case "auto": case "line": return true;
     case "bezier": return vec(shape.out) && vec(shape.in);
+    case "corner": return vec(shape.at) && valid(shape.radius, ...CORNER);
     case "arc": case "spiral":
       return valid(Math.abs(shape.sweep), 1e-8, 330) && Number.isFinite(shape.sweep)
         && (shape.kind === "arc" || valid(shape.ratio, 1/3, 3));

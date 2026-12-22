@@ -17,7 +17,8 @@ export function zoomAt(camera: Camera, pixel: Vec, size: Size, factor: number) {
   return {...plus(camera,minus(toWorld(camera,pixel,size),toWorld(next,pixel,size))),zoom:next.zoom};
 }
 
-/** Fit all samples, including large sweeps beyond the plan points. Allow for the controls at the edges. Pure. */
+/** Fit all samples, including large sweeps beyond the plan points. Allow for the controls at the edges
+ * and keep the bar at the bottom clear of the road. Pure. */
 export function fitCamera(route: Route, nodes: Vec[], size: Size): Camera {
   if (nodes.length < 2) return {x:nodes[0]?.x ?? 0, y:nodes[0]?.y ?? 0, zoom:1};
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -28,8 +29,9 @@ export function fitCamera(route: Route, nodes: Vec[], size: Size): Camera {
     }
   }
   const along = Math.max(size.width*.6,size.width-136)/Math.max(1,maxX-minX);
-  const across = Math.max(size.height*.54,size.height-146)/Math.max(1,maxY-minY);
-  return {x:(minX+maxX)/2, y:(minY+maxY)/2, zoom:limitZoom(Math.min(along,across,5))};
+  const across = Math.max(size.height*.54,size.height-184)/Math.max(1,maxY-minY);
+  const zoom = limitZoom(Math.min(along,across,5));
+  return {x:(minX+maxX)/2, y:(minY+maxY)/2+18/zoom, zoom};
 }
 
 /** A freehand stroke joins the previous end and snaps within a marker's reach of the start. Pure. */

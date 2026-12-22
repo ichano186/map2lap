@@ -21,6 +21,18 @@ and keeps them in memory for the page lifetime. Drawing, switching designs, prev
 AC ZIP then work with the connection closed. A page reload needs the local app again. Direct installation
 sends the finished ZIP to the local app so it can write to the game's tracks directory.
 
+## Layout bar
+
+As in the Editor, the left panel has the tools: drawing, the shape of a section, curve or corner at a point, and their exact values.
+`LayoutBar.tsx` adds sizes, repairs and quick actions for the current selection at the bottom middle of the plan and the 3D view.
+It is hidden while nothing is selected.
+`useShortcuts.ts` gives each control on show its key, which the button names: V, P, H and C take up a tool, the digits choose a
+shape. As in the Editor, the wheel turns the values of the bar while Shift, Ctrl or Alt is held. One turn is one undo step.
+**Select** is the resting tool as soon as a road exists: a click on empty ground clears the selection and a drag moves the plan. Only
+**Points** and **Freehand** draw. A section's width and banking set both of its ends, so its neighbours taper to their own values.
+`joints.ts` lists the problems: a joint that turns by more than one degree without a curve, and a bend tighter than half the road
+width. The button above the plan visits them in turn and the bar offers the repairs. Problems never block saving or export.
+
 ## Geometry
 
 - `layout.ts` owns ordered knots in metres. Plan X points right and Y points down, mapping to world X and Z with Y up. Each stable
@@ -28,6 +40,14 @@ sends the finished ZIP to the local app so it can write to the game's tracks dir
 - `curves.ts` evaluates automatic cubics, straight lines, manual Béziers, arcs and logarithmic spirals. Manual handles
   are offsets from their endpoints. Automatic neighbours match an explicit section's end tangent. Positive turns go
   right. A spiral stores the radius multiplier per 90 degrees, inverted for a tightening bend.
+- A corner is a section of its own with two points, so heights, banking and export treat it like any other. Its curve
+  stores `at`, where the legs meet, and the radius of the inside road edge. `corners.ts` works out both ends.
+  `useStudio.change` settles all corners after every edit, whichever tool made it. Short legs reduce the radius in use and
+  keep the requested one for later. The plan shows one point, and either end stands for the whole corner.
+- `cut.ts` removes the road between two marks. It pins the heights on both sides first. A route is shortened or joined, since
+  a project is one unbroken chain of points. A lap can also be opened and then starts behind the cut.
+- `sizes.ts` gives a straight its length and an arc or spiral its radius by moving the section's end point. `smoothJoint`
+  first turns an adjoining arc and otherwise bends the longer section. It rejects a repair that causes a new problem.
 - `profile.ts` anchors height keys to a knot ID and a fraction of its outgoing curve parameter. The graph uses horizontal
   distance. Splitting and reversing remap keys. Moving the lap start keeps the original zero-height datum in place.
   The profile wraps across the timing line with matching grade. Resetting elevation sets all authored heights to zero

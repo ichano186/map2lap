@@ -4,6 +4,7 @@ export type Curve =
   | {kind: "auto" | "line"}
   | {kind: "bezier"; out: Vec; in: Vec} // offsets from the two endpoints
   | {kind: "arc"; sweep: number}
+  | {kind: "corner"; at: Vec; radius: number} // where the two legs meet, radius of the inside road edge
   | {kind: "spiral"; sweep: number; ratio: number}; // signed degrees, radius multiplier per 90 degrees
 export const PHI = (1 + Math.sqrt(5)) / 2;
 export const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
@@ -143,7 +144,7 @@ export function nearest(part: Section, p: Vec) {
 }
 
 /** Signed angle between two directions in screen coordinates. Pure. */
-function angle(a: Vec, b: Vec) {
+export function angle(a: Vec, b: Vec) {
   return Math.atan2(dot(right(a),b),dot(a,b))*180/Math.PI;
 }
 

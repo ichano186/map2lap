@@ -61,6 +61,7 @@ test("spiral, direction, width, banking and linked elevation survive a reload an
   await page.getByLabel("Layout name").fill("Goldcrest");
   await click(page,.32,.6);
   await click(page,.65,.6);
+  await click(page,.5,.6);
   await button(page,"Spiral").click();
   await expect(button(page,"Golden spiral")).toHaveAttribute("aria-pressed","true");
   await button(page,"Open out").click();
@@ -169,6 +170,192 @@ test("split in place, adjust coordinates and move the section with the visible t
   expect((await centre(handle)).x).toBeCloseTo(end.x,2);
   await handle.click({button:"right"});
   await expect(page.getByTestId("studio-point")).toHaveCount(2);
+});
+
+test("an existing track is selected and edited without drawing until a drawing tool is on", async ({page}) => {
+  await open(page);
+  await click(page,.2,.4);
+  await click(page,.5,.4);
+  await click(page,.8,.4);
+  await page.keyboard.press("Escape");
+  await expect(button(page,"Select")).toHaveAttribute("aria-pressed","true");
+  const before=await saved(page);
+  await click(page,.35,.4);
+  await expect(button(page,"Split")).toBeVisible();
+  await click(page,.5,.7);
+  await expect(page.getByRole("toolbar",{name:"Selection"})).toHaveCount(0);
+  expect(await saved(page)).toEqual(before);
+  await click(page,.35,.4);
+  const width=page.getByLabel("Section width",{exact:true});
+  await width.fill("16");
+  await width.press("Enter");
+  expect((await saved(page)).nodes.map(p=>p.width ?? null)).toEqual([16,16,null]);
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(before);
+  await page.reload();
+  await expect(page.getByTestId("studio-point")).toHaveCount(3);
+  await click(page,.5,.8);
+  await expect(page.getByTestId("studio-point")).toHaveCount(3);
+  await button(page,"Points").click();
+  await click(page,.5,.8);
+  await expect(page.getByTestId("studio-point")).toHaveCount(4);
+});
+
+test("keys pick the tools and shapes, and the wheel turns the sizes in the bar in one undo step", async ({page}) => {
+  await open(page);
+  await click(page,.2,.4);
+  await click(page,.7,.4);
+  await page.keyboard.press("v");
+  await expect(button(page,"Select")).toHaveAttribute("aria-pressed","true");
+  await page.keyboard.press("h");
+  await expect(button(page,"Freehand")).toHaveAttribute("aria-pressed","true");
+  await page.keyboard.press("p");
+  await expect(button(page,"Points")).toHaveAttribute("aria-pressed","true");
+  await page.keyboard.press("v");
+  await click(page,.4,.4);
+  await page.keyboard.press("2");
+  await expect(button(page,"Straight")).toHaveAttribute("aria-pressed","true");
+  const before=await saved(page), length=before.nodes[1].x-before.nodes[0].x;
+  const turn=async (key:string,notches:number)=>{
+    await page.keyboard.down(key);
+    for (let k=0; k<Math.abs(notches); k++) await page.mouse.wheel(0,notches>0 ? -100 : 100);
+    await page.keyboard.up(key);
+  };
+  await turn("Shift",3);
+  const size=page.getByLabel("Section length",{exact:true});
+  await expect(size).toHaveValue(String(Math.round(length)+3));
+  await turn("Control",2);
+  await expect(page.getByLabel("Section width",{exact:true})).toHaveValue("11");
+  // Each turn is one step, however many notches it had.
+  await page.keyboard.press("Control+z");
+  expect((await saved(page)).nodes[1].x-before.nodes[0].x).toBeCloseTo(Math.round(length)+3,4);
+  await page.keyboard.press("Control+z");
+  await expect(page.getByLabel("Road width",{exact:true})).toHaveValue("10");
+  expect(await saved(page)).toEqual(before);
+  await click(page,.4,.4);
+  await page.keyboard.press("t");
+  await expect(page.getByTestId("studio-point")).toHaveCount(3);
+  await page.keyboard.press("x");
+  await expect(page.getByTestId("studio-point")).toHaveCount(2);
+  await page.keyboard.press("c");
+  await click(page,.3,.4);
+  await click(page,.5,.4);
+  await expect(page.getByTestId("studio-cut")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("studio-point")).toHaveCount(4);
+  // Letters typed into the name are text.
+  await page.getByLabel("Layout name").fill("");
+  await page.getByLabel("Layout name").pressSequentially("chvpx");
+  await expect(button(page,"Select")).toHaveAttribute("aria-pressed","true");
+});
+
+test("both side panels are equally wide", async ({page}) => {
+  await open(page);
+  const left=(await page.locator("aside",{has:page.getByLabel("Layout name")}).boundingBox())!;
+  const right=(await page.getByRole("complementary",{name:"Studio view"}).boundingBox())!;
+  expect(right.width).toBeCloseTo(left.width,0);
+});
+
+test("cut a stretch out of a route or open a lap between two places on the road", async ({page}) => {
+  await open(page);
+  for (const x of [.15,.4,.65,.85]) await click(page,x,.4);
+  await button(page,"Cut").click();
+  const bar=page.getByRole("toolbar",{name:"Cut",exact:true});
+  await expect(bar).toContainText("Click where the cut starts");
+  const before=await saved(page);
+  await click(page,.3,.4);
+  await click(page,.55,.4);
+  await expect(page.getByTestId("studio-cut")).toBeVisible();
+  await button(page,"Remove and join").click();
+  const joined=await saved(page);
+  expect(joined.nodes).toHaveLength(5);
+  await expect(button(page,"Select")).toHaveAttribute("aria-pressed","true");
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(before);
+  await button(page,"Cut").click();
+  await click(page,.75,.4);
+  await click(page,.85,.4);
+  await button(page,"Remove").click();
+  const short=await saved(page);
+  expect(short.nodes).toHaveLength(4);
+  expect(short.nodes[3].x).toBeLessThan(before.nodes[3].x);
+  await button(page,"New layout").click();
+  await button(page,/Try an example/).click();
+  await button(page,"Cut").click();
+  await page.getByTestId("studio-point").nth(0).click();
+  await page.getByTestId("studio-point").nth(1).click();
+  await button(page,"Open lap").click();
+  await expect(button(page,"Route")).toHaveAttribute("aria-pressed","true");
+  expect((await saved(page)).nodes).toHaveLength(9);
+  await expect(page.getByTestId("studio-section")).toHaveCount(8);
+});
+
+test("a kink is reported, becomes a street corner with an exact radius and turns back into a point", async ({page}) => {
+  await open(page);
+  await page.context().setOffline(true);
+  await click(page,.25,.2);
+  await click(page,.25,.6);
+  await click(page,.25,.4);
+  await button(page,"Straight").click();
+  await click(page,.7,.6);
+  await expect(button(page,/problem/)).toHaveCount(0);
+  // The point stays selected after it is placed. Step to its section to make it straight too.
+  await click(page,.25,.4);
+  await button(page,"Next section").click();
+  await button(page,"Straight").click();
+  const before=await saved(page);
+  await button(page,"1 problem").click();
+  await expect(page.getByText("Kink of 90°")).toBeVisible();
+  await button(page,"Corner").click();
+  await expect(button(page,"Corner")).toHaveAttribute("aria-pressed","true");
+  await expect(button(page,/problem/)).toHaveCount(0);
+  // The author still sees three points, although the file holds both ends of the corner.
+  await expect(page.getByTestId("studio-point")).toHaveCount(3);
+  const radius=page.getByLabel("Inside radius",{exact:true});
+  await expect(radius).toHaveValue("6");
+  await radius.fill("12.5");
+  await radius.press("Enter");
+  const corner=await saved(page), {x,y}=before.nodes[1];
+  expect(corner.nodes).toHaveLength(4);
+  expect(corner.nodes[1].curve).toEqual({kind:"corner",at:{x,y},radius:12.5});
+  expect(corner.nodes[1].y).toBeCloseTo(y-17.5);
+  expect(corner.nodes[2].x).toBeCloseTo(x+17.5);
+  const handle=await centre(page.getByTestId("studio-point").nth(1));
+  await dragMouse(page,handle,{x:handle.x+24,y:handle.y-30});
+  const moved=await saved(page);
+  expect((moved.nodes[1].curve as {at:{x:number}}).at.x).toBeGreaterThan(x+5);
+  expect(moved.nodes[0]).toEqual(corner.nodes[0]);
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(corner);
+  await page.context().setOffline(false);
+  await page.reload();
+  await expect(page.getByTestId("studio-point")).toHaveCount(3);
+  await page.getByTestId("studio-point").nth(1).click();
+  await button(page,"Curve").click();
+  expect((await saved(page)).nodes).toEqual(before.nodes);
+});
+
+test("a straight takes an exact length and Smooth lets the road run on without a kink", async ({page}) => {
+  await open(page);
+  await click(page,.2,.5);
+  await click(page,.45,.5);
+  await click(page,.3,.5);
+  await button(page,"Straight").click();
+  const length=page.getByLabel("Section length",{exact:true});
+  await length.fill("250");
+  await length.press("Enter");
+  const exact=await saved(page);
+  expect(exact.nodes[1].x-exact.nodes[0].x).toBeCloseTo(250,5);
+  await button(page,"Undo").click();
+  await click(page,.75,.3);
+  await click(page,.3,.5);
+  await button(page,"Next section").click();
+  await button(page,"Straight").click();
+  await button(page,"1 problem").click();
+  await button(page,"Smooth").click();
+  await expect(button(page,/problem/)).toHaveCount(0);
+  const smooth=await saved(page);
+  expect(smooth.nodes.map(p=>p.curve.kind).slice(0,2).sort()).toEqual(["bezier","line"]);
 });
 
 test("elevation selects the same spot in both views and keeps its position when the plan changes", async ({page}) => {

@@ -3,7 +3,8 @@ import {ErrorBoundary} from "../components/ErrorBoundary";
 import {StudioPreview} from "./StudioPreview";
 import {curveAt, handlePair, point, sectionAt, type Section, type Vec} from "./curves";
 import {drawStroke, fitCamera, tickStep, zoomAt, type Size} from "./drawing";
-import {trace, type Layout} from "./layout";
+import {stretch} from "./cut";
+import {cornerOf, trace, type Layout} from "./layout";
 import {MAX_NODES} from "./project";
 import {HeightBands, HeightLabels} from "./PlanHeights";
 import type {Ribbon} from "./road";
@@ -60,17 +61,33 @@ function Handles({model,zoom}: {model:Studio; zoom:number}) {
 }
 
 function Points({model,zoom}: {model:Studio; zoom:number}) {
-  const {plan,closed,selectedNode} = model;
+  const {plan,closed,selectedNode,issues} = model;
   return plan.nodes.map((node,i) => {
+    const corner = cornerOf(plan,i);
+    if (corner >= 0 && corner !== i) return null;
+    const at = node.curve.kind === "corner" && corner === i ? node.curve.at : node;
     const first = i === 0, last = !closed && !first && i === plan.nodes.length-1;
     const label = first ? "Start" : last ? "Finish" : null;
-    return <g key={node.id} transform={place(node,zoom)} className={styles.node} data-end={label}>
+    return <g key={node.id} transform={place(at,zoom)} className={styles.node} data-end={label}
+      data-warning={issues.some(p=>p.kind==="kink" && p.point===i) || undefined}>
       {selectedNode === i && <circle className={styles.halo} r={11}/>}
-      <circle className={styles.anchor} r={label ? 6.5 : 5}/>
+      {corner === i ? <rect className={styles.anchor} x={-5} y={-5} width={10} height={10}/>
+        : <circle className={styles.anchor} r={label ? 6.5 : 5}/>}
       {label && <text x={0} y={-14} textAnchor="middle">{label}</text>}
       <circle r={10} data-testid="studio-point" data-node={i} className={styles.hit}/>
     </g>;
   });
+}
+
+/** The marks of the Cut tool and the road between them. */
+function CutMarks({model,zoom}: {model:Studio; zoom:number}) {
+  const {plan,road,marks} = model;
+  if (!marks.length) return null;
+  const between = marks.length===2 ? stretch(plan,road,marks[0],marks[1]).points : [];
+  return <g className={styles.cut} data-testid="studio-cut">
+    <polyline points={between.map(coords).join(" ")} strokeWidth={Math.max(plan.width,6/zoom)}/>
+    {marks.map((spot,i)=><circle key={i} transform={place(point(road.sections[spot.section],spot.t),zoom)} r={6}/>)}
+  </g>;
 }
 
 function Canvas({model,size}: {model: Studio; size: Size}) {
@@ -124,6 +141,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         {road.sections.map((part,i) => <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]}
           index={i} active={i===section} zoom={zoom} width={plan.width}/>)}
         {gestures.ink.length>0 && <Sketch plan={plan} ink={gestures.ink} zoom={zoom} smoothing={model.smoothing}/>}
+        <CutMarks model={model} zoom={zoom}/>
         <Handles model={model} zoom={zoom}/>
         <Points model={model} zoom={zoom}/>
         {marker && <circle data-testid="studio-location" transform={place(marker,zoom)} className={styles.cursor} r={5}/>}
@@ -131,12 +149,12 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <HeightLabels model={model} camera={camera} size={size}/>
     </svg>
     {!plan.nodes.length && !gestures.ink.length && <div className={styles.empty}>
-      {tool === "pan" ? "Drag to pan" : tool === "freehand" ? "Drag to sketch your track" : "Click to place the start"}
+      {tool === "freehand" ? "Drag to sketch your track" : tool === "points" ? "Click to place the start" : "Choose Points or Freehand to draw"}
     </div>}
     <div className={styles.scale} style={{width:ruler*zoom}}>{metres(ruler)}</div>
     <div role="group" aria-label="Plan navigation" className={styles.controls}>
       <button title="Pan (WASD or middle drag)" aria-label="Pan" aria-pressed={tool==="pan"}
-        onClick={()=>model.setTool(tool==="pan" ? "points" : "pan")}><Icon name="pan"/></button>
+        onClick={()=>model.setTool(tool==="pan" ? "select" : "pan")}><Icon name="pan"/></button>
       <button title="Zoom out" aria-label="Zoom out" onClick={()=>zoomBy(1/1.35)}><Icon name="minus"/></button>
       <button title="Zoom in" aria-label="Zoom in" onClick={()=>zoomBy(1.35)}><Icon name="plus"/></button>
       <button title="Fit layout (F)" aria-label="Fit layout" onClick={model.fitView}><Icon name="fit"/></button>

@@ -1,11 +1,13 @@
-import {useRef} from "react";
+import {useRef, type ReactNode} from "react";
 import {Seg} from "../components/Seg";
 import {OptionSwitch} from "../components/OptionSwitch";
-import {clamp, curveAt, PHI, suggestedSweep, type Curve} from "./curves";
-import {add, applyCurve, blank, handles, patch, reverse, setStart} from "./layout";
+import {curveAt, PHI, suggestedSweep, type Curve} from "./curves";
+import {makeCorner} from "./corners";
+import {add, applyCurve, blank, crossSection, dissolve, handles, movePoint, patchPoint, patchSection, next, pointNumber, reverse} from "./layout";
 import {BANK, WIDTH} from "./project";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
+import {NumberBox, Slider} from "./StudioFields";
 import {LandscapePicker} from "./LandscapePicker";
 import {ExportDialog, type Installation} from "./ExportDialog";
 import {DesignPicker} from "./DesignPicker";
@@ -13,13 +15,18 @@ import {designLayers, layerLabel} from "./designLayers";
 import {DESIGN_LIMITS, type DesignLayer, type FastDesign} from "./fastDesign";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
 import {worlds} from "../designCatalog";
-import {metres, type Studio} from "./useStudio";
+import {useShortcuts} from "./useShortcuts";
+import {metres, type Studio, type Tool} from "./useStudio";
 import styles from "./StudioPanel.module.css";
 
-const modes = [["route","Route"],["circuit","Circuit"]] as const;
 const workspaces = [["layout","Layout"],["design","Design"]] as const;
 const terrainModes = [["keep","Keep terrain"],["generate","Generate terrain"]] as const;
-const tools = [["points",<><Icon name="points" /> Points</>], ["freehand",<><Icon name="freehand" /> Freehand</>]] as const;
+const tools = [
+  ["select","Select","V","Click a point or the road to change it"],
+  ["points","Points","P","Click to place points"],
+  ["freehand","Freehand","H","Drag to sketch the road"],
+  ["cut","Cut","C","Remove the road between two places"],
+] as const;
 const shapes = [
   ["auto", "Auto", "M2 16C8 16 7 4 14 4S21 16 28 16"],
   ["line", "Straight","M2 16 28 4"],
@@ -28,38 +35,22 @@ const shapes = [
   ["spiral","Spiral","M2 17C2 4 17 0 24 6S25 19 19 16Q15 14 18 11"],
 ] as const;
 
-/** Keep partially typed numbers local until Enter or blur so minus signs and decimals can be typed. */
-function NumberBox({label, value, min, max, step = .1, suffix, set}: {
-  label:string; value:number; min:number; max:number; step?:number; suffix:string; set:(v:number)=>void;
-}) {
-  const text = String(Number(value.toFixed(suffix === "×" ? 3 : 2)));
-  return <span className={styles.number}>
-    <input key={text} type="number" step={step} min={min} max={max} aria-label={label} defaultValue={text}
-      onKeyDown={e => {
-        if (e.key === "Escape") { e.currentTarget.value=text; e.currentTarget.blur(); }
-        if (e.key === "Enter") e.currentTarget.blur();
-      }}
-      onBlur={e => {
-        const input = e.currentTarget;
-        if (!Number.isFinite(input.valueAsNumber)) { input.value=text; return; }
-        const v = clamp(input.valueAsNumber,min,max);
-        input.value = String(v);
-        if (v !== Number(text)) set(v);
-      }} />
-    <span>{suffix}</span>
-  </span>;
+/** One titled group of controls, as in the Editor's sidebar. */
+function Group({title,label,actions,children}: {title:ReactNode; label:string; actions?:ReactNode; children:ReactNode}) {
+  return <section className={styles.block} aria-label={label}>
+    <div className={styles.row}><h3>{title}</h3>{actions}</div>
+    {children}
+  </section>;
 }
 
-/** One range gesture, including its live preview, is one undo step. */
-function Slider({label, value, min, max, step = 1, set}: {
-  label:string; value:number; min:number; max:number; step?:number; set:(v:number, preview:boolean)=>void;
-}) {
-  const dragging = useRef(false);
-  return <input type="range" min={min} max={max} step={step} aria-label={label} value={value}
-    onPointerDown={e => { dragging.current = true; e.currentTarget.setPointerCapture(e.pointerId); }}
-    onChange={e => set(e.currentTarget.valueAsNumber, dragging.current)}
-    onLostPointerCapture={e => { if (dragging.current) set(e.currentTarget.valueAsNumber,false); dragging.current=false; }} />;
+/** One button of a group, with its picture and the key that presses it. */
+function Pick({name,icon,shortcut,on,title,...rest}: {name:string; icon?:ReactNode; shortcut?:string; on?:boolean; title?:string; disabled?:boolean; onClick:()=>void}) {
+  return <button type="button" aria-pressed={on} title={title && shortcut ? title+" ("+shortcut+")" : title} {...rest}>
+    {icon}<span>{name}</span>{shortcut && <kbd aria-hidden="true">{shortcut}</kbd>}
+  </button>;
 }
+const Shape = ({path}: {path:string}) =>
+  <svg viewBox="0 0 30 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d={path}/></svg>;
 
 function LayerControls({design,apply}:{design:FastDesign;apply:(value:FastDesign)=>void}) {
   const {world,roadside,hidden=[],...rest}=design;
@@ -208,8 +199,10 @@ function Turn({model, shape}: {model:Studio; shape:Extract<Curve,{kind:"arc"|"sp
     </div>
     <Slider label="Adjust sweep" min={1} max={330} value={Math.abs(shape.sweep)} set={sweep}/>
     {shape.kind === "spiral" && <>
-      <Seg choices={[["tight","Tighten"],["open","Open out"]] as const}
-        value={opening ? "open" : "tight"} onChoose={v => apply({...shape, ratio:v === "open" ? factor : 1/factor})}/>
+      <div className={styles.picker}>
+        <Pick name="Tighten" on={!opening} onClick={()=>apply({...shape,ratio:1/factor})}/>
+        <Pick name="Open out" on={opening} onClick={()=>apply({...shape,ratio:factor})}/>
+      </div>
       <div className={styles.row}>
         <button type="button" className={styles.gold} aria-label="Golden spiral" aria-pressed={golden}
           title="Golden spiral · radius changes by the golden ratio per 90°"
@@ -225,78 +218,153 @@ function Turn({model, shape}: {model:Studio; shape:Extract<Curve,{kind:"arc"|"sp
 }
 
 function SectionSettings({model}: {model:Studio}) {
-  const {plan, section:i, road, surface, selection, select, change, insert} = model;
+  const {plan, section:i, road, surface, select} = model;
   const part = road.sections[i], shape = plan.nodes[i].curve;
-  const choose = (kind: Curve["kind"]) => {
+  const n = road.sections.length;
+  // Corners are edited as points. Step over them from one stretch of road to the next.
+  const step = (delta:number) => {
+    let k = i;
+    do k = (k+n+delta)%n; while (k!==i && plan.nodes[k].curve.kind==="corner");
+    select({section:k, t:.5});
+  };
+  const {radius} = surface.parts[i];
+  const ends = [plan.nodes[i],plan.nodes[next(plan,i)]], middle = crossSection(plan,i,.5);
+  const choose = (kind: (typeof shapes)[number][0]) => {
     if (kind === shape.kind) return;
     const sweep = "sweep" in shape ? shape.sweep : suggestedSweep(part);
     const curve: Curve = kind === "bezier" ? handles(part) :
       kind === "spiral" ? {kind,sweep,ratio:1/PHI} : kind === "arc" ? {kind,sweep} : {kind};
-    change(applyCurve(plan,i,curve));
+    model.change(applyCurve(plan,i,curve));
   };
-  const n = road.sections.length;
-  const step = (delta:number) => select({section:(i+n+delta)%n, t:.5});
-  const t = selection && "section" in selection ? selection.t : .5;
-  const {radius,tooTight} = surface.parts[i];
-  return <section className={styles.block} aria-label="Section settings">
-    <div className={styles.row}>
-      <h3>Section {i+1} <span>/ {n}</span></h3>
+  const toggleMove = () => {
+    model.setTool("select");
+    model.setMoveMode(!model.moveMode);
+  };
+  useShortcuts(model.active,{m:toggleMove,...Object.fromEntries(shapes.map(([kind],k)=>[k+1,()=>choose(kind)]))});
+  return <Group label="Section settings" title={<>Section {i+1} <span>/ {n}</span></>} actions={<>
       <button className={styles.move} aria-pressed={model.moveMode} aria-label="Move section"
-        title="Drag both endpoints together (Shift-drag)" onClick={()=>{
-          model.setTool("points");
-          model.setMoveMode(!model.moveMode);
-        }}><Icon name="pan" size={15}/>Move</button>
+        title="Drag both endpoints together (M or Shift-drag)" onClick={toggleMove}><Icon name="pan" size={15}/>Move</button>
       <button className={styles.icon} title="Previous section" aria-label="Previous section" disabled={n < 2}
         onClick={() => step(-1)}><Icon name="left"/></button>
       <button className={styles.icon} title="Next section" aria-label="Next section" disabled={n < 2}
         onClick={() => step(1)}><Icon name="right"/></button>
+    </>}>
+    <div className={styles.picker}>
+      {shapes.map(([kind,name,path],k) => <Pick key={kind} name={name} icon={<Shape path={path}/>} shortcut={String(k+1)}
+        on={shape.kind===kind} onClick={()=>choose(kind)}/>)}
     </div>
-    <div className={styles.shapes}>
-      {shapes.map(([kind,name,path]) => <button key={kind} aria-pressed={shape.kind===kind} onClick={() => choose(kind)}>
-        <svg viewBox="0 0 30 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
-          <path d={path}/>
-        </svg>{name}
-      </button>)}
+    {(shape.kind==="arc" || shape.kind==="spiral") && <Turn model={model} shape={shape}/>}
+    <span className={styles.metrics}>{metres(part.length)}{shape.kind==="spiral" ?
+      " · R "+metres(curveAt(part,0).radius)+" → "+metres(curveAt(part,1).radius) :
+      Number.isFinite(radius) && radius < 1e6 && " · Min R "+metres(radius)}</span>
+    <div className={styles.row}>Width
+      {ends.some(p=>p.width!==undefined) && <button className={styles.small} title="Use the width of the whole track"
+        onClick={()=>model.change(patchSection(plan,i,{width:undefined}))}>Reset</button>}
+      <NumberBox label="Section width" value={middle.width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m"
+        set={width=>model.change(patchSection(plan,i,{width}))}/>
     </div>
-    {("sweep" in shape) && <Turn model={model} shape={shape}/>}
-    <div className={styles.row}>
-      <span className={styles.metrics}>{metres(part.length)}{shape.kind==="spiral" ?
-        " · R "+metres(curveAt(part,0).radius)+" → "+metres(curveAt(part,1).radius) :
-        Number.isFinite(radius) && radius < 1e6 && " · Min R "+metres(radius)}</span>
-      <button type="button" className={styles.small} onClick={() => insert(i,clamp(t,.02,.98))}><Icon name="plus" size={14}/>Split</button>
+    <div className={styles.row}>Bank angle
+      <NumberBox label="Section bank angle" value={middle.bank} min={-BANK} max={BANK} suffix="°"
+        set={bank=>model.change(patchSection(plan,i,{bank}))}/>
     </div>
-    {tooTight && <p className={styles.problem}>The road folds here. Widen the turn or narrow the road.</p>}
     <p className={styles.note}>{model.moveMode ? "Drag the road to move the section. Turn this off to bend it." :
       shape.kind === "bezier" ? "Drag either handle to shape the bend. Alt frees a paired handle."
       : "Drag the road to bend it. Shift-drag moves the whole section."}</p>
-  </section>;
+  </Group>;
 }
 
 function PointSettings({model}: {model:Studio}) {
-  const {plan, change, closed, selectedNode:i, erase, select} = model;
-  const p = plan.nodes[i], h = plan.levels.find(key => key.node === p.id && !key.t)?.h ?? model.elevation.at(model.road.sections[i]?.s ?? model.road.length).height;
-  return <section className={styles.block} aria-label="Point settings">
-    <div className={styles.row}>
-      <h3>Point {i+1}</h3>
-      {closed && i > 0 && <button className={styles.small} onClick={() => {change(setStart(plan,i)); select({point:0});}}>Set start</button>}
-      <button className={styles.icon} aria-label="Delete point" title="Delete point" onClick={erase}><Icon name="trash"/></button>
+  const {plan, change, select, selectedNode:i} = model;
+  const p = plan.nodes[i], corner = p.curve.kind==="corner" ? p.curve : null, at = corner?.at ?? p;
+  const h = plan.levels.find(key => key.node === p.id && !key.t)?.h ?? model.elevation.at(model.road.sections[i]?.s ?? model.road.length).height;
+  const draft = corner ? null : makeCorner(plan,i);
+  const move = (x:number,y:number) => change(movePoint(plan,i,{x:p.x+x-at.x,y:p.y+y-at.y}));
+  const curve = () => {
+    if (!corner) return;
+    const next = dissolve(plan,i);
+    if (change(next)) select({point:next.nodes.findIndex(node=>node.id===p.id)});
+  };
+  const sharpen = () => { if (draft) change(draft); };
+  useShortcuts(model.active,{1:curve,2:sharpen});
+  return <Group label="Point settings" title={(corner ? "Corner " : "Point ")+pointNumber(plan,i)}>
+    <div className={styles.picker}>
+      <Pick name="Curve" icon={<Shape path="M3 17C14 17 15 3 27 3"/>} shortcut="1" on={!corner} title="The road bends through this point" onClick={curve}/>
+      <Pick name="Corner" icon={<Shape path="M4 17H17Q21 17 21 13V3"/>} shortcut="2" on={!!corner} disabled={!corner && !draft}
+        title={corner || draft ? "Turn sharply, as at a street corner" : "A corner needs road on both sides and a turn between 5° and 150°"} onClick={sharpen}/>
     </div>
     <div className={styles.row}>
-      X <NumberBox label="Point X" value={p.x} min={-1e7} max={1e7} suffix="m" set={x => change(patch(plan,i,{x}))}/>
-      Y <NumberBox label="Point Y" value={p.y} min={-1e7} max={1e7} suffix="m" set={y => change(patch(plan,i,{y}))}/>
+      X <NumberBox label="Point X" value={at.x} min={-1e7} max={1e7} suffix="m" set={x => move(x,at.y)}/>
+      Y <NumberBox label="Point Y" value={at.y} min={-1e7} max={1e7} suffix="m" set={y => move(at.x,y)}/>
     </div>
     <div className={styles.row}>Width
-      {p.width !== undefined && <button className={styles.small} onClick={() => change(patch(plan,i,{width:undefined}))}>Reset</button>}
+      {p.width !== undefined && <button className={styles.small} onClick={() => change(patchPoint(plan,i,{width:undefined}))}>Reset</button>}
       <NumberBox label="Point width" value={p.width ?? plan.width} min={WIDTH[0]} max={WIDTH[1]} suffix="m"
-        set={width => change(patch(plan,i,{width}))}/>
+        set={width => change(patchPoint(plan,i,{width}))}/>
     </div>
     <div className={styles.row}>Bank angle
-      <NumberBox label="Bank angle" value={p.bank ?? 0} min={-BANK} max={BANK} suffix="°" set={bank => change(patch(plan,i,{bank}))}/>
+      <NumberBox label="Bank angle" value={p.bank ?? 0} min={-BANK} max={BANK} suffix="°" set={bank => change(patchPoint(plan,i,{bank}))}/>
     </div>
     <div className={styles.row}>Elevation
       <NumberBox label="Point elevation" value={h} min={-10000} max={10000} suffix="m" set={height => change(setLevel(plan,i,0,height))}/>
     </div>
-  </section>;
+  </Group>;
+}
+
+function TrackGroup({model}: {model:Studio}) {
+  const {plan,change,select} = model;
+  const close = (closed:boolean) => {
+    if (closed===plan.closed) return;
+    change({...plan,closed});
+    select(null);
+  };
+  return <Group title="Track" label="Track">
+    <div className={styles.picker}>
+      <Pick name="Route" on={!plan.closed} title="A road from start to finish" onClick={()=>close(false)}/>
+      <Pick name="Circuit" on={plan.closed} title="A closed lap" onClick={()=>close(true)}/>
+      <Pick name="Reverse" icon={<Icon name="reverse" size={16}/>} title="Reverse driving direction" disabled={plan.nodes.length<2}
+        onClick={()=>{change(reverse(plan));select(null);}}/>
+    </div>
+    <div className={styles.stack}>
+      <div className={styles.row}>Road width <span className={styles.metrics}>Whole track</span>
+        <NumberBox label="Road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m" set={width => change({...plan,width})}/>
+      </div>
+      <Slider label="Adjust road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5}
+        set={(width,live) => change({...plan,width},live)}/>
+    </div>
+  </Group>;
+}
+
+function DrawGroup({model}: {model:Studio}) {
+  const {plan,change,tool,section,level,closed} = model;
+  const empty = !plan.nodes.length;
+  const take = (value:Tool) => {
+    if (value==="cut" && plan.nodes.length<2) return;
+    // The same key or button puts a tool down again.
+    model.setTool(value===tool && !empty ? "select" : value);
+    model.setMoveMode(false);
+    if (value==="cut") model.select(null);
+    // Drawing and cutting happen on the plan.
+    if (value!=="select") model.setPreview3D(false);
+  };
+  useShortcuts(model.active,Object.fromEntries(tools.map(([value,,key])=>[key.toLowerCase(),()=>take(value)])));
+  return <Group title="Draw" label="Draw">
+    <div className={styles.picker}>
+      {tools.map(([value,name,key,hint]) => <Pick key={value} name={name} icon={<Icon name={value} size={16}/>} shortcut={key} title={hint}
+        on={tool===value} disabled={value==="cut" && plan.nodes.length<2} onClick={()=>take(value)}/>)}
+    </div>
+    {tool === "freehand" && <div className={styles.stack}>
+      <div className={styles.row}>Smoothing <span className={styles.metrics}>{model.smoothing}</span></div>
+      <Slider label="Freehand smoothing" value={model.smoothing} min={1} max={16} set={model.setSmoothing}/>
+      <div className={styles.ends}><span>Every wiggle</span><span>Fewer points</span></div>
+      <p className={styles.note}>Simplifies the next line you draw when you release the mouse.</p>
+    </div>}
+    {section < 0 && !level && <p className={styles.note}>{tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points." :
+      tool === "cut" ? "Click the road where the cut starts, then where it ends. The part between the two marks turns red." :
+      tool === "points" ? "Click to place points. Press Esc when you are done." : empty ? "Choose Points or Freehand to draw." :
+      "Click a point or a stretch of road to change it. Drag the grid or use WASD to move."}</p>}
+    {plan.nodes.length >= 3 && !closed && <button className={styles.close} onClick={() => {if (change({...plan,closed:true})) model.setTool("select");}}>
+      <Icon name="cycle"/>Close circuit</button>}
+  </Group>;
 }
 
 /** A small editable course for trying out the layout tools. Pure. */
@@ -309,7 +377,7 @@ function example() {
 
 export function StudioPanel({model,...installation}: {model:Studio} & Installation) {
   const file = useRef<HTMLInputElement>(null);
-  const {plan, change, tool, setTool, level, section, selectedNode, select, replace, closed} = model;
+  const {plan, change, level, section, selectedNode, select, replace} = model;
   return <div className={styles.panel} data-studio-controls="">
     <div className={styles.row}>
       <Seg choices={workspaces} value={model.design ? "design" : "layout"} className={styles.steps}
@@ -335,35 +403,9 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+(model.design ? "design" : "layout")}
       aria-labelledby={"studio-tab-"+(model.design ? "design" : "layout")}>
     {model.design ? <><FastDesignControls model={model}/><TerrainControls model={model}/></> : <>
-    <Seg choices={modes} value={plan.closed ? "circuit" : "route"} onChoose={mode => {
-      if ((mode === "circuit") !== plan.closed) { change({...plan,closed:mode==="circuit"}); select(null); }
-    }}/>
-    <div className={styles.stack}>
-      <div className={styles.row}>Road width
-        <NumberBox label="Road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m" set={width => change({...plan,width})}/>
-      </div>
-      <Slider label="Adjust road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5}
-        set={(width,live) => change({...plan,width},live)}/>
-    </div>
-    <section className={styles.block}>
-      <div className={styles.row}>
-        <h3>Draw</h3>
-        {plan.nodes.length>1 && <button className={styles.small} title="Reverse driving direction"
-          onClick={() => {change(reverse(plan));select(null);}}><Icon name="reverse" size={15}/>Reverse</button>}
-      </div>
-      <Seg choices={tools} value={tool === "pan" ? null : tool} onChoose={value=>{setTool(value);model.setMoveMode(false);}} className={styles.tools}/>
-      {tool === "freehand" && <div className={styles.stack}>
-        <div className={styles.row}>Smoothing <span className={styles.metrics}>{model.smoothing}</span></div>
-        <Slider label="Freehand smoothing" value={model.smoothing} min={1} max={16} set={model.setSmoothing}/>
-      </div>}
-      {section < 0 && !level && <p className={styles.note}>{tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points." :
-        tool === "pan" ? "Drag the grid or use WASD to move. Scroll to zoom." :
-        "Click to place points. Drag a point to move it, or drag the road to shape a bend."}</p>}
-      {plan.nodes.length >= 3 && !closed && <button className={styles.close} onClick={() => change({...plan,closed:true})}>
-        <Icon name="cycle"/>Close circuit</button>}
-    </section>
-    {section >= 0 && <SectionSettings model={model}/>}
-    {selectedNode >= 0 && <PointSettings model={model}/>}
+    <TrackGroup model={model}/>
+    <DrawGroup model={model}/>
+    {selectedNode >= 0 ? <PointSettings model={model}/> : section >= 0 && <SectionSettings model={model}/>}
     </>}
     {level && <section className={styles.block}>
       <div className={styles.row}><h3>Elevation</h3>
