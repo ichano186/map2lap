@@ -45,6 +45,20 @@ SVG scale. In 3D `StudioPreview.tsx` moves the pointer on a level plane at the h
 draws points, handles and the edges of the selected section over the canvas (`PlanMarks.tsx`). New points lie at height zero. A tool
 takes its press before the camera controls see it. Clicks and every other drag stay with the camera, and the held wheel always turns it.
 
+## View bar and right panel
+
+The Studio starts in 3D. `StudioViewBar.tsx` above the view chooses 3D or 2D and switches heights, terrain, height grid and night
+preview. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
+`StudioInfoPanel.tsx` on the right only reads values out: the selected section, gap, point, corner or height mark first, then the
+whole track. `selectionInfo.ts` makes these rows. The panel keeps the room of the longest list, so nothing moves with the selection.
+Grades carry the sign of the driving direction. A click on **Max grade** selects the steepest place.
+
+**Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
+`grades.ts` measures the drawn profile, since a climb between two level marks is up to one and a half times as steep in its middle as
+height over distance. A mark that is dragged, typed or added stops at the limit. A place that is too steep already may get gentler
+but not steeper. Shortening the road is never blocked. Steep places show red in the graph, and **Flatten** lowers peaks and raises
+dips by the same amount until all of them fit. The start keeps its height.
+
 ## Geometry
 
 - `layout.ts` owns ordered knots in metres. Plan X points right and Y points down, mapping to world X and Z with Y up. Each stable
@@ -85,7 +99,7 @@ takes its press before the camera controls see it. Clicks and every other drag s
   while panning and zooming. A constant height leaves the road uncoloured. Ascent and descent include the last
   section back to the timing line on circuits.
 - The 3D height grid joins the centreline to a flat reference plane. It sits at zero or at least two metres below
-  the lowest banked edge, whichever is lower, rounded down to whole metres. The two switches for elevation colours
+  the lowest banked edge, whichever is lower, rounded down to whole metres. The switches for elevation colours
   and the grid are browser preferences, independent of the layout file and undo history.
 
 ## Road edges

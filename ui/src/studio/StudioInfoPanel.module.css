@@ -2,16 +2,20 @@
 .panel { --sidebar-label: 14px; flex: none; box-sizing: border-box; width: var(--workspace-width); min-height: 0; overflow: auto;
   padding: 18px; display: flex; flex-direction: column; gap: 16px; background: var(--panel);
   border-left: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.selection { display: grid; gap: 14px; }
 .title, .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
 .title h2, .section h3 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .title button { width: 31px; height: 31px; display: grid; place-items: center; padding: 0; background: var(--raised);
   color: var(--muted); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
 .title button:hover { color: var(--accent); border-color: var(--accent); }
-.options { display: grid; gap: 14px; }
-.row[data-muted=true] { color: var(--muted); }
 .section { border-top: 1px solid var(--line); padding-top: 16px; display: grid; gap: 12px; }
 .section h3 { font-size: 15px; }
 .stats { margin: 0; display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 10px 6px; font-size: 14px; }
+.pair { display: contents; }
+.jump { display: inline-flex; align-items: center; gap: 5px; padding: 0; border: 0; background: transparent; color: inherit;
+  font: inherit; cursor: pointer; }
+.jump:enabled:hover { color: var(--accent); }
+.jump:disabled { cursor: default; }
 .stats dt { color: var(--muted); }
 .stats dd { margin: 0; font-weight: 600; text-align: right; }
 .legend { display: grid; gap: 5px; font-size: 13px; font-weight: 550; }

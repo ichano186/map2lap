@@ -17,7 +17,8 @@ export function NumberBox({label, value, min, max, step = .1, suffix, set}: {
         const input = e.currentTarget;
         if (!Number.isFinite(input.valueAsNumber)) { input.value=text; return; }
         const v = clamp(input.valueAsNumber,min,max);
-        input.value = String(v);
+        // A setter may hold the value back. The field then keeps showing what is true.
+        input.value = text;
         if (v !== Number(text)) set(v);
       }} />
     <span>{suffix}</span>

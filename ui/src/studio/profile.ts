@@ -53,6 +53,12 @@ export function profile(plan: TrackShape, road: Route) {
     a:slopes[i]+slopes[i+1]-2*secant,
     b:3*secant-2*slopes[i]-slopes[i+1],
   }));
+  // Real climb and descent between two marks. A cubic is steepest at an end or where its grade turns.
+  const spans = cubics.map(({a,b},i) => {
+    const t = -b/(3*a), grades = [0,slopes[i],slopes[i+1]];
+    if (t>0 && t<1) grades.push((3*a*t+2*b)*t+slopes[i]);
+    return {from:keys[i].s, to:keys[i+1].s, climb:Math.max(...grades), descent:Math.min(...grades)};
+  });
   const at = (s: number) => {
     if (keys.length<2) return {height:0, grade:0};
     // An interval can cross a moved timing line. Unwrap it without inserting a new tangent constraint there.
@@ -84,7 +90,7 @@ export function profile(plan: TrackShape, road: Route) {
     if (dh>0) ascent+=dh;
     else descent-=dh;
   }
-  return {keys:markers,stations:stations.sort((a,b)=>a-b),ascent,descent,at};
+  return {keys:markers,knots:keys,spans,stations:stations.sort((a,b)=>a-b),ascent,descent,at};
 }
 
 export type Elevation = ReturnType<typeof profile>;

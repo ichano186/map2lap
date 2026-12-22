@@ -2,7 +2,8 @@ import {expect, test} from "bun:test";
 import {makeCorner} from "./corners";
 import {curveAt} from "./curves";
 import {add, applyCurve, blank, trace} from "./layout";
-import {lean, turned} from "./LayoutBar";
+import {turned} from "./LayoutBar";
+import {lean} from "./selectionInfo";
 
 const line = {kind:"line"} as const;
 const road = () => applyCurve(applyCurve(add(blank(),[{x:0,y:0},{x:200.4,y:0},{x:200.4,y:200}]),0,line),1,line);

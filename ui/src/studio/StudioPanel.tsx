@@ -382,7 +382,7 @@ function PointSettings({model}: {model:Studio}) {
     </div>
     <BankField label="Bank angle" value={p?.bank ?? 0} set={bank => change(patchPoint(plan,i,{bank}))}/>
     <div className={styles.row}>Elevation
-      <NumberBox label="Point elevation" value={h} min={-10000} max={10000} suffix="m" set={height => change(setLevel(plan,i,0,height))}/>
+      <NumberBox label="Point elevation" value={h} min={-10000} max={10000} suffix="m" set={height => change(model.raise(i,0,height))}/>
     </div>
   </Group>;
 }
@@ -395,7 +395,8 @@ function LevelSettings({model}: {model:Studio}) {
     <div className={styles.row}>Height
       <NumberBox label="Elevation height" value={level?.h ?? 0} min={-10000} max={10000} suffix="m" set={h => {
         const i = plan.nodes.findIndex(p => p.id === level!.node);
-        change(setLevel(plan,i,level!.t,h)); select({level:{...level!,h}});
+        const draft = model.raise(i,level!.t,h);
+        if (change(draft)) select({level:draft.levels.at(-1)!});
       }}/>
     </div>
     <p className={styles.note}>Drag in the profile below to change height or distance. Right-click a mark to remove it.</p>

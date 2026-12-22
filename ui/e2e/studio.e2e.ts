@@ -4,9 +4,11 @@ import {SONG_DESIGNS} from "../src/musicSettings";
 import type {Layout} from "../src/studio/layout";
 import {STORAGE_KEY} from "../src/studio/project";
 
+/** Open the Studio in the plan, where a click has a fixed place. The page itself starts in 3D. */
 async function open(page: Page) {
   await page.goto("/");
   await page.getByRole("tab", {name: "Track Studio"}).click();
+  await button(page,"2D").click();
   await expect(page.getByTestId("studio-plan")).toBeVisible({timeout:3000});
 }
 const saved = (page: Page): Promise<Layout> =>
@@ -253,7 +255,7 @@ test("keys pick the tools and shapes, and the wheel turns the sizes in the bar i
 test("both side panels are equally wide", async ({page}) => {
   await open(page);
   const left=(await page.locator("aside",{has:page.getByLabel("Layout name")}).boundingBox())!;
-  const right=(await page.getByRole("complementary",{name:"Studio view"}).boundingBox())!;
+  const right=(await page.getByRole("complementary",{name:"Studio info"}).boundingBox())!;
   expect(right.width).toBeCloseTo(left.width,0);
 });
 
@@ -361,6 +363,70 @@ test("an arc between fixed neighbours adapts alone and stays smooth when it is p
   await page.keyboard.press("r");
   await expect(button(page,/problem/)).toHaveCount(0);
   expect((await saved(page)).nodes[0]).toEqual(before.nodes[0]);
+});
+
+test("the Studio starts in 3D, keeps the chosen view, and the right panel reads out the selection", async ({page}) => {
+  await page.goto("/");
+  await page.getByRole("tab",{name:"Track Studio"}).click();
+  await expect(button(page,"3D")).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByTestId("studio-marks")).toBeVisible();
+  await button(page,"2D").click();
+  await page.reload();
+  await expect(button(page,"2D")).toHaveAttribute("aria-pressed","true");
+  const data=page.getByRole("region",{name:"Selection data"}), track=page.getByRole("region",{name:"Track statistics"});
+  await expect(data).toContainText("Selection");
+  await button(page,/Try an example/).click();
+  const place=(await track.boundingBox())!.y;
+  await page.getByRole("region",{name:"Section settings"}).getByRole("button",{name:"Next section"}).click();
+  await expect(data).toContainText("Section 1 / 9");
+  await expect(data).toContainText("Straight");
+  await page.getByTestId("studio-point").nth(2).click();
+  await expect(data).toContainText("Point 3");
+  await page.getByTestId("studio-height").nth(1).click();
+  await expect(data).toContainText("Steepest before");
+  expect((await track.boundingBox())!.y).toBe(place);
+  await page.getByTitle("Show the steepest place").click();
+  await expect(data).toContainText(/Max (climb|descent)[+-]8.0%/);
+});
+
+test("a locked grade stops a height mark, marks steep places and flattens them on request", async ({page}) => {
+  await open(page);
+  await click(page,.2,.4);
+  await click(page,.8,.4);
+  const lock=button(page,"Lock the grade"), limit=page.getByLabel("Maximum grade",{exact:true}), flatten=button(page,"Flatten");
+  const steep=page.getByTestId("studio-steep"), grade=page.getByTitle("Show the steepest place");
+  await expect(lock).toHaveAttribute("aria-pressed","false");
+  await expect(flatten).toBeDisabled();
+  const chart=(await page.getByTestId("studio-elevation").boundingBox())!;
+  await page.mouse.click(chart.x+chart.width/2,chart.y+12);
+  const mark=page.getByTestId("studio-height").nth(1), h=page.getByLabel("Elevation height",{exact:true});
+  await h.fill("60");
+  await h.press("Enter");
+  expect(parseFloat((await grade.textContent())!)).toBeGreaterThan(10);
+  // Nothing changes by itself: the steep place only shows.
+  await lock.click();
+  await expect(limit).toHaveValue("10");
+  expect((await saved(page)).maxGrade).toBe(10);
+  await expect(steep).toHaveCount(1);
+  await flatten.click();
+  await expect(steep).toHaveCount(0);
+  await expect(flatten).toBeDisabled();
+  expect(parseFloat((await grade.textContent())!)).toBeLessThanOrEqual(10);
+  // Pulled far up, the mark stops at the limit.
+  const from=await centre(mark);
+  await dragMouse(page,from,{x:from.x,y:from.y-70});
+  await expect(steep).toHaveCount(0);
+  const held=(await saved(page)).levels.at(-1)!.h;
+  await mark.click();
+  await h.fill(String(held+40));
+  await h.press("Enter");
+  await expect(steep).toHaveCount(0);
+  await expect(h).toHaveValue(String(Number((await saved(page)).levels.at(-1)!.h.toFixed(2))));
+  await lock.click();
+  expect((await saved(page)).maxGrade).toBeUndefined();
+  await h.fill("60");
+  await h.press("Enter");
+  await expect(h).toHaveValue("60");
 });
 
 test("every layout tool works in the 3D view", async ({page}) => {
@@ -865,15 +931,16 @@ test("the height label at a raised finish leaves the finish name readable",async
   expect(await readable("studio-height-readout")).toBe(true);
 });
 
-test("the right panel shares view settings and statistics across 2D and 3D without touching the draft", async ({page})=>{
+test("the view bar and the statistics hold across 2D and 3D without touching the draft", async ({page})=>{
   await open(page);
-  const panel = page.getByRole("complementary",{name:"Studio view"});
+  const panel = page.getByRole("complementary",{name:"Studio info"});
   await expect(panel).toBeVisible({timeout:2000});
-  const colours = panel.getByRole("switch",{name:"Elevation colours"});
-  const grid = panel.getByRole("switch",{name:"Height grid"});
+  const bar = page.getByRole("toolbar",{name:"View",exact:true});
+  const colours = bar.getByRole("switch",{name:"Elevation colours"});
+  const grid = bar.getByRole("switch",{name:"Height grid"});
   await expect(colours).toBeChecked();
   await expect(grid).toBeDisabled();
-  await expect(panel.getByRole("button",{name:"2D"})).toHaveAttribute("aria-pressed","true");
+  await expect(bar.getByRole("button",{name:"2D"})).toHaveAttribute("aria-pressed","true");
   await button(page,/Try an example/).click();
   const draft = await saved(page);
   await expect(panel).toContainText("2.03 km");
@@ -881,7 +948,7 @@ test("the right panel shares view settings and statistics across 2D and 3D witho
   await expect(panel).toContainText("34 m");
   await expect(panel).toContainText("8.0%");
   await page.context().setOffline(true);
-  await panel.getByRole("button",{name:"3D"}).click();
+  await bar.getByRole("button",{name:"3D"}).click();
   await expect(grid).toBeChecked();
   const preview = page.getByTestId("studio-preview");
   await expect(preview.getByTestId("studio-height-high")).toContainText("28 m");
@@ -896,16 +963,16 @@ test("the right panel shares view settings and statistics across 2D and 3D witho
   await expect(colours).not.toBeChecked();
   await expect(preview.getByTestId("studio-height-high")).toBeHidden();
   expect((await canvas.screenshot()).equals(withoutGrid)).toBe(false);
-  await panel.getByRole("button",{name:"2D"}).click();
+  await bar.getByRole("button",{name:"2D"}).click();
   await expect(page.getByTestId("studio-height-bands")).toHaveCount(0);
   await colours.click();
   await expect(page.getByTestId("studio-height-bands")).toBeVisible();
-  await panel.getByRole("button",{name:"3D"}).click();
+  await bar.getByRole("button",{name:"3D"}).click();
   await expect(grid).not.toBeChecked();
   await expect(colours).toBeChecked();
-  await button(page,"Collapse view panel").click();
+  await button(page,"Collapse info panel").click();
   await expect(panel).toBeHidden();
-  await button(page,"Show view panel").click();
+  await button(page,"Show info panel").click();
   await expect(panel).toBeVisible();
   expect(await saved(page)).toEqual(draft);
 });
@@ -1232,7 +1299,7 @@ test("night preview changes only the 3D view and leaves the chosen design and ro
   await lamps.click();
   await expect(canvas).toHaveAttribute("data-road-lights",/^[1-9]\d*$/);
   await button(page,"2D").click();
-  await expect(night).toBeHidden();
+  await expect(night).toBeDisabled();
   await button(page,"3D").click();
   await expect(night).toBeChecked();
   await expect(canvas).toHaveAttribute("data-night","true");
@@ -1350,7 +1417,7 @@ test("offline drawing stays clear of idle race notices while an active join stil
   const notice=page.getByText("Race service unavailable. Reconnecting…");
   await expect(notice).toBeVisible();
   await page.getByRole("tab",{name:"Track Studio"}).click();
-  await expect(page.getByTestId("studio-plan")).toBeVisible();
+  await expect(page.getByTestId("studio-marks")).toBeVisible();
   await expect(notice).toBeHidden({timeout:2000});
   joined=true;
   await expect(notice).toBeVisible();

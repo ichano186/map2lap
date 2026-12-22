@@ -1,8 +1,10 @@
 import {useEffect, useRef, useState, type PointerEvent} from "react";
 import {clamp, sectionAt, type Vec} from "./curves";
 import {tickStep} from "./drawing";
+import {flatten, GRADE, GRADE_START, holdLevel, isSteep, over} from "./grades";
 import type {Layout} from "./layout";
 import {dropLevel, setLevel, type HeightKey} from "./profile";
+import {NumberBox} from "./StudioFields";
 import {Icon} from "./StudioIcons";
 import {pixel} from "./usePlanGesture";
 import {metres, useSize, type Studio} from "./useStudio";
@@ -53,7 +55,8 @@ function Chart({model}: {model: Studio}) {
       return;
     }
     const {i,t} = key && s===key.s ? {i:base.nodes.findIndex(n=>n.id===key.node),t:key.t} : sectionAt(road,s);
-    const draft = setLevel(key ? dropLevel(base,key) : base,i,t,height);
+    const held = holdLevel(base,road,base.maxGrade,{i,t,h:height},key);
+    const draft = setLevel(key ? dropLevel(base,key) : base,i,t,held);
     if (change(draft,!finish)) select({level:draft.levels.at(-1)!});
   };
   const begin = (e: ChartEvent) => {
@@ -82,9 +85,12 @@ function Chart({model}: {model: Studio}) {
 
   const steps = Math.ceil(w/3);
   const distances = Array.from({length:steps+1},(_,i)=>road.length*i/steps);
-  const path = road.length ? [...distances,...elevation.stations].sort((a,b)=>a-b).map((s,i) => {
-    return (i===0 ? "M" : "L")+x(s).toFixed(2)+","+y(elevation.at(s).height).toFixed(2);
-  }).join("") : "";
+  const line = road.length ? [...distances,...elevation.stations].sort((a,b)=>a-b).map(s=>{
+    const {height:v,grade} = elevation.at(s);
+    return {at:x(s).toFixed(2)+","+y(v).toFixed(2),steep:over(grade,plan.maxGrade)};
+  }) : [];
+  const path = line.map(({at},i)=>(i ? "L" : "M")+at).join("");
+  const tooSteep = line.map(({at,steep},i)=>i && (steep || line[i-1].steep) ? "M"+line[i-1].at+"L"+at : "").join("");
   const tick = tickStep(road.length/Math.max(1,w/105));
   const rows = Array.from({length:Math.round((max-min)/step)+1},(_,i)=>min+i*step);
   const columns = Array.from({length:Math.ceil(road.length/tick)},(_,i)=>i*tick);
@@ -125,6 +131,7 @@ function Chart({model}: {model: Studio}) {
         <text className={styles.end} x={left+w} y={top+h+19} textAnchor="end">{metres(road.length)}</text>
         <path d={path+"V"+(top+h)+"H"+left+"Z"} fill="url(#studio-elevation-fill)"/>
         <path d={path} className={styles.profile} style={scale ? {stroke:"url(#studio-height-profile)"} : undefined}/>
+        {tooSteep && <path d={tooSteep} className={styles.steep} data-testid="studio-steep"/>}
         {keys.map((key,i)=><g key={i} transform={"translate("+x(key.s)+" "+y(key.h)+")"} className={styles.mark}>
           <circle r={selected(key) ? 6 : 4.5} className={styles.handle} data-selected={selected(key)}/>
           <circle r={10} data-key={i} data-testid="studio-height" fill="transparent"/>
@@ -148,6 +155,17 @@ export function ElevationView({model}: {model:Studio}) {
     const levels = plan.levels.map(k=>({...k,h:0}));
     if (model.change({...plan,levels}) && level) model.select({level:{...level,h:0}});
   };
+  const {maxGrade} = plan, locked = maxGrade!==undefined;
+  // The number of an open lock is no part of the track.
+  const [wanted,setWanted] = useState(GRADE_START);
+  const limit = maxGrade ?? wanted;
+  const lock = () => {
+    if (locked) setWanted(maxGrade);
+    model.change({...plan,maxGrade:locked ? undefined : limit});
+  };
+  const smooth = () => {
+    if (model.change(flatten(plan,road,limit))) model.select(null);
+  };
   return <section className={styles.panel} aria-label="Elevation">
     <div className={styles.head}>
       <button onClick={()=>setOpen(!open)} aria-expanded={open}>
@@ -155,9 +173,20 @@ export function ElevationView({model}: {model:Studio}) {
       </button>
       {at && cursor!==null ? <span className={styles.live}>{metres(cursor)} · {at.height.toFixed(1)} m · {(at.grade*100).toFixed(1)}%</span>
         : <span className={styles.help}>{road.length ? "Click to add height · Drag to adjust" : "Place two points to begin"}</span>}
+      <div className={styles.limit} role="group" aria-label="Grade limit" data-on={locked}>
+        <button type="button" aria-label="Lock the grade" aria-pressed={locked} onClick={lock}
+          title={locked ? "Remove the grade limit" : "Do not let height marks make the road steeper than this"}>
+          <Icon name={locked ? "lock" : "unlock"} size={15}/><span className={styles.wide}>Max grade</span></button>
+        <NumberBox label="Maximum grade" value={limit} min={GRADE[0]} max={GRADE[1]} step={.5} suffix="%"
+          set={v=>locked ? void model.change({...plan,maxGrade:v}) : setWanted(v)}/>
+      </div>
+      <button type="button" className={styles.reset} aria-label="Flatten" disabled={!locked || !isSteep(elevation,maxGrade)} onClick={smooth}
+        title="Lower peaks and raise dips until no place is steeper than the limit">
+        <Icon name="flatten" size={14}/><span className={styles.wide}>Flatten</span>
+      </button>
       <button type="button" className={styles.reset} aria-label="Reset elevation to 0 m"
         title="Set all track heights to 0 m and keep the markers" onClick={reset} disabled={!plan.levels.some(k=>k.h!==0)}>
-        <Icon name="cycle" size={14}/>Reset to 0 m
+        <Icon name="cycle" size={14}/><span className={styles.wide}>Reset to </span>0 m
       </button>
     </div>
     {open && <Chart model={model}/>}

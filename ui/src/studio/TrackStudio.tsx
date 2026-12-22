@@ -6,8 +6,9 @@ import {ElevationView} from "./ElevationView";
 import {LayoutBar} from "./LayoutBar";
 import {PlanView} from "./PlanView";
 import {Icon} from "./StudioIcons";
+import {StudioInfoPanel} from "./StudioInfoPanel";
 import {StudioPanel} from "./StudioPanel";
-import {StudioViewPanel} from "./StudioViewPanel";
+import {StudioViewBar} from "./StudioViewBar";
 import {useShortcuts} from "./useShortcuts";
 import {useSize, useStudio} from "./useStudio";
 import styles from "./TrackStudio.module.css";
@@ -19,7 +20,7 @@ export default function TrackStudio({active,panel,controls,...installation}:
   const {width} = useSize(host);
   const [panelOpen,setPanelOpen] = useState(true);
   const seen = useRef(0);
-  const {issues,travel,canUndo,canRedo,preview3D:preview} = model;
+  const {issues,travel,canUndo,canRedo} = model;
   const visit = () => {
     const issue = issues[seen.current++ % issues.length];
     model.select(issue.kind==="kink" ? {point:issue.point} : {section:issue.section,t:.5});
@@ -34,6 +35,7 @@ export default function TrackStudio({active,panel,controls,...installation}:
     <div className={styles.work}>
       <div className={styles.stage}>
         <PlanView model={model}/>
+        <StudioViewBar model={model}/>
         <div className={styles.bar}>
           {problem && <button className={styles.warning} onClick={visit}
             title="Select the next place to fix (N)">{issues.length} {issues.length===1 ? "problem" : "problems"}</button>}
@@ -41,13 +43,13 @@ export default function TrackStudio({active,panel,controls,...installation}:
             <button aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={()=>travel("undo")}><Icon name="undo"/></button>
             <button aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={()=>travel("redo")}><Icon name="redo"/></button>
           </div>
-          {!panelOpen && <button className={styles.show} aria-label="Show view panel" title="Show view panel"
-            onClick={()=>setPanelOpen(true)}><Icon name="panelOpen"/><span>View</span></button>}
+          {!panelOpen && <button className={styles.show} aria-label="Show info panel" title="Show info panel"
+            onClick={()=>setPanelOpen(true)}><Icon name="panelOpen"/><span>Info</span></button>}
         </div>
         {!model.design && <LayoutBar model={model}/>}
       </div>
       <ElevationView model={model}/>
     </div>
-    {panelOpen && <StudioViewPanel model={model} preview={preview} collapse={()=>setPanelOpen(false)}/>}
+    {panelOpen && <StudioInfoPanel model={model} collapse={()=>setPanelOpen(false)}/>}
   </div>;
 }

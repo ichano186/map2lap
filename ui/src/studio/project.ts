@@ -3,6 +3,7 @@ import {count, next, type Layout} from "./layout";
 import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
 import {worlds} from "../designCatalog";
 import {validEdges} from "./edges";
+import {GRADE} from "./grades";
 import {DESIGN_LIMITS,LAYER_NAMES} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 
@@ -78,6 +79,7 @@ export function validate(value: unknown): Layout {
       typeof plan.closed !== "boolean" || !valid(plan.width, ...WIDTH) || !Array.isArray(plan.nodes) ||
       plan.nodes.length > MAX_NODES || !Number.isSafeInteger(plan.nextId) || plan.nextId < 1 ||
       !Array.isArray(plan.levels) || plan.levels.length > MAX_LEVELS) throw invalid;
+  if (plan.maxGrade !== undefined && !valid(plan.maxGrade, ...GRADE)) throw invalid;
   const land = plan.terrain;
   if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) || !validLand(land,TERRAIN_LIMITS))) throw invalid;
   const design=plan.fastDesign;

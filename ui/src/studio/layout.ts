@@ -25,6 +25,7 @@ export interface Layout extends TrackShape {
   version: 1;
   name: string;
   nextId: number;
+  maxGrade?: number; // percent, while the grade is locked
   terrain?: TerrainSettings;
   fastDesign?: FastDesign;
 }

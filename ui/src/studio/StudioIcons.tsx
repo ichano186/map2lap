@@ -27,6 +27,13 @@ const paths = {
   fold: "m6 15 6-6 6 6",
   unfold: "m6 9 6 6 6-6",
   trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15 M10 10v7m4-7v7",
+  heights: "M12 3v18 M8 7l4-4 4 4 M8 17l4 4 4-4 M3 3h3 M3 12h3 M3 21h3",
+  terrain: "M2 20 9 7l4 7 3-5 6 11z",
+  grid: "M3 5h18v14H3z M3 12h18 M9 5v14 M15 5v14",
+  moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z",
+  lock: "M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4",
+  unlock: "M5 11h14v10H5z M8 11V7a4 4 0 0 1 7.6-1.7",
+  flatten: "M2 7q5-6 10 0t10 0 M2 17h20",
   location: "M12 2v4m0 12v4M2 12h4m12 0h4 M19 12a7 7 0 1 1-14 0 7 7 0 1 1 14 0",
 };
 

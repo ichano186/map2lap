@@ -397,7 +397,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     edges.geometry.setAttribute("color",guide.geometry.getAttribute("border"));
     edges.geometry.setIndex(new THREE.BufferAttribute(lines,1));
     const box = course.geometry.boundingBox!;
-    const extent = box.getSize(new THREE.Vector3()).length();
+    // Without a road the ground reaches past the edges of the starting view.
+    const extent = surface.parts.length ? box.getSize(new THREE.Vector3()).length() : 500;
     const centre = box.getCenter(new THREE.Vector3());
     const cell = tickStep(Math.max(1,extent/24));
     if (changed) {

@@ -2,16 +2,18 @@ import {useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef,
 import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import type {Controls} from "../editor/scene/controls";
 import {settle} from "./arcs";
+import {sectionAt} from "./curves";
 import {cut, drop, gaps, merge, mergeable} from "./cut";
 import type {Sides} from "./edges";
 import {edgeStrips} from "./roadEdges";
+import {holdLevel} from "./grades";
 import {problems} from "./joints";
 import {blank, cornerOf, count, isLap, remove, trace, type Layout, type Level} from "./layout";
 import {ribbon} from "./road";
 import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
 import {terrainFor} from "./landscape";
-import {dropLevel, profile} from "./profile";
+import {dropLevel, profile, setLevel} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
 
 export type Selection = {point: number} | {section: number; t: number} | {level: Level} | null;
@@ -75,7 +77,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const [heightMode, setHeightMode] = useStored("map2lap.studio.elevation","on",["on","off"] as const);
   const [gridMode, setGridMode] = useStored("map2lap.studio.heightGrid","on",["on","off"] as const);
   const [designMode,setDesignMode]=useState(false);
-  const [layout3D,setLayout3D]=useState(false);
+  const [layoutView,setLayoutView]=useStored("map2lap.studio.view","3d",["3d","plan"] as const);
   const [design3D,setDesign3D]=useState(true);
   const [night,setNight]=useState(false);
   const [designHeights,setDesignHeights]=useState(false);
@@ -93,9 +95,9 @@ export function useStudio(active: boolean,controls:Controls) {
   const issues = useMemo(() => problems(shape, road, surface), [shape, road, surface]);
   const strips = useMemo(() => edgeStrips(surface, plan.fastDesign), [surface, plan.fastDesign]);
   const design=designMode && !!road.length;
-  const preview3D=design ? design3D : layout3D;
+  const preview3D=design ? design3D : layoutView==="3d";
   const missing = useMemo(() => gaps(shape), [shape]);
-  const setPreview3D=design ? setDesign3D : setLayout3D;
+  const setPreview3D=(on:boolean)=>design ? setDesign3D(on) : setLayoutView(on ? "3d" : "plan");
   const showTerrain=!!road.length && (design || terrainVisible);
   const terrain=terrainFor(plan);
   const showHeights=design ? designHeights : heightMode==="on";
@@ -208,6 +210,20 @@ export function useStudio(active: boolean,controls:Controls) {
     if (done && change(done.plan)) select({section:done.section,t:.5});
   };
 
+  /** The layout with a mark at this height, or as close to it as the locked grade allows. */
+  const raise = (i: number, t: number, h: number) => {
+    const key = elevation.knots.find(k => k.node === plan.nodes[i].id && k.t === t);
+    const held = holdLevel(plan,road,plan.maxGrade,{i,t,h},key);
+    if (Math.abs(held-h) > .001) notice("Held at "+Number(held.toFixed(1))+" m","Higher or lower would be steeper than "+plan.maxGrade+"%.");
+    return setLevel(plan,i,t,held);
+  };
+  /** Select the road at a distance from the start and point at the spot. */
+  const show = (s: number) => {
+    const {i,t} = sectionAt(road,s);
+    select({section:i,t});
+    setCursor(s);
+  };
+
   const saveAfterBlur = useEffectEvent(()=>download(timeline.saved));
   const keyboard = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target as HTMLElement;
@@ -238,6 +254,6 @@ export function useStudio(active: boolean,controls:Controls) {
   return {plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
-    canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, closed:isLap(plan)};
+    canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, show, closed:isLap(plan)};
 }
 export type Studio = ReturnType<typeof useStudio>;

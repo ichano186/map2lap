@@ -9,6 +9,7 @@ import {foldEnds, jointAngle, smoothJoint} from "./joints";
 import {crossSection, patchPoint, patchSection, pointNumber, setStart, trace, type Layout} from "./layout";
 import {BANK, CORNER, WIDTH} from "./project";
 import type {WheelKeys} from "../editor/types";
+import {lean} from "./selectionInfo";
 import {setLength, setRadius} from "./sizes";
 import {NumberBox} from "./StudioFields";
 import {Icon} from "./StudioIcons";
@@ -44,9 +45,6 @@ export function turned(plan:Layout, at:{point:number; section:number; edges?:Sid
 
 const MergeAction = ({model}: {model:Studio}) => <ToolAction label="Merge" shortcut="J" disabled={!model.canMerge} onClick={model.join}
   hint="Join the two sections that meet here into one, or close a gap (J)"/>;
-
-/** How far the road leans and which side is higher. Pure. */
-export const lean = (bank:number) => Number(Math.abs(bank).toFixed(2))+"°"+(bank ? bank>0 ? " left up" : " right up" : "");
 
 function PointActions({model}: {model:Studio}) {
   const {plan,road,closed,change,select,selectedNode:i} = model;
