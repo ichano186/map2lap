@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 
 from app.paths import ROOT
-from track import kn5, songalpine, songalpinepit, songbuild, songstructures
+from track import kn5, songalpine, songalpinepit, songbuild, songcache, songstructures
 
 # Photo, metres per repeat, the colour its mean is brought to and how much of its own colour variation stays.
 SURFACES = {"red": ("WoodSiding012", 2.4, (122, 30, 25), .35), "ochre": ("WoodSiding012", 2.4, (158, 104, 42), .35),
@@ -91,12 +91,14 @@ def _painted(key):
 
 
 @lru_cache(maxsize=None)
+@songcache.stored
 def _colour(key):
     """_painted as DDS. Pure."""
     return _dds(_painted(key))
 
 
 @lru_cache(maxsize=None)
+@songcache.stored
 def _normal(scan):
     """A scan's DirectX normal map as DDS. Pure."""
     return _dds(_photo(scan, "NormalDX"))

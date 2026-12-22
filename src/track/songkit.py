@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 from app.paths import ROOT
-from track import kn5, songalpine, songalpinepit, songbuild, songstructures
+from track import kn5, songalpine, songalpinepit, songbuild, songcache, songstructures
 
 SWATCHES = (16, 8)  # columns, rows
 # Pixels of a photo. A repeat spans about two metres, so this is two millimetres each: finer than a driver sees.
@@ -37,9 +37,22 @@ def png(pixels):
 
 
 @lru_cache(maxsize=None)
+@songcache.stored
 def normal(scan):
     """The scan's DirectX normal map as DDS. Pure."""
     return songalpine.mipped(png(photo(scan, "NormalDX")))
+
+
+def tinted(scan, mean):
+    """A scan's photo brought to the mean colour (None: its own): float RGB. Pure."""
+    pixels = photo(scan, "Color")
+    return pixels if mean is None else pixels*(np.array(mean)/pixels.mean(axis=(0, 1)))
+
+
+@songcache.stored
+def coloured(scan, mean):
+    """tinted as DDS. Pure."""
+    return songalpine.mipped(png(tinted(scan, mean)))
 
 
 def joined(parts):
@@ -137,13 +150,13 @@ class Kit:
     def tinted(self, key):
         """The photo of a SURFACES entry brought to its colour: float RGB. Pure."""
         scan, _, mean, _ = self.surfaces[key]
-        pixels = photo(scan, "Color")
-        return pixels if mean is None else pixels*(np.array(mean)/pixels.mean(axis=(0, 1)))
+        return tinted(scan, mean)
 
     def colour(self, key):
         """A SURFACES entry for the track, as DDS, made once."""
         if key not in self._colours:
-            self._colours[key] = songalpine.mipped(png(self.tinted(key)))
+            scan, _, mean, _ = self.surfaces[key]
+            self._colours[key] = coloured(scan, mean)
         return self._colours[key]
 
     def picture(self, key):
