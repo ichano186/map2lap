@@ -44,6 +44,7 @@ export interface InstanceCell {
   z:number;
   radius:number;
   extent:number;
+  minRange?:number;
 }
 export interface InstanceBatch {layer?:DesignLayer;key:string; cells:InstanceCell[]; matrices:Float32Array}
 export interface SceneryPacket {batches:InstanceBatch[]; trees:number; count:number}

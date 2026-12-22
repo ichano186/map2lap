@@ -33,6 +33,8 @@
 .block, .stack { display: flex; flex-direction: column; gap: 10px; }
 .block { border-top: 1px solid var(--line); padding-top: 14px; }
 .stack { gap: 5px; }
+.terrainMode button { padding: 7px 2px; font-size: 13px; }
+.terrainMode button[aria-pressed=true] { color: var(--accent); }
 .stack input[type=range] { margin: 2px 0; cursor: pointer; }
 .shapes { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 4px; }
 .shapes button { padding: 6px 1px; gap: 4px; flex-direction: column; font-size: 12px; font-weight: 550; color: var(--muted); }

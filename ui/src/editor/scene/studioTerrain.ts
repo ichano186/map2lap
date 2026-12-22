@@ -2,12 +2,12 @@ import * as THREE from "three";
 import {studioWorker} from "../../studio/offline";
 import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
 import type {FastDesign} from "../../studio/fastDesign";
-import type {TerrainSettings} from "../../studio/landscape";
+import type {TerrainOptions} from "../../studio/landscape";
 import {roadFinish} from "./studioMaterials";
 import type {Ribbon} from "../../studio/road";
 import type {TerrainJob,TerrainMesh,TerrainResult} from "../../studio/terrain.worker";
 import {worlds} from "../../designCatalog";
-import {colours} from "../../studio/terrainPalette";
+import {colours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
 import {studioShells} from "./studioShells";
 import {studioScenery} from "./studioScenery";
 
@@ -109,6 +109,8 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
             vec2 bumps=texture2D(normalR,p.xz/metres.r).rg*layers.r+texture2D(normalG,p.xz/metres.g).rg*layers.g
               +texture2D(normalB,p.xz/metres.b).rg*layers.b+texture2D(normalA,p.xz/metres.a).rg*layers.a;
             relief.xz=(bumps*2.-1.)*vec2(1.,-1.);
+          } else if (layers.a>0.) {
+            soil=layers.rgb*mix(vec3(1.),soil,${PLANET_DETAIL});
           }
           colour=soil*(.82+.14*level+.21*meadows+.12*(grain-.5));
           if (wallMetres>0.) {
@@ -139,13 +141,22 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
 }
 
 /** Expose a cut edge down to a common base, without sharing normals with the grass. Pure. */
-function soilGeometry({positions,rim}:TerrainMesh,bottom:number) {
-  const pos=new Float32Array(rim.length*9), colours=new Float32Array(pos.length);
+function soilGeometry({positions,rim,hull,tint}:TerrainMesh,bottom:number) {
+  if (hull) {
+    const geometry=new THREE.BufferGeometry(),colours=new Float32Array(hull.position.length);
+    const colour=hull.material.colour!.slice(0,3);
+    for (let i=0;i<colours.length;i+=3) colours.set(colour,i);
+    geometry.setAttribute("position",new THREE.BufferAttribute(hull.position,3));
+    geometry.setAttribute("normal",new THREE.BufferAttribute(hull.normal,3));
+    geometry.setAttribute("color",new THREE.BufferAttribute(colours,3));
+    geometry.setIndex(new THREE.BufferAttribute(hull.indices,1));
+    return geometry;
+  }
+  const pos=new Float32Array(rim.length*9), colours=rimColours(rim,tint);
   const indices=new Uint32Array(rim.length*12);
   for (let i=0;i<rim.length;i++) {
     const j=rim[i]*3, x=positions[j], y=positions[j+1], z=positions[j+2];
     pos.set([x,y,z, x,y-1.6,z, x,bottom,z],i*9);
-    colours.set([.11,.12,.064, .14,.095,.055, .029,.025,.023],i*9);
     const a=3*i,b=3*((i+1)%rim.length);
     indices.set([a,a+1,b,b,a+1,b+1, a+1,a+2,b+1,b+1,a+2,b+2],i*12);
   }
@@ -171,7 +182,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const shells=studioShells(scenery.paints);
   group.add(top,soil,lane,scenery.group,shells.group);
   group.visible=false;
-  type Request={surface:Ribbon;settings:TerrainSettings;memoryGb:number;design?:FastDesign};
+  type Request={surface:Ribbon;settings:TerrainOptions;memoryGb:number;design?:FastDesign};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
@@ -194,6 +205,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   function send(next:Request) {
     const {surface,settings,memoryGb,design}=next;
     const reuse=last && surface===last.surface && last.settings.width===settings.width &&
+      ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       layout(last.design)===layout(design);
     const guide=reuse ? undefined : {parts:surface.parts,length:surface.length};
     worker.postMessage({surface:guide,settings,memoryGb,design} satisfies TerrainJob);
@@ -240,7 +252,9 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute("position",new THREE.BufferAttribute(data.positions,3));
     geometry.setAttribute("verge",new THREE.BufferAttribute(data.distances,1));
-    geometry.setAttribute("weights",new THREE.BufferAttribute(data.weights ?? new Float32Array(data.distances.length*4),4));
+    // Four photos need blend weights. Single-photo planets use the same attribute for display RGB.
+    const surface=data.weights ?? data.tint ?? new Float32Array(data.distances.length*4);
+    geometry.setAttribute("weights",new THREE.BufferAttribute(surface,4,!!data.tint));
     geometry.setIndex(new THREE.BufferAttribute(data.triangles,1));
     if (data.normal) geometry.setAttribute("normal",new THREE.BufferAttribute(data.normal,3));
     else geometry.computeVertexNormals();
@@ -288,7 +302,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     get sky() { return sky; },
     get road() { return road.map ? road : null; },
     plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=!value; },
-    update(surface:Ribbon,settings:TerrainSettings,memoryGb:number,design?:FastDesign) {
+    update(surface:Ribbon,settings:TerrainOptions,memoryGb:number,design?:FastDesign) {
       const next={surface,settings,memoryGb,design};
       if (!busy && samePlacement(next)) { last=next; showLayers(); return; }
       canvas.dataset.terrain="pending";

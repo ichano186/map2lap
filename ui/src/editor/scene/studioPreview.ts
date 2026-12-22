@@ -5,7 +5,7 @@ import type {Vec} from "../../studio/curves";
 import type {Ribbon} from "../../studio/road";
 import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, STRIPS} from "../../studio/pavement";
 import {tickStep, type Camera} from "../../studio/drawing";
-import type {TerrainSettings} from "../../studio/landscape";
+import type {TerrainOptions} from "../../studio/landscape";
 import type {FastDesign} from "../../studio/fastDesign";
 import {studioTerrain} from "./studioTerrain";
 
@@ -411,7 +411,7 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
       if (!plan && autoFit && current) fit();
       else render();
     },
-    terrain(surface:Ribbon,settings:TerrainSettings|null,memoryGb:number,design?:FastDesign) {
+    terrain(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign) {
       if (!settings) {
         if (!land) return;
         removeTerrain();

@@ -1,4 +1,5 @@
 import type {SongDesign} from "../musicSettings";
+import type {GeneratedTerrain} from "./landscape";
 
 export const LAYER_NAMES={
   vegetation:"Vegetation",buildings:"Buildings",animals:"Animals",rocks:"Rocks",props:"Props",aircraft:"Aircraft",
@@ -12,6 +13,8 @@ export interface FastDesign {
   seed: number;
   density: number;
   roadside: boolean;
+  generated?: GeneratedTerrain;
+  savedTerrains?: Partial<Record<SongDesign,GeneratedTerrain>>;
   /** Older projects show all layers. Store only explicit exclusions. */
   hidden?: DesignLayer[];
 }

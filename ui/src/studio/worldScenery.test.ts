@@ -1,0 +1,333 @@
+import {expect,test} from "bun:test";
+import {medina,worldIds,type SongDesign} from "../designCatalog";
+import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
+import {worldDefaults,type GeneratedTerrain} from "./landscape";
+import {add,blank,movePoint,trace} from "./layout";
+import {profile} from "./profile";
+import {ribbon} from "./road";
+import {scenery,terrainSampler,type Placement} from "./scenery";
+import {worldModels,type ModelSizes} from "./sceneryCatalog";
+import {shapeTerrain,terrainSites} from "./terrain";
+import {planetField} from "./worldRelief";
+
+const plan=add(blank(),[{x:0,y:0},{x:350,y:0},{x:800,y:0}]);
+const path=trace(plan),road=ribbon(plan,path,profile(plan,path));
+const bank:ModelSizes={};
+for (const world of worldIds) for (const key of worldModels(world)) bank[key]={size:[5,8,4],bottom:-2};
+bank["orbit/station"]={size:[464,471,307],bottom:-229};
+bank["ice:arch"]={size:[153,65,62],bottom:-8};
+bank["lava:caldera"]={size:[438,204,437],bottom:-28};
+
+function landscape(world:SongDesign,params:Partial<GeneratedTerrain>={}) {
+  const generated={...worldDefaults(world),...params};
+  const design={...DEFAULT_DESIGN,world,generated,roadside:false};
+  const sites=terrainSites(road,generated.width,design);
+  const mesh=shapeTerrain(sites,generated);
+  const sample=(change:Partial<FastDesign>={},cap=Infinity)=>scenery(sites,mesh,{...design,...change},bank,cap);
+  const all=sample(),distance=({x,z}:Placement)=>sites.nearest(x,z).d;
+  const group=(pattern:RegExp)=>all.filter(item=>pattern.test(item.key));
+  const band=(pattern:RegExp,near:number,far:number)=>{
+    const matches=group(pattern);
+    expect(matches.length).toBeGreaterThan(0);
+    expect(matches.every(p=>distance(p)>=near && distance(p)<=far)).toBe(true);
+    return matches;
+  };
+  return {all,design,sample,group,distance,band,ground:terrainSampler(mesh)};
+}
+
+test("Space places a tilted belt on both sides beyond the deck and preserves a clear driving corridor",()=>{
+  const {group,ground,distance,all}=landscape("space");
+  const rocks=group(/^orbit\/rock/);
+  expect(rocks.length).toBeGreaterThan(28);
+  expect(rocks.every(p=>distance(p)>100 && ground(p.x,p.z)===null)).toBe(true);
+  for (const sign of [-1,1]) {
+    expect(rocks.some(p=>sign*p.z>100)).toBe(true);
+    expect(rocks.some(p=>sign*p.h>20)).toBe(true);
+  }
+  expect(group(/^orbit\/(station|monolith)$/)).toHaveLength(2);
+  const flat=landscape("space",{relief:0});
+  expect(flat.group(/^orbit\/rock/).every(p=>Math.abs(p.h)<.001)).toBe(true);
+  const near=landscape("space",{scale:300});
+  expect(Math.max(...near.group(/^orbit\/rock/).map(distance))).toBeLessThan(Math.max(...rocks.map(distance)));
+  expect(landscape("space",{seed:2}).all).not.toEqual(all);
+});
+
+test("increasing Space density extends the asteroid belt without rolling another one",()=>{
+  const {sample}=landscape("space");
+  const belt=(density:number)=>sample({density}).filter(p=>p.key.startsWith("orbit/rock"));
+  const base=belt(100),rich=belt(150),full=belt(200);
+  expect(rich.length).toBeGreaterThan(base.length);
+  expect(full.length).toBeGreaterThan(rich.length);
+  expect(rich.slice(0,base.length)).toEqual(base);
+  expect(full.slice(0,rich.length)).toEqual(rich);
+});
+
+test("City puts a street front ahead of a rectilinear skyline of taller blocks",()=>{
+  const {band,group,design,sample}=landscape("city");
+  const buildings=band(/^towers#/,40,280);
+  expect(buildings.every(p=>Math.abs(Math.sin(p.yaw*2))<.0001)).toBe(true);
+  // The tower and residential grids cover the same area. Leave most of the
+  // area for the low-rise plots, trees and cross streets at normal density.
+  const area=2*road.length*(design.generated.width-40),pitch=design.generated.scale/3;
+  expect(buildings.length*pitch**2).toBeLessThan(area*.5);
+  const busy=sample({density:200}).filter(p=>p.key.startsWith("towers#"));
+  expect(busy.length).toBeGreaterThan(buildings.length*1.3);
+  expect(group(/^shophouses#/).some(p=>Math.abs(p.z)<22)).toBe(true);
+  band(/^tree\/maple$/,4,240);
+});
+
+test("City leaves room for both overpass wings through a tunnel, even with the gates hidden",()=>{
+  const design={...DEFAULT_DESIGN,world:"city",generated:worldDefaults("city"),hidden:["gates"]} satisfies FastDesign;
+  const plan=add(blank(),[{x:0,y:0},{x:600,y:0},{x:1500,y:0}]),path=trace(plan);
+  const sites=terrainSites(ribbon(plan,path,profile(plan,path)),design.generated.width,design);
+  const models:ModelSizes={...bank,"tree/maple":{size:[21.46,17.11,16.87],bottom:-.02}};
+  const land=shapeTerrain(sites,design.generated),items=scenery(sites,land,design,models);
+  const {spans}=sites.course!;
+  expect(spans.length).toBeGreaterThan(0);
+  const houses=items.filter(p=>p.layer==="buildings" || p.layer==="vegetation");
+  expect(houses.some(p=>sites.nearest(p.x,p.z).d<12)).toBe(true);
+  for (const {from,to} of spans) {
+    const inside=houses.filter(p=>p.x>=from && p.x<=to && sites.nearest(p.x,p.z).d<16);
+    expect(inside.length).toBe(0);
+    // Both ends of the crown have to clear the upper floors, not just the trunk.
+    const crowns=houses.filter(p=>p.layer==="vegetation" && p.x>=from && p.x<=to);
+    expect(crowns.length).toBeGreaterThan(0);
+    expect(crowns.every(p=>sites.nearest(p.x,p.z).d>=14.21+10.73*p.scale)).toBe(true);
+  }
+});
+
+test("density above 100% can still add City buildings when nearby streets share the same blocks",()=>{
+  const design={...DEFAULT_DESIGN,world:"city" as const,generated:worldDefaults("city"),roadside:false};
+  const plan=add({...blank(),closed:true},[{x:0,y:0},{x:510,y:0},{x:510,y:140},{x:0,y:140}]),path=trace(plan);
+  const sites=terrainSites(ribbon(plan,path,profile(plan,path)),design.generated.width,design);
+  const land=shapeTerrain(sites,design.generated),models={...bank};
+  for (const key of worldModels("city")) {
+    if (key.startsWith("towers#")) models[key]={size:[28,86,20],bottom:0};
+    else if (key.includes("#")) models[key]={size:[9,17,14],bottom:0};
+  }
+  const count=(density:number)=>scenery(sites,land,{...design,density},models).filter(p=>p.layer==="buildings").length;
+  expect(count(200)).toBeGreaterThan(count(100)*1.15);
+});
+
+test("the triangle slope is available even on a single-material planet",()=>{
+  const {ground}=landscape("ice");
+  const soil={rock:9,meadow:0,forest:1,slope:0};
+  const x=155.21,z=249.73;
+  const h=ground(x,z,soil)!;
+  const slope=Math.hypot(ground(x+.001,z)!-h,ground(x,z+.001)!-h)/.001;
+  expect(slope).toBeGreaterThan(.01);
+  expect(soil.slope).toBeCloseTo(slope,4);
+  expect(soil.rock+soil.forest).toBe(0);
+});
+
+test("the Tijuca canopy follows forest soil above the Morro neighbourhood",()=>{
+  const {band,ground,group}=landscape("favelas");
+  band(/^favelas:morro/,48,285);
+  const soil={rock:0,meadow:0,forest:0,slope:0};
+  const forest=band(/^tree\/(maple|ash|rio_embauba|rio_jucara)$/,55,470);
+  expect(forest.length).toBeGreaterThan(60);
+  expect(forest.some(p=>p.key==="tree/maple" && p.layer==="vegetation")).toBe(true);
+  expect(forest.every(p=>ground(p.x,p.z,soil)!==null && soil.rock<.12 && soil.forest>.25)).toBe(true);
+  expect(group(/^tree\/rio_embauba$/).length).toBeGreaterThan(group(/^tree\/rio_jucara$/).length);
+  expect(group(/^tree\/rio_jucara$/).length).toBeGreaterThan(0);
+  for (const role of ["rio_banana","shrub_flowers","jungle_bush"]) {
+    expect(band(new RegExp("^tree/"+role+"$"),2,50).every(p=>p.layer==="vegetation")).toBe(true);
+  }
+});
+
+test("the upper Morro terraces group distinct homes side by side, with a foot for each house",()=>{
+  const {band}=landscape("favelas");
+  const row=band(/^favelas:morro/,48,285);
+  const groups=new Map<number,Placement[]>();
+  for (const p of row) groups.set(p.yaw,[...groups.get(p.yaw) ?? [],p]);
+  const triples=[...groups.values()].filter(g=>g.length===3);
+  expect(triples.length).toBeGreaterThan(10);
+  for (const houses of triples) {
+    expect(new Set(houses.map(p=>p.key)).size).toBe(3);
+    const {x,z,yaw}=houses[0];
+    for (const p of houses) {
+      expect(Math.abs((p.x-x)*Math.sin(yaw)+(p.z-z)*Math.cos(yaw))).toBeLessThan(1.3);
+    }
+  }
+});
+
+test("a one-percent Favelas design leaves almost all hillside lots empty",()=>{
+  const {sample}=landscape("favelas");
+  const buildings=(density:number)=>sample({density}).filter(p=>p.layer==="buildings").length;
+  expect(buildings(1)).toBeLessThan(buildings(100)*.04);
+});
+
+test("after a layout edit, adjacent hillside houses have separate footprints and no corners over the road",()=>{
+  const design={...DEFAULT_DESIGN,world:"favelas" as const,generated:worldDefaults("favelas"),roadside:false};
+  const bent=movePoint(plan,1,{x:380,y:210}),path=trace(bent);
+  const sites=terrainSites(ribbon(bent,path,profile(bent,path)),design.generated.width,design);
+  const models={...bank};
+  for (const key of worldModels("favelas")) if (key.startsWith("favelas:")) {
+    models[key]={size:[6,14,9],bottom:-4};
+  }
+  const land=shapeTerrain(sites,design.generated);
+  const all=scenery(sites,land,design,models);
+  const houses=all.filter(p=>p.layer==="buildings");
+  expect(houses.length).toBeGreaterThan(80);
+  let collisions=0,unsafe=0;
+  for (const [i,p] of houses.entries()) {
+    const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
+    for (const u of [-3,3]) for (const v of [-4.5,4.5]) {
+      if (sites.nearest(p.x+p.scale*(c*u+s*v),p.z+p.scale*(c*v-s*u)).d<1.5) unsafe++;
+    }
+    for (let j=0;j<i;j++) {
+      const q=houses[j],x=q.x-p.x,z=q.z-p.z;
+      if (x*x+z*z>15*15) continue;
+      const a=Math.abs(Math.sin(p.yaw-q.yaw)),b=Math.abs(Math.cos(p.yaw-q.yaw));
+      const separate=(l:Placement,r:Placement)=>{
+        const c=Math.cos(l.yaw),s=Math.sin(l.yaw);
+        return Math.abs(x*c-z*s)>=3*l.scale+(3*b+4.5*a)*r.scale ||
+          Math.abs(x*s+z*c)>=4.5*l.scale+(3*a+4.5*b)*r.scale;
+      };
+      if (!separate(p,q) && !separate(q,p)) collisions++;
+    }
+  }
+  expect(unsafe).toBe(0);
+  expect(collisions).toBe(0);
+});
+
+test("a short Morro house keeps most of its facade above the uphill bank and both feet buried",()=>{
+  const design={...DEFAULT_DESIGN,world:"favelas" as const,generated:worldDefaults("favelas"),roadside:false};
+  const sites=terrainSites(road,design.generated.width,design);
+  const land=shapeTerrain(sites,design.generated),height=terrainSampler(land);
+  const models={...bank};
+  for (const key of worldModels("favelas")) if (key.startsWith("favelas:morro")) {
+    models[key]={size:[6,11,7],bottom:-8};
+  }
+  const houses=scenery(sites,land,design,models).filter(p=>p.key.startsWith("favelas:morro"));
+  expect(houses.length).toBeGreaterThan(20);
+  let exposed=0,buried=0;
+  for (const p of houses) {
+    const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
+    for (const u of [-3,0,3]) for (const v of [-3.5,0,3.5]) {
+      const y=height(p.x+p.scale*(c*u+s*v),p.z+p.scale*(c*v-s*u))!;
+      if (p.h-8*p.scale>y) exposed++;
+      if (y-p.h>p.scale) buried++;
+    }
+  }
+  expect(exposed).toBe(0);
+  expect(buried).toBe(0);
+});
+
+test("the medina has a second row and market stalls grouped at shopfronts, with open groves beyond",()=>{
+  const {band,distance,all}=landscape("morocco");
+  const keys=new Set([...medina.warm,...medina.cool].map(k=>"medina:"+k));
+  const houses=all.filter(p=>keys.has(p.key));
+  expect(houses.filter(p=>distance(p)>20 && distance(p)<33).length).toBeGreaterThan(10);
+  const stalls=band(/^souk:(spices|rugs|produce|ceramics)$/,2,10);
+  expect(stalls.every(p=>houses.some(q=>q.yaw===p.yaw && Math.hypot(p.x-q.x,p.z-q.z)<15))).toBe(true);
+  const dates=all.filter(p=>p.key.startsWith("tree/atlas_date") && distance(p)<38);
+  expect(dates.length).toBeGreaterThan(12);
+  expect(dates.some(p=>houses.every(q=>Math.hypot(q.x-p.x,q.z-p.z)>70))).toBe(true);
+});
+
+test("Morocco keeps valley palms on gentle, fertile oasis ground",()=>{
+  const {band,ground,distance,group}=landscape("morocco");
+  const palms=group(/^tree\/atlas_dateb?$/).filter(p=>distance(p)>=55);
+  expect(palms.length).toBeGreaterThan(0);
+  for (const role of ["atlas_date","atlas_dateb","acacia","olive","dry_shrub"]) {
+    const species=group(new RegExp("^tree/"+role+"$"));
+    expect(species.some(p=>distance(p)>=55)).toBe(true);
+    expect(species.every(p=>p.layer==="vegetation" && distance(p)<=270)).toBe(true);
+  }
+  band(/^(medina:aloe|souk:agave|souk:oleander|souk:broom)$/,15,280);
+  const soil={meadow:0,forest:0,slope:0};
+  expect(palms.every(p=>ground(p.x,p.z,soil)!==null && soil.slope<.32)).toBe(true);
+  expect(palms.filter(p=>ground(p.x,p.z,soil)!==null && soil.forest>.1).length).toBeGreaterThan(palms.length/2);
+});
+
+test("long Morocco roads have hill villages near the markets from the first to the last kilometre",()=>{
+  const design={...DEFAULT_DESIGN,world:"morocco" as const,generated:worldDefaults("morocco"),roadside:false};
+  const plan=add(blank(),[{x:0,y:0},{x:4000,y:0},{x:8000,y:0}]),path=trace(plan);
+  const sites=terrainSites(ribbon(plan,path,profile(plan,path)),design.generated.width,design);
+  const land=shapeTerrain(sites,design.generated),items=scenery(sites,land,design,bank);
+  const keeps=items.filter(p=>p.key==="medina:kasbah");
+  for (const x of [800,2400,4000,5600,7200]) {
+    expect(keeps.some(p=>Math.abs(p.x-x)<150)).toBe(true);
+  }
+});
+
+test("Desert keeps the main salt pans clear of large mesas",()=>{
+  const {band,design}=landscape("desert");
+  const dry=planetField(design.generated);
+  expect(band(/^wasteland:(mesa|butte|ridgeback)$/,155,520).every(p=>dry(p.x,p.z)>=-.875)).toBe(true);
+  band(/^wasteland:(pump|column|tank|still|flare)$/,10,135);
+});
+
+test("Ice and Alien use the original distance bands from the design catalogue",()=>{
+  const ice=landscape("ice"),alien=landscape("alien");
+  ice.band(/^ice:arch$/,170,315);
+  ice.band(/^ice:rubble$/,55,93);
+  ice.band(/^polar:station$/,55,180);
+  alien.band(/^mycelium:canopy$/,125,385);
+  alien.band(/^mycelium:spire$/,76,164);
+  alien.band(/^mycelium:nursery$/,55,105);
+});
+
+test("Lava reserves the distant apron for calderas and puts short ridges near the road",()=>{
+  const {band}=landscape("lava");
+  band(/^lava:caldera$/,200,510);
+  band(/^lava:ridge$/,55,105);
+  band(/^lava:scoria$/,55,97);
+});
+
+test("Jungle separates the near villages, forest floor and higher tree line",()=>{
+  const {band}=landscape("jungle");
+  band(/^rainforest:(hall|longhouse|lodge|market|granary|roundhouse)$/,5,50);
+  band(/^jungle:grass$/,57,96);
+  band(/^jungle:banyan$/,92,158);
+  band(/^jungle:grove$/,156,520);
+});
+
+test("Norway keeps the houses down by the road, trees below the bare tops and boulders off the verge",()=>{
+  const {band,group,distance,ground}=landscape("norway");
+  const homes=band(/^norway:(cottage|villa)/,5,60);
+  expect(homes.length).toBeGreaterThan(8);
+  expect(group(/^norway:church$/).length).toBeLessThanOrEqual(1);
+  band(/^norway:barn$/,20,130);
+  band(/^norway:boulders/,8,240);
+  const trees=group(/^tree\/spruce/);
+  expect(trees.length).toBeGreaterThan(100);
+  const soil={rock:0,meadow:0,forest:0,slope:0};
+  for (const p of trees) {
+    ground(p.x,p.z,soil);
+    expect(soil.rock).toBeLessThanOrEqual(.14);
+    expect(p.h).toBeLessThan(210);
+    expect(distance(p)).toBeLessThanOrEqual(420);
+  }
+});
+
+test("Ocean puts kelp on shallow reefs and turns a school together above the seabed",()=>{
+  const {band,group,ground,sample}=landscape("ocean");
+  band(/^ocean:kelp$/,50,100);
+  band(/^ocean:spire$/,205,515);
+  const fish=group(/^ocean:sardine$/);
+  expect(fish.length).toBeGreaterThanOrEqual(36);
+  expect(fish.length%36).toBe(0);
+  expect(fish.slice(0,36).every(p=>p.yaw===fish[0].yaw && Math.hypot(p.x-fish[0].x,p.z-fish[0].z)<45)).toBe(true);
+  expect(fish.every(p=>p.h>(ground(p.x,p.z) ?? 0)+5)).toBe(true);
+  for (const limit of [157,325,403]) {
+    const some=sample({},limit);
+    expect(some.filter(p=>p.key==="ocean:sardine").length%36).toBe(0);
+    expect(some.filter(p=>p.key==="ocean:shoal").length%14).toBe(0);
+    expect(some.some(p=>p.key==="ocean:kelp")).toBe(true);
+  }
+});
+
+test("generated placements use catalogued models, independent visibility and the existing memory budget",()=>{
+  for (const world of worldIds.filter(w=>w!=="alpine")) {
+    const {all,sample}=landscape(world);
+    const keys=worldModels(world);
+    expect(all.length).toBeGreaterThan(20);
+    expect(all.every(p=>keys.has(p.key) && p.layer && p.scale>0 && Number.isFinite(p.x+p.h+p.z+p.scale+p.yaw))).toBe(true);
+    const hidden=all[0].layer!;
+    expect(sample({hidden:[hidden]})).toEqual(all.filter(p=>p.layer!==hidden));
+    expect(sample({density:0})).toHaveLength(0);
+    expect(sample({density:200},64).length).toBeLessThanOrEqual(64);
+  }
+});

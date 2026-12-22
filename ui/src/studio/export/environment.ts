@@ -2,7 +2,8 @@ import {worlds,type SongDesign} from "../../designCatalog";
 import {panorama} from "../terrainPalette";
 import {roadAt} from "../designCourse";
 import {modelLayers} from "../designLayers";
-import {placementRandom} from "../scenery";
+import {generatedTerrain} from "../landscape";
+import {placementRandom} from "../scenerySites";
 import {decodeBytes,type Mesh,type Scene} from "./scene";
 
 interface Recipe {config:string;assets:Record<string,string>}
@@ -20,7 +21,15 @@ export function backdrop({plan,bounds,meshes}:Scene):Mesh|undefined {
   for (const {position:p} of meshes[1].parts) for (let k=1;k<p.length;k+=3) {
     low=Math.min(low,p[k]); high=Math.max(high,p[k]);
   }
-  const cy=(low+high)/2,r=Math.hypot((x1-x0)/2+750,(z1-z0)/2+750,(high-low)/2+750);
+  const cy=(low+high)/2;
+  let r=Math.hypot((x1-x0)/2+750,(z1-z0)/2+750,(high-low)/2+750);
+  // The orbit can extend kilometres beyond the edge of the deck. Include the
+  // outermost visibility sphere and leave room for the chords of the sky mesh.
+  if (generatedTerrain(plan.fastDesign)?.form==="space") {
+    for (const {cells} of meshes) for (const c of cells ?? []) {
+      r=Math.max(r,1.01*(Math.hypot(c.x-cx,c.h-cy,c.z-cz)+c.radius));
+    }
+  }
   const position:number[]=[],normal:number[]=[],uv:number[]=[],indices:number[]=[];
   for (let i=0;i<=v;i++) for (let j=0;j<=u;j++) {
     const phi=Math.PI*i/v,theta=Math.PI*2*j/u,idx=i*(u+1)+j,next=idx+u+1;

@@ -13,11 +13,12 @@ function strip(plan:Layout) {
 
 const route = add(blank(),[{x:0,y:0},{x:120,y:0},{x:240,y:0}]);
 const flat:TerrainSettings = {...DEFAULT_TERRAIN,width:60,form:"flat"};
+const rock={layers:[],cliff:{texture:"rock",metres:36}};
 
 test("Fast Design carves steep rock without moving the verge, bed or outer wall or opening a seam",()=>{
   const settings:TerrainSettings={...flat,width:145,form:"ridges",relief:110,scale:95};
   const sites=terrainSites(strip(route),settings.width);
-  const base=shapeTerrain(sites,settings), land=shapeTerrain(sites,settings,true);
+  const base=shapeTerrain(sites,settings), land=shapeTerrain(sites,settings,rock);
   expect(land.positions.length).toBeGreaterThan(base.positions.length);
   expect(land.cliffStart).toBeLessThan(land.bedStart);
   const bed=base.distances.indexOf(-1), after=land.distances.indexOf(-1);
@@ -43,9 +44,9 @@ test("Fast Design carves steep rock without moving the verge, bed or outer wall 
     return [...edges].sort((a,b)=>a-b);
   }
   expect(boundary(land)).toEqual(boundary(base));
-  expect(shapeTerrain(sites,settings,true).positions).toEqual(land.positions);
+  expect(shapeTerrain(sites,settings,rock).positions).toEqual(land.positions);
   expect(shapeTerrain(sites,settings).positions).toEqual(base.positions);
-  expect(shapeTerrain(sites,flat,true).positions).toEqual(shapeTerrain(sites,flat).positions);
+  expect(shapeTerrain(sites,flat,rock).positions).toEqual(shapeTerrain(sites,flat).positions);
 });
 
 test("the browser reproduces Song Tracks rock displacement in metres for both signs of coordinates",async ()=>{

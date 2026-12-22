@@ -1,4 +1,5 @@
 import type {SongDesign} from "../musicSettings";
+import {ease,field} from "./alpine";
 import {clamp} from "./curves";
 import {noise,smooth} from "./landscape";
 import type {ShapedLand} from "./terrainCliffs";
@@ -29,9 +30,41 @@ export function normals(p:Float32Array,t:Uint32Array) {
   return n;
 }
 
+/** Weights for sand, rock, scree and palm groves along a dry riverbed as in songatlas. Pure. */
+function atlas(x:number,z:number,d:number,slope:number,seed:number,rib:number) {
+  const rock=ease((slope-.52)/.40);
+  const channel=Math.abs(field(x,z,245,seed+20)+.24*field(x,z,66,seed+21)-.62);
+  const wash=ease((.092-channel)/.065);
+  const scree=(1-rock)*Math.max(wash,ease((slope-.24-.13*rib)/.34));
+  const fertile=ease((field(x,z,205,seed+22)-.44)/.28);
+  const bank=ease((.25-channel)/.15)*ease((250-d)/90);
+  const garden=ease((field(x,z,330,seed+23)-.62)/.20);
+  const water=Math.max(bank*fertile,garden*ease((235-d)/100));
+  const grove=(1-rock-scree)*water*ease((.37-slope)/.19);
+  return [Math.max(0,1-rock-scree-grove),rock,scree,grove];
+}
+
+/** Song Tijuca's heavier wet earth near the road and forest floor off the steep domes. Pure. */
+function tijuca(x:number,z:number,d:number,slope:number,seed:number) {
+  const rock=ease((slope-.76+.13*(field(x,z,45,seed+20)-.5))/.39);
+  const soil=ease((field(x,z,94,seed+21)+.24*field(x,z,28,seed+22)-.79)/.34);
+  const earth=(1-rock)*Math.max(.72*soil,.6*ease((40-d)/25));
+  const forest=(1-rock-earth)*ease((field(x,z,186,seed+23)+.4*field(x,z,62,seed+24)-.24)/.42);
+  return [Math.max(0,1-rock-earth-forest),rock,earth,forest];
+}
+
+/** Snow, rock, shingle and thin snow as in songnorway. It slides off walls of about 45 degrees and stays
+ * longest in the gullies. Shingle lies only on a shore, and Studio's land has no water. Pure. */
+function norway(x:number,z:number,slope:number,seed:number,rib:number) {
+  const rock=ease((slope-.80+.20*rib+.30*(field(x,z,38,seed+20)-.5))/.34);
+  const thin=(1-rock)*ease((field(x,z,60,seed+21)+.5*slope+.25*field(x,z,14,seed+22)-.86)/.22);
+  return [1-rock-thin,rock,0,thin];
+}
+
 /** Song terrain mask in RGBA order. Rock replaces grass at 38–48 degrees, with scree below
  * and a dark forest floor on sheltered ground. Use the actual Studio shoulders as the datum. Pure. */
-export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32Array,seed:number) {
+export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32Array,seed:number,
+                             crest?:(x:number,z:number,d:number)=>number,world?:SongDesign) {
   const weights=new Float32Array(d.length*4);
   const rise=(v:number)=>smooth(clamp(v,0,1));
   let base=0,count=0;
@@ -39,12 +72,25 @@ export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32
   base/=count || 1;
   for (let i=0;i<d.length;i++) {
     const x=p[3*i],z=p[3*i+2],h=p[3*i+1]-base;
+    if (world==="favelas" || world==="morocco") {
+      const up=clamp(normal[3*i+1],.001,1),slope=Math.sqrt(1-up*up)/up;
+      const soil=world==="favelas" ? tijuca(x,z,d[i],slope,seed) : atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0);
+      weights.set(soil,4*i);
+      continue;
+    }
+    if (world==="norway") {
+      const up=clamp(normal[3*i+1],.001,1),slope=Math.sqrt(1-up*up)/up;
+      weights.set(norway(x,z,slope,seed,crest?.(x,z,d[i]) ?? 0),4*i);
+      continue;
+    }
     const angle=Math.acos(clamp(normal[3*i+1] ?? 1,0,1))*180/Math.PI;
     const jitter=noise(x/70,z/70,seed)*.5;
     const rock=Math.max(rise((angle+8*jitter-38)/10),.8*rise((h-420-60*jitter)/120));
     const fans=rise(.5+noise(x/120,z/120,seed+1)*1.6);
     const gravel=1-rise((d[i]-.3)/1.2);
-    const scree=(1-rock)*Math.max(gravel,rise((angle-26)/8)*fans,.7*rise((h-260)/80));
+    // Debris collects in erosion channels. Grass holds longer on the ribs between them.
+    const rib=crest?.(x,z,d[i]) ?? 0;
+    const scree=(1-rock)*Math.max(gravel,rise((angle-26-9*rib)/8)*fans,.7*rise((h-260-60*rib)/80));
     const belt=rise((d[i]-70)/40)*rise((280-h)/60)*rise((36-angle)/6);
     const forest=(1-rock-scree)*belt*rise(.5+4*(noise(x/330,z/330,seed+2)+.35*noise(x/110,z/110,seed+3)));
     weights[4*i]=Math.max(0,1-rock-scree-forest);

@@ -14,7 +14,7 @@ The browser workspace in New Track for drawing routes and circuits from scratch.
 stores the plan, width, banking, elevation, terrain and optional Fast Design in a local draft or a `.m2l.json` file.
 
 **Fast Design**
-A [Track Studio](docs/track-studio.md#fast-design) recipe that places Song Track scenery on the authored road and terrain. Its variation seed is independent of the hills.
+A [Track Studio](docs/track-studio.md#fast-design) recipe that fits Song Track scenery to an authored road. Each design can keep the manual terrain or generate its own landscape with a separate variation seed.
 
 **Editor**:
 The generator page’s 3D tab for inspecting and editing an installed KN5 track. Draft edits become track files on

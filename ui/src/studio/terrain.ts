@@ -1,11 +1,16 @@
 import Delaunator from "delaunator";
+import {terrainGrid} from "./alpine";
+import {generatedHeights} from "./worldRelief";
+import {planetColours} from "./planetColours";
+import {deckRing,spaceDeck} from "./spaceDeck";
 import {designCourse} from "./designCourse";
 import type {FastDesign} from "./fastDesign";
 import {clamp} from "./curves";
-import {reliefAt, smooth, type TerrainSettings} from "./landscape";
+import {generatedTerrain,reliefAt,smooth,type TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
-import {carveCliffs, type ShapedLand} from "./terrainCliffs";
+import {carveCliffs} from "./terrainCliffs";
 import {edgeField, regionalHeight, roadBoundary, type GroundPoint} from "./terrainField";
+import {layerWeights,normals,type TerrainSkin} from "./terrainSkin";
 
 /** Offset the convex footprint, including circuit interiors. Supporting lines keep the width
  * measured from the road edges. A 64-sided circle adds at most 0.13% at a rounded corner. Pure. */
@@ -26,11 +31,13 @@ function footprint(points:GroundPoint[],width:number) {
 }
 
 /** Distribute a staggered lattice inside the outer ring. Keep density bounded for imported tracks. Pure. */
-function landscapePoints(points:GroundPoint[],width:number,add:(x:number,z:number,rim:boolean)=>void) {
+function landscapePoints(points:GroundPoint[],width:number,detailed:boolean,add:(x:number,z:number,rim:boolean)=>void) {
   const {corners,bounds}=footprint(points,width);
   const {x0,z0,x1,z1}=bounds, w=x1-x0, h=z1-z0;
-  // Four metres resolves the shortest editable hills. Larger sites use at most about 32k samples.
-  const step=Math.max(4,Math.ceil(Math.sqrt(w*h/32000)),Math.ceil(Math.max(w,h)/400));
+  // The limestone steps need two samples per 10 m riser. Bound the interactive mesh
+  // on long passes while keeping the existing spacing of manual terrain unchanged.
+  const step=detailed ? Math.max(5,Math.ceil(Math.sqrt(w*h/120000)),Math.ceil(Math.max(w,h)/1000))
+    : Math.max(4,Math.ceil(Math.sqrt(w*h/32000)),Math.ceil(Math.max(w,h)/400));
   // Keep the staggered rows clear of horizontal wall segments just as we do on the left and right.
   const first=Math.ceil(z0/step+.4), last=Math.floor(z1/step-.4);
   // Keep sampling the rim even when no complete grid row fits beside a long straight.
@@ -90,13 +97,20 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     }
   }
   const rim:number[]=[];
-  const bounds=landscapePoints(points,width,(x,z,outer)=>{
+  const generated=generatedTerrain(design);
+  const space=generated?.form==="space";
+  if (space) deckRing(edges,width,(x,z)=>{
+    const {d,h}=nearest(x,z,true);
+    if (d>2.5) push(x,z,h,d);
+  });
+  const bounds=space ? footprint(points,width).bounds : landscapePoints(points,width,!!generated,(x,z,outer)=>{
     const {d,h}=nearest(x,z,true);
     if (outer) rim.push(distances.length);
     if (outer || d>2.5) push(x,z,h,d);
   });
-  const datum=regionalHeight(bounds,nearest);
-  const base=Float32Array.from(distances,(_,i)=>datum(coords[i*2],coords[i*2+1]));
+  const grid=generated && generated.form!=="space" ? terrainGrid(bounds,nearest,points) : undefined;
+  const datum=generated ? undefined : regionalHeight(bounds,nearest);
+  const base=datum ? Float32Array.from(distances,(_,i)=>datum(coords[i*2],coords[i*2+1])) : new Float32Array();
   const mesh=new Delaunator(new Float64Array(coords));
   const indices:number[]=[];
   const t=mesh.triangles;
@@ -137,30 +151,42 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     const i=points.length-2;
     indices.push(0,bed,1,1,bed,bed+1,i,i+1,i+bed,i+1,i+bed+1,i+bed);
   }
-  return {course,nearest,points,bounds,coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,bedStart,
+  return {course,nearest,points,bounds,coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }
 
 export type TerrainSites=ReturnType<typeof terrainSites>;
 
 /** Smoothly cut down or fill up from the undisturbed landscape to each banked shoulder. Pure. */
-export function shapeTerrain(sites:TerrainSites,settings:TerrainSettings,cliffs=false):ShapedLand {
+export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:TerrainSkin) {
+  if (settings.form==="space") return spaceDeck(sites,settings.width,settings.blend);
   const {coords,edgeHeight,base,distances,triangles,rim,bedStart}=sites;
   const positions=new Float32Array(distances.length*3);
+  const {height,crest}="enabled" in settings ? generatedHeights(sites.grid!,settings)
+    : {height:(x:number,z:number,_d:number,i:number)=>base[i]+reliefAt(x,z,settings),crest:undefined};
   for (let i=0;i<distances.length;i++) {
     const x=coords[i*2], z=coords[i*2+1], d=distances[i];
     let h=edgeHeight[i];
     if (d>0) {
-      const natural=base[i]+reliefAt(x,z,settings);
+      const natural=height(x,z,d,i);
       // The first two metres slope gently away, then grade the bank into the surrounding hills.
       h-=Math.min(2,d)*.025;
-      const reach=Math.max(settings.blend,Math.abs(natural-h)*1.25);
+      const reach=sites.grid ? settings.blend : Math.max(settings.blend,Math.abs(natural-h)*1.25);
       h+=(natural-h)*smooth(clamp((d-2)/reach,0,1));
     }
     positions[3*i]=x;
     positions[3*i+1]=h;
     positions[3*i+2]=z;
   }
-  const land={positions,triangles,distances,rim,bedStart,cliffStart:bedStart};
-  return cliffs ? carveCliffs(land,settings.seed) : land;
+  const top={positions,triangles,distances,rim,bedStart,cliffStart:bedStart};
+  const land=skin?.cliff ? carveCliffs(top,settings.seed) : top;
+  // Sample the finished triangles once. Farms, trees, the renderer and both exporters
+  // read the very same surface and meadow, rock, scree and forest proportions.
+  const normal=skin || sites.grid ? normals(land.positions,land.triangles.subarray(0,land.bedStart)) : undefined;
+  const earth=settings.form==="alpine" || settings.form==="morocco" || settings.form==="favelas"
+    || settings.form==="norway";
+  const weights=normal && (earth || skin?.layers.length===4) ? layerWeights(land,normal,settings.seed,crest,
+    earth ? settings.form : undefined) : undefined;
+  const tint=normal && "enabled" in settings && skin?.layers.length===1 ? planetColours(land,normal,settings) : undefined;
+  return {...land,normal,weights,tint,hull:undefined};
 }

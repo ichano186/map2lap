@@ -20,7 +20,7 @@ export interface Paint {
 }
 export interface Part {
   position:Float32Array; normal:Float32Array; uv:Float32Array; indices:Uint32Array; material:Paint;
-  tangent?:Float32Array; weights?:Float32Array;
+  tangent?:Float32Array; weights?:Float32Array; tint?:Uint8Array;
 }
 export interface Mesh {name:string; parts:Part[]; matrices?:Float32Array; cells?:InstanceCell[]; barrier?:boolean; collision?:boolean}
 export interface PackedPart extends Paint {vertices:number; data:string}

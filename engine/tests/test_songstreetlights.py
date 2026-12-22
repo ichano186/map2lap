@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "src"))
 from track import (
     kn5,
     songalpinepit,
+    songdesign,
     songfavelas,
     songmorocco,
     songpit,
@@ -72,7 +73,8 @@ class StreetRailsTest(unittest.TestCase):
     def test_barriers_are_distinct_textured_modules_with_metre_joints(self):
         parts = songstructures._parts("streets")
         counts = set()
-        for world in songscenery.DAYLIGHT:
+        # Norway's steel guardrail is a painted model of its own (songnorwaykit.guardrail).
+        for world in (w for w in songscenery.DAYLIGHT if songdesign.WORLDS[w]["rail"].startswith("streets:")):
             v, f = parts[world]
             p = v["pos"]
             np.testing.assert_allclose([p[:, 0].min(), p[:, 0].max()], [-2., 2.], atol=.001)
