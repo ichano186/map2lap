@@ -2,6 +2,7 @@ import {useRef, useState, type ReactNode} from "react";
 import {Seg} from "../components/Seg";
 import {OptionSwitch} from "../components/OptionSwitch";
 import {curveAt, PHI, suggestedSweep, type Curve} from "./curves";
+import {setStructure} from "./bridges";
 import {makeCorner} from "./corners";
 import {fitArc, twoRadii} from "./arcs";
 import {add, applyCurve, blank, crossSection, dissolve, handles, movePoint, patchPoint, patchSection, next, pointNumber, reverse} from "./layout";
@@ -302,6 +303,11 @@ function SectionSettings({model}: {model:Studio}) {
         onClick={()=>model.change(patchSection(plan,i,{width:undefined}))}/>
       <NumberBox label="Section width" value={width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m"
         set={value=>model.change(patchSection(plan,i,{width:value}))}/>
+    </div>
+    <div className={styles.picker} role="group" aria-label="Runs on">
+      <Pick name="Ground" on={on && !plan.nodes[i].structure} title="The ground follows the road" onClick={()=>model.change(setStructure(plan,i,undefined))}/>
+      <Pick name="Bridge" on={on && plan.nodes[i].structure==="bridge"} title="The road runs on a bridge and the ground stays below. Cut the road first for a shorter one"
+        onClick={()=>model.change(setStructure(plan,i,"bridge"))}/>
     </div>
     <BankField label="Section bank angle" value={bank} set={value=>model.change(patchSection(plan,i,{bank:value}))}/>
   </Group>;

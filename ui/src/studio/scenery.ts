@@ -63,10 +63,10 @@ export interface Placement extends GroundPoint {
 interface Soil {meadow:number;forest:number;slope:number;rock?:number}
 
 /** Include the actual kerbs, runoffs and walks when seating street furniture.
- * The terrain continues outside these bands and the bed is never a plot. Pure. */
+ * The terrain continues outside these bands and the bed is never a plot. A bridge is no ground. Pure. */
 export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges">>) {
   const land=sampleFaces(mesh);
-  const strips=mesh.verges?.filter(m=>m.surface || /^(pavement|coping|service)_/.test(m.name))
+  const strips=mesh.verges?.filter(m=>!m.name.startsWith("bridge_") && (m.surface || /^(pavement|coping|service)_/.test(m.name)))
     .flatMap(m=>m.parts);
   if (!strips?.length) return land;
   const positions=new Float32Array(strips.reduce((n,p)=>n+p.position.length,0));
@@ -223,6 +223,13 @@ type Add=(p:Placement,fixture?:boolean)=>void;
 function runoffs({verges}:TerrainSites,reserve:ReturnType<typeof footprints>) {
   verges?.rows.forEach((a,k)=>{
     const b=verges.rows[k+2];
+    if (a.bridge && b && a.side===0) {
+      // Everything below a bridge, across the whole deck.
+      const l=verges.outer[k],r=verges.outer[k+1],m=verges.outer[k+2],n=verges.outer[k+3];
+      const u=(m.x+n.x-l.x-r.x)/2,v=(m.z+n.z-l.z-r.z)/2,length=Math.hypot(u,v)||1;
+      const w=length/2+.2,d=Math.max(Math.hypot(r.x-l.x,r.z-l.z),Math.hypot(n.x-m.x,n.z-m.z))/2+1;
+      reserve((l.x+r.x+m.x+n.x)/4,(l.z+r.z+m.z+n.z)/4,Math.hypot(w,d),{w,d,c:u/length,s:-v/length},true);
+    }
     if (!a.edge || !b || Math.max(a.rim,b.rim)<1) return;
     // A rectangle over both ends of the stretch, from the road to the wider rim.
     const d=Math.max(a.rim,b.rim)/2,dx=b.p.x-a.p.x,dz=b.p.z-a.p.z,length=Math.hypot(dx,dz)||1;
@@ -235,7 +242,7 @@ function runoffs({verges}:TerrainSites,reserve:ReturnType<typeof footprints>) {
 function beside({verges,guide}:TerrainSites,s:number,side:number) {
   if (!verges) return;
   const {row,t}=roadAt(guide,s),a=verges.rows[2*row+side],b=verges.rows[2*row+side+2];
-  return {edge:a.edge,rim:a.rim+(b.rim-a.rim)*t};
+  return {edge:a.edge,rim:a.rim+(b.rim-a.rim)*t,bridge:a.bridge};
 }
 
 /** Pitch each rail from its own two contact points. Gaps along the verges leave
@@ -246,11 +253,12 @@ function equipment(lane:Lane,ground:Sample,sites:TerrainSites,bank:ModelSizes,
   const [length]=bank[rail].size,styles=railOptions(world);
   const contact=(s:number,offset:number,guard=false)=>{
     const strip=beside(sites,lane.at(s,0).at,side),d=offset+(strip?.rim ?? 0);
+    if (strip?.bridge) return null;
     // An entered barrier is a wall of its own here, and a barrier that is off leaves the outside open.
     if (guard && strip?.edge?.barrier!==undefined) return null;
     const p=lane.at(s,d),h=ground(p.x,p.z);
     if (sites.course && occupied(sites.course,p.at,side,length)) return null;
-    if (h===null || sites.nearest(p.x,p.z).d<d*.65) return null;
+    if (h===null || sites.road(p.x,p.z).d<d*.65) return null;
     return {...p,h};
   };
   // Sample whole runs on long routes. A sparse preview still uses true module widths.
@@ -269,7 +277,7 @@ function equipment(lane:Lane,ground:Sample,sites:TerrainSites,bank:ModelSizes,
       if (a && b) {
         const x=(a.x+b.x)/2,z=(a.z+b.z)/2;
         const dx=b.x-a.x,dz=b.z-a.z,dh=b.h-a.h,span=Math.hypot(dx,dz);
-        if (span>length*.58 && span<length*1.5 && sites.nearest(x,z).d>depth/2+.27 && ground(x,z)!==null) {
+        if (span>length*.58 && span<length*1.5 && sites.road(x,z).d>depth/2+.27 && ground(x,z)!==null) {
           const key=style.length>1 ? style[Math.floor(roll()*3)] : rail;
           const yaw=Math.atan2(-dz,dx)+(side ? 0 : Math.PI);
           const tilt=Math.atan2(side ? dh : -dh,span);
@@ -422,6 +430,7 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
       equipment(lane,ground,sites,bank,design,i,room,p=>{if (used<end) add(p);});
     });
   }
+  else runoffs(sites,reserve);
   if (!density) return items;
   const {x0,x1,z0,z1}=sites.bounds,w=x1-x0,d=z1-z0;
   // Apportion memory by requested area and spacing. A long street of houses cannot displace

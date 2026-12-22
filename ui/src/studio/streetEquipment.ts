@@ -49,6 +49,8 @@ function posts(scene:Landscape,put:(p:Placement)=>void,standWidth:number) {
     if (occupied(course,s,side,4)) return;
     if (sites.forest.some(z=>s>=z.start-6 && s<=z.end+6)) return;
     const f=roadAt(guide,s),p=socket(scene,f,side,r=>r.rim+offset);
+    // A lamp is taller than the road over it, and has no foundation on a deck.
+    if (course.blocked?.(f.x,f.z)) return;
     const h=ground(p.x,p.z);
     if (h===null || sites.nearest(p.x,p.z).d<rules.shoulder) return;
     const sign=side ? 1 : -1,angle=Math.atan2(sign*f.right[0],sign*f.right[2]);
@@ -112,7 +114,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
   if (world==="city" && sites.verges?.auto) return; // the concrete parapet already has both faces
   const roll=placementRandom(design.seed+side*339);
   const length=guide.at(-1)!.s,urban=world==="favelas" || world==="morocco";
-  const edgeAt=(s:number)=>sites.sockets!.rows[2*roadAt(guide,s).row+side].edge;
+  const rowAt=(s:number)=>sites.sockets!.rows[2*roadAt(guide,s).row+side],edgeAt=(s:number)=>rowAt(s).edge;
   function run(start:number,end:number,style:string[],access:boolean,previous?:Foot) {
     const {size:[w,h,d],bottom,origin}=bank[style[0]];
     const cap=style.length>1 ? Math.min(rules.panelCap,bank[style[3]].size[0]) : 0;
@@ -121,7 +123,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
     function post(s:number):Foot|undefined {
       if (!access && occupied(course,s,side,w*.55)) return;
       const f=roadAt(guide,s),own=edgeAt(s);
-      if (!access && own?.barrier===false) return;
+      if (!access && (own?.barrier===false || rowAt(s).bridge)) return;
       const p=socket(scene,f,side,r=>{
         // An entered strip can end at the road. Its rail still needs room for the posts.
         if (own && !access) return Math.max(r.rim-Math.max(rules.inset,d/2)*r.cosine,d/2+.55);
@@ -135,7 +137,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
         return inner+(outer-inner)*smooth(clamp(gap/dimensions.pitTaper,0,1));
       });
       const y=ground(p.x,p.z);
-      if (y===null || sites.nearest(p.x,p.z).d<d/2+.5) return;
+      if (y===null || sites.road(p.x,p.z).d<d/2+.5) return;
       const edge=Math.min(s-start,end-s);
       const rise=access ? .02+.98*smooth(clamp(edge/rules.ramp,0,1)) : 1;
       return {...p,h:y-.02,up:f.up,across:f.right,rise,half:d/2,height:h+bottom+(origin?.[1] ?? 0)};
@@ -145,7 +147,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
       const b=post(station);
       if (a && b) {
         const span=Math.hypot(b.x-a.x,b.z-a.z);
-        const mid=sites.nearest((a.x+b.x)/2,(a.z+b.z)/2);
+        const mid=sites.road((a.x+b.x)/2,(a.z+b.z)/2);
         // An inner return can fold an offset line back on itself. Leave
         // a real gap instead of stretching a panel across the other lane.
         if (span>pitch*.42 && span<pitch*1.65 && mid.d>d/2+.4) {

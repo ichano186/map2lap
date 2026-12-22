@@ -1,5 +1,5 @@
 import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
-import {count, next, type Layout} from "./layout";
+import {count, next, STRUCTURES, type Layout} from "./layout";
 import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
 import {worlds} from "../designCatalog";
 import {validEdges} from "./edges";
@@ -98,7 +98,7 @@ export function validate(value: unknown): Layout {
     if (!vec(p) || !validShape(p.curve) || !Number.isSafeInteger(p.id) || ids.has(p.id) ||
         p.id < 1 || p.id >= plan.nextId || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||
         (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges)) ||
-        (p.gap !== undefined && p.gap !== true)) throw invalid;
+        (p.structure !== undefined && !STRUCTURES.includes(p.structure)) || (p.gap !== undefined && p.gap !== true)) throw invalid;
     ids.add(p.id);
   }
   for (let i=0; i<count(plan); i++) {

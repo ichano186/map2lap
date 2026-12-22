@@ -100,7 +100,7 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   useEffect(()=>{ scene.current?.plan(planCamera); },[planCamera]);
   useEffect(()=>{ scene.current?.terrain(surface,showTerrain ? terrain : null,memoryGb,design); },
     [surface,terrain,showTerrain,memoryGb,design]);
-  useEffect(()=>{ scene.current?.bands(strips); },[strips]);
+  useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);
   useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid]);
   const night=model.night && !inPlan && showTerrain && !!design;
   useEffect(()=>{ scene.current?.night(night); },[night]);

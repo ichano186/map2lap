@@ -21,7 +21,7 @@ radius are shown but cannot be entered, and the strip beside the road cannot be 
 1. **This document.** Hot bar, exact sizes, smooth joints, corners, crossings, road edges with kerbs.
 2. Multiple selection (move, rotate, scale, mirror), snapping, background template, redrawing a stretch in the middle.
 3. Pit lane site and side, start and sectors, grade and banking tools, estimated lap time.
-4. Bridges and drivable branches. Needs a road graph and terrain with more than one level.
+4. Bridges (built before step C, see `docs/track-studio.md`), tunnels under the ground, and drivable branches, which need a road graph.
 
 Part 1 ships in three steps, each usable alone: **A** hot bar, sizes, joints and corners; **B** road edges; **C** crossings.
 
@@ -102,7 +102,7 @@ A Corner is a turn with a small inside radius, as at a street corner.
 - The first pass keeps its grade and banking. The second is fitted to that plane over the crossing, with a transition on
   both sides, so both driving directions are level with each other.
 - Angles below 30° are refused, because the shared area gets too long.
-- Until it is made a crossing, an intersection stays marked as a problem. Bridges come in part 4.
+- Until it is made a crossing, an intersection stays marked as a problem. With enough height between both roads a bridge solves it as well.
 
 **Surface.** Two coincident asphalt layers would flicker and give the tyres two contacts. The second pass therefore leaves its
 faces out inside the first. One patch mesh fills the rest of the junction, sharing the vertices of the road
@@ -151,7 +151,7 @@ not been part of a release (0.8.2 predates it), so files need not open in older 
 
 ## Not in part 1
 
-Bridges, drivable side streets, on- and off-ramps, choosing the pit site, traffic lights or signs at crossings, AI lines, new Design controls.
+Tunnels, drivable side streets, on- and off-ramps, choosing the pit site, traffic lights or signs at crossings, AI lines, new Design controls.
 
 ## Checks
 

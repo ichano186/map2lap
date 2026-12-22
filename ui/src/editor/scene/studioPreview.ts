@@ -5,6 +5,7 @@ import type {Vec} from "../../studio/curves";
 import type {Ribbon} from "../../studio/road";
 import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
 import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, STRIPS} from "../../studio/pavement";
+import {DECK} from "../../studio/bridges";
 import {tickStep, type Camera} from "../../studio/drawing";
 import type {TerrainOptions} from "../../studio/landscape";
 import type {FastDesign} from "../../studio/fastDesign";
@@ -179,8 +180,8 @@ function netMaterial() {
 }
 
 const BAND = {asphalt:0x67757c,gravel:0xbfa470,grass:0x64964c};
-/** The entered road edges as flat bands, while no terrain shows the real ones. Pure. */
-export function edgeGeometry(strips:EdgeStrip[]) {
+/** The entered road edges as flat bands and the sides of the bridges, while no terrain shows the real ones. Pure. */
+export function edgeGeometry(strips:EdgeStrip[],surface?:Ribbon) {
   const position:number[]=[],colours:number[]=[];
   function band(a:EdgePoint[],b:EdgePoint[],colour:number,rise=0,lift=0) {
     const {r,g,b:blue}=new THREE.Color(colour);
@@ -197,6 +198,11 @@ export function edgeGeometry(strips:EdgeStrip[]) {
     // The line of a kerb is its middle, 40 cm off the road.
     for (const line of kerb) band(line,line,0xd5422f,.15);
     if (barrier) band(outer,outer,0xc9ced0,1);
+  }
+  for (const {rows,bridge} of surface?.parts ?? []) if (bridge) for (const side of ["left","right"] as const) {
+    const line=rows.map(r=>({...r[side],h:r.h+(side==="left" ? r.rise : -r.rise)}));
+    band(line,line,0x9aa3a6,-DECK);
+    band(line,line,0xc9ced0,1);
   }
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute("position",new THREE.Float32BufferAttribute(position,3));
@@ -505,9 +511,9 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       (2*Math.tan(camera.fov*Math.PI/360)*Math.max(1,camera.position.distanceTo(new THREE.Vector3(x,h,y)))),
     /** Keep the camera where it is while the road under it changes. */
     hold:manual,
-    bands(strips:EdgeStrip[]) {
+    bands(strips:EdgeStrip[],surface:Ribbon) {
       bands.geometry.dispose();
-      bands.geometry=edgeGeometry(strips);
+      bands.geometry=edgeGeometry(strips,surface);
       render();
     },
     grid(show:boolean) {

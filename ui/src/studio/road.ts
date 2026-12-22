@@ -55,8 +55,8 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
       return row;
     });
     // The rows of a gap keep the course and its heights continuous. Nothing is drawn or reported there.
-    if (plan.nodes[i].gap) return {rows, radius, folds:false, tooTight:false, edges:undefined, gap:true};
-    return {rows, radius, folds, tooTight:tight, edges:plan.nodes[i].edges, gap:false};
+    if (plan.nodes[i].gap) return {rows, radius, folds:false, tooTight:false, edges:undefined, gap:true, bridge:false};
+    return {rows, radius, folds, tooTight:tight, edges:plan.nodes[i].edges, gap:false, bridge:plan.nodes[i].structure==="bridge"};
   });
   return {parts,length,maxGrade,plan,road};
 }

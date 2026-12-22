@@ -10,39 +10,47 @@ interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:numb
 interface Branch extends Bounds {from:number; to:number; left?:Branch; right?:Branch}
 
 /** One pair per row. Walk both sides with the pavement to the right, and cap open routes.
- * `beside` holds the entered road edges of the stretch that starts at each row. Pure. */
+ * `beside` holds the entered road edges of the stretch that starts at each row, `bridge` whether that stretch is one.
+ * The edges are those of the whole road, bridges included. Pure. */
 export function roadBoundary(surface:RoadGuide,pit?:Pit) {
-  const points:GroundPoint[]=[], guide:Row[]=[], beside:(Edges|undefined)[]=[];
-  for (const {rows,edges} of surface.parts) {
+  const points:GroundPoint[]=[], guide:Row[]=[], beside:(Edges|undefined)[]=[],bridge:boolean[]=[];
+  for (const {rows,edges,bridge:deck} of surface.parts) {
     // Two sections share the row at their joint. The stretch from there on belongs to the second.
-    if (guide.length) beside[guide.length-1]=edges;
+    if (guide.length) { beside[guide.length-1]=edges; bridge[guide.length-1]=deck; }
     for (let j=points.length ? 1 : 0;j<rows.length;j++) {
       const {left,right,h,rise}=rows[j];
       guide.push(rows[j]);
       beside.push(edges);
+      bridge.push(deck);
       points.push({x:left.x,z:left.y,h:h+rise},pit ? pitEdge(pit,rows[j]) : {x:right.x,z:right.y,h:h-rise});
     }
   }
-  return {points,guide,beside:beside.some(Boolean) ? beside : undefined,...boundary(points)};
+  return {points,guide,beside:beside.some(Boolean) ? beside : undefined,
+    bridge:bridge.some(Boolean) ? bridge : undefined,...boundary(points)};
 }
 
-/** Reuse the same winding and end caps for the road, pit and outside of the verges. Pure. */
-export function boundary(points:GroundPoint[]) {
+/** Reuse the same winding and end caps for the road, pit and outside of the verges. Stretches named by `off` are left
+ * out, and the road is capped on both sides of them like at the end of a route. Pure. */
+export function boundary(points:GroundPoint[],off?:boolean[]) {
   const edges:Edge[]=[];
   const join=(i:number,j:number)=>{
     const a=points[i], b=points[j], dx=b.x-a.x, dz=b.z-a.z;
     if (dx || dz) edges.push({a,b,dx,dz,length2:dx*dx+dz*dz});
   };
   for (let i=2;i<points.length;i+=2) {
+    if (off?.[i/2-1]) continue;
     join(i-2,i);
     join(i+1,i-1);
   }
   const last=points.length-2;
   const open=last>0 && (points[0].x!==points[last].x || points[0].z!==points[last].z ||
       points[1].x!==points[last+1].x || points[1].z!==points[last+1].z);
-  if (open) {
-    join(1,0);
-    join(last,last+1);
+  // Whether a stretch leaves or reaches each row. A lap has its first and last row at the same place.
+  const n=points.length/2,missing=(i:number)=>i<0 || i>n-2 ? open || !!off?.[i<0 ? n-2 : 0] : !!off?.[i];
+  if (open || off) for (let i=0;i<(open ? n : n-1);i++) {
+    const before=missing(i-1),after=missing(i);
+    if (before && !after) join(2*i+1,2*i);
+    if (after && !before) join(2*i,2*i+1);
   }
   return {edges,open};
 }

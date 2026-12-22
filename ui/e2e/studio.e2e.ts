@@ -1667,3 +1667,25 @@ test("cancel a Studio export without losing the layout or installing any files",
   const {tracks}=await (await page.request.get("/api/tracks")).json();
   expect(tracks.some((track:{studio?:boolean})=>track.studio)).toBe(false);
 });
+
+test("a road that crosses itself becomes a bridge once there is enough height",async ({page})=>{
+  const line={kind:"line"},auto={kind:"auto"};
+  const plan=(h:number)=>({version:1,name:"Eight",closed:false,width:10,nextId:7,levels:[{node:1,t:0,h:0},{node:2,t:0,h:0},{node:5,t:0,h},{node:6,t:0,h}],
+    nodes:[[-200,0,line],[100,0,auto],[200,-100,auto],[100,-200,auto],[0,-120,line],[0,200,auto]].map(([x,y,curve],i)=>({id:i+1,x,y,curve}))});
+  const load=(h:number)=>page.locator("input[type=file]").first().setInputFiles({name:"eight.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan(h)))});
+  await open(page);
+  await load(3);
+  const bar=page.getByRole("toolbar",{name:"Selection"}),runs=page.getByRole("group",{name:"Runs on"});
+  await button(page,"1 problem").click();
+  await expect(bar).toContainText("2.7 m more height for a bridge");
+  await expect(button(page,/Make bridge/)).toHaveCount(0);
+  await load(9);
+  await button(page,"1 problem").click();
+  await button(page,/Make bridge/).click();
+  await expect(page.getByTestId("studio-bridge")).toHaveCount(1);
+  await expect(button(page,"1 problem")).toHaveCount(0);
+  await expect(runs.getByRole("button",{name:"Bridge"})).toHaveAttribute("aria-pressed","true");
+  await runs.getByRole("button",{name:"Ground"}).click();
+  await expect(page.getByTestId("studio-bridge")).toHaveCount(0);
+  await expect(button(page,"1 problem")).toBeVisible();
+});

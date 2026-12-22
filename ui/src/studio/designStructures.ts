@@ -195,6 +195,7 @@ function crossings(course:Course,put:Put) {
   for (let s=90;s<finish-42;s+=54) {
     if (occupied(course,s,1,18) || course.spans.some(span=>s>=span.from && s<=span.to) || pit && s>pit.start-18 && s<pit.end+18) continue;
     const f=roadAt(guide,s);
+    if (course.blocked?.(f.x,f.z)) continue;
     const width=Math.max(.85,f.half/6);
     if (type==="city") put("overhead#"+index%4,f,{width,anchor:true});
     if (lamps?.length) put(lamps[index%lamps.length],f,{width,height:6.5});

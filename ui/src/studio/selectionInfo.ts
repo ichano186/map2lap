@@ -69,6 +69,6 @@ export function selectionInfo({plan, road, surface, elevation, selectedNode: poi
   const radius = twoRadii(shape, part) ? metres(curveAt(part, 0).radius)+" → "+metres(curveAt(part, 1).radius) :
     shape.kind === "line" || strip.radius > 1e5 ? "Straight" : (shape.kind === "arc" ? "" : "min ")+metres(strip.radius);
   const grades = strip.rows.map(row => row.grade), start = crossSection(plan, section, 0), end = crossSection(plan, section, 1);
-  return {title: "Section"+name, rows: rows([...place, radius, turnText(turnOf(part)), change(heightText(a.h), heightText(b.h)),
+  return {title: (strip.bridge ? "Bridge" : "Section")+name, rows: rows([...place, radius, turnText(turnOf(part)), change(heightText(a.h), heightText(b.h)),
     gradeText(Math.max(0, ...grades)), gradeText(Math.min(0, ...grades)), change(width(start.width), width(end.width)), change(lean(start.bank), lean(end.bank))])};
 }

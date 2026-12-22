@@ -37,8 +37,8 @@ while Shift, Ctrl or Alt is held: length or radius, width and banking. Ctrl and 
   into a route that starts behind the missing section. The rest of the road stays where it is.
 - **Merge** joins the selected section with the next one, or the two sections at the selected point. Beside a gap it lays new road.
   The dashed line in the plan already shows its course.
-- `joints.ts` lists the problems: a gap, a joint that turns by more than one degree without a curve, and a bend tighter than half the
-  road width. The button above the view visits them in turn and the bar offers the repairs. Only a gap blocks the export.
+- `joints.ts` lists the problems: a gap, a joint that turns by more than one degree without a curve, a bend tighter than half the
+  road width, and a place where the road crosses itself without a bridge of enough height. The button above the view visits them in turn and the bar offers the repairs. Only a gap blocks the export.
 
 `usePlanGesture.ts` runs every tool in both views. A view supplies a `Space`, which turns pixels into metres. In the plan that is the
 SVG scale. In 3D `StudioPreview.tsx` moves the pointer on a level plane at the height of whatever it grabbed, finds the road by ray and
@@ -121,6 +121,25 @@ The layout tools carry the values with their stretch of road, and Reverse swaps 
 - Entered edges belong to the road. They ignore the **Road edges** and **Barriers** switches of a design, and scenery keeps off them.
 - Asphalt exports as `1ROAD_`, gravel, grass and kerbs under their own AC surfaces, and concrete adds to `1WALL_studio`.
 
+## Bridges
+
+A section lies on the ground or on a bridge (`structure: "bridge"` on its first point). **Runs on** in the section settings switches
+it, and Cut makes a shorter one.
+
+- `bridges.ts` finds the places where the centre line passes over itself. The upper road needs 5.7 m above the lower one: 1.2 m of
+  deck and 4.5 m of headroom, plus the tilt of both roads. **Make bridge** in the bar cuts out the stretch over the lower road, its
+  verges and the bank below, and never changes a height. While height is missing the bar names the metres.
+- `terrainField.ts` gives two sets of edges. The whole road (`nearest`) keeps trees and houses away. The road on the ground
+  (`road`, `outside`) shapes the terrain and is capped at both ends of a bridge as at the end of a route.
+- `terrain.ts` holds the ground 5.7 m below the deck, rising at 1:2 beside it. Next to a road on the ground it falls no faster than
+  1:1.5, which forms the banks at the ends and leaves the lower road at its level.
+- `vergePlan.ts` gives a bridge a one-metre shoulder, or that of the design, and a parapet. Barrier Off removes the parapet. Strips on
+  a bridge are separate meshes with the prefix `bridge_`, so `terrainSampler` never takes a deck for the ground below it.
+- `bridgeDeck.ts` builds the slab, the abutments and a pier about every 30 m. A pier that would stand on a road moves aside or is left
+  out. Decks in Space have none. Piers and parapets collide.
+- Pits, design tunnels, arches, lamps and guard rails stay off bridges, and everything tall stays off the road below one.
+  The Ocean tube follows the road without regard to a second level, so two tubes cut into each other at a crossing.
+
 ## Terrain
 
 Design opens the 3D landscape. Returning to Layout keeps the ground visible while the road and profile change.
@@ -136,7 +155,7 @@ landscape beneath the drawing with five-metre contours.
 - `terrain.ts` uses Delaunator for the ground around the road and inside circuits. Width extends the convex outline
   of the road edges. Under the pavement, the bed uses the lower diagonal of each banked quad. It sits at
   least 12 cm below the guide rows, with extra clearance for short dips. This is a continuous ground surface.
-  Crossings at different levels still need separate bridge geometry.
+  Below a bridge it continues at its own height, see [Bridges](#bridges).
 - `terrain.worker.ts` is bundled into Studio for offline use. Changes to the road, terrain source, generated
   world, pit outline or width rebuild the triangulation. Other terrain controls reuse the sample sites.
   `ui/src/editor/scene/studioTerrain.ts`

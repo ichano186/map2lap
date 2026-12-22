@@ -46,7 +46,8 @@ const kerbed=(a?:VergeRow,b?:VergeRow)=>!!a?.kerb && !!b?.kerb && a.edge?.kerb!=
 
 /** The surface that the author chose for the stretch after this row, or undefined where the design decides.
  * Without automatic strips, and on the decks that end at the road, a strip of unnamed surface is asphalt. Pure. */
-function paved({world,auto}:VergePlan,{edge}:VergeRow):EdgeSurface|undefined {
+function paved({world,auto}:VergePlan,{edge,bridge}:VergeRow):EdgeSurface|undefined {
+  if (bridge) return edge?.surface ?? "asphalt";
   return edge && (edge.surface ?? (!auto || edge.width!==undefined && (world==="city" || world==="space") ? "asphalt" : undefined));
 }
 
@@ -153,17 +154,21 @@ export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) 
   for (const side of [0,1]) {
     const rows=plan.rows.filter(r=>r.side===side);
     const draw:Draw=(label,material,a,b,uv,surface,active)=>{
-      const part=band(rows,side,material,a,b,uv,active);
-      if (!part.indices.length) return;
-      const name=label+(side ? "_right" : "_left");
-      const prior=meshes.find(m=>m.name===name);
-      if (prior) prior.parts.push(part);
-      else meshes.push({name,parts:[part],collision:surface==="wall",surface:surface==="wall" ? undefined : surface,
-        layer:label.startsWith("concrete") ? "barriers" : undefined});
+      // Keep the strips of bridges apart. They lie over other ground that has a height of its own.
+      for (const deck of rows.some(r=>r.bridge) ? [false,true] : [undefined]) {
+        const part=band(rows,side,material,a,b,uv,deck===undefined ? active :
+          (p,q,i)=>p.bridge===deck && (!active || active(p,q,i)));
+        if (!part.indices.length) continue;
+        const name=(deck ? "bridge_" : "")+label+(side ? "_right" : "_left");
+        const prior=meshes.find(m=>m.name===name);
+        if (prior) prior.parts.push(part);
+        else meshes.push({name,parts:[part],collision:surface==="wall",surface:surface==="wall" ? undefined : surface,
+          layer:label.startsWith("concrete") ? "barriers" : undefined});
+      }
     };
     const free:Active=a=>!paved(plan,a);
     shoulders(draw,rows,plan);
-    if (rows.some(r=>r.edge)) entered(draw,plan,skin);
+    if (rows.some(r=>r.edge || r.bridge)) entered(draw,plan,skin);
     if (rows.some(r=>r.concrete)) precast(draw,"barrier",true,a=>a.concrete);
     const rim:Vertex=r=>atRow(r,r.rim);
     if (!auto) { /* The design adds nothing here. */ }
@@ -192,7 +197,7 @@ export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) 
       const top:Vertex=r=>atRow(r,r.outer,level*r.lift);
       const foot:Vertex=(r,i)=>({...top(r,i),h:land[3*(2*i+side)+1]});
       draw("retaining",{name:wall,texture:wall,normalMap:wall+"_nm"},top,foot,
-        (r,p)=>[r.s/rules.masonry,-p.h/rules.masonry]);
+        (r,p)=>[r.s/rules.masonry,-p.h/rules.masonry],undefined,a=>!a.bridge);
     }
   }
   return meshes;

@@ -10,6 +10,9 @@ import type {Shell} from "./designShells";
 
 type Vec=[number,number,number];
 type Nearest=(x:number,z:number)=>{d:number;h:number};
+/** Whether a place on the road lies on a bridge or under one. */
+export type Blocked=(x:number,z:number)=>boolean;
+const plan=({x,z}:{x:number;z:number}):[number,number]=>[x,z];
 export interface Pit {centre:number; start:number; end:number; slots:number}
 export interface Span {from:number; to:number; bays:number}
 export type Course=ReturnType<typeof designCourse>;
@@ -68,7 +71,7 @@ function room(f:Frame,nearest:Nearest,side:number,width:number) {
 
 /** A straight working apron near the grid. A strong bank or bend would send parked cars downhill
  * or open seams between the garage bays. Leave the existing grid start on constrained layouts. Pure. */
-function pitSite(guide:Row[],nearest:Nearest,slots:number,start:number):Pit|undefined {
+function pitSite(guide:Row[],nearest:Nearest,slots:number,start:number,blocked?:Blocked):Pit|undefined {
   const length=guide.at(-1)!.s,span=slots*BAY+2*MOUTH;
   // Sample more closely than a car length. A neighbouring lane must never cross the access.
   let begin=start+12,prev=roadAt(guide,begin);
@@ -77,7 +80,7 @@ function pitSite(guide:Row[],nearest:Nearest,slots:number,start:number):Pit|unde
     const turn=Math.hypot(f.right[0]-prev.right[0],f.right[2]-prev.right[2]);
     const suitable=turn<4/220 && Math.abs(f.right[1])<.055 && Math.abs(f.forward[1])<.06 &&
       Math.abs(f.right[1]-prev.right[1])<.004 && Math.abs(f.half-prev.half)<.25 &&
-      room(f,nearest,1,APRON+3);
+      room(f,nearest,1,APRON+3) && !blocked?.(f.x,f.z);
     if (!suitable) begin=s+4;
     prev=f;
     if (s-begin>=span) return {start:begin,end:begin+span,centre:begin+span*.5,slots};
@@ -86,7 +89,7 @@ function pitSite(guide:Row[],nearest:Nearest,slots:number,start:number):Pit|unde
 
 /** Same rib spacing and 100 m minimum bend radius as songstructures.tunnel_spans. Studio
  * ends at its authored finish, with no synthetic braking road beyond it. Pure. */
-function tunnels(guide:Row[],nearest:Nearest,pit:Pit|undefined,detailed:boolean) {
+function tunnels(guide:Row[],nearest:Nearest,pit:Pit|undefined,detailed:boolean,blocked?:Blocked) {
   const length=guide.at(-1)!.s,spans:Span[]=[];
   const rules=dimensions.tunnel;
   const n=Math.ceil(length/rules.bay),step=(length-4)/n;
@@ -108,7 +111,7 @@ function tunnels(guide:Row[],nearest:Nearest,pit:Pit|undefined,detailed:boolean)
   for (let i=0;i<=n;i++) {
     const s=2+i*step;
     const nearPit=pit && s>=pit.start-rules.pitClearance && s<=pit.end+rules.pitClearance;
-    if (s<after || s>length-rules.exit || nearPit ||
+    if (s<after || s>length-rules.exit || nearPit || blocked?.(...plan(roadAt(guide,s))) ||
         clear && clear.slice(Math.max(0,i-2),i+3).includes(false)) { flush(); continue; }
     const a=roadAt(guide,s-step/2),b=roadAt(guide,s+step/2);
     const rate=Math.hypot(...b.right.map((v,k)=>v-a.right[k]))/step;
@@ -126,16 +129,16 @@ export function gridSlots(length:number,closed:boolean) {
 }
 
 /** Determine eligible infrastructure before cutting the terrain. Independent of plant density. Pure. */
-export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false) {
+export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false,blocked?:Blocked) {
   const length=guide.at(-1)!.s,slots=gridSlots(length,!open),start=open ? slots*8 : 0;
-  const pit=pitSite(guide,nearest,slots,start);
+  const pit=pitSite(guide,nearest,slots,start,blocked);
   // Space uses these stations for open shipyards. Ocean has a continuous pressure hull.
   const intervals=hasSpans(worlds[world].structures.type);
   // Keep the pit reservation when choosing tunnel stations so hiding a pit never moves a tunnel.
   const covered=!hidden.includes("tunnels"),gates=!hidden.includes("gates");
-  const spans=covered && intervals ? tunnels(guide,nearest,pit,detailed) : [];
+  const spans=covered && intervals ? tunnels(guide,nearest,pit,detailed,blocked) : [];
   return {guide,open,world,start,finish:open ? length-4 : length,pit:hidden.includes("pits") ? undefined : pit,
-    spans,covered,gates,detailed,barriers:!hidden.includes("barriers")};
+    spans,covered,gates,detailed,blocked,barriers:!hidden.includes("barriers")};
 }
 
 /** A separate driveable strip between the original pavement and reserved terrain. Taper both

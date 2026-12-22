@@ -4,12 +4,16 @@ import {mirrored, type Edges} from "./edges";
 import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
 
+/** What carries a section that does not lie on the ground. */
+export const STRUCTURES = ["bridge"] as const;
+export type Structure = typeof STRUCTURES[number];
 export interface Knot extends Vec {
   id: number;
   curve: Curve; // outgoing segment
   width?: number;
   bank?: number;
   edges?: Edges; // beside the outgoing segment
+  structure?: Structure; // under the outgoing segment, which lies on the ground without one
   gap?: true;    // the outgoing segment is missing. Its curve shows where Merge would lay the road
 }
 /** Anchor to the section's stable start ID, so editing earlier corners never moves this mark to a different bend. */
@@ -137,7 +141,7 @@ export function dissolve(plan: Layout, i: number): Layout {
   if (from < 0) return plan;
   const to = next(plan, from), a = plan.nodes[from], b = plan.nodes[to];
   if (a.curve.kind !== "corner") return plan;
-  const point: Knot = {...a, ...a.curve.at, curve: b.curve, edges: b.edges, gap: b.gap};
+  const point: Knot = {...a, ...a.curve.at, curve: b.curve, edges: b.edges, structure: b.structure, gap: b.gap};
   // Across the timing line the merged point takes the place of the first one.
   const nodes = plan.nodes.map((node, k) => k === Math.min(from, to) ? point : node);
   nodes.splice(Math.max(from, to), 1);
@@ -246,7 +250,7 @@ export function split(plan: Layout, i: number, t: number): Layout {
   }
   const nodes = plan.nodes.slice(), id = plan.nextId;
   const {width, bank} = crossSection(plan,i,t);
-  nodes.splice(i, 1, {...a, curve:left}, {...p, id, curve:end, width: a.width || b.width ? width : undefined, bank, edges: a.edges});
+  nodes.splice(i, 1, {...a, curve:left}, {...p, id, curve:end, width: a.width || b.width ? width : undefined, bank, edges: a.edges, ...a.structure && {structure: a.structure}});
   const levels = plan.levels.map(k => k.node !== a.id ? k : k.t < t ?
     {...k, t: k.t/t} : {...k, node:id, t:(k.t-t)/(1-t)});
   return {...plan, nextId:id+1, nodes, levels};
@@ -280,7 +284,7 @@ export function remove(plan: Layout, i: number): Layout {
 }
 
 /** A copy of the point without one of its optional values. Pure. */
-export function without(node: Knot, key: "edges" | "gap"): Knot {
+export function without(node: Knot, key: "edges" | "gap" | "structure"): Knot {
   const copy = {...node};
   delete copy[key];
   return copy;
@@ -329,7 +333,7 @@ function reversed(curve: Curve): Curve {
 export function reverse(plan: Layout): Layout {
   const nodes = plan.nodes.map((p, i) => {
     const before = plan.nodes[(i+plan.nodes.length-1)%plan.nodes.length];
-    return {...p, bank: p.bank && -p.bank, curve: reversed(before.curve), edges: mirrored(before.edges), gap: before.gap};
+    return {...p, bank: p.bank && -p.bank, curve: reversed(before.curve), edges: mirrored(before.edges), structure: before.structure, gap: before.gap};
   }).reverse();
   if (isLap(plan)) nodes.unshift(nodes.pop()!);
   const levels = plan.levels.map(k => {

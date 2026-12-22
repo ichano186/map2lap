@@ -27,7 +27,7 @@ export function drop(plan: Layout, i: number): Layout {
   const {id} = plan.nodes[i], end = plan.nodes[j].id;
   const beside = [before(plan, i), j];
   let nodes = plan.nodes.map((node, k): Knot => {
-    if (k === i) return {...without(node, "edges"), curve: {kind: "auto"}, gap: true};
+    if (k === i) return {...without(without(node, "edges"), "structure"), curve: {kind: "auto"}, gap: true};
     // An automatic neighbour would bend towards its new neighbour.
     return beside.includes(k) && node.curve.kind === "auto" && road.sections[k] ? {...node, curve: handles(road.sections[k])} : node;
   });

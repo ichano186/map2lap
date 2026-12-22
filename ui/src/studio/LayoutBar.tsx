@@ -1,5 +1,6 @@
 import {useRef, type ReactNode} from "react";
 import {ToolAction, ToolOptions, ToolValue} from "../editor/tools/ToolOptions";
+import {bridgeOver, crossings} from "./bridges";
 import {cornerInfo, CORNER_RADIUS, makeCorner, setCornerRadius} from "./corners";
 import {twoRadii} from "./arcs";
 import {clamp, curveAt, distance} from "./curves";
@@ -46,6 +47,26 @@ export function turned(plan:Layout, at:{point:number; section:number; edges?:Sid
 const MergeAction = ({model}: {model:Studio}) => <ToolAction label="Merge" shortcut="J" disabled={!model.canMerge} onClick={model.join}
   hint="Join the two sections that meet here into one, or close a gap (J)"/>;
 
+/** The road passes over itself here. A bridge solves that once both levels are far enough apart. */
+function useCrossing({plan,road,surface,issues,active,change,select}: Studio, i:number) {
+  const issue = issues.find(p=>p.kind==="crossing" && (p.section===i || p.other===i));
+  const crossing = issue?.kind==="crossing" ? issue : undefined;
+  const short = crossing && crossing.missing>.01 ? Math.ceil(crossing.missing*10-1e-6)/10+" m" : null;
+  const build = () => {
+    const found = crossings(surface).find(c=>c.upper.section===crossing!.section && c.upper.t===crossing!.t);
+    const done = found && bridgeOver(plan,found,road);
+    if (done && change(done.plan)) select({section:done.section,t:.5});
+  };
+  useShortcuts(active,{b:!!crossing && !crossing.bridged && !short && build});
+  if (!crossing) return null;
+  return <span className={styles.group}>
+    <span className={styles.warning} title="A bridge needs 5.7 m between the two road surfaces, more where the road is banked">
+      {crossing.bridged ? "Bridge "+short+" too low" : short ? "Crosses itself · "+short+" more height for a bridge" : "Crosses itself"}</span>
+    {!crossing.bridged && !short && <button type="button" className={styles.fix} title="Put the upper road on a bridge (B)" onClick={build}>
+      Make bridge<Key>B</Key></button>}
+  </span>;
+}
+
 function PointActions({model}: {model:Studio}) {
   const {plan,road,closed,change,select,selectedNode:i} = model;
   const corner = cornerInfo(plan,i);
@@ -55,6 +76,7 @@ function PointActions({model}: {model:Studio}) {
     if (next) change(next);
     else notice("This joint cannot be smoothed","Move the points further apart, or make it a corner.");
   };
+  const crossing = useCrossing(model,corner ? corner.index : -1);
   const kinked = model.issues.some(p=>p.kind==="kink" && p.point===i);
   useShortcuts(model.active,{r:kinked && smooth});
   return <>
@@ -63,6 +85,7 @@ function PointActions({model}: {model:Studio}) {
       <button type="button" className={styles.fix} title="Let the road continue through this point without a change of direction"
         onClick={smooth}>Smooth<Key>R</Key></button>
     </span>}
+    {crossing}
     {corner?.reduced && <span className={styles.warning}>{wanted(model)} m needs longer legs</span>}
     <span className={styles.group}>
       <MergeAction model={model}/>
@@ -87,6 +110,7 @@ function SectionActions({model}: {model:Studio}) {
   const part = road.sections[i], shape = plan.nodes[i].curve;
   const {folds,radius} = surface.parts[i];
   const t = selection && "section" in selection ? selection.t : .5;
+  const crossing = useCrossing(model,i);
   const corner = () => {
     for (const k of foldEnds(plan,i)) {
       const next = makeCorner(plan,k);
@@ -109,6 +133,7 @@ function SectionActions({model}: {model:Studio}) {
       <button type="button" className={styles.fix} title="Replace the bend by a street corner" onClick={corner}>Make corner<Key>R</Key></button>
       {"sweep" in shape && <button type="button" className={styles.fix} title="Enlarge the bend and keep its angle" onClick={widen}>Widen bend</button>}
     </span>}
+    {crossing}
     <span className={styles.group}>
       <ToolAction label="Add point" shortcut="T" hint="Add a point here without changing the road (T or double-click)" onClick={add}/>
       <MergeAction model={model}/>
@@ -120,7 +145,7 @@ function SectionActions({model}: {model:Studio}) {
 
 /** The bar of a selected point or section. Its sizes follow the wheel with the key shown beside them. */
 function SelectionBar({model}: {model:Studio}) {
-  const {plan,road,section,selectedNode:point,change} = model;
+  const {plan,road,surface,section,selectedNode:point,change} = model;
   const host = useRef<HTMLDivElement>(null), draft = useRef<Layout | null>(null);
   const corner = point>=0 ? cornerInfo(plan,point) : null;
   // The road beside a plain point belongs to its two sections.
@@ -144,7 +169,7 @@ function SelectionBar({model}: {model:Studio}) {
   else if (point<0 && shape.kind==="line") shift = size("Length","Section length",road.sections[section].length,METRES,v=>change(setLength(plan,section,v)));
   else if (point<0 && "sweep" in shape) shift = size(twoRadii(shape,road.sections[section]) ? "Start radius" : "Radius","Section radius",
     curveAt(road.sections[section],0).radius,METRES,v=>change(setRadius(plan,section,v)));
-  const title = point<0 ? "Section "+(section+1) : (corner ? "Corner " : "Point ")+pointNumber(plan,point);
+  const title = point<0 ? (surface.parts[section].bridge ? "Bridge " : "Section ")+(section+1) : (corner ? "Corner " : "Point ")+pointNumber(plan,point);
   return <div ref={host} data-studio-controls="" role="toolbar" aria-label="Selection">
     <ToolOptions wheel title={title} options={{shift,
       ctrl:<ToolValue label="Width" hint="Road width here, by 0.5 m" value={Number(width.toFixed(2))+" m"}/>,

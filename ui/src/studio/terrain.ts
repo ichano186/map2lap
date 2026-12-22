@@ -9,6 +9,8 @@ import type {FastDesign} from "./fastDesign";
 import {clamp} from "./curves";
 import {reliefAt,smooth,type TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
+import {bridgeShells} from "./bridgeDeck";
+import {BANK_RUN,DECK,HEADROOM} from "./bridges";
 import {carveCliffs} from "./terrainCliffs";
 import {boundary,edgeField, regionalHeight, type GroundPoint} from "./terrainField";
 import {vergePlan,walled} from "./vergePlan";
@@ -73,8 +75,8 @@ function landscapePoints(points:GroundPoint[],width:number,detailed:boolean,add:
 /** Triangulate the shared land once for a road footprint and margin. Keep the samples for
  * subsequent hill, scale and slope edits, which only move vertices vertically. Pure. */
 export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) {
-  const {course,generated,driving,roadField,site}=edgeSite(surface,design);
-  const {open,guide,beside}=driving;
+  const {course,generated,driving,roadField,groundField,deckField,site}=edgeSite(surface,design);
+  const {open,guide,beside,bridge}=driving;
   const space=generated?.form==="space";
   const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
   const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit) : undefined;
@@ -82,16 +84,21 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   // and lateral offsets even when the terrain reaches all the way to the road.
   const automatic=generated && course,hidden=design?.hidden?.includes("edges");
   const rails=!!automatic && (hidden || !walled(design!.world));
-  const sockets=automatic ? vergePlan(course,driving.points,roadField,forest,{beside,rails,auto:true}) : undefined;
-  // Entered edges are part of the road. They stay without a design and when its own edges are hidden.
-  const authored=()=>beside && vergePlan(site,driving.points,roadField,forest,{beside,rails});
+  const sockets=automatic ? vergePlan(course,driving.points,groundField,forest,{beside,bridge,deck:deckField,rails,auto:true}) : undefined;
+  // Entered edges and the shoulders of a bridge are part of the road. They stay without a design and when its own edges are hidden.
+  const authored=()=>(beside || bridge) && vergePlan(site,driving.points,groundField,forest,{beside,bridge,deck:deckField,rails});
   const verges=sockets && !hidden ? sockets : authored();
   // Triangulate up to the outside of the runoff. Placement and clearance
   // still refer to the actual edge of the road or the pit apron.
   const points=verges?.outer ?? driving.points;
   const bay=generated?.form==="morocco" ? harbour(guide,points,width) : undefined;
-  const edges=verges ? boundary(points).edges : driving.edges;
-  const nearest=verges ? edgeField(edges) : roadField;
+  const edges=verges ? boundary(points,bridge).edges : driving.edges;
+  const nearest=verges ? edgeField(edges) : groundField;
+  // The ground runs on below a bridge. Its rows keep their places in the lists but shape and join nothing.
+  const end=guide.length-1,over=(i:number)=>!!bridge?.[i];
+  const before=(i:number)=>i ? over(i-1) : open || over(end-1),after=(i:number)=>i<end ? over(i) : open || over(0);
+  const floating=(i:number)=>!!bridge && before(i) && after(i);
+  const deck=bridge && edgeField(boundary(points,bridge.map(on=>!on)).edges);
   const coords:number[]=[], edgeHeight:number[]=[], distances:number[]=[];
   function push(x:number,z:number,h:number,d:number) {
     coords.push(x,z);
@@ -102,7 +109,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   // banked bed across both footways can lift its diagonal through the asphalt.
   if (verges) for (const p of driving.points) push(p.x,p.z,p.h,0);
   const outerStart=distances.length;
-  for (const p of points) push(p.x,p.z,p.h,0);
+  points.forEach((p,i)=>push(p.x,p.z,floating(i>>1) ? nearest(p.x,p.z).h : p.h,0));
   // Sample the end caps too. Otherwise the triangulation cuts across wide, banked finishes.
   const spacing=Math.max(3.2,surface.length/20000);
   for (const {a,b,dx,dz,length2} of edges) {
@@ -112,12 +119,32 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   const contact=distances.length;
   // A narrow shoulder retains detail along the pavement even on a large, coarse landscape.
   for (let i=0;i<points.length;i+=2) {
+    if (floating(i/2)) continue;
     const a=points[i], b=points[i+1], dx=a.x-b.x, dz=a.z-b.z;
     const offset=2/(Math.hypot(dx,dz)||1);
     for (const sign of [-1,1]) {
       const p=sign===1 ? a : b, x=p.x+sign*dx*offset, z=p.z+sign*dz*offset;
       const {d,h}=nearest(x,z,true);
       if (d>1) push(x,z,h,d);
+    }
+  }
+  // The bank under a bridge is steep and can be narrower than the landscape grid.
+  if (bridge && !space) underneath((x,z)=>{
+    const {d,h}=nearest(x,z,true);
+    if (d>2.5) push(x,z,h,d);
+  });
+  function underneath(add:(x:number,z:number)=>void) {
+    const pitch=Math.max(3,surface.length/4000);
+    let next=0;
+    for (let i=0;i<guide.length-1;i++) {
+      const ds=guide[i+1].s-guide[i].s;
+      for (;over(i) && next<guide[i+1].s;next+=pitch) {
+        const t=clamp((next-guide[i].s)/ds,0,1),mix=(k:number,axis:"x"|"z")=>points[k][axis]+(points[k+2][axis]-points[k][axis])*t;
+        const x=mix(2*i,"x"),z=mix(2*i,"z"),u=mix(2*i+1,"x")-x,v=mix(2*i+1,"z")-z,width=Math.hypot(u,v)||1;
+        const n=Math.max(3,Math.ceil((width+6)/4));
+        for (let j=0;j<=n;j++) { const f=(-3+(width+6)*j/n)/width; add(x+u*f,z+v*f); }
+      }
+      next=Math.max(next,guide[i+1].s);
     }
   }
   const rim:number[]=[];
@@ -131,14 +158,18 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     if (outer) rim.push(distances.length);
     if (outer || d>2.5) push(x,z,h,d);
   });
-  const grid=generated && !space ? terrainGrid(bounds,roadField,driving.points) : undefined;
+  const grid=generated && !space ? terrainGrid(bounds,groundField,driving.points) : undefined;
   const datum=generated ? undefined : regionalHeight(bounds,nearest);
   const base=datum ? Float32Array.from(distances,(_,i)=>datum(coords[i*2],coords[i*2+1])) : new Float32Array();
-  const mesh=new Delaunator(new Float64Array(coords).subarray(2*outerStart));
   const indices:number[]=[];
-  const t=mesh.triangles;
+  // Triangulate the ground alone. Without a bridge that is every vertex after the bed.
+  const kept=bridge && Array.from({length:distances.length-outerStart},(_,i)=>i+outerStart)
+    .filter(i=>i>=outerStart+points.length || !floating((i-outerStart)>>1));
+  const plane=kept ? Float64Array.from(kept.flatMap(i=>[coords[2*i],coords[2*i+1]])) : new Float64Array(coords).subarray(2*outerStart);
+  const t=plane.length<6 ? new Uint32Array() : new Delaunator(plane).triangles;
+  const vertex=(i:number)=>kept ? kept[i] : i+outerStart;
   for (let i=0;i<t.length;i+=3) {
-    const a=t[i]+outerStart, b=t[i+1]+outerStart, c=t[i+2]+outerStart;
+    const a=vertex(t[i]), b=vertex(t[i+1]), c=vertex(t[i+2]);
     // Interpolation along straight boundaries leaves sub-micrometre rounding errors in plan.
     // Those triangles become tall vertical fins when their vertices are lifted onto hills.
     const dx=coords[2*b]-coords[2*a], dz=coords[2*b+1]-coords[2*a+1];
@@ -164,17 +195,20 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   }
   driving.points.forEach((p,i)=>push(p.x,p.z,p.h-drop[i>>1],-1));
   for (let i=0;i<points.length-2;i+=2) {
+    if (over(i/2)) continue;
     const a=bed+i;
     // The lower diagonal of a twisting quad stays below the fine driving surface.
     if (guide[(i>>1)+1].crossSlope>guide[i>>1].crossSlope) indices.push(a,a+1,a+3,a,a+3,a+2);
     else indices.push(a,a+1,a+2,a+2,a+1,a+3);
     indices.push(i,i+2,a,i+2,a+2,a, i+1,a+1,i+3,i+3,a+1,a+3);
   }
-  if (open) {
-    const i=points.length-2;
-    indices.push(0,bed,1,1,bed,bed+1,i,i+1,i+bed,i+1,i+bed+1,i+bed);
+  // Close the bed at both ends of a route and of every bridge.
+  for (let k=0;k<=end;k++) {
+    const i=2*k;
+    if (before(k) && !after(k)) indices.push(i,i+bed,i+1,i+1,i+bed,i+bed+1);
+    if (after(k) && !before(k)) indices.push(i,i+1,i+bed,i+1,i+bed+1,i+bed);
   }
-  return {course,nearest:roadField,outside:nearest,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,
+  return {course,nearest:roadField,outside:nearest,road:groundField,deck,bridge,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,
     coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }
@@ -190,6 +224,7 @@ function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:n
   const end=course.guide.at(-1)!.s;
   let lowered=false;
   const feet=verges.outer.map((point,i)=>{
+    if (sites.bridge?.[i>>1] || sites.bridge?.[(i>>1)-1]) return point;
     const {ux,uz,outer,s}=verges.rows[i],{x,z,h}=point;
     // Sample one runoff width downhill. A metre of fill needs no wall.
     // Leave half the drop to the graded bank, up to two storeys of masonry.
@@ -203,7 +238,7 @@ function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:n
     lowered=true;
     return {x,z,h:h-drop};
   });
-  return lowered ? edgeField(boundary(feet).edges) : undefined;
+  return lowered ? edgeField(boundary(feet,sites.bridge).edges) : undefined;
 }
 
 /** Smoothly cut down or fill up from the undisturbed landscape to each banked shoulder. Pure. */
@@ -211,6 +246,7 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   if (settings.form==="space") {
     const land=spaceDeck(sites,settings.width-(sites.verges?.auto ? shoulder : 0),settings.blend);
     const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(sites.outerStart*3)) : [];
+    verges.push(...bridgeShells(sites));
     return {...land,verges,bay:undefined};
   }
   const bay=settings.relief>0 ? sites.bay : undefined;
@@ -230,6 +266,12 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
       const reach=sites.grid ? settings.blend : Math.max(settings.blend,Math.abs(natural-h)*1.25);
       h+=(natural-h)*smooth(clamp((d-2)/reach,0,1));
       if (bay) h=beach(bay,x,z,h,d);
+      if (sites.deck) {
+        // Keep a truck's height free below a bridge and grade it into the surroundings at 1:2. Next to the road on the
+        // ground the bank falls no faster than 1:1.5, which also carries the ends of the bridge.
+        const over=sites.deck(x,z);
+        h=Math.min(h,Math.max(over.h-DECK-HEADROOM+Math.max(0,over.d)/2,edgeHeight[i]-d/BANK_RUN));
+      }
     }
     positions[3*i]=x;
     positions[3*i+1]=h;
@@ -244,6 +286,7 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
     earth ? settings.form : undefined) : undefined;
   const tint=normal && "enabled" in settings && skin?.layers.length===1 ? planetColours(land,normal,settings) : undefined;
   const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(outerStart*3),skin) : [];
+  verges.push(...bridgeShells(sites,land));
   if (bay) verges.push(water(bay));
   return {...land,normal,weights,tint,hull:undefined,verges,bay};
 }

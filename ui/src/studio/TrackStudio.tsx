@@ -23,7 +23,7 @@ export default function TrackStudio({active,panel,controls,...installation}:
   const {issues,travel,canUndo,canRedo} = model;
   const visit = () => {
     const issue = issues[seen.current++ % issues.length];
-    model.select(issue.kind==="kink" ? {point:issue.point} : {section:issue.section,t:.5});
+    model.select(issue.kind==="kink" ? {point:issue.point} : {section:issue.section,t:issue.kind==="crossing" ? issue.t : .5});
     model.fitView();
   };
   const problem = !model.design && issues.length>0;
