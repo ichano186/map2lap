@@ -97,23 +97,25 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   const inPlan = !!planCamera;
   useCameraKeys(model.active && !inPlan,model.controls.fly,(x,y)=>scene.current?.move(x,y));
   const cursor = model.location ?? model.pointStation;
+  // PlanView mounts a fresh view per opened track. The limit counts from when it opens.
+  const track=model.imported, limit=useRef(memoryGb);
   useEffect(()=>{
     const view = studioPreview(ref.current!,setScreen,
-      ()=>notice("Terrain unavailable","Reopen the terrain preview to try again."));
+      ()=>notice("Terrain unavailable","Reopen the terrain preview to try again."),
+      track ? {track,memoryGb:limit.current,failed:message=>notice("Part of the track is not shown",message)} : undefined);
     scene.current = view;
     return () => { view.dispose(); scene.current=null; };
-  },[]);
+  },[track]);
   useEffect(()=>{ scene.current?.rename(model.plan.name); },[model.plan.name]);
   useEffect(()=>{ scene.current?.plan(planCamera); },[planCamera]);
   useEffect(()=>{ scene.current?.terrain(surface,showTerrain ? terrain : null,memoryGb,design); },
     [surface,terrain,showTerrain,memoryGb,design]);
   useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);
-  useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid]);
-  const {imported,plan}=model, {nodes,levels,closed}=plan;
-  useEffect(()=>{ scene.current?.imported(imported); },[imported]);
+  useEffect(()=>{ scene.current?.grid(showGrid && !track); },[showGrid,track]);
+  const {plan}=model, {nodes,levels,closed}=plan;
   // Only the road's own shape moves finished geometry; its name or design does not.
-  const follow=useEffectEvent(()=>{ if (imported) scene.current?.follow({plan,road,elevation}); });
-  useEffect(()=>{ follow(); },[imported,nodes,levels,closed,surface]);
+  const follow=useEffectEvent(()=>{ if (track) scene.current?.follow({plan,road,elevation}); });
+  useEffect(()=>{ follow(); },[track,nodes,levels,closed,surface]);
   const night=model.night && !inPlan && showTerrain && !!design;
   useEffect(()=>{ scene.current?.night(night); },[night]);
   useEffect(()=>{

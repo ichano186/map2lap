@@ -47,7 +47,7 @@ from app import (acplugin, ailanejobs, builtroad, csp, debugapp, feedback, mapca
 from app.paths import ROOT, SRC  # noqa: E402
 from track import songpresets  # noqa: E402
 from app import garage, garagebench, garagebodydecals, garagesidewall, musicsource, musictrack, multiplayer, official, racecarassets, raceview, sitefeed  # noqa: E402
-from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh, studioinstall  # noqa: E402
+from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh, studioinstall, trackfiles  # noqa: E402
 from server_editor import EditorHandlers, IMAGE_TYPES  # noqa: E402
 from server_library import LibraryHandlers, MATERIAL_UPLOADS  # noqa: E402
 from server_roadtools import RoadToolHandlers  # noqa: E402
@@ -69,6 +69,7 @@ RACE_TRACK_PATH = re.compile(r"/api/multiplayer/track/([A-Za-z0-9_-]+)/(?:index|
 KUNOS_VIEW_PATH = re.compile(r"/api/kunos/view/([a-z0-9_-]+)~([a-z0-9_-]*)/(?:index|(mesh|meshes|texture)/(\d+(?:,\d+)*)\?r=([\w-]+))")
 RACE_MESH_BATCH_PATH = re.compile(r"/api/multiplayer/track/([A-Za-z0-9_-]+)/(meshes)/(\d+(?:,\d+)+)\?r=([\w-]+)")
 RACE_TREES_PATH = re.compile(r"/api/multiplayer/track/([A-Za-z0-9_-]+)/treefx(?:/([a-z0-9_]+)(?:/([A-Za-z0-9_-]+\.png))?)?")
+STUDIO_TRACK_PATH = re.compile(r"/api/studio/track/([A-Za-z0-9_-]+)(/file)?")
 COPIES_PATH = re.compile(r"/api/editor/([^/]+)/copies")
 GLOW_PATH = re.compile(r"/api/editor/([^/]+)/glow/(glow_(?:fac|shp|off)_[0-2]\.png)")
 SURFACE_PATH = re.compile(r"/api/editor/([^/]+)/surface")
@@ -1761,6 +1762,7 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
     # (connections kept: the Editor asks for a long track's 66,000 parts, each on a connection of its own would leave a port waiting
     # for minutes, of the 16,000 Windows has for them)
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True      # (the headers go out alone: a small body behind them else waits 40 ms for their receipt)
 
     def _send(self, code, body, ctype="application/json; charset=utf-8", headers=None):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
@@ -2086,6 +2088,37 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             except (OSError, HTTPException):
                 pass  # The station or the preview closed the stream.
 
+    def _studio_track(self, name, file, query):
+        """The list of an installed track's files, or bytes from..to of one, for Track Studio on this computer."""
+        if (self.headers.get("Host") or "").rsplit(":", 1)[0] not in LOCAL_HOSTS:
+            return self._send(403, {"error": "Open Track Studio in Map2Lap."})
+        try:
+            ac = settings.ac_path()
+            if not file:
+                return self._send(200, trackfiles.listing(ac, name), headers={"Cache-Control": "no-store"})
+            asked = {key: values[0] for key, values in parse_qs(query).items()}
+            source, size = trackfiles.opened(ac, name, asked["path"], asked["r"])
+            with source:
+                start, end = int(asked["from"]), int(asked["to"])
+                if not 0 <= start < end <= size:
+                    return self._send(400, {"error": "No such part of the file"})
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Length", str(end - start))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                try:
+                    for block in trackfiles.blocks(source, start, end):
+                        self.wfile.write(block)
+                except OSError:      # the page stopped reading
+                    self.close_connection = True
+        except (trackview.NotOurs, FileNotFoundError):
+            return self._send(404, {"error": "This track is not installed."})
+        except trackview.Unreadable as error:
+            return self._send(409, {"error": str(error)})
+        except (KeyError, ValueError):
+            return self._send(400, {"error": "Track Studio could not read the track."})
+
     def _live_stream(self):
         """Relay the newest positions to this local race map. Release its upstream interest when it closes."""
         if (self.headers.get("Host") or "").rsplit(":", 1)[0] not in LOCAL_HOSTS:
@@ -2172,6 +2205,9 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                 return self._send(400, {"error": str(error)})
             except (trackview.Unreadable, ValueError, OSError) as error:
                 return self._send(409, {"error": str(error)})
+        url = urlsplit(self.path)
+        if studio := STUDIO_TRACK_PATH.fullmatch(url.path):
+            return self._studio_track(studio[1], studio[2], url.query)
         if self.path == "/api/multiplayer/live":
             return self._live_stream()
         if self.path in ("/api/feedback", "/api/feedback?open=1"):

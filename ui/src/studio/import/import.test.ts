@@ -4,6 +4,7 @@ import {profile,setLevel} from "../profile";
 import {frameOf,locator,moved,shift,type Course} from "./deform";
 import {readKn5} from "./kn5Read";
 import {ImportedTrack} from "./track";
+import type {TrackSource} from "./files";
 import {unzipSync} from "fflate";
 import {kn5} from "../export/kn5";
 
@@ -52,30 +53,31 @@ test("a KN5 written by Studio reads back with its geometry in place",async()=>{
   expect([...new Float32Array(read.body.slice(mesh.at-read.bodyAt,mesh.at-read.bodyAt+12))]).toEqual([0,1,2]);
 });
 
-/** A straight 200 m road at 50 m with a post-like object beside it, in the files a Map2Lap build leaves behind. */
-function folder() {
+/** A straight 200 m road at 50 m with a house beside it, whose roof is a mesh of its own, in the files a Map2Lap build leaves behind. */
+function installed():TrackSource {
   const material={name:"road",colour:[1,1,1]} as never, position:number[]=[], indices:number[]=[];
   for (let i=0;i<=20;i++) for (const z of [-40,-4,4,40]) position.push(i*10,50,z);
   for (let i=0;i<20;i++) for (let j=0;j<3;j++) { const a=i*4+j; indices.push(a,a+1,a+4,a+4,a+1,a+5); }
   const part=(position:number[],indices:number[])=>({position:new Float32Array(position),indices:new Uint32Array(indices),material,
     normal:new Float32Array(position.map((_,i)=>i%3===1 ? 1 : 0)),uv:new Float32Array(position.length/3*2)});
-  const house=part([98,50,8, 104,50,8, 98,56,14],[0,1,2]);
-  const bytes=kn5([{name:"1ROAD_ground",parts:[part(position,indices)]},{name:"nocol_bld",parts:[house]}] as never,
+  const house=part([98,50,8, 104,50,8, 98,56,14],[0,1,2]), roof=part([98,56,8, 104,56,14, 110,56,20],[0,1,2]);
+  const bytes=kn5([{name:"1ROAD_ground",parts:[part(position,indices)]},{name:"nocol_bld",parts:[house]},{name:"nocol_bld2",parts:[roof]}] as never,
     new Map([["solid_255_255_255",new Uint8Array(4)]]));
-  const file=(path:string,data:BlobPart)=>Object.defineProperty(new File([data],path.split("/").at(-1)!),"webkitRelativePath",{value:"hill/"+path}) as File;
-  return [file("hill.kn5",bytes),file("data/map2lap_route.txt","anchor 46.6 14.3\n0 0\n100 0\n200 0\n"),file("models.ini","FILE=hill.kn5"),
-    file("extension/trees/trees.txt","; list\ntree: spruce.bin; pos=100.00, 50.00, -6.00; angle=1; size=0.5; width=1")];
+  const file=(path:string,data:BlobPart):[string,Blob]=>[path,new Blob([data])];
+  return {name:"hill",objects:{t_0_0:{kinds:["house"],at:[[101,50,10]],parents:[-1],faces:[[[1,0,1],[2,0,1]]],with:{}}},
+    files:new Map([file("hill.kn5",bytes),file("data/map2lap_route.txt","anchor 46.6 14.3\n0 0\n100 0\n200 0\n"),file("models.ini","FILE=hill.kn5"),
+      file("extension/trees/trees.txt","; list\ntree: spruce.bin; pos=100.00, 50.00, -6.00; angle=1; size=0.5; width=1")])};
 }
 
-test("a track folder becomes an editable road, and an edit moves ground, whole objects and trees into the exported copy",async()=>{
-  const files=folder(), original=new Uint8Array(await files[0].arrayBuffer()), track=await ImportedTrack.open(files);
+test("an installed track becomes an editable road, and an edit moves ground, whole objects and trees into the exported copy",async()=>{
+  const source=installed(), original=new Uint8Array(await source.files.get("hill.kn5")!.arrayBuffer()), track=await ImportedTrack.open(source);
   const {layout}=track, road=trace(layout);
   expect(layout.closed).toBe(false);
   expect(road.length).toBeCloseTo(200);
   expect(profile(layout,road).at(100).height).toBeCloseTo(50,2);
   expect(track.follow(course(layout))!.size).toBe(0);
   const raised=setLevel(layout,0,.5,56);
-  expect(track.follow(course(raised))!.size).toBe(2);
+  expect(track.follow(course(raised))!.size).toBe(3);
   const {file,name}=await track.export(()=>{});
   expect(name).toBe("hill_studio.zip");
   const out=unzipSync(new Uint8Array(await file.arrayBuffer())), root="content/tracks/hill_studio/";
@@ -89,9 +91,20 @@ test("a track folder becomes an editable road, and an edit moves ground, whole o
   expect(a).toBeGreaterThan(51);
   expect(b).toBeCloseTo(a,3);
   expect(c-a).toBeCloseTo(6,3);
+  // The roof is another mesh and reaches further from the road. It rises exactly as far as the walls below it.
+  for (const height of heights(2)) expect(height-56).toBeCloseTo(a-50,3);
+  // A window in the wall reads its shift at the house as well.
+  const out3=[0,0,0];
+  track.at(...track.anchorOf(103,13),out3);
+  expect(out3[1]).toBeCloseTo(a-50,3);
   const tree=/pos=\S+ ([\d.]+)/.exec(new TextDecoder().decode(out[root+"extension/trees/trees.txt"]))!;
   expect(Number(tree[1])).toBeGreaterThan(54);
   expect(new TextDecoder().decode(out[root+"models.ini"])).toBe("FILE=hill_studio.kn5");
-  expect(track.follow(course(layout))!.size).toBe(2);
+  expect(track.follow(course(layout))!.size).toBe(3);
   expect(track.follow({...course(plan)})).toBeNull();
+});
+
+test("the same first point number opens the same road again, so a kept draft finds its track",async()=>{
+  const {layout}=await ImportedTrack.open(installed()), again=await ImportedTrack.open(installed(),layout.nodes[0].id);
+  expect(again.layout).toEqual(layout);
 });

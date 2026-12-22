@@ -66,3 +66,14 @@ export function makeGeometry(info: MeshInfo, buf: ArrayBuffer) {
   fitSphere(g, info);
   return g;
 }
+
+// The camera follows the visible surface. A saved KN5 can split terrain into painted regions
+// and give finished decks and ground a visible nocol_ copy over their collision mesh.
+export const GROUND = /^(?:(?:nocol_)?(?:1(?:ROAD|GRASS|GRAVEL)_ground|1ROAD_deck)|nocol_(?:ground_m2l_region_|water|far))/;
+
+/** Whether a track's mesh is drawn from a place: AC's distances for objects, while ground stays closed when viewing the track from high
+    above. Zero is an open-ended KN5 draw range, used by the painted starting boxes. Pure. */
+export function inRange(m: THREE.Mesh, from: THREE.Vector3) {
+  const d = from.distanceTo(m.geometry.boundingSphere!.center);
+  return d >= m.userData.lodIn && (m.userData.lodOut === 0 || GROUND.test(m.name) || d < m.userData.lodOut);
+}

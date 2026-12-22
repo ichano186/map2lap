@@ -45,6 +45,9 @@ const RoadSection = memo(function RoadSection({part, strip, index, active, zoom,
 
 function Canvas({model,size}: {model: Studio; size: Size}) {
   const [camera,move] = useState(()=> fitCamera(model.road,model.plan.nodes,size));
+  // An opened track keeps its loaded scene, so its plan is fitted in place.
+  const [fitted,setFitted] = useState(model.fit);
+  if (fitted!==model.fit) { setFitted(model.fit); move(fitCamera(model.road,model.plan.nodes,size)); }
   const svg = useRef<SVGSVGElement>(null);
   const {zoom} = camera, cx = size.width/2, cy = size.height/2;
   const tx = cx-camera.x*zoom, ty = cy-camera.y*zoom;
@@ -73,7 +76,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
   const marks: Placing = {place:p=>place(p,zoom),trail:points=>points.map(coords).join(" ")};
   const zoomBy = (factor:number) => move(zoomAt(camera,{x:cx,y:cy},size,factor));
   return <>
-    {(model.preview3D || model.showTerrain) && <ErrorBoundary message="Preview unavailable">
+    {(model.preview3D || model.showTerrain || model.imported) && <ErrorBoundary message="Preview unavailable">
       <StudioPreview model={model} planCamera={model.preview3D ? null : camera}/>
     </ErrorBoundary>}
     <div className={styles.overlay} hidden={model.preview3D}>
@@ -127,6 +130,6 @@ export function PlanView({model}: {model:Studio}) {
   const host = useRef<HTMLDivElement>(null);
   const size = useSize(host);
   return <div ref={host} className={styles.view}>
-    {size.width>0 && <Canvas key={model.fit} model={model} size={size}/>}
+    {size.width>0 && <Canvas key={model.imported ? "track-"+model.imported.layout.nodes[0].id : model.fit} model={model} size={size}/>}
   </div>;
 }

@@ -11,7 +11,7 @@ import type {LoadAbout} from "../../types";
 /** What loading says: its text, how far (undefined: done, null: not known), and any failure or memory limit. */
 export type Say = (text: string, progress?: number | null, about?: LoadAbout) => void;
 import {Navigation, wheelNotches, VIEW_M} from "./navigation";
-import {FLOATS_PER_VERTEX, speedUpRays, meshBytes, meshUrl, fitSphere, makeGeometry} from "./geometry";
+import {FLOATS_PER_VERTEX, GROUND, inRange, speedUpRays, meshBytes, meshUrl, fitSphere, makeGeometry} from "./geometry";
 import {screenPoint, LEFT_BUTTON, CLICK_PX} from "./pointer";
 import {Marquee, selectionVolume, type SelectionRectangle} from "./marquee";
 import {RoadMarkers, type RangeDrawing} from "./roadMarkers";
@@ -64,9 +64,6 @@ const PARALLEL = 6;                 // meshes asked for at a time
 const REFERENCE_AMBIENT = 2;        // ambient intensity at which cloud colours and reflection maps render at their authored strength
 const PREPARE_BATCH = 32;           // ground tiles whose selection one request prepares at most (a pool of the cores, surfaceindex.prepare)
 const RESORT_M = 100, RESORT_EVERY_MS = 500;    // the queue of meshes sorted again when the view moved this far, at most this often: 66,000 take a while
-// The camera follows the visible surface. A saved KN5 can split terrain into painted regions
-// and give finished decks and ground a visible nocol_ copy over their collision mesh.
-const GROUND = /^(?:(?:nocol_)?(?:1(?:ROAD|GRASS|GRAVEL)_ground|1ROAD_deck)|nocol_(?:ground_m2l_region_|water|far))/;
 const HOVER_EVERY_MS = 60;          // how often the mouse's target is looked up: the box follows, the view stays smooth
 const BRUSHED = /^(1ROAD|1GRASS|1GRAVEL)_ground/;   // what a stroke goes on: the ground itself, no bridge or water, whatever else the camera keeps above
 const FOOT_RING = 8;                // points round a plant's foot: the lowest side of a slope lies within 22.5° of one, so at most 8 % of its drop is missed
@@ -1546,10 +1543,8 @@ export class TrackView {
     this.ghost.follow();
     if (this.redraw.due(now, this.dirty)) {
       this.dirty = false;
-      for (const m of this.meshes) {  // AC's distances for objects; ground stays closed when viewing the track from high above
-        const d = this.camera.position.distanceTo(m.geometry.boundingSphere!.center);
-        // Zero is an open-ended KN5 draw range, used by the painted starting boxes.
-        m.visible = d >= m.userData.lodIn && (m.userData.lodOut === 0 || GROUND.test(m.name) || d < m.userData.lodOut);
+      for (const m of this.meshes) {
+        m.visible = inRange(m, this.camera.position);
       }
       this.kerbHighlight.follow();
       this.cullModels();

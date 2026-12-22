@@ -10,6 +10,7 @@ import {holdLevel} from "./grades";
 import {problems} from "./joints";
 import {blank, cornerOf, count, isLap, remove, trace, type Layout, type Level} from "./layout";
 import {ribbon} from "./road";
+import {installedTrack} from "./import/files";
 import {ImportedTrack} from "./import/track";
 import {reanchor} from "./brush/strokes";
 import {useBrush} from "./brush/useBrush";
@@ -27,6 +28,17 @@ export const metres = (length: number) => length < 1000 ? Math.round(length)+" m
 export function notice(title: string, message: string) {
   toasts.post({id:"studio", title, message, tone:"warning", duration:BRIEF_TOAST_MS});
 }
+
+/** The installed track that the local draft was opened from. first, next: its point numbers, which find that track's points again. */
+const OPENED_KEY="map2lap.studio.track";
+interface Opened {name:string; first:number; next:number}
+function openedBefore():Opened|null {
+  try {
+    const {name,first,next}=JSON.parse(localStorage.getItem(OPENED_KEY) ?? "null") ?? {};
+    return typeof name==="string" && Number.isSafeInteger(first) && Number.isSafeInteger(next) ? {name,first,next} : null;
+  } catch { return null; }
+}
+const ownsPoint=({first,next}:Pick<Opened,"first"|"next">,plan:Layout)=>plan.nodes.some(p=>p.id>=first && p.id<next);
 
 /** Read the last local draft. Leave an unreadable draft intact until the first intentional edit. */
 function restore() {
@@ -98,11 +110,14 @@ export function useStudio(active: boolean,controls:Controls) {
   const surface = useMemo(() => ribbon(shape, road, elevation), [shape, road, elevation]);
   const issues = useMemo(() => problems(shape, road, surface), [shape, road, surface]);
   const strips = useMemo(() => edgeStrips(surface, plan.fastDesign), [surface, plan.fastDesign]);
-  const design=designMode && !!road.length;
+  // Undoing past the import, or starting another drawing, leaves none of its points.
+  const linked=imported && ownsPoint({first:imported.layout.nodes[0].id,next:imported.layout.nextId},plan) ? imported : null;
+  // An opened track keeps its own ground and scenery.
+  const design=designMode && !!road.length && !linked;
   const preview3D=design ? design3D : layoutView==="3d";
   const missing = useMemo(() => gaps(shape), [shape]);
   const setPreview3D=(on:boolean)=>design ? setDesign3D(on) : setLayoutView(on ? "3d" : "plan");
-  const showTerrain=!!road.length && (design || terrainVisible);
+  const showTerrain=!!road.length && !linked && (design || terrainVisible);
   const terrain=terrainFor(plan);
   const showHeights=design ? designHeights : heightMode==="on";
   const showGrid=gridMode==="on" && !showTerrain;
@@ -189,20 +204,42 @@ export function useStudio(active: boolean,controls:Controls) {
       notice("Could not open layout", "Choose a Track Studio .m2l.json file. Your draft is unchanged.");
     }
   };
-  /** Read an installed track's folder in the browser. Its road becomes the layout; undo returns to the drawing before it. */
-  const openTrack = async (files: File[]) => {
-    const id="studio-import";
-    toasts.post({id,tone:"info",title:"Opening track",message:"Reading the track folder",progress:{value:null,label:"Open track"},dismissible:false});
+  /** Read an installed track, or null when it failed or another one was asked for since.
+   * before: the draft already holds the points of that earlier opening. */
+  const asked=useRef(0);
+  const readTrack = async (name:string,before?:Opened) => {
+    const id="studio-import", mine=++asked.current;
+    toasts.post({id,tone:"info",title:"Opening track",message:"Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
     try {
-      const track=await ImportedTrack.open(files);
-      replace(track.layout);
-      setImported(track);
-      setLayoutView("3d");
+      const track=await ImportedTrack.open(await installedTrack(name),before?.first);
+      if (mine!==asked.current) return null;
+      if (before && before.next!==track.layout.nextId) {
+        throw new Error("It was built again since this layout was opened. Open it from My tracks to start from the new road.");
+      }
       toasts.remove(id);
+      return track;
     } catch (error) {
-      toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The folder could not be read."});
+      if (mine===asked.current) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read."});
+      return null;
     }
   };
+  /** The track's road becomes the layout; undo returns to the drawing before it. */
+  const openTrack = async (name:string) => {
+    const track=await readTrack(name);
+    if (!track) return;
+    const {nodes:[{id:first}],nextId:next}=track.layout;
+    setImported(track);
+    replace(track.layout);
+    setLayoutView("3d");
+    try { localStorage.setItem(OPENED_KEY,JSON.stringify({name,first,next})); }
+    catch { /* The storage notice of the draft says so. */ }
+  };
+  // After a reload the draft still has the track's points. Bring the track itself back too.
+  const kept=useEffectEvent(()=>{
+    const before=openedBefore();
+    return before && ownsPoint(before,plan) ? readTrack(before.name,before) : null;
+  });
+  useEffect(()=>{ void kept()?.then(track=>{ if (track) setImported(track); }); },[]);
   const exportTrack = async () => {
     const id="studio-import";
     const progress=(value:number)=>toasts.post({id,tone:"info",title:"Exporting track",message:"Writing the changed track",
@@ -212,10 +249,8 @@ export function useStudio(active: boolean,controls:Controls) {
       const {file,name}=await imported!.export(progress);
       saveFile(file,name);
       toasts.post({id,tone:"success",title:"Track exported",message:name,duration:BRIEF_TOAST_MS});
-    } catch { toasts.post({id,tone:"error",title:"Could not export track",message:"The track's files changed or could not be read. Open the folder again."}); }
+    } catch { toasts.post({id,tone:"error",title:"Could not export track",message:"The installed track changed or could not be read. Open it again from My tracks."}); }
   };
-  // Undoing past the import, or starting another drawing, leaves none of its points.
-  const linked=imported && plan.nodes.some(p=>p.id>=imported.layout.nodes[0].id && p.id<imported.layout.nextId) ? imported : null;
   // Design only shows the selection. Nothing of the layout is deleted from there.
   const erasable = !!level || brush.selected >= 0 || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
   const erase = () => {

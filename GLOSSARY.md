@@ -10,7 +10,7 @@ The local web page end users build and manage tracks with (`src/server.py`).
 _Avoid_: server, the page's server
 
 **Track Studio**
-The browser workspace in New Track for drawing routes and circuits from scratch. Its [layout](docs/track-studio.md)
+The browser workspace in New Track for drawing routes and circuits from scratch or bending the road of an installed one. Its [layout](docs/track-studio.md)
 stores the plan, width, banking, elevation, terrain and optional Fast Design in a local draft or a `.m2l.json` file.
 
 **Fast Design**

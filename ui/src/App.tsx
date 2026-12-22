@@ -88,6 +88,7 @@ export function App() {
   const [newTrackTab, setNewTrackTab] = useStored("map2lap.newTrackTab", "map", NEW_TRACK_TABS.map(([id]) => id));
   const studio = tab === "new" && newTrackTab === "studio";
   const [studioSeen, setStudioSeen] = useState(newTrackTab === "studio");
+  const [studioTrack, setStudioTrack] = useState<{name: string} | null>(null);
   const [studioHost, setStudioHost] = useState<HTMLDivElement | null>(null);
   const panelBody = useRef<HTMLDivElement>(null);
   const previousTab = useRef(tab);
@@ -254,6 +255,13 @@ export function App() {
     setEditSource("built");
     setEditTrack(name);
     chooseTab("edit");
+  };
+
+  const openStudio = (name: string) => {
+    setStudioTrack({name});
+    setNewTrackTab("studio");
+    setStudioSeen(true);
+    chooseTab("new");
   };
 
   const rebuild = async (target: Track) => {
@@ -459,6 +467,9 @@ export function App() {
                 <button type="button" data-testid="my-tracks-edit" title="Open this track in the Editor"
                         disabled={busy || !acOk || !picked?.kn5_bytes} onClick={() => picked && openEditor(picked.name)}>Edit</button>
               )}
+              {mine && group === "built" && <button type="button" data-testid="my-tracks-studio"
+                title={picked?.area ? "Track Studio opens routes and circuits, not areas" : "Open this track in Track Studio and bend its road"}
+                disabled={busy || !acOk || !picked?.kn5_bytes || !!picked.area} onClick={() => picked && openStudio(picked.name)}>Track Studio</button>}
               {kunos && <button type="button" className={styles.playAct} title={playTitle(layout?.kind)}
                 disabled={busy || starting || !acOk || !layout} onClick={() => { if (layout) choose(layout, layout.kind); }}>
                 {starting ? "Starting …" : "▶ Play"}</button>}
@@ -501,7 +512,7 @@ export function App() {
             aria-labelledby={tab === "new" ? "new-tab-studio" : undefined} className={styles.studio} hidden={!studio}>
             {studioSeen && studioHost && <ErrorBoundary message="Track Studio could not start">
               <Suspense fallback={<div className="empty">Loading Track Studio…</div>}>
-                <TrackStudio active={studio && !settingsOpen && !feedbackOpen} panel={studioHost} controls={controls}
+                <TrackStudio active={studio && !settingsOpen && !feedbackOpen} panel={studioHost} controls={controls} open={studioTrack}
                   acReady={!!settings.settings?.ac_ok} onInstalled={reload} />
               </Suspense>
             </ErrorBoundary>}

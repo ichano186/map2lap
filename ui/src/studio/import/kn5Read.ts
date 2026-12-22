@@ -1,3 +1,5 @@
+import type {TrackFile} from "./files";
+
 /** A KN5 file read in the browser: where each part lies, without decoding its textures. Offsets are bytes from the file's start. */
 export interface Kn5Mesh {name:string; material:number; at:number; vertices:number; indices:number; indexAt:number; radiusAt:number; matrix:null}
 export interface Kn5Texture {name:string; at:number; size:number}
@@ -27,7 +29,7 @@ class Cursor {
 }
 
 /** Texture names and places come first; hop over their pixels so a long track never loads them at once. */
-async function textureTable(file:Blob) {
+async function textureTable(file:TrackFile) {
   const head=new DataView(await file.slice(0,18).arrayBuffer());
   if (utf8.decode(new Uint8Array(head.buffer,0,6))!=="sc6969") throw new Error("This is not a KN5 file.");
   let at=10+(head.getInt32(6,true)>5 ? 4 : 0);
@@ -64,7 +66,7 @@ function materials(c:Cursor) {
 
 /** Read the tables and all geometry of a track file. Map2Lap builds hold every mesh in the world's frame; a mesh below a
     moved parent (Kunos tracks) is refused, since its vertices would land in the wrong place. */
-export async function readKn5(file:Blob):Promise<Kn5> {
+export async function readKn5(file:TrackFile):Promise<Kn5> {
   const {textures,at}=await textureTable(file);
   const body=await file.slice(at).arrayBuffer(), c=new Cursor(new DataView(body),at);
   const found=materials(c), meshes:Kn5Mesh[]=[], points:Kn5Point[]=[];

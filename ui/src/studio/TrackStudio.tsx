@@ -1,4 +1,4 @@
-import {useRef, useState} from "react";
+import {useEffect, useEffectEvent, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import type {Controls} from "../editor/scene/controls";
 import type {Installation} from "./ExportDialog";
@@ -13,9 +13,12 @@ import {useShortcuts} from "./useShortcuts";
 import {useSize, useStudio} from "./useStudio";
 import styles from "./TrackStudio.module.css";
 
-export default function TrackStudio({active,panel,controls,...installation}:
-  {active:boolean; panel:HTMLDivElement; controls:Controls} & Installation) {
+/** open: the installed track asked for in My tracks, a new object per request. */
+export default function TrackStudio({active,panel,controls,open,...installation}:
+  {active:boolean; panel:HTMLDivElement; controls:Controls; open:{name:string}|null} & Installation) {
   const model = useStudio(active,controls);
+  const openTrack = useEffectEvent((name:string)=>void model.openTrack(name));
+  useEffect(()=>{ if (open) openTrack(open.name); },[open]);
   const host = useRef<HTMLDivElement>(null);
   const {width} = useSize(host);
   const [panelOpen,setPanelOpen] = useState(true);

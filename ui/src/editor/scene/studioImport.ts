@@ -1,90 +1,181 @@
 import * as THREE from "three";
 import type {ImportedMesh, ImportedTrack} from "../../studio/import/track";
 import type {Course} from "../../studio/import/deform";
+import type {HouseWindowsEntry, MeshInfo, TrackIndex, TreeFxTree} from "../types";
+import {fitSphere, inRange} from "./geometry";
+import {HouseWindows} from "./houseWindows";
+import {COPIES, fits} from "./inspect";
+import {ModelDraw} from "./modelDraw";
+import {modelLight} from "./modelLighting";
+import {fetchBytes, fetchJson} from "./requests";
+import {lightAt, sunDirection, sunHeight, trackPlace} from "./sun";
+import {SunShadows, sunLight, takeShadows} from "./sunShadows";
 import {makeTexture} from "./texture";
+import {TrackTextures} from "./trackTextures";
+import {TreeFxDraw, type TreeFxModel, type TreeFxTrees} from "./treeFx";
 
-const FULL_M=14;      // our tree models' height at size 1
+const HOUR=10;              // the hour the Editor opens a track at
+const MODELS_M=1000;        // parked cars are drawn this far, as in the Editor
+const NONE:ReadonlySet<string>=new Set();
 
-/** Plain stand-ins at each tree's place and height: the real TreeFX models are not read in the browser yet. */
-function forest(track:ImportedTrack) {
-  const cone=new THREE.ConeGeometry(.22,1,7);
-  cone.translate(0,.5,0);
-  const mesh=new THREE.InstancedMesh(cone,new THREE.MeshLambertMaterial({color:0x3f6b35}),track.trees.length);
-  mesh.frustumCulled=false;
-  return mesh;
-}
+export interface FinishedScene {scene:THREE.Scene; renderer:THREE.WebGLRenderer; memoryGb:number; changed:()=>void; failed:(message:string)=>void}
 
-/** An imported track in Studio's 3D view. Its vertices are the very arrays the edit moves; the GPU gets those that changed. */
-export function studioImport(track:ImportedTrack,anisotropy:number,changed:()=>void) {
-  const group=new THREE.Group(), textures=new Map<string,THREE.Texture>(), buffers=new Map<ImportedMesh,THREE.InterleavedBuffer>();
-  const places=new Map(track.kn5.textures.map(t=>[t.name,t]));
-  const materials=track.kn5.materials.map(m=>new THREE.MeshLambertMaterial({side:THREE.DoubleSide,color:0xb5b5b0,
-    transparent:!!m.blend,alphaTest:m.alphaTest ? .4 : 0,depthWrite:!m.blend}));
-  let gone=false;
-  for (const mesh of track.meshes) {
-    if (!mesh.shown) continue;
-    const buffer=new THREE.InterleavedBuffer(mesh.vertices,11), geometry=new THREE.BufferGeometry();
+/** An installed track in Studio's 3D view, drawn by the Editor's own textures, trees, parked cars, windows, light and shadows.
+ * Its vertices are the very arrays the edit moves; the GPU gets those that changed. What stands on its own is carried along. */
+export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,changed,failed}:FinishedScene) {
+  const {name}=track.source, api="/api/multiplayer/track", url=`${api}/${encodeURIComponent(name)}`;
+  const loading=new AbortController(), {signal}=loading;
+  let used=track.meshes.reduce((n,m)=>n+COPIES*(m.vertices.byteLength+m.indices.byteLength),0);
+  const reserve=(bytes:number)=>{
+    if (bytes>0 && !fits(used,bytes,memoryGb)) return false;
+    used+=bytes;
+    return true;
+  };
+  let data:TrackIndex|null=null, light:THREE.WebGLRenderTarget|null=null, told=false;
+  const parts=new Map<ImportedMesh,THREE.Mesh>();
+  const textures=new TrackTextures({renderer,scene,token:()=>0,signal:()=>signal,trackName:()=>name,data:()=>data,meshes:()=>[...parts.values()],
+    reserve,release:bytes=>{ used-=bytes; },forgetAlpha:()=>{},changed,failed,
+    limited:()=>{ if (!told) failed("Some textures stay out: the 3D view's memory limit is reached (Settings)."); told=true; }},api);
+  const trees=new TreeFxDraw(scene,{
+    trees:()=>fetchJson<TreeFxTrees>(url+"/treefx",signal),
+    model:model=>fetchJson<TreeFxModel>(url+"/treefx/"+model,signal),
+    texture:async(model,file)=>makeTexture(await fetchBytes(`${url}/treefx/${model}/${file}`,signal),file,renderer.capabilities.getMaxAnisotropy()),
+  },reserve);
+  const models=new ModelDraw(scene,undefined,reserve), windows=new HouseWindows(scene,undefined,reserve);
+
+  const sun=sunLight(), ambient=new THREE.AmbientLight(), sky=new THREE.Color();
+  scene.add(sun,ambient);
+  const shadows=new SunShadows(renderer,scene,sun);
+  function shine(anchor:TrackIndex["anchor"]) {
+    const place=trackPlace(anchor), day=lightAt(sunHeight(place,HOUR));
+    sky.set(day.sky);
+    ambient.color.set(day.ambientColour); ambient.intensity=day.ambient;
+    sun.color.set(day.sunColour); sun.intensity=day.sun;
+    sun.position.fromArray(sunDirection(place,HOUR));
+  }
+  shine(null);
+
+  const out=[0,0,0];
+  /** A place on the edited track. at: where its shift is read, a building's anchor for what hangs on one. */
+  const carried=([x,y,z]:number[],at=[x,z])=>track.at(at[0],at[1],out) ? [x+out[0],y+out[1],z+out[2]] : [x,y,z];
+  const planted=new Map<string,number[]>(), standing=new Map<string,number[]>();
+  const same=(a:number[],b:number[])=>a[0]===b[0] && a[1]===b[1] && a[2]===b[2];
+
+  function carryTrees() {
+    const moved:Record<string,TreeFxTree>={};
+    for (const [id,was] of planted) {
+      const tree=trees.tree(id)!, pos=carried(tree.base);
+      if (same(pos,was)) continue;
+      planted.set(id,pos);
+      moved[id]={...tree,pos};
+    }
+    if (Object.keys(moved).length) void trees.apply({trees:moved,gone:[]}).then(changed,error=>failed(String(error.message ?? error)));
+  }
+  /** The matrices that moved, each at its new place. */
+  function carryPlaced(key:string,matrix:number[]) {
+    const [x,y,z]=matrix.slice(12,15), pos=carried([x,y,z],track.anchorOf(x,z)), was=standing.get(key);
+    standing.set(key,pos);
+    return {moved:!!was && !same(pos,was),matrix:[...matrix.slice(0,12),...pos,1]};
+  }
+  function carryModels() {
+    const moved:Record<string,number[]>={};
+    for (const [id,base] of Object.entries(data?.model_matrices ?? {})) {
+      const next=carryPlaced(id,base);
+      if (next.moved) moved[id]=next.matrix;
+    }
+    models.transforms(moved);
+  }
+  async function carryWindows(first=false) {
+    let moved=first;
+    const entries=Object.fromEntries(Object.entries(data?.house_windows ?? {}).map(([id,row]):[string,HouseWindowsEntry]=>
+      [id,{...row,matrices:row.matrices.map((base,i)=>{
+        const next=carryPlaced(id+"/"+i,base);
+        moved||=next.moved;
+        return next.matrix;
+      })}]));
+    if (!moved) return;
+    await windows.sync(entries);
+    changed();
+  }
+
+  function add(info:MeshInfo) {
+    const mesh=track.meshes[info.i], buffer=new THREE.InterleavedBuffer(mesh.vertices,11), geometry=new THREE.BufferGeometry();
     geometry.setAttribute("position",new THREE.InterleavedBufferAttribute(buffer,3,0));
     geometry.setAttribute("normal",new THREE.InterleavedBufferAttribute(buffer,3,3));
     geometry.setAttribute("uv",new THREE.InterleavedBufferAttribute(buffer,2,6));
     geometry.setIndex(new THREE.BufferAttribute(mesh.indices,1));
-    geometry.computeBoundingSphere();
-    buffers.set(mesh,buffer);
-    const part=new THREE.Mesh(geometry,materials[mesh.source.material]);
-    part.userData.mesh=mesh;
-    group.add(part);
+    fitSphere(geometry,info);
+    const part=new THREE.Mesh<THREE.BufferGeometry,THREE.Material>(geometry,textures.material(name,data!,info.material));
+    part.name=info.name;
+    part.userData={lodIn:info.lod_in,lodOut:info.lod_out,info};
+    takeShadows(part);
+    scene.add(part);
+    parts.set(mesh,part);
+    textures.attach(part);
   }
-  const trees=forest(track), frame=new THREE.Matrix4();
-  group.add(trees);
-  const plant=()=>{
-    track.trees.forEach(({at,size,width},i)=>{
-      const h=FULL_M*size;
-      trees.setMatrixAt(i,frame.makeScale(h*width,h,h*width).setPosition(...at));
-    });
-    trees.instanceMatrix.needsUpdate=true;
-  };
-  plant();
-  /** Colour maps one by one: the track is usable at once and fills in. */
-  async function paint() {
-    for (const [i,{diffuse}] of track.kn5.materials.entries()) {
-      const place=diffuse && places.get(diffuse);
-      if (!place) continue;
-      if (!textures.has(diffuse)) {
-        try {
-          const map=await makeTexture(await track.kn5File.slice(place.at,place.at+place.size).arrayBuffer(),diffuse,anisotropy);
-          if (gone) { map.dispose(); return; }
-          textures.set(diffuse,map);
-        } catch { continue; }          // an unreadable image leaves its parts plain grey
-      }
-      materials[i].map=textures.get(diffuse)!;
-      materials[i].color.set(0xffffff);
-      materials[i].needsUpdate=true;
-      if (i%8===0) changed();
-    }
-    group.userData.painted=true;
+  async function load() {
+    data=await fetchJson<TrackIndex>(url+"/index",signal);
+    if (signal.aborted) return;
+    shine(data.anchor);
+    for (const info of data.meshes) add(info);
+    renderer.domElement.dataset.trackMeshes=String(parts.size);
     changed();
+    const vegetation=async()=>{
+      if (!data!.treefx) return;
+      await trees.load();
+      for (const id of trees.ids) planted.set(id,trees.tree(id)!.base);
+      renderer.domElement.dataset.trackTrees=String(planted.size);
+      carryTrees();
+      changed();
+    };
+    const cars=async()=>{
+      if (!data!.models?.length) return;
+      light=modelLight(renderer);
+      models.setEnvironment(light.texture);
+      const matrices=Object.fromEntries(Object.entries(data!.model_matrices ?? {}).map(([id,base])=>[id,carryPlaced(id,base).matrix]));
+      await models.sync(data!.models,data!.model_assets ?? {},matrices);
+      changed();
+    };
+    await Promise.all([vegetation(),cars(),carryWindows(true),textures.settled()]);
+    renderer.domElement.dataset.trackReady="true";
   }
-  void paint();
-  return {group,
+  void load().catch(error=>{ if (!signal.aborted) failed(String(error.message ?? error)); });
+
+  return {sky,
+    /** Where a car starts, for the first look at the track. */
+    get start() { return data?.start?.pos ?? null; },
     follow(course:Course) {
       const moved=track.follow(course);
-      group.visible=!!moved;
-      if (!moved) return false;
-      for (const part of group.children) {
-        const mesh=part.userData.mesh as ImportedMesh|undefined;
-        if (!mesh || !moved.has(mesh)) continue;
-        buffers.get(mesh)!.needsUpdate=true;
-        (part as THREE.Mesh).geometry.computeBoundingSphere();
+      if (!moved?.size) return;
+      for (const mesh of moved) {
+        const part=parts.get(mesh);
+        if (!part) continue;
+        (part.geometry.getAttribute("position") as THREE.InterleavedBufferAttribute).data.needsUpdate=true;
+        fitSphere(part.geometry,part.userData.info as MeshInfo);
       }
-      plant();
-      return true;
+      carryTrees();
+      carryModels();
+      void carryWindows().catch(error=>{ if (!signal.aborted) failed(String(error.message ?? error)); });
+      changed();
+    },
+    /** Before each picture: what is drawn from eye, and the shadows for camera at a height over the ground in metres. */
+    frame(camera:THREE.Camera,eye:THREE.Vector3,height:number) {
+      for (const part of parts.values()) part.visible=inRange(part,eye);
+      trees.follow(eye);
+      models.cull(eye,NONE,MODELS_M);
+      models.flush();
+      windows.follow(()=>undefined,NONE);
+      shadows.draw(camera,height);
+      textures.render(camera);
     },
     dispose() {
-      gone=true;
-      for (const part of group.children) (part as THREE.Mesh).geometry.dispose();
+      loading.abort();
+      for (const part of parts.values()) part.geometry.dispose();
+      textures.clear();
       trees.dispose();
-      (trees.material as THREE.Material).dispose();
-      for (const m of materials) m.dispose();
-      for (const t of textures.values()) t.dispose();
+      models.dispose();
+      windows.dispose();
+      light?.dispose();
+      sun.dispose();
     }};
 }

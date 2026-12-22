@@ -356,10 +356,21 @@ starts enabled when the configured AC folder is available.
 
 ## Import boundary
 
-The long-term goal is one browser workspace for new layouts and the installed tracks handled by the Editor.
-Future local importers for Song Tracks, Map2Lap builds and Kunos tracks should keep any available editable source
-data and support mesh layers for finished geometry. A KN5 alone cannot reliably recover the original control points,
-height keys or procedural settings. Imported geometry needs its own identity so a layout edit cannot replace it.
+**Track Studio** in My tracks opens an installed Map2Lap route or circuit. `import/files.ts` reads its files through
+`/api/studio/track/<name>` (`src/app/trackfiles.py`), which serves this computer only and refuses a track rebuilt in the
+meantime. `import/track.ts` turns the saved route into the layout and binds the KN5's vertices to it. An unedited export
+returns the installed KN5 byte for byte.
+
+- **Same picture as the Editor.** `studioImport.ts` draws with the Editor's own textures, TreeFX trees, parked cars, windows,
+  light and shadows, from the installed files. Unsaved Editor drafts do not show. Change a look there, never in a copy for Studio.
+- **Whole objects.** The build's object list (`data/map2lap_objects.json`) names each house's triangles. Walls, roof, doors
+  and windows read their shift at one anchor. Buildings and objects up to 30 m stay rigid; longer walls and wires follow the road.
+- **Reach.** Nothing farther than 120 m from the road moves. The asphalt and 1.5 m beside it follow fully, then the shift fades out.
+- **Own scenery.** Design, terrain, driving direction and whole-track width are greyed out while a track is open.
+- **Reload.** `map2lap.studio.track` keeps the track's name and point numbers, so the local draft finds it again.
+
+The export does not update the map image, saved route, object list and parked cars yet. Kunos tracks and Song Tracks need
+importers of their own. A KN5 alone cannot reliably recover original control points, height keys or procedural settings.
 
 Keep game conventions in the individual exporters. The shared scene uses metres and stable model references.
 Changing an exported mesh in another tool does not update the Studio recipe.

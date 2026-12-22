@@ -193,6 +193,8 @@ function TerrainControls({model}:{model:Studio}) {
 
 function TrackGroup({model}: {model:Studio}) {
   const {plan,change,select} = model;
+  // The track's built geometry has a direction, an end and a width of its own.
+  const built = !!model.imported;
   const close = (closed:boolean) => {
     if (closed===plan.closed) return;
     if (change({...plan,closed}) && closed) model.setTool("select");
@@ -200,18 +202,18 @@ function TrackGroup({model}: {model:Studio}) {
   };
   return <Group title="Track" label="Track">
     <div className={styles.picker}>
-      <Pick name="Route" on={!plan.closed} title="A road from start to finish" onClick={()=>close(false)}/>
-      <Pick name="Circuit" on={plan.closed} title="A closed lap" onClick={()=>close(true)}/>
-      <Pick name="Reverse" icon={<Icon name="reverse" size={16}/>} title="Reverse driving direction" disabled={plan.nodes.length<2}
+      <Pick name="Route" on={!plan.closed} title="A road from start to finish" disabled={built} onClick={()=>close(false)}/>
+      <Pick name="Circuit" on={plan.closed} title="A closed lap" disabled={built} onClick={()=>close(true)}/>
+      <Pick name="Reverse" icon={<Icon name="reverse" size={16}/>} title="Reverse driving direction" disabled={built || plan.nodes.length<2}
         onClick={()=>{change(reverse(plan));select(null);}}/>
     </div>
-    <div className={styles.stack}>
+    <fieldset disabled={built} className={styles.fields}>
       <div className={styles.row}>Road width <span className={styles.metrics}>Whole track</span>
         <NumberBox label="Road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m" set={width => change({...plan,width})}/>
       </div>
       <Slider label="Adjust road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5}
         set={(width,live) => change({...plan,width},live)}/>
-    </div>
+    </fieldset>
   </Group>;
 }
 
@@ -263,7 +265,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div className={styles.row}>
       <Seg choices={workspaces} value={model.design ? "design" : "layout"} className={styles.steps}
         tabs={{label:"Track Studio tools",buttonPrefix:"studio-tab-",panelPrefix:"studio-tools-"}}
-        disabledChoice={model.road.length ? undefined : "design"}
+        disabledChoice={model.road.length && !model.imported ? undefined : "design"}
         onChoose={step=>model.switchMode(step==="design")}/>
       <button className={styles.icon} aria-label="New layout" title="New layout" onClick={() => replace(blank())}><Icon name="new"/></button>
       <button className={styles.icon} aria-label="Open layout" title="Open layout" onClick={() => file.current?.click()}><Icon name="open"/></button>
@@ -282,14 +284,6 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
       {model.imported ? <button type="button" className={styles.small} onClick={()=>void model.exportTrack()}><Icon name="export"/>Export</button>
         : <ExportDialog model={model} {...installation}/>}
     </div>
-    <label className={styles.folder}>
-      <Icon name="export"/>{model.imported ? "Open another track folder" : "Open track folder"}
-      <input type="file" aria-label="Track folder" multiple {...{webkitdirectory:""}} onChange={event=>{
-        const files=[...event.currentTarget.files ?? []];
-        event.currentTarget.value="";
-        if (files.length) void model.openTrack(files);
-      }}/>
-    </label>
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+(model.design ? "design" : "layout")}
       aria-labelledby={"studio-tab-"+(model.design ? "design" : "layout")}>
     {model.design ? <><BrushControls model={model}/><FastDesignControls model={model}/><TerrainControls model={model}/></> : <>

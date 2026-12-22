@@ -278,8 +278,9 @@ export interface ProjectedHeights {
 /** On-demand orbit view. Only the camera and the projected annotation positions leave the scene. The tools ask it what lies
  * under the pointer. */
 export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:ProjectedHeights)=>void,
-                              terrainFailed:()=>void) {
-  const renderer = new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
+                              terrainFailed:()=>void, opened?:{track:ImportedTrack; memoryGb:number; failed:(message:string)=>void}) {
+  // An opened track is seen over kilometres: its paint lies millimetres above the asphalt and flickers without this, as in the Editor.
+  const renderer = new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,logarithmicDepthBuffer:!!opened});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(42,1,.05,50000);
@@ -287,7 +288,6 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   overhead.up.set(0,0,-1);
   let plan:Camera|null=null;
   let land:ReturnType<typeof studioTerrain>|null=null;
-  let finished:ReturnType<typeof studioImport>|null=null;
   let autoFit=true,title="";
   const controls = new OrbitControls(camera,canvas);
   controls.maxPolarAngle = Math.PI*.496;
@@ -307,7 +307,6 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   const edges = new THREE.LineSegments(new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.84}));
   const course = new THREE.Mesh<THREE.BufferGeometry,THREE.Material|THREE.Material[]>(new THREE.BufferGeometry(),asphalt);
-  const course3D=(show:boolean)=>{ course.visible=show; };
   function roadMaterial() {
     course.material=current?.extrema ? heightPaint : land?.road(course.geometry) ?? asphalt;
   }
@@ -330,7 +329,10 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   layout.add(ground,bands,bore,course,gap,edges,shade,marker,net);
   let dark=false,lights=lighting();
   const nightSky=new THREE.Color(0x080f20);
-  scene.add(...lights,layout);
+  scene.add(layout);
+  if (!opened) scene.add(...lights);
+  // The track itself stands in place of the drawn road. Only its edge lines, handles and marker stay.
+  else course.visible=ground.visible=shade.visible=bands.visible=false;
   let current: {surface:Ribbon;selected:number;extrema:Extrema|null} | null = null;
   let focus:Pin|null = null;
   const screen = (pin?: Pin|null) => {
@@ -343,10 +345,12 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   // frame after those changes, especially when a long stage contains millions of triangles.
   let pending:number|undefined,animation:number|undefined;
   const render=()=>{ pending??=requestAnimationFrame(draw); };
+  const finished=opened ? studioImport(opened.track,{scene,renderer,memoryGb:opened.memoryGb,failed:opened.failed,changed:render}) : null;
+  const eye=new THREE.Vector3();
   function draw() {
     pending=undefined;
     if (animation!==undefined) { window.clearTimeout(animation); animation=undefined; }
-    scene.background=plan ? null : land?.sky ?? (dark ? nightSky : null);
+    scene.background=plan ? null : finished?.sky ?? land?.sky ?? (dark ? nightSky : null);
     scene.backgroundIntensity=dark ? .13 : 1;
     if (plan) {
       // Match the SVG's pan and pixel scale exactly. The SVG keeps all point and curve hit tests.
@@ -359,6 +363,9 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       overhead.lookAt(x,0,y);
       overhead.updateProjectionMatrix();
       land?.follow(overhead);
+      // The plan has no distance. Draw what a view from above would at this scale.
+      const height=canvas.clientHeight/zoom/(2*Math.tan(camera.fov*Math.PI/360));
+      finished?.frame(overhead,eye.set(x,height,y),height);
       renderer.render(scene,overhead);
       return;
     }
@@ -366,18 +373,23 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     camera.near=Math.max(.02,controls.getDistance()*.006);
     camera.updateProjectionMatrix();
     // Cap idle animation at 24 fps. Camera input and layout edits still request their own frames.
+    finished?.frame(camera,camera.position,Math.max(0,camera.position.y-controls.target.y));
     if (land?.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
     renderer.render(scene,camera);
     if (current) annotate({width:canvas.clientWidth,height:canvas.clientHeight,
       matrix:new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).toArray(),
       low:screen(current.extrema?.low),high:screen(current.extrema?.high),readout:screen(focus)});
   }
+  let arrived=false;
+  const first=({parts}:Ribbon):Pin|null=>parts[0]?.rows[0] ?? null;
   const fit = () => {
     if (plan) return;
-    if (finished && focus) {
+    const near=finished && (focus ?? (arrived ? null : current && first(current.surface)));
+    if (near) {
       // One place of a kilometres-long track: close enough to see the road, the verge and what stands beside it.
-      controls.target.set(focus.x,focus.h,focus.y);
-      camera.position.set(focus.x+45,focus.h+45,focus.y+60);
+      arrived=true;
+      controls.target.set(near.x,near.h,near.y);
+      camera.position.set(near.x+45,near.h+45,near.y+60);
       controls.update();
       render();
       return;
@@ -472,6 +484,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     edges.geometry.setAttribute("position",guide.geometry.getAttribute("position"));
     edges.geometry.setAttribute("color",guide.geometry.getAttribute("border"));
     edges.geometry.setIndex(new THREE.BufferAttribute(lines,1));
+    // An opened track shows its own painted edges. Outline it only to point out a selection.
+    edges.visible=!opened || selected>=0;
     const box = course.geometry.boundingBox!;
     // Without a road the ground reaches past the edges of the starting view.
     const extent = surface.parts.length ? box.getSize(new THREE.Vector3()).length() : 500;
@@ -513,7 +527,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     update,
     night(value:boolean) {
       canvas.dataset.night=String(value);
-      if (value===dark) return;
+      if (value===dark || finished) return;
       dark=value;
       scene.remove(...lights);
       lights=lighting(value);
@@ -566,23 +580,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       }
       land.update(surface,settings,memoryGb,design);
     },
-    /** A finished track in place of the drawn road and its generated land; the road's edges and picking stay. */
-    imported(track:ImportedTrack|null) {
-      if (finished) { scene.remove(finished.group); finished.dispose(); finished=null; }
-      if (track) {
-        finished=studioImport(track,renderer.capabilities.getMaxAnisotropy(),render);
-        scene.add(finished.group);
-      }
-      canvas.dataset.imported=String(!!track);
-      render();
-    },
-    follow(course:Course) {
-      const shown=!!finished?.follow(course);
-      ground.visible=shade.visible=!shown && !land;
-      course3D(!shown);
-      if (shown) marker.scale.setScalar(1.2);
-      render();
-    },
+    /** Bring an opened track to the edited road. */
+    follow(course:Course) { finished?.follow(course); },
     /** Distance along the road under the pointer, or null beside it. */
     station(e:{clientX:number;clientY:number}) {
       const uv = aim(e).intersectObject(guide,false)[0]?.uv;
