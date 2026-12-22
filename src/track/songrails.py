@@ -146,6 +146,12 @@ def _fit(vertices, path):
     return along(foot) + (y+.02)[:, None]*along(height) + z[:, None]*along(right)
 
 
+def sheet(world):
+    """KN5 name of the texture on a daylight world's panel. Kits other than the streets bring a picture of their own. Pure."""
+    asset = songdesign.WORLDS[world]["rail"].split(":")[0]
+    return SHEET if asset == "streets" else asset+".jpg"
+
+
 def _panel(world):
     """The visual panels and any paired contact run share their source. Pure apart from model loading."""
     asset, module = songdesign.WORLDS[world]["rail"].split(":")

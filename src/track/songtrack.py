@@ -16,7 +16,7 @@ from app import version
 from scenery import gates
 from track import (kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefarm, songalpinepaving, songalpinepit,
                    songaquarium, songasfalto, songbarriers, songbuild, songcassette, songcity, songcourse,
-                   songdeck, songdesert, songdesign, songfavelas, songfrontages, songjet, songjungle, songline, songmars, songmorocco,
+                   songdeck, songdesert, songdesign, songfavelas, songfrontages, songhalong, songhalongroad, songjet, songjungle, songline, songmars, songmorocco,
                    songorbit, songpit, songpresets, songrace, songroute, songrunoff, songscenery, songstructures,
                    songtraffic, songwear, songwet)
 
@@ -315,6 +315,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
     slots = obj_to_kn5.SLOTS if racing else 1
     recipe = songdesign.WORLDS[scene] if racing else None
     street = racing and recipe["road"]["material"] == "favelas"
+    slabs = racing and recipe["road"]["material"] == "halong"
     daylight = scene in songdesign.DAYLIGHT
     tile = songasfalto.TILE if street else 16. if racing else 4.
     vertices, uv, faces = _deck(d, centre, side, forward, texture_length=tile, circuit=circuit, slots=slots)
@@ -340,7 +341,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             world = scene if scene in songmars.LANDSCAPES else None
             terrain = recipe["terrain"]["builder"]
             structure = recipe["structures"]["type"]
-            town = {"atlas": songmorocco, "tijuca": songfavelas}.get(terrain)
+            town = {"atlas": songmorocco, "tijuca": songfavelas, "karst": songhalong}.get(terrain)
             fx = recipe["effects"]
             programs = songdesign.scripts(scene)
             say(f"Design: {recipe['name']}")
@@ -354,6 +355,9 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             if street:
                 roads = [songbuild.background(songasfalto.material, k, panels, pitch)
                          for k in range(len(songasfalto.NAMES))]
+            elif slabs:
+                roads = [songbuild.background(songhalongroad.material, k, panels, pitch)
+                         for k in range(len(songhalongroad.NAMES))]
             else:
                 roads = [songbuild.background(songalpine.road_material, panels)]
             paving = songbuild.background(songalpinepaving.material, "music_pit_asphalt")
@@ -381,7 +385,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             if world or circuit:
                 songbuild.checkpoint()
                 layout = songstructures.tunnel_layout(pit.deck, circuit, pit, field)
-            if town is songmorocco:
+            if town in (songmorocco, songhalong):
                 zones = town.quarters(pit, layout)
             elif town is songfavelas:
                 zones = town.forest(pit, layout, seed)
@@ -389,6 +393,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             surface = songdeck.Deck(vertices, uv, atlas_width=pitch*panels if changing_width else None,
                                     inset=inset if daylight else None)
             root.children = (songasfalto.deck(surface, zones, seed, circuit) if street
+                             else songhalongroad.deck(surface, pit, zones, seed) if slabs
                              else songdeck.mesh_nodes(surface))
             if town:
                 narrow = town.runoff(pit, field, zones)
@@ -415,7 +420,8 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 # The pit apron has already consumed its allowance. The sidewalk behind it is clear.
                 room[pit.width(pit.deck.distance) > 0., 1] = songscenery.FIELD
                 plan["room"] = town.pavement(pit.deck.distance, zones, room)
-                plan["layout"] = layout
+                plan["layout"], plan["zones"] = layout, zones
+                plan["music"] = songorbit.music_curves(analysis) if analysis else None
             if town is songmorocco:
                 coast = town.harbour(pit, zones)
                 if coast:
@@ -454,7 +460,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 songpit.write_ai_marshal(folder/"extension/map2lap_ai_marshal.kn5", preset.marshal)
             by_name = {m.name: i for i, m in enumerate(materials)}
             if daylight:
-                builder = {"alpine": songalpinepit, "medina": songmorocco, "beco": songfavelas}[recipe["pit"]]
+                builder = {"alpine": songalpinepit, "medina": songmorocco, "beco": songfavelas, "halong": songhalong}[recipe["pit"]]
                 fixtures, swatches, garages = builder.fittings(pit, len(materials), by_name["music_pit_paint"])
                 songalpinepaving.lay(root.children, pit)
                 songalpine.lay_flat(root.children)
@@ -518,7 +524,9 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 fixtures, swatches, buildings = builder.build(folder/"extension", pit, left, right, zones, plan,
                                                               seed, len(materials))
                 materials.extend(fixtures)
-                textures.extend(swatches)
+                # The pit already brought some of the street's paints.
+                known = {name for name, _ in textures}
+                textures.extend(item for item in swatches if item[0] not in known)
                 root.children.extend(buildings)
                 say(songmars.MOUNTAINS[scene].write(folder/"extension", plan))
                 config += builder.CONFIG

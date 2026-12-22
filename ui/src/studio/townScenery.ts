@@ -197,6 +197,35 @@ function atlasSpecies(wet:number,roll:()=>number):[string,number,number] {
   return choice<.16 ? ["acacia",4,8] : ["dry_shrub",.65,1.5];
 }
 
+/** Draw the original Song canopy on the land side, using the finished triangle
+ * under each trunk. The last row of buildings and the sea stay clear. */
+export function coastalForest(scene:WorldScene,sea:number) {
+  const {sites,design,ground,roll,reserve,add,bank}=scene;
+  const {plants}=sites.coast!.profile;
+  const {x0,x1,z0,z1}=sites.bounds;
+  // songkarst.trees samples the jungle every 5.4 m and thins the distant skyline.
+  const pitch=Math.max(5.4/Math.sqrt(design.density/100),Math.sqrt((x1-x0)*(z1-z0)/(12*scene.left())));
+  const nx=Math.ceil((x1-x0)/pitch),nz=Math.ceil((z1-z0)/pitch);
+  const soil={rock:0,meadow:0,forest:0,slope:0};
+  for (let i=0;i<nx*nz && scene.left()>0;i++) {
+    const row=Math.floor(i/nx),j=row%2 ? nz-(row+1)/2 : row/2;
+    const x=x0+(i%nx+roll())*pitch,z=z0+(j+roll())*pitch;
+    const h=ground(x,z,soil);
+    if (h===null || h<=sea+1 || soil.rock>=.45 || soil.forest<=.3) continue;
+    const {d}=sites.nearest(x,z);
+    if (d<=24+pitch || roll()>soil.forest*(1-.7*smooth(clamp((d-150)/160,0,1)))) continue;
+    let chance=roll(),k=0;
+    while (k<plants.length-1 && (chance-=plants[k].weight)>0) k++;
+    // At the roadside the broadleaf scans give way to the two tropical palms.
+    if (d<60 && plants[k].role.startsWith("alpine_")) k+=2;
+    const {role,low,high}=plants[k],key=treeKey(role),{size,bottom}=bank[key];
+    const height=low+(high-low)*roll(),scale=height/(size[1]+bottom);
+    if (reserve(x,z,Math.min(pitch*.42,height*.22))) {
+      add({key,x,z,h:h-.15,scale,yaw:roll()*Math.PI*2,shade:height*.3});
+    }
+  }
+}
+
 /** Use the exact finished triangle and surface mask for roots. Tijuca trees grow
  * above moist ground. Date palms concentrate along the dry river's fertile banks. */
 function trees(scene:WorldScene) {

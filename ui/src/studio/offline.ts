@@ -1,19 +1,22 @@
 import type {StudioPacks} from "./workerKit";
 
-declare const STUDIO_PACKS:Record<keyof StudioPacks,string>;
+declare const STUDIO_PACKS:Record<keyof StudioPacks,string[]>;
 let packs:StudioPacks|undefined;
 let preparing:Promise<void>|undefined;
 
-async function fetchPack(source:string) {
-  const response=await fetch(source);
-  if (!response.ok) throw new Error("Could not load Track Studio models.");
-  return response.blob();
+/** One pack from its parts in order. */
+async function fetchPack(sources:string[]) {
+  return new Blob(await Promise.all(sources.map(async source=>{
+    const response=await fetch(source);
+    if (!response.ok) throw new Error("Could not load Track Studio models.");
+    return response.blob();
+  })));
 }
 
-/** Cache the two files once for offline use. The main thread never unpacks a model or image. */
+/** Cache the two packs once for offline use. The main thread never unpacks a model or image. */
 export function prepareStudio() {
   const sources=typeof STUDIO_PACKS==="undefined" ?
-    {models:"/studio-models.bin",textures:"/studio-textures.bin"} : STUDIO_PACKS;
+    {models:["/studio-models.bin"],textures:["/studio-textures.bin"]} : STUDIO_PACKS;
   return preparing ??= Promise.all([fetchPack(sources.models),fetchPack(sources.textures)])
     .then(([models,textures])=>{ packs={models,textures}; })
     .catch(error=>{ preparing=undefined; throw error; });

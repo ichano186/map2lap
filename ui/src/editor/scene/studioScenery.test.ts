@@ -57,11 +57,12 @@ test("tree shadows stay round on a long narrow stage and use a bounded image",()
 test("the preview switches room lighting without recreating a house or its material",()=>{
   const scene=studioScenery();
   scene.reset("morocco");
-  const face=scene.paints.finish({name:"Night windows"});
+  const material={name:"Night windows",windows:{grid:false,share:90}};
+  const face=scene.paints.finish(material);
   expect(face.visible).toBe(false);
   scene.night(true);
   expect(face.visible).toBe(true);
-  expect(scene.paints.finish({name:"Night windows"})).toBe(face);
+  expect(scene.paints.finish(material)).toBe(face);
   scene.night(false);
   expect(face.visible).toBe(false);
   scene.dispose();

@@ -1,7 +1,7 @@
 import type {SongDesign} from "../musicSettings";
 import {ease,field} from "./alpine";
 import {clamp} from "./curves";
-import {noise,smooth} from "./landscape";
+import {isEarth,noise,smooth} from "./landscape";
 import type {ShapedLand} from "./terrainCliffs";
 
 export interface SurfaceTile {texture:string; metres:number; normal?:string}
@@ -64,9 +64,9 @@ export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32
   base/=count || 1;
   for (let i=0;i<d.length;i++) {
     const x=p[3*i],z=p[3*i+2],h=p[3*i+1]-base;
-    if (world==="favelas" || world==="morocco") {
+    if (world && world!=="alpine" && isEarth(world)) {
       const up=clamp(normal[3*i+1],.001,1),slope=Math.sqrt(1-up*up)/up;
-      const soil=world==="favelas" ? tijuca(x,z,d[i],slope,seed) : atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0);
+      const soil=world==="morocco" ? atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0) : tijuca(x,z,d[i],slope,seed);
       weights.set(soil,4*i);
       continue;
     }

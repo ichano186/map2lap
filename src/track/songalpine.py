@@ -925,9 +925,10 @@ def _macro(x, z, colour, weights):
 # The server reuses the same photos, lane atlases and pit tiles from one song to the next.
 # One climate uses 21 maps. Bound the cache so changing regions can evict the previous set.
 @lru_cache(maxsize=24)
-def mipped(data, strength=1., bc7=False, calm=CALM):
+def mipped(data, strength=1., bc7=False, calm=CALM, alpha=None):
     """A photo map (image bytes) as BC1 DDS (BC7 with bc7: BC1's ends turn plain grey asphalt blue and orange) whose smaller levels grow calm: each keeps calm of the contrast that averaging
-    leaves, so no grain flickers in the distance. strength: the contrast of the first level. Pure."""
+    leaves, so no grain flickers in the distance. strength: the contrast of the first level. alpha: one value
+    0 to 255 for every pixel, stored as BC3. Pure."""
     image = Image.open(io.BytesIO(data)).convert("RGB")
     # Sides that halve down to one pixel: a three-lane road is 1536 wide.
     sides = tuple(1 << (n-1).bit_length() for n in image.size)
@@ -940,12 +941,14 @@ def mipped(data, strength=1., bc7=False, calm=CALM):
             levels.append(textures._bc7_level(np.asarray(level.convert("RGBA")), textures._bc7_params()))
         else:
             stream = io.BytesIO()
-            level.save(stream, "DDS", pixel_format="DXT1")
+            if alpha is not None:
+                level.putalpha(alpha)
+            level.save(stream, "DDS", pixel_format="DXT1" if alpha is None else "DXT5")
             levels.append(stream.getvalue()[128:])
         if values.shape[:2] == (1, 1):
             if bc7:
                 return textures._bc7_header(width, height, len(levels))+b"".join(levels)
-            return textures._dds_file(levels, width, height, "DXT1")
+            return textures._dds_file(levels, width, height, "DXT1" if alpha is None else "DXT5")
         values = textures._halved(values)
 
 

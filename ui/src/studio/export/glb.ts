@@ -125,7 +125,7 @@ export function glb(scene:Scene,textures:Textures) {
     return {attributes:{POSITION:attribute(position,3,true),NORMAL:attribute(normal,3),TEXCOORD_0:attribute(uv,2),
       COLOR_0:tint ? attribute(linear(tint),3) : undefined,
       TANGENT:tangent ? attribute(tangent,4) : undefined},
-      indices:attribute(indices,1),material:paint(material)};
+      indices:attribute(indices,1),material:paint(material.sea && tint ? {...material,colour:undefined} : material)};
   }
   const meshes=scene.meshes.map(({name,parts})=>({name,primitives:parts.map(primitive)}));
   // Blender inserts each new object into its sorted name list. Adding tens of thousands of firs

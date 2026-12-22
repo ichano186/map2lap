@@ -605,7 +605,7 @@ class MusicServerTest(unittest.TestCase):
     def test_mountain_build_has_separate_relief_cliff_scenery_and_pit_steps(self):
         self.patch(server.musicsource, "songs", side_effect=lambda: [dict(self.song)])
         self.build_thread()
-        rocks = {"favelas", "morocco", "alpine", "desert", "lava", "ice", "alien", "jungle"}
+        rocks = {"favelas", "morocco", "alpine", "desert", "lava", "ice", "alien", "jungle", "halong"}
         for design in (*sorted(rocks), "space", "city", "ocean"):
             server.job["state"] = "idle"
             body = json.dumps(dict(song_id=self.song["id"], kind="route", design=design)).encode()

@@ -5,7 +5,7 @@ import type {RoadGuide, Row} from "./road";
 
 export interface GroundPoint {x:number; z:number; h:number}
 export interface Bounds {x0:number; z0:number; x1:number; z1:number}
-interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number}
+interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number; row:number}
 interface Branch extends Bounds {from:number; to:number; left?:Branch; right?:Branch}
 
 /** One pair per row. Walk both sides with the pavement to the right, and cap open routes. Pure. */
@@ -26,7 +26,7 @@ export function boundary(points:GroundPoint[]) {
   const edges:Edge[]=[];
   const join=(i:number,j:number)=>{
     const a=points[i], b=points[j], dx=b.x-a.x, dz=b.z-a.z;
-    if (dx || dz) edges.push({a,b,dx,dz,length2:dx*dx+dz*dz});
+    if (dx || dz) edges.push({a,b,dx,dz,length2:dx*dx+dz*dz,row:i>>1});
   };
   for (let i=2;i<points.length;i+=2) {
     join(i-2,i);
@@ -67,7 +67,7 @@ function boxDistance(b:Bounds,x:number,z:number) {
 export function edgeField(edges:Edge[]) {
   const root=tree(edges,0,edges.length);
   let best=Infinity, height=0, inside=false, nearX=0, nearZ=0;
-  let oppositeX=0, oppositeZ=0;
+  let oppositeX=0, oppositeZ=0, closest=0;
   function visit(branch:Branch,x:number,z:number) {
     // On the second pass only a bank on the far side of the query can contribute.
     if (oppositeX || oppositeZ) {
@@ -89,6 +89,7 @@ export function edgeField(edges:Edge[]) {
       if (d>=best) continue;
       if ((oppositeX || oppositeZ) && (ux*oppositeX+uz*oppositeZ>=0 || dx*pz>dz*px)) continue;
       best=d;
+      closest=edges[i].row;
       nearX=ux;
       nearZ=uz;
       height=a.h+(b.h-a.h)*t;
@@ -99,8 +100,8 @@ export function edgeField(edges:Edge[]) {
     best=Infinity;
     oppositeX=oppositeZ=0;
     visit(root,x,z);
-    const d=Math.sqrt(best)*(inside ? -1 : 1), h=height;
-    if (!blend || d<=0 || d>TERRAIN_LIMITS.blend[1]+2) return {d,h};
+    const d=Math.sqrt(best)*(inside ? -1 : 1), h=height,row=closest;
+    if (!blend || d<=0 || d>TERRAIN_LIMITS.blend[1]+2) return {d,h,row};
     // Interpolate across the middle three quarters of a narrow gap. At its centre the
     // two banks contribute equally, so changing which one is nearest cannot leave a step.
     oppositeX=nearX;
@@ -108,7 +109,7 @@ export function edgeField(edges:Edge[]) {
     best=(7*d)**2;
     visit(root,x,z);
     const weight=smooth(clamp((d/(d+Math.sqrt(best))-.125)/.75,0,.5));
-    return {d,h:h+(height-h)*weight};
+    return {d,h:h+(height-h)*weight,row};
   };
 }
 

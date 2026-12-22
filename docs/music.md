@@ -24,13 +24,14 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Alpine | `track/songalpine.py` (massifs, rock styles, photo ground, GrassFX, trees), `songalpinepit.py` (pit village, grandstand, gates), `songalpinepaving.py` (the pit lane's painted floor), `songalpinevillage.py` (village, inn, cable car, flyers), `songalpinefarm.py` (farms, chapels, herds, flowers, boulders, pasture fence, marker posts) + `map2lap_alpine.lua` (instances), `map2lap_alpineair.lua` (moving cabins, gliders, balloons, birds), `map2lap_alpinesky.lua` (panorama) |
 | Morocco | `track/songatlas.py` (Atlas relief, dry washes and TreeFX oases), `songmorocco.py` (bay, villages, markets, arches and pit), `map2lap_morocco.lua` (model instances) |
 | Favelas | `track/songtijuca.py` (granite domes and forest), `songasfalto.py` (patched asphalt, setts and gutters), `songfavelas.py` (street, garages and timing), `songbairros.py` (plots and plants), `songpostes.py` (wires and lamps), `map2lap_favelas.lua` (instances) |
+| Ha Long | `track/songkarst.py` (coast, sea level, rice terraces, stations of tunnels and arches), `songhalongbay.py` (limestone towers, tunnel mountain, boats, water), `songhalong.py` (villages, wayside, lamps, pit and timing), `songhalongroad.py` (asphalt, patches and concrete slabs), `songhalongkit.py` + `songhalongpaint.py` (model library and paints), `map2lap_halong.lua` (instances, sea, wind) |
 | Daylight streets | `track/songtown.py` (model libraries, timing signs and lights), `songretaining.py` and `songmasonry.py` (retaining walls) |
 | City | `track/songfrontages.py`, `songcity.py`, `songskyline.py`, `songoverhead.py`, `songunderpass.py`, `map2lap_neoncity.lua`, `map2lap_shops.hlsl` |
 | Tunnels, portals, fans | `track/songstructures.py` (`tunnel_layout`, `_vault`), `songportal.py`, `songglacier.py`, `songlavatube.py` |
 | Installed Route barriers | `track/songbarriers.py` (models and placements), `map2lap_barriers.lua` (CSP rendering) |
 | Installed Route runoff props | `track/songrunoff.py` (placements), `songlandscape.write_library` (shared with barriers), `map2lap_runoff.lua` (streaming and impacts) |
 | Pit, grandstand, displays, rails | `track/songpit.py`, `songjet.py` + `map2lap_jet.lua`, `songrails.py`, `map2lap_pitwall.lua` |
-| Morocco and Favelas at night | `track/songlamps.py` (fixed fittings), `songrooms.py` + `map2lap_rooms.lua` (house windows and nearby light sources) |
+| Morocco, Favelas and Ha Long at night | `track/songlamps.py` (fixed fittings), `songrooms.py` + `map2lap_rooms.lua` (house windows and nearby light sources) |
 | Road paint, wear, wet look, cassettes | `track/songwear.py` + `map2lap_roadwear.lua` + `map2lap_markings.hlsl`, `songwet.py` + `map2lap_wet.hlsl`, `songcassette.py` |
 | Scenery placement, clearances | `track/songscenery.py` |
 | Traffic: lanes, upgrade at launch, the CSP traffic mode | `track/songtraffic.py`, `src/acapp/map2lap-traffic/` (`mode`, `bends`, `merge`, `lamps`, `incidents`) |
@@ -83,7 +84,7 @@ The offline asset pack, application and browser bundle must come from the same c
 
 - `songmars.CLIFF_WORLDS` supplies both the song catalogue and the phase list in `songtrack.build_steps`.
   The resolved design determines the steps, including on an automatically assigned Circuit. Alpine, Morocco,
-  Favelas, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
+  Favelas, Ha Long, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
   `songalpine`. Place scenery on the finished height field. `bake_faces` carves the steep faces while preserving
   their border vertices, normals, diffuse colour and material weights. The planets provide their own relief,
   colours and rock scans in `songcliffs` and spend fewer subdivisions on distant cliffs.
@@ -149,7 +150,7 @@ The offline asset pack, application and browser bundle must come from the same c
   actual grass strip. In town the unused part of `songroute.fields` limits the pavement and the fixtures it supports.
 - At changes in lane count and on the pit entry and exit, `songrails` fits four-metre modules to the banked
   shoulder at one-metre intervals. Alpine uses timber on steel posts, Morocco uses stone with a tiled band and
-  Favelas uses painted concrete. Keep the outside rail and the lamp sockets on the same lateral inset.
+  Favelas uses painted concrete and Ha Long has a module of its own (`halong_rail.glb`). Keep the outside rail and the lamp sockets on the same lateral inset.
   Keep the visible panels non-colliding. `songrails` fits two smooth, double-sided contact faces to the
   same ribs, down to the buried tips and up to full height at tunnel portals. Leave gaps between runs open.
   Use `1WALL_music_merge_rail_` at lane changes and `1WALL_music_access_rail_` at both pit mouths.
@@ -159,6 +160,8 @@ The offline asset pack, application and browser bundle must come from the same c
   the garage frames, pit divider, tapered approaches and timing gates. Each lens material drives a CSP light
   series and emission at night. Keep the board backlight separate from the six signal lenses controlled by AC.
   `songrooms` groups window triangles by shared corners and matches the distant panes to the near ones.
+  Ha Long's silk lanterns glow through `map2lap_halong.lua`: the track config does not reach the materials of a model a
+  script loads. Its tunnel floodlights have a dim series for the night and a strong one under the `HALONG_DAY` condition.
   Keep the glass cells in sync with the Blender atlases. Integer U identifies a room. Both the additive shader
   and the nearest 24 spill lights select it by room and placement, so it stays lit across a model change.
   Play and publishing can add window templates to existing town libraries. Fixed fittings require a rebuild.
@@ -169,6 +172,14 @@ The offline asset pack, application and browser bundle must come from the same c
   nodes separately. A camera jump clears the old neighbourhood and fills the immediate street first.
   `songtijuca` sets shorter detail distances on the two dense broadleaf crowns in the forest. The models
   and placements stay the same. Keep those distances in the TreeFX cache key so Alpine keeps its own cuts.
+- Ha Long: `songkarst.shape` decides sea level, bay side, tunnels and headlands and stores them in the plan. Everything
+  later reads the plan. The bay keeps to one side of the road and the hills behind the other side reach about 200 m, or
+  the road looks like a causeway. `mountain.refine` carves gorges, so the land side has a floor under it.
+  `songhalongbay.tunnels` bends the straight mountain of `halong_karst.glb` along the road. It is unique to each track,
+  goes into the library as `tunnel0`, `tunnel1`, ... and widens its bore for more lanes. Its floodlights have no night
+  condition. The towers multiply their own colour map with a grain that repeats every 5.5 m (`ksPerPixelMultiMap`; the
+  colour map's alpha is 0 to let it through, and the light values are doubled because the grain's mean is one half).
+  Every paving material must stand in `OCCLUDING_MATERIALS`, or GrassFX grows through it.
 - On the Favelas deck each stretch of asphalt or granite is a consecutive run of triangles on the original
   `1ROAD_deck_music` surface. Preserve row and face order for AI line recovery. The road detail and wear maps
   share a 32 m repeat. Pavement damage comes from colour and normal maps. The wet pass uses a fraction of the

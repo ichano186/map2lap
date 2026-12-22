@@ -47,6 +47,10 @@ Start with [editor.md](editor.md). Ground application: [editor-ground.md](editor
 
 Search by world or object name. The catalogue references the shipped Blender kits in `assets/music`.
 A kit can provide several independently placeable objects. Each includes its own glass and illuminated parts.
+For painted kits, `app/songobjects.py` selects the assembly by the node name before the final space.
+For example, `tube1 glass` and `tube1 plank` belong to one house. Studio uses that selection too.
+The `library` list in `assets/music/designs.json` names GLB kits by stem and individual TreeFX plants by
+their `.bin` filename. A Song plant uses its finest mesh with cutout leaves in the same scenery bank as the houses.
 These are static props with collision off by default. World animations, light scripts and driving surfaces
 belong to the song generator.
 

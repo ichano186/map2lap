@@ -1,8 +1,8 @@
 import {expect,test} from "bun:test";
-import type {SongDesign} from "../designCatalog";
+import {worldIds,worlds,type SongDesign} from "../designCatalog";
 import {DEFAULT_DESIGN, type DesignLayer} from "./fastDesign";
 import {add,blank,patch,trace,type Layout} from "./layout";
-import {worldDefaults} from "./landscape";
+import {isEarth,worldDefaults} from "./landscape";
 import {profile,setLevel} from "./profile";
 import {ribbon} from "./road";
 import {terrainSampler} from "./scenery";
@@ -97,8 +97,9 @@ test("neighbouring switchbacks share their available space without covering the 
 
 test("the bank grades away from a retaining wall's foot under a crest",()=>{
   const hill=setLevel(line,1,.48,45);
-  for (const world of ["alpine","favelas","morocco"] as const) {
+  for (const world of worldIds.filter(isEarth)) {
     const {mesh,sites}=build(world,hill),ground=terrainSampler(mesh);
+    expect(mesh.verges.find(v=>v.name==="retaining_left")?.parts[0].material.texture).toBe(world+"_masonry");
     const {outer,rows}=sites.verges!;
     let checked=0;
     for (let i=0;i<rows.length;i++) {
@@ -115,6 +116,15 @@ test("the bank grades away from a retaining wall's foot under a crest",()=>{
     }
     expect(checked).toBeGreaterThan(0);
   }
+});
+
+test("the Ha Long villages use concrete between bleached asphalt and patch repairs",()=>{
+  const {sites,mesh}=build("halong",add(blank(),[{x:0,y:0},{x:2400,y:0}]));
+  expect(new Set(sites.streets?.map(s=>s.finish))).toEqual(new Set([0,1,2]));
+  expect(mesh.verges.find(v=>v.name==="runoff_left")?.surface).toBe("grass");
+  expect(mesh.verges.find(v=>v.name==="shoulder_left")?.parts[0].material.texture).toBe("halong_shoulder");
+  expect(worlds.halong.road.material).toBe("halong");
+  expect(build("halong",loop).mesh.verges.some(v=>v.surface==="kerb")).toBe(false);
 });
 
 test("the ledge behind City's wall supports lamps without extending the race surface",()=>{

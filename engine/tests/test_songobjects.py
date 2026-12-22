@@ -25,7 +25,8 @@ class SongObjects(Base):
         for query in ("Alpine farmhouse", "Kirche", "Alpine cow", "Traktor", "Alpine fence",
                       "Favelas house", "Favelas balcony", "Favelas kiosk", "Morocco tower", "Morocco rugs",
                       "Space freighter", "Space asteroid", "Alien", "Ice", "Lava", "Jungle", "Ocean",
-                      "Grandstand", "Pit lane", "Guardrail", "Lamp"):
+                      "Grandstand", "Pit lane", "Guardrail", "Lamp",
+                      "Ha Long house", "Ha Long boat", "Ha Long bamboo", "Ha Long buffalo", "Ha Long lamp"):
             with self.subTest(query=query):
                 hits = [a for a in objectlibrary.listing(query)["items"] if a.get("native_song")]
                 self.assertTrue(hits)
@@ -47,6 +48,37 @@ class SongObjects(Base):
                                 ("Favelas Häuser", "building"), ("Track tunnel fan", "prop")):
             with self.subTest(words=words):
                 self.assertGreater(objectlibrary.listing(words, category)["total"], 0)
+
+    def check_kit(self, name, world, house):
+        """One card per full-detail assembly, with just that assembly's paint and triangles."""
+        source, groups = songobjects._source(name)
+        def part_name(instance):
+            return source.document["nodes"][instance.node]["name"].rsplit(" ", 1)[0]
+        roles = {part_name(i) for i in source.instances if not part_name(i).endswith(("lod", "far"))}
+        prefix = "song_"+name+"_"
+        cards = [a for a in songobjects.entries() if a["builtin"]["source"] == "assets/music/"+name+".glb"]
+        self.assertEqual(len(cards), len(roles))
+        self.assertEqual({a["builtin"]["name"] for a in cards}, {prefix+r for r in roles})
+        item = next(a for a in cards if a["builtin"]["name"] == prefix+house)
+        self.assertEqual(item["category"], "building")
+        self.assertEqual(item["anchor"][1], 0.)
+        self.assertIn(world, item["name"])
+        expected = {key: sum(len(p.indices) for i, p in group if part_name(i) == house)
+                    for key, group in groups.items()}
+        placed = modeldata.load(objectlibrary.original(item["id"]))
+        self.assertTrue(placed.images)
+        self.assertEqual({placed.materials[p.material]["name"]: len(p.indices) for p in placed.primitives},
+                         {k: v for k, v in expected.items() if v})
+
+    def test_ha_long_keeps_paints_inside_their_own_buildings(self):
+        self.check_kit("halong", "Ha Long", "tube1")
+        self.assertGreater(objectlibrary.listing("Ha Long Häuser", "building")["total"], 0)
+        bamboo = objectlibrary.listing("Ha Long bamboo", "plant")["items"]
+        self.assertEqual(len(bamboo), 1)
+        self.assertEqual(bamboo[0]["builtin"]["source"], "assets/music/halong_bamboo.bin")
+        self.assertEqual(bamboo[0]["anchor"][1], 0.)
+        leaf = modeldata.load(objectlibrary.original(bamboo[0]["id"]))
+        self.assertEqual(leaf.materials[0]["alphaMode"], "MASK")
 
     def test_house_is_one_textured_module_and_lights_stay_with_their_body(self):
         for key, roles in (("song_favelas_casa0", {"casa0"}), ("song_orbital_carrier", {"carrier", "carrier_lit"}),
@@ -82,7 +114,13 @@ class SongObjects(Base):
             self.assertEqual(render.call_count, 1)
 
     def test_two_placements_save_one_visual_and_two_poses_then_remove_cleanly(self):
-        item = objectlibrary.listing("Alpine cow")["items"][0]
+        self.check_instances("Alpine cow")
+
+    def test_ha_long_reuses_a_single_house_and_paints_for_both_positions(self):
+        self.check_instances("Ha Long house")
+
+    def check_instances(self, query):
+        item = objectlibrary.listing(query)["items"][0]
         now = trackedits.load(self.ac, self.name)
         models = [trackedits.model(self.ac, self.name, {"base": now["base"], "revision": now["revision"],
                   "model": item["id"], "at": [x, 0, 5]})["model"] for x in (10, 25)]

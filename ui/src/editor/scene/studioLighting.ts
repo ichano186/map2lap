@@ -2,9 +2,9 @@ import type * as THREE from "three";
 
 /** Reuse the integer room IDs on the Song glass. Seed the pattern from the house,
  * so a change of viewing distance or visible instance order cannot switch its lights. */
-export function windowPass(material:THREE.MeshLambertMaterial,rio:boolean) {
+export function windowPass(material:THREE.MeshLambertMaterial,grid:boolean,share:number) {
   material.depthWrite=false;
-  material.customProgramCacheKey=()=>rio ? "rioRooms" : "medinaRooms";
+  material.customProgramCacheKey=()=>"rooms:"+grid+":"+share;
   material.onBeforeCompile=shader=>{
     shader.vertexShader=`
       varying vec2 pane;
@@ -21,14 +21,14 @@ export function windowPass(material:THREE.MeshLambertMaterial,rio:boolean) {
       varying vec2 pane;
       varying float score;
       void main() {
-        const bool rio=${rio};
-        if (score>=(rio ? 51. : 90.)) discard;
-        vec2 bars=rio ? 2.*pane : vec2(3.5*pane.x+5.*pane.y,3.5*pane.x-5.*pane.y);
+        const bool grid=${grid};
+        if (score>=${share.toFixed(1)}) discard;
+        vec2 bars=grid ? 2.*pane : vec2(3.5*pane.x+5.*pane.y,3.5*pane.x-5.*pane.y);
         vec2 width=max(vec2(.003),.5*fwidth(bars));
         vec2 opening=smoothstep(.052-width,.052+width,abs(fract(bars+.5)-.5));
         opening=mix(opening,vec2(.89),smoothstep(vec2(.22),vec2(.85),fwidth(bars)));
         float warm=mod(floor(score+.5),7.)/6.;
-        vec3 tint=rio && mod(floor(score+.5),5.)==1. ? vec3(.62,.85,1.) : vec3(1.,.38+.41*warm,.12+.31*warm);
+        vec3 tint=grid && mod(floor(score+.5),5.)==1. ? vec3(.62,.85,1.) : vec3(1.,.38+.41*warm,.12+.31*warm);
         gl_FragColor=vec4(tint*(.11+.89*opening.x*opening.y)*(.63+mod(score,11.)*.103),1.);
         #include <colorspace_fragment>
       }`;
@@ -37,14 +37,22 @@ export function windowPass(material:THREE.MeshLambertMaterial,rio:boolean) {
 
 /** Local metres use the same axes and shoreline as the Morocco surf shader.
  * The preview holds a still surface between camera movements. */
-export function surf(material:THREE.MeshPhongMaterial,open:boolean) {
-  material.customProgramCacheKey=()=>open ? "surfOpen" : "surfBay";
+export function surf(material:THREE.MeshPhongMaterial,open:boolean,coast=false) {
+  material.customProgramCacheKey=()=>coast ? "surfCoast" : open ? "surfOpen" : "surfBay";
   material.onBeforeCompile=shader=>{
-    const varying="varying vec2 shore, sea;\n";
-    shader.vertexShader=varying+shader.vertexShader.replace("#include <begin_vertex>",`
+    const varying="varying vec2 shore, sea;\n"+(coast ? "varying vec3 waterColour;\n" : "");
+    shader.vertexShader=varying+(coast ? "attribute vec4 coastColour;\n" : "")+shader.vertexShader.replace("#include <begin_vertex>",`
       #include <begin_vertex>
+      ${coast ? "waterColour=coastColour.rgb;" : ""}
       shore=uv*12.;
       sea=position.xz;`);
+    if (coast) {
+      shader.fragmentShader=varying+shader.fragmentShader.replace("#include <color_fragment>",`
+        #include <color_fragment>
+        float ripple=sin(shore.y*1.6+cos(shore.x*.63))*.48+cos(shore.x*.34+shore.y*2.7)*.32;
+        diffuseColor.rgb=pow(waterColour,vec3(2.2))*(1.+.45*ripple/(1.+length(fwidth(shore))));`);
+      return;
+    }
     shader.fragmentShader=varying+shader.fragmentShader.replace("#include <color_fragment>",`
       #include <color_fragment>
       float offshore=${open ? "max(0.,shore.y)" : "0."};

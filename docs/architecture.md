@@ -64,7 +64,7 @@ Finished tracks the author published, installed from releases of `zabooz/map2lap
   (`kn5.write_streamed`).
 - Scenery runs only as many tiles as free RAM holds (`parallel.budgeted`) and retries with fewer on `MemoryError` or a
   killed worker. A tile takes its name only when complete.
-- Alpine, Morocco and Favelas song builds use the same CPU setting and scheduler for shared-memory jobs. The server passes
+- Alpine, Morocco, Favelas and Ha Long song builds use the same CPU setting and scheduler for shared-memory jobs. The server passes
   a per-build share to `parallel.workers`. `parallel.budgeted` reads available RAM as work completes because all
   threads share the same process peak. A lower budget limits new jobs while the current ones finish.
 - Windows locks a cache file briefly while another process replaces it: `parallel.retry_locked`.

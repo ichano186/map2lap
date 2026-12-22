@@ -43,24 +43,26 @@ export function mountainside(levels:Float64Array,w:number,h:number):Float64Array
   return land;
 }
 
-type Nearest=(x:number,z:number)=>{d:number;h:number};
+type Nearest=(x:number,z:number)=>{d:number;h:number;row?:number};
 
 /** Rasterise the Studio road and pit apron once, retaining the actual banked seams in the final mesh. Pure. */
-export function terrainGrid({x0,z0,x1,z1}:Bounds,nearest:Nearest,points:GroundPoint[]) {
+export function terrainGrid({x0,z0,x1,z1}:Bounds,nearest:Nearest,points:GroundPoint[],coast=false) {
   // Song Routes use a 10 m field, coarsened beyond 300k cells. Limit extremely long, thin imports too.
   const pitch=Math.max(10,Math.sqrt((x1-x0)*(z1-z0)/300000),Math.max(x1-x0,z1-z0)/2048);
   const w=Math.max(3,Math.ceil((x1-x0)/pitch)+1),h=Math.max(3,Math.ceil((z1-z0)/pitch)+1);
   const dx=(x1-x0)/(w-1),dz=(z1-z0)/(h-1);
   const clear=new Float32Array(w*h),fixed=new Float64Array(w*h).fill(Infinity);
+  const rows=coast ? new Uint32Array(w*h) : undefined;
   // Relative heights keep the same rock strata when lifting an entire layout.
   const datum=points[0].h;
   const margin=.5*Math.hypot(dx,dz);
   for (let j=0,k=0;j<h;j++) for (let i=0;i<w;i++,k++) {
     const edge=nearest(x0+i*dx,z0+j*dz);
+    if (rows) rows[k]=edge.row!;
     clear[k]=Math.max(0,edge.d);
     if (edge.d<=margin) fixed[k]=edge.h-datum;
   }
-  return {x0,z0,w,h,dx,dz,datum,clear,base:mountainside(fixed,w,h)};
+  return {x0,z0,w,h,dx,dz,datum,clear,rows,base:mountainside(fixed,w,h)};
 }
 
 export type Grid=ReturnType<typeof terrainGrid>;

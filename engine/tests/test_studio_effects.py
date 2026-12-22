@@ -34,11 +34,12 @@ class StudioEffects(unittest.TestCase):
                 self.assertEqual(files["map2lap_wet.hlsl"], (ROOT / "src/track/map2lap_wet.hlsl").read_bytes())
 
     def test_towns_keep_songs_shared_room_templates_and_original_night_pass(self):
-        for world, example in (("morocco", "kasbah"), ("favelas", "casa1")):
+        for world, example, share in (("morocco", "kasbah", 90), ("favelas", "casa1", 51), ("halong", "tube1", 118)):
             files = studiodesign.files(world)
             self.assertEqual(files["map2lap_rooms.lua"], (ROOT / "src/track/map2lap_rooms.lua").read_bytes())
             self.assertEqual(files["map2lap_rooms.kn5"][:6], b"sc6969")
             windows = json.loads(files["map2lap_rooms.json"])
+            self.assertEqual(json.loads(files["map2lap_room_style.json"]), {"grid":world!="morocco", "share":share})
             self.assertTrue(windows[example])
             self.assertNotIn("scooter", windows)
             self.assertNotIn("map2lap_"+world+".kn5", files)
@@ -57,9 +58,17 @@ class StudioEffects(unittest.TestCase):
         self.assertIn("SCRIPT=map2lap_morocco.lua", config)
         self.assertIn("Materials = studio_?_morocco_water", config)
 
+    def test_coastal_water_uses_only_the_matching_song_pass_once(self):
+        for world in ("morocco", "halong"):
+            config = studiodesign.config(world)
+            self.assertEqual(config.count("[Material_Water]"), 1)
+            self.assertIn(f"Materials = studio_?_{world}_water\nType = SEA", config)
+            self.assertNotIn("tunnel_lens", config)
+            self.assertNotIn("[TREES]", config)
+
     def test_world_files_share_the_original_scripts_and_only_select_matching_effects(self):
         pack = studiodesign.bundle()
-        self.assertEqual(len(pack["worlds"]), 11)
+        self.assertEqual(set(pack["worlds"]), set(studiodesign.songdesign.WORLDS))
         scripts = {"alpine": ["alpinesky"], "space": ["moon", "forcefield"], "ice": ["moon", "flurry", "frost"],
                    "ocean": ["ocean", "drips", "flurry"], "jungle": ["moon", "fireflies"],
                    "lava": ["moon", "embers", "magma"], "desert": ["moon", "desert"],
@@ -74,7 +83,7 @@ class StudioEffects(unittest.TestCase):
                 self.assertIn("SCRIPT="+path+"\n", config)
                 self.assertEqual(files[path], (ROOT / "src/track" / path).read_bytes())
             self.assertNotIn("map2lap_soundtrack", config)
-            if world in ("alpine", "favelas", "morocco", "ocean"):
+            if world in ("alpine", "favelas", "halong", "morocco", "ocean"):
                 self.assertNotIn("map2lap_planets.kn5", files)
             else:
                 self.assertEqual(files["map2lap_planets.kn5"][:6], b"sc6969")

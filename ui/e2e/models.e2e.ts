@@ -496,13 +496,14 @@ test("turning a just-moved town sign keeps its visible angle when the older posi
   } finally { releaseMove.resolve(); }
 });
 
-test("song scenery shares the same asset across two insertions", async ({page, backend}) => {
+for (const name of ["Alpine tractor", "Ha Long house 1", "Ha Long bamboo"]) test(
+  `song scenery shares the same asset across two insertions of ${name}`, async ({page, backend}) => {
   await backend.post("/__test/builtin-models", {songs: true});
   await openEditor(page);
   await page.getByRole("button", {name: "Insert", exact: true}).click();
   const library = page.getByRole("dialog", {name: "Asset library"});
-  await library.getByLabel("Search objects").fill("Alpine tractor");
-  await library.getByRole("button", {name: /Alpine tractor/i}).click();
+  await library.getByLabel("Search objects").fill(name);
+  await library.getByRole("button", {name, exact: true}).click();
   await expect(library.getByLabel("Object information")).toContainText("CSP scenery");
   await library.getByRole("button", {name: "Place on ground", exact: true}).click();
   const resources = () => page.evaluate(() => (performance.getEntriesByName("map2lap.models.resources").at(-1) as PerformanceMark)?.detail);

@@ -1,4 +1,4 @@
-import type {SongDesign} from "../designCatalog";
+import {worlds,type SongDesign} from "../designCatalog";
 import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
 
 /** Dimensions in metres. Only this recipe goes into a layout file. */
@@ -35,6 +35,7 @@ export const LANDSCAPES={
   alpine:{relief:490,scale:900,height:"Mountain height",spacing:"Ridge spacing",feature:"Alpine peaks and meadows"},
   favelas:{relief:430,scale:330,height:"Mountain height",spacing:"Dome spacing",feature:"Granite domes and hillside neighbourhoods"},
   morocco:{relief:380,scale:740,height:"Mountain height",spacing:"Ridge spacing",feature:"Atlas ridges, sand dunes and palm groves"},
+  halong:{relief:300,scale:330,height:"Karst height",spacing:"Karst spacing",feature:"Limestone towers and jungle slopes"},
   desert:{relief:210,scale:330,height:"Mesa height",spacing:"Mesa spacing",feature:"Sandstone mesas, dunes and salt flats"},
   lava:{relief:240,scale:330,height:"Basalt height",spacing:"Ridge spacing",feature:"Basalt ridges and lava channels"},
   ice:{relief:320,scale:330,height:"Glacier height",spacing:"Shelf spacing",feature:"Ice shelves and fractured glaciers"},
@@ -44,6 +45,9 @@ export const LANDSCAPES={
   city:{relief:14,scale:108,height:"District rise",spacing:"Block size",feature:"Stepped city blocks and a skyline"},
   space:{relief:105,scale:780,height:"Belt height",spacing:"Belt radius",feature:"An open deck and asteroid belts"},
 } satisfies Record<SongDesign,{relief:number;scale:number;height:string;spacing:string;feature:string}>;
+
+/** Mountain worlds share the erosion and the four soil layers. The planets have a ground of their own. Pure. */
+export const isEarth=(world:SongDesign)=>worlds[world].group==="Earth";
 
 /** Leave the usual 600 m around the track. City blocks are closer, and only the
  * shoulder and the structural depth of the deck need solid ground in Space. Pure. */

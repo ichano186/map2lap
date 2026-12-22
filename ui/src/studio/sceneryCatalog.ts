@@ -1,4 +1,5 @@
 import {jungle,ocean} from "./songRules.json";
+import {boats,coastalPlants} from "./coast";
 import {gates,pits,tijuca,worldIds,worlds,type Kind,type SongDesign} from "../designCatalog";
 
 export type {Kind};
@@ -51,7 +52,7 @@ export function forestModels(world:SongDesign) {
   if (world==="jungle") return jungle.map(({role})=>"jungle:"+role);
   if (world==="favelas") return [...tijuca.canopy,...tijuca.understory].map(([role])=>treeKey(role));
   if (world==="morocco") return ["atlas_date","atlas_dateb","olive","acacia","dry_shrub"].map(treeKey);
-  return [];
+  return coastalPlants(world).map(p=>treeKey(p.role));
 }
 
 export function railModel(key:string,world:SongDesign) {
@@ -72,6 +73,7 @@ export function worldModels(world:SongDesign) {
   for (const key of [side,work,stand,lamp]) if (key) keys.add(key);
   if (world==="ocean") for (const {role} of ocean) keys.add("ocean:"+role);
   if (world==="morocco") keys.add("medina:boat");
+  for (const key of boats(world)) keys.add(key);
   for (const key of forestModels(world)) keys.add(key);
   return keys;
 }

@@ -194,6 +194,7 @@ test("every world uses its detailed song scenery including secondary landmarks, 
   const examples={
     alpine:"alpine_sheep alpine_arnica alpine_fence alpine_inn alpine_balloon alpine_glider alpine_buzzard tree/ash",
     favelas:"favelas:casa0 favelas:loja7 favelas:laje3 favelas:morro6 beco:laundry beco:fruit beco:scooter",
+    halong:"halong_karst:needle halong:pagoda halong:tube6 halong:stall4 halong_buffalolie rainforest:palm",
     morocco:"medina:azure medina:tower3 medina:pergola souk:produce souk:ceramics souk:fountain",
     city:"tenements#4 shophouses#4 towers#3",
     space:"orbit/station orbit/monolith orbital:geode orbital:wheel orbit/rock3",
@@ -323,6 +324,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
   const signatures={
     alpine:["alpine_pitlane:pair","alpine_gate:tower","alpine_grandstand","alpine_pitstand"],
     favelas:["beco:garage","beco:gantry","beco:pier"],
+    halong:["halong:garage1","halong:timing","halong:lamp"],
     morocco:["medina:garage","medina:racegate","streets:sconce"],
     ice:["glacier:mount","glacier:rotor","jet:rotor"],
     alien:["jet:case","jet:rotor"],
@@ -347,7 +349,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
       expect(carrier.h).toBeCloseTo(16);
       expect(cradle.slice(0,3).map(p=>Math.round(p.x-carrier.x))).toEqual([-18,0,18]);
     }
-    if (!["alpine","favelas","morocco"].includes(world)) {
+    if (!["alpine","favelas","halong","morocco"].includes(world)) {
       expect(items.filter(i=>i.key==="jet:rotor")).toHaveLength(4);
     }
     if (world==="ice") {
@@ -362,8 +364,8 @@ test("fitted song fixtures follow the road instead of scattering through the two
     if (world!=="space") for (const {from,to} of sites.course!.spans) {
       expect(rails.filter(p=>p.x>from && p.x<to)).toEqual([]);
     }
-    const bays=items.filter(i=>i.key.endsWith(":pair") || i.key.endsWith(":garage"));
-    expect(bays.length).toBe(["favelas","morocco"].includes(world) ? 6 : 3);
+    const bays=items.filter(i=>/:(pair|garage1?)$/.test(i.key));
+    expect(bays.length).toBe(["favelas","halong","morocco"].includes(world) ? 6 : 3);
     expect(bays.every(p=>p.x>pit!.start && p.x<pit!.end && p.z>14)).toBe(true);
     const {batches}=packScenery(items,bank);
     for (const {matrices:m} of batches) {

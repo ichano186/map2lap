@@ -58,12 +58,14 @@ def _colours(asset, role, material, uv, faces):
 
 def _foliage(name):
     """Reuse the Song world's canonical plant, including the original trunk pivot and finest leaves."""
-    from track import songatlas, songtijuca
+    from track import songatlas, songkarst, songtijuca
 
     if name in songatlas.PALMS.values() or name in ("acacia", "olive", "dry_shrub"):
         source = songatlas._model(name)
     elif any(name == role for role, *_ in songtijuca.CANOPY + songtijuca.UNDERSTORY):
         source = songtijuca._model(name)
+    elif any(name == role for role, *_ in songkarst.CANOPY):
+        source = songkarst._model(name)
     else:
         raise ValueError(f"Unknown Studio plant {name}")
     tree = treefx.read_bin(io.BytesIO(source))
@@ -211,16 +213,18 @@ def _room_ids(world):
 
 def _windows(key, origin):
     """Reuse the original pane selection and room IDs in the centred model's coordinates."""
-    from track import songrooms, songstructures
+    from track import songrooms
     asset, _, role = key.partition(":")
-    for world, town in studiodesign.TOWNS.items():
+    for world, (town, grid, share) in studiodesign.TOWNS.items():
         if asset != town or role not in _room_ids(world):
             continue
-        _, mesh = songrooms._windows(role, songstructures._parts(asset)[role], world == "favelas")
+        # Song selects the glass from a UV atlas or a separate part depending on the kit.
+        panes = next(points for name, points in songrooms._templates([(role,)], world) if name == role)
+        _, mesh = songrooms._windows(role, panes)
         v = mesh.vertices
         points = np.column_stack((v["pos"]-origin, v["normal"], v["uv"])).astype("<f4")
         raw = points.tobytes() + mesh.indices.astype("<u4").tobytes()
-        return dict(id=_room_ids(world)[role], name="Night windows", vertices=len(v),
+        return dict(id=_room_ids(world)[role], name="Night windows", vertices=len(v), windows=dict(grid=grid, share=share),
                     data=b64encode(zlib.compress(raw)).decode("ascii"))
 
 
@@ -293,7 +297,7 @@ def _webp(image, full):
 
 def road_kit(sheets, full):
     """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
-    from track import songalpine, songalpinepaving, songasfalto, songcassette
+    from track import songalpine, songalpinepaving, songasfalto, songcassette, songhalongroad
 
     def store(name, raw, edges=()):
         tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
@@ -320,6 +324,7 @@ def road_kit(sheets, full):
     for name, (colour, normal), metres in (
             ("alpine", songalpine.road(2), 16.),
             ("favelas", songasfalto.surface(0, 2, 4.), songasfalto.TILE),
+            ("halong", songhalongroad.surface(songhalongroad.ASPHALT, 2, 4.), songhalongroad.TILE),
             ("cassette", (songcassette.road(2), None), 16.)):
         emissive = name == "cassette"
         # Rio has worn centre paint and a broken edge that meets the gutter.
@@ -328,20 +333,21 @@ def road_kit(sheets, full):
         if full and normal is not None:
             tile["normal"] = store(name+"_road_nm", normal)
         result[name] = tile
-    variants = []
-    for kind, name in enumerate(songasfalto.NAMES[1:], 1):
-        colour, normal = songasfalto.surface(kind, 2, 4.)
-        tile = dict(texture=store(name, colour), metres=songasfalto.TILE)
-        if full:
-            tile["normal"] = store(name+"_nm", normal)
-        variants.append(tile)
-    result["favelas"]["variants"] = variants
+    for family, source in (("favelas", songasfalto), ("halong", songhalongroad)):
+        variants = []
+        for kind, name in enumerate(source.NAMES[1:], 1):
+            colour, normal = source.surface(kind, 2, 4.)
+            tile = dict(texture=store(name, colour, () if family == "favelas" else daylight), metres=source.TILE)
+            if full:
+                tile["normal"] = store(name+"_nm", normal)
+            variants.append(tile)
+        result[family]["variants"] = variants
     return {key: dict(result[w["road"]["material"]], wet=w["road"]["wet"]) for key, w in songdesign.WORLDS.items()}
 
 
 def verge_kit(sheets, full):
     """Keep the original Song repeats for shoulders, grates, kerbs and masonry."""
-    from track import songalpine, songasfalto, songcassette, songmars, songmasonry, songscenery
+    from track import songalpine, songasfalto, songcassette, songhalongroad, songmars, songmasonry, songscenery
 
     def store(name, raw):
         tile = Image.open(io.BytesIO(raw)).convert("RGB")
@@ -353,7 +359,7 @@ def verge_kit(sheets, full):
     store("cassette_shoulder", songcassette.shoulder())
     store("city_concrete", songscenery._concrete_texture()[1])
     store("mars_kerb", songmars.race_finish()[1][1])
-    for build in (songasfalto.drain, songasfalto.shoulder, songasfalto.walkway):
+    for build in (songasfalto.drain, songasfalto.shoulder, songasfalto.walkway, songhalongroad.shoulder):
         _, (name, raw) = build()
         store(Path(name).stem, raw)
     for world in songmasonry.SCANS:

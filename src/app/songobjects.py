@@ -23,6 +23,16 @@ EQUIPMENT = {
 }
 WORLDS = {asset: world["name"] for world in songdesign.WORLDS.values() for asset in world.get("library", ())}
 WORLDS["streets"] = "Track"
+# In these kits the node is named "<assembly> <paint>". The same paint
+# can cover windows, roofs or decking in dozens of different buildings.
+PAINTED = {"halong"}
+SINGLE = {"halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
+          "halong_buffalostand": "buffalo standing"}
+KIT_LABELS = {
+    "halong": {"tube": "house", "merchant": "merchant house", "stilt": "stilt house", "float": "floating house",
+               "junk": "boat junk", "sampan": "boat sampan", "trawler": "boat trawler", "basket": "basket boat",
+               "tunnellamp": "tunnel lamp", "fieldhut": "field hut", "timing": "timing tower"},
+}
 LABELS = {
     "pitlane": "pit lane", "pitstand": "pit stand", "pitwall": "pit wall", "boulderflat": "flat boulder",
     "cowgraze": "cow grazing", "cowlie": "cow resting", "cowstand": "cow standing", "sheepgraze": "sheep grazing",
@@ -38,7 +48,8 @@ TAGS = {"farmhouse": "Bauernhaus Bauernhäuser Bauernhof", "barn": "Scheune", "c
         "tower": "Turm Türme", "stall": "Marktstand Marktstände", "balcony": "Balkon Balkone",
         "freighter": "spaceship Raumschiff Raumschiffe", "asteroid": "Asteroiden", "lamp": "Lampe Lampen Licht",
         "grandstand": "Tribüne Tribünen", "guardrail": "Leitplanke Leitplanken", "pit": "Boxengasse Boxenanlage Boxenanlagen",
-        "plant": "Pflanzen", "rock": "Felsen", "building": "Gebäude"}
+        "plant": "Pflanzen", "rock": "Felsen", "building": "Gebäude", "boat": "Boot Boote",
+        "buffalo": "Büffel Wasserbüffel", "bamboo": "Bambus"}
 BUILDINGS = {"barn", "beehouse", "chapel", "church", "farmhouse", "hut", "inn", "garage", "grandstand",
              "pitlane", "kasbah", "mosque", "tower", "kiosk", "lodge", "market", "hall", "longhouse",
              "roundhouse", "granary", "station", "pergola", "bab", "racegate"}
@@ -71,17 +82,36 @@ def _kits():
     for name in ("station", "monolith", "rock1", "rock2", "rock3"):
         yield "orbit/"+name, "Space", name.replace("rock", "asteroid ")
     for name, world in WORLDS.items():
-        yield name, world, ""
+        if name.endswith(".bin"):
+            yield name, world, Path(name).stem.partition("_")[2].replace("_", " ")
+        else:
+            yield name, world, SINGLE.get(name, "")
     for name in ("barriers", "runoff"):
         yield name, "", ""
+
+
+def assembly(node):
+    """The object carrying a paint, without its material name. Pure."""
+    return node.rsplit(" ", 1)[0]
 
 
 def _modules(asset, model):
     """Name and material roles of each high-detail object. Keep glass and glow with their supports. Pure."""
     groups = defaultdict(list)
+    if asset in PAINTED:
+        for instance in model.instances:
+            key = assembly(model.document["nodes"][instance.node]["name"])
+            if key.endswith(("lod", "far")):
+                continue
+            for index in instance.primitives:
+                role = model.materials[model.primitives[index].material]["name"]
+                if role not in groups[key]:
+                    groups[key].append(role)
+        yield from groups.items()
+        return
     for mat in model.materials:
         role = mat["name"]
-        if role.endswith("lod"):
+        if role.endswith("lod") or asset == "halong_karst" and role.endswith("far"):
             continue
         base = re.sub(r"_(glow|glass|lit|water|face)$", "", role)
         groups[base].append(role)
@@ -102,12 +132,18 @@ def _label(asset, world, role):
         world = world.title()
     key, number = re.fullmatch(r"(.+?)(\d*)", role).groups()
     key = key.rstrip("_")
-    label = LABELS.get(key, key.replace("_", " "))
+    label = KIT_LABELS.get(asset, {}).get(key, LABELS.get(key, key.replace("_", " ")))
     if asset == "medina" and key not in BUILDINGS and key not in LABELS and key not in ("lantern", "boat", "waystone", "aloe", "shingle", "adobe"):
         label = "house "+key.title()
     category = "building" if label.startswith("house ") else _category(asset, role)
+    if asset in PAINTED and key in ("tube", "merchant", "stilt", "float", "pagoda", "temple", "fieldhut", "timing"):
+        category = "building"
     if asset == "streets" and key in songdesign.DAYLIGHT:
         return key.title(), "guardrail", "prop"
+    if asset == "halong_rail":
+        return world, "guardrail", "prop"
+    if asset == "halong_karst":
+        return world, "limestone "+label, "rock"
     if asset == "barriers":
         label += " barrier"
     if number:
@@ -148,6 +184,8 @@ def _geometry(asset, key, group, model):
     points, normals, coords, triangles, offset = [], [], [], [], 0
     for instance, part in group:
         node = model.document["nodes"][instance.node]["name"]
+        if asset in PAINTED and key and assembly(node) != key:
+            continue
         if asset == "medina" and key.startswith("tower"):
             if node != "Battered corner tower"+(f".00{key[-1]}" if key[-1] != "0" else ""):
                 continue
@@ -205,10 +243,19 @@ def _paint(asset, role, material, uv, images):
             picture = (MUSIC / f"{asset}_{coat}.jpg").read_bytes()
         elif role in alpine.SOLID:
             pbr["baseColorFactor"] = [*((np.array(alpine.SOLID[role])/255)**2.2).tolist(), 1.]
+    elif asset == "halong":
+        from track import songhalongkit, songhalongpaint
+        if role in songhalongpaint.SURFACES:
+            picture = songhalongkit.picture(role)
+            uv = (uv - [0., 1.])/songhalongpaint.SURFACES[role][1]
+        else:
+            pbr["baseColorFactor"] = [*((np.array(songhalongpaint.SOLID[role])/255)**2.2).tolist(), 1.]
+    elif asset.startswith("halong_buffalo"):
+        picture = (MUSIC / f"{asset}.jpg").read_bytes()
     elif texture := pbr.get("baseColorTexture"):
         picture = _sheet(asset, _source(asset)[0].document["textures"][texture["index"]]["source"])
     if picture:
-        if asset.startswith("alpine_"):
+        if asset.startswith(("alpine_", "halong")):
             pbr.pop("baseColorFactor", None)
         pbr["baseColorTexture"] = {"index": images.setdefault(picture, len(images))}
     paint = {k: v for k, v in material.items() if k not in ("normalTexture", "emissiveTexture")}
@@ -219,8 +266,24 @@ def _paint(asset, role, material, uv, images):
     return {**paint, "pbrMetallicRoughness": pbr}, uv
 
 
+def _plant(asset):
+    """Expose the finest Song TreeFX mesh as one cutout object in the shared CSP scenery bank."""
+    from scenery import treefx
+    tree = treefx.read_bin(MUSIC / asset)
+    parts, images = [], {}
+    for part in tree["lods"][0]["parts"]:
+        texture = tree["textures"][part["diffuse"]]
+        paint = dict(name=Path(asset).stem, alphaMode="MASK", alphaCutoff=.4, doubleSided=True,
+                     pbrMetallicRoughness={"baseColorTexture": {"index": images.setdefault(texture, len(images))},
+                                          "metallicFactor": 0, "roughnessFactor": 1})
+        parts.append((part["pos"], part["uv"], part["indices"].reshape(-1, 3), paint, part["normals"]))
+    return builtinobjects._glb(parts, list(images), indexed=True)
+
+
 def _render(asset, key, roles):
     """Assemble a self-contained GLB in memory from the selected roles of a shipped kit."""
+    if asset.endswith(".bin"):
+        return _plant(asset)
     model, groups = _source(asset)
     parts, images = [], {}
     for role in roles:
@@ -241,12 +304,14 @@ def _entry(asset, world, title, category, key, roles):
     # These kits sink roots, posts and foundations below their local ground.
     # Detached or flying objects stand on their lowest point instead.
     anchor = [(a+b)/2 for a, b in zip(low, high)]
-    grounded = (category == "building" or asset in ("jungle", "rainforest", "medina", "runoff", "barriers")
+    grounded = (category == "building" or asset in PAINTED or asset.endswith(".bin")
+                or asset in ("jungle", "rainforest", "medina", "runoff", "barriers")
                 or asset.startswith("alpine_") and asset not in ("alpine_buzzard", "alpine_glider"))
     anchor[1] = 0. if grounded and low[1] <= 0 <= high[1] else low[1]
     meta = dict(name=world+" "+title, category=category, metres_per_unit=1, anchor=anchor, collision="none")
     ident = objectlibrary.identity(digest, meta)
-    name = "song_"+asset.replace("/", "_")+("_"+key if key else "")
+    name = "song_"+asset.removesuffix(".bin").replace("/", "_")+("_"+key if key else "")
+    source = asset if asset.endswith(".bin") else asset+".glb"
     tags = ["Map2Lap", "Song", world, category, asset, key]
     # The Library matches a whole phrase, including searches like “Alpine Kühe”.
     for word, names in TAGS.items():
@@ -255,7 +320,7 @@ def _entry(asset, world, title, category, key, roles):
     return dict(schema=objectlibrary.SCHEMA, kind="model", id=ident, **meta, creator="Map2Lap (zabooz)",
                 license="MIT", source_url=version.REPO_URL, material_lighting="matte", native_song=True,
                 tags=tags, geometry=objectlibrary._summary(model, cost=False),
-                builtin={"name": name, "source": "assets/music/"+asset+".glb"},
+                builtin={"name": name, "source": "assets/music/"+source},
                 model=dict(file="original/model.glb", filename=name+".glb", sha256=digest, bytes=len(raw)))
 
 
@@ -264,6 +329,10 @@ def _catalogue():
     """Index the supplied song scenery once per process, without retaining generated GLBs."""
     result = {}
     for asset, world, title in _kits():
+        if asset.endswith(".bin"):
+            record = _entry(asset, world, title, "plant", "", ())
+            result[record["id"]] = record, (asset, "", ())
+            continue
         model, groups = _source(asset)
         modules = [("", list(groups))] if title else _modules(asset, model)
         for key, roles in modules:

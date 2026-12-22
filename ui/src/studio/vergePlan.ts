@@ -24,7 +24,7 @@ export function markets(length:number,count=Math.max(1,Math.round(length/1620)))
 function racingKerbs(course:Course) {
   const {guide,open,world,pit,spans}=course,n=guide.length,length=guide[n-1].s;
   const mask=new Uint8Array(n);
-  if (open || world==="city" || world==="favelas" || world==="morocco" || world==="space") return mask;
+  if (open || world==="city" || world==="favelas" || world==="morocco" || world==="halong" || world==="space") return mask;
   const bends=guide.map(({s})=>{
     const a=roadAt(guide,s-5).right,b=roadAt(guide,s+5).right;
     return Math.atan2(a[0]*b[2]-a[2]*b[0],a[0]*b[0]+a[2]*b[2])/10;

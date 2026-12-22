@@ -7,7 +7,7 @@ export const DESIGN_GROUPS = [...new Set(worldIds.map(id=>worlds[id].group))].ma
   label,designs:worldIds.filter(id=>worlds[id].group===label).map(id=>worlds[id].name),
 }));
 export const SONG_DESIGNS = DESIGN_GROUPS.flatMap(group => group.designs);
-export const designKey = (label:string) => label.toLowerCase() as SongDesign;
+export const designKey = (label:string) => label.toLowerCase().replaceAll(" ","") as SongDesign;
 
 export const ELEVATION_PROFILES: Record<ElevationProfile, {label: string; hint: string}> = {
   mountain: {label: "Mountain", hint: "Mostly uphill. Up to 16% uphill and 4% downhill."},

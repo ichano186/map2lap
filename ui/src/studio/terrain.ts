@@ -1,5 +1,6 @@
 import Delaunator from "delaunator";
 import {terrainGrid} from "./alpine";
+import {coastline,seaMesh} from "./coast";
 import {generatedHeights} from "./worldRelief";
 import {planetColours} from "./planetColours";
 import {deckRing,spaceDeck} from "./spaceDeck";
@@ -7,13 +8,13 @@ import {shoulder} from "./songRules.json";
 import {designCourse} from "./designCourse";
 import type {FastDesign} from "./fastDesign";
 import {clamp} from "./curves";
-import {generatedTerrain,reliefAt,smooth,type TerrainOptions} from "./landscape";
+import {generatedTerrain,isEarth,reliefAt,smooth,type TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {carveCliffs} from "./terrainCliffs";
 import {boundary,edgeField, regionalHeight, roadBoundary, type GroundPoint} from "./terrainField";
-import {vergePlan} from "./vergePlan";
+import {markets,vergePlan} from "./vergePlan";
 import {vergeMeshes} from "./verges";
-import {forestZones,paving} from "./streetPaving";
+import {coastPaving,forestZones,paving} from "./streetPaving";
 import {beach,harbour,water} from "./harbour";
 import {layerWeights,normals,type TerrainSkin} from "./terrainSkin";
 
@@ -80,7 +81,8 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   const {open,guide}=driving,roadField=edgeField(driving.edges);
   const space=generated?.form==="space";
   const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
-  const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit) : undefined;
+  const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit)
+    : generated?.form==="halong" ? coastPaving(guide,open,markets(guide.at(-1)!.s),generated.seed,course?.pit) : undefined;
   // The posts belong to their own layer. Keep their longitudinal stations
   // and lateral offsets even when the terrain reaches all the way to the road.
   const sockets=generated && course ? vergePlan(course,driving.points,roadField,forest) : undefined;
@@ -89,6 +91,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   // still refer to the actual edge of the road or the pit apron.
   const points=verges?.outer ?? driving.points;
   const bay=generated?.form==="morocco" ? harbour(guide,points,width) : undefined;
+  const coast=generated && coastline(generated.form,guide,driving.points);
   const edges=verges ? boundary(points).edges : driving.edges;
   const nearest=verges ? edgeField(edges) : roadField;
   const coords:number[]=[], edgeHeight:number[]=[], distances:number[]=[];
@@ -130,7 +133,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     if (outer) rim.push(distances.length);
     if (outer || d>2.5) push(x,z,h,d);
   });
-  const grid=generated && !space ? terrainGrid(bounds,roadField,driving.points) : undefined;
+  const grid=generated && !space ? terrainGrid(bounds,roadField,driving.points,!!coast) : undefined;
   const datum=generated ? undefined : regionalHeight(bounds,nearest);
   const base=datum ? Float32Array.from(distances,(_,i)=>datum(coords[i*2],coords[i*2+1])) : new Float32Array();
   const mesh=new Delaunator(new Float64Array(coords).subarray(2*outerStart));
@@ -173,7 +176,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     const i=points.length-2;
     indices.push(0,bed,1,1,bed,bed+1,i,i+1,i+bed,i+1,i+bed+1,i+bed);
   }
-  return {course,nearest:roadField,outside:nearest,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,
+  return {course,nearest:roadField,outside:nearest,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
     coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }
@@ -210,14 +213,14 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   if (settings.form==="space") {
     const land=spaceDeck(sites,settings.width-(sites.verges ? shoulder : 0),settings.blend);
     const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(sites.outerStart*3)) : [];
-    return {...land,verges,bay:undefined};
+    return {...land,verges,bay:undefined,sea:undefined};
   }
   const bay=settings.relief>0 ? sites.bay : undefined;
   const {coords,edgeHeight,base,distances,triangles,rim,bedStart,outerStart}=sites;
   const positions=new Float32Array(distances.length*3);
-  const {height,crest}="enabled" in settings ? generatedHeights(sites.grid!,settings)
+  const {height,crest}="enabled" in settings ? generatedHeights(sites.grid!,settings,sites.coast)
     : {height:(x:number,z:number,_d:number,i:number)=>base[i]+reliefAt(x,z,settings),crest:undefined};
-  const earth=settings.form==="alpine" || settings.form==="morocco" || settings.form==="favelas";
+  const earth="enabled" in settings && isEarth(settings.form) ? settings.form : undefined;
   const footing=earth ? retainingBase(sites,height) : undefined;
   for (let i=0;i<distances.length;i++) {
     const x=coords[i*2], z=coords[i*2+1], d=distances[i];
@@ -240,9 +243,12 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   // read the very same surface and meadow, rock, scree and forest proportions.
   const normal=skin || sites.grid ? normals(land.positions,land.triangles.subarray(0,land.bedStart)) : undefined;
   const weights=normal && (earth || skin?.layers.length===4) ? layerWeights(land,normal,settings.seed,crest,
-    earth ? settings.form : undefined) : undefined;
+    earth) : undefined;
   const tint=normal && "enabled" in settings && skin?.layers.length===1 ? planetColours(land,normal,settings) : undefined;
   const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(outerStart*3),skin) : [];
   if (bay) verges.push(water(bay));
-  return {...land,normal,weights,tint,hull:undefined,verges,bay};
+  const sea=settings.relief>0 ? sites.coast?.sea : undefined;
+  const waves=sea!==undefined && earth ? seaMesh(earth,sea,top) : undefined;
+  if (waves) verges.push(waves);
+  return {...land,normal,weights,tint,hull:undefined,verges,bay,sea};
 }

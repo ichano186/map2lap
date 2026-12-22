@@ -1,4 +1,6 @@
+import {worlds} from "../designCatalog";
 import type {Shell} from "./designShells";
+import {isEarth} from "./landscape";
 import type {Paint,Part,Surface} from "./model";
 import rules from "./songRules.json";
 import type {GroundPoint} from "./terrainField";
@@ -128,11 +130,12 @@ export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) 
     else {
       const tile=skin?.layers[0],repeat=tile?.metres ?? 16;
       const finish={name:world+"_runoff",texture:tile?.texture,normalMap:tile?.normal};
-      draw("runoff",finish,shoulder,rim,(_,p)=>[p.x/repeat,p.z/repeat],world==="alpine" ? "grass" : "gravel");
+      const meadow=isEarth(world) && worlds[world].road.gravel!=="sand";
+      draw("runoff",finish,shoulder,rim,(_,p)=>[p.x/repeat,p.z/repeat],meadow ? "grass" : "gravel");
     }
     if (world==="favelas" || world==="morocco") sidewalk(draw,world);
-    if (world==="alpine" || world==="favelas" || world==="morocco") {
-      const level=world==="alpine" ? 0 : world==="favelas" ? rules.kerb : .26;
+    if (isEarth(world)) {
+      const level=world==="morocco" ? .26 : world==="favelas" ? rules.kerb : 0;
       const wall=world+"_masonry";
       const top:Vertex=r=>atRow(r,r.outer,level*r.lift);
       const foot:Vertex=(r,i)=>({...top(r,i),h:land[3*(2*i+side)+1]});

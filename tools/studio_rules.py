@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "ui/src/studio/songRules.json"
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 from track import songasfalto, songbairros, songjungle, songmars, songmasonry, songocean, songpit, songrails, songscenery
-from track import songbarriers
+from track import songbarriers, songkarst
 
 
 def _conditions(node, names):
@@ -60,7 +60,7 @@ def _lamps():
     bulbs, signs = {}, {}
     for key in sorted({w["lamp"] for w in songdesign.WORLDS.values() if w.get("lamp")}):
         parts = list(kit._primitives(key))
-        glass = [p for _, role, _, p, _, _, _ in parts if role.endswith("glass")]
+        glass = [p for _, role, _, p, _, _, _ in parts if role.endswith("glass") or role == "lantern_red"]
         if glass:
             bulbs[key] = (np.concatenate(glass).mean(axis=0)-origin(parts)).round(5).tolist()
     for asset in ("shophouses", "tenements", "overhead"):
@@ -77,6 +77,12 @@ def _lamps():
     return bulbs, signs
 
 
+def _plants_by_height(module, weights):
+    """Original plant roles, heights and proportions in Song selection order. Pure."""
+    return [dict(role=role, low=low, high=high, weight=weight)
+            for (role, low, high), weight in zip(module.CANOPY, weights, strict=True)]
+
+
 def rules():
     """Song dimensions in metres and the original habitat order. Pure."""
     jungle, ocean = _plants()
@@ -89,7 +95,10 @@ def rules():
                 kerbWidth=songmars.KERB_WIDTH, kerbPair=songmars.PAIR, bendRadius=songmars.BEND_RADIUS,
                 dampness=songasfalto.DAMPNESS, pitLines=list(songpit.WORKING_LINES), paint=songpit.LINE_WIDTH,
                 dash=songpit.MOUTH_DASH, edgeStrip=songpit.EDGE_STRIP, jungle=jungle, ocean=ocean,
-                bulbs=bulbs, signs=signs)
+                bulbs=bulbs, signs=signs,
+                coasts={"halong": dict(freeboard=songkarst.FREEBOARD, bed=songkarst.BED, cove=songkarst.COVE,
+                                       ledge=songkarst.LEDGE, shelf=songkarst.SHELF, slope=songkarst.STEEPEST,
+                                       plants=_plants_by_height(songkarst, songkarst.CHANCE))})
 
 
 def main():

@@ -658,6 +658,72 @@
         "understory": [["jungle_bush", 1.2, 2.8], ["shrub_flowers", 0.9, 2.0], ["rio_banana", 2.8, 5.2]]
       }
     },
+    "halong": {
+      "name": "Ha Long",
+      "group": "Earth",
+      "library": ["halong", "halong_karst", "halong_rail", "halong_buffalograze", "halong_buffalolie",
+                  "halong_buffalostand", "halong_bamboo.bin", "halong_bush.bin", "halong_fan.bin"],
+      "sky": null,
+      "illustration": {
+        "shape": "halong",
+        "colours": ["#4f9fc0", "#e6f3e4", "#8fb3b0", "#4d7f6c", "#1f4b43", "#d8412f"]
+      },
+      "road": {"material": "halong", "wet": false, "gravel": "gravel"},
+      "terrain": {
+        "builder": "karst",
+        "palette": ["#1f6f66", "#8fae4c", "#8b8a7e", "#b0987a"],
+        "layers": {
+          "R": ["Grass004", "halong_grass", 2.4, [[74, 91, 44], 0.7, 0.9, 0.35]],
+          "G": ["marble_cliff_05", "halong_rock", 30.0, [[126, 126, 116], 0.25, 1.2, 0.4]],
+          "B": ["Ground112", "halong_shore", 6.0, [[138, 118, 92], 0.4, 0.85, 0.25]],
+          "A": ["Ground048", "halong_jungle", 4.0, [[58, 80, 42], 0.45, 0.95, 0.35]]
+        },
+        "cliffStyle": "slabs"
+      },
+      "gate": "halong",
+      "pit": "halong",
+      "stand": "grandstand",
+      "rail": "halong_rail:halong",
+      "lamp": "halong:lamp",
+      "structures": {"type": "none"},
+      "effects": {"studio": [], "song": ["halong"]},
+      "layers": [
+        {
+          "kind": "building",
+          "spacing": 62,
+          "scale": 0.6,
+          "models": ["halong_karst:dome", "halong_karst:stack", "halong_karst:needle", "halong_karst:fin"]
+        },
+        {
+          "kind": "building",
+          "spacing": 120,
+          "models": ["halong:pagoda", "halong:temple", "halong:stilt1", "halong:stilt2"]
+        },
+        {
+          "kind": "front",
+          "spacing": 16,
+          "models": [
+            "halong:tube1", "halong:tube2", "halong:merchant1", "halong:tube3", "halong:tube4", "halong:merchant2",
+            "halong:tube5", "halong:merchant3", "halong:tube6", "halong:merchant4"
+          ]
+        },
+        {
+          "kind": "verge",
+          "spacing": 40,
+          "models": ["halong:stall1", "halong:stall2", "halong:stall3", "halong:stall4", "halong:shrine"]
+        },
+        {
+          "kind": "pasture",
+          "spacing": 90,
+          "models": ["halong_buffalograze", "halong_buffalostand", "halong_buffalolie"]
+        },
+        {"kind": "grove", "spacing": 22, "scale": 0.6, "models": ["rainforest:palm", "rainforest:treefern"]}
+      ],
+      "subjects": {
+        "rocks": ["halong_karst:dome", "halong_karst:stack", "halong_karst:needle", "halong_karst:fin"]
+      },
+      "herd": {"min": 2, "max": 5, "maxSlope": 0.12}
+    },
     "morocco": {
       "name": "Morocco",
       "group": "Earth",
@@ -747,13 +813,15 @@
       "start": "DÉPART",
       "finish": "ARRIVÉE",
       "colour": "#0b424a"
-    }
+    },
+    "halong": {"models": ["halong:timing"], "start": "XUẤT PHÁT", "finish": "ĐÍCH", "colour": "#7a1814"}
   },
   "pits": {
     "standard": {"garage": "pitlane:pair", "wall": "pitwall", "slots": 2},
     "alpine": {"garage": "alpine_pitlane:pair", "wall": "alpine_pitwall", "slots": 2, "side": "alpine_pitstand"},
     "beco": {"garage": "beco:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"},
-    "medina": {"garage": "medina:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"}
+    "medina": {"garage": "medina:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"},
+    "halong": {"garage": "halong:garage1", "wall": "pitwall", "slots": 1}
   },
   "cliffStyles": {
     "bands": ["marble_cliff_06", 34.0, [[143, 136, 124], 0.35, 1.3, 1.2], 0.13],
@@ -796,6 +864,7 @@
     {"models": ["alpine_balloon"], "motion": [1, 24, 0, 0.13, 2.8, 4, 0, 0, 0]},
     {"models": ["alpine_buzzard", "alpine_glider"], "motion": [2, 12, 0, 0.22, 1.4, 11, 0, 0, 0]},
     {"models": ["streets:rio_post", "streets:medina_post"], "light": [5.7, 3.8, 2.1, 0.9, 24]},
+    {"models": ["halong:lamp"], "light": [2.6, 4, 2.2, 0.96, 16]},
     {"models": ["streets:sconce", "medina:lantern"], "light": [1, 2.4, 1.25, 0.4, 13]}
   ]
 }

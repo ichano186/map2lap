@@ -10,6 +10,7 @@ import {worldModels,type ModelSizes} from "./sceneryCatalog";
 import {shapeTerrain,terrainSites} from "./terrain";
 import {planetField} from "./worldRelief";
 import {coastalWater} from "./harbour";
+import {effect} from "./designEffects";
 
 const plan=add(blank(),[{x:0,y:0},{x:350,y:0},{x:800,y:0}]);
 const path=trace(plan),road=ribbon(plan,path,profile(plan,path));
@@ -35,6 +36,50 @@ function landscape(world:SongDesign,params:Partial<GeneratedTerrain>={}) {
   };
   return {all,design,sample,group,distance,band,ground:terrainSampler(mesh),mesh,sites};
 }
+
+test("Ha Long floats its junks below the road and keeps the villages and animals on land",()=>{
+  const {mesh,ground,group,all,sample,sites}=landscape("halong");
+  const water=mesh.verges.find(v=>v.name==="halong_sea");
+  expect(water?.collision).toBe(false);
+  expect(water?.parts[0].material.name).toBe("halong_water");
+  const {tint,position}=water!.parts[0];
+  expect(tint?.length).toBe(4*position.length/3);
+  expect(new Set(tint!.filter((_,i)=>i%4===1)).size).toBeGreaterThan(30);
+  expect(position.every((n,i)=>i%3!==1 || n===mesh.sea)).toBe(true);
+  expect(mesh.sea).toBe(-5);
+  const boats=group(/^halong:junk/),karst=group(/^halong_karst:/);
+  expect(boats.length).toBeGreaterThan(0);
+  expect(karst.some(p=>p.h===mesh.sea)).toBe(true);
+  expect(boats.every(p=>p.h===mesh.sea && ground(p.x,p.z)!<p.h-1)).toBe(true);
+  expect(all.filter(p=>p.layer==="buildings" || p.layer==="animals" || p.layer==="vegetation")
+    .every(p=>ground(p.x,p.z)!>mesh.sea!)).toBe(true);
+  expect(sample({hidden:["props"]})).toEqual(all.filter(p=>p.layer!=="props"));
+  expect(sample({hidden:["rocks"]})).toEqual(all.filter(p=>p.layer!=="rocks"));
+  const bamboo=group(/^tree\/halong_bamboo$/);
+  expect(bamboo.length).toBeGreaterThan(0);
+  expect(bamboo.every(p=>p.scale*6>=8 && p.scale*6<=13 && sites.nearest(p.x,p.z).d>24)).toBe(true);
+  expect(group(/^tree\/halong_fan$/).length).toBeGreaterThan(0);
+  expect(sample({hidden:["vegetation"]})).toEqual(all.filter(p=>p.layer!=="vegetation"));
+  expect(all.every(p=>sites.nearest(p.x,p.z).d>0)).toBe(true);
+  expect(effect("halong:lamp")?.light).toBeDefined();
+  expect(effect("halong:lamp")?.offset).toHaveLength(3);
+  const flat=landscape("halong",{relief:0});
+  expect(flat.mesh.sea).toBeUndefined();
+  expect(flat.group(/^halong:junk/)).toEqual([]);
+});
+
+test("Ha Long measures sea level from the lowest tilted edge and keeps the pit accessible",()=>{
+  const world="halong",generated=worldDefaults(world);
+  const banked=add(blank(),[{x:0,y:0},{x:330,y:0},{x:690,y:0}]);
+  for (const knot of banked.nodes) knot.bank=2;
+  const path=trace(banked),ribbon3d=ribbon(banked,path,profile(banked,path));
+  const sites=terrainSites(ribbon3d,generated.width,{...DEFAULT_DESIGN,world,generated});
+  const mesh=shapeTerrain(sites,generated);
+  expect(sites.course?.pit).toBeDefined();
+  expect(mesh.sea).toBeCloseTo(Math.min(...sites.points.map(p=>p.h))-5,4);
+  expect(mesh.sea).toBeLessThan(-5.8);
+  expect(mesh.verges.every(v=>v.parts.every(p=>!v.surface || p.position.every((y,i)=>i%3!==1 || y>mesh.sea!)))).toBe(true);
+});
 
 test("Space places a tilted belt on both sides beyond the deck and preserves a clear driving corridor",()=>{
   const {group,ground,distance,all}=landscape("space");

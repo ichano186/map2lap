@@ -428,7 +428,11 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         textures.append(asphalt)
     elif daylight:
         from track import songalpine
-        paved, asphalt = songalpine.shoulder_material()
+        if world == "halong":
+            from track import songhalongroad
+            paved, asphalt = songhalongroad.shoulder()
+        else:
+            paved, asphalt = songalpine.shoulder_material()
         materials[8] = paved
         line, white = songalpine.paint_material()
         edges = (first_material+len(materials),)*2
@@ -479,9 +483,12 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
     if daylight and (base_lanes or pit is not None):
         from track import songalpine
         roles["rail"] = first_material+len(materials)
-        materials.append(songalpine._material(world+"_rail", songrails.SHEET))
+        materials.append(songalpine._material(world+"_rail", songrails.sheet(world)))
         asset, module = songdesign.WORLDS[world]["rail"].split(":")
-        textures.append(songstructures.diffuse_texture(asset, module, songrails.SHEET))
+        textures.append(songstructures.diffuse_texture(asset, module, songrails.sheet(world)))
+        if asset != "streets":
+            # The lamp posts still wear the streets kit's own sheet, one picture for all its models.
+            textures.append(songstructures.diffuse_texture("streets", "medina_post", songrails.SHEET))
     elif not daylight and (preset.space_structures or base_lanes or pit is not None):
         for role, colour in (("graphite", (.035, .043, .075)), ("ceramic", (.38, .485, .584))):
             roles[role] = first_material + len(materials)

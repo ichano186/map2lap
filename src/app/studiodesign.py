@@ -14,7 +14,8 @@ TRACK = Path(paths.SRC, "track")
 MUSIC = Path(paths.ROOT, "assets/music")
 SCRIPTS = {key: tuple(w["effects"]["studio"]) for key, w in songdesign.WORLDS.items()}
 SOURCES = {key: w["effects"]["source"] for key, w in songdesign.WORLDS.items() if "source" in w["effects"]}
-TOWNS = {"morocco": "medina", "favelas": "favelas"}
+# Song room templates use a rectangular or diagonal lattice and light this many of 257 panes.
+TOWNS = {"morocco": ("medina", False, 90), "favelas": ("favelas", True, 51), "halong": ("halong", True, 118)}
 WET = {key for key, w in songdesign.WORLDS.items() if w["road"]["wet"]}
 
 
@@ -32,10 +33,12 @@ def _scripts(world):
 def rooms(world):
     """Only house roles in the design catalogue, once per town, with the original Song shader."""
     from track import songrooms
-    prefix = TOWNS[world]+":"
+    asset, grid, share = TOWNS[world]
+    prefix = asset+":"
     rows = [(key[len(prefix):],) for layer in songdesign.WORLDS[world]["layers"]
             for key in layer.get("models", ()) if key.startswith(prefix)]
     result = songrooms._files(rows, world)
+    result["map2lap_room_style.json"] = json.dumps(dict(grid=grid, share=share)).encode("ascii")
     result["map2lap_rooms.lua"] = (TRACK / "map2lap_rooms.lua").read_bytes()
     return result
 
@@ -51,10 +54,14 @@ def config(world):
         ground = ground.replace(world+"_terrain", "studio_?_Landscape").replace(world+"_cliff_?", "studio_?_"+world+"_cliff")
         ground = ground.replace("song_road", "studio_?_Asphalt").replace("music_pit_asphalt", "studio_?_Pit paving")
         result += ground
-    if world == "morocco":
-        from track import songmorocco
-        water = songmorocco.CONFIG[songmorocco.CONFIG.index("[INCLUDE: common/materials_track.ini]"):]
-        result += "\n" + water.replace("Materials = morocco_water", "Materials = studio_?_morocco_water")
+    if world in ("morocco", "halong"):
+        from track import songhalong, songmorocco
+        # A town can also have Song-only tunnel lights. Only its water section
+        # applies to the projected sea, regardless of the order of the sections.
+        source = {"morocco": songmorocco, "halong": songhalong}[world].CONFIG
+        water = source[source.index("[Material_Water]"):].partition("\n[")[0].rstrip()
+        result += "\n[INCLUDE: common/materials_track.ini]\n\n"
+        result += water.replace(world+"_water", "studio_?_"+world+"_water") + "\n"
     return result
 
 

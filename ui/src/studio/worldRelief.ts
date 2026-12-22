@@ -1,6 +1,7 @@
 import {at,ease,field,mountainHeights,ridged,slopes,type Grid} from "./alpine";
 import {clamp} from "./curves";
-import {LANDSCAPES,sample,smooth,type GeneratedTerrain} from "./landscape";
+import {shoreHeights,type Coast} from "./coast";
+import {isEarth,LANDSCAPES,sample,smooth,type GeneratedTerrain} from "./landscape";
 
 const rise=(x:number)=>smooth(clamp(x,0,1));
 const angle=(seed:number)=>Math.PI*sample(0,0,seed);
@@ -179,7 +180,7 @@ function lowland(grid:Grid,{form,seed,relief,scale}:GeneratedTerrain) {
 
 /** The authored road levels are always added after limiting the slope of the relief.
  * Compress the far ridges on a narrow project while leaving the first 60 m intact. Pure. */
-export function generatedHeights(grid:Grid,settings:GeneratedTerrain) {
+export function generatedHeights(grid:Grid,settings:GeneratedTerrain,coast?:Coast) {
   const {form,seed,relief,scale,width}=settings;
   if (form==="alpine") return mountainHeights(grid,settings);
   if (form==="city" || form==="ocean") return lowland(grid,settings);
@@ -188,7 +189,8 @@ export function generatedHeights(grid:Grid,settings:GeneratedTerrain) {
   const distance=(d:number)=>d+Math.max(0,d-60)*(ratio-1);
   const stretch=LANDSCAPES[form].scale/scale;
   let values:Float64Array;
-  if (form==="morocco" || form==="favelas") {
+  // Every forested slope without an algorithm of its own takes the Tijuca domes.
+  if (isEarth(form)) {
     const flow=wind(seed+11);
     values=new Float64Array(clear.length);
     for (let j=0,k=0;j<h;j++) for (let i=0;i<w;i++,k++) {
@@ -198,5 +200,6 @@ export function generatedHeights(grid:Grid,settings:GeneratedTerrain) {
     slopes(values,grid,form==="morocco" ? 1.4 : 1.65);
   } else values=planet(grid,settings,distance);
   for (let k=0;k<values.length;k++) values[k]=base[k]+values[k]*relief/LANDSCAPES[form].relief;
+  if (coast && relief) shoreHeights(grid,values,coast,settings);
   return mountainHeights(grid,settings,values);
 }

@@ -21,6 +21,13 @@ function Silhouette({world}:{world:SongDesign}) {
       <path fill={ink} d="M30 82L32 32H29V28H34V22H41V28H46V32H43L45 82M73 87V56Q74 45 92 37Q111 46 112 56V88M126 85L127 45H125V42H129V37H134V42H138V45H136L139 85"/>
       <path stroke={light} strokeWidth="2" d="M37 39v5M132 50v4M92 60v8"/>
     </>;
+    case "halong": return <>
+      <path fill={far} d="M8 74L12 40Q19 26 27 38L32 74Z M92 74L95 30Q106 14 116 32L121 74Z M176 74L179 44Q187 32 195 46L200 74Z"/>
+      <path fill={mid} d="M36 80L41 34Q55 12 70 32L78 80Z M132 80L136 48Q149 26 164 46L170 80Z"/>
+      <path fill="#2b9c92" d="M0 74H200V96H0Z"/>
+      <path fill={ink} d="M86 83H118L112 90H92Z"/>
+      <path fill={light} d="M100 81V54Q113 64 115 81Z M97 81V60Q89 69 88 81Z"/>
+    </>;
     case "favelas": case "city": return <>
       {Array.from({length:15},(_,i)=>{
         const h=shape==="city" ? 24+i*29%45 : 17+i*7%14+12*Math.sin(i/2);
