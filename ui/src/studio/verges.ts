@@ -1,5 +1,7 @@
+import {worlds} from "../designCatalog";
 import type {Shell} from "./designShells";
 import type {EdgeSurface} from "./edges";
+import {isEarth} from "./landscape";
 import type {Paint,Part,Surface} from "./model";
 import rules from "./songRules.json";
 import type {GroundPoint} from "./terrainField";
@@ -48,12 +50,15 @@ const kerbed=(a?:VergeRow,b?:VergeRow)=>!!a?.kerb && !!b?.kerb && a.edge?.kerb!=
  * Without automatic strips, and on bridges and in tunnels, a strip of unnamed surface is asphalt. Pure. */
 function paved({world,auto}:VergePlan,{edge,bridge,tunnel}:VergeRow):EdgeSurface|undefined {
   if (bridge || tunnel) return edge?.surface ?? "asphalt";
-  return edge && (edge.surface ?? (!auto || edge.width!==undefined && (world==="city" || world==="space") ? "asphalt" : undefined));
+  return edge && (edge.surface ?? (!auto || edge.width!==undefined && (world==="city" || world==="space" || world==="touge") ? "asphalt" : undefined));
 }
+
+/** Whether the first ground of a design is green. */
+const meadow=(world?:VergePlan["world"])=>!!world && isEarth(world) && worlds[world].road.gravel!=="sand";
 
 /** Meadow or stones from the design's own ground where it has them, else the Alpine scans. Pure. */
 export function ground(type:"gravel"|"grass",{world}:Pick<VergePlan,"world">,skin?:TerrainSkin):{paint:Paint;repeat:number} {
-  const tile=skin?.layers[0],green=world==="alpine" || world==="favelas";
+  const tile=skin?.layers[0],green=meadow(world);
   const own=world && tile && world!=="city" && world!=="space" && world!=="ice" && (type==="grass")===green;
   if (own) return {repeat:tile.metres,paint:{name:world+"_runoff",texture:tile.texture,normalMap:tile.normal}};
   return type==="grass" ? {repeat:3,paint:{name:"edge_grass",texture:"alpine_meadow",normalMap:"Grass004_nm"}}
@@ -133,6 +138,26 @@ function sidewalk(draw:Draw,world:VergePlan["world"]) {
     (r,_,j)=>[r.s/repeat,j*(r.outer-r.cap)/repeat]);
 }
 
+/** Fit the four faces of the Song gutter to the actual bank. At a pinch the
+ * channel shrinks in both directions, meeting the same level shelf at the rim. It starts behind a kerb that covers more than the shoulder. */
+function gutter(draw:Draw,rim:Vertex,free:Active) {
+  const {channel,gutter}=rules.touge;
+  const finish={name:"touge_drain",texture:"favelas_drain",wet:true};
+  const from=(r:VergeRow)=>r.kerb ? Math.max(kerbEnd(r),r.shoulder) : r.shoulder;
+  const lip:Vertex[]=channel.map(([across,depth])=>r=>{
+    const fit=(r.rim-from(r))/(r.cosine*gutter);
+    // Rotate the cut into the local shoulder plane, with depth along its normal.
+    const run=fit*r.cosine*(across-depth*r.slope);
+    return atRow(r,from(r)+run,fit*depth/r.cosine);
+  });
+  lip.push(rim);
+  for (let k=0;k<channel.length;k++)
+    draw("drain",finish,lip[k],lip[k+1],(r,_,j)=>[(channel[k+j]?.[0] ?? gutter)/gutter,r.s/rules.inlet],"road",free);
+  draw("drain",finish,r=>atRow(r,r.shoulder),r=>atRow(r,from(r)),(r,_,j)=>[j,r.s/rules.inlet],"road",(a,b)=>free(a,b,0) && !kerbed(a,b));
+  // A bridge has its parapet there and a tunnel its wall.
+  draw("service",finish,rim,r=>atRow(r,r.outer),(r,_,j)=>[j,r.s/rules.inlet],"road",a=>!a.bridge && !a.tunnel);
+}
+
 /** A 24 cm precast wall. The vertical contact face and visible back stop at the same stations.
  * The City scan has warning stripes and lamps. A plain barrier only shows the bare panel below them. */
 function precast(draw:Draw,label:string,plain:boolean,active:Active) {
@@ -196,15 +221,16 @@ export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) 
     } else if (world==="favelas") {
       runoff(draw,"drain",{name:"favelas_drain",texture:"favelas_drain",wet:true},
         (r,p)=>[(distance(r,p)-r.shoulder)/(r.rim-r.shoulder || 1),r.s/rules.inlet],"road",free);
-    } else if (world==="city") deckWall(draw,plan.barriers);
+    } else if (world==="touge") gutter(draw,rim,free);
+    else if (world==="city") deckWall(draw,plan.barriers);
     else {
       const tile=skin?.layers[0],repeat=tile?.metres ?? 16;
       const finish={name:world+"_runoff",texture:tile?.texture,normalMap:tile?.normal};
-      runoff(draw,"runoff",finish,(_,p)=>[p.x/repeat,p.z/repeat],world==="alpine" ? "grass" : "gravel",free);
+      runoff(draw,"runoff",finish,(_,p)=>[p.x/repeat,p.z/repeat],meadow(world) ? "grass" : "gravel",free);
     }
     if (auto && (world==="favelas" || world==="morocco")) sidewalk(draw,world);
-    if (world==="alpine" || world==="favelas" || world==="morocco") {
-      const level=world==="alpine" || !auto ? 0 : world==="favelas" ? rules.kerb : .26;
+    if (world && isEarth(world)) {
+      const level=!auto ? 0 : world==="morocco" ? .26 : world==="favelas" ? rules.kerb : 0;
       const wall=world+"_masonry";
       const top:Vertex=r=>atRow(r,r.outer,level*r.lift);
       const foot:Vertex=(r,i)=>({...top(r,i),h:land[3*(2*i+side)+1]});

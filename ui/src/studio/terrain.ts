@@ -1,5 +1,6 @@
 import Delaunator from "delaunator";
 import {terrainGrid} from "./alpine";
+import {coastline,seaMesh} from "./coast";
 import {generatedHeights} from "./worldRelief";
 import {planetColours} from "./planetColours";
 import {deckRing,spaceDeck} from "./spaceDeck";
@@ -7,18 +8,18 @@ import {shoulder} from "./songRules.json";
 import {edgeSite} from "./roadEdges";
 import type {FastDesign} from "./fastDesign";
 import {clamp} from "./curves";
-import {reliefAt,smooth,type TerrainOptions} from "./landscape";
+import {isEarth,reliefAt,smooth,type TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {bridgeShells} from "./bridgeDeck";
 import {BANK_RUN,COVER,DECK,HEADROOM,TUBE} from "./bridges";
 import {mouths,tunnelShells} from "./tunnelTube";
 import {carveCliffs} from "./terrainCliffs";
 import {boundary,edgeField, regionalHeight, type GroundPoint} from "./terrainField";
-import {vergePlan,walled} from "./vergePlan";
+import {markets,vergePlan,walled} from "./vergePlan";
 import {vergeMeshes} from "./verges";
 import {areaField} from "./brush/area";
 import {liftPaint} from "./paintedGround";
-import {forestZones,paving} from "./streetPaving";
+import {coastPaving,forestZones,paving,regionalPaving} from "./streetPaving";
 import {beach,harbour,water} from "./harbour";
 import {layerWeights,normals,type TerrainSkin} from "./terrainSkin";
 
@@ -82,7 +83,10 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   const {open,guide,beside,bridge,tunnel,off}=driving;
   const space=generated?.form==="space";
   const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
-  const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit) : undefined;
+  const coast=generated && coastline(generated.form,guide,driving.points,open);
+  const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit)
+    : generated && (generated.form==="norway" || generated.form==="redwood") ? regionalPaving(guide,generated.seed,generated.form)
+    : generated && coast ? coastPaving(guide,open,markets(guide.at(-1)!.s),generated.seed,course?.pit) : undefined;
   // The posts belong to their own layer. Keep their longitudinal stations
   // and lateral offsets even when the terrain reaches all the way to the road.
   const automatic=generated && course,hidden=design?.hidden?.includes("edges");
@@ -195,7 +199,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     if (outer) rim.push(distances.length);
     if (outer || d>2.5 && !crowded(x,z)) push(x,z,h,d);
   });
-  const grid=generated && !space ? terrainGrid(bounds,off?.slice(0,end).every(Boolean) ? roadField : groundField,driving.points) : undefined;
+  const grid=generated && !space ? terrainGrid(bounds,off?.slice(0,end).every(Boolean) ? roadField : groundField,driving.points,!!coast) : undefined;
   const datum=generated ? undefined : regionalHeight(bounds,nearest);
   const base=datum ? Float32Array.from(distances,(_,i)=>datum(coords[i*2],coords[i*2+1])) : new Float32Array();
   const indices:number[]=[];
@@ -252,7 +256,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     (x:number,z:number,blend?:boolean)=>{ const at=field(x,z,blend); return {...at,d:Math.min(at.d,paint(x,z).d)}; } : field;
   const levelled=surface.paint?.filter(a=>!a.drape),level=levelled?.length ? areaField(levelled) : undefined;
   const banks=level && Float32Array.from(distances,(d,i)=>d>0 ? Math.max(0,Math.min(d,level(coords[2*i],coords[2*i+1]).d)) : d);
-  return {course,nearest:apart(clear),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,bridge,tunnel,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,
+  return {width,course,nearest:apart(clear),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,bridge,tunnel,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
     coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }
@@ -269,7 +273,7 @@ function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:n
   let lowered=false;
   const feet=verges.outer.map((point,i)=>{
     if (sites.off?.[i>>1] || sites.off?.[(i>>1)-1]) return point;
-    const {ux,uz,outer,s}=verges.rows[i],{x,z,h}=point;
+    const {ux,uz,outer,s,reach,cosine,walk}=verges.rows[i],{x,z,h}=point;
     // Sample one runoff width downhill. A metre of fill needs no wall.
     // Leave half the drop to the graded bank, up to two storeys of masonry.
     const a=x+ux*12,b=z+uz*12;
@@ -277,7 +281,10 @@ function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:n
     if (fill<=1 || outer<=2) return point;
     // Close the wall gently at an open end and before the next hairpin.
     const room=Math.min(outside(a,b).d,course.open ? Math.min(s,end-s) : Infinity);
-    const drop=Math.min(8,(fill-1)*.5)*smooth(clamp(room/12,0,1))*smooth(clamp((outer-2)/2,0,1));
+    // Taper only where the verge is squeezed. The complete Redwood section is
+    // just 2.4 m across and can still carry the full wall down to the bank.
+    const taper=Math.min(2,reach*cosine+walk-2);
+    const drop=Math.min(8,(fill-1)*.5)*smooth(clamp(room/12,0,1))*smooth(clamp((outer-2)/taper,0,1));
     if (!drop) return point;
     lowered=true;
     return {x,z,h:h-drop};
@@ -292,14 +299,14 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
     const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(sites.outerStart*3)) : [];
     verges.push(...bridgeShells(sites),...tunnelShells(sites));
     const ground=liftPaint(land,sites,skin);
-    return {...land,...ground.land,verges:[...verges,...ground.meshes],bay:undefined};
+    return {...land,...ground.land,verges:[...verges,...ground.meshes],bay:undefined,sea:undefined};
   }
   const bay=settings.relief>0 ? sites.bay : undefined;
   const {coords,edgeHeight,base,distances,triangles,rim,bedStart,outerStart,banks}=sites;
   const positions=new Float32Array(distances.length*3);
-  const {height,crest}="enabled" in settings ? generatedHeights(sites.grid!,settings)
+  const {height,crest}="enabled" in settings ? generatedHeights(sites.grid!,settings,sites.coast)
     : {height:(x:number,z:number,_d:number,i:number)=>base[i]+reliefAt(x,z,settings),crest:undefined};
-  const earth=settings.form==="alpine" || settings.form==="morocco" || settings.form==="favelas";
+  const earth="enabled" in settings && isEarth(settings.form) ? settings.form : undefined;
   const footing=earth ? retainingBase(sites,height) : undefined;
   for (let i=0;i<distances.length;i++) {
     const x=coords[i*2], z=coords[i*2+1], d=distances[i];
@@ -335,12 +342,15 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   // read the very same surface and meadow, rock, scree and forest proportions.
   const normal=skin || sites.grid ? normals(land.positions,land.triangles.subarray(0,land.bedStart)) : undefined;
   const weights=normal && (earth || skin?.layers.length===4) ? layerWeights(land,normal,settings.seed,crest,
-    earth ? settings.form : undefined) : undefined;
+    earth) : undefined;
   const tint=normal && "enabled" in settings && skin?.layers.length===1 ? planetColours(land,normal,settings) : undefined;
   const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(outerStart*3),skin) : [];
   verges.push(...bridgeShells(sites,land),...tunnelShells(sites));
   if (bay) verges.push(water(bay));
+  const sea=settings.relief>0 ? sites.coast?.sea : undefined;
+  const waves=sea!==undefined && earth ? seaMesh(earth,sea,top) : undefined;
+  if (waves) verges.push(waves);
   const ground=liftPaint(land,sites,skin);
   verges.push(...ground.meshes);
-  return {...land,...ground.land,normal,weights,tint,hull:undefined,verges,bay};
+  return {...land,...ground.land,normal,weights,tint,hull:undefined,verges,bay,sea};
 }

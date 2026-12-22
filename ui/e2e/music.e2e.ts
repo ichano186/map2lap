@@ -651,7 +651,7 @@ test("the details panel shows the chosen song, its build steps and the build log
   await expect(card).toContainText("120 BPM");
   await expect(steps).toHaveCount(7);
   const design = page.getByRole("combobox", {name: "Design", exact: true});
-  for (const world of ["desert", "lava", "ice", "alien", "alpine", "morocco", "favelas"]) {
+  for (const world of ["desert", "lava", "ice", "alien", "alpine", "morocco", "favelas", "halong", "amalfi", "redwood", "touge"]) {
     await design.selectOption(world);
     await expect(steps).toHaveCount(8);
   }
@@ -793,7 +793,7 @@ test("Design is independent of the layout and restores the built choice", async 
     await expect(preview).toContainText(caption);
     await expect(select.locator("optgroup")).toHaveCount(2);
     await expect(select.locator('optgroup[label="Space"] option')).toHaveText(["Alien", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"]);
-    await expect(select.locator('optgroup[label="Earth"] option')).toHaveText(["Alpine", "Favelas", "Morocco"]);
+    await expect(select.locator('optgroup[label="Earth"] option')).toHaveText(["Alpine", "Amalfi", "Favelas", "Ha Long", "Morocco", "Norway", "Redwood", "Touge"]);
     const length = page.getByRole("slider", {name: /length$/});
     const lanes = page.getByRole("slider", {name: "Lanes", exact: true});
     await expect(length).toHaveAttribute("min", "100");

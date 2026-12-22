@@ -1,10 +1,14 @@
 import {placementRandom,range} from "./scenerySites";
 import {moorings,radius} from "./harbour";
-import {town} from "./townScenery";
+import {offshore} from "./coast";
+import {coastalForest,town} from "./townScenery";
 import {orbit} from "./orbitScenery";
+import {norway} from "./norwayScenery";
+import {redwood} from "./redwoodScenery";
+import {touge} from "./tougeScenery";
 import {ocean} from "./oceanScenery";
 import {planetScenery} from "./planetScenery";
-import {generatedTerrain} from "./landscape";
+import {generatedTerrain,isEarth,worldDefaults} from "./landscape";
 import {medina,worlds} from "../designCatalog";
 import {alpineScenery} from "./alpineScenery";
 import {roadAt,type Course} from "./designCourse";
@@ -32,7 +36,7 @@ export function previewCapacity(memoryGb:number,sites:TerrainSites,mesh:Ground,s
   const edges=mesh.verges.flatMap(m=>m.parts).reduce((sum,p)=>sum+p.position.byteLength*2+p.indices.byteLength+p.uv.byteLength,0);
   const land=mesh.positions.byteLength*2+mesh.distances.byteLength+mesh.triangles.byteLength+(mesh.tint?.byteLength ?? 0)+deck+edges;
   const worker=sites.coords.byteLength+sites.base.byteLength+sites.edgeHeight.byteLength+
-    (sites.grid ? sites.grid.base.byteLength+sites.grid.clear.byteLength : 0);
+    (sites.grid ? sites.grid.base.byteLength+sites.grid.clear.byteLength+(sites.grid.rows?.byteLength ?? 0) : 0);
   // A 2K RGBA surface scan has one bitmap, one GPU copy and a mip chain. Reserve the full
   // sheet size for smaller tiles too. Several layers may share the same normal map.
   const scans=new Set<string>();
@@ -392,8 +396,12 @@ function assembly(base:Placement,bank:ModelSizes,parts:string[]) {
 export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:ModelSizes,capacity=Infinity) {
   const {world,density}=design, items:Placement[]=[];
   if ((!density && !design.roadside) || !capacity) return items;
-  const floor=terrainSampler(mesh),reserve=footprints(),bay=mesh.bay;
-  const ground:Sample=bay ? (x,z,soil)=>radius(bay,x,z)<(soil ? 1.14 : 1) ? null : floor(x,z,soil) : floor;
+  const floor=terrainSampler(mesh),reserve=footprints(),{bay,sea}=mesh;
+  const ground:Sample=bay ? (x,z,soil)=>radius(bay,x,z)<(soil ? 1.14 : 1) ? null : floor(x,z,soil)
+    : sea===undefined ? floor : (x,z,soil)=>{
+      const y=floor(x,z,soil);
+      return y!==null && y>sea ? y : null;
+    };
   const lanes=[roadside(sites,0),roadside(sites,1)];
   // Count hidden models against the same quotas and reserve their footprints. This way
   // toggling a row never moves an unrelated house or changes which tree wins the last slot.
@@ -444,15 +452,26 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
   const ratio=Math.min(1,(capacity-used)/requests.reduce((n,k)=>n+k,0));
   const scene={sites,design,bank,lanes,ground,reserve,add};
   const land=generatedTerrain(design);
+  if (land && sea!==undefined) {
+    offshore({...scene,settings:land,roll:placementRandom(design.seed+79),left:()=>capacity-used},sea,floor);
+  }
   if (land?.form==="city" && sites.course) overpasses(sites.course,reserve);
   if (land?.form==="space") {
     orbit({...scene,settings:land,roll:placementRandom(design.seed+land.seed*521),left:()=>capacity-used});
     return items;
   }
+  if (world==="touge") {
+    const settings=land ?? {...worldDefaults(world),width:sites.width};
+    touge({...scene,settings,roll:placementRandom(design.seed),left:()=>capacity-used});
+    return items;
+  }
+  // Mountain worlds without an authored town plan keep their catalogue scatter on generated ground.
   const urban=world==="favelas" || world==="morocco" || world==="city" || world==="jungle";
+  const free=isEarth(world) && !urban && world!=="norway";
   layers.forEach((layer,index)=>{
     if (sites.grid && world==="alpine" && layer.kind!=="air") return;
-    if (land && world!=="alpine" && layer.kind!=="verge") return;
+    if (sites.coast && layer.kind==="grove") return;
+    if ((land && !free || world==="redwood") && layer.kind!=="verge") return;
     // The medina fits stalls in pairs to their own shopfront. Only loose
     // fittings from that layer still need the independent roadside scatter.
     const keys=land?.form==="morocco" ? layer.keys.filter(k=>!medina.stalls.some(role=>k==="souk:"+role)) : layer.keys;
@@ -462,11 +481,19 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
     const stop=Math.min(capacity,used+amount);
     scatter(scene,{...layer,keys},index,target,()=>used>=stop);
   });
-  if (land && world!=="alpine" && used<capacity) {
+  if (world==="redwood" && used<capacity) {
+    const settings=land ?? {...worldDefaults(world),width:sites.width};
+    redwood({...scene,settings,roll:placementRandom(design.seed),left:()=>capacity-used});
+  }
+  if (land && sites.coast?.profile.plants.length && used<capacity) {
+    coastalForest({...scene,settings:land,roll:placementRandom(design.seed+83),left:()=>capacity-used},sites.coast.sea);
+  }
+  if (land && !free && used<capacity) {
     const region={...scene,settings:land,roll:placementRandom(design.seed),left:()=>capacity-used};
     if (bay) moorings(region,bay,floor);
     if (urban) town(region);
     else if (world==="ocean") ocean(region);
+    else if (world==="norway") norway(region);
     else planetScenery(region);
   }
   if (sites.grid && world==="alpine" && used<capacity) alpineScenery(scene,placementRandom(design.seed),capacity-used);

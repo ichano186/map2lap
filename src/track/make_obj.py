@@ -32,6 +32,7 @@ import geodesy              # noqa: E402
 import medians              # noqa: E402
 import parking              # noqa: E402
 import roads as roadsmod    # noqa: E402
+import signscripts          # noqa: E402
 import vegetation           # noqa: E402
 from scenery import bushes, cableways, dryness, facades, fences, ground, groundcover, informationsigns, leisure, propsmesh, roadtex, rocks, seating, townsignasset, trees, water  # noqa: E402
 from track import buildscenery, editorinfo, objectlist, parallel  # noqa: E402
@@ -57,6 +58,7 @@ SURFACE = {
     "line_white": (None, "paint"), "line_dashed_long": (None, "paint"), "crossing_white": (None, "paint"),
     # the name signs' lettering on buildings (buildings.LETTERS: the guide signs' letters materials, MATERIALS below)
     "bne_guide_letters": (None, "bne_guide_letters"), "bne_guide_letters_black": (None, "bne_guide_letters_black"),
+    **{m: (None, m) for m in signscripts.LETTERS},      # (names in other scripts: write_letters)
     "sidewalk1": ("1ROAD", "sidewalk"), "tactile_indicator": ("1ROAD", "sidewalk"), "curbs": ("1KERB", "kerbstone"),
     "bne_bld_facade": ("1WALL", "plaster"), "bne_bld_shop": ("1WALL", "plaster2"), "bne_bld_siding": ("1WALL", "plaster"),
     "bne_bld_panel": ("1WALL", "plaster"), "bne_bld_metalwall": ("1WALL", "concrete"), "bne_bld_stone": ("1WALL", "bricks"),
@@ -696,6 +698,58 @@ def write_mtl(path, tex_dir, ground_mats=(), shutters=False):
         seating.write_textures(tex_dir, f)
 
 
+LETTER_SHEET = "sign_scripts"       # textures/<this>.dds and .json: the track's characters in other scripts
+
+
+def tile_letters(tiles_dir, aid, tiles):
+    """The sorted codes (signscripts) of the characters on all signs of tiles, from the tiles' JSON files."""
+    codes = set()
+    for tx, ty in tiles:
+        for kind in ("roads", "signs"):
+            try:
+                with open(os.path.join(tiles_dir, f"{kind}_{aid}_{tx}_{ty}.json"), encoding="utf-8") as f:
+                    data = json.load(f)
+            except (OSError, ValueError):
+                continue            # (a tile without roads or signs)
+            for part in data.values():
+                if isinstance(part, dict):
+                    codes.update(part.get("letters", ()))
+    return sorted(codes)
+
+
+def write_letters(tex_dir, mtl_path, codes):
+    """The sheet of the characters codes and their places on it into tex_dir, its two materials added to mtl_path; nothing
+    but an earlier build's files gone where codes is empty. The sheet is white and compressed (BC3: a quarter of the PNG's
+    video memory); the dark letters are dark by their light values (obj_to_kn5.VALUES), so both share it."""
+    from PIL import Image
+    from track.textures import dds_mipmaps
+    base = os.path.join(tex_dir, LETTER_SHEET)
+    for end in (".json", ".dds"):
+        if os.path.exists(base + end):
+            os.remove(base + end)
+    if not codes:
+        return
+    alpha, places = signscripts.sheet(codes)
+    white = Image.new("L", alpha.size, 255)
+    with open(base + ".dds", "wb") as f:
+        f.write(dds_mipmaps(Image.merge("RGBA", (white, white, white, alpha)), alpha=True))
+    with open(base + ".json", "w", encoding="utf-8") as f:
+        json.dump(places, f)
+    folder = os.path.relpath(tex_dir, os.path.dirname(mtl_path)).replace(os.sep, "/")
+    with open(mtl_path, "a", encoding="utf-8") as f:
+        for name in signscripts.LETTERS:
+            f.write(f"newmtl {name}\nKd 1 1 1\nmap_Kd {folder}/{LETTER_SHEET}.dds\n\n")
+
+
+def read_letters(tex_dir):
+    """{code: its place on the sheet} as write_letters left it in tex_dir, {} without one."""
+    path = os.path.join(tex_dir, LETTER_SHEET + ".json")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        return {int(k): v for k, v in json.load(f).items()}
+
+
 _ctx = {}                       # per worker process: anchor, terrain, vegetation (_init_scenery)
 
 
@@ -785,7 +839,8 @@ def _init_scenery(tiles_dir, tex_dir):
     veg.dem = dem               # (rocks by slope)
     _ctx["dry"] = dryness.load(tiles_dir) if anc.get("ground_quality", "sd") == "sd" else None
     _ctx.update(anc=anc, tiles={tuple(t) for t in anc["tiles"]}, tiles_dir=tiles_dir, frame=frame, elev=elev, raw=raw,
-                veg=veg, g=g, tex_dir=tex_dir, walls=walls, stand_cuts=stand_cuts)
+                veg=veg, g=g, tex_dir=tex_dir, walls=walls, stand_cuts=stand_cuts,
+                letters=read_letters(tex_dir))
 
 
 def main(tiles_dir=TILES, out_dir=OUT, log=print, progress=None):
@@ -816,6 +871,9 @@ def main(tiles_dir=TILES, out_dir=OUT, log=print, progress=None):
         region = (*boxes[:, :2].min(axis=0) - farview.RADIUS_M, *boxes[:, 2:].max(axis=0) + farview.RADIUS_M)
         dryness.write(tiles_dir, tex_dir, anc, region, os.path.join(ROOT, "cache"), log)
     shutters = shutters_for_anchor(anc["lat"], anc["lon"])
+    letters_mtl = os.path.join(out_dir, "letters.mtl")      # (its own file: write_mtl writes track.mtl beside the workers)
+    open(letters_mtl, "w", encoding="utf-8").close()
+    write_letters(tex_dir, letters_mtl, tile_letters(tiles_dir, anc["aid"], tiles))
     # (beside the workers: no worker reads what it makes, and after them its ~9 s were the whole machine waiting)
     part_of = dict(zip(tiles, parts))
     with ThreadPoolExecutor(1) as beside:
@@ -849,6 +907,8 @@ def main(tiles_dir=TILES, out_dir=OUT, log=print, progress=None):
         except OSError:
             pass                    # (harmless: nothing reads a .tmp)
     with open(os.path.join(out_dir, "track.mtl"), "a", encoding="utf-8") as f:
+        with open(letters_mtl, encoding="utf-8") as letters:
+            f.write(letters.read())
         for name in sorted(printed):
             f.write(f"newmtl {name}\nKd 1 1 1\nmap_Kd textures/{name}.png\n\n")
     spaced, blocked = buildscenery.finish_trees(parts, anc.get("tree_spacing_m", 0), wall_panels)
@@ -1152,6 +1212,8 @@ def _scenery_tile(tx, ty, part_path):
                 continue
             if bname not in SURFACE:
                 unknown.add(bname)
+            if bname in signscripts.LETTERS:
+                UV = signscripts.placed(UV, T, _ctx["letters"])
             surf, mat, tag, UV = shape_material(bname, P, UV, gmat)
             key = (surf, mat, tag)
             groups.setdefault(key, []).append((P, UV, T, vertex, source_ids))
@@ -1234,7 +1296,9 @@ def _scenery_tile(tx, ty, part_path):
                         if vertex is None:
                             vertex = _signs_listed(obj.listed, "town sign" if kind == "towns" else "road sign", kind, P,
                                                    objectlist.load_side(shape))
-                        if bname not in MATERIALS:
+                        if bname in signscripts.LETTERS:
+                            UV = signscripts.placed(UV, T, _ctx["letters"])
+                        elif bname not in MATERIALS:
                             unknown.add(bname)
                             continue
                         sgroups.setdefault(bname, []).append((P, UV, T, vertex))

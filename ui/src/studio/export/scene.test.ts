@@ -25,12 +25,17 @@ test("the editable GLB uses window panes, while AC draws its own shared night te
   const vertices=3*64,raw=new ArrayBuffer(vertices*36);
   const points=new Float32Array(raw,0,vertices*8),indices=new Uint32Array(raw,vertices*32);
   for (let i=0;i<vertices;i++) { points[8*i+6]=Math.floor(i/3)+.2; indices[i]=i; }
-  const windows={id:1,name:"Night windows",vertices,data:btoa(String.fromCharCode(...zlibSync(new Uint8Array(raw))))};
+  const windows={id:1,name:"Night windows",windows:{grid:false,share:90},vertices,
+    data:btoa(String.fromCharCode(...zlibSync(new Uint8Array(raw))))};
   const bank:Kit={models:{"medina:rose":{size:[6,8,7],bottom:-4,parts:[],windows}},sheets:{}};
   const panes=modelParts(bank,"medina:rose","glb");
   expect(panes.length).toBeGreaterThan(0);
   expect(panes[0].material.emissive![0]).toBeGreaterThan(.5);
   const selected=panes.reduce((sum,p)=>sum+p.indices.length,0);
+  windows.windows={grid:true,share:118};
+  const lanterns=modelParts(bank,"medina:rose","glb");
+  expect(lanterns.reduce((sum,p)=>sum+p.indices.length,0)).toBeGreaterThan(selected);
+  expect(lanterns.some(p=>p.material.name==="Cool windows")).toBe(true);
   expect(selected).toBeGreaterThan(9);
   expect(selected).toBeLessThan(vertices);
   expect(modelParts(bank,"medina:rose","ac")).toHaveLength(0);

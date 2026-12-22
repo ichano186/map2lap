@@ -107,6 +107,8 @@ local function style(base)
   if base:find('favelas_setts', 1, true) then return 0 end
   if tile == 32 or base:find('favelas_repair', 1, true) then return 3 end
   if base:find('song_road.dds', 1, true) then return 2 end
+  if base:find('norway_road', 1, true) then return 4 end
+  if base:find('redwood_road', 1, true) then return 4 end
   return 1
 end
 if info.wet then

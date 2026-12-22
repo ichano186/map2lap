@@ -425,6 +425,7 @@ def tile_buildings(frame, x0, y0, x1, y1, layers, elev, water=None, part_layers=
             spec.height, spec.roof = spec.toll['top'], 'flat'
         spec.min_h = mh
         spec.portal = bool(at.get("portal"))
+        spec.country = country
         spec.names = names_for(spec, at.get("name"), at.get("places") or (), country) if uses is not None else ()
         spec.plates = signs_for(spec, at.get("name"), at.get("signs") or (), country) if uses is not None else ()
         g = up_all[i0:i1].copy()

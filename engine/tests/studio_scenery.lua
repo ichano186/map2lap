@@ -9,6 +9,7 @@ for i=1,70 do forest[i] = row(i,0,270) end
 local pages = {0,0}
 JSON = {parse=function(path)
   if path=='map2lap_rooms.json' then return {morro0={},casa0={}} end
+  if path=='map2lap_room_style.json' then return {grid=true,share=51} end
   if path=='map2lap_studio.json' then return {{0,0,800},{0,2048,600}} end
   local page = tonumber(path:match('map2lap_studio_(%d+)%.json'))
   pages[page] = pages[page]+1
@@ -24,8 +25,8 @@ mat4x4={identity=function() return {side=vec(),up=vec(),look=vec(),position=vec(
 local rooms,frames,drawn
 package.relative=function(path) return path end
 package.preload.map2lap_rooms=function()
-  return function(rows,items,rio)
-    assert(rio)
+  return function(rows,items,grid,share)
+    assert(grid and share==51)
     rooms,frames=rows,items
     return {draw=function() drawn=true end,update=function(p) assert(p==sim.cameraPosition) end}
   end

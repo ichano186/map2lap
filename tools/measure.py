@@ -1175,11 +1175,12 @@ def build_song_test(entry, install):
     import tempfile
     import time
     from app import musictrack, system
-    from track import songtrack
+    from track import songcache, songtrack
 
     song = entry["song"]
     title = entry["title"]
-    archive = songtrack.build_song(title=title, output=os.path.join(HERE, "out", "music"), say=print, **song)
+    with songcache.keeping():
+        archive = songtrack.build_song(title=title, output=os.path.join(HERE, "out", "music"), say=print, **song)
     if install:
         if system.running("acs.exe"):
             raise RuntimeError("Close AC before installing a test track")

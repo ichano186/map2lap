@@ -72,8 +72,8 @@ export function downhill({ground}:WorldScene,{x,z,yaw}:Site) {
 }
 
 /** Sink the authored foundation into the uphill side. Leave a tenth of a metre
- * of wall underground on the low side. Only City can extend its concrete podium. */
-export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1) {
+ * of wall underground on the low side. A shallow kit can request a level platform. */
+export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1,platform=0) {
   const {bank,ground,settings,reserve,sites,add}=scene;
   if (scene.left()<=0) return false;
   const {size:[w,height,d],bottom}=bank[key],width=w*scale/2,depth=d*scale/2;
@@ -89,15 +89,15 @@ export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1) {
   const pitch=key.startsWith("favelas:morro") ? Math.min(width/3,depth/3,2.5) : 2.5;
   const pad=range(ground,x,z,h,width,depth,yaw,pitch,margin<radius ? (u,v)=>sites.nearest(u,v).d>=2 : undefined);
   if (!pad) return false;
-  const city=settings.form==="city",rise=pad.high-pad.low;
+  const depthLimit=settings.form==="city" ? 8 : platform,rise=pad.high-pad.low;
   const wall=Math.max(0,-bottom*scale-.1);
   // A city podium reaches two floors. The deep morro houses can lose up to
   // 1.6 m of their ground floor against the hill, narrow shopfronts much less.
   const sink=Math.min(1.6,wall*.2,(height+bottom)*scale*.3);
-  if (rise>(city ? Math.min(8,.46*radius) : wall+sink+.04)) return false;
+  if (rise>(depthLimit ? Math.min(depthLimit,.46*radius) : wall+sink+.04)) return false;
   if (!reserve(x,z,radius,{w:width,d:depth,c:Math.cos(yaw),s:Math.sin(yaw)})) return false;
-  const base=city ? pad.high : Math.max(pad.high-sink,Math.min(pad.low+wall,h+.15));
-  add({x,z,key,yaw,scale,h:base,shade:radius,foundation:city && rise>.01 ? rise+.3 : undefined});
+  const base=depthLimit ? pad.high : Math.max(pad.high-sink,Math.min(pad.low+wall,h+.15));
+  add({x,z,key,yaw,scale,h:base,shade:radius,foundation:depthLimit && rise>.01 ? rise+.3 : undefined});
   return true;
 }
 

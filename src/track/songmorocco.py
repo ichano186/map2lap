@@ -261,11 +261,12 @@ def pavement(d, zones, room):
     return np.minimum(width[:, None], np.maximum(.34, np.broadcast_to(room, (len(d), 2))))
 
 
-def _walk(pit, rim, sign, zones, material, plan):
-    """A low masonry parapet on the collision line and a raised market pavement behind it. Pure."""
+def _walk(pit, rim, sign, zones, material, plan, height=.64):
+    """A low masonry parapet on the collision line and a raised market pavement behind it. height: of the parapet in
+    metres, one number or one per deck row. Pure."""
     d = pit.deck.distance
     out = _horizontal(pit.deck.right * sign)
-    top = rim + 0.64 * UP
+    top = rim + np.broadcast_to(height, d.shape)[:, None] * UP
     # Plinth under the shopfronts. Between towns there is only a coping on the wall.
     width = pavement(d, zones, plan.get("room", songscenery.FIELD))[:, int(sign > 0)]
     outer = rim + width[:, None] * out + 0.26 * UP

@@ -19,7 +19,7 @@ export function liftPaint(land:ShapedLand,{paint,course}:TerrainSites,skin?:Terr
     const [a,b,c]=[t[i],t[i+1],t[i+2]],{on}=i<bedStart ? paint.at((p[3*a]+p[3*b]+p[3*c])/3,(p[3*a+2]+p[3*b+2]+p[3*c+2])/3) : {on:-1};
     (on<0 ? rest : own[types.indexOf(paint.areas[on].fill)]).push(a,b,c);
   }
-  const taken=own.reduce((sum,list)=>sum+list.length,0),world=course?.world;
+  const taken=own.reduce((sum,list)=>sum+list.length,0),world=course?.world,look=world && worlds[world].road;
   const meshes=types.flatMap((fill,k):Shell[]=>{
     if (!own[k].length) return [];
     const type=fill as EdgeSurface,map=new Map<number,number>(),used:number[]=[];
@@ -29,7 +29,7 @@ export function liftPaint(land:ShapedLand,{paint,course}:TerrainSites,skin?:Terr
       return j;
     });
     const position=Float32Array.from(used.flatMap(i=>[p[3*i],p[3*i+1],p[3*i+2]]));
-    const {paint:material,repeat}=type==="asphalt" ? {paint:asphalt(world ? worlds[world].road.material : "alpine"),repeat:0} : ground(type,{world},skin);
+    const {paint:material,repeat}=type==="asphalt" ? {paint:asphalt(look ? look.shoulder ?? look.material : "alpine"),repeat:0} : ground(type,{world},skin);
     const [u,v]=repeat ? [repeat,repeat] : [rules.shoulder,3.6];
     return [{name:"painted_"+type,collision:false,surface:type==="asphalt" ? "road" : type,
       parts:[{position,indices,normal:normals(position,indices),uv:Float32Array.from(used.flatMap(i=>[p[3*i]/u,p[3*i+2]/v])),material}]}];

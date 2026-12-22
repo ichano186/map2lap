@@ -1,4 +1,4 @@
-import type {SongDesign} from "../designCatalog";
+import {worlds,type SongDesign} from "../designCatalog";
 import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
 
 /** Dimensions in metres. Only this recipe goes into a layout file. */
@@ -35,6 +35,11 @@ export const LANDSCAPES={
   alpine:{relief:490,scale:900,height:"Mountain height",spacing:"Ridge spacing",feature:"Alpine peaks and meadows"},
   favelas:{relief:430,scale:330,height:"Mountain height",spacing:"Dome spacing",feature:"Granite domes and hillside neighbourhoods"},
   morocco:{relief:380,scale:740,height:"Mountain height",spacing:"Ridge spacing",feature:"Atlas ridges, sand dunes and palm groves"},
+  halong:{relief:300,scale:330,height:"Karst height",spacing:"Karst spacing",feature:"Limestone towers and jungle slopes"},
+  amalfi:{relief:400,scale:420,height:"Mountain height",spacing:"Ridge spacing",feature:"Limestone slopes, villages and lemon terraces"},
+  norway:{relief:435,scale:980,height:"Mountain height",spacing:"Ridge spacing",feature:"Snow mountains, spruce slopes and red cabins"},
+  redwood:{relief:280,scale:480,height:"Hill height",spacing:"Hill spacing",feature:"Coast hills under tall forest"},
+  touge:{relief:380,scale:420,height:"Mountain height",spacing:"Ridge spacing",feature:"Steep forested slopes and cedar woods"},
   desert:{relief:210,scale:330,height:"Mesa height",spacing:"Mesa spacing",feature:"Sandstone mesas, dunes and salt flats"},
   lava:{relief:240,scale:330,height:"Basalt height",spacing:"Ridge spacing",feature:"Basalt ridges and lava channels"},
   ice:{relief:320,scale:330,height:"Glacier height",spacing:"Shelf spacing",feature:"Ice shelves and fractured glaciers"},
@@ -45,12 +50,17 @@ export const LANDSCAPES={
   space:{relief:105,scale:780,height:"Belt height",spacing:"Belt radius",feature:"An open deck and asteroid belts"},
 } satisfies Record<SongDesign,{relief:number;scale:number;height:string;spacing:string;feature:string}>;
 
+/** Mountain worlds share the erosion and the four soil layers. The planets have a ground of their own. Pure. */
+export const isEarth=(world:SongDesign)=>worlds[world].group==="Earth";
+
 /** Leave the usual 600 m around the track. City blocks are closer, and only the
  * shoulder and the structural depth of the deck need solid ground in Space. Pure. */
 export function worldDefaults(form:SongDesign):GeneratedTerrain {
   const {relief,scale}=LANDSCAPES[form];
   const width=form==="space" ? 9 : form==="city" ? 280 : 600;
-  return {form,enabled:true,width,relief,scale,blend:form==="space" ? 3 : 26,seed:1};
+  // The cut behind a Touge wall has to reach the back of the frame at 17 m.
+  const blend=form==="space" ? 3 : form==="touge" ? 16 : 26;
+  return {form,enabled:true,width,relief,scale,blend,seed:1};
 }
 export const DEFAULT_ALPINE=worldDefaults("alpine");
 
@@ -62,7 +72,7 @@ export function worldLimits(world:SongDesign):Limits {
     case "space": return {...TERRAIN_LIMITS,width:[5,32],blend:[1,12],relief:[0,450],scale:[220,1500]};
     case "city": return {...TERRAIN_LIMITS,width:[80,700],relief:[0,45],scale:[40,300]};
     case "ocean": return {...TERRAIN_LIMITS,width:[250,1200],relief:[0,200],scale:[80,540]};
-    case "alpine": case "morocco": return {...TERRAIN_LIMITS,width:[250,1200],relief:[0,750],scale:[300,1800]};
+    case "alpine": case "morocco": case "norway": return {...TERRAIN_LIMITS,width:[250,1200],relief:[0,750],scale:[300,1800]};
     case "favelas": return {...TERRAIN_LIMITS,width:[250,1200],relief:[0,750],scale:[140,990]};
     default: return {...TERRAIN_LIMITS,width:[250,1200],relief:[0,450],scale:[140,850]};
   }

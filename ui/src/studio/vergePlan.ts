@@ -38,14 +38,18 @@ export function markets(length:number,count=Math.max(1,Math.round(length/1620)))
 
 /** Signed curvature over one 10 m window. Use distances along the guide so an
  * extra elevation key cannot turn a small kink into a racing bend. Pure. */
-function racingKerbs(course:VergeSite) {
-  const {guide,open,world,pit,spans}=course,n=guide.length,length=guide[n-1].s;
-  const mask=new Uint8Array(n);
-  if (open || world==="city" || world==="favelas" || world==="morocco" || world==="space") return mask;
-  const bends=guide.map(({s})=>{
+export function curvature(guide:Course["guide"]) {
+  return guide.map(({s})=>{
     const a=roadAt(guide,s-5).right,b=roadAt(guide,s+5).right;
     return Math.atan2(a[0]*b[2]-a[2]*b[0],a[0]*b[0]+a[2]*b[2])/10;
   });
+}
+
+function racingKerbs(course:VergeSite) {
+  const {guide,open,world,pit,spans}=course,n=guide.length,length=guide[n-1].s;
+  const mask=new Uint8Array(n);
+  if (open || world==="city" || world==="favelas" || world==="morocco" || world && world in rules.coasts || world==="redwood" || world==="touge" || world==="space") return mask;
+  const bends=curvature(guide);
   const clear=(s:number)=>s>course.start+12 && s<length-12 && !(pit && s>=pit.start && s<=pit.end) &&
     !spans.some(({from,to})=>s>=from-20 && s<=to+20);
   // As in songmars.kerbs, clip short wiggles, paint the apex and the exit on
@@ -74,6 +78,8 @@ function racingKerbs(course:VergeSite) {
  * Pit garages use the additional apron and never share it with a sidewalk. Pure. */
 type Zone={start:number;end:number};
 function profile(world:SongDesign|undefined,s:number,zones:Zone[]) {
+  if (world==="touge") return {field:rules.touge.gutter,walk:rules.touge.shelf,rise:0};
+  if (world==="redwood") return {field:rules.redwood.verge,walk:0,rise:0};
   if (world==="favelas") {
     // Keep a broad landing at the houses, a narrow coping in a clearing.
     const gap=Math.max(0,...zones.map(z=>Math.min(s-z.start,z.end-s)));
@@ -287,7 +293,8 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
     r.lift=clamp((r.outer-r.rim)/.19,0,1);
     return atRow(r,r.outer);
   });
-  return {world,rows,outer,auto,family:world ? worlds[world].road.material : "alpine" as const,barriers:course.barriers};
+  const look=world && worlds[world].road;
+  return {world,rows,outer,auto,family:look ? look.shoulder ?? look.material : "alpine" as const,barriers:course.barriers};
 }
 
 /** A bank continues over the shoulder and runoff. The footway is level across its width. Pure. */

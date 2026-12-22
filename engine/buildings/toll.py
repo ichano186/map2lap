@@ -243,7 +243,9 @@ def draw_toll(m, layout, ground, collision=False, lite=False):
 
 
 def _signs(m, layout, ground):
-    """Mapped speed on each approach and the real station name, with signs outside its driving lanes."""
+    """Mapped speed on each approach and the real station name, with signs outside its driving lanes. A name the
+    lettering can't write (sign_text: None, e.g. a Thai one) gets no sign: an empty panel would say nothing."""
+    name = sign_text(layout['name'], layout.get('country'))
     for road in sorted({p['road'] for p in layout['lanes']}):
         lanes = [p for p in layout['lanes'] if p['road'] == road]
         first, last = lanes[0], lanes[-1]
@@ -275,11 +277,10 @@ def _signs(m, layout, ground):
                 value = lane['speed'] / 1.609344 if layout.get('mph') else lane['speed']
                 _lettering(m, str(round(value)), p + normal * .012, axis, normal, base + 2.55 if rectangular else base + 2.65,
                            .38, .62, _token((255, 255, 255), LETTERS[1]))
-            if layout['name']:
+            if name:
                 span = first['span'][0] if approach > 0 else first['span'][1]
                 p = centre + u * (span - approach * .3)
                 z = layout.get('roof_ground', ground) + layout['clear'] + 1.1
                 _box(m, p, right, min(3., width / 2), .06, z - .45, z + .45, _token((45, 78, 98)))
-                text = sign_text(layout['name'])
-                _lettering(m, text, p - u * approach * .07, right * approach, -u * approach, z, .45,
-                           min(5.6, width - .3), _token((255, 255, 255), LETTERS[0]))
+                _lettering(m, name, p - u * approach * .07, right * approach, -u * approach, z, .45,
+                           min(5.6, width - .3), _token((255, 255, 255), LETTERS[0]), layout.get('country'))

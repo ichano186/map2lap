@@ -1,11 +1,12 @@
 import type {SongDesign} from "../musicSettings";
 import {ease,field} from "./alpine";
 import {clamp} from "./curves";
-import {noise,smooth} from "./landscape";
+import {isEarth,noise,smooth} from "./landscape";
+import {redwood} from "./songRules.json";
 import type {ShapedLand} from "./terrainCliffs";
 
 export interface SurfaceTile {texture:string; metres:number; normal?:string}
-export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:SurfaceTile[]}
+export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:SurfaceTile[];pit?:string}
 export type RoadKit=Partial<Record<SongDesign,RoadTile>>;
 export interface TerrainSkin {layers:SurfaceTile[]; cliff?:SurfaceTile}
 export type GroundKit=Partial<Record<SongDesign,TerrainSkin>>;
@@ -53,6 +54,36 @@ function tijuca(x:number,z:number,d:number,slope:number,seed:number) {
   return [Math.max(0,1-rock-earth-forest),rock,earth,forest];
 }
 
+/** Glades replace giant trees with ferns on the same mossy soil. Pure. */
+export function glade(x:number,z:number,seed:number) {
+  return ease((field(x,z,redwood.glade,seed+37)-.52)/.10);
+}
+
+/** Verge grass, rock, exposed earth and the shadowed floor of a cedar forest.
+ * The first fifteen metres open onto the road, as in songtouge.layers. Pure. */
+function cedar(x:number,z:number,d:number,slope:number,seed:number) {
+  const rock=ease((slope-1.05+.2*(field(x,z,40,seed+20)-.5))/.4);
+  const earth=(1-rock)*.7*ease((field(x,z,60,seed+21)+.3*field(x,z,19,seed+22)-.93)/.2);
+  const grass=(1-rock-earth)*Math.max(ease((15-d)/6),ease((field(x,z,240,seed+23)-.74)/.1));
+  return [grass,rock,earth,Math.max(0,1-rock-earth-grass)];
+}
+
+/** Moss, exposed rock, dark duff and needle litter as in songredwood.layers. Pure. */
+function needles(x:number,z:number,slope:number,seed:number) {
+  const rock=ease((slope-1.1)/.35);
+  const moss=(1-rock)*ease((field(x,z,34,seed+41)+.35*field(x,z,11,seed+42)+.30*glade(x,z,seed)-.80)/.22);
+  const duff=(1-rock-moss)*ease((field(x,z,52,seed+43)-.45)/.3);
+  return [moss,rock,duff,1-rock-moss-duff];
+}
+
+/** Snow, rock, shingle and thin snow as in songnorway. It slides off walls of about 45 degrees and stays
+ * longest in the gullies. Shingle lies only on a shore, and Studio's land has no water. Pure. */
+function norway(x:number,z:number,slope:number,seed:number,rib:number) {
+  const rock=ease((slope-.80+.20*rib+.30*(field(x,z,38,seed+20)-.5))/.34);
+  const thin=(1-rock)*ease((field(x,z,60,seed+21)+.5*slope+.25*field(x,z,14,seed+22)-.86)/.22);
+  return [1-rock-thin,rock,0,thin];
+}
+
 /** Song terrain mask in RGBA order. Rock replaces grass at 38–48 degrees, with scree below
  * and a dark forest floor on sheltered ground. Use the actual Studio shoulders as the datum. Pure. */
 export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32Array,seed:number,
@@ -64,9 +95,11 @@ export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32
   base/=count || 1;
   for (let i=0;i<d.length;i++) {
     const x=p[3*i],z=p[3*i+2],h=p[3*i+1]-base;
-    if (world==="favelas" || world==="morocco") {
+    if (world && world!=="alpine" && isEarth(world)) {
       const up=clamp(normal[3*i+1],.001,1),slope=Math.sqrt(1-up*up)/up;
-      const soil=world==="favelas" ? tijuca(x,z,d[i],slope,seed) : atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0);
+      const soil=world==="touge" ? cedar(x,z,d[i],slope,seed) :
+        world==="redwood" ? needles(x,z,slope,seed) : world==="norway" ? norway(x,z,slope,seed,crest?.(x,z,d[i]) ?? 0) :
+        world==="morocco" ? atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0) : tijuca(x,z,d[i],slope,seed);
       weights.set(soil,4*i);
       continue;
     }

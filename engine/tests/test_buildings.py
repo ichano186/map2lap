@@ -393,7 +393,8 @@ class NameSignTest(unittest.TestCase):
                              bld.SIGN_NAME_CHARS)
         self.assertEqual(bld.sign_text("Fleischerei Weiß"), "Fleischerei Weiss")
         self.assertEqual(bld.sign_text("Café Šoštanj"), "Café Sostanj")
-        self.assertIsNone(bld.sign_text("ラーメン一蘭"), "another script: no stray letters")
+        self.assertEqual(bld.sign_text("ラーメン一蘭", "JP"), "ラーメン一蘭")
+        self.assertIsNone(bld.sign_text("ร้านอาหาร A"), "a script no font has: no stray letters")
 
     def test_names_for(self):
         shop = bld.plan(rect(0, 0, 12, 10), {"class": "", "use": "shop"}, 0, 46.59, 14.64, town=True)

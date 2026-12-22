@@ -65,6 +65,16 @@ class TollLayoutTest(unittest.TestCase):
         self.assertEqual(layout['clear'], 4.8)
         self.assertEqual(layout['top'], 6.0)
 
+    def test_a_name_the_lettering_cannot_write_gets_no_name_sign(self):
+        """A Thai toll station builds like an unnamed one; Latin and Japanese names have their sign."""
+        road = TollRoad(np.array([[0., -30.], [0., 30.]]), 7., 2, 1, 1)
+        def vertices(name):
+            mesh = Mesh(); draw_toll(mesh, layout_toll(ROOF, [road], {'name': name}, country='JP'), 100.)
+            return len(mesh.arrays()[0])
+        self.assertEqual(vertices('ด่านเก็บเงิน'), vertices(None))
+        for name in ('Yugawara Parkway', '湯河原パークウェイ'):
+            self.assertGreater(vertices(name), vertices(None), name)
+
     def test_collision_mesh_has_open_passages_instead_of_outer_building_walls(self):
         road = TollRoad(np.array([[0., -30.], [0., 30.]]), 24.5, 7, 6, 1)
         layout = layout_toll(ROOF, [road], {})

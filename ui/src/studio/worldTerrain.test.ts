@@ -31,6 +31,15 @@ function landscape(world:SongDesign,plan:Layout=route,roadside=false) {
   return {design,sites,land:shapeTerrain(sites,generated)};
 }
 
+test("Touge cuts into forested banks and falls away to the valley within sight of the road",()=>{
+  const long=add(blank(),[{x:0,y:0},{x:1200,y:0},{x:2400,y:0}]);
+  const {land}=landscape("touge",long);
+  const height=terrainSampler(land);
+  const bank=Array.from({length:110},(_,i)=>height(i*20+100,45)!);
+  expect(Math.min(...bank)).toBeLessThan(-5);
+  expect(Math.max(...bank)).toBeGreaterThan(5);
+});
+
 for (const world of worldIds.filter(w=>w!=="space" && w!=="alpine")) {
   test(world+" generates from the authored road, keeps clear shoulders and scales back to the valley floor",()=>{
     const {sites,design,land}=landscape(world);
@@ -56,7 +65,11 @@ for (const world of worldIds.filter(w=>w!=="space" && w!=="alpine")) {
     } else {
       expect(peak).toBeGreaterThan(110);
       expect(far/count).toBeGreaterThan(25);
-      expect(low).toBeGreaterThan(-55);
+      // The Touge plain sits 95 m below a hillside that itself falls by up to 69 m.
+      if (world==="touge") {
+        expect(low).toBeGreaterThanOrEqual(-164);
+        expect(low).toBeLessThan(-55);
+      } else expect(low).toBeGreaterThan(-55);
     }
     const flat=shapeTerrain(sites,{...design.generated,relief:0});
     expect(flat.positions.every((y,i)=>i%3!==1 || Math.abs(y)<.13)).toBe(true);
@@ -79,6 +92,21 @@ test("the Atlas and Tijuca keep different soil and forest masks on the same flat
   });
   expect(masks[0]).toBeGreaterThan(.005);
   expect(masks[1]).toBeGreaterThan(masks[0]+.15);
+});
+
+test("Norway wears snow on level ground and bare rock on its steep walls",()=>{
+  const {land}=landscape("norway");
+  const {weights:w,normal:n,distances:d}=land;
+  const mean={flat:[0,0],steep:[0,0]};
+  for (let i=0;i<d.length;i++) {
+    expect(w![4*i]+w![4*i+1]+w![4*i+2]+w![4*i+3]).toBeCloseTo(1,4);
+    const slope=Math.sqrt(1-n![3*i+1]**2)/n![3*i+1];
+    const bin=slope<.3 ? mean.flat : slope>1.3 ? mean.steep : undefined;
+    if (bin) { bin[0]+=w![4*i+1]; bin[1]++; }
+  }
+  expect(mean.steep[1]).toBeGreaterThan(20);
+  expect(mean.flat[0]/mean.flat[1]).toBeLessThan(.02);
+  expect(mean.steep[0]/mean.steep[1]).toBeGreaterThan(.9);
 });
 
 test("the planetary floor changes with the actual depth, mineral bands and fissures",()=>{

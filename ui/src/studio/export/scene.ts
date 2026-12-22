@@ -73,7 +73,8 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:"ac"|"glb"
   if (land.hull) meshes.push({name:"Deck hull",parts:[land.hull],collision:false});
   if (course?.pit) {
     const lane=apron(course.guide,course.pit);
-    const material:Paint=kit.sheets.pit ? {name:"Pit paving",texture:"pit",normalMap:"pit_nm"}
+    const pit=tile?.pit ?? "pit";
+    const material:Paint=kit.sheets[pit] ? {name:"Pit paving",texture:pit,normalMap:pit+"_nm"}
       : {name:"Pit paving",colour:[.24,.23,.22,1]};
     meshes.push({name:"Pit lane",parts:[{...lane,material}]});
   }

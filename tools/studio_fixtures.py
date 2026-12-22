@@ -13,7 +13,10 @@ VAULT = {
 def roles(asset, module, groups):
     """Material groups that belong together at one socket. Pure."""
     if asset == "alpine_gate" and module in ("tower", "beam", "board") or (
-            asset in ("alpine_pitlane", "pitlane") and module == "pair"):
+            asset in ("alpine_pitlane", "norway_pitlane", "redwood_pitlane", "pitlane") and module == "pair"):
+        return groups
+    if asset in ("norway", "norway_gate", "redwood_gate"):
+        # Objects there are named "<model> <paint>", and many models share a paint.
         return groups
     if asset == "glacier":
         from track import songglacier as ice
@@ -42,6 +45,12 @@ def keep(asset, module, node):
             # The track name and the six active AC lenses have per-layout finishes.
             return not node.startswith(("Tower", "Span", "Lens", "Lamps", "Sign sign"))
         return node.startswith("Tower" if module == "tower" else "Span")
+    if asset == "norway":
+        return node.rsplit(" ", 1)[0] == module
+    if asset in ("norway_gate", "redwood_gate"):
+        # The painted name and the six active lenses have per-layout finishes.
+        part = "".join(node.lower().split()[:2])
+        return not node.endswith(" sign") and (part == module or module == "startsign" and node.startswith("Lamps"))
     if asset == "jet" and module == "case":
         return node == "body"
     if asset == "jet" and module == "rotor":
@@ -116,8 +125,25 @@ def emission(asset, role, material):
             return [1.84, 2.65, 3.2] if asset == "glacier" else [3.4, 1.48, .55]
         if asset == "glacier" and role in ("signal", "fan_tip", "beacon"):
             return [.12, 1.72, 2.45] if role == "beacon" else [1.66, .53, .095]
+        if asset in ("halong", "amalfi") and (role in ("window", "shoplight") or role.startswith(("lantern_", "bulb"))):
+            return [1., .7, .42]
         if role.endswith("_glass") and asset == "streets":
             return [1.4, .83, .4]
+        if asset == "touge":
+            from track import songtougeside as kit
+            if role.startswith("light_"):
+                colour, _, _, power = kit.LAMPS[role[6:]]
+                return [float(c)*power for c in colour.split(",")]
+            if role == "signlit":
+                return [1., 1., 1.]
+            if role in kit.GLOW:
+                return [c/255 for c in kit.GLOW[role]]
+        if asset.startswith("redwood"):
+            from track import songredwoodside
+            if role in songredwoodside.GLOW:
+                return list(songredwoodside.GLOW[role][1])
+        if role in ("lamp", "window") and asset.startswith("norway"):
+            return [1., .7, .42]
         if role in ("lamp", "glass", "beacon") and asset in ("alpine_pitlane", "wasteland", "sodium"):
             return [1., .7, .42]
         if role.endswith(("_glow", "_lit")) or role in ("neon", "glow"):

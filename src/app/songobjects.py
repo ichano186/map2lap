@@ -23,6 +23,34 @@ EQUIPMENT = {
 }
 WORLDS = {asset: world["name"] for world in songdesign.WORLDS.values() for asset in world.get("library", ())}
 WORLDS["streets"] = "Track"
+# In these kits the node is named "<assembly> <paint>". The same paint
+# can cover windows, roofs or decking in dozens of different buildings.
+PAINTED = {"halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk", "touge"}
+SINGLE = {"halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
+          "halong_buffalostand": "buffalo standing", "norway_pitlane": "pit lane",
+          "norway_pitstand": "pit stand", "norway_pitwall": "pit wall",
+          "redwood_pitlane": "pit lane", "redwood_pitstand": "pit stand", "redwood_pitwall": "pit wall"}
+KIT_LABELS = {
+    "touge": {"tofu": "tofu shop", "drinks": "vending machines", "gatepost": "gate post", "gatespan": "gate beam",
+              "rail": "guardrail", "raillong": "long guardrail", "frame": "framed cutting", "framelong": "long framed cutting",
+              "wall": "retaining wall", "walllong": "long retaining wall", "left": "left chevron", "right": "right chevron",
+              "station": "service station", "pole": "lamp", "limit": "speed limit", "pass": "pass sign", "rest": "rest sign"},
+    "redwood": {"arch": "tree arch A", "archb": "tree arch B", "barrier": "timber barrier",
+                "rail": "guardrail", "raillong": "long guardrail", "stump": "stump A"},
+    "redwood_life": {"spanstone": "stone span", "cover": "covered bridge", "bent": "trestle",
+                     "giant": "giant statue", "fire": "campfire", "signcamp": "camp sign", "neon": "neon sign",
+                     "signelk": "elk sign", "signpond": "pond sign", "signburn": "burn sign", "signgifts": "gift shop sign"},
+    "redwood_elk": {"elkgraze": "elk grazing", "elkstand": "elk standing", "elklie": "elk resting",
+                    "bullgraze": "elk bull grazing", "bullstand": "elk bull standing"},
+    "norway": {"ship": "coastal steamer", "rowboat": "rowboat", "rail": "guardrail", "raillong": "long guardrail",
+               "lamppost": "lamp", "signharbour": "harbour sign", "signnorth": "north sign", "signlight": "lighthouse sign",
+               "signisland": "island sign", "rack": "drying rack", "buoy": "buoy"},
+    "amalfi": {"gozzo": "boat gozzo", "runabout": "boat runabout", "yacht": "yacht", "macera": "terrace wall",
+               "tunnellamp": "tunnel lamp", "timing": "timing tower", "ape": "Ape van", "cinquecento": "Cinquecento"},
+    "halong": {"tube": "house", "merchant": "merchant house", "stilt": "stilt house", "float": "floating house",
+               "junk": "boat junk", "sampan": "boat sampan", "trawler": "boat trawler", "basket": "basket boat",
+               "tunnellamp": "tunnel lamp", "fieldhut": "field hut", "timing": "timing tower"},
+}
 LABELS = {
     "pitlane": "pit lane", "pitstand": "pit stand", "pitwall": "pit wall", "boulderflat": "flat boulder",
     "cowgraze": "cow grazing", "cowlie": "cow resting", "cowstand": "cow standing", "sheepgraze": "sheep grazing",
@@ -38,19 +66,29 @@ TAGS = {"farmhouse": "Bauernhaus Bauernhäuser Bauernhof", "barn": "Scheune", "c
         "tower": "Turm Türme", "stall": "Marktstand Marktstände", "balcony": "Balkon Balkone",
         "freighter": "spaceship Raumschiff Raumschiffe", "asteroid": "Asteroiden", "lamp": "Lampe Lampen Licht",
         "grandstand": "Tribüne Tribünen", "guardrail": "Leitplanke Leitplanken", "pit": "Boxengasse Boxenanlage Boxenanlagen",
-        "plant": "Pflanzen", "rock": "Felsen", "building": "Gebäude"}
+        "plant": "Pflanzen", "rock": "Felsen", "building": "Gebäude", "boat": "Boot Boote",
+        "buffalo": "Büffel Wasserbüffel", "bamboo": "Bambus", "gate": "gate Tor Starttor Zieltor",
+        "elk": "Wapiti Hirsch Hirsche", "fern": "Farn", "tent": "Zelt Zelte", "giant tree": "Mammutbaum Mammutbäume"}
 BUILDINGS = {"barn", "beehouse", "chapel", "church", "farmhouse", "hut", "inn", "garage", "grandstand",
              "pitlane", "kasbah", "mosque", "tower", "kiosk", "lodge", "market", "hall", "longhouse",
              "roundhouse", "granary", "station", "pergola", "bab", "racegate"}
 PLANTS = set("agave aloe bamboo banana banyan bloom broom cactus canopy fan fern ferns flame flowers frond ginger "
              "grass grove heliconia kapok kelp leaves monstera moss mushrooms oleander orchid palm raintree "
-             "rosette seagrass thicket treefern vine".split())
+             "rosette seagrass thicket treefern vine pine cypress olive macchia pear".split())
 
 
 def _category(asset, role):
     """Editor category of a song assembly or material role. Pure."""
     base = re.sub(r'_?\d+$', '', role)
-    if base in BUILDINGS or asset == "favelas" and base != "balcony":
+    if asset == "touge" and base in ("tofu", "shrine", "torii"):
+        return "building"
+    if asset == "redwood_life" and base in ("shop", "canopy", "diner", "station"):
+        return "building"
+    if asset == "redwood" and base != "barrier" and not base.startswith("rail"):
+        return "plant"
+    if asset == "redwood_life" and (base.startswith("snag") or base == "reeds"):
+        return "plant"
+    if asset.endswith("_pitlane") or base in BUILDINGS or asset == "favelas" and base != "balcony":
         return "building"
     if asset != "fan" and (base in PLANTS or base.startswith("kapok_")):
         return "plant"
@@ -71,17 +109,45 @@ def _kits():
     for name in ("station", "monolith", "rock1", "rock2", "rock3"):
         yield "orbit/"+name, "Space", name.replace("rock", "asteroid ")
     for name, world in WORLDS.items():
-        yield name, world, ""
+        if name.endswith(".bin"):
+            label = {"norway_spruceb.bin": "young spruce"}.get(name, Path(name).stem.partition("_")[2].replace("_", " "))
+            if re.fullmatch(r"redwood_[a-d]\.bin", name):
+                label = "giant tree "+label.upper()
+            yield name, world, label
+        else:
+            yield name, world, SINGLE.get(name, "")
     for name in ("barriers", "runoff"):
         yield name, "", ""
+
+
+def assembly(node):
+    """The object carrying a paint, without its material name. Pure."""
+    return node.rsplit(" ", 1)[0]
 
 
 def _modules(asset, model):
     """Name and material roles of each high-detail object. Keep glass and glow with their supports. Pure."""
     groups = defaultdict(list)
+    if _gate_kit(asset):
+        for gate in ("Start", "Finish"):
+            yield gate.lower(), list(dict.fromkeys(model.materials[model.primitives[p].material]["name"]
+                for i in model.instances if _gate_node(model.document["nodes"][i.node]["name"], gate.lower())
+                for p in i.primitives))
+        return
+    if asset in PAINTED:
+        for instance in model.instances:
+            key = assembly(model.document["nodes"][instance.node]["name"])
+            if key.endswith(("lod", "far")):
+                continue
+            for index in instance.primitives:
+                role = model.materials[model.primitives[index].material]["name"]
+                if role not in groups[key]:
+                    groups[key].append(role)
+        yield from groups.items()
+        return
     for mat in model.materials:
         role = mat["name"]
-        if role.endswith("lod"):
+        if role.endswith("lod") or asset == "halong_karst" and role.endswith("far"):
             continue
         base = re.sub(r"_(glow|glass|lit|water|face)$", "", role)
         groups[base].append(role)
@@ -102,12 +168,37 @@ def _label(asset, world, role):
         world = world.title()
     key, number = re.fullmatch(r"(.+?)(\d*)", role).groups()
     key = key.rstrip("_")
-    label = LABELS.get(key, key.replace("_", " "))
+    label = KIT_LABELS.get(asset, {}).get(key, LABELS.get(key, key.replace("_", " ")))
     if asset == "medina" and key not in BUILDINGS and key not in LABELS and key not in ("lantern", "boat", "waystone", "aloe", "shingle", "adobe"):
         label = "house "+key.title()
     category = "building" if label.startswith("house ") else _category(asset, role)
+    if _gate_kit(asset):
+        return world, label+" gate", "prop"
+    if asset in ("redwood", "redwood_life"):
+        for role, name in (("fallen", "fallen tree"), ("sawn", "sawn log"), ("stump", "stump"),
+                           ("trunk", "trunk"), ("snag", "snag"), ("tent", "tent")):
+            if key.startswith(role):
+                return world, name+" "+(key[len(role):].upper() or "A"), category
+    if asset == "touge":
+        for prefix, kind in (("house", "building"), ("coupe", "prop"), ("crowd", "prop")):
+            if key.startswith(prefix):
+                return world, prefix+" "+key[-1].upper(), kind
+    if asset == "norway":
+        for prefix, title, kind in (("cottage", "house", "building"), ("rorbu", "fishing cabin", "building"),
+                                    ("sjark", "boat", "prop"), ("car", "car", "prop"), ("bank", "snow bank", "prop")):
+            if key.startswith(prefix):
+                return world, title+" "+key[len(prefix):].upper(), kind
+        if key in ("villa", "warehouse", "lighthouse"):
+            category = "building"
+    if asset in PAINTED and key in ("tube", "merchant", "stilt", "float", "pagoda", "temple", "fieldhut", "timing",
+                                    "casa", "hotel"):
+        category = "building"
     if asset == "streets" and key in songdesign.DAYLIGHT:
         return key.title(), "guardrail", "prop"
+    if asset in ("halong_rail", "amalfi_rail"):
+        return world, "guardrail", "prop"
+    if asset == "halong_karst":
+        return world, "limestone "+label, "rock"
     if asset == "barriers":
         label += " barrier"
     if number:
@@ -143,11 +234,32 @@ def _balcony(p, faces):
         chosen = connected
 
 
+def _gate_kit(asset):
+    """Song workshop responsible for the nominal span and board of a complete gate. Pure."""
+    if asset == "norway_gate":
+        from track import songnorwaypit
+        return songnorwaypit
+    if asset == "redwood_gate":
+        from track import songredwoodpit
+        return songredwoodpit
+    return None
+
+
+def _gate_node(node, key):
+    """Keep the start lights on the start gantry and the finish posts on the other one. Pure."""
+    return node.lower().startswith(key+" ") or key == "start" and node.startswith(("Lens ", "Lamps"))
+
+
 def _geometry(asset, key, group, model):
     """One indexed primitive per material, with all component transforms in metres. Pure."""
     points, normals, coords, triangles, offset = [], [], [], [], 0
+    gate = _gate_kit(asset) if key in ("start", "finish") else None
     for instance, part in group:
         node = model.document["nodes"][instance.node]["name"]
+        if gate and not _gate_node(node, key):
+            continue
+        if asset in PAINTED and key and assembly(node) != key:
+            continue
         if asset == "medina" and key.startswith("tower"):
             if node != "Battered corner tower"+(f".00{key[-1]}" if key[-1] != "0" else ""):
                 continue
@@ -164,11 +276,15 @@ def _geometry(asset, key, group, model):
             p, n, uv, faces = p[used], n[used], uv[used], inverse.reshape(-1, 3)
         if np.linalg.det(axis) < 0:
             faces = faces[:, ::-1]
-        points.append(p)
-        normals.append(n)
-        coords.append(uv)
-        triangles.append(faces.astype(np.uint32)+offset)
-        offset += len(p)
+        # The kit supplies one post at the origin. Studio fits each one separately
+        # to its road. A standalone Library gate uses both ends of the native beam.
+        shifts = (-gate.NOMINAL/2, gate.NOMINAL/2) if gate and node.split()[1:2] == ["Leg"] else (0.,)
+        for shift in shifts:
+            points.append(p + [shift, 0., 0.] if shift else p)
+            normals.append(n)
+            coords.append(uv)
+            triangles.append(faces.astype(np.uint32)+offset)
+            offset += len(p)
     return tuple(np.concatenate(values) for values in (points, coords, triangles, normals))
 
 
@@ -191,11 +307,53 @@ def _sheet(asset, index):
         return out.getvalue()
 
 
+def _norway(role):
+    """(photo or None, metres per repeat, RGB) of a paint of the Norway kits, None for one of the Alpine workshops. Pure."""
+    from track import songnorwaykit as kit
+    if role in kit.SURFACES:
+        return kit.photo(role), *kit.SURFACES[role][1:3]
+    paint = kit.SOLID.get(role) or kit.GLOW.get(role, (None,))[0]
+    return paint and (None, 1., paint)
+
+
+@lru_cache(maxsize=None)
+def _redwood(role):
+    """Song bark, wood stain, end grain and animal coats, including the artist's tint. Pure."""
+    from track import songredwoodside as kit
+    if role in kit.SURFACES or role in kit.ELK or role == "rings":
+        _, pictures = kit.finish(role)
+        return next(iter(pictures.values())), kit.SURFACES[role][1] if role in kit.SURFACES else 1., None
+    paint = kit.SOLID.get(role) or kit.GLOW.get(role, (None,))[0]
+    return paint and (None, 1., paint)
+
+
+@lru_cache(maxsize=None)
+def _touge(role):
+    """The pass uses one sign atlas, tinted scans and independent lamp diffusers. Pure."""
+    from track import songtougeside as kit
+    if role in kit.SURFACES:
+        return next(iter(kit.finish(role)[1].values())), kit.SURFACES[role][1], None
+    if role in ("sign", "signlit"):
+        return (MUSIC / kit.SHEET).read_bytes(), 1., None
+    if role.startswith("light_"):
+        colour = kit.LAMPS[role[6:]][0]
+        return None, 1., [round(255*float(c)) for c in colour.split(",")]
+    return None, 1., kit.PAINT.get(role) or kit.GLOW[role]
+
+
 def _paint(asset, role, material, uv, images):
     """Resolve the same colour sheets as the track, including external Alpine photos and coats."""
     pbr = dict(material.get("pbrMetallicRoughness", {}))
     picture = None
-    if asset.startswith("alpine_"):
+    recipe = {"norway": _norway, "redwood": _redwood, "touge": _touge}.get(asset.partition("_")[0])
+    own = recipe(role) if recipe else None
+    if own:
+        picture, size, colour = own
+        if picture:
+            uv = (uv - [0., 1.])/size
+        else:
+            pbr["baseColorFactor"] = [*((np.array(colour)/255)**2.2).tolist(), 1.]
+    elif asset.startswith(("alpine_", "norway", "redwood")):
         from track import songalpinepit as alpine
         if role in alpine.SURFACES:
             picture = alpine._photo(role)[0][1]
@@ -205,22 +363,48 @@ def _paint(asset, role, material, uv, images):
             picture = (MUSIC / f"{asset}_{coat}.jpg").read_bytes()
         elif role in alpine.SOLID:
             pbr["baseColorFactor"] = [*((np.array(alpine.SOLID[role])/255)**2.2).tolist(), 1.]
+    elif asset in ("halong", "amalfi"):
+        from track import songamalfi, songhalongkit
+        kit = songhalongkit.KIT if asset == "halong" else songamalfi.KIT
+        if role in kit.surfaces:
+            picture = kit.picture(role)
+            uv = (uv - [0., 1.])/kit.surfaces[role][1]
+        else:
+            pbr["baseColorFactor"] = [*((np.array(kit.solid[role])/255)**2.2).tolist(), 1.]
+    elif asset.startswith("halong_buffalo"):
+        picture = (MUSIC / f"{asset}.jpg").read_bytes()
     elif texture := pbr.get("baseColorTexture"):
         picture = _sheet(asset, _source(asset)[0].document["textures"][texture["index"]]["source"])
     if picture:
-        if asset.startswith("alpine_"):
+        if asset.startswith(("alpine_", "halong", "amalfi", "norway", "redwood", "touge")):
             pbr.pop("baseColorFactor", None)
         pbr["baseColorTexture"] = {"index": images.setdefault(picture, len(images))}
     paint = {k: v for k, v in material.items() if k not in ("normalTexture", "emissiveTexture")}
     # The song shaders cut leaves and reef cards out at 0.4. This also lets
     # the Editor batch these cards while water and glass remain transparent.
-    if asset in ("jungle", "rainforest", "ocean") and paint.get("alphaMode") == "BLEND" and role != "bubble":
+    if asset in ("jungle", "rainforest", "ocean", "amalfi_plants") and paint.get("alphaMode") == "BLEND" and role != "bubble":
         paint.update(alphaMode="MASK", alphaCutoff=.4)
     return {**paint, "pbrMetallicRoughness": pbr}, uv
 
 
+def _plant(asset):
+    """Expose the finest Song TreeFX mesh as one cutout object in the shared CSP scenery bank."""
+    from scenery import treefx
+    tree = treefx.read_bin(MUSIC / asset)
+    parts, images = [], {}
+    for part in tree["lods"][0]["parts"]:
+        texture = tree["textures"][part["diffuse"]]
+        paint = dict(name=Path(asset).stem, alphaMode="MASK", alphaCutoff=.4, doubleSided=True,
+                     pbrMetallicRoughness={"baseColorTexture": {"index": images.setdefault(texture, len(images))},
+                                          "metallicFactor": 0, "roughnessFactor": 1})
+        parts.append((part["pos"], part["uv"], part["indices"].reshape(-1, 3), paint, part["normals"]))
+    return builtinobjects._glb(parts, list(images), indexed=True)
+
+
 def _render(asset, key, roles):
     """Assemble a self-contained GLB in memory from the selected roles of a shipped kit."""
+    if asset.endswith(".bin"):
+        return _plant(asset)
     model, groups = _source(asset)
     parts, images = [], {}
     for role in roles:
@@ -228,6 +412,10 @@ def _render(asset, key, roles):
         p, uv, faces, normal = _geometry(asset, key, group, model)
         material = model.materials[group[0][1].material]
         paint, uv = _paint(asset, role, material, uv, images)
+        if role == "sign" and (gate := _gate_kit(asset)):
+            word = songdesign.gate(asset.removesuffix("_gate"))[key]
+            picture = gate._board([(word, .58)], (2048, 400 if asset == "redwood_gate" else 540))
+            paint["pbrMetallicRoughness"] = {"baseColorTexture": {"index": images.setdefault(picture, len(images))}}
         parts.append((p, uv, faces, paint, normal))
     return builtinobjects._glb(parts, list(images), indexed=True)
 
@@ -241,12 +429,14 @@ def _entry(asset, world, title, category, key, roles):
     # These kits sink roots, posts and foundations below their local ground.
     # Detached or flying objects stand on their lowest point instead.
     anchor = [(a+b)/2 for a, b in zip(low, high)]
-    grounded = (category == "building" or asset in ("jungle", "rainforest", "medina", "runoff", "barriers")
+    grounded = (category == "building" or asset in PAINTED or asset.endswith(".bin")
+                or asset in ("jungle", "rainforest", "medina", "runoff", "barriers") or _gate_kit(asset)
                 or asset.startswith("alpine_") and asset not in ("alpine_buzzard", "alpine_glider"))
     anchor[1] = 0. if grounded and low[1] <= 0 <= high[1] else low[1]
     meta = dict(name=world+" "+title, category=category, metres_per_unit=1, anchor=anchor, collision="none")
     ident = objectlibrary.identity(digest, meta)
-    name = "song_"+asset.replace("/", "_")+("_"+key if key else "")
+    name = "song_"+asset.removesuffix(".bin").replace("/", "_")+("_"+key if key else "")
+    source = asset if asset.endswith(".bin") else asset+".glb"
     tags = ["Map2Lap", "Song", world, category, asset, key]
     # The Library matches a whole phrase, including searches like “Alpine Kühe”.
     for word, names in TAGS.items():
@@ -255,7 +445,7 @@ def _entry(asset, world, title, category, key, roles):
     return dict(schema=objectlibrary.SCHEMA, kind="model", id=ident, **meta, creator="Map2Lap (zabooz)",
                 license="MIT", source_url=version.REPO_URL, material_lighting="matte", native_song=True,
                 tags=tags, geometry=objectlibrary._summary(model, cost=False),
-                builtin={"name": name, "source": "assets/music/"+asset+".glb"},
+                builtin={"name": name, "source": "assets/music/"+source},
                 model=dict(file="original/model.glb", filename=name+".glb", sha256=digest, bytes=len(raw)))
 
 
@@ -264,6 +454,10 @@ def _catalogue():
     """Index the supplied song scenery once per process, without retaining generated GLBs."""
     result = {}
     for asset, world, title in _kits():
+        if asset.endswith(".bin"):
+            record = _entry(asset, world, title, "plant", "", ())
+            result[record["id"]] = record, (asset, "", ())
+            continue
         model, groups = _source(asset)
         modules = [("", list(groups))] if title else _modules(asset, model)
         for key, roles in modules:

@@ -4,7 +4,7 @@ import {get} from "../api";
 import {fmtSize} from "../format";
 import type {RadioDrive} from "../hooks/usePlay";
 import {useStored} from "../hooks/useStored";
-import {DEFAULT_LANES, DEFAULT_LENGTH, DESIGN_GROUPS, ELEVATION_PROFILES, KIND_LABELS, LAYOUTS, LENGTH_LABELS, SONG_DESIGNS, lanesLabel, legacyLanes, lengthPercent, settingLabel} from "../musicSettings";
+import {DEFAULT_LANES, DEFAULT_LENGTH, DESIGN_GROUPS, ELEVATION_PROFILES, KIND_LABELS, LAYOUTS, LENGTH_LABELS, SONG_DESIGNS, designKey, lanesLabel, legacyLanes, lengthPercent, settingLabel} from "../musicSettings";
 import type {BestLap, BuildStatus, ElevationProfile, MusicLayout as Layout, SongChoice, SongDrive} from "../types";
 import {CarSelect, usePlayCar} from "./CarSelect";
 import {OptionSwitch} from "./OptionSwitch";
@@ -85,7 +85,7 @@ function Stage({song, installed, length, setting, kind, design}: {
   kind: Layout; song?: Song; installed?: string; length?: number; setting?: string; design: string;
 }) {
   const [missingMap, setMissingMap] = useState(false);
-  const caption = [KIND_LABELS[kind], SONG_DESIGNS.find(label => label.toLowerCase() === design),
+  const caption = [KIND_LABELS[kind], SONG_DESIGNS.find(label => designKey(label) === design),
     length && fmtSize({area_m: null, length_m: length}), settingLabel(kind, setting), missingMap && "Layout unavailable"]
     .filter(Boolean).join(" · ");
   return <section className={styles.stage} aria-label="Music track layout">
@@ -412,7 +412,7 @@ export function MusicPane({view, detailsHost, details, status, busy, acOk, start
         <select id="music-design" value={design} disabled={locked || !song}
                 onChange={event => setDraft({...draft, design: event.target.value})}>
           {DESIGN_GROUPS.map(group => <optgroup key={group.label} label={group.label}>
-            {group.designs.map(label => <option key={label} value={label.toLowerCase()}>{label}</option>)}
+            {group.designs.map(label => <option key={label} value={designKey(label)}>{label}</option>)}
           </optgroup>)}
         </select>
       </div>

@@ -83,7 +83,10 @@ def _grid(pit, world, metal, glass):
             extra = np.interp(d, pit.deck.distance, pit.width(pit.deck.distance))
             origin = edge+(extra+songscenery.SHOULDER_WIDTH-songrails.INSET)*right
         poses.append((origin, np.stack((forward, up, right))))
-    role = songdesign.WORLDS[world]["lamp"].split(":")[1]
+    # Only the streets kit has fittings with a separate lens. On an unlit road
+    # the pit divider still gets the same grid lights as a village with its own lamp.
+    asset, role = songdesign.WORLDS[world].get("lamp", "streets:medina_post").split(":")
+    role = role if asset == "streets" else "medina_post"
     return _fixture(world+"_grid_post", role, poses, metal, glass)
 
 
@@ -95,9 +98,16 @@ def workshop(pit, world, first):
     rio = world == "favelas"
     # The workshop sign fills the centre of the Rio lintel. Mount on its outside pier,
     # away from the copy. In Morocco the cedar under the tile frieze is clear.
-    mount = np.array([4.32, 4.12, -3.60] if rio else [0., 4.39, -3.50])
+    # In Ha Long the lamp hangs under the eaves, in Amalfi over the arch, beside the painted sign.
+    mount = np.array({"favelas": [4.32, 4.12, -3.60], "halong": [3.1, 3.62, -3.66], "amalfi": [3.1, 4.05, -3.72]}.get(world, [0., 4.39, -3.50]))
     # Below the four recessed lenses of beco.garage, or flush with the 4.16 m beam in medina.garage.
-    if rio:
+    if world == "halong":
+        # Flush with the middle roof beam of halong_houses.garage.
+        pads, w, d = [(0., 3.915, -.4)], .07, 1.13
+    elif world == "amalfi":
+        # Under the crown of the vault in amalfi_houses.garage.
+        pads, w, d = [(0., 3.98, -.4)], .07, 1.13
+    elif rio:
         pads = [(x, 3.888, z) for x in (-2.353, 2.353) for z in (-1.61, 1.84)]
         w, d = .91, .104
     else:

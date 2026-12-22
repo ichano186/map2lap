@@ -3,9 +3,29 @@ import type {Pit} from "./designCourse";
 import type {Row} from "./road";
 import {STRIPS} from "./pavement";
 import {placementRandom} from "./scenerySites";
+import {roadRepeats} from "./songRules.json";
 
 interface Zone {start:number;end:number}
 export interface Paving {at:number;finish:number}
+
+/** Alternate whole repeats of plain asphalt with a seal, repair, drift or needles.
+ * As in each Song kit's courses, only change material, never the driving mesh. Pure. */
+export function regionalPaving(rows:Row[],seed:number,world:keyof typeof roadRepeats) {
+  const length=rows.at(-1)!.s,pitch=roadRepeats[world],roll=placementRandom(seed+907);
+  const winter=world==="norway",finishes=winter ? [1,2,3,3] : [1,2,3];
+  const result:Paving[]=[{at:0,finish:0}];
+  let at=0,last=0;
+  for (;;) {
+    at+=pitch*((winter ? 1 : 2)+Math.floor(roll()*3));
+    if (at>=length) break;
+    const choices=finishes.filter(n=>n!==last);
+    last=choices[Math.floor(roll()*choices.length)];
+    result.push({at,finish:last});
+    at+=pitch;
+    if (at<length) result.push({at,finish:0});
+  }
+  return result;
+}
 
 /** The authored grid takes the place of the long Song approach and runout.
  * Keep the whole apron and two to three cars clear of a change of paving. Pure. */
@@ -62,12 +82,30 @@ export function paving(rows:Row[],open:boolean,zones:Zone[],seed:number,pit?:Pit
     }
     if (best>=0) stones.push({start,end:start+length});
   }
-  const cuts=[low,...joints.filter(s=>s>low && s<high),...stones.flatMap(z=>[z.start,z.end]),high].sort((a,b)=>a-b);
+  return finishes(low,high,joints,stones,2);
+}
+
+/** Song coast roads renew one in three 45–170 m sections and pave village streets
+ * across their whole width. Keep both approaches and the pit on normal asphalt. Pure. */
+export function coastPaving(rows:Row[],open:boolean,towns:Zone[],seed:number,pit?:Pit) {
+  const {low,high}=limits(rows,open,pit),roll=placementRandom(seed+923);
+  const joints:number[]=[];
+  for (let at=0;at<high;) {
+    at+=45+125*roll();
+    joints.push(at);
+  }
+  return finishes(low,high,joints,towns,3);
+}
+
+function finishes(low:number,high:number,joints:number[],stones:Zone[],period:number) {
+  const result:Paving[]=[{at:0,finish:0}];
+  if (high<=low) return result;
+  const cuts=[low,...[...joints,...stones.flatMap(z=>[z.start,z.end])].filter(s=>s>low && s<high),high].sort((a,b)=>a-b);
   let joint=0,stone=0;
   for (const at of cuts) {
     while (at>=joints[joint]) joint++;
     while (stone<stones.length && at>=stones[stone].end) stone++;
-    const finish=at>=high ? 0 : stone<stones.length && at>=stones[stone].start ? 2 : joint%2;
+    const finish=at>=high ? 0 : stone<stones.length && at>=stones[stone].start ? 2 : Number(joint%period===1);
     if (result.at(-1)!.finish!==finish) result.push({at,finish});
   }
   return result;

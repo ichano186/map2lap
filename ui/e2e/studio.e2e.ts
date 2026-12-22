@@ -1,6 +1,7 @@
 import type {Page} from "@playwright/test";
 import {button, centre, dragMouse, expect, openSettings, startDriving, test} from "./fixtures";
-import {SONG_DESIGNS} from "../src/musicSettings";
+import {worlds} from "../src/designCatalog";
+import {designKey,SONG_DESIGNS} from "../src/musicSettings";
 import type {Layout} from "../src/studio/layout";
 import {STORAGE_KEY} from "../src/studio/project";
 
@@ -31,9 +32,11 @@ async function click(page: Page, x: number, y: number) {
 test("draw and reshape a section with fixed ends or move the whole curve offline", async ({page}) => {
   await open(page);
   // Geometry and texture libraries must already be on hand before the first offline edit.
-  const packs=await page.evaluate(()=>performance.getEntriesByType("resource")
-    .filter(r=>/\/studio-(models|textures)-\w+\.bin$/.test(r.name)).length);
-  expect(packs).toBe(2);
+  const packs=await page.evaluate(()=>(performance.getEntriesByType("resource") as PerformanceResourceTiming[])
+    .filter(r=>/\/studio-(models|textures)-\w+\.bin$/.test(r.name)).map(r=>({name:r.name,size:r.decodedBodySize})));
+  for (const kind of ["models","textures"]) expect(packs.some(p=>p.name.includes("/studio-"+kind+"-"))).toBe(true);
+  expect(new Set(packs.map(p=>p.name)).size).toBe(packs.length);
+  for (const pack of packs) expect(pack.size).toBeLessThanOrEqual(64*2**20);
   await page.context().setOffline(true);
   await click(page,.2,.6);
   await click(page,.7,.6);
@@ -1105,21 +1108,21 @@ test("Fast Design applies every song world offline over the existing hills witho
   // This switches every original model and texture set through the software WebGL renderer.
   test.slow();
   // Finish on Space for the layout edit and undo below.
-  const worlds=[...SONG_DESIGNS.filter(name=>name!=="Space"),"Space"];
-  for (const name of worlds) {
+  const choices=[...SONG_DESIGNS.filter(name=>name!=="Space"),"Space"];
+  for (const name of choices) {
     await button(page,"Choose design").click();
     const picker=page.getByRole("dialog",{name:"Fast Design"});
     await picker.getByRole("button",{name,exact:true}).click();
     await expect(picker).toBeHidden();
-    await expect(canvas).toHaveAttribute("data-design",name.toLowerCase());
+    await expect(canvas).toHaveAttribute("data-design",designKey(name));
     const sky=name==="Alpine" ? "alpine_sky" : name==="Ocean" ? "ocean_water" :
-      ["Favelas","Morocco"].includes(name) ? "daylight" : "nebula";
+      worlds[designKey(name)].group==="Earth" ? "daylight" : "nebula";
     await expect(canvas).toHaveAttribute("data-sky",sky);
     if (name==="Ocean") await expect(canvas).toHaveAttribute("data-shells",/^[1-9]/);
     await expect(canvas).toHaveAttribute("data-instances",/^[1-9]\d+$/);
     const {fastDesign,...rest}=await saved(page);
     expect(rest).toEqual(initial);
-    expect(fastDesign?.world).toBe(name.toLowerCase());
+    expect(fastDesign?.world).toBe(designKey(name));
   }
   await button(page,"Shuffle scenery").click();
   await page.getByRole("switch",{name:"Roadside"}).click();
@@ -1170,12 +1173,12 @@ test("generated landscapes follow every Fast Design offline and remember the con
   for (const name of [...SONG_DESIGNS.filter(s=>s!=="Ocean"),"Ocean"]) {
     await choose(name);
     await expect(button(page,"Generate terrain")).toHaveAttribute("aria-pressed","true");
-    await expect(canvas).toHaveAttribute("data-design",name.toLowerCase(),{timeout:30000});
+    await expect(canvas).toHaveAttribute("data-design",designKey(name),{timeout:30000});
     await expect(canvas).toHaveAttribute("data-terrain","ready");
     await expect(canvas).toHaveAttribute("data-instances",/^[1-9]\d+$/);
     const {fastDesign,...after}=await saved(page);
     expect(after).toEqual(before);
-    expect(fastDesign?.generated).toMatchObject({form:name.toLowerCase(),enabled:true});
+    expect(fastDesign?.generated).toMatchObject({form:designKey(name),enabled:true});
     if (name==="Space") await expect(page.getByLabel("Belt radius",{exact:true})).toBeVisible();
     if (name==="Favelas" || name==="Morocco") {
       const count=async ()=>Number(await canvas.getAttribute("data-instances"));

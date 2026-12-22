@@ -46,6 +46,29 @@
    }
   }
  },
+ "amalfi_circuit_test": {
+  "title": "Amalfi Circuit Test",
+  "about": "Amalfi circuit with changing widths round a mountain, the sea outside and stacked villages",
+  "song": {
+   "kind": "circuit", "design": "amalfi", "lanes": 4, "mixed_lanes": true, "setting": "100",
+   "analysis": {
+    "song_id": "map2lap-amalfi-circuit-test", "duration": 75, "window_dt": 3,
+    "energy": [0.35,0.42,0.5,0.9,0.7,0.4,0.38,0.68,0.8,0.9,0.65,0.3,0.7,0.4,0.3,0.5,0.7,0.9,0.58,0.69,0.82,0.6,0.47,0.35,0.4]
+   }
+  }
+ },
+ "amalfi_test": {
+  "title": "Amalfi Test",
+  "about": "Amalfi coast Route for AC rendering comparisons: cliff road, stacked village, lemon terraces and a rock tunnel",
+  "cameras": [300, 700, 1200, 1800, 2400, 3000],
+  "song": {
+   "kind": "route", "design": "amalfi", "lanes": 2, "setting": "100", "profile": "alpine",
+   "analysis": {
+    "song_id": "map2lap-amalfi-test", "duration": 120, "window_dt": 4,
+    "energy": [0.35,0.42,0.5,0.62,0.7,0.55,0.48,0.68,0.8,0.9,0.75,0.5,0.6,0.45,0.4,0.55,0.7,0.85,0.6,0.5,0.62,0.7,0.5,0.4,0.45,0.6,0.8,0.7,0.55,0.4]
+   }
+  }
+ },
  "favelas_circuit_test": {
   "title": "Favelas Circuit Test",
   "about": "Rio hillside Circuit with changing widths through the shopping streets",
@@ -65,6 +88,29 @@
    "kind": "route", "design": "favelas", "lanes": 2, "setting": "100", "profile": "mountain",
    "analysis": {
     "song_id": "map2lap-favelas-test", "duration": 120, "window_dt": 4,
+    "energy": [0.35,0.42,0.5,0.62,0.7,0.55,0.48,0.68,0.8,0.9,0.75,0.5,0.6,0.45,0.4,0.55,0.7,0.85,0.6,0.5,0.62,0.7,0.5,0.4,0.45,0.6,0.8,0.7,0.55,0.4]
+   }
+  }
+ },
+ "halong_circuit_test": {
+  "title": "Ha Long Circuit Test",
+  "about": "Ha Long coast circuit with changing widths, a waterfront village and limestone towers",
+  "song": {
+   "kind": "circuit", "design": "halong", "lanes": 4, "mixed_lanes": true, "setting": "100",
+   "analysis": {
+    "song_id": "map2lap-halong-circuit-test", "duration": 75, "window_dt": 3,
+    "energy": [0.35,0.42,0.5,0.9,0.7,0.4,0.38,0.68,0.8,0.9,0.65,0.3,0.7,0.4,0.3,0.5,0.7,0.9,0.58,0.69,0.82,0.6,0.47,0.35,0.4]
+   }
+  }
+ },
+ "halong_test": {
+  "title": "Ha Long Test",
+  "about": "Ha Long bay Route for AC rendering comparisons: village, rice terraces, towers and a rock arch",
+  "cameras": [300, 700, 1200, 1800, 2400, 3000],
+  "song": {
+   "kind": "route", "design": "halong", "lanes": 2, "setting": "100", "profile": "alpine",
+   "analysis": {
+    "song_id": "map2lap-halong-test", "duration": 120, "window_dt": 4,
     "energy": [0.35,0.42,0.5,0.62,0.7,0.55,0.48,0.68,0.8,0.9,0.75,0.5,0.6,0.45,0.4,0.55,0.7,0.85,0.6,0.5,0.62,0.7,0.5,0.4,0.45,0.6,0.8,0.7,0.55,0.4]
    }
   }
@@ -556,6 +602,40 @@
    "warp_m": 0,
    "max_warp": 0.02,
    "max_warp_at_m": 10135.0
+  }
+ },
+ "hakone_yumoto_test": {
+  "title": "Hakone Yumoto Test",
+  "about": "Japan: the shopping street of Hakone-Yumoto, shop signs in Japanese characters on both sides.",
+  "points": [
+   [
+    35.2338,
+    139.1085
+   ],
+   [
+    35.2322,
+    139.101
+   ]
+  ],
+  "width": 60.0,
+  "reference": {
+   "road_obstructions": 9,
+   "clearance_partial_m": 130.0,
+   "clearance_missing_m": 0.0,
+   "off_road_m": 0,
+   "over_deck_spots": 0,
+   "max_over_deck": 0.0,
+   "length_m": 926,
+   "over_05g_m": 24,
+   "lanes_over_05g_m": 77,
+   "max_g": 3.01,
+   "max_g_at_m": 815.0,
+   "edges_m": 5,
+   "transitions": 2,
+   "max_g_transition": 0.55,
+   "warp_m": 0,
+   "max_warp": 0.0,
+   "max_warp_at_m": 847.0
   }
  }
 }

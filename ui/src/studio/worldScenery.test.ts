@@ -3,13 +3,14 @@ import {medina,worldIds,type SongDesign} from "../designCatalog";
 import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
 import {worldDefaults,type GeneratedTerrain} from "./landscape";
 import {add,blank,movePoint,trace} from "./layout";
-import {profile} from "./profile";
+import {profile,setLevel} from "./profile";
 import {ribbon} from "./road";
 import {scenery,terrainSampler,type Placement} from "./scenery";
 import {worldModels,type ModelSizes} from "./sceneryCatalog";
 import {shapeTerrain,terrainSites} from "./terrain";
 import {planetField} from "./worldRelief";
 import {coastalWater} from "./harbour";
+import {effect} from "./designEffects";
 
 const plan=add(blank(),[{x:0,y:0},{x:350,y:0},{x:800,y:0}]);
 const path=trace(plan),road=ribbon(plan,path,profile(plan,path));
@@ -35,6 +36,89 @@ function landscape(world:SongDesign,params:Partial<GeneratedTerrain>={}) {
   };
   return {all,design,sample,group,distance,band,ground:terrainSampler(mesh),mesh,sites};
 }
+
+test("Ha Long floats its junks below the road and keeps the villages and animals on land",()=>{
+  const {mesh,ground,group,all,sample,sites}=landscape("halong");
+  const water=mesh.verges.find(v=>v.name==="halong_sea");
+  expect(water?.collision).toBe(false);
+  expect(water?.parts[0].material.name).toBe("halong_water");
+  const {tint,position}=water!.parts[0];
+  expect(tint?.length).toBe(4*position.length/3);
+  expect(new Set(tint!.filter((_,i)=>i%4===1)).size).toBeGreaterThan(30);
+  expect(position.every((n,i)=>i%3!==1 || n===mesh.sea)).toBe(true);
+  expect(mesh.sea).toBe(-5);
+  const boats=group(/^halong:junk/),karst=group(/^halong_karst:/);
+  expect(boats.length).toBeGreaterThan(0);
+  expect(karst.some(p=>p.h===mesh.sea)).toBe(true);
+  expect(boats.every(p=>p.h===mesh.sea && ground(p.x,p.z)!<p.h-1)).toBe(true);
+  expect(all.filter(p=>p.layer==="buildings" || p.layer==="animals" || p.layer==="vegetation")
+    .every(p=>ground(p.x,p.z)!>mesh.sea!)).toBe(true);
+  expect(sample({hidden:["props"]})).toEqual(all.filter(p=>p.layer!=="props"));
+  expect(sample({hidden:["rocks"]})).toEqual(all.filter(p=>p.layer!=="rocks"));
+  const bamboo=group(/^tree\/halong_bamboo$/);
+  expect(bamboo.length).toBeGreaterThan(0);
+  expect(bamboo.every(p=>p.scale*6>=8 && p.scale*6<=13 && sites.nearest(p.x,p.z).d>24)).toBe(true);
+  expect(group(/^tree\/halong_fan$/).length).toBeGreaterThan(0);
+  expect(sample({hidden:["vegetation"]})).toEqual(all.filter(p=>p.layer!=="vegetation"));
+  expect(all.every(p=>sites.nearest(p.x,p.z).d>0)).toBe(true);
+  expect(effect("halong:lamp")?.light).toBeDefined();
+  expect(effect("halong:lamp")?.offset).toHaveLength(3);
+  const flat=landscape("halong",{relief:0});
+  expect(flat.mesh.sea).toBeUndefined();
+  expect(flat.group(/^halong:junk/)).toEqual([]);
+});
+
+test("Amalfi keeps the sea on one side and its own trees, houses and boats on their respective surfaces",()=>{
+  const {mesh,group,all,sample,ground}=landscape("amalfi");
+  expect(mesh.sea).toBe(-19);
+  const sea=mesh.verges.find(v=>v.name==="amalfi_sea")!;
+  expect(sea.collision).toBe(false);
+  const {position,material}=sea.parts[0];
+  expect(material.name).toBe("amalfi_water");
+  expect(material.colour![2]).toBeGreaterThan(material.colour![1]);
+  // Right of a straight eastbound road is +Z. Sea triangles extend under
+  // the beach at the two ends, so test the exposed water along the road.
+  for (let x=0;x<=800;x+=25) {
+    expect(ground(x,180)!).toBeLessThan(mesh.sea!);
+    expect(ground(x,-180)!).toBeGreaterThan(mesh.sea!);
+  }
+  expect(position.every((n,i)=>i%3!==1 || n===mesh.sea)).toBe(true);
+  const boats=group(/^amalfi:(yacht|gozzo|runabout|ferry)/);
+  expect(boats.length).toBeGreaterThan(0);
+  expect(boats.every(p=>p.h===mesh.sea && ground(p.x,p.z)!<p.h)).toBe(true);
+  expect(group(/^tree\/amalfi_pine/).length).toBeGreaterThan(0);
+  expect(group(/^tree\/halong_/)).toEqual([]);
+  expect(sample({hidden:["props"]})).toEqual(all.filter(p=>p.layer!=="props"));
+  expect(effect("amalfi:lamp")?.offset).toHaveLength(3);
+  expect(landscape("amalfi",{relief:0}).mesh.sea).toBeUndefined();
+});
+
+test("Amalfi leaves the centre of a circuit on land in both directions",()=>{
+  const world="amalfi",generated={...worldDefaults(world),width:300};
+  const points=Array.from({length:12},(_,i)=>({x:210*Math.cos(i*Math.PI/6),y:210*Math.sin(i*Math.PI/6)}));
+  for (const nodes of [points,[...points].reverse()]) {
+    const plan=add({...blank(),closed:true},nodes),path=trace(plan);
+    const road=ribbon(plan,path,profile(plan,path));
+    const sites=terrainSites(road,generated.width,{...DEFAULT_DESIGN,world,generated,roadside:false});
+    const mesh=shapeTerrain(sites,generated),ground=terrainSampler(mesh);
+    expect(sites.coast?.open).toBe(false);
+    expect(ground(0,0)!).toBeGreaterThan(mesh.sea!);
+    for (const p of points) expect(ground(1.9*p.x,1.9*p.y)!).toBeLessThan(mesh.sea!);
+  }
+});
+
+test("Ha Long measures sea level from the lowest tilted edge and keeps the pit accessible",()=>{
+  const world="halong",generated=worldDefaults(world);
+  const banked=add(blank(),[{x:0,y:0},{x:330,y:0},{x:690,y:0}]);
+  for (const knot of banked.nodes) knot.bank=2;
+  const path=trace(banked),ribbon3d=ribbon(banked,path,profile(banked,path));
+  const sites=terrainSites(ribbon3d,generated.width,{...DEFAULT_DESIGN,world,generated});
+  const mesh=shapeTerrain(sites,generated);
+  expect(sites.course?.pit).toBeDefined();
+  expect(mesh.sea).toBeCloseTo(Math.min(...sites.points.map(p=>p.h))-5,4);
+  expect(mesh.sea).toBeLessThan(-5.8);
+  expect(mesh.verges.every(v=>v.parts.every(p=>!v.surface || p.position.every((y,i)=>i%3!==1 || y>mesh.sea!)))).toBe(true);
+});
 
 test("Space places a tilted belt on both sides beyond the deck and preserves a clear driving corridor",()=>{
   const {group,ground,distance,all}=landscape("space");
@@ -323,6 +407,114 @@ test("Jungle separates the near villages, forest floor and higher tree line",()=
   band(/^jungle:ridge$/,146,392);
 });
 
+test("Touge uses its cedar rows, roadside houses and local cars without moving hidden neighbours",()=>{
+  const {group,sample,all,sites}=landscape("touge");
+  const trees=group(/^tree\//);
+  expect(trees.length).toBeGreaterThan(300);
+  expect(trees.every(p=>sites.nearest(p.x,p.z).d>3)).toBe(true);
+  expect(group(/^tree\/fir$/).every(p=>p.scale*6>=21 && p.scale*6<=31)).toBe(true);
+  expect(group(/^touge:tofu$/)).toHaveLength(1);
+  expect(group(/^touge:(house|tofu|station|shrine)/).length).toBeGreaterThan(1);
+  expect(group(/^touge:coupe/).length).toBeGreaterThan(0);
+  expect(group(/^alpine_/)).toHaveLength(0);
+  expect(sample({hidden:["buildings"]})).toEqual(all.filter(p=>p.layer!=="buildings"));
+  expect(sample({hidden:["props"]})).toEqual(all.filter(p=>p.layer!=="props"));
+  expect(sample({},250).length).toBeLessThanOrEqual(250);
+});
+
+test("Touge puts mirrors and chevrons on the outside of tight bends",()=>{
+  const quarter=Array.from({length:5},(_,i)=>({x:330+42*Math.sin(i*Math.PI/8),y:42*(1-Math.cos(i*Math.PI/8))}));
+  const curve=add(blank(),[{x:0,y:0},{x:280,y:0},...quarter,{x:372,y:92},{x:372,y:300}]);
+  const path=trace(curve),route=ribbon(curve,path,profile(curve,path));
+  const generated={...worldDefaults("touge"),relief:0},design={...DEFAULT_DESIGN,world:"touge" as const,generated,roadside:false};
+  const sites=terrainSites(route,generated.width,design),mesh=shapeTerrain(sites,generated);
+  // The actual marker is 10 cm deep. The generic four-metre building
+  // stand-in would project into the lane and is deliberately rejected.
+  const markers:ModelSizes={...bank,"touge:mirror":{size:[1.84,3.47,.66],bottom:-.5}};
+  for (const turn of ["left","right"]) markers["touge:"+turn]={size:[.62,2.17,.1],bottom:-.5};
+  const items=scenery(sites,mesh,design,markers);
+  const arrows=items.filter(p=>p.key==="touge:right");
+  expect(arrows.length).toBeGreaterThan(0);
+  expect(items.some(p=>p.key==="touge:mirror")).toBe(true);
+  expect(arrows.every(p=>sites.nearest(p.x,p.z).d>0)).toBe(true);
+  expect(items.some(p=>p.key==="touge:left")).toBe(false);
+});
+
+test("Redwood seats its shallow buildings on a short base on sloping terrain",()=>{
+  const slopes=setLevel(plan,1,.4,20),line=trace(slopes);
+  const surface=ribbon(slopes,line,profile(slopes,line));
+  const generated=worldDefaults("redwood"),design={...DEFAULT_DESIGN,world:"redwood" as const,generated,roadside:true};
+  const sites=terrainSites(surface,generated.width,design),mesh=shapeTerrain(sites,generated);
+  const sizes={...bank};
+  for (const role of ["diner","shop","station","tenta","tentb","tentc"]) {
+    sizes["redwood_life:"+role]={size:[14,6,9],bottom:-.03};
+  }
+  const buildings=scenery(sites,mesh,design,sizes).filter(p=>p.layer==="buildings");
+  expect(buildings.some(p=>p.foundation && p.foundation<2)).toBe(true);
+});
+
+test("Redwood shares the original giant and its detailed trunk, reserves clearings for stops and elk",()=>{
+  const {all,group,distance,sample,sites}=landscape("redwood");
+  const giants=group(/^tree\/redwood_[a-d]$/);
+  expect(giants.length).toBeGreaterThan(100);
+  expect(giants.every(p=>distance(p)>3 && distance(p)<=430 && p.scale>=58/80 && p.scale<=92/80)).toBe(true);
+  const close=giants.filter(p=>distance(p)<62).map(({x,z,h,yaw,scale})=>[x,z,h,yaw,scale]);
+  expect(close.length).toBeGreaterThan(10);
+  expect(group(/^redwood:trunk/).map(({x,z,h,yaw,scale})=>[x,z,h,yaw,scale])).toEqual(close);
+  expect(group(/^tree\/redwood_fern/).length).toBeGreaterThan(10);
+  expect(group(/^redwood_life:(diner|station|shop|tent)/).length).toBeGreaterThan(0);
+  expect(group(/^redwood_elk:/).length).toBeGreaterThan(1);
+  expect(sample({hidden:["vegetation","animals"]})).toEqual(all.filter(p=>p.layer!=="vegetation" && p.layer!=="animals"));
+  expect(sample({},275).length).toBeLessThanOrEqual(275);
+  const runs=sites.streets!;
+  expect(new Set(runs.map(s=>s.finish))).toEqual(new Set([0,1,2,3]));
+  expect(runs.every(s=>s.at%16===0)).toBe(true);
+});
+
+test("Norway keeps the houses down by the road, trees below the bare tops and boulders off the verge",()=>{
+  const {band,group,distance,ground}=landscape("norway");
+  const homes=band(/^norway:(cottage|villa)/,5,60);
+  expect(homes.length).toBeGreaterThan(8);
+  expect(group(/^norway:church$/).length).toBeLessThanOrEqual(1);
+  band(/^norway:barn$/,20,130);
+  band(/^norway:boulders/,8,240);
+  const trees=group(/^tree\/norway_/);
+  expect(group(/^tree\/norway_birch$/).length).toBeGreaterThan(0);
+  expect(trees.length).toBeGreaterThan(100);
+  const soil={rock:0,meadow:0,forest:0,slope:0};
+  for (const p of trees) {
+    ground(p.x,p.z,soil);
+    expect(soil.rock).toBeLessThanOrEqual(.14);
+    expect(p.h).toBeLessThan(210);
+    expect(distance(p)).toBeLessThanOrEqual(420);
+  }
+});
+
+test("Norway fits its own lamps to the snowy banks and switches them independently",()=>{
+  const generated=worldDefaults("norway"),design={...DEFAULT_DESIGN,world:"norway" as const,generated,roadside:true};
+  const sites=terrainSites(road,generated.width,design),mesh=shapeTerrain(sites,generated);
+  const items=scenery(sites,mesh,design,bank);
+  const posts=items.filter(p=>p.key==="norway:lamppost");
+  expect(posts.length).toBeGreaterThan(0);
+  expect(posts.every(p=>p.layer==="lights" && sites.nearest(p.x,p.z).d>=1.8)).toBe(true);
+  expect(scenery(sites,mesh,{...design,hidden:["lights"]},bank)).toEqual(items.filter(p=>p.layer!=="lights"));
+});
+
+test("Norway uses its fjord and winter asphalt on a banked route",()=>{
+  const {mesh,group,ground,sites,sample,all}=landscape("norway");
+  expect(mesh.sea).toBe(-5);
+  const water=mesh.verges.find(v=>v.name==="norway_sea")!;
+  expect(water.collision).toBe(false);
+  expect(water.parts[0].material.name).toBe("norway_water");
+  const boats=group(/^norway:(sjark|rowboat|buoy|ship)/);
+  expect(boats.length).toBeGreaterThan(0);
+  expect(boats.every(p=>p.h===mesh.sea && ground(p.x,p.z)!<p.h-1)).toBe(true);
+  expect(sample({hidden:["props"]})).toEqual(all.filter(p=>p.layer!=="props"));
+  const runs=sites.streets!;
+  expect(new Set(runs.map(s=>s.finish))).toEqual(new Set([0,1,2,3]));
+  expect(runs.every(s=>s.at%16===0)).toBe(true);
+});
+
 test("Ocean puts kelp on shallow reefs and turns a school together above the seabed",()=>{
   const {band,group,ground,sample}=landscape("ocean");
   band(/^ocean:kelp$/,50,100);
@@ -340,8 +532,8 @@ test("Ocean puts kelp on shallow reefs and turns a school together above the sea
   }
 });
 
-test("generated placements use catalogued models, independent visibility and the existing memory budget",()=>{
-  for (const world of worldIds.filter(w=>w!=="alpine")) {
+for (const world of worldIds.filter(w=>w!=="alpine")) {
+  test(world+" uses catalogued models, independent visibility and the existing memory budget",()=>{
     const {all,sample}=landscape(world);
     const keys=worldModels(world);
     expect(all.length).toBeGreaterThan(20);
@@ -350,5 +542,5 @@ test("generated placements use catalogued models, independent visibility and the
     expect(sample({hidden:[hidden]})).toEqual(all.filter(p=>p.layer!==hidden));
     expect(sample({density:0})).toHaveLength(0);
     expect(sample({density:200},64).length).toBeLessThanOrEqual(64);
-  }
-});
+  });
+}

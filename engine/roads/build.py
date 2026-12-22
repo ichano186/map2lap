@@ -795,6 +795,7 @@ def write_tile(out_dir, vfs_dir, aid, tx, ty, chunks, walks=None, road_mesh=None
         boxes["walkcol"] = boxes["walk"]
     if bld is not None:             # buildings.road_tile: the tile's buildings, colliding ("bld")
         import buildings
+        import signscripts
         x0, y0, _, _ = tile_bbox(tx, ty)
         meshes = bld[0] if isinstance(bld[0], list) else [bld[0]]
         for k, mesh in enumerate(meshes[:BLD_PARTS_MAX]):   # under the engine's 16-bit index limit each
@@ -804,6 +805,9 @@ def write_tile(out_dir, vfs_dir, aid, tx, ty, chunks, walks=None, road_mesh=None
             if len(bld) > 3:
                 buildings.write_objects(os.path.join(out_dir, shape), mesh, bld[3][k])
             data[what] = {"shape": f"{vfs_dir}/{shape}", "pos": [x0, y0, 0.0]}
+            letters = signscripts.used(*mesh[1:5])
+            if letters:             # (the characters of its signs' names in other scripts)
+                data[what]["letters"] = letters
             boxes[what] = bld[1]
         if len(bld) > 2 and bld[2] is not None:     # the lean physics-only mesh (the drawn ones then only render)
             shape = f"bldcol_{aid}_{tx}_{ty}.cdae"

@@ -57,18 +57,26 @@ def _pilasters(name, top, base, along, drop, sign, slot, repeat):
     return obj_to_kn5.mesh_nodes(name+"_buttress", slot, False, points.reshape(-1, 3), uv.reshape(-1, 2)/repeat, tri)
 
 
-def wall(name, top, sign, grid, slot, repeat):
-    """Join top to the finished terrain on side sign. UVs follow horizontal metres and world height. Pure."""
+def wall(name, top, sign, grid, slot, repeat, spans=None):
+    """Join top to the finished terrain on side sign. UVs follow horizontal metres and world height. Pure.
+
+    spans: rows of top that a bridge carries, where the wall leaves a gap."""
     along = np.r_[0., np.linalg.norm(np.diff(top[:, ::2], axis=0), axis=1).cumsum()]
     base = np.minimum(top[:, 1]-.35, _foot(top, grid))
     points = np.repeat(top, 2, axis=0)
     points[1::2, 1] = base
     uv = np.column_stack((along.repeat(2), -points[:, 1]))/repeat
-    faces = (2*np.arange(len(top)-1)[:, None, None]+[[0, 1, 2], [1, 3, 2]]).reshape(-1, 3)
+    faces = (2*np.arange(len(top)-1)[:, None, None]+[[0, 1, 2], [1, 3, 2]])
+    if spans is not None:
+        faces = faces[~(spans[:-1] & spans[1:])]
+        base = np.where(spans, top[:, 1]-.35, base)
+    faces = faces.reshape(-1, 3)
     nodes = obj_to_kn5.mesh_nodes(name, slot, True, points, uv, faces if sign > 0 else faces[:, ::-1])
     if (top[:, 1]-base).max() > 3.:
         from track import songalpinefarm
         drop = top[:, 1]-songalpinefarm.height(*grid[:3], top[:, 0], top[:, 2])
+        if spans is not None:
+            drop = np.where(spans, 0., drop)
         nodes += _pilasters(name, top, base, along, drop, sign, slot, repeat)
     return nodes
 

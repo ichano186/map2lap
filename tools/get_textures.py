@@ -29,7 +29,18 @@ ALPINE = ("Grass004", "Ground112", "Ground048", "Planks037A",
           "Planks023A", "WoodSiding012", "Bricks096", "Bricks113A", "Plaster001", "PavingStones151", "Concrete034")
 EXTRA = ("_NormalDX.jpg", "_Displacement.jpg", "_AmbientOcclusion.jpg")
 # Photo scans of real rock faces 7 to 20 m wide, and an even asphalt 2 m wide.
-SCANS = ("marble_cliff_02", "marble_cliff_04", "marble_cliff_05", "marble_cliff_06", "asphalt_pit_lane")
+SCANS = ("marble_cliff_02", "marble_cliff_04", "marble_cliff_05", "marble_cliff_06", "asphalt_pit_lane",
+         "snow_02", "snow_03", "asphalt_snow",
+         # Ha Long: wet limestone, barrel tiles under moss, woven bamboo, painted boat planks, limewash and paddy mud.
+         "mossy_rock", "seaside_rock", "ceramic_roof_01", "clay_roof_tiles_02", "reed_roof_03", "worn_corrugated_iron",
+         "rusty_painted_metal", "distressed_painted_planks", "weathered_planks", "wood_cabinet_worn_long", "yellow_plaster",
+         "painted_plaster_wall", "worn_mossy_plasterwall", "bamboo_wall", "bamboo_wall_02", "painted_metal_shutter",
+         "brown_mud_02", "leafy_grass", "forest_leaves_02", "coral_stone_wall", "mossy_stone_wall",
+         # Amalfi: rubble and tower walls, barrel tiles, basalt fans, terracotta floors, beach pebbles, white stucco.
+         "stone_wall", "castle_wall_slates", "roof_tiles", "patterned_cobblestone", "terracotta_floor_tiles", "clean_pebbles",
+         "white_stucco_02",
+         # Redwood: the furrowed bark of a dawn redwood, needle litter with sticks, moss, a mossy log and river stone walls.
+         "metasequoia_bark", "forest_ground_04", "forrest_ground_01", "moss_wood")
 SCAN_MAPS = {"_Color.jpg": "Diffuse", "_NormalDX.jpg": "nor_dx"}
 SCAN_URL = "https://api.polyhaven.com/files/{}"
 URL = "https://ambientcg.com/get?file={}_2K-JPG.zip"

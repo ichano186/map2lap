@@ -8,7 +8,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from app.paths import ROOT
-from track import groundmaterial, songdesign
+from track import groundmaterial, songcache, songdesign
 
 # One texel per 8 mm grain at the track and per 19 mm pebble on the hills.
 RUNOFF_TILE, BANK_TILE = 16., 38.
@@ -98,6 +98,7 @@ def _jpeg(values):
 
 
 @lru_cache(maxsize=len(BEDS))
+@songcache.stored
 def _tiles(world):
     """Bake the close colour map and a neutral detail map once per planet."""
     source, base, accent = BEDS[world]
@@ -127,6 +128,7 @@ def snow_uv(points):
 
 
 @lru_cache(maxsize=1)
+@songcache.stored
 def icefall():
     """Wind-packed shelves and shaded gullies across a 200 m live hillside. Pure."""
     rng = np.random.default_rng(1287)

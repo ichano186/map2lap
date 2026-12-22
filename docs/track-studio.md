@@ -17,7 +17,9 @@ Both use the Editor's movement speed and scale travel with the visible span. Cam
 
 Save downloads the same JSON recipe as a `.m2l.json` file. The draft belongs to this browser and origin.
 On the first Studio visit after a page load, `offline.ts` gets both asset packs from the local Map2Lap app
-and keeps them in memory for the page lifetime. Drawing, switching designs, previewing and exporting GLB or
+and keeps them in memory for the page lifetime. The production build divides the two packs into files of
+at most 64 MiB. The browser joins them in manifest order before sharing the blobs with the two workers.
+Drawing, switching designs, previewing and exporting GLB or
 AC ZIP then work with the connection closed. A page reload needs the local app again. Direct installation
 sends the finished ZIP to the local app so it can write to the game's tracks directory.
 
@@ -220,7 +222,8 @@ from the road edges, including any pit apron, without changing the layout, eleva
   interpolates the authored road levels. Meadows extend to 120 m, then ridges, erosion channels and limestone
   steps rise beyond them. The default margin is 600 m. The seeded fields use world coordinates and the grid
   coarsens for long routes. This is a browser implementation with its own sampling and random sequence.
-- `worldRelief.ts` builds the Tijuca domes, High Atlas and sand waves, the five cliff planets, the reef and
+- `worldRelief.ts` builds the Tijuca domes, High Atlas and sand waves, the Norwegian snow mountains (without the
+  fjords and lakes of the Song world), the five cliff planets, the reef and
   basin in Ocean and the stepped city districts. `terrainCliffs.ts` refines steep faces before `terrainSkin.ts`
   computes the earth layers. The final triangle normals and soil weights control slope and vegetation.
   `planetColours.ts` uses the relief fields to locate salt, molten seams, ice fractures and fungal growth.
@@ -239,6 +242,25 @@ from the road edges, including any pit apron, without changing the layout, eleva
   `harbour.ts` finds a clear side of a Morocco road for a bay, checks both road edges and the pit,
   then shapes its beach before cliff refinement. A short road, narrow terrain or a tight loop may
   leave no safe site. The preview clips open water to the terrain outline.
+- `coast.ts` retains the nearest road row on the relief grid for coastal designs. In Ha Long the seaward
+  side changes between coves. Amalfi keeps one seaward bank, on the outside of a lap or the bow
+  of an open road. The sea stays below the lowest banked road and pit edge. Boat footprints
+  need enough water under the entire hull. Dry plots, vegetation and livestock use the carved ground.
+  At zero relief the sea and its boats disappear. The village surfaces (Ha Long concrete or Amalfi
+  basalt) and asphalt repairs use the same pavement rows as the rest of the route. The planting
+  rules include separate heights and proportions for the open shore and the inland forest.
+- `redwoodScenery.ts` uses the Song tree dimensions, species, stop layouts and shoulder width.
+  Glades drive both the moss layer and spacing of the trees. A close tree and its detailed lower
+  trunk share the original foot, angle and size. The drive-through trunk needs a gentle section
+  outside the pits with space for both roots. Norway and Redwood switch asphalt on whole repeats
+  and keep the original road mesh. Norway's sky reads the bounds of the edited layout and the
+  height of its fjord. The Studio water material draws the sea separately. The AC export uses Redwood's mist and sunbeams at the script's
+  neutral energy when there is no music.
+- `tougeScenery.ts` fits the Song shop, lookout and shrine groups to the existing ground before
+  planting the forest. The pass shares Alpine's five tree models and shoulder texture. The gutter
+  follows the bank down to its ten-centimetre channel. `streetEquipment.ts` checks the hillside
+  behind the rail for a long enough run to bury a wall or a framed cut. The AC night sky uses the
+  Song valley lights. The ordinary Studio instance loader supplies the local buildings and cars.
 - `alpineScenery.ts` fits farm walls to meadows, livestock to gentle grass and conifers to forest floor.
   `townScenery.ts` fits street fronts to chords of the banked edges. City uses a shared district field for
   the mix of shops and flats and the skyline behind them. Each grid lot is considered once, including
@@ -247,7 +269,8 @@ from the road edges, including any pit apron, without changing the layout, eleva
   `medinaScenery.ts` fits paired stalls to their shops, a second street row behind them and date groves
   on the approach. Hill villages grow out from high kasbahs. House plots are tested against the terrain
   along each wall and against neighbouring rotated footprints in `scenerySites.ts` and `scenery.ts`.
-  `jungleScenery.ts` fills forest clearings and shaded slopes.
+  `jungleScenery.ts` fills forest clearings and shaded slopes. `norwayScenery.ts` sets short rows of houses
+  along the road and spruce groves up to the tree line.
   `planetScenery.ts` and `oceanScenery.ts` check distance bands against the nearest part of the layout.
   A fish school shares a heading and clears the highest terrain or road under it as a group.
   Manual terrain retains its original placement rules.
@@ -317,7 +340,9 @@ starts enabled when the configured AC folder is available.
   Rail and tunnel collisions stay in the main KN5 even as scenery streams. `designEffects.ts` evaluates
   the catalogue's animation and light parameters. `app/studiodesign.py` supplies the trusted scripts and assets for each world.
   The export worker derives positions for local effects from the edited layout and retained objects.
-  House cells carry the authored pivot and room template for `map2lap_rooms.lua`. Wet roads share the
+  House cells carry the authored pivot and room template for `map2lap_rooms.lua`. The shape of the
+  window lattice and the share of lit rooms come from the same settings in the pack and in CSP.
+  Wet roads share the
   Song reflection shader through `map2lap_studiowet.lua`, which selects only the Studio driving surface.
   Morocco uses the water pass from the original surf script. Only the Studio cells load the buildings,
   boats and window templates.

@@ -4,8 +4,9 @@ import type {ModelSize} from "./sceneryCatalog";
 import type {ShellKit} from "./designShells";
 import type {InstanceCell} from "./sceneryBatches";
 
+interface RoomStyle {grid:boolean;share:number}
 export interface Kit {
-  models:Record<string,ModelSize & {parts:PackedPart[];windows?:PackedPart & {id:number}}>;
+  models:Record<string,ModelSize & {parts:PackedPart[];windows?:PackedPart & {id:number;windows:RoomStyle}}>;
   sheets:Record<string,Blob>;
   ground?:GroundKit;
   roads?:RoadKit;
@@ -19,6 +20,8 @@ export interface Paint {
   /** One source sheet can supply the original roadside colour and a neutral terrain detail. */
   source?:string;
   openSea?:boolean;
+  sea?:boolean;
+  windows?:RoomStyle;
   layers?:{width:number;height:number;tiles:SurfaceTile[]};
 }
 export interface Part {
@@ -67,14 +70,14 @@ function podium():Part {
 
 /** Blender has no simulation clock. Keep a stable selection of lit panes
  * on one independently editable emissive material per type of light. Pure. */
-function litRooms(part:Part,rio:boolean,id:number):Part[] {
+function litRooms(part:Part,id:number,{grid,share}:RoomStyle):Part[] {
   const warm:number[]=[],cool:number[]=[];
   const seed=1+(id*73+(id*id%101)*31)%256;
   for (let k=0;k<part.indices.length;k+=3) {
     const room=Math.floor(part.uv[2*part.indices[k]]);
     const h=((room+7)*seed+(room*room+11)*13)%257;
-    if (h>=(rio ? 51 : 90)) continue;
-    const target=rio && h%5===1 ? cool : warm;
+    if (h>=share) continue;
+    const target=grid && h%5===1 ? cool : warm;
     target.push(part.indices[k],part.indices[k+1],part.indices[k+2]);
   }
   const result:Part[]=[];
@@ -95,7 +98,7 @@ export function modelParts(kit:Kit,key:string,format:"ac"|"glb"|"preview"="ac") 
   if (glass && format!=="ac") {
     const pane=decode(glass);
     if (format==="preview") parts.push(pane);
-    else parts.push(...litRooms(pane,key.startsWith("favelas:"),glass.id));
+    else parts.push(...litRooms(pane,glass.id,glass.windows));
   }
   if (key==="alpine_grandstand") for (const part of parts) {
     if (part.material.name==="banner") part.material={name:"Grandstand",texture:"title_stand"};

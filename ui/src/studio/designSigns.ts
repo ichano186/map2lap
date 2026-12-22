@@ -1,6 +1,7 @@
 import {dimensions,gates,worlds,type SongDesign} from "../designCatalog";
 import {roadAt,type Course,type Frame} from "./designCourse";
 import type {Shell} from "./designShells";
+import rules from "./songRules.json";
 import type {Paint} from "./model";
 
 /** Give the driver 16 m ahead of the line to see the lights, like songjet. Short stages keep
@@ -31,26 +32,34 @@ function rectangle(w:number,bottom:number,top:number) {
   return [-w,bottom,w,bottom,w,top,-w,top];
 }
 
-/** Reuse the sockets of the four original timing assemblies. Each red lens is a distinct AC
+/** The Touge post stands in the middle of the service shelf behind the drain. Pure. */
+export function streetSpan(f:Frame,gate:string) {
+  return f.half+(gate==="touge" ? rules.shoulder+rules.touge.gutter+rules.touge.shelf/2 : 2.6);
+}
+
+/** Reuse the sockets of the original timing assemblies. Each red lens is a distinct AC
  * material so the game can light it independently during a race start. Pure. */
 export function signs(course:Course):Shell[] {
   const output:Shell[]=[],{world}=course;
-  const {gate}=worlds[world],alpine=gate==="alpine",street=gate==="beco" || gate==="medina";
+  const {gate}=worlds[world],alpine=gate==="alpine" || gate==="redwood",street=gate==="beco" || gate==="touge" || gate==="medina",teak=gate==="halong" || gate==="amalfi";
+  const norway=gate==="norway",redwood=gate==="redwood";
   for (const {f,finish} of gateSites(course)) {
     const texture=finish ? "title_finish" : "title_start";
-    const scale=gate==="medina" ? Math.max(1,(f.half+1)/6) : (f.half+2.6)/10;
+    const scale=gate==="medina" ? Math.max(1,(f.half+1)/6) : streetSpan(f,gate)/10;
     const jet=(f.half+2)/8;
-    const rect=alpine ? rectangle(3.5,4.3,5.6) : street ? rectangle(5.15*scale,6.6,8.3) :
+    const rect=redwood ? finish ? rectangle(3.86*(f.half+3.2)/10,5.44,6.92) : rectangle(4.3,4.44,6.1) :
+      alpine ? rectangle(3.5,4.3,5.6) : norway ? finish ? rectangle(3.2,6.2,7.9) : rectangle(3.8,7.02,9.02) : street ? rectangle(5.15*scale,6.6,8.3) :
+      teak ? rectangle(.62*(f.half+2.5),6.38,8.08) :
       rectangle(4.355*jet,5.41,7.53);
-    const depth=alpine ? .064 : street ? 1.08 : .01;
-    const emissive=alpine || street ? undefined : [1.32,1.32,1.48];
+    const depth=redwood ? finish ? .78 : .1 : alpine ? .064 : norway ? finish ? .56 : 1.63 : street ? 1.08 : teak ? .28 : .01;
+    const emissive=alpine || street || teak || norway ? undefined : [1.32,1.32,1.48];
     output.push(panel(f,"studio_"+texture,rect,depth,{name:texture,texture,emissive}));
     if (finish) continue;
-    const step=alpine ? .36 : street ? .78*scale : .95*jet;
-    const radius=alpine ? .13 : Math.min(.255,step*.33);
-    const height=alpine ? 3.75 : street ? 6.12 : 5.84;
-    const front=alpine ? .16 : street ? 1.10 : .03;
-    if (alpine || street) {
+    const step=alpine ? .36 : norway ? .72 : street ? .78*scale : teak ? .577 : .95*jet;
+    const radius=alpine ? .13 : norway ? .26 : teak ? .23 : Math.min(.255,step*.33);
+    const height=alpine ? 3.75 : norway ? 5.88 : street ? 6.12 : teak ? 5.5 : 5.84;
+    const front=alpine ? .16 : norway ? 1.31 : street ? 1.10 : teak ? .33 : .03;
+    if (alpine && !redwood || street) {
       const backing=rectangle(step*3.2,height-radius*1.5,height+radius*1.5);
       output.push(panel(f,"studio_signal_panel",backing,front-.012,{name:"Signal panel",colour:[.012,.013,.018,1]}));
     }

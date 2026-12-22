@@ -65,6 +65,21 @@ class SeasonTest(unittest.TestCase):
             self.assertNotEqual(updated[1000], custom[1000])
             self.assertEqual((trees / updated[1000]).read_bytes(), foreign.read_bytes())
 
+    def test_play_replaces_a_model_that_csp_left_half_written(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            trees = Path(temporary) / 'extension/trees'
+            trees.mkdir(parents=True)
+            (trees / 'broadleaf.bin').write_bytes(treefx.bin_bytes('broadleaf'))
+            (trees / 'alpine_fir.bin').write_bytes(treefx.without_spots(treefx.bin_bytes('alpine_fir')))
+            (trees / 'trees.txt').write_text('tree: broadleaf.bin; pos=1,2,3\n' * 1001 + 'tree: alpine_fir.bin; pos=1,2,3\n')
+            seasons.install(temporary)
+            models = {path: path.read_bytes() for path in trees.glob('m2l_runtime_*')}
+            self.assertEqual(len(models), 3)            # the broadleaf, its second batch and the fir
+            for path, raw in models.items():
+                path.write_bytes(raw[:66])
+            seasons.install(temporary)
+            self.assertEqual({path: path.read_bytes() for path in models}, models)
+
     def test_play_keeps_the_alpine_trees_without_spots_and_in_their_greens(self):
         import re
         import zipfile

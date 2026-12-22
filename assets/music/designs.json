@@ -586,6 +586,72 @@
         "breeds": ["fleck", "braun", "pinz"]
       }
     },
+    "amalfi": {
+      "name": "Amalfi",
+      "group": "Earth",
+      "library": ["amalfi", "amalfi_rail", "amalfi_pine.bin", "amalfi_cypress.bin", "amalfi_olive.bin",
+                  "amalfi_macchia.bin", "amalfi_broom.bin", "amalfi_oleander.bin", "amalfi_pear.bin", "amalfi_agave.bin"],
+      "sky": null,
+      "illustration": {
+        "shape": "amalfi",
+        "colours": ["#e89a5c", "#ffe3a8", "#c08a6a", "#8f9a5a", "#2a4a5e", "#fff0c4"]
+      },
+      "road": {"material": "amalfi", "wet": false, "gravel": "gravel"},
+      "terrain": {
+        "builder": "costiera",
+        "palette": ["#1b4d74", "#a99a58", "#b3a58c", "#c9b48c"],
+        "layers": {
+          "R": ["Grass004", "amalfi_grass", 2.4, [[124, 118, 68], 0.5, 0.9, 0.3]],
+          "G": ["marble_cliff_05", "amalfi_rock", 30.0, [[172, 156, 130], 0.28, 1.15, 0.4]],
+          "B": ["clean_pebbles", "amalfi_pebbles", 2.6, [[208, 200, 184], 0.3, 0.9, 0.3]],
+          "A": ["Ground048", "amalfi_macchia_floor", 4.0, [[88, 88, 50], 0.45, 0.95, 0.35]]
+        },
+        "cliffStyle": "slabs"
+      },
+      "gate": "amalfi",
+      "pit": "amalfi",
+      "stand": "grandstand",
+      "rail": "amalfi_rail:amalfi",
+      "lamp": "amalfi:lamp",
+      "structures": {"type": "none"},
+      "effects": {"studio": [], "song": ["amalfi"]},
+      "layers": [
+        {
+          "kind": "front",
+          "spacing": 13,
+          "models": [
+            "amalfi:casa1", "amalfi:casa2", "amalfi:casa3", "amalfi:casa5", "amalfi:casa6", "amalfi:casa7", "amalfi:casa9",
+            "amalfi:casa10", "amalfi:casa11"
+          ]
+        },
+        {
+          "kind": "building",
+          "spacing": 70,
+          "models": ["amalfi:casa4", "amalfi:casa8", "amalfi:casa12", "amalfi:church", "amalfi:hotel", "amalfi:tower1"]
+        },
+        {
+          "kind": "building",
+          "spacing": 150,
+          "scale": 0.45,
+          "models": ["halong_karst:stack", "halong_karst:needle", "halong_karst:fin"]
+        },
+        {
+          "kind": "verge",
+          "spacing": 34,
+          "models": [
+            "amalfi:stand1", "amalfi:cinquecento1", "amalfi:vespa1", "amalfi:stand2", "amalfi:shrine", "amalfi:ape1",
+            "amalfi:vespa2", "amalfi:cinquecento2"
+          ]
+        },
+        {"kind": "grove", "spacing": 19, "models": ["tree/amalfi_pine", "tree/amalfi_cypress", "tree/amalfi_olive"]},
+        {
+          "kind": "grove",
+          "spacing": 13,
+          "models": ["tree/amalfi_macchia", "tree/amalfi_broom", "tree/amalfi_oleander", "tree/amalfi_pear", "tree/amalfi_agave"]
+        }
+      ],
+      "subjects": {"rocks": ["halong_karst:stack", "halong_karst:needle", "halong_karst:fin"]}
+    },
     "favelas": {
       "name": "Favelas",
       "group": "Earth",
@@ -658,6 +724,72 @@
         "understory": [["jungle_bush", 1.2, 2.8], ["shrub_flowers", 0.9, 2.0], ["rio_banana", 2.8, 5.2]]
       }
     },
+    "halong": {
+      "name": "Ha Long",
+      "group": "Earth",
+      "library": ["halong", "halong_karst", "halong_rail", "halong_buffalograze", "halong_buffalolie",
+                  "halong_buffalostand", "halong_bamboo.bin", "halong_bush.bin", "halong_fan.bin"],
+      "sky": null,
+      "illustration": {
+        "shape": "halong",
+        "colours": ["#4f9fc0", "#e6f3e4", "#8fb3b0", "#4d7f6c", "#1f4b43", "#d8412f"]
+      },
+      "road": {"material": "halong", "wet": false, "gravel": "gravel"},
+      "terrain": {
+        "builder": "karst",
+        "palette": ["#1f6f66", "#8fae4c", "#8b8a7e", "#b0987a"],
+        "layers": {
+          "R": ["Grass004", "halong_grass", 2.4, [[74, 91, 44], 0.7, 0.9, 0.35]],
+          "G": ["marble_cliff_05", "halong_rock", 30.0, [[126, 126, 116], 0.25, 1.2, 0.4]],
+          "B": ["Ground112", "halong_shore", 6.0, [[138, 118, 92], 0.4, 0.85, 0.25]],
+          "A": ["Ground048", "halong_jungle", 4.0, [[58, 80, 42], 0.45, 0.95, 0.35]]
+        },
+        "cliffStyle": "slabs"
+      },
+      "gate": "halong",
+      "pit": "halong",
+      "stand": "grandstand",
+      "rail": "halong_rail:halong",
+      "lamp": "halong:lamp",
+      "structures": {"type": "none"},
+      "effects": {"studio": [], "song": ["halong"]},
+      "layers": [
+        {
+          "kind": "building",
+          "spacing": 62,
+          "scale": 0.6,
+          "models": ["halong_karst:dome", "halong_karst:stack", "halong_karst:needle", "halong_karst:fin"]
+        },
+        {
+          "kind": "building",
+          "spacing": 120,
+          "models": ["halong:pagoda", "halong:temple", "halong:stilt1", "halong:stilt2"]
+        },
+        {
+          "kind": "front",
+          "spacing": 16,
+          "models": [
+            "halong:tube1", "halong:tube2", "halong:merchant1", "halong:tube3", "halong:tube4", "halong:merchant2",
+            "halong:tube5", "halong:merchant3", "halong:tube6", "halong:merchant4"
+          ]
+        },
+        {
+          "kind": "verge",
+          "spacing": 40,
+          "models": ["halong:stall1", "halong:stall2", "halong:stall3", "halong:stall4", "halong:shrine"]
+        },
+        {
+          "kind": "pasture",
+          "spacing": 90,
+          "models": ["halong_buffalograze", "halong_buffalostand", "halong_buffalolie"]
+        },
+        {"kind": "grove", "spacing": 22, "scale": 0.6, "models": ["rainforest:palm", "rainforest:treefern"]}
+      ],
+      "subjects": {
+        "rocks": ["halong_karst:dome", "halong_karst:stack", "halong_karst:needle", "halong_karst:fin"]
+      },
+      "herd": {"min": 2, "max": 5, "maxSlope": 0.12}
+    },
     "morocco": {
       "name": "Morocco",
       "group": "Earth",
@@ -726,9 +858,131 @@
         "cool": ["blue", "indigo", "rif", "azure", "mint", "citrus", "peach", "dar"],
         "stalls": ["rugs", "spices", "ceramics", "produce"]
       }
+    },
+    "norway": {
+      "name": "Norway",
+      "library": ["norway", "norway_gate", "norway_pitlane", "norway_pitstand", "norway_pitwall",
+                  "norway_birch.bin", "norway_spruce.bin", "norway_spruceb.bin"],
+      "group": "Earth",
+      "sky": null,
+      "illustration": {"shape": "norway", "colours": ["#16324f", "#6fd6b4", "#3d5a78", "#a93a2c", "#0d1e30", "#e8f1fa"]},
+      "road": {"material": "norway", "wet": false, "gravel": "gravel"},
+      "terrain": {
+        "textureSlot": 11,
+        "builder": "norway",
+        "palette": ["#dfe8f2", "#a9bccf", "#3c4450", "#6d7a86"],
+        "layers": {
+          "R": ["snow_02", "norway_snow", 4.0, [[176, 184, 196], 0.25, 1.0, 0.6]],
+          "G": ["marble_cliff_05", "norway_rock", 34.0, [[72, 76, 84], 0.2, 1.1, 0.35]],
+          "B": ["Ground112", "norway_shingle", 6.0, [[58, 61, 66], 0.2, 0.8, 0.2]],
+          "A": ["snow_03", "norway_thin", 5.0, [[146, 152, 162], 0.35, 1.0, 0.4]]
+        },
+        "cliffStyle": "slabs"
+      },
+      "gate": "norway",
+      "pit": "norway",
+      "stand": "grandstand",
+      "rail": "norway:rail",
+      "lamp": "norway:lamppost",
+      "structures": {"type": "none"},
+      "effects": {"studio": ["norwaysky"], "source": "map2lap_norwaysky.json", "song": ["norway", "norwaysky"]},
+      "layers": [
+        {"kind": "building", "spacing": 230, "models": ["norway:church", "norway:barn"]},
+        {"kind": "front", "spacing": 46, "models": ["norway:cottagea", "norway:cottageb", "norway:cottagec", "norway:cottaged", "norway:villa"]},
+        {"kind": "building", "spacing": 84, "models": ["norway:cottagec", "norway:barn", "norway:cottagea", "norway:villa"]},
+        {"kind": "grove", "spacing": 15, "scale": 0.72, "models": ["tree/norway_spruce", "tree/norway_spruceb", "tree/norway_birch"]},
+        {"kind": "stone", "spacing": 30, "scale": 1.3, "models": ["norway:boulders0", "norway:boulders1", "norway:boulders2", "norway:cairn"]},
+        {"kind": "verge", "spacing": 58, "models": ["norway:rack", "norway:snowman", "norway:signnorth", "norway:flagpole", "norway:stack"]}
+      ]
+    },
+    "redwood": {
+      "name": "Redwood",
+      "library": ["redwood", "redwood_life", "redwood_elk", "redwood_gate", "redwood_pitlane", "redwood_pitstand", "redwood_pitwall",
+                  "redwood_a.bin", "redwood_b.bin", "redwood_c.bin", "redwood_d.bin", "redwood_crown.bin", "redwood_fern.bin"],
+      "group": "Earth",
+      "sky": null,
+      "illustration": {
+        "shape": "redwood",
+        "colours": ["#7d9c9a", "#ffe9b8", "#8fa39a", "#55705c", "#4a2418", "#fff0c0"]
+      },
+      "road": {"material": "redwood", "wet": false, "gravel": "gravel"},
+      "terrain": {
+        "textureSlot": 12,
+        "builder": "redwood",
+        "palette": ["#2b3a22", "#6f7a3c", "#6b4a35", "#8a6a4c"],
+        "layers": {
+          "R": ["forrest_ground_01", "redwood_moss", 4.0, [[84, 86, 46], 0.8, 0.9, 0.3]],
+          "G": ["marble_cliff_05", "redwood_rock", 30.0, [[104, 99, 88], 0.25, 1.15, 0.4]],
+          "B": ["Ground048", "redwood_duff", 4.0, [[92, 66, 44], 0.6, 0.9, 0.3]],
+          "A": ["forest_ground_04", "redwood_litter", 5.0, [[104, 74, 50], 0.6, 0.9, 0.3]]
+        },
+        "cliffStyle": "slabs"
+      },
+      "gate": "redwood",
+      "pit": "redwood",
+      "stand": "grandstand",
+      "rail": "redwood:barrier",
+      "structures": {"type": "none"},
+      "effects": {"studio": ["redwoodair"], "song": ["redwood", "redwoodair"]},
+      "herd": {"min": 3, "max": 8, "maxSlope": 0.18},
+      "layers": [
+        {"kind": "building", "spacing": 300, "models": ["redwood_life:diner", "redwood_life:station", "redwood_life:shop",
+          "redwood_life:tenta", "redwood_life:tentb", "redwood_life:tentc", "redwood_life:canopy"]},
+        {"kind": "pasture", "spacing": 440, "models": ["redwood_elk:elkstand", "redwood_elk:elkgraze", "redwood_elk:elklie",
+          "redwood_elk:bullstand", "redwood_elk:bullgraze"]},
+        {"kind": "grove", "spacing": 14, "models": ["tree/redwood_a", "tree/redwood_b", "tree/redwood_c", "tree/redwood_d"]},
+        {"kind": "grove", "spacing": 13, "models": ["tree/spruce", "tree/firb", "tree/maple", "tree/redwood_fern"]},
+        {"kind": "grove", "spacing": 90, "models": ["redwood:stump", "redwood:stumpb", "redwood:stumpc", "redwood:sawna", "redwood:sawnb",
+          "redwood:fallen", "redwood:fallenb", "redwood:fallenc", "redwood_life:snaga", "redwood_life:snagb", "redwood_life:snagc"]},
+        {"kind": "verge", "spacing": 115, "models": ["redwood_life:signelk", "redwood_life:signpond", "redwood_life:signburn"]}
+      ]
+    },
+    "touge": {
+      "name": "Touge",
+      "library": ["touge"],
+      "group": "Earth",
+      "sky": null,
+      "illustration": {
+        "shape": "touge",
+        "colours": ["#0b1636", "#33508a", "#24406b", "#16304c", "#081420", "#ffd98a"]
+      },
+      "road": {"material": "touge", "shoulder": "alpine", "wet": false, "gravel": "gravel"},
+      "terrain": {
+        "textureSlot": 13,
+        "builder": "touge",
+        "palette": ["#14261f", "#3d5a38", "#5a5a55", "#5d5140"],
+        "layers": {
+          "R": ["Grass004", "touge_verge", 3.0, [[70, 84, 42], 0.7, 0.85, 0.3]],
+          "G": ["marble_cliff_05", "touge_rock", 30.0, [[92, 90, 84], 0.25, 1.15, 0.4]],
+          "B": ["Ground112", "touge_earth", 6.0, [[92, 76, 56], 0.5, 0.9, 0.3]],
+          "A": ["Ground048", "touge_forest", 4.0, [[66, 56, 38], 0.6, 0.9, 0.3]]
+        },
+        "cliffStyle": "slabs"
+      },
+      "gate": "touge",
+      "pit": "touge",
+      "stand": "grandstand",
+      "rail": "streets:favelas",
+      "roadsideRail": "touge:rail",
+      "lamp": "touge:pole",
+      "structures": {"type": "none", "models": ["touge:raillong", "touge:wall", "touge:walllong", "touge:frame", "touge:framelong"]},
+      "effects": {"studio": ["tougesky"], "song": ["touge", "tougesky"]},
+      "layers": [
+        {"kind": "grove", "spacing": 6, "models": ["tree/fir", "tree/firb", "tree/spruce", "tree/maple", "tree/ash"]},
+        {"kind": "building", "spacing": 165, "models": ["touge:tofu", "touge:housea", "touge:houseb", "touge:housec", "touge:shrine", "touge:torii", "touge:station"]},
+        {"kind": "verge", "spacing": 80, "models": ["touge:bend", "touge:mirror", "touge:left", "touge:right", "touge:limit", "touge:pass",
+          "touge:rest", "touge:oden", "touge:soba", "touge:lantern", "touge:drinks", "touge:coupea", "touge:coupeb",
+          "touge:coupec", "touge:couped", "touge:crowda", "touge:crowdb", "touge:crowdc"]}
+      ]
     }
   },
   "gates": {
+    "norway": {
+      "models": ["norway_gate:startleg", "norway_gate:startbeam", "norway_gate:startsign", "norway_gate:finishleg", "norway_gate:finishbeam", "norway_gate:finishsign"],
+      "start": "START",
+      "finish": "MÅL",
+      "colour": "#7c1f1c"
+    },
     "jet": {"models": ["jet:case", "jet:rotor"], "start": "START", "finish": "FINISH", "colour": "#102040"},
     "alpine": {
       "models": ["alpine_gate:tower", "alpine_gate:beam", "alpine_gate:board"],
@@ -747,13 +1001,22 @@
       "start": "DÉPART",
       "finish": "ARRIVÉE",
       "colour": "#0b424a"
-    }
+    },
+    "halong": {"models": ["halong:timing"], "start": "XUẤT PHÁT", "finish": "ĐÍCH", "colour": "#7a1814"},
+    "amalfi": {"models": ["amalfi:timing"], "start": "PARTENZA", "finish": "TRAGUARDO", "colour": "#1c468a"},
+    "redwood": {"models": ["redwood_gate:startleg", "redwood_gate:startbeam", "redwood_gate:startsign", "redwood_gate:finishleg", "redwood_gate:finishbeam"], "start": "START", "finish": "FINISH", "colour": "#4a2f1c"},
+    "touge": {"models": ["touge:gatepost", "touge:gatespan"], "start": "START", "finish": "GOAL", "colour": "#124296"}
   },
   "pits": {
+    "norway": {"garage": "norway_pitlane:pair", "wall": "norway_pitwall", "slots": 2, "side": "norway_pitstand"},
     "standard": {"garage": "pitlane:pair", "wall": "pitwall", "slots": 2},
     "alpine": {"garage": "alpine_pitlane:pair", "wall": "alpine_pitwall", "slots": 2, "side": "alpine_pitstand"},
     "beco": {"garage": "beco:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"},
-    "medina": {"garage": "medina:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"}
+    "medina": {"garage": "medina:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"},
+    "halong": {"garage": "halong:garage1", "wall": "pitwall", "slots": 1},
+    "amalfi": {"garage": "amalfi:garage1", "wall": "pitwall", "slots": 1},
+    "redwood": {"garage": "redwood_pitlane:pair", "wall": "redwood_pitwall", "slots": 2, "side": "redwood_pitstand"},
+    "touge": {"garage": "touge:garage", "wall": "pitwall", "slots": 1}
   },
   "cliffStyles": {
     "bands": ["marble_cliff_06", 34.0, [[143, 136, 124], 0.35, 1.3, 1.2], 0.13],
@@ -796,6 +1059,12 @@
     {"models": ["alpine_balloon"], "motion": [1, 24, 0, 0.13, 2.8, 4, 0, 0, 0]},
     {"models": ["alpine_buzzard", "alpine_glider"], "motion": [2, 12, 0, 0.22, 1.4, 11, 0, 0, 0]},
     {"models": ["streets:rio_post", "streets:medina_post"], "light": [5.7, 3.8, 2.1, 0.9, 24]},
+    {"models": ["touge:pole"], "light": [8.4, 6, 3.48, 1.32, 27]},
+    {"models": ["touge:garage", "touge:drinks"], "light": [2.4, 3.44, 3.76, 4, 15]},
+    {"models": ["touge:tofu", "touge:shrine", "touge:lantern"], "light": [2.3, 3.2, 2.3, 1.34, 11]},
+    {"models": ["norway:lamppost"], "light": [7.46, 4.5, 3.24, 1.71, 26]},
+    {"models": ["halong:lamp"], "light": [2.6, 4, 2.2, 0.96, 16]},
+    {"models": ["amalfi:lamp"], "light": [2.6, 4, 2.88, 1.68, 16]},
     {"models": ["streets:sconce", "medina:lantern"], "light": [1, 2.4, 1.25, 0.4, 13]}
   ]
 }

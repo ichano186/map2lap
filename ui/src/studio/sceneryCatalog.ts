@@ -1,4 +1,5 @@
-import {jungle,ocean} from "./songRules.json";
+import {jungle,ocean,redwood} from "./songRules.json";
+import {boats,coastalPlants} from "./coast";
 import {gates,pits,tijuca,worldIds,worlds,type Kind,type SongDesign} from "../designCatalog";
 
 export type {Kind};
@@ -21,8 +22,8 @@ export function runoffKeys(world:SongDesign,role:string,count:number) {
 }
 
 export function railOptions(world:SongDesign) {
-  const {rail,barriers,firstBarrier=0}=worlds[world];
-  if (!barriers) return [[rail!]];
+  const {rail,roadsideRail,barriers,firstBarrier=0}=worlds[world];
+  if (!barriers) return [[roadsideRail ?? rail!]];
   // A seeded Studio layout can start with the other style than the Song generator.
   return [firstBarrier,1-firstBarrier].map(i=>[1,2,3,"cap"].map(n=>"barriers:"+world+"_"+barriers[i]+"_"+n));
 }
@@ -48,15 +49,20 @@ export function accessRail(world:SongDesign) {
  * use their original TreeFX names for the kit, the switches and export. Pure. */
 export const treeKey=(role:string)=>"tree/"+role.replace(/^alpine_/,"");
 export function forestModels(world:SongDesign) {
+  if (world==="redwood") return [...redwood.trunks.map(role=>"redwood:"+role),
+    treeKey(String(redwood.nearFir[0])),"redwood:arch","redwood:archb","tree/redwood_crown"];
   if (world==="jungle") return jungle.map(({role})=>"jungle:"+role);
   if (world==="favelas") return [...tijuca.canopy,...tijuca.understory].map(([role])=>treeKey(role));
   if (world==="morocco") return ["atlas_date","atlas_dateb","olive","acacia","dry_shrub"].map(treeKey);
-  return [];
+  return coastalPlants(world).map(p=>treeKey(p.role));
 }
 
 export function railModel(key:string,world:SongDesign) {
+  if (world==="touge" && worlds[world].structures.models?.includes(key)) return true;
   return key===SCENERY[world].rail || key===accessRail(world) || key.startsWith("barriers:") || key===pits[worlds[world].pit].wall;
 }
+
+export const stopModels=new Set(Object.values(redwood.stops).flat().map(([role])=>"redwood_life:"+role));
 
 /** Collect the same dependencies for the offline packer, preview and exporter. Pure. */
 export function worldModels(world:SongDesign) {
@@ -72,6 +78,8 @@ export function worldModels(world:SongDesign) {
   for (const key of [side,work,stand,lamp]) if (key) keys.add(key);
   if (world==="ocean") for (const {role} of ocean) keys.add("ocean:"+role);
   if (world==="morocco") keys.add("medina:boat");
+  if (world==="redwood") for (const key of stopModels) keys.add(key);
+  for (const key of boats(world)) keys.add(key);
   for (const key of forestModels(world)) keys.add(key);
   return keys;
 }
