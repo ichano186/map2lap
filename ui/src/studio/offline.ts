@@ -1,0 +1,30 @@
+import type {StudioPacks} from "./workerKit";
+
+declare const STUDIO_PACKS:Record<keyof StudioPacks,string>;
+let packs:StudioPacks|undefined;
+let preparing:Promise<void>|undefined;
+
+async function fetchPack(source:string) {
+  const response=await fetch(source);
+  if (!response.ok) throw new Error("Could not load Track Studio models.");
+  return response.blob();
+}
+
+/** Cache the two files once for offline use. The main thread never unpacks a model or image. */
+export function prepareStudio() {
+  const sources=typeof STUDIO_PACKS==="undefined" ?
+    {models:"/studio-models.bin",textures:"/studio-textures.bin"} : STUDIO_PACKS;
+  return preparing ??= Promise.all([fetchPack(sources.models),fetchPack(sources.textures)])
+    .then(([models,textures])=>{ packs={models,textures}; })
+    .catch(error=>{ preparing=undefined; throw error; });
+}
+
+export function studioWorker(kind:"terrain"|"export",source?:string) {
+  if (!packs) throw new Error("Track Studio models have not loaded.");
+  const url=source ? URL.createObjectURL(new Blob([source],{type:"text/javascript"})) : "/src/studio/"+kind+".worker.js";
+  try {
+    const worker=new Worker(url,{type:"module"});
+    worker.postMessage(packs);
+    return worker;
+  } finally { if (source) URL.revokeObjectURL(url); }
+}

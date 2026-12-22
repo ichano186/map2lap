@@ -1,5 +1,6 @@
 import {clamp} from "./curves";
 import {smooth, TERRAIN_LIMITS} from "./landscape";
+import {pitEdge,type Pit} from "./designCourse";
 import type {RoadGuide, Row} from "./road";
 
 export interface GroundPoint {x:number; z:number; h:number}
@@ -8,13 +9,13 @@ interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:numb
 interface Branch extends Bounds {from:number; to:number; left?:Branch; right?:Branch}
 
 /** One pair per row. Walk both sides with the pavement to the right, and cap open routes. Pure. */
-export function roadBoundary(surface:RoadGuide) {
+export function roadBoundary(surface:RoadGuide,pit?:Pit) {
   const points:GroundPoint[]=[], edges:Edge[]=[], guide:Row[]=[];
   for (const {rows} of surface.parts) {
     for (let j=points.length ? 1 : 0;j<rows.length;j++) {
       const {left,right,h,rise}=rows[j];
       guide.push(rows[j]);
-      points.push({x:left.x,z:left.y,h:h+rise},{x:right.x,z:right.y,h:h-rise});
+      points.push({x:left.x,z:left.y,h:h+rise},pit ? pitEdge(pit,rows[j]) : {x:right.x,z:right.y,h:h-rise});
     }
   }
   const join=(i:number,j:number)=>{

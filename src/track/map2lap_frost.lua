@@ -38,7 +38,7 @@ local function collect()
   local meshes = ac.findMeshes('?')
   for i=1,#meshes do
     local name = meshes:name(i)
-    local snow = name:match('^nocol_ice_terrain') or name:match('^nocol_ice_cliff')
+    local snow = name:match('^1GRASS_studio_') or name:match('^nocol_ice_terrain') or name:match('^nocol_ice_cliff')
       or name:match('^nocol_ice_bank_') or name:match('^nocol_mars_bank_') or name:match('^1GRAVEL_music_sand_')
     if (snow or name:match('^nocol_ice_') or name:match('^nocol_glacier_')) and not meshes:isPhysicsOnlyMesh(i) then
       local mesh = meshes:at(i)

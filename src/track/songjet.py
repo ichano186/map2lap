@@ -76,10 +76,12 @@ def _board(role, frame, materials, pane):
     return mount
 
 
+START_LIGHTS = "[SETTINGS]\nEMISSIVE=255,0,0,255\nINTENSITY=2\nDIFFUSE=0.3\n"
+
+
 def enable_start_lights(data):
     """Write the file without which AC leaves the KS_START_LIGHT_n meshes dark."""
-    (data/"startinglights.ini").write_text(
-        "[SETTINGS]\nEMISSIVE=255,0,0,255\nINTENSITY=2\nDIFFUSE=0.3\n", encoding="ascii")
+    (data/"startinglights.ini").write_text(START_LIGHTS, encoding="ascii")
 
 
 def start_lights(data, materials):

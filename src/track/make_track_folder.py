@@ -90,6 +90,23 @@ RANDOMIZED_CARS_POSITIONING=0, 0
 [_SCRIPTING_PHYSICS]
 ALLOW_TRACK_SCRIPTS=1
 """
+PIT_SURFACE = """
+[SURFACE_4]
+KEY=PIT
+FRICTION=0.98
+DAMPING=0
+WAV=
+WAV_PITCH=extended-0
+FF_EFFECT=NULL
+DIRT_ADDITIVE=0
+IS_VALID_TRACK=1
+BLACK_FLAG_TIME=0
+SIN_HEIGHT=0
+SIN_LENGTH=0
+IS_PITLANE=1
+VIBRATION_GAIN=0
+VIBRATION_LENGTH=0
+"""
 SURFACES = SURFACES_TEMPLATE.format(gravel_wav="grass.wav", gravel_dirt="DIRT_ADDITIVE=1")
 # No KEY=WALL: AC treats meshes "<digit>WALL..." as collision walls (Kunos' Magione: 07WALL006 etc., WALL is not in
 # surfaces.ini). Defined as a surface, WALL turned into drivable ground and cars drove through houses.

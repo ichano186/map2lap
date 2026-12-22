@@ -1,5 +1,6 @@
 import {useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState, type RefObject} from "react";
 import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
+import type {Controls} from "../editor/scene/controls";
 import {blank, count, isLap, remove, split, trace, type Layout, type Level} from "./layout";
 import {ribbon} from "./road";
 import {useStored} from "../hooks/useStored";
@@ -40,16 +41,21 @@ export function useSize(ref: RefObject<HTMLElement | null>) {
 }
 
 function download(plan: Layout) {
+  saveFile(new Blob([JSON.stringify(plan)], {type:"application/json"}),
+    (plan.name.trim().replace(/[^\p{L}\p{N} _-]/gu, "") || "Track") + ".m2l.json");
+}
+
+export function saveFile(file:Blob,name:string) {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([JSON.stringify(plan)], {type:"application/json"}));
-  link.download = (plan.name.trim().replace(/[^\p{L}\p{N} _-]/gu, "") || "Track") + ".m2l.json";
+  link.href = URL.createObjectURL(file);
+  link.download = name;
   link.click();
   const url = link.href;
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 /** Browser-owned editing session. Geometry, history, undo and file I/O never wait for an API. */
-export function useStudio(active: boolean,memoryGb:number) {
+export function useStudio(active: boolean,controls:Controls) {
   const [initial] = useState(restore);
   const [timeline, dispatch] = useReducer(edit, initial.plan, history);
   const [selection, select] = useState<Selection>(null);
@@ -192,7 +198,7 @@ export function useStudio(active: boolean,memoryGb:number) {
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
   return {plan, road, surface, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
-    design, switchMode, showTerrain, setTerrainVisible, terrain, memoryGb,
+    design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls,
     cursor, setCursor, location, pointStation, moveMode, setMoveMode, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, insert, closed:isLap(plan)};
 }

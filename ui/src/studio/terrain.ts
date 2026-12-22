@@ -1,7 +1,10 @@
 import Delaunator from "delaunator";
+import {designCourse} from "./designCourse";
+import type {FastDesign} from "./fastDesign";
 import {clamp} from "./curves";
 import {reliefAt, smooth, type TerrainSettings} from "./landscape";
 import type {RoadGuide} from "./road";
+import {carveCliffs, type ShapedLand} from "./terrainCliffs";
 import {edgeField, regionalHeight, roadBoundary, type GroundPoint} from "./terrainField";
 
 /** Offset the convex footprint, including circuit interiors. Supporting lines keep the width
@@ -57,8 +60,10 @@ function landscapePoints(points:GroundPoint[],width:number,add:(x:number,z:numbe
 
 /** Triangulate the shared land once for a road footprint and margin. Keep the samples for
  * subsequent hill, scale and slope edits, which only move vertices vertically. Pure. */
-export function terrainSites(surface:RoadGuide,width:number) {
-  const {points,edges,open,guide}=roadBoundary(surface);
+export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) {
+  const road=roadBoundary(surface);
+  const course=design?.roadside ? designCourse(road.guide,road.open,edgeField(road.edges),design.world,design.hidden) : undefined;
+  const {points,edges,open,guide}=course?.pit ? roadBoundary(surface,course.pit) : road;
   const nearest=edgeField(edges);
   const coords:number[]=[], edgeHeight:number[]=[], distances:number[]=[];
   function push(x:number,z:number,h:number,d:number) {
@@ -111,7 +116,7 @@ export function terrainSites(surface:RoadGuide,width:number) {
   }
   // Keep the bed coarse. A 12 cm pavement normally suffices. For a short dip, bound how
   // far the cubic profile can fall below its chord with t*(1-t) <= 1/4 at both ends.
-  const bed=distances.length;
+  const bed=distances.length, bedStart=indices.length;
   const drop=new Float64Array(guide.length).fill(.12);
   for (let j=1;j<guide.length;j++) {
     const a=guide[j-1], b=guide[j], ds=b.s-a.s, dh=b.h-a.h;
@@ -132,15 +137,15 @@ export function terrainSites(surface:RoadGuide,width:number) {
     const i=points.length-2;
     indices.push(0,bed,1,1,bed,bed+1,i,i+1,i+bed,i+1,i+bed+1,i+bed);
   }
-  return {nearest,points,bounds,coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,
+  return {course,nearest,points,bounds,coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }
 
 export type TerrainSites=ReturnType<typeof terrainSites>;
 
 /** Smoothly cut down or fill up from the undisturbed landscape to each banked shoulder. Pure. */
-export function shapeTerrain(sites:TerrainSites,settings:TerrainSettings) {
-  const {coords,edgeHeight,base,distances,triangles,rim}=sites;
+export function shapeTerrain(sites:TerrainSites,settings:TerrainSettings,cliffs=false):ShapedLand {
+  const {coords,edgeHeight,base,distances,triangles,rim,bedStart}=sites;
   const positions=new Float32Array(distances.length*3);
   for (let i=0;i<distances.length;i++) {
     const x=coords[i*2], z=coords[i*2+1], d=distances[i];
@@ -156,5 +161,6 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainSettings) {
     positions[3*i+1]=h;
     positions[3*i+2]=z;
   }
-  return {positions,triangles,distances,rim};
+  const land={positions,triangles,distances,rim,bedStart,cliffStart:bedStart};
+  return cliffs ? carveCliffs(land,settings.seed) : land;
 }

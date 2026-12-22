@@ -109,7 +109,7 @@ def _from_work(track_dir):
 def saved_in_editor(ac_path, name):
     """The title of the track name if it was saved in the Editor (its own work: no build takes its place), else None."""
     info = load(os.path.join(ac_path, "content", "tracks", name))
-    return info["title"] if ((info or {}).get("edits") or {}).get("source") else None
+    return info["title"] if info and (info.get("studio") or (info.get("edits") or {}).get("source")) else None
 
 
 def copy_name(ac_path, name, title):
@@ -171,11 +171,11 @@ def listing(ac_path):
             continue
         kn5 = os.path.join(d, name + ".kn5")
         recipe = info.pop("edits", None)
-        if info.get("kunos"):
-            # An imported Kunos layout (app/kunosimport) has no map settings: like a saved track, no build takes its place. Its
-            # route is no line on the map: the page reads points[0] of every track, so an empty one, not none.
+        independent = bool(info.get("kunos") or info.get("studio"))
+        if independent:
+            # Studio layouts and imported Kunos tracks have no map settings to rebuild from.
             info = {"points": [], "line": None, "area": None, **info}
-        edited = bool(isinstance(recipe, dict) and recipe.get("source")) or bool(info.get("kunos"))
+        edited = bool(isinstance(recipe, dict) and recipe.get("source")) or independent
         out.append({**info, "name": name, "kind": _kind(info), "kn5_bytes": os.path.getsize(kn5) if os.path.exists(kn5) else None,
                     "edited": edited, "saved": (recipe or {}).get("saved") if edited else None})
     current = {}

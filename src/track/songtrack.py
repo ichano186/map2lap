@@ -595,23 +595,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
         surface_config = surfaces(scene) if racing else make_track_folder.SURFACES
         if racing:
             surface_config += "ALLOW_NEW_MODE_SCRIPTS=1\nALLOW_TOOLS=1\n"
-            surface_config += """
-[SURFACE_4]
-KEY=PIT
-FRICTION=0.98
-DAMPING=0
-WAV=
-WAV_PITCH=extended-0
-FF_EFFECT=NULL
-DIRT_ADDITIVE=0
-IS_VALID_TRACK=1
-BLACK_FLAG_TIME=0
-SIN_HEIGHT=0
-SIN_LENGTH=0
-IS_PITLANE=1
-VIBRATION_GAIN=0
-VIBRATION_LENGTH=0
-"""
+            surface_config += make_track_folder.PIT_SURFACE
             # Route traffic uses the sampled approach through the grid, stopping at
             # the finish. The timed route and the braking area stay independent.
             if circuit:

@@ -34,6 +34,8 @@ cases; dedicated loading behavior lives in `loading.e2e.ts`. Renderer prototypes
   success, warnings and errors. Update the same toast throughout an operation and name the action the user chose
   (for example Save, Save as or Export). Keep status messages out of panels.
 - Function components and hooks; state lives where it is used, what can be worked out from it is worked out while rendering.
+- Desktop only: the page is at least 760 px wide (`body` in `styles.css`) and scrolls sideways below that. No phone layouts,
+  touch gestures or phone-width tests.
 - An effect only talks to something outside React (server, Leaflet, three.js) and cleans up after itself (`StrictMode` is on).
 - Leaflet through react-leaflet, three.js in `ui/src/editor/scene/`: camera and mesh data stay outside React; only the hover
   information enters React state.

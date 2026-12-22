@@ -8,9 +8,7 @@ import styles from "./StudioViewPanel.module.css";
 const views = [["plan","2D"],["3d","3D"]] as const;
 
 /** Keep view preferences separate from the editable layout and its history. */
-export function StudioViewPanel({model,preview,drawer,collapse}: {
-  model:Studio; preview:boolean; drawer:boolean; collapse:()=>void;
-}) {
+export function StudioViewPanel({model,preview,collapse}: {model:Studio; preview:boolean; collapse:()=>void}) {
   const {plan,road,surface,elevation,showHeights,showGrid,heightScale,showTerrain,design} = model;
   const widths = plan.nodes.map(p=>p.width ?? plan.width);
   const narrow = widths.length ? Math.min(...widths) : plan.width;
@@ -18,13 +16,10 @@ export function StudioViewPanel({model,preview,drawer,collapse}: {
   const format = (n:number)=>Number(n.toFixed(2));
   const flat = elevation.keys[0]?.h ?? plan.levels[0]?.h ?? 0;
   const low = heightScale?.low.h ?? flat, high = heightScale?.high.h ?? flat;
-  return <aside aria-label="Studio view" className={styles.panel} data-drawer={drawer}
-    onKeyDown={e=>{
-      if (drawer && e.key==="Escape") { e.preventDefault(); collapse(); }
-    }}>
+  return <aside aria-label="Studio view" className={styles.panel}>
     <div className={styles.title}>
       <h2>View</h2>
-      <button type="button" aria-label="Collapse view panel" title="Collapse view panel" autoFocus={drawer} onClick={collapse}>
+      <button type="button" aria-label="Collapse view panel" title="Collapse view panel" onClick={collapse}>
         <Icon name="panelClose" size={18}/>
       </button>
     </div>

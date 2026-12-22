@@ -1,0 +1,128 @@
+import {useEffect, useId, useRef, useState} from "react";
+import {createPortal} from "react-dom";
+import {OptionSwitch} from "../components/OptionSwitch";
+import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
+import {useStored} from "../hooks/useStored";
+import {designKey, SONG_DESIGNS} from "../musicSettings";
+import type {ExportJob, ExportMessage} from "./export.worker";
+import {studioWorker} from "./offline";
+import {Icon} from "./StudioIcons";
+import {saveFile, type Studio} from "./useStudio";
+import styles from "./ExportDialog.module.css";
+
+declare const STUDIO_EXPORT_WORKER:string;
+const id="studio-export", label="Install directly in Assetto Corsa";
+
+async function install(file:Blob,name:string,onInstalled:()=>void) {
+  toasts.post({id,tone:"info",title:"Installing track",message:"Adding a new track to Assetto Corsa",
+    progress:{value:null,label:"Install track"},dismissible:false});
+  try {
+    const response=await fetch("/api/studio/install",{method:"POST",body:file});
+    const result=await response.json();
+    if (!response.ok || !result.name) throw new Error(result.error || "Could not install this track.");
+    toasts.post({id,tone:"success",title:"Track installed",message:result.title+" is now in My tracks.",duration:BRIEF_TOAST_MS});
+    onInstalled();
+  } catch (error) {
+    const message=error instanceof Error && !(error instanceof TypeError || error instanceof SyntaxError)
+      ? error.message : "Reconnect to Map2Lap or download the ZIP to install it manually.";
+    toasts.post({id,tone:"error",title:"Could not install track",message,action:{label:"Download ZIP",
+      run:()=>{ saveFile(file,name); toasts.remove(id); }}});
+  }
+}
+
+function useExport(onInstalled:()=>void) {
+  const running=useRef<Worker|null>(null);
+  const [busy,setBusy]=useState(false);
+  useEffect(()=>()=>{ running.current?.terminate(); toasts.remove(id); },[]);
+  function stop() {
+    running.current?.terminate();
+    running.current=null;
+    setBusy(false);
+    toasts.remove(id);
+  }
+  function start(job:ExportJob,direct:boolean) {
+    const fail=(message:string)=>{ stop(); toasts.post({id,tone:"error",title:"Could not export track",message}); };
+    const progress=(message:string,value:number|null)=>toasts.post({id,tone:"info",title:"Exporting track",message,
+      progress:{label:"Export track",value},action:{label:"Cancel",run:stop},dismissible:false});
+    setBusy(true);
+    progress("Preparing "+(job.plan.name.trim() || "Untitled track"),null);
+    try {
+      const worker=studioWorker("export",typeof STUDIO_EXPORT_WORKER==="undefined" ? undefined : STUDIO_EXPORT_WORKER);
+      running.current=worker;
+      worker.onerror=()=>fail("The export worker stopped. Check the memory setting or try a shorter track.");
+      worker.onmessage=async ({data}:MessageEvent<ExportMessage>)=>{
+        if (worker!==running.current) return;
+        if ("error" in data) return fail(data.error);
+        if ("label" in data) return progress(data.label,data.value);
+        worker.terminate();
+        running.current=null;
+        if (direct) await install(data.file,data.name,onInstalled);
+        else {
+          saveFile(data.file,data.name);
+          const details=[(data.file.size/1024**2).toFixed(1)+" MB"];
+          if (data.count) details.push(data.count.toLocaleString()+" scenery objects");
+          toasts.post({id,tone:"success",title:"Track exported",message:data.name,detail:details.join(" · "),duration:BRIEF_TOAST_MS});
+        }
+        setBusy(false);
+      };
+      worker.postMessage(job);
+    } catch { fail("Could not start the export worker. Reload Track Studio and try again."); }
+  }
+  return {start,busy};
+}
+
+export interface Installation {acReady:boolean; onInstalled:()=>void}
+
+export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Installation) {
+  const {plan,road,surface,closed,controls}=model;
+  const dialog=useRef<HTMLDialogElement>(null), title=useId();
+  const [format,setFormat]=useState<ExportJob["format"]>("ac");
+  const [mode,setMode]=useStored("map2lap.studio.install","on",["on","off"] as const);
+  const {start,busy}=useExport(onInstalled);
+  const ac=format==="ac",direct=ac && acReady && mode==="on";
+  const world=SONG_DESIGNS.find(name=>designKey(name)===plan.fastDesign?.world);
+  const action=direct ? "Install track" : ac ? "Download ZIP" : "Download GLB";
+  return <>
+    <button className={styles.trigger} type="button" aria-haspopup="dialog" disabled={!road.length || busy}
+      title={road.length ? "Export track" : "Draw a road to enable export"} onClick={()=>dialog.current?.showModal()}>
+      <Icon name="export"/>Export
+    </button>
+    {createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={title} closedby="any">
+      <div className={styles.heading}>
+        <h2 id={title}>Export track</h2>
+        <button className={styles.close} type="button" aria-label="Close export" onClick={()=>dialog.current?.close()}>×</button>
+      </div>
+      <div className={styles.summary}>
+        <strong>{plan.name.trim() || "Untitled track"}</strong>
+        <span>{closed ? "Circuit" : "Route"} · {(surface.length/1000).toFixed(2)} km · Terrain{world && " · "+world}</span>
+      </div>
+      <div className={styles.choices}>
+        <button type="button" aria-pressed={ac} onClick={()=>setFormat("ac")}>
+          <Icon name="wheel" size={27}/><span>Assetto Corsa<small>KN5 track</small></span>
+        </button>
+        <button type="button" aria-pressed={!ac} onClick={()=>setFormat("glb")}>
+          <Icon name="cube" size={27}/><span>Blender<small>GLB scene</small></span>
+        </button>
+      </div>
+      <div className={styles.settings}>
+        {ac ? <>
+          <div className={styles.toggle}>{label}
+            <OptionSwitch label={label} disabled={!acReady} checked={direct} onToggle={()=>setMode(direct ? "off" : "on")}/>
+          </div>
+          <p>{!acReady ? "Set the AC folder in Settings to enable direct installation." : direct
+            ? "Existing tracks are kept. Close the game before installing." : "Open the ZIP in Content Manager to install the track."}
+            {" "}Requires Custom Shaders Patch.</p>
+        </> : <p>Road and terrain are separate meshes in metres. {world
+          ? "Fast Design models include textures and individually movable objects with shared mesh data."
+          : "Add a Fast Design to include its scenery and textures."}</p>}
+      </div>
+      <div className={styles.footer}>
+        <button type="button" className={styles.cancel} onClick={()=>dialog.current?.close()}>Cancel</button>
+        <button type="button" className={styles.action} disabled={!road.length || busy} onClick={()=>{
+          dialog.current?.close();
+          start({plan,format,memoryGb:controls.memoryGb},direct);
+        }}><Icon name={direct ? "export" : "save"}/>{action}</button>
+      </div>
+    </dialog>,document.body)}
+  </>;
+}

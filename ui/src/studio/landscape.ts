@@ -28,7 +28,7 @@ function sample(x:number, z:number, seed:number) {
 
 export const smooth = (t:number) => t*t*(3-2*t);
 
-function noise(x:number, z:number, seed:number) {
+export function noise(x:number, z:number, seed:number) {
   const i=Math.floor(x), j=Math.floor(z);
   const u=smooth(x-i), v=smooth(z-j);
   const a=sample(i,j,seed), b=sample(i+1,j,seed);

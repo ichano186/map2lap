@@ -1,0 +1,97 @@
+import type {SongDesign} from "../musicSettings";
+import {roadAt,type Course,type Frame} from "./designCourse";
+import type {Shell} from "./designShells";
+import type {Paint} from "./model";
+
+const captions:Partial<Record<SongDesign,[string,string,string]>>={
+  alpine:["START","ZIEL","#224a30"],
+  favelas:["LARGADA","CHEGADA","#094b3a"],
+  morocco:["DÉPART","ARRIVÉE","#0b424a"],
+};
+const night=["START","FINISH","#102040"];
+
+/** Give the driver 16 m ahead of the line to see the lights, like songjet. Short stages keep
+ * their start and finish apart. This moves the board only, leaving the timing gates in place. Pure. */
+export function gateSites({start,finish,open,guide,gates}:Course) {
+  if (!gates || finish-start<12) return [];
+  const first=start+Math.min(16,(finish-start)*.42);
+  return (open ? [first,finish] : [first]).map((s,i)=>({f:roadAt(guide,s),finish:i===1}));
+}
+
+/** A sign or lens in the driver's view, with +X right, +Y up, +Z back towards the grid. Pure. */
+function panel(f:Frame,name:string,xy:number[],depth:number,material:Paint):Shell {
+  const count=xy.length/2,position=new Float32Array(count*3),normal=new Float32Array(count*3);
+  const uv=new Float32Array(count*2),indices=new Uint32Array((count-2)*3);
+  for (let i=0;i<count;i++) {
+    const p=f.at(xy[2*i],xy[2*i+1]);
+    position.set([p.x-depth*f.forward[0],p.h-depth*f.forward[1],p.z-depth*f.forward[2]],3*i);
+    normal.set(f.forward.map(v=>-v),3*i);
+    if (i>=2) indices.set([0,i-1,i],3*(i-2));
+  }
+  if (count===4) uv.set([0,1,1,1,1,0,0,0]);
+  return {name,collision:false,parts:[{position,normal,uv,indices,material}]};
+}
+
+function rectangle(w:number,bottom:number,top:number) {
+  return [-w,bottom,w,bottom,w,top,-w,top];
+}
+
+/** Reuse the sockets of the four original timing assemblies. Each red lens is a distinct AC
+ * material so the game can light it independently during a race start. Pure. */
+export function signs(course:Course):Shell[] {
+  const output:Shell[]=[],{world}=course;
+  const alpine=world==="alpine",street=world==="favelas" || world==="morocco";
+  for (const {f,finish} of gateSites(course)) {
+    const texture=finish ? "title_finish" : "title_start";
+    const scale=world==="morocco" ? Math.max(1,(f.half+1)/6) : (f.half+2.6)/10;
+    const jet=(f.half+2)/8;
+    const rect=alpine ? rectangle(3.5,4.3,5.6) : street ? rectangle(5.15*scale,6.6,8.3) :
+      rectangle(4.355*jet,5.41,7.53);
+    const depth=alpine ? .064 : street ? 1.08 : .01;
+    const emissive=alpine || street ? undefined : [1.32,1.32,1.48];
+    output.push(panel(f,"studio_"+texture,rect,depth,{name:texture,texture,emissive}));
+    if (finish) continue;
+    const step=alpine ? .36 : street ? .78*scale : .95*jet;
+    const radius=alpine ? .13 : Math.min(.255,step*.33);
+    const height=alpine ? 3.75 : street ? 6.12 : 5.84;
+    const front=alpine ? .16 : street ? 1.10 : .03;
+    if (alpine || street) {
+      const backing=rectangle(step*3.2,height-radius*1.5,height+radius*1.5);
+      output.push(panel(f,"studio_signal_panel",backing,front-.012,{name:"Signal panel",colour:[.012,.013,.018,1]}));
+    }
+    for (let i=0;i<6;i++) {
+      const points=[];
+      for (let j=0;j<24;j++) {
+        const angle=j*Math.PI/12;
+        points.push((i-2.5)*step+radius*Math.cos(angle),height+radius*Math.sin(angle));
+      }
+      const name="KS_START_LIGHT_"+i;
+      output.push(panel(f,name,points,front,{name,texture:"lens"}));
+    }
+  }
+  return output;
+}
+
+/** Draw the actual layout title in the Song world's lettering on an offline canvas. */
+export function board(key:string,world:SongDesign,title:string) {
+  const finish=key==="title_finish",banner=key==="title_stand";
+  const [start,end,ground]=captions[world] ?? night;
+  const neon=!captions[world] && !banner;
+  const h=banner ? 96 : neon ? 248 : 190;
+  const g=new OffscreenCanvas(1024,h).getContext("2d")!;
+  g.fillStyle=banner ? "#761a16" : ground;
+  g.fillRect(0,0,1024,h);
+  g.strokeStyle=neon ? finish ? "#ff45ad" : "#20d8ff" : "#f4edd7";
+  g.lineWidth=5;
+  g.strokeRect(7,7,1010,h-14);
+  g.fillStyle="#fff7eb";
+  g.textAlign="center";
+  g.textBaseline="middle";
+  if (!banner) {
+    g.font="bold 88px sans-serif";
+    g.fillText(finish ? end : start,512,65,944);
+  }
+  g.font=banner ? "bold 62px sans-serif" : "bold 46px sans-serif";
+  g.fillText(title.trim() || "Untitled track",512,banner ? 50 : 144,950);
+  return g;
+}

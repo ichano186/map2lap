@@ -1,11 +1,19 @@
 import type {SongDesign} from "../musicSettings";
 
+export const LAYER_NAMES={
+  vegetation:"Vegetation",buildings:"Buildings",animals:"Animals",rocks:"Rocks",props:"Props",aircraft:"Aircraft",
+  barriers:"Barriers",lights:"Streetlights",pits:"Pits & stands",gates:"Gates & signs",tunnels:"Tunnels",
+} as const;
+export type DesignLayer=keyof typeof LAYER_NAMES;
+
 /** A separate seed lets the user rearrange scenery without reshaping a single hill. */
 export interface FastDesign {
   world: SongDesign;
   seed: number;
   density: number;
   roadside: boolean;
+  /** Older projects show all layers. Store only explicit exclusions. */
+  hidden?: DesignLayer[];
 }
 
 export const DESIGN_LIMITS = {seed:[1,9999],density:[0,200]} as const;

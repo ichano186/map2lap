@@ -7,16 +7,19 @@ import {setLevel, profile} from "./profile";
 import {ribbon} from "./road";
 import {terrainSites, shapeTerrain} from "./terrain";
 import {previewCapacity, scenery, terrainSampler} from "./scenery";
-import {SCENERY, worldModels, type ModelBank} from "./sceneryCatalog";
+import {packScenery, previewLayers, visibleLayers, shadowField} from "./sceneryBatches";
+import {designLayers} from "./designLayers";
+import {SCENERY, worldModels, type ModelSizes} from "./sceneryCatalog";
 
 const route=add(blank(),[{x:0,y:0},{x:120,y:0},{x:255,y:0}]);
 const flat:TerrainSettings={...DEFAULT_TERRAIN,width:65,form:"flat"};
 const alpine:FastDesign={...DEFAULT_DESIGN,world:"alpine"};
 
 // Small regular stand-ins let these tests exercise geometry without packaging the GLBs.
-const bank:ModelBank={};
+const bank:ModelSizes={};
 for (const name of SONG_DESIGNS) for (const key of worldModels(designKey(name))) {
-  bank[key]={size:key.startsWith("streets:") ? [4,1,.4] : [5,8,4],bottom:-2,data:"AAAAAAAAAAAAAAAA"};
+  bank[key]={size:key.startsWith("streets:") ? [4,1,.4] : [5,8,4],bottom:-2,
+    origin:key.endsWith(":pair") ? [0,0,17] : key.startsWith("glacier:") ? [5.45,6.8,-7.45] : [0,0,0]};
 }
 
 function build(plan:Layout,settings:TerrainSettings) {
@@ -43,6 +46,56 @@ test("all song designs generate repeatable scenery with bounded costs, without t
     expect(generate({...chosen,density:0,roadside:false})).toHaveLength(0);
   }
   expect(mesh.positions).toEqual(before);
+});
+
+test("hiding vegetation or buildings keeps the same positions and excludes their foundations",()=>{
+  const {generate}=build(route,flat);
+  const all=generate(alpine);
+  const plant=(k:string)=>k.startsWith("tree/") || /^alpine_(arnica|bells|daisies)$/.test(k);
+  const house=(k:string)=>/^alpine_(church|chapel|farmhouse|barn|hut|inn|beehouse)$/.test(k);
+  expect(all.some(p=>plant(p.key))).toBe(true);
+  expect(all.some(p=>house(p.key))).toBe(true);
+  expect(generate({...alpine,hidden:["vegetation"]})).toEqual(all.filter(p=>!plant(p.key)));
+  expect(generate({...alpine,hidden:["buildings"]})).toEqual(all.filter(p=>!house(p.key)));
+  expect(generate({...alpine,hidden:["buildings","vegetation"]})).toEqual(all.filter(p=>!house(p.key)&&!plant(p.key)));
+  expect(generate({...alpine,hidden:["barriers"]})).toEqual(all.filter(p=>p.key!==SCENERY.alpine.rail));
+  const city={...alpine,world:"city" as const};
+  const lights=SCENERY.city.lamp;
+  expect(generate(city).some(p=>p.key===lights)).toBe(true);
+  expect(generate({...city,hidden:["lights"]})).toEqual(generate(city).filter(p=>p.key!==lights));
+});
+
+test("each design offers only relevant scenery groups and every placement can be hidden",()=>{
+  const {generate}=build(route,flat);
+  for (const label of SONG_DESIGNS) {
+    const world=designKey(label),{scenery,roadside}=designLayers(world);
+    expect(scenery.includes("vegetation")).toBe(!["space","lava","ice"].includes(world));
+    expect(roadside.includes("lights")).toBe(!!SCENERY[world].lamp || world==="space");
+    expect(generate({...alpine,world,hidden:[...scenery,...roadside]})).toHaveLength(0);
+  }
+  expect(designLayers("ocean").scenery).toContain("animals");
+  expect(designLayers("morocco").scenery).not.toContain("rocks");
+  expect(designLayers("lava").scenery).not.toContain("buildings");
+});
+
+test("preview layer switches reuse placements, hiding the same counts, shadows and foundations as export",()=>{
+  const {generate,sites}=build(route,flat);
+  const items=generate(alpine);
+  const {layers,shadows,packet}=previewLayers(items,bank,sites.bounds);
+  const original=packet.batches.map(b=>b.matrices.slice());
+  for (const hidden of [["vegetation"],["buildings","animals"],["props","vegetation","barriers"],[]] as const) {
+    const exported=generate({...alpine,hidden:[...hidden]});
+    const shown=visibleLayers(layers,shadows.pixels,[...hidden]);
+    const expected=packScenery(exported,bank);
+    expect(shown.count).toBe(expected.count);
+    expect(shown.trees).toBe(expected.trees);
+    expect(shadows.pixels).toEqual(shadowField(exported,sites.bounds).pixels);
+  }
+  expect(packet.batches.map(b=>b.matrices)).toEqual(original);
+  const house=items.find(i=>i.key.startsWith("alpine_farmhouse"))!;
+  const raised=previewLayers([{...house,foundation:2}],bank,sites.bounds).packet.batches;
+  expect(raised.map(b=>b.key)).toEqual(["alpine_farmhouse",""]);
+  expect(raised.every(b=>b.layer==="buildings")).toBe(true);
 });
 
 test("roadside modules follow the two separately banked pavement edges and clear the open ends",()=>{
@@ -124,8 +177,125 @@ test("the shared 3D memory limit reserves the road and terrain before distributi
   const low=previewCapacity(1,sites,mesh),high=previewCapacity(8,sites,mesh);
   expect(high).toBeGreaterThan(low);
   expect(low).toBeGreaterThan(70000);
+  const grass={texture:"grass",metres:4,normal:"grass_nm"};
+  const rock={texture:"rock",metres:34,normal:"rock_nm"};
+  const layered=previewCapacity(1,sites,mesh,{layers:[grass],cliff:rock});
+  // Two pairs of 2K scans need room for at least their bitmaps and GPU copies.
+  expect((low-layered)*1024).toBeGreaterThanOrEqual(4*2048**2*4*2);
+  expect(previewCapacity(1,sites,mesh,{layers:[grass,rock],cliff:rock})).toBe(layered);
+  expect(layered).toBeGreaterThan(70000);
   const sparse=scenery(sites,mesh,alpine,bank,120);
   expect(sparse.length).toBeLessThanOrEqual(120);
   expect(sparse.some(i=>i.key.startsWith("tree/"))).toBe(true);
   expect(sparse.some(i=>i.key===SCENERY.alpine.rail)).toBe(true);
+});
+
+test("every world uses its detailed song scenery including secondary landmarks, vegetation and props",()=>{
+  const examples={
+    alpine:"alpine_sheep alpine_arnica alpine_fence alpine_inn alpine_balloon alpine_glider alpine_buzzard tree/ash",
+    favelas:"favelas:casa0 favelas:loja7 favelas:laje3 favelas:morro6 beco:laundry beco:fruit beco:scooter",
+    morocco:"medina:azure medina:tower3 medina:pergola souk:produce souk:ceramics souk:fountain",
+    city:"tenements#4 shophouses#4 towers#3",
+    space:"orbit/station orbit/monolith orbital:geode orbital:wheel orbit/rock3",
+    alien:"mycelium:medusa mycelium:relic mycelium:tendrils runoff:alien_crystal_3",
+    desert:"wasteland:still wasteland:ridgeback runoff:desert_wreck_2",
+    ice:"polar:geyser polar:freighter runoff:ice_chunks_1",
+    lava:"lava:basalt runoff:lava_tongue_1 runoff:lava_crack_3",
+    jungle:"rainforest:hall jungle:banyan jungle:monstera runoff:jungle_banana_1",
+    ocean:"ocean:octopus ocean:shoal oceanpass:pod runoff:ocean_rope_2",
+  };
+  for (const label of SONG_DESIGNS) {
+    const world=designKey(label), keys=worldModels(world);
+    expect(examples[world].split(" ").filter(key=>!keys.has(key))).toEqual([]);
+    expect([...keys].some(key=>key.endsWith("lod"))).toBe(false);
+  }
+});
+
+test("each Desert pump keeps three working parts on the same rotated and scaled foundation",()=>{
+  const plan=add(blank(),[{x:0,y:0},{x:2400,y:0}]),path=trace(plan);
+  const design={...alpine,world:"desert" as const,density:170,roadside:false};
+  const sites=terrainSites(ribbon(plan,path,profile(plan,path)),160,design);
+  const mock={...bank},mesh=shapeTerrain(sites,flat);
+  const parts={beam:[.5075,3.685],crank:[-4.385,1.66],link:[-3.2,2.3]};
+  for (const [part,[x,y]] of Object.entries(parts)) {
+    const key="wasteland:"+part;
+    mock[key]={...bank[key],origin:[x,y,0]};
+  }
+  const items=scenery(sites,mesh,design,mock);
+  const pumps=items.filter(p=>p.key==="wasteland:pump");
+  expect(pumps.length).toBeGreaterThan(1);
+  for (const [role,[x,y]] of Object.entries(parts)) {
+    const moving=items.filter(p=>p.key==="wasteland:"+role);
+    expect(moving).toHaveLength(pumps.length);
+    moving.forEach((p,i)=>{
+      const base=pumps[i];
+      expect(p.x).toBeCloseTo(base.x+x*base.scale*Math.cos(base.yaw));
+      expect(p.z).toBeCloseTo(base.z-x*base.scale*Math.sin(base.yaw));
+      expect(p.h).toBeCloseTo(base.h+y*base.scale);
+      expect(p.layer).toBe("buildings");
+      expect(p.foundation).toBeUndefined();
+    });
+  }
+  const hidden=scenery(sites,mesh,{...design,hidden:["buildings"]},mock);
+  expect(hidden).toEqual(items.filter(p=>p.layer!=="buildings"));
+});
+
+test("fitted song fixtures follow the road instead of scattering through the two pit mouths",()=>{
+  const plan=add(blank(),[{x:0,y:0},{x:2400,y:0}]),path=trace(plan);
+  const surface=ribbon(plan,path,profile(plan,path));
+  const signatures={
+    alpine:["alpine_pitlane:pair","alpine_gate:tower","alpine_grandstand","alpine_pitstand"],
+    favelas:["beco:garage","beco:gantry","beco:pier"],
+    morocco:["medina:garage","medina:racegate","streets:sconce"],
+    ice:["glacier:mount","glacier:rotor","jet:rotor"],
+    alien:["jet:case","jet:rotor"],
+    lava:["jet:case","jet:rotor"],
+    ocean:["oceanpass:reefarch"],
+    jungle:["canopy:bridge"],
+    desert:["wasteland:gate","wasteland:flare","wasteland:glass","vault_desert:rotor"],
+    space:["orbital:wheel","orbital:cradle","orbital:carrier","orbital:mirror","orbital:debris","lamp_wing"],
+    city:["overhead#0","sodium","tunnel_lit:glass","fan:case"],
+  };
+  for (const label of SONG_DESIGNS) {
+    const world=designKey(label),design={...alpine,world,density:0};
+    const sites=terrainSites(surface,120,design);
+    const items=scenery(sites,shapeTerrain(sites,flat),design,bank);
+    const keys=new Set(items.map(item=>item.key));
+    expect(signatures[world].filter(k=>!keys.has(k))).toEqual([]);
+    const {pit}=sites.course!;
+    if (world==="space") {
+      expect(keys.has("tunnel")).toBe(false);
+      const carrier=items.find(i=>i.key==="orbital:carrier")!;
+      const cradle=items.filter(i=>i.key==="orbital:cradle");
+      expect(carrier.h).toBeCloseTo(16);
+      expect(cradle.slice(0,3).map(p=>Math.round(p.x-carrier.x))).toEqual([-18,0,18]);
+    }
+    if (!["alpine","favelas","morocco"].includes(world)) {
+      expect(items.filter(i=>i.key==="jet:rotor")).toHaveLength(4);
+    }
+    if (world==="ice") {
+      const jets=items.filter(p=>p.key==="glacier:rotor");
+      expect(jets[0].x).toBeCloseTo(jets[1].x);
+      expect(jets[0].z).toBeCloseTo(-jets[1].z);
+      expect(Math.abs(jets[0].z)).toBeCloseTo(4+plan.width/8);
+    }
+    const rails=items.filter(p=>p.key===SCENERY[world].rail);
+    expect(rails.length).toBeGreaterThan(0);
+    expect(rails.filter(p=>p.z>0 && p.x>=pit!.start && p.x<=pit!.end)).toEqual([]);
+    if (world!=="space") for (const {from,to} of sites.course!.spans) {
+      expect(rails.filter(p=>p.x>from && p.x<to)).toEqual([]);
+    }
+    const bays=items.filter(i=>i.key.endsWith(":pair") || i.key.endsWith(":garage"));
+    expect(bays.length).toBe(["favelas","morocco"].includes(world) ? 6 : 3);
+    expect(bays.every(p=>p.x>pit!.start && p.x<pit!.end && p.z>14)).toBe(true);
+    const {batches}=packScenery(items,bank);
+    for (const {matrices:m} of batches) {
+      expect(m.every(Number.isFinite)).toBe(true);
+      for (let i=0;i<m.length;i+=16) {
+        const det=m[i]*(m[i+5]*m[i+10]-m[i+9]*m[i+6])-m[i+4]*(m[i+1]*m[i+10]-m[i+9]*m[i+2])
+          +m[i+8]*(m[i+1]*m[i+6]-m[i+5]*m[i+2]);
+        expect(det).toBeGreaterThan(0);
+      }
+    }
+  }
 });

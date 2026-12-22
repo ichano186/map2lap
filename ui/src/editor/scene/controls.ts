@@ -12,6 +12,8 @@ export interface Controls {
 export type SpeedName = "fly" | "look" | "zoom";
 
 export const NORMAL_SPEED = 50;    // the slider's value that means the view's speeds as view.ts has them
+export const FLY_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]); // Same physical keys on every keyboard layout.
+export const FLY_MAX_STEP_S = 0.1; // A slow frame should never jump across the whole view.
 
 // Memory: 8 GB hold a track of about 4 GB (each mesh and texture counts about twice: view.ts). A browser tab's own limit is
 // not known here and differs per machine: a setting too high for the machine ends in a crashed tab, so it is the user's call.

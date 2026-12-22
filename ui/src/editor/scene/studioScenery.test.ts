@@ -1,7 +1,36 @@
 import {expect, test} from "bun:test";
 import * as THREE from "three";
 import {shadeMap, shadowField, packScenery} from "../../studio/sceneryBatches";
+import type {Paint,Part} from "../../studio/model";
 import {studioScenery} from "./studioScenery";
+import {roadFinish} from "./studioMaterials";
+
+function triangle(material:Paint={name:"brick",colour:[.85,.5,.1,1]}):Part {
+  return {position:Float32Array.of(-5,-2,-3, 5,-2,-3, -5,6,3),normal:Float32Array.of(0,-.6,.8, 0,-.6,.8, 0,-.6,.8),
+    uv:Float32Array.of(0,.177, 1,0, 0,1),indices:Uint32Array.of(0,1,2),material};
+}
+
+test("the asphalt uses the full DirectX normal scan at the same repeat as its colour and clears it for neon",()=>{
+  const material=new THREE.MeshPhongMaterial(),colour=new THREE.Texture(),normal=new THREE.Texture();
+  const maps=new Map([["road",colour],["normal",normal]]);
+  roadFinish(material,maps,{texture:"road",normal:"normal",metres:32,wet:true});
+  expect(material.map).toBe(colour);
+  expect(material.normalMap).toBe(normal);
+  expect(material.normalScale.y).toBeLessThan(0);
+  expect(normal.repeat.y).toBeCloseTo(12/32);
+  expect(normal.repeat.y).toBe(colour.repeat.y);
+  expect(normal.colorSpace).toBe(THREE.NoColorSpace);
+  expect(colour.colorSpace).toBe(THREE.SRGBColorSpace);
+  const wet=material.specular.r;
+  roadFinish(material,maps,{texture:"road",metres:16,emissive:true});
+  expect(material.normalMap).toBeNull();
+  expect(material.specular.r).toBeLessThan(wet);
+  expect(material.emissiveMap).toBe(colour);
+  expect(colour.repeat.y).toBeCloseTo(12/16);
+  roadFinish(material,maps);
+  expect(material.map).toBeNull();
+  expect(material.emissiveMap).toBeNull();
+});
 
 test("ground shading stays under the trees and clears when the design is removed",()=>{
   const tree={key:"tree/fir",x:80,h:20,z:25,scale:1,yaw:0,shade:7};
@@ -29,9 +58,8 @@ test("multiple foliage batches share the same cutout texture and close it with t
   const scenery=studioScenery();
   let closed=0;
   const image:ImageBitmap={width:1,height:1,close:()=>closed++};
-  const model={size:[3,10,3] as [number,number,number],bottom:0,sheet:"green",
-    data:btoa(String.fromCharCode(0,0,0, 255,0,0, 0,255,255, 255,255,255)),
-    uv:btoa(String.fromCharCode(0,0, 255,0, 0,255))};
+  const model={size:[3,10,3] as [number,number,number],bottom:0,
+    parts:[triangle({name:"leaves",texture:"green",cutout:true})]};
   const bank={palm:model,fern:model};
   scenery.load(bank,{green:image});
   scenery.place(packScenery(["palm","fern"].map((key,i)=>({key,x:i*20,z:0,h:2,yaw:0,scale:1})),bank));
@@ -44,10 +72,28 @@ test("multiple foliage batches share the same cutout texture and close it with t
   expect(closed).toBe(1);
 });
 
+test("the Studio keeps indexed materials, exact UVs and authored normals in each instance",()=>{
+  const models=studioScenery();
+  const parts=[triangle(),triangle({name:"glass",transparent:true,colour:[1,1,1,.45]})];
+  const hut={size:[10,8,6] as [number,number,number],bottom:-2,parts};
+  models.load({hut});
+  const item={key:"hut",x:10,h:2,z:5,scale:1,yaw:0};
+  models.place(packScenery([item,{...item,x:19}],{hut}));
+  const mesh=models.group.children[0] as THREE.InstancedMesh<THREE.BufferGeometry,THREE.MeshLambertMaterial[]>;
+  expect(mesh.count).toBe(2);
+  expect(mesh.geometry.index?.count).toBe(6);
+  expect(mesh.geometry.groups).toHaveLength(2);
+  expect(mesh.geometry.getAttribute("uv").getY(0)).toBeCloseTo(.177,6);
+  expect(mesh.geometry.getAttribute("normal").getY(4)).toBeCloseTo(-.6);
+  expect(mesh.material[0].color.r).toBeCloseTo(.85);
+  expect(mesh.material[1].transparent).toBe(true);
+  expect(mesh.material[1].opacity).toBeCloseTo(.45);
+  models.dispose();
+});
+
 test("the Studio batches models once, keeps their foundation depth and releases old instances",()=>{
   const models=studioScenery();
-  const data=btoa(String.fromCharCode(0,0,0, 255,0,0, 0,255,255, 255,192,64));
-  const bank={hut:{size:[10,8,6] as [number,number,number],bottom:-2,data}};
+  const bank={hut:{size:[10,8,6] as [number,number,number],bottom:-2,parts:[triangle()]}};
   models.load(bank);
   const item={key:"hut",x:102,h:22,z:70,scale:1,yaw:0};
   models.place(packScenery([item,{...item,x:70}],bank));
@@ -74,10 +120,9 @@ test("the Studio batches models once, keeps their foundation depth and releases 
   expect(models.group.children).toHaveLength(0);
 });
 
-test("the camera changes detail by cell, culls behind it and preserves all original positions",()=>{
+test("near and distant models share their original geometry and culling preserves every position",()=>{
   const scene=studioScenery(),key="tree/fir";
-  const model={size:[6,14,5] as [number,number,number],bottom:0,
-    data:btoa(String.fromCharCode(0,0,0, 255,0,0, 0,255,255, 0,128,64))};
+  const model={size:[6,14,5] as [number,number,number],bottom:0,parts:[triangle()]};
   scene.load({[key]:model});
   const trees=[-80,-81,-3500,3500].map(z=>({key,x:0,h:0,z,yaw:0,scale:1}));
   const packet=packScenery(trees,{[key]:model});
@@ -87,20 +132,114 @@ test("the camera changes detail by cell, culls behind it and preserves all origi
   const first=scene.group.children[0] as THREE.InstancedMesh;
   const view=new THREE.PerspectiveCamera(42,1,.1,1e5);
   scene.follow(view);
-  expect(first.count).toBe(2);
-  const far=scene.group.children[1] as THREE.InstancedMesh;
-  expect(far.geometry).not.toBe(first.geometry);
-  expect(far.count).toBe(1);
+  expect(first.count).toBe(3);
+  expect(scene.group.children).toHaveLength(1);
+  expect(first.geometry.index?.count).toBe(3);
   view.position.z=-3400;
   scene.follow(view);
   expect(first.count).toBe(1);
   const m=new THREE.Matrix4();
   first.getMatrixAt(0,m);
   expect(m.elements[14]).toBe(-3500);
-  expect(far.count).toBe(0);
   view.position.z=0;
   scene.follow(view);
   first.getMatrixAt(0,m);
   expect(m.elements[14]).toBe(-80);
   scene.dispose();
+});
+
+test("subpixel loose props stop drawing until they can cover a pixel and return at full detail",()=>{
+  const renderer={domElement:{height:800}} as THREE.WebGLRenderer;
+  const scene=studioScenery(renderer),key="runoff:ocean_float_1";
+  const model={size:[.41,.46,.41] as [number,number,number],bottom:0,parts:[triangle()]};
+  const item={key,x:0,z:-4000,h:0,yaw:0,scale:1};
+  scene.load({[key]:model});
+  scene.place(packScenery([item],{[key]:model}));
+  const mesh=scene.group.children[0] as THREE.InstancedMesh;
+  const view=new THREE.PerspectiveCamera(42,1,.1,1e5);
+  scene.follow(view);
+  expect(mesh.visible).toBe(false);
+  view.position.z=-3900;
+  scene.follow(view);
+  expect(mesh.visible).toBe(true);
+  expect(mesh.geometry.index?.count).toBe(3);
+  view.position.z=0;
+  renderer.domElement.height=12000;
+  scene.follow(view);
+  expect(mesh.visible).toBe(true);
+  scene.dispose();
+});
+
+test("dense distant foliage reuses views rendered from the full model and restores every original when approaching",()=>{
+  const captured:THREE.InstancedMesh[]=[];
+  const renderer={
+    domElement:{height:800},getRenderTarget:()=>null,setRenderTarget:()=>{},
+    getClearColor:(c:THREE.Color)=>c,getClearAlpha:()=>0,setClearColor:()=>{},
+    render(scene:THREE.Scene) {
+      scene.traverse(object=>{if (object instanceof THREE.InstancedMesh) captured.push(object);});
+    },
+  } as unknown as THREE.WebGLRenderer;
+  const scene=studioScenery(renderer),key="tree/maple";
+  const leaves=triangle({name:"Leaves",cutout:true});
+  // A dense stand of repeated copies of a detailed mesh, all in one culling cell.
+  leaves.indices=new Uint32Array(36000).map((_,i)=>i%3);
+  const model={size:[10,8,6] as [number,number,number],bottom:-2,parts:[leaves]};
+  const trees=Array.from({length:200},(_,i)=>({key,x:i%10,z:-4000-Math.floor(i/10),h:0,yaw:0,scale:1}));
+  scene.load({[key]:model});
+  const packet=packScenery(trees,{[key]:model});
+  packet.batches[0].layer="vegetation";
+  scene.place(packet);
+  const view=new THREE.PerspectiveCamera(42,1,.1,1e5);
+  const mesh=scene.group.children[0] as THREE.InstancedMesh;
+  scene.follow(view);
+  expect(captured).toHaveLength(1);
+  expect(captured[0].geometry).toBe(mesh.geometry);
+  expect(captured[0].material).toBe(mesh.material);
+  expect(mesh.count).toBe(0);
+  expect((scene.group.children[1] as THREE.InstancedMesh).count).toBe(trees.length);
+  scene.hide(["vegetation"]);
+  scene.follow(view);
+  expect(scene.group.children.every(c=>!c.visible)).toBe(true);
+  scene.hide([]);
+  scene.follow(view);
+  expect(scene.group.children[1].visible).toBe(true);
+  view.position.z=-3900;
+  scene.follow(view);
+  expect(mesh.count).toBe(trees.length);
+  expect(mesh.geometry.index?.count).toBe(leaves.indices.length);
+  expect(mesh.instanceMatrix.array).toEqual(packet.batches[0].matrices);
+  view.position.z=0;
+  scene.place(packet);
+  scene.follow(view);
+  expect(captured).toHaveLength(1);
+  scene.dispose();
+});
+
+test("visible rotors animate from immutable frames, leaving overhead editing and distant scenes still",()=>{
+  const models=studioScenery();
+  const key="fan:spinner",model={size:[2,2,2] as [number,number,number],bottom:0,parts:[triangle()]};
+  const bank={[key]:model,sodium:model};
+  models.load(bank);
+  const items=[key,"sodium"].map((key,i)=>({key,x:0,h:2,z:-20-i*2,yaw:0,scale:1}));
+  const packet=packScenery(items,bank);
+  models.place(packet);
+  const original=packet.batches[0].matrices.slice();
+  const view=new THREE.PerspectiveCamera(42,1,.1,1e5);
+  expect(models.follow(view,.125)).toBe(true);
+  const mesh=models.group.children[0] as THREE.InstancedMesh;
+  expect(mesh.instanceMatrix.array[0]).toBeCloseTo(0);
+  expect(mesh.instanceMatrix.array[1]).toBeCloseTo(1);
+  expect(packet.batches[0].matrices).toEqual(original);
+  const light=models.group.children.find(c=>c instanceof THREE.PointLight) as THREE.PointLight;
+  expect(light.intensity).toBeGreaterThan(0);
+  expect(light.position.z).toBe(-22);
+  expect(models.follow(new THREE.OrthographicCamera(-50,50,50,-50,.01,1e5),.4)).toBe(false);
+  expect(light.intensity).toBe(0);
+  view.position.z=155;
+  expect(models.follow(view,.5)).toBe(false);
+  expect(mesh.instanceMatrix.array[0]).toBeCloseTo(1);
+  view.position.z=-2000;
+  expect(models.follow(view,.55)).toBe(false);
+  models.dispose();
+  expect(models.group.children.length).toBe(0);
 });

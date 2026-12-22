@@ -55,10 +55,12 @@ class SongDeckTest(unittest.TestCase):
         road = songdeck.Deck(guide, uv)
         nodes = songdeck.mesh_nodes(road)
         pos, atlas, faces = road.sample()
-        self.assertEqual(len(nodes), int(np.ceil((len(pos)//17-1)/(65535//17-1))))
+        self.assertEqual(len(nodes), int(np.ceil((len(pos)//17-1)/(65535//32))))
         self.assertEqual(sum(len(m.indices) for m in nodes), faces.size)
         for i, node in enumerate(nodes):
             self.assertLessEqual(len(node.vertices), 65535)
+            self.assertLessEqual(len(node.indices)//3, 65535)
+            self.assertEqual(len(node.indices) % (32*3), 0)
             self.assertLess(int(node.indices.max()), len(node.vertices))
             self.assertEqual(len(node.vertices) % 17, 0)
             if i:

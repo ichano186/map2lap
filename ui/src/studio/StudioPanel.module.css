@@ -13,6 +13,7 @@
 .panel button { cursor: pointer; }
 .panel button:disabled { opacity: .43; cursor: default; }
 .row { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
+.row > input[type=text] { min-width: 0; }
 .row .caption { margin-left: auto; font-size: 13px; color: var(--muted); }
 .row .metrics { color: var(--muted); font-size: 13px; }
 .icon, .move, .small, .gold, .close, .example, .shapes button { border: 1px solid var(--line); background: var(--raised);
@@ -37,12 +38,24 @@
 .shapes button { padding: 6px 1px; gap: 4px; flex-direction: column; font-size: 12px; font-weight: 550; color: var(--muted); }
 .shapes svg { width: 26px; height: 20px; }
 .shapes button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.layerGroup { display: grid; gap: 5px; }
+.layerGroup > .row { font-weight: 600; min-height: 23px; }
+.all { padding: 3px 1px; border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 550; }
+.all:hover { text-decoration: underline; }
+.layers { display: grid; gap: 3px 20px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.layer { display: flex; justify-content: space-between; align-items: center; gap: 4px; background: none; border: 0;
+  color: var(--muted); font-size: 13px; line-height: 1.15; padding: 5px 0; text-align: left; }
+.layer[aria-checked=true] { color: var(--text); }
+.layer span { display: flex; flex: none; padding: 2px; width: 30px; border-radius: 20px;
+  background: var(--panel); border: 1px solid var(--line); }
+.layer span::after { content: ""; width: 12px; height: 12px; background: var(--muted); border-radius: 50%; }
+.layer[aria-checked=true] span { background: var(--accent-soft); border-color: var(--accent); }
+.layer[aria-checked=true] span::after { margin-left: auto; background: var(--accent); }
+.layer:hover:enabled { color: var(--accent); }
+.layer:focus-visible, .all:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 5px; }
 .note, .problem { margin: 0; font-size: var(--sidebar-note); color: var(--muted); line-height: 1.48; }
 .problem { color: var(--warn); }
 .example { text-align: left; background: transparent; border-style: dashed; padding: 12px; gap: 12px; color: var(--muted); }
 .example span { font-size: 13px; margin-right: auto; }
 .example b { display: block; color: var(--text); font-size: 14px; }
 .example svg:first-child { width: 60px; color: var(--accent); }
-@media (max-width: 760px) {
-  .panel { height: auto; }
-}

@@ -67,7 +67,7 @@ local function collect()
   local meshes = ac.findMeshes('?')
   for i=1,#meshes do
     local name = meshes:name(i)
-    if (name:match('^nocol_lava_') or name:match('^nocol_vault_lava_cliff') or name:match('^nocol_vault_lava_face'))
+    if (name:match('^1GRASS_studio_') or name:match('^nocol_lava_') or name:match('^nocol_vault_lava_cliff') or name:match('^nocol_vault_lava_face'))
         and not meshes:isPhysicsOnlyMesh(i) then
       local mesh = meshes:at(i)
       local base = mesh:getTextureSlotFilename(1,'txDiffuse')

@@ -1,11 +1,9 @@
 import * as THREE from "three";
-import {DEFAULT_CONTROLS, NORMAL_SPEED} from "./controls";
+import {DEFAULT_CONTROLS, FLY_KEYS, NORMAL_SPEED} from "./controls";
 import {trackArea, routeMetre} from "./inspect";
 import {placeOnRoute, routeMetres} from "./ride";
 import type {TrackIndex} from "../types";
 import {screenPoint, MIDDLE_BUTTON, MIDDLE_HELD, RIGHT_BUTTON, RIGHT_HELD, LEFT_BUTTON} from "./pointer";
-
-const FLY_KEYS = new Set(["KeyW", "KeyA", "KeyS", "KeyD"]);     // (by place on the keyboard: the same on every layout)
 
 export interface NavigationTrack {
   meshes: Pick<TrackIndex["meshes"][number], "name" | "center" | "radius">[];
@@ -33,7 +31,6 @@ const HIGHEST_MIN_M = 1000;         // the highest the camera goes: the track as
 const HIGHEST_MAX_M = 80000;        // ... at most this: the distant terrain, shown up to about 100 km (obj_to_kn5.VIEW), stays in sight
 // Moving: m/s per m above the ground, so a close look creeps and an overview crosses the track; within these limits.
 const FLY_PER_M = 2.0, FLY_MIN_M_S = 24, FLY_MAX_M_S = 6000;
-export const FLY_MAX_STEP_S = 0.1;         // (a slow frame moves no further than this)
 const RIDE_AHEAD_M = 30, RIDE_TURN_S = 0.6;     // the ride looks at the route this far ahead and turns towards it this slowly: through a bend, not with each of its corners
 const RIDE_TILT = 0.12;             // down from level by this share: the road ahead in the picture, and still the horizon
 const RIDE_GLIDE_S = 0.15, RIDE_GLIDE_DONE_M = 0.05;      // a notch of the wheel along the route glides there this fast: no jump, and it can be followed

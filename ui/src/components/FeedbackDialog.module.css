@@ -77,15 +77,3 @@
 .replyBox textarea:focus { outline: none; }
 .replyBox .images { border: 0; padding: 0; gap: 6px 9px; }
 .replyBox .send { grid-column: 2; grid-row: 2; border-radius: 10px; }
-@media (max-width: 680px) {
-  .header { padding: 12px 16px; }
-  .columns { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .tickets { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; padding: 8px;
-    border-right: 0; border-bottom: 1px solid var(--line); }
-  .tickets h3 { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
-  .tickets .error { grid-column: 1 / -1; }
-  .ticketList { flex-direction: row; }
-  .summary { width: 170px; padding: 6px 8px; gap: 2px; }
-  .newTicket { padding: 18px; }
-  .history li { max-width: 92%; }
-}

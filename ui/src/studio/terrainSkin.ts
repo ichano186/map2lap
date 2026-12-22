@@ -1,0 +1,56 @@
+import type {SongDesign} from "../musicSettings";
+import {clamp} from "./curves";
+import {noise,smooth} from "./landscape";
+import type {ShapedLand} from "./terrainCliffs";
+
+export interface SurfaceTile {texture:string; metres:number; normal?:string}
+export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean}
+export type RoadKit=Partial<Record<SongDesign,RoadTile>>;
+export interface TerrainSkin {layers:SurfaceTile[]; cliff?:SurfaceTile}
+export type GroundKit=Partial<Record<SongDesign,TerrainSkin>>;
+
+/** Area-weighted vertex normals on a triangulated surface. Pure. */
+export function normals(p:Float32Array,t:Uint32Array) {
+  const n=new Float32Array(p.length);
+  for (let i=0;i<t.length;i+=3) {
+    const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
+    const x=p[b]-p[a],y=p[b+1]-p[a+1],z=p[b+2]-p[a+2];
+    const u=p[c]-p[a],v=p[c+1]-p[a+1],w=p[c+2]-p[a+2];
+    for (let j=i;j<i+3;j++) {
+      const k=3*t[j];
+      n[k]+=y*w-z*v; n[k+1]+=z*u-x*w; n[k+2]+=x*v-y*u;
+    }
+  }
+  for (let i=0;i<n.length;i+=3) {
+    const length=Math.hypot(n[i],n[i+1],n[i+2]);
+    if (length) { n[i]/=length; n[i+1]/=length; n[i+2]/=length; }
+    else n[i+1]=1;
+  }
+  return n;
+}
+
+/** Song terrain mask in RGBA order. Rock replaces grass at 38–48 degrees, with scree below
+ * and a dark forest floor on sheltered ground. Use the actual Studio shoulders as the datum. Pure. */
+export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32Array,seed:number) {
+  const weights=new Float32Array(d.length*4);
+  const rise=(v:number)=>smooth(clamp(v,0,1));
+  let base=0,count=0;
+  for (let i=0;i<d.length;i++) if (d[i]===0) { base+=p[3*i+1]; count++; }
+  base/=count || 1;
+  for (let i=0;i<d.length;i++) {
+    const x=p[3*i],z=p[3*i+2],h=p[3*i+1]-base;
+    const angle=Math.acos(clamp(normal[3*i+1] ?? 1,0,1))*180/Math.PI;
+    const jitter=noise(x/70,z/70,seed)*.5;
+    const rock=Math.max(rise((angle+8*jitter-38)/10),.8*rise((h-420-60*jitter)/120));
+    const fans=rise(.5+noise(x/120,z/120,seed+1)*1.6);
+    const gravel=1-rise((d[i]-.3)/1.2);
+    const scree=(1-rock)*Math.max(gravel,rise((angle-26)/8)*fans,.7*rise((h-260)/80));
+    const belt=rise((d[i]-70)/40)*rise((280-h)/60)*rise((36-angle)/6);
+    const forest=(1-rock-scree)*belt*rise(.5+4*(noise(x/330,z/330,seed+2)+.35*noise(x/110,z/110,seed+3)));
+    weights[4*i]=Math.max(0,1-rock-scree-forest);
+    weights[4*i+1]=rock;
+    weights[4*i+2]=scree;
+    weights[4*i+3]=forest;
+  }
+  return weights;
+}

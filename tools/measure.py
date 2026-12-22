@@ -90,7 +90,8 @@ LANE_EDGE_M = 0.5       # m inside the carriageway's outermost points (WIDTH_STE
 EDGE_M = 0.10           # m step against the cross slope between neighbouring points 1 m apart
 WIDTH_MAX_M = 15.0      # m each side of the line the carriageway is looked for
 WIDTH_STEP_M = 0.5      # m between the points across it
-PAINT = ("nocol_road_asphalt", "1ROAD_deck")    # (the visible carriageway: road asphalt, bridge decks)
+DECK_NAMES = ("1ROAD_deck", "1ROAD_studio_")
+PAINT = ("nocol_road_asphalt", *DECK_NAMES)
 STITCH = "1ROAD_stitch_"  # an Auto-Stitch surface (app/autostitch.py), written into the kn5 only
 FLOOR = "1WALL_deck_con"    # a tunnel's floor slab (its top: the surface a car drives on in the tube)
 G_LIMIT = 0.5           # G at 100 km/h
@@ -169,10 +170,15 @@ def surface_kind(name):
     """What an object is to the measuring, by its name (OBJ part or kn5 mesh alike): (a driving surface, a bridge deck, a
     tunnel's floor slab, the visible carriageway). An Auto-Stitch surface (1ROAD_stitch_*, only in a kn5) is its road's
     own, over ground and deck alike: the source faces it replaced have no area left. Pure."""
-    deck = name.startswith("1ROAD_deck")
+    deck = name.startswith(DECK_NAMES)
     floor = name.startswith(FLOOR)
     stitch = name.startswith(STITCH)
-    return ("_ground_" in name or deck or floor or stitch, deck, floor, name.startswith(PAINT) or stitch)
+    return (ground_mesh(name) or deck or floor or stitch, deck, floor, name.startswith(PAINT) or stitch)
+
+
+def ground_mesh(name):
+    """Studio cuts its grass terrain back to the edges of the separate driving mesh. Pure."""
+    return "_ground_" in name or name.startswith("1GRASS_studio_")
 
 
 @functools.lru_cache(maxsize=2)
@@ -235,7 +241,7 @@ def _track_parts(track, box, installed=False, *, obstacles=None, markers=None):
         surface, d, floor, painted = surface_kind(name)
         if painted:
             paint.append(_in_box(P[T], box))
-        if "_ground_" in name and len(T):
+        if ground_mesh(name) and len(T):
             v = P[np.unique(T)]
             ground.append(v[(v[:, 0] >= box[0]) & (v[:, 0] <= box[2]) & (v[:, 2] >= box[1]) & (v[:, 2] <= box[3])])
         if not surface:

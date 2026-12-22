@@ -46,7 +46,7 @@ from app import (acplugin, ailanejobs, builtroad, csp, debugapp, feedback, mapca
 from app.paths import ROOT, SRC  # noqa: E402
 from track import songpresets  # noqa: E402
 from app import garage, garagebench, garagebodydecals, garagesidewall, musicsource, musictrack, multiplayer, official, racecarassets, raceview, sitefeed  # noqa: E402
-from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh  # noqa: E402
+from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh, studioinstall  # noqa: E402
 from server_editor import EditorHandlers, IMAGE_TYPES  # noqa: E402
 from server_library import LibraryHandlers, MATERIAL_UPLOADS  # noqa: E402
 from server_roadtools import RoadToolHandlers  # noqa: E402
@@ -1787,6 +1787,41 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
         return host in LOCAL_HOSTS and (self.headers.get("Content-Type") or "").split(";", 1)[0].strip() == content_type
 
+    def _install_studio(self):
+        """One local upload. Serialize publishing with game launches and track saves."""
+        if not self._own_page("application/zip"):
+            return self._send(403, {"error": "Only Map2Lap can install a Studio track."})
+        length = self.headers.get("Content-Length", "")
+        if not length.isdecimal() or len(length) > 10 or not 0 < int(length) <= studioinstall.MAX_UPLOAD:
+            return self._send(413, {"error": "The Studio ZIP is empty or too large."})
+
+        def check_game():
+            if route_race.ac_running():
+                raise trackcopy.Refused("Close Assetto Corsa before installing a track.")
+
+        if not play_lock.acquire(blocking=False):
+            return self._send(409, {"error": "Wait for Assetto Corsa to finish starting."})
+        try:
+            check_game()
+            with lock:
+                if reason := _build_blocker():
+                    return self._send(409, {"error": reason})
+                if official_state["state"] == "downloading" or not trackcopy._making.acquire(blocking=False):
+                    return self._send(409, {"error": "A track is already being saved."})
+            try:
+                result = studioinstall.install(settings.ac_path(), self.rfile, int(length), check_game)
+                return self._send(200, result)
+            finally:
+                trackcopy._making.release()
+        except trackcopy.Refused as error:
+            return self._send(409, {"error": str(error)})
+        except ValueError as error:
+            return self._send(400, {"error": str(error)})
+        except OSError:
+            return self._send(500, {"error": "Could not install this track. Check the AC folder and free space."})
+        finally:
+            play_lock.release()
+
     def _import_kunos(self):
         """Import a stock Kunos layout as a new track (kunosimport.run); the answer {name, title} comes when it is whole. One
         at a time with Save (trackcopy's lock): both decide a free name and the disk's room before they write."""
@@ -2310,6 +2345,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             self._send(400, {"error": str(error)})
 
     def do_POST(self):
+        if self.path == "/api/studio/install":
+            return self._install_studio()
         if self.path in ("/api/garage/preview", "/api/garage/export", "/api/garage/delete", "/api/garage/sidewall",
                          "/api/garage/decal", "/api/garage/caps", "/api/garage/bench", "/api/garage/bench/start", "/api/garage/bench/cancel"):
             if not self._own_page():

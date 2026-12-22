@@ -138,9 +138,14 @@ function Chart({model}: {model: Studio}) {
 
 export function ElevationView({model}: {model:Studio}) {
   const [open,setOpen] = useState(true);
-  const {road,elevation} = model;
+  const {road,elevation,plan,level} = model;
   const cursor = model.location ?? model.pointStation;
   const at = cursor===null ? null : elevation.at(cursor);
+  const reset = () => {
+    // Keep every authored station, including marks on a temporarily open circuit's closing section.
+    const levels = plan.levels.map(k=>({...k,h:0}));
+    if (model.change({...plan,levels}) && level) model.select({level:{...level,h:0}});
+  };
   return <section className={styles.panel} aria-label="Elevation">
     <div className={styles.head}>
       <button onClick={()=>setOpen(!open)} aria-expanded={open}>
@@ -148,6 +153,10 @@ export function ElevationView({model}: {model:Studio}) {
       </button>
       {at && cursor!==null ? <span className={styles.live}>{metres(cursor)} · {at.height.toFixed(1)} m · {(at.grade*100).toFixed(1)}%</span>
         : <span className={styles.help}>{road.length ? "Click to add height · Drag to adjust" : "Place two points to begin"}</span>}
+      <button type="button" className={styles.reset} aria-label="Reset elevation to 0 m"
+        title="Set all track heights to 0 m and keep the markers" onClick={reset} disabled={!plan.levels.some(k=>k.h!==0)}>
+        <Icon name="cycle" size={14}/>Reset to 0 m
+      </button>
     </div>
     {open && <Chart model={model}/>}
   </section>;

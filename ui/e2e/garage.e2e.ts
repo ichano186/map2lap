@@ -1267,9 +1267,6 @@ test("the piece list can reveal a hidden piece and change its assembly without a
   await action("Restore assignment").click();
   await expect(action("Body & trim")).toHaveAttribute("aria-pressed", "true");
   await expect(action("Front splitter")).toHaveCount(0);
-  await page.setViewportSize({width: 390, height: 812});
-  await expect(panel).toBeVisible();
-  await expect(panel.getByLabel("Assign piece")).toHaveValue("body");
 });
 
 test("the paint booth edits fine colours and finishes live and exports with the selected kit", async ({page, backend}) => {
@@ -1843,7 +1840,7 @@ test("sidewall colour pickers stay inside the window and edit stripe and letteri
     await expect(action(name)).toBeVisible({timeout: 2000});
     await action(name).click();
     const picker = page.getByRole("dialog", {name});
-    for (const size of [{width: 1440, height: 900}, {width: 1024, height: 520}, {width: 360, height: 740}]) {
+    for (const size of [{width: 1440, height: 900}, {width: 1024, height: 520}]) {
       await page.setViewportSize(size);
       await expect(picker).toBeInViewport({ratio: 1});
       await expect(picker.getByLabel("Hex colour")).toBeInViewport({ratio: 1});
@@ -2014,10 +2011,7 @@ test("the sidewall library searches offline, imports artwork and restores custom
     db.close();
     return result;
   })).toBe(source.length);
-  await page.setViewportSize({width:390,height:700});
-  await expect(gallery).toBeInViewport({ratio:1});
   await page.keyboard.press("Escape");
-  await page.setViewportSize({width:1500,height:900});
   const request = page.waitForRequest("**/api/garage/export");
   await action("Export to AC").click();
   const walls = (await request).postDataJSON().paint.sidewalls;

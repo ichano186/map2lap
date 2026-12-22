@@ -811,7 +811,8 @@ def stand_ins():
     mapcache.clear = lambda: (calls.append(["map data cleared"]), 5000000)[1]
     real_play = server.play
     def play(name, clock=None, weather_options=None, car=None, *, session=None, laps=None, ai=None, grip=None, record=False, stock_layout=None, skin=None, music_no_damage=False, music_no_fuel=False, music_traffic=False, music_oncoming=False, music_density="light", music_speed="default", music_balance=50, music_shuffle=False, music_off=False, music_live=None):
-        if stock_layout is not None or Path(AC, "content/tracks", name, server.musictrack.MARKER).is_file():
+        folder = Path(AC, "content/tracks", name)
+        if stock_layout is not None or (folder / server.musictrack.MARKER).is_file() or (folder / "data/studio.m2l.json").is_file():
             race = Path(server.race_ini())
             if not race.exists():
                 race.parent.mkdir(exist_ok=True)

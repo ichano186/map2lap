@@ -1,15 +1,24 @@
 // `bun run build`: the page into src/web, where the server (src/server.py) and the release take it from. Users need no Bun.
 import {copyFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
-import {studioWorker} from "./tools/studioWorker";
+import {studioKit, studioWorker} from "./tools/studioWorker";
 
 const OUT = join(import.meta.dir, "..", "src", "web");
 
-// Bundle the terrain worker into Track Studio. The first design edit also works after going offline.
-const terrain = await studioWorker(true);
+// The lazy Track Studio bundle can edit and export even after going offline.
+const [terrain,exporter,kit] = await Promise.all([
+  studioWorker(true),studioWorker(true,true),studioKit(),
+]);
+if (!exporter.success) throw new AggregateError(exporter.logs,"Could not build the Studio export worker");
 if (!terrain.success) throw new AggregateError(terrain.logs,"Could not build the Studio terrain worker");
 
 rmSync(OUT, {recursive: true, force: true});
+async function saveKit(kind:string,kit:Blob) {
+  const name="studio-"+kind+"-"+Bun.hash(await kit.arrayBuffer()).toString(36)+".bin";
+  await Bun.write(join(OUT,name),kit);
+  return "/"+name;
+}
+const sources={models:await saveKit("models",kit.models),textures:await saveKit("textures",kit.textures)};
 const built = await Bun.build({
   entrypoints: [join(import.meta.dir, "index.html"), join(import.meta.dir, "src/editor/tools/scatter.worker.ts"),
                join(import.meta.dir, "src/editor/scene/geometry.worker.ts")],
@@ -17,6 +26,8 @@ const built = await Bun.build({
   minify: true,
   splitting: true,              // (the 3D view with three.js in a part of its own: loaded on the Editor tab's first visit)
   define: {"process.env.NODE_ENV": JSON.stringify("production"),
+    STUDIO_PACKS: JSON.stringify(sources),
+    STUDIO_EXPORT_WORKER: JSON.stringify(await exporter.outputs[0].text()),
     STUDIO_TERRAIN_WORKER: JSON.stringify(await terrain.outputs[0].text())},
 });
 if (!built.success) {
@@ -26,3 +37,4 @@ if (!built.success) {
 for (const file of built.outputs) console.log(file.path, `${(file.size / 1024).toFixed(0)} KB`);
 copyFileSync(join(import.meta.dir, "assets/editorgeometry.wasm"), join(OUT, "editorgeometry.wasm"));
 copyFileSync(join(import.meta.dir, "node_modules/delaunator/LICENSE"), join(OUT, "delaunator-license.txt"));
+copyFileSync(join(import.meta.dir, "node_modules/fflate/LICENSE"), join(OUT, "fflate-license.txt"));

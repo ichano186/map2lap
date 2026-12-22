@@ -1,35 +1,16 @@
 import * as THREE from "three";
-import type {SongDesign} from "../../musicSettings";
+import {studioWorker} from "../../studio/offline";
+import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
 import type {FastDesign} from "../../studio/fastDesign";
 import type {TerrainSettings} from "../../studio/landscape";
+import {roadFinish} from "./studioMaterials";
 import type {Ribbon} from "../../studio/road";
 import type {TerrainJob,TerrainMesh,TerrainResult} from "../../studio/terrain.worker";
+import {colours} from "../../studio/terrainPalette";
+import {studioShells} from "./studioShells";
 import {studioScenery} from "./studioScenery";
 
-// Low ground, high ground, bare rock and shoulder. The shader works directly in display RGB.
-const colours:Record<SongDesign| "plain",number[]>={
-  plain:[0x113022,0x8aa641,0x8a7e67,0xb09c73],
-  alpine:[0x305a33,0xbbcd60,0xa19c8c,0xcac1a3],
-  favelas:[0x245447,0xa9ac64,0x99583e,0xd1ab7d],
-  morocco:[0xa35e45,0xf8d997,0xa64834,0xf6c48a],
-  city:[0x13182b,0x726785,0x424459,0x699ec4],
-  space:[0x1d1b3c,0x766c94,0x4b4269,0x4ed5e4],
-  alien:[0x21486b,0xb268d0,0x564f9a,0x53e8df],
-  ice:[0x559bb8,0xfaffff,0xa5d7e8,0xd5f7ff],
-  lava:[0x401727,0x4b4349,0x38263a,0xff7840],
-  desert:[0x97452b,0xffd98f,0xb54b2d,0xf3ba73],
-  jungle:[0x104a43,0x87b347,0x68543c,0xcc9860],
-  ocean:[0x0c4069,0x47d5c3,0x2d687a,0x6eedff],
-};
-
 declare const STUDIO_TERRAIN_WORKER:string;
-
-function terrainWorker() {
-  if (typeof STUDIO_TERRAIN_WORKER==="undefined") return new Worker("/src/studio/terrain.worker.js",{type:"module"});
-  const url=URL.createObjectURL(new Blob([STUDIO_TERRAIN_WORKER],{type:"text/javascript"}));
-  try { return new Worker(url,{type:"module"}); }
-  finally { URL.revokeObjectURL(url); }
-}
 
 /** Tileable detail at three real-world scales. Keep the shading stable when a bend moves. */
 function grassDetail() {
@@ -53,9 +34,14 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
   return new THREE.ShaderMaterial({
     uniforms:{detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},
       palette:{value:colours.plain.map(()=>new THREE.Color())},pattern:{value:0},
+      tileCount:{value:0},metres:{value:new THREE.Vector4(1,1,1,1)},wallMetres:{value:0},
+      soilR:{value:detail},soilG:{value:detail},soilB:{value:detail},soilA:{value:detail},wall:{value:detail},
+      normalR:{value:detail},normalG:{value:detail},normalB:{value:detail},normalA:{value:detail},normalWall:{value:detail},
       shade:{value:shade},bounds:{value:new THREE.Vector4()}},
     vertexShader:`
       attribute float verge;
+      attribute vec4 weights;
+      varying vec4 layers;
       varying vec3 p;
       varying vec3 n;
       varying float d;
@@ -63,6 +49,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
         p=position;
         n=normal;
         d=verge;
+        layers=weights;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
         // The underside needs a few extra depth units when the entire track spans kilometres.
         if (verge<0.) gl_Position.z+=gl_Position.w*.000002;
@@ -70,6 +57,12 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
     fragmentShader:`
       uniform sampler2D detail;
       uniform sampler2D shade;
+      uniform sampler2D soilR,soilG,soilB,soilA,wall;
+      uniform sampler2D normalR,normalG,normalB,normalA,normalWall;
+      uniform int tileCount;
+      uniform vec4 metres;
+      uniform float wallMetres;
+      varying vec4 layers;
       uniform vec4 bounds;
       uniform vec3 palette[4];
       uniform int pattern;
@@ -84,7 +77,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
         float meadows=texture2D(detail,p.xz/9200.).r;
         float grain=texture2D(detail,p.xz/710.).r;
         float flecks=texture2D(detail,p.xz/54.).r;
-        float sun=dot(up,normalize(vec3(-.72,.74,-.45)));
+        vec3 relief=vec3(0.);
         float rock=1.-smoothstep(.59,.89,up.y+.12*(grain-.5));
         vec3 grass=mix(palette[0],palette[1],.52*level+.48*meadows);
         vec3 colour=mix(grass,palette[2]*(.66+.7*grain),rock);
@@ -105,6 +98,32 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
         }
         float gravel=1.-smoothstep(.28,1.35,d+.22*(grain-.5));
         colour=mix(colour,palette[3]*(.8+.24*flecks),gravel);
+        if (tileCount>0 && d>=0.) {
+          vec3 soil=texture2D(soilR,p.xz/metres.r).rgb;
+          if (tileCount==4) {
+            soil=soil*layers.r+texture2D(soilG,p.xz/metres.g).rgb*layers.g
+              +texture2D(soilB,p.xz/metres.b).rgb*layers.b+texture2D(soilA,p.xz/metres.a).rgb*layers.a;
+            // DirectX scans encode +U to the right and -V upwards. Keep the same metre scale
+            // and weights as the diffuse photos rather than varying the slope material choice.
+            vec2 bumps=texture2D(normalR,p.xz/metres.r).rg*layers.r+texture2D(normalG,p.xz/metres.g).rg*layers.g
+              +texture2D(normalB,p.xz/metres.b).rg*layers.b+texture2D(normalA,p.xz/metres.a).rg*layers.a;
+            relief.xz=(bumps*2.-1.)*vec2(1.,-1.);
+          }
+          colour=soil*(.82+.14*level+.21*meadows+.12*(grain-.5));
+          if (wallMetres>0.) {
+            vec2 uvX=vec2(p.x*sign(up.z),-p.y)/wallMetres;
+            vec2 uvZ=vec2(-p.z*sign(up.x),-p.y)/wallMetres;
+            float axis=smoothstep(-.18,.18,abs(up.x)-abs(up.z));
+            float steep=1.-smoothstep(.51,.72,up.y);
+            vec3 face=mix(texture2D(wall,uvX).rgb,texture2D(wall,uvZ).rgb,axis);
+            vec2 dx=texture2D(normalWall,uvX).rg*2.-1.,dz=texture2D(normalWall,uvZ).rg*2.-1.;
+            vec3 bumps=mix(vec3(dx.x*sign(up.z),dx.y,0.),vec3(0.,dz.y,-dz.x*sign(up.x)),axis);
+            relief=mix(relief,bumps,steep);
+            colour=mix(colour,face,steep);
+          }
+        }
+        vec3 lit=normalize(up+relief-up*dot(relief,up));
+        float sun=dot(lit,normalize(vec3(-.72,.74,-.45)));
         colour*=vec3(.54,.60,.67)+vec3(.80,.76,.61)*max(0.,sun);
         colour*=1.-texture2D(shade,(p.xz-bounds.xy)/bounds.zw).r;
         if (plan) {
@@ -138,19 +157,43 @@ function soilGeometry({positions,rim}:TerrainMesh,bottom:number) {
 }
 
 /** One local worker. Keep only the latest waiting gesture so long drags cannot build a backlog. */
-export function studioTerrain(canvas:HTMLCanvasElement,changed:()=>void,failed:()=>void) {
-  const worker=terrainWorker();
+export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRenderer,changed:()=>void,failed:()=>void) {
+  const worker=studioWorker("terrain",typeof STUDIO_TERRAIN_WORKER==="undefined" ? undefined : STUDIO_TERRAIN_WORKER);
   const group=new THREE.Group(), detail=grassDetail();
-  const scenery=studioScenery();
+  const scenery=studioScenery(renderer);
+  let sky:THREE.Texture|null=null;
+  const road=new THREE.MeshPhongMaterial({side:THREE.DoubleSide,polygonOffset:true,polygonOffsetUnits:1});
+  const {scans}=scenery.paints;
   const top=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(detail,new THREE.DataTexture()));
   const soil=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
-  group.add(top,soil,scenery.group);
+  const lane=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshPhongMaterial({side:THREE.DoubleSide}));
+  const shells=studioShells(scenery.paints);
+  group.add(top,soil,lane,scenery.group,shells.group);
   group.visible=false;
   type Request={surface:Ribbon;settings:TerrainSettings;memoryGb:number;design?:FastDesign};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
+  let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
+  // Only fitted structures change the terrain boundary or the road-attached meshes.
+  const layout=(d?:FastDesign)=>d?.roadside ?
+    [d.world,!!d.hidden?.includes("pits"),!!d.hidden?.includes("tunnels"),!!d.hidden?.includes("gates")].join() : undefined;
+  function samePlacement(next:Request) {
+    return last && last.surface===next.surface && last.settings===next.settings && last.memoryGb===next.memoryGb &&
+      last.design?.world===next.design?.world && last.design?.seed===next.design?.seed &&
+      last.design?.density===next.design?.density && layout(last.design)===layout(next.design);
+  }
+  function showLayers() {
+    const hidden=last?.design?.hidden;
+    const {count,trees}=visibleLayers(layers,shadowPixels,hidden);
+    top.material.uniforms.shade.value.needsUpdate=true;
+    scenery.hide(hidden);
+    canvas.dataset.instances=String(count);
+    canvas.dataset.trees=String(trees);
+    changed();
+  }
   function send(next:Request) {
     const {surface,settings,memoryGb,design}=next;
-    const reuse=last && surface===last.surface && last.settings.width===settings.width;
+    const reuse=last && surface===last.surface && last.settings.width===settings.width &&
+      layout(last.design)===layout(design);
     const guide=reuse ? undefined : {parts:surface.parts,length:surface.length};
     worker.postMessage({surface:guide,settings,memoryGb,design} satisfies TerrainJob);
     last=next;
@@ -159,17 +202,61 @@ export function studioTerrain(canvas:HTMLCanvasElement,changed:()=>void,failed:(
   worker.onmessage=({data}:MessageEvent<TerrainResult|null>)=>{
     if (!data) { failed(); return; }
     // The worker sends each model once. Retain the assets even when a newer edit supersedes this frame.
-    scenery.load(data.models,data.sheets);
-    if (waiting) { send(waiting); waiting=null; return; }
+    if (data.reset) {
+      shells.clear();
+      scenery.reset(last?.design?.world);
+    }
+    scenery.load(data.models,data.scans,data.sky);
+    // A queued density edit can reuse this exact shell even if this landscape is superseded.
+    if (data.shells) {
+      shells.update(data.shells);
+      canvas.dataset.shells=String(data.shells.filter(s=>s.collision).length);
+    }
+    if (waiting) {
+      const next=waiting;
+      waiting=null;
+      if (!samePlacement(next)) { send(next); return; }
+      last=next;
+    }
+    sky=data.sky ? scans.get(data.sky) ?? null : null;
+    canvas.dataset.sky=data.sky ?? "daylight";
+    roadFinish(road,scans,data.road);
+    lane.visible=!!data.lane;
+    lane.geometry.dispose();
+    lane.geometry=new THREE.BufferGeometry();
+    if (data.lane) {
+      const {position,normal,uv,indices}=data.lane;
+      lane.geometry.setAttribute("position",new THREE.BufferAttribute(position,3));
+      lane.geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
+      lane.geometry.setAttribute("normal",new THREE.BufferAttribute(normal,3));
+      lane.geometry.setIndex(new THREE.BufferAttribute(indices,1));
+      lane.material.map=scans.get("pit")!;
+      lane.material.map.colorSpace=THREE.SRGBColorSpace;
+      lane.material.normalMap=scans.get("pit_nm") ?? null;
+      lane.material.normalScale.set(1,-1);
+    }
     const world=last?.design?.world ?? "plain";
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute("position",new THREE.BufferAttribute(data.positions,3));
     geometry.setAttribute("verge",new THREE.BufferAttribute(data.distances,1));
+    geometry.setAttribute("weights",new THREE.BufferAttribute(data.weights ?? new Float32Array(data.distances.length*4),4));
     geometry.setIndex(new THREE.BufferAttribute(data.triangles,1));
-    geometry.computeVertexNormals();
+    if (data.normal) geometry.setAttribute("normal",new THREE.BufferAttribute(data.normal,3));
+    else geometry.computeVertexNormals();
     geometry.computeBoundingBox();
     const {min,max}=geometry.boundingBox!;
     const uniforms=top.material.uniforms;
+    const tiles=data.skin?.layers ?? [];
+    uniforms.tileCount.value=tiles.length;
+    const normalMaps=[uniforms.normalR,uniforms.normalG,uniforms.normalB,uniforms.normalA];
+    [uniforms.soilR,uniforms.soilG,uniforms.soilB,uniforms.soilA].forEach((sampler,i)=>{
+      normalMaps[i].value=scans.get(tiles[i]?.normal ?? "") ?? detail;
+      sampler.value=scans.get(tiles[i]?.texture) ?? detail;
+      uniforms.metres.value.setComponent(i,tiles[i]?.metres ?? 1);
+    });
+    uniforms.normalWall.value=scans.get(data.skin?.cliff?.normal ?? "") ?? detail;
+    uniforms.wallMetres.value=data.skin?.cliff?.metres ?? 0;
+    uniforms.wall.value=data.skin?.cliff ? scans.get(data.skin.cliff.texture)! : detail;
     uniforms.heights.value.set(min.y,Math.max(15,max.y-min.y));
     colours[world].forEach((colour,i)=>uniforms.palette.value[i].setHex(colour,THREE.LinearSRGBColorSpace));
     uniforms.pattern.value=world==="lava" ? 1 : world==="ocean" ? 2 : world==="city" ? 3 : world==="desert" ? 4 : 0;
@@ -178,7 +265,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,changed:()=>void,failed:(
     uniforms.shade.value.dispose();
     const shade=new THREE.DataTexture(pixels,width,height,THREE.RedFormat);
     shade.magFilter=shade.minFilter=THREE.LinearFilter;
-    shade.needsUpdate=true;
+    layers=data.layers;
+    shadowPixels=pixels;
     uniforms.shade.value=shade;
     scenery.place(data.packet);
     top.geometry.dispose();
@@ -190,33 +278,41 @@ export function studioTerrain(canvas:HTMLCanvasElement,changed:()=>void,failed:(
     canvas.dataset.terrain="ready";
     canvas.dataset.design=world;
     canvas.dataset.memoryGb=String(last!.memoryGb);
-    canvas.dataset.instances=String(data.packet.count);
-    canvas.dataset.trees=String(data.packet.trees);
-    changed();
+    showLayers();
   };
   worker.onerror=failed;
   return {
-    group,top,follow:scenery.follow,
-    plan(value:boolean) { top.material.uniforms.plan.value=value; },
+    group,top,follow:scenery.follow,rename:scenery.paints.rename,
+    get sky() { return sky; },
+    get road() { return road.map ? road : null; },
+    plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=!value; },
     update(surface:Ribbon,settings:TerrainSettings,memoryGb:number,design?:FastDesign) {
+      const next={surface,settings,memoryGb,design};
+      if (!busy && samePlacement(next)) { last=next; showLayers(); return; }
       canvas.dataset.terrain="pending";
-      if (busy) waiting={surface,settings,memoryGb,design};
-      else send({surface,settings,memoryGb,design});
+      if (busy) waiting=next;
+      else send(next);
     },
     dispose() {
       worker.onmessage=worker.onerror=null;
       worker.terminate();
       delete canvas.dataset.terrain;
       delete canvas.dataset.design;
+      delete canvas.dataset.sky;
+      delete canvas.dataset.shells;
       delete canvas.dataset.memoryGb;
       delete canvas.dataset.instances;
       delete canvas.dataset.trees;
       group.removeFromParent();
       detail.dispose();
       top.material.uniforms.shade.value.dispose();
+      shells.clear();
       scenery.dispose();
       top.geometry.dispose();
       top.material.dispose();
+      lane.geometry.dispose();
+      lane.material.dispose();
+      road.dispose();
       soil.geometry.dispose();
       soil.material.dispose();
     },

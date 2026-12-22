@@ -1,8 +1,6 @@
 .shell { --height-low: #2b60c2; --height-mid: #008b85; --height-high: #c36300; --height-ink: white;
   position: absolute; inset: 0; display: flex; background: var(--bg); }
 .work { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-/* The mobile drawer covers the whole workspace, including the multiplayer card at 1510. */
-.backdrop { position: absolute; inset: 0; z-index: 1511; background: rgba(0,0,0,.2); }
 [data-theme=dark] .shell { --height-low: #62a3ff; --height-mid: #40d6be; --height-high: #ffc257; --height-ink: #0c2024; }
 .stage { flex: 1; position: relative; min-height: 0; overflow: hidden; container-type: inline-size; }
 .bar { position: absolute; top: 14px; right: 14px; display: flex; align-items: center; gap: 8px; font-size: 13px;
@@ -23,9 +21,4 @@
 @container (max-width: 510px) {
   .bar { top: 9px; right: 9px; gap: 4px; }
   .history button { padding: 6px; }
-}
-@container (max-width: 315px) {
-  .bar { right: 5px; }
-  .show { width: 35px; padding: 0; }
-  .show span { display: none; }
 }

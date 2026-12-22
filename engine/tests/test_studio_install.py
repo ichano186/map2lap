@@ -1,0 +1,194 @@
+"""A browser export can only install one complete Studio track in a new AC folder."""
+import io
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
+import numpy as np
+from PIL import Image
+
+from app import mytracks, studioinstall
+from track import kn5
+
+
+class StudioInstall(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.ac = Path(temp.name)
+        self.tracks = self.ac / "content/tracks"
+        self.tracks.mkdir(parents=True)
+        self.name = "m2l_studio_test"
+        self.existing = self.tracks / self.name
+        self.existing.mkdir()
+        (self.existing / "keep").write_text("unchanged", encoding="utf-8")
+
+    def reject(self, files, match=None):
+        data = io.BytesIO()
+        with zipfile.ZipFile(data, "w") as archive:
+            for name, value in files.items():
+                archive.writestr(f"content/tracks/{self.name}/{name}", value)
+        length = data.tell()
+        data.seek(0)
+        with self.assertRaisesRegex(ValueError, match or "."):
+            studioinstall.install(self.ac, data, length)
+        self.assertEqual(list(self.tracks.iterdir()), [self.existing])
+        self.assertEqual(list(self.existing.iterdir()), [self.existing / "keep"])
+        self.assertEqual((self.existing / "keep").read_text(encoding="utf-8"), "unchanged")
+
+    def test_only_the_expected_files_and_paths(self):
+        for name in ("../../outside", "..\\keep", "extension/other.lua", "data/script.lua", "files.dll",
+                     "data/map2lap.json:alt", "sub/../map.png"):
+            with self.subTest(name=name):
+                self.reject({name: "extra"}, "Unexpected")
+        self.assertFalse((self.ac / "content/outside").exists())
+
+    def test_incomplete_or_corrupt_archive_never_appears(self):
+        self.reject({"map.png": b"not a map"})
+        with self.assertRaises(ValueError):
+            studioinstall.install(self.ac, io.BytesIO(b"bad"), 3)
+        with self.assertRaises(ValueError):
+            studioinstall.install(self.ac, io.BytesIO(), studioinstall.MAX_UPLOAD+1)
+        self.assertEqual(list(self.tracks.iterdir()), [self.existing])
+
+    def archive(self, scenery=False, road_faces=1, pits=False, lights=0, **replace):
+        matrix = tuple(np.eye(4).ravel())
+        points = ["AC_START_0", "AC_PIT_0", "AC_HOTLAP_START_0",
+                  "AC_AB_START_L", "AC_AB_START_R", "AC_AB_FINISH_L", "AC_AB_FINISH_R"]
+        road = kn5.Node(2, "1ROAD_studio_0", 1, visible=1, vertices=np.zeros(3, kn5.VERTEX),
+                        indices=np.tile([0, 1, 2], road_faces), bs_center=(0., 0., 0.), bs_radius=1.)
+        root = kn5.Node(1, "Root", 1, matrix=matrix, children=[road]+[kn5.Node(1, key, 1, matrix=matrix) for key in points])
+        if pits:
+            from dataclasses import replace as rename
+            root.children.append(rename(road, name="1PIT_studio_0"))
+        if lights:
+            from dataclasses import replace as rename
+            root.children.extend(rename(road, name=f"KS_START_LIGHT_{i}") for i in range(lights))
+        material = kn5.Material("Asphalt", "ksPerPixel", 0, 0, 0, [], [])
+        model = self.ac / "test.kn5"
+        kn5.write(model, [], [material], root)
+        picture = io.BytesIO()
+        Image.new("RGB", (4, 4), "white").save(picture, "PNG")
+        png = picture.getvalue()
+        files = {self.name+".kn5": model.read_bytes(), "data/surfaces.ini": studioinstall.static_files()["data/surfaces.ini"],
+                 "map.png": png, "ui/outline.png": png, "ui/preview.png": png,
+                 "data/map2lap.json": '{"length_m":120,"edits":{"source":"ignored"}}', "ui/ui_track.json": '{"pitboxes":"1"}',
+                 "data/studio.m2l.json": json.dumps(dict(name="Ridge", closed=False, width=9, version=1, nodes=[{}, {}])),
+                 "data/map2lap_route.txt": " \n0 0\n120 0\n",
+                 "data/map.ini": "[PARAMETERS]\nWIDTH=256\nHEIGHT=42\nMARGIN=2\nSCALE_FACTOR=1\n"
+                                 "X_OFFSET=2\nZ_OFFSET=4\nDRAWING_SIZE=10\nMAX_SIZE=1000\n"}
+        if scenery:
+            road.name = "nocol_studio_0_0"
+            kn5.write(model, [], [material], kn5.Node(1, "Root", 1, matrix=matrix, children=[road]))
+            files.update(studioinstall.static_files())
+            files.update({"extension/map2lap_studio.kn5": model.read_bytes(),
+                          "extension/map2lap_studio.json": "[[0,0,500]]",
+                          "extension/map2lap_studio_1.json": "[[0,0,0,0,300,[[1,0,0,0,1,0,0,0,1,4,0,5]]]]"})
+        if lights:
+            files["data/startinglights.ini"] = "[SETTINGS]\nEMISSIVE=255,0,0,255\nINTENSITY=2\nDIFFUSE=0.3\n"
+        else:
+            files.pop("data/startinglights.ini", None)
+        binary = io.BytesIO()
+        with zipfile.ZipFile(binary, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+            for path, value in (files | replace).items():
+                archive.writestr(f"content/tracks/{self.name}/{path}", value)
+        binary.seek(0)
+        return binary, len(binary.getvalue())
+
+    def test_native_start_lights_use_six_exact_lens_names_and_a_fixed_switch(self):
+        for count in (5, 7):
+            with self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(lights=count))
+        with self.assertRaises(ValueError):
+            studioinstall.install(self.ac, *self.archive(lights=6, **{"data/startinglights.ini": "changed"}))
+        result = studioinstall.install(self.ac, *self.archive(lights=6))
+        self.assertIn("INTENSITY=2", (self.tracks/result["name"]/"data/startinglights.ini").read_text())
+
+    def test_driveable_apron_uses_the_same_pit_contact_as_song_tracks(self):
+        result = studioinstall.install(self.ac, *self.archive(pits=True))
+        surfaces = (self.tracks / result["name"] / "data/surfaces.ini").read_text(encoding="utf-8")
+        self.assertIn("KEY=PIT", surfaces)
+        self.assertIn("IS_PITLANE=1", surfaces)
+        self.assertNotIn("KEY=WALL", surfaces)
+
+    def test_cached_client_cannot_install_an_oversized_collider_with_valid_indices(self):
+        with self.assertRaisesRegex(ValueError, "collision"):
+            studioinstall.install(self.ac, *self.archive(road_faces=65536))
+        self.assertEqual(list(self.tracks.iterdir()), [self.existing])
+
+    def test_preserve_existing_folder_and_recheck_the_game_before_publish(self):
+        def running():
+            raise RuntimeError("game opened")
+        with self.assertRaisesRegex(RuntimeError, "game opened"):
+            studioinstall.install(self.ac, *self.archive(), may_install=running)
+        self.assertEqual(list(self.tracks.iterdir()), [self.existing])
+        result = studioinstall.install(self.ac, *self.archive())
+        self.assertEqual(result, {"title": "Ridge (2)", "name": self.name+"_2"})
+        copy = self.tracks / result["name"]
+        self.assertTrue((copy / (copy.name+".kn5")).exists())
+        self.assertEqual(mytracks.saved_in_editor(self.ac, copy.name), "Ridge (2)")
+        info, = mytracks.listing(self.ac)
+        self.assertTrue(info["edited"] and info["studio"])
+        self.assertNotIn("edits", info)
+
+    def test_malformed_models_routes_and_map_settings_are_not_published(self):
+        bad = {self.name+".kn5": b"sc6969", "map.png": b"\x89PNG\r\n\x1a\n", "data/map2lap_route.txt": "invalid", "data/map.ini": "[OTHER]\nPATH=bad",
+               "ui/ui_track.json": '{"pitboxes": 999}', "data/map2lap.json": '{"length_m": -1}'}
+        for path, value in bad.items():
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(**{path: value}))
+        self.assertEqual(list(self.tracks.iterdir()), [self.existing])
+
+    def test_scripts_and_config_must_match_the_shipped_files(self):
+        for path in ("extension/map2lap_studio.lua", "extension/ext_config.ini", "data/surfaces.ini"):
+            with self.subTest(path=path):
+                self.reject({path: "changed"}, "modified")
+
+    def test_install_checks_the_selected_design_sources_and_exact_scripts(self):
+        from app import studiodesign
+        world = "jungle"
+        ext = "extension/"
+        paths = {ext+name: data for name, data in studiodesign.files(world).items()}
+        config = ext+"ext_config.ini"
+        paths[config] = studioinstall.static_files()[config]+studiodesign.config(world)
+        paths["data/studio.m2l.json"] = json.dumps(dict(name="Ridge", closed=False, width=9, version=1,
+                                                       nodes=[{}, {}], fastDesign={"world": world}))
+        source = ext+"map2lap_fireflies.csv"
+        paths[source] = "1.5,2,-3\n"
+        for name, bad in ((source, "bad,2,3"), (ext+"map2lap_fireflies.lua", "changed"),
+                          (ext+"map2lap_flurry.lua", "changed"), (config, paths[config]+"[EXTRA]")):
+            with self.subTest(path=name), self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(scenery=True, **(paths | {name: bad})))
+        result = studioinstall.install(self.ac, *self.archive(scenery=True, **paths))
+        self.assertEqual((self.tracks / result["name"] / source).read_text(), paths[source])
+
+    def test_cells_can_only_request_numeric_animation_and_light_parameters(self):
+        row = [0, 0, 0, 0, 300, [[1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 5]]]
+        motion, light = [2, 6, 1, 0, 0, 0, 0, .6, 0], [4, 1, .6, .3, 18]
+        studioinstall._check_cells([[*row, {"motion": motion, "light": light}]], {0})
+        for fx in ({"script": "custom"}, {"motion": motion[:6]}, {"light": [4, 1, 1, 1, -6]},
+                   {"motion": [7, *motion[1:]]}, {"light": [1, True, 2, 3, 4]}, {"motion": [2, 0, *motion[2:]]}):
+            with self.subTest(fx=fx), self.assertRaises(ValueError):
+                studioinstall._check_cells([[*row, fx]], {0})
+
+    def test_scenery_regions_match_the_index_and_hold_only_valid_frames(self):
+        manifest = "extension/map2lap_studio.json"
+        page = "extension/map2lap_studio_1.json"
+        for path, value in ((manifest, "[[0,0,300],[1024,0,300]]"), (manifest, "[[0,0,-1]]"),
+                            (manifest, "[]"), (page, "[[0,0,0,0,300,[[4,5]]]]"),
+                            (page, "[[0,0,0,0,300,[]]]"), (page, "[[0,0,0,0,300,[[1,0,0,0,1,0,0,0,1,true,0,0]]]]"),
+                            ("extension/map2lap_studio_3.json", "[]")):
+            with self.subTest(path=path, value=value), self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(scenery=True, **{path: value}))
+        self.assertEqual(list(self.tracks.iterdir()), [self.existing])
+        result = studioinstall.install(self.ac, *self.archive(scenery=True))
+        self.assertTrue((self.tracks / result["name"] / page).exists())
+
+
+if __name__ == "__main__":
+    unittest.main()

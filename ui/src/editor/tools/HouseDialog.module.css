@@ -38,7 +38,7 @@ dialog.dialog {
 .density span { color: var(--muted); font-variant-numeric: tabular-nums; }
 .density input { grid-column: 1 / -1; width: 100%; margin: 0; accent-color: var(--accent); }
 .status { grid-column: 2; min-width: 0; }
-@media (max-width: 600px), (max-height: 600px) {
+@media (max-height: 600px) {
   .content { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); column-gap: 8px; min-height: min(320px, calc(100dvh - 140px)); }
   .settings { gap: 8px 6px; }
 }

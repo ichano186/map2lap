@@ -167,9 +167,9 @@ def mesh_nodes(deck, materials=None):
     """Pack the dense road, with an optional material per original guide interval."""
     changes = [] if materials is None else np.flatnonzero(np.diff(materials))+1
     cuts = [0, *changes, len(deck.guide)-1]
-    # A rectangular grid shares vertices. Reserve one row at the joint and
-    # count actual columns instead of three separate vertices per triangle.
-    span = obj_to_kn5.MAX_VERTS//(STRIPS+1)-1
+    # Shared vertices let the triangle count outgrow AC's collision budget.
+    # Each span has two faces per strip and shares one row with the next mesh.
+    span = min(obj_to_kn5.MAX_VERTS//(STRIPS+1)-1, kn5.MAX_COLLISION_FACES//(2*STRIPS))
     result = []
     seam = _lap_seam(deck) if deck.closed else None
     for start, end in zip(cuts, cuts[1:]):

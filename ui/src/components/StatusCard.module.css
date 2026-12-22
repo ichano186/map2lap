@@ -48,7 +48,7 @@
 .steps :is([data-state=Failed], [data-state=Stopped], [data-state=Stopping]) .marker::before {
   width: 8px; height: 8px; border-radius: 2px; background: currentColor;
 }
-@media (min-width: 761px) and (min-height: 440px) {
+@media (min-height: 440px) {
   /* Keep the log in reach in a short window, e.g. scroll the checklist below Play after a route finishes. */
   .card[data-job] .content { max-height: calc(100cqh - 116px); }
   .card[data-job] .body > :not(.plan) { flex-shrink: 0; }

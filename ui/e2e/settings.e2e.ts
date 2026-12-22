@@ -27,6 +27,7 @@ test("Editor settings put build files and view first, with enough room for the g
   await expect(panel.getByRole("heading", {level: 3})).toHaveText(["Build files", "3D view", "Controls", "Keys and mouse"]);
   await expect(page.getByLabel("Keep build files")).toBeInViewport();
   await expect(page.getByLabel("Memory limit")).toBeInViewport();
+  await expect(page.getByLabel("Memory limit")).toHaveAccessibleDescription(/Track Studio.*preview and export/i);
   const keys = page.locator("#editor-keys");
   for (const name of ["Camera", "Objects", "Terrain", "AI", "Tool options", "General"]) {
     await expect(keys.getByRole("table", {name, exact: true})).toBeAttached();
@@ -44,13 +45,6 @@ test("Editor settings put build files and view first, with enough room for the g
   }
   await dialog.screenshot({path: test.info().outputPath("settings-keys-desktop.png")});
   await page.getByLabel("Memory limit").fill("12");
-  await page.setViewportSize({width: 390, height: 640});
-  const box = (await dialog.boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(390);
-  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await keys.getByRole("row", {name: "Ctrl+S Save the track", exact: true}).scrollIntoViewIfNeeded();
-  await expect(keys.getByRole("row", {name: "Ctrl+S Save the track", exact: true})).toBeInViewport();
   await page.getByRole("button", {name: "Close settings"}).click();
   await openSettings(page, "Editor");
   await expect(page.getByLabel("Memory limit")).toHaveValue("12");

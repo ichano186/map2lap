@@ -1,4 +1,7 @@
 const paths = {
+  export: "M12 16V3m-5 5 5-5 5 5M4 13v7h16v-7",
+  cube: "M12 2 3 7v10l9 5 9-5V7z M3 7l9 5 9-5 M12 12v10",
+  wheel: "M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0 M2 11Q12 6 22 11 M2 12Q10 11 11 22 M22 12Q14 11 13 22 M12 12v1",
   panelOpen: "M3 4H21V20H3Z M15 4V20 M11 9L8 12 11 15",
   panelClose: "M3 4H21V20H3Z M15 4V20 M8 9L11 12 8 15",
   new: "M5 3h9l5 5v13H5z M14 3v6h5 M9 15h6m-3-3v6",

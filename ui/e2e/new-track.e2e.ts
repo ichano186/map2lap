@@ -224,16 +224,13 @@ test("the track modes share one row in Route, Circuit, Area order", async ({page
   await page.goto("/");
   const modes = page.getByRole("button", {name: /^(Route|Circuit|Area)$/});
   await expect(modes).toHaveText(["Route", "Circuit", "Area"]);
-  for (const width of [1500, 375]) {
-    await page.setViewportSize({width, height: 900});
-    const boxes = await modes.evaluateAll(buttons => buttons.map(button => {
-      const {x, y} = button.getBoundingClientRect();
-      return {x, y};
-    }));
-    expect(boxes.map(box => box.y)).toEqual([boxes[0].y, boxes[0].y, boxes[0].y]);
-    expect(boxes[0].x).toBeLessThan(boxes[1].x);
-    expect(boxes[1].x).toBeLessThan(boxes[2].x);
-  }
+  const boxes = await modes.evaluateAll(buttons => buttons.map(button => {
+    const {x, y} = button.getBoundingClientRect();
+    return {x, y};
+  }));
+  expect(boxes.map(box => box.y)).toEqual([boxes[0].y, boxes[0].y, boxes[0].y]);
+  expect(boxes[0].x).toBeLessThan(boxes[1].x);
+  expect(boxes[1].x).toBeLessThan(boxes[2].x);
 });
 
 test("Circuit closes a lap through its numbered pins and builds it", async ({page}) => {
