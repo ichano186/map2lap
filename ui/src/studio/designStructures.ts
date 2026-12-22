@@ -93,9 +93,9 @@ function gates(course:Course,put:Put) {
       put("alpine_gate:board",f,{anchor:true,reverse:true});
     } else if (gate==="medina") {
       put("medina:racegate",f,{width:Math.max(1,(f.half+1)/6)});
-    } else if (gate==="halong") {
-      // The carved front of the lacquered gate looks back at the grid. Its posts stand 10 m from the middle.
-      put("halong:timing",f,{width:(f.half+3.5)/10,reverse:true});
+    } else if (gate==="halong" || gate==="amalfi") {
+      // The front of the gate looks back at the grid. Its posts stand 10 m from the middle.
+      put(gate+":timing",f,{width:(f.half+3.5)/10,reverse:true});
     } else if (gate==="beco") {
       const out=f.half+2.6;
       put("beco:gantry",f,{height:5.5,width:out/10});

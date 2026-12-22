@@ -1,6 +1,7 @@
 -- The scenery script against a stub of CSP: detail by distance, boats that roll with the song, water and wind passes.
 local folder = arg[2]
-package.path = folder..'/?.lua;'..package.path
+package.path = folder..'/?.lua;'..arg[1]:match('^(.*)[/\\]')..'/?.lua;'..package.path
+package.relative = function(name) return name end
 script = {}
 io.relative = function(s) return folder..'/'..s end
 io.load = function(path) local f = io.open(path) if not f then return nil end local s = f:read('*a') f:close() return s end
@@ -20,7 +21,7 @@ local shown = {}
 local function spawn()
   local pose = {position=vec(),side=vec(),look=vec(),up=vec()}
   return {getTransformationRaw=function() return pose end, dispose=function() end, loadKN5=function(_,args)
-    local role = assert(args.filter:match('^nocol_halong_(%w+)_%?$'))
+    local role = assert(args.filter:match('^nocol_%l+_(%w+)_%?$'))
     shown[role] = pose
     return {dispose=function() shown[role] = nil end, findMeshes=function(_, name)
       local lit = name:match('lamp') and {1} or {}

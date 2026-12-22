@@ -4,7 +4,7 @@ import io
 import numpy as np
 from PIL import Image
 
-from track import (obj_to_kn5, songalien, songalpine, songaquarium, songasfalto, songatlas, songbarriers, songbuild, songcanopy, songcliffs, songdesert, songdesign, songground, songice, songkarst,
+from track import (obj_to_kn5, songalien, songalpine, songaquarium, songasfalto, songatlas, songbarriers, songbuild, songcanopy, songcliffs, songcostiera, songdesert, songdesign, songground, songice, songkarst,
                    songjungle, songlandscape, songlava, songmasonry, songocean,
                    songorbit, songretaining, songroute, songscenery, songsky, songstructures, songtijuca, songwear)
 
@@ -485,7 +485,7 @@ def _desert(x, z, y, clearance, seed, material):
 
 # Bind named terrain algorithms to the worlds selecting them. The City deck and the open Space
 # field are built directly in songscenery. They do not have a separate Song height field.
-_MOUNTAIN_BUILDERS = {"alpine": songalpine, "atlas": songatlas, "tijuca": songtijuca, "karst": songkarst}
+_MOUNTAIN_BUILDERS = {"alpine": songalpine, "atlas": songatlas, "tijuca": songtijuca, "karst": songkarst, "costiera": songcostiera}
 _BUILDERS = {"lava": songlava.landscape, "alien": songalien.landscape, "desert": _desert,
              "jungle": songjungle.landscape, "ocean": songocean.landscape, "ice": songice.landscape,
              **{k: module.landscape for k, module in _MOUNTAIN_BUILDERS.items()}}
@@ -525,7 +525,7 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
     """Build the track furniture and the landscape up to both shoulders.
 
     plan: optional progress callback and daylight landscape data for the extension folder."""
-    if world in ("morocco", "favelas", "halong") and pit.circuit:
+    if world in ("morocco", "favelas", "halong", "amalfi") and pit.circuit:
         # Keep the kerbs at slot zero. Town walls replace the advertising and catch fencing.
         race, sheet = race_finish()
         finishes, atlases, nodes = [race], [sheet], []
@@ -535,7 +535,7 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
     else:
         finishes, atlases, nodes = _race_furniture(pit, left, right, first_material, world, layout)
     ground = first_material+len(finishes)
-    rims = (left, right) if not pit.circuit or world in ("favelas", "halong") else None
+    rims = (left, right) if not pit.circuit or world in ("favelas", "halong", "amalfi") else None
     x, z, y, clearance = terrain(pit.deck, seed, rims=rims, world=world)
     cut = None
     if world in songcliffs.STYLES:
@@ -601,9 +601,9 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
         # A mountain road runs between meadows: its verge is grass in the terrain's own material.
         paint[0], extra = songalpine.finish(paint[0], np.ptp(x), np.ptp(z))
         runoff = None
-    elif world == "halong":
+    elif world in ("halong", "amalfi"):
         # Grass runs up to the parapet, as in the Alps. The parapet carries its own retaining wall.
-        paint[0], extra = songkarst.finish(paint[0], np.ptp(x), np.ptp(z))
+        paint[0], extra = MOUNTAINS[world].finish(paint[0], np.ptp(x), np.ptp(z))
         runoff = None
     elif world == "morocco":
         paint[0], extra = songatlas.finish(paint[0], np.ptp(x), np.ptp(z))
@@ -628,7 +628,7 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
         paint.append(finish)
         images.extend(maps)
     nodes += _runoff(pit, left, right, x, z, y, ground, loose, ice=world == "ice", terrace=options.get("plan"), cut=cut,
-                     meadow=world in ("alpine", "halong"), walled=world == "alpine", paved=world == "favelas",
+                     meadow=world in ("alpine", "halong", "amalfi"), walled=world == "alpine", paved=world == "favelas",
                      repeat=songatlas.LAYERS["R"][2] if world == "morocco" else songground.RUNOFF_TILE)
     if world not in songscenery.DAYLIGHT:
         nodes += props

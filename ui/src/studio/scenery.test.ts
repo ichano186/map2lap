@@ -193,6 +193,7 @@ test("the shared 3D memory limit reserves the road and terrain before distributi
 test("every world uses its detailed song scenery including secondary landmarks, vegetation and props",()=>{
   const examples={
     alpine:"alpine_sheep alpine_arnica alpine_fence alpine_inn alpine_balloon alpine_glider alpine_buzzard tree/ash",
+    amalfi:"halong_karst:needle amalfi:casa1 amalfi:church amalfi:vespa1 amalfi:stand2 amalfi:tower1",
     favelas:"favelas:casa0 favelas:loja7 favelas:laje3 favelas:morro6 beco:laundry beco:fruit beco:scooter",
     halong:"halong_karst:needle halong:pagoda halong:tube6 halong:stall4 halong_buffalolie rainforest:palm",
     morocco:"medina:azure medina:tower3 medina:pergola souk:produce souk:ceramics souk:fountain",
@@ -323,6 +324,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
   const surface=ribbon(plan,path,profile(plan,path));
   const signatures={
     alpine:["alpine_pitlane:pair","alpine_gate:tower","alpine_grandstand","alpine_pitstand"],
+    amalfi:["amalfi:garage1","amalfi:timing","amalfi:lamp"],
     favelas:["beco:garage","beco:gantry","beco:pier"],
     halong:["halong:garage1","halong:timing","halong:lamp"],
     morocco:["medina:garage","medina:racegate","streets:sconce"],
@@ -349,7 +351,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
       expect(carrier.h).toBeCloseTo(16);
       expect(cradle.slice(0,3).map(p=>Math.round(p.x-carrier.x))).toEqual([-18,0,18]);
     }
-    if (!["alpine","favelas","halong","morocco"].includes(world)) {
+    if (!["alpine","amalfi","favelas","halong","morocco"].includes(world)) {
       expect(items.filter(i=>i.key==="jet:rotor")).toHaveLength(4);
     }
     if (world==="ice") {
@@ -365,7 +367,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
       expect(rails.filter(p=>p.x>from && p.x<to)).toEqual([]);
     }
     const bays=items.filter(i=>/:(pair|garage1?)$/.test(i.key));
-    expect(bays.length).toBe(["favelas","halong","morocco"].includes(world) ? 6 : 3);
+    expect(bays.length).toBe(["amalfi","favelas","halong","morocco"].includes(world) ? 6 : 3);
     expect(bays.every(p=>p.x>pit!.start && p.x<pit!.end && p.z>14)).toBe(true);
     const {batches}=packScenery(items,bank);
     for (const {matrices:m} of batches) {

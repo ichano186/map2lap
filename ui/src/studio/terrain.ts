@@ -81,8 +81,9 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   const {open,guide}=driving,roadField=edgeField(driving.edges);
   const space=generated?.form==="space";
   const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
+  const coast=generated && coastline(generated.form,guide,driving.points,open);
   const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit)
-    : generated?.form==="halong" ? coastPaving(guide,open,markets(guide.at(-1)!.s),generated.seed,course?.pit) : undefined;
+    : generated && coast ? coastPaving(guide,open,markets(guide.at(-1)!.s),generated.seed,course?.pit) : undefined;
   // The posts belong to their own layer. Keep their longitudinal stations
   // and lateral offsets even when the terrain reaches all the way to the road.
   const sockets=generated && course ? vergePlan(course,driving.points,roadField,forest) : undefined;
@@ -91,7 +92,6 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   // still refer to the actual edge of the road or the pit apron.
   const points=verges?.outer ?? driving.points;
   const bay=generated?.form==="morocco" ? harbour(guide,points,width) : undefined;
-  const coast=generated && coastline(generated.form,guide,driving.points);
   const edges=verges ? boundary(points).edges : driving.edges;
   const nearest=verges ? edgeField(edges) : roadField;
   const coords:number[]=[], edgeHeight:number[]=[], distances:number[]=[];

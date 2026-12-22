@@ -132,10 +132,11 @@ def runoff(pit, field, zones):
 
 
 class Streets(songmorocco.Plots):
-    """Building sites free of the road, the pit, the towers and each other. homes: (role, x, y, z, radius)."""
+    """Building sites free of the road, the pit, the towers and each other. homes: (role, x, y, z, radius). kit: whose models."""
 
-    def __init__(self, pit, sides, plan, discs):
+    def __init__(self, pit, sides, plan, discs, kit=songhalongkit.KIT):
         super().__init__(pit, sides, plan)
+        self.kit = kit
         self.homes, self.pit, self.sides = [], pit, sides
         self.level, self.rice, self.clearance = plan["sea"], plan["rice"], plan["terrain"][3]
         for x, z, radius, _ in discs:
@@ -158,7 +159,7 @@ class Streets(songmorocco.Plots):
     def stand(self, role, foot, frame, scale=1., *, plinth=PLINTH, floor=None, squeeze=.9):
         """Put a model on a free site. floor: its height, else that of the highest ground under it. The ground may not
         fall more than plinth below. Returns whether it stands."""
-        lo, hi = songhalongkit.size(role)
+        lo, hi = self.kit.size(role)
         width, depth = (hi-lo)[0]*scale, (hi[2]-max(lo[2], -.6))*scale
         radius = min(width, depth)/2.
         # Circles in a row along the longer side.
@@ -230,7 +231,7 @@ def _street(streets, kerb, zone, rng, lamps_out):
             continue
         role = next(halls) if rng.random() < .36 else next(tubes)
         for role in (role, next(tubes), next(piles)):
-            lo, hi = songhalongkit.size(role)
+            lo, hi = streets.kit.size(role)
             width = hi[0]-lo[0]
             point, frame, walk, _ = kerb.at(at+width/2.)
             stilt = role in STILTS
@@ -459,14 +460,14 @@ def settle(pit, sides, zones, plan, seed, discs=None):
     return streets
 
 
-def _cores(points, material):
+def _cores(points, material, world="halong"):
     """Small glowing hearts inside the lowest lantern of each street lamp, the sources of its light at night. Pure."""
     if not points:
         return []
     ring = np.array([[1., 0., 0.], [0., 0., 1.], [-1., 0., 0.], [0., 0., -1.], [0., 1., 0.], [0., -1., 0.]])*.10
     faces = np.array([[a, (a+1) % 4, tip] if tip == 5 else [(a+1) % 4, a, tip] for a in range(4) for tip in (4, 5)])
     solid = np.stack([p+ring for p in points])
-    return songlandscape.instances("halong_lantern_core", material, solid, np.zeros((6, 2)), faces)
+    return songlandscape.instances(world+"_lantern_core", material, solid, np.zeros((6, 2)), faces)
 
 
 def build(ext, pit, left, right, zones, plan, seed, first_material):
@@ -481,12 +482,12 @@ def build(ext, pit, left, right, zones, plan, seed, first_material):
     clear_trees(plan, streets.plots+shore)
     plan["trees"] += streets.plants+songhalongbay.greenery(rows, bent, pit, seed)
     x, z = plan["terrain"][:2]
-    songhalongkit.library(ext, rows+streets.rows, bent, sea=round(plan["sea"], 3), bounds=[float(v) for v in (x[0], z[0], x[-1], z[-1])],
+    songhalongkit.KIT.library(ext, rows+streets.rows, bent, sea=round(plan["sea"], 3), bounds=[float(v) for v in (x[0], z[0], x[-1], z[-1])],
                           music=plan.get("music"), heights=plan["heights"])
     songrooms.write(ext, streets.rows, "halong")
     (ext/"map2lap_halong.png").write_bytes(songhalongbay.chart(plan, rows))
     (ext/"map2lap_halong_fields.png").write_bytes(plan["flooded"])
-    shop = songhalongkit.Shop(first_material)
+    shop = songhalongkit.KIT.shop(first_material)
     stone, white, red, walk = (shop.get(key) for key in ("coral", "whitepaint", "redpaint", "concrete"))
     wire = songalpine._material("halong_wire", "music_light.png")
     dim = {"ksAmbient": .025, "ksDiffuse": .016, "ksSpecular": .034}
@@ -572,34 +573,36 @@ def clear_trees(plan, plots):
         (t["pos"][0]-x)**2+(t["pos"][2]-z)**2 < r*r for x, z, r in cells.get((int(t["pos"][0]//32), int(t["pos"][2]//32)), ()))]
 
 
-def fittings(pit, first_material, line_material):
-    """AC's pit walls and markings with the coral stone on the divider, and the workshop lights: (materials, images,
-    nodes). The workshops themselves come with the village library."""
-    plain = songpresets.Preset("halong", "Ha Long", False, False, None, None, False)
+def fittings(pit, first_material, line_material, kit=songhalongkit.KIT, stone="coral"):
+    """AC's pit walls and markings with a stone paint of the kit on the divider, and the workshop lights: (materials,
+    images, nodes). The workshops themselves come with the village library."""
+    plain = songpresets.Preset(kit.world, kit.world, False, False, None, None, False)
     _, _, nodes = songpit.fittings(pit, first_material, plain, base_material=first_material, line_material=line_material)
     nodes += songpit._mouth_lines(pit, line_material)
     wall = next(node for node in nodes if node.name == "1WALL_music_lane_divider")
     points = wall.vertices["pos"].reshape(-1, 4, 3)
     along = np.r_[0., np.linalg.norm(np.diff(points[:, 0], axis=0), axis=1).cumsum()]
     wall.vertices["uv"] = np.column_stack((along.repeat(4), np.tile([0., 1.06, 1.66, 2.72], len(points))))/2.
-    shop = songhalongkit.Shop(first_material)
-    shop.get("coral")
-    lights, heads = songlamps.workshop(pit, "halong", first_material+1)
+    shop = kit.shop(first_material)
+    shop.get(stone)
+    lights, heads = songlamps.workshop(pit, kit.world, first_material+1)
     return [*shop.materials, *lights], list(shop.images.items()), nodes+heads
 
 
-def timing(pit, title, data, materials, textures):
-    """The lacquered timing gate over the start and, on a Route, the finish, with AC's six start lights under the board."""
+def timing(pit, title, data, materials, textures, *, kit=songhalongkit.KIT, captions=("XUẤT PHÁT", "ĐÍCH"), ground=(122, 24, 20)):
+    """The kit's timing gate over the start and, on a Route, the finish, with AC's six start lights under the board.
+    ground: colour of the board."""
+    world = kit.world
     songjet.enable_start_lights(data)
-    shop = songhalongkit.Shop(len(materials))
-    parts = songhalongkit.pieces("timing", shop)
+    shop = kit.shop(len(materials))
+    parts = kit.pieces("timing", shop)
     known = {name for name, _ in textures}
     materials.extend(shop.materials)
     textures.extend(item for item in shop.images.items() if item[0] not in known)
     nodes = []
-    starts = [("start", "XUẤT PHÁT", pit.station(songalpinepit.START_AHEAD))]
+    starts = [("start", captions[0], pit.station(songalpinepit.START_AHEAD))]
     if not pit.circuit:
-        starts.append(("finish", "ĐÍCH", pit.deck.distance[-1]-songpit.RUNOUT))
+        starts.append(("finish", captions[1], pit.deck.distance[-1]-songpit.RUNOUT))
     for role, caption, station in starts:
         centre, right, _ = pit.deck.frame(station)
         across = songmorocco._horizontal(right)
@@ -618,11 +621,11 @@ def timing(pit, title, data, materials, textures):
                 # The two posts of a pair stand along the 60 cm divider, their stone bases trimmed to its width.
                 base = (p[:, 0] < -span+.6) & (p[:, 1] < 1.6)
                 p[base, 0] = -span+(p[base, 0]+span)*.8
-            nodes += songalpinepit._mesh(f"nocol_halong_timing_{role}_{k}", material, centre+p @ frame, uv, t, n @ frame)
+            nodes += songalpinepit._mesh(f"nocol_{world}_timing_{role}_{k}", material, centre+p @ frame, uv, t, n @ frame)
         axes = np.stack((across, UP, -frame[2]))
         # The painted board hangs in front of the teak one, whose face lies 10 cm from the middle.
-        nodes += songtown.sign("halong", role, caption, title, centre-.80*axes[2]-.22*UP, axes, .62*(span-1.), (122, 24, 20),
+        nodes += songtown.sign(world, role, caption, title, centre-.80*axes[2]-.22*UP, axes, .62*(span-1.), ground,
                                materials, textures)
         if role == "start":
-            nodes += songtown.signals("halong", centre-.42*axes[2]-.62*UP, axes, 7.4, materials, textures)
+            nodes += songtown.signals(world, centre-.42*axes[2]-.62*UP, axes, 7.4, materials, textures)
     return nodes

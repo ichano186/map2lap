@@ -36,6 +36,7 @@ export const LANDSCAPES={
   favelas:{relief:430,scale:330,height:"Mountain height",spacing:"Dome spacing",feature:"Granite domes and hillside neighbourhoods"},
   morocco:{relief:380,scale:740,height:"Mountain height",spacing:"Ridge spacing",feature:"Atlas ridges, sand dunes and palm groves"},
   halong:{relief:300,scale:330,height:"Karst height",spacing:"Karst spacing",feature:"Limestone towers and jungle slopes"},
+  amalfi:{relief:400,scale:420,height:"Mountain height",spacing:"Ridge spacing",feature:"Limestone slopes, villages and lemon terraces"},
   desert:{relief:210,scale:330,height:"Mesa height",spacing:"Mesa spacing",feature:"Sandstone mesas, dunes and salt flats"},
   lava:{relief:240,scale:330,height:"Basalt height",spacing:"Ridge spacing",feature:"Basalt ridges and lava channels"},
   ice:{relief:320,scale:330,height:"Glacier height",spacing:"Shelf spacing",feature:"Ice shelves and fractured glaciers"},

@@ -166,31 +166,39 @@ def _dds(values, calm=songalpine.CALM):
     return songalpine.mipped(stream.getvalue(), bc7=True, calm=calm)
 
 
-@lru_cache(maxsize=6)
-def material(kind, panels, pitch):
-    """KN5 material and images of one surface: (material, [(name, bytes), ...]). Pure."""
-    colour, normal = surface(kind, panels, pitch)
-    name = NAMES[kind]
-    gloss = {"ksSpecular": .05 if kind == CONCRETE else .06, "ksSpecularEXP": 16.}
+def finished(name, colour, normal, specular):
+    """A road surface as KN5 material and images: (material, [(name, bytes), ...]). Pure."""
+    gloss = {"ksSpecular": specular, "ksSpecularEXP": 16.}
     props = [(key, gloss.get(key, value), (0., 0.), (0., 0., 0.), (0., 0., 0., 0.)) for key, value in songalpine.ASPHALT.items()]
     return (kn5.Material(name, "ksPerPixelNM", 0, 0, 0, props, [("txDiffuse", 0, name+".dds"), ("txNormal", 1, name+"_nm.dds")]),
             [(name+".dds", _dds(colour)), (name+"_nm.dds", _dds(normal, songalpine.ROAD_CALM))])
 
 
-@lru_cache(maxsize=1)
-def shoulder():
-    """The strip outside the edge line, 1.8 m across and 3.6 m long: old asphalt under red earth and grit that the rain
-    washes from the verge. (material, (name, bytes)). Pure."""
-    rng = np.random.default_rng(2215)
+@lru_cache(maxsize=6)
+def material(kind, panels, pitch):
+    """KN5 material and images of one surface. Pure."""
+    return finished(NAMES[kind], *surface(kind, panels, pitch), .05 if kind == CONCRETE else .06)
+
+
+def edge(name, tint, dust, seed):
+    """The strip outside the edge line, 1.8 m across and 3.6 m long: old asphalt, tinted, under earth and grit of colour
+    dust that the rain washes from the verge. (material, (name, bytes)). Pure."""
+    rng = np.random.default_rng(seed)
     shape = 512, 256
     colour, _ = songalpine._asphalt(shape, (shape[0]/3.6, shape[1]/1.8))
     noise = songasfalto._noise
-    colour = colour*np.array([1.18, 1.13, 1.04])
+    colour = colour*np.array(tint)
     # u runs from the road outwards on both sides (songscenery._shoulders).
     out = np.linspace(0., 1., shape[1])[None, :]
     earth = np.clip(1.5*out-.62+.42*noise(shape, 40., rng)+.22*noise(shape, 7., rng), 0., .88)[..., None]
     grit = 13.*noise(shape, 1.6, rng)[..., None]
-    colour += earth*(np.array([118., 101., 82.])+grit-colour)
+    colour += earth*(np.array(dust)+grit-colour)
     props = [(key, value, (0., 0.), (0., 0., 0.), (0., 0., 0., 0.)) for key, value in songalpine.ASPHALT.items()]
-    return kn5.Material("halong_shoulder", "ksPerPixel", 0, 0, 0, props, [("txDiffuse", 0, "halong_shoulder.dds")]), \
-        ("halong_shoulder.dds", _dds(np.clip(colour, 0., 255.).astype("uint8")))
+    return kn5.Material(name, "ksPerPixel", 0, 0, 0, props, [("txDiffuse", 0, name+".dds")]), \
+        (name+".dds", _dds(np.clip(colour, 0., 255.).astype("uint8")))
+
+
+@lru_cache(maxsize=1)
+def shoulder():
+    """The strip outside the edge line, under red earth. See edge. Pure."""
+    return edge("halong_shoulder", (1.18, 1.13, 1.04), (118., 101., 82.), 2215)

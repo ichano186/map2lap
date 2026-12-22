@@ -22,7 +22,8 @@ class StudioScenery(unittest.TestCase):
         from app import studiodesign
         from track import songrooms
 
-        for key, world in [("medina:kasbah", "morocco"), ("favelas:casa0", "favelas"), ("halong:tube1", "halong")]:
+        for key, world in [("medina:kasbah", "morocco"), ("favelas:casa0", "favelas"),
+                           ("halong:tube1", "halong"), ("amalfi:casa1", "amalfi")]:
             role = key.split(":")[1]
             model = studio_scenery._export_model(key, {})
             pane = model["windows"]
@@ -48,6 +49,11 @@ class StudioScenery(unittest.TestCase):
         species = rules["coasts"]["halong"]["plants"]
         self.assertEqual([(p["role"], p["low"], p["high"]) for p in species], list(songkarst.CANOPY))
         self.assertEqual([p["weight"] for p in species], list(songkarst.CHANCE))
+        from track import songcostiera
+        plants = rules["coasts"]["amalfi"]["plants"]
+        self.assertEqual([p["role"] for p in plants], [p[0] for p in songcostiera.CANOPY])
+        self.assertEqual([p["weight"] for p in plants], list(songcostiera.HIGH))
+        self.assertEqual([p["shore"] for p in plants], list(songcostiera.LOW))
         axis = np.arange(0., 120., 10.)
         species = songjungle._habitats(axis, axis, np.random.default_rng(42))
         for rule, (role, _, count, density, low, high, size, _) in zip(rules["jungle"], species, strict=True):
@@ -90,12 +96,14 @@ class StudioScenery(unittest.TestCase):
     def test_all_designs_share_their_song_road_families_including_wet_and_emissive_finishes(self):
         sheets = {}
         roads = studio_scenery.road_kit(sheets, True)
-        self.assertEqual(len(roads), 12)
+        self.assertEqual(set(roads), set(studio_scenery.songdesign.WORLDS))
         self.assertEqual(roads["alpine"], roads["morocco"])
         self.assertEqual(roads["favelas"]["metres"], 32.)
         self.assertNotEqual(roads["favelas"]["texture"], roads["alpine"]["texture"])
         self.assertNotEqual(roads["halong"]["texture"], roads["alpine"]["texture"])
         self.assertEqual([m["texture"] for m in roads["halong"]["variants"]], ["halong_patched", "halong_slabs"])
+        self.assertEqual([m["texture"] for m in roads["amalfi"]["variants"]], ["amalfi_patched", "amalfi_basalt"])
+        self.assertNotIn(roads["amalfi"]["texture"], (roads["alpine"]["texture"], roads["halong"]["texture"]))
         self.assertIn(roads["alpine"]["normal"], sheets)
         self.assertIn(roads["favelas"]["normal"], sheets)
         rio = roads["favelas"]
@@ -184,7 +192,7 @@ class StudioScenery(unittest.TestCase):
 
         sheets = {}
         terrain = studio_scenery.ground_kit(sheets, False)
-        self.assertEqual(len(terrain), 12)
+        self.assertEqual(set(terrain), set(studio_scenery.songdesign.WORLDS))
         self.assertEqual({world for world, spec in terrain.items() if "cliff" in spec}, songmars.CLIFF_WORLDS)
         for spec in terrain.values():
             for layer in spec["layers"] + ([spec["cliff"]] if "cliff" in spec else []):

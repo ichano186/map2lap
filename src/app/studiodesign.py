@@ -15,7 +15,8 @@ MUSIC = Path(paths.ROOT, "assets/music")
 SCRIPTS = {key: tuple(w["effects"]["studio"]) for key, w in songdesign.WORLDS.items()}
 SOURCES = {key: w["effects"]["source"] for key, w in songdesign.WORLDS.items() if "source" in w["effects"]}
 # Song room templates use a rectangular or diagonal lattice and light this many of 257 panes.
-TOWNS = {"morocco": ("medina", False, 90), "favelas": ("favelas", True, 51), "halong": ("halong", True, 118)}
+TOWNS = {"morocco": ("medina", False, 90), "favelas": ("favelas", True, 51),
+         "halong": ("halong", True, 118), "amalfi": ("amalfi", True, 100)}
 WET = {key for key, w in songdesign.WORLDS.items() if w["road"]["wet"]}
 
 
@@ -54,11 +55,11 @@ def config(world):
         ground = ground.replace(world+"_terrain", "studio_?_Landscape").replace(world+"_cliff_?", "studio_?_"+world+"_cliff")
         ground = ground.replace("song_road", "studio_?_Asphalt").replace("music_pit_asphalt", "studio_?_Pit paving")
         result += ground
-    if world in ("morocco", "halong"):
-        from track import songhalong, songmorocco
+    if world in ("morocco", "halong", "amalfi"):
+        from track import songamalfi, songhalong, songmorocco
         # A town can also have Song-only tunnel lights. Only its water section
         # applies to the projected sea, regardless of the order of the sections.
-        source = {"morocco": songmorocco, "halong": songhalong}[world].CONFIG
+        source = {"morocco": songmorocco, "halong": songhalong, "amalfi": songamalfi}[world].CONFIG
         water = source[source.index("[Material_Water]"):].partition("\n[")[0].rstrip()
         result += "\n[INCLUDE: common/materials_track.ini]\n\n"
         result += water.replace(world+"_water", "studio_?_"+world+"_water") + "\n"

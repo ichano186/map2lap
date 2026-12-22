@@ -14,8 +14,14 @@ type Shore=typeof coasts.halong;
 const profiles:Partial<Record<SongDesign,Shore>>=coasts;
 export const coastalPlants=(world:SongDesign)=>profiles[world]?.plants ?? [];
 
-// Spacing and minimum draught from songhalongbay.fleet, in metres.
+// Spacing and minimum draught from each Song fleet, in metres.
 const fleets:Partial<Record<SongDesign,{models:string[];pitch:number;depth:number}[]>>={
+  amalfi:[
+    {models:["amalfi:ferry"],pitch:1620,depth:2},
+    {models:["amalfi:yacht1","amalfi:yacht2"],pitch:150,depth:2},
+    {models:["amalfi:gozzo1","amalfi:gozzo2","amalfi:runabout","amalfi:gozzo3","amalfi:gozzo4"],pitch:105,depth:1},
+    {models:["amalfi:buoys"],pitch:440,depth:.5},
+  ],
   halong:[
     {models:["halong:junk1","halong:junk2"],pitch:210,depth:2.4},
     {models:["halong:trawler1","halong:trawler2","halong:trawler3"],pitch:170,depth:1.6},
@@ -27,11 +33,11 @@ export const boats=(world:SongDesign)=>fleets[world]?.flatMap(f=>f.models) ?? []
 
 /** Place one sea below the lowest banked edge, including the pit. A new
  * elevation key can lower the whole sea, never flood the next bend. Pure. */
-export function coastline(world:SongDesign,guide:Row[],points:GroundPoint[]) {
+export function coastline(world:SongDesign,guide:Row[],points:GroundPoint[],open:boolean) {
   const profile=profiles[world];
   if (!profile) return;
   const sea=points.reduce((low,p)=>Math.min(low,p.h),Infinity)-profile.freeboard;
-  return {profile,sea,guide};
+  return {profile,sea,guide,open};
 }
 export type Coast=NonNullable<ReturnType<typeof coastline>>;
 
@@ -58,11 +64,24 @@ function blur(grid:Grid,values:Float64Array) {
   }
 }
 
+/** Outside the lap or the bow of an open road, as in songcostiera.seaward.
+ * The Studio plan and AC both have +Z down the map. Pure. */
+function outside(guide:Row[],open:boolean) {
+  const a=guide[0],b=guide.at(-1)!;
+  let area=0;
+  for (let i=0;i<guide.length;i++) {
+    const p=guide[i],q=guide[(i+1)%guide.length];
+    area+=open ? (b.x-a.x)*(p.y-a.y)-(b.y-a.y)*(p.x-a.x) : p.x*q.y-q.x*p.y;
+  }
+  return (open ? area<0 : area>0) ? -1 : 1;
+}
+
 /** The sheltered side changes over a 260 m neck between successive coves,
  * as in songkarst.seaward. Use the same town stations as the paving. Pure. */
-function banks({profile,guide}:Coast,seed:number) {
+function banks({profile,guide,open}:Coast,seed:number) {
   const towns=markets(guide.at(-1)!.s),roll=placementRandom(seed+77);
-  let side=roll()<.5 ? -1 : 1,from=0,next=profile.cove*(.6+.7*roll()),village=0;
+  let side=profile.cove ? (roll()<.5 ? -1 : 1) : outside(guide,open);
+  let from=0,next=profile.cove ? profile.cove*(.6+.7*roll()) : Infinity,village=0;
   return guide.map(({s})=>{
     while (s>=next) {
       from=next;
@@ -73,6 +92,16 @@ function banks({profile,guide}:Coast,seed:number) {
     const {start,end}=towns[village];
     return {side:from ? side*(2*ease((s-from)/260)-1) : side,town:ease(1-Math.max(start-s,s-end)/55)};
   });
+}
+
+/** Use the same side of each bank when selecting near-shore vegetation. Pure. */
+export function coastalBank(coast:Coast,seed:number) {
+  const stations=banks(coast,seed);
+  return (x:number,z:number,r:number)=>{
+    const p=coast.guide[r];
+    const across=(x-p.x)*(p.right.x-p.x)+(z-p.y)*(p.right.y-p.y);
+    return across*stations[r].side>0;
+  };
 }
 
 /** Cut a shelf into the relief grid before erosion. Keeping the nearest road
@@ -119,7 +148,10 @@ export function seaMesh(world:SongDesign,level:number,{positions:p,triangles,bed
   }
   if (!faces.length) return;
   const n=source.length,position=new Float32Array(3*n),normal=new Float32Array(3*n),uv=new Float32Array(2*n);
-  const tint=new Uint8Array(4*n),deep=[26,112,104],shallow=[117,195,161];
+  // Slope colours follow the deep and shallow swatches of the Song water shaders.
+  const tint=new Uint8Array(4*n);
+  const deep=world==="amalfi" ? [25,75,113] : [26,112,104];
+  const shallow=world==="amalfi" ? [97,190,186] : [117,195,161];
   for (let i=0;i<n;i++) {
     const k=3*source[i],x=p[k],z=p[k+2],depth=level-p[k+1];
     position[3*i]=x; position[3*i+1]=level; position[3*i+2]=z;

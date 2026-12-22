@@ -79,10 +79,11 @@ def _windows(role, points, reference=None):
 
 def _templates(rows, world):
     """The glass triangles of the house roles used by these placements, with those of the matching distant walls."""
-    from track import songbairros, songhalongkit, songmorocco
+    from track import songamalfi, songbairros, songhalongkit, songmorocco
 
-    if world == "halong":
-        models = {k: v for k, v in songhalongkit.models().items() if k.startswith(songhalongkit.HOMES) and "glass" in v}
+    if world in ("halong", "amalfi"):
+        kit = songhalongkit.KIT if world == "halong" else songamalfi.KIT
+        models = {k: v for k, v in kit.models().items() if k.startswith(kit.homes) and "glass" in v}
         for role in sorted({r[0] for r in rows}.intersection(models)):
             for name in (role, role+"lod"):
                 p, _, _, faces = models[name]["glass"]

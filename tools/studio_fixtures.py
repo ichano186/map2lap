@@ -116,7 +116,7 @@ def emission(asset, role, material):
             return [1.84, 2.65, 3.2] if asset == "glacier" else [3.4, 1.48, .55]
         if asset == "glacier" and role in ("signal", "fan_tip", "beacon"):
             return [.12, 1.72, 2.45] if role == "beacon" else [1.66, .53, .095]
-        if asset == "halong" and (role == "window" or role.startswith("lantern_")):
+        if asset in ("halong", "amalfi") and (role in ("window", "shoplight") or role.startswith(("lantern_", "bulb"))):
             return [1., .7, .42]
         if role.endswith("_glass") and asset == "streets":
             return [1.4, .83, .4]

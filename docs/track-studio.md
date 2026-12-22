@@ -108,10 +108,12 @@ from the road edges, including any pit apron, without changing the layout, eleva
   then shapes its beach before cliff refinement. A short road, narrow terrain or a tight loop may
   leave no safe site. The preview clips open water to the terrain outline.
 - `coast.ts` retains the nearest road row on the relief grid for coastal designs. In Ha Long the seaward
-  side changes between coves. The sea stays below the lowest banked road and pit edge. Boat footprints
+  side changes between coves. Amalfi keeps one seaward bank, on the outside of a lap or the bow
+  of an open road. The sea stays below the lowest banked road and pit edge. Boat footprints
   need enough water under the entire hull. Dry plots, vegetation and livestock use the carved ground.
-  At zero relief the sea and its boats disappear. Concrete through villages and patches of asphalt
-  between them share the same pavement rows as the rest of the route.
+  At zero relief the sea and its boats disappear. The village surfaces (Ha Long concrete or Amalfi
+  basalt) and asphalt repairs use the same pavement rows as the rest of the route. The planting
+  rules include separate heights and proportions for the open shore and the inland forest.
 - `alpineScenery.ts` fits farm walls to meadows, livestock to gentle grass and conifers to forest floor.
   `townScenery.ts` fits street fronts to chords of the banked edges. City uses a shared district field for
   the mix of shops and flats and the skyline behind them. Each grid lot is considered once, including

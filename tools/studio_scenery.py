@@ -58,14 +58,14 @@ def _colours(asset, role, material, uv, faces):
 
 def _foliage(name):
     """Reuse the Song world's canonical plant, including the original trunk pivot and finest leaves."""
-    from track import songatlas, songkarst, songtijuca
+    from track import songatlas, songtijuca
 
     if name in songatlas.PALMS.values() or name in ("acacia", "olive", "dry_shrub"):
         source = songatlas._model(name)
     elif any(name == role for role, *_ in songtijuca.CANOPY + songtijuca.UNDERSTORY):
         source = songtijuca._model(name)
-    elif any(name == role for role, *_ in songkarst.CANOPY):
-        source = songkarst._model(name)
+    elif name+".bin" in songobjects.WORLDS:
+        source = (songobjects.MUSIC / (name+".bin")).read_bytes()
     else:
         raise ValueError(f"Unknown Studio plant {name}")
     tree = treefx.read_bin(io.BytesIO(source))
@@ -297,7 +297,7 @@ def _webp(image, full):
 
 def road_kit(sheets, full):
     """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
-    from track import songalpine, songalpinepaving, songasfalto, songcassette, songhalongroad
+    from track import songalpine, songalpinepaving, songasfalto, songamalfiroad, songcassette, songhalongroad
 
     def store(name, raw, edges=()):
         tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
@@ -325,6 +325,7 @@ def road_kit(sheets, full):
             ("alpine", songalpine.road(2), 16.),
             ("favelas", songasfalto.surface(0, 2, 4.), songasfalto.TILE),
             ("halong", songhalongroad.surface(songhalongroad.ASPHALT, 2, 4.), songhalongroad.TILE),
+            ("amalfi", songamalfiroad.surface(songamalfiroad.ASPHALT, 2, 4.), songhalongroad.TILE),
             ("cassette", (songcassette.road(2), None), 16.)):
         emissive = name == "cassette"
         # Rio has worn centre paint and a broken edge that meets the gutter.
@@ -333,7 +334,7 @@ def road_kit(sheets, full):
         if full and normal is not None:
             tile["normal"] = store(name+"_road_nm", normal)
         result[name] = tile
-    for family, source in (("favelas", songasfalto), ("halong", songhalongroad)):
+    for family, source in (("favelas", songasfalto), ("halong", songhalongroad), ("amalfi", songamalfiroad)):
         variants = []
         for kind, name in enumerate(source.NAMES[1:], 1):
             colour, normal = source.surface(kind, 2, 4.)
@@ -347,7 +348,7 @@ def road_kit(sheets, full):
 
 def verge_kit(sheets, full):
     """Keep the original Song repeats for shoulders, grates, kerbs and masonry."""
-    from track import songalpine, songasfalto, songcassette, songhalongroad, songmars, songmasonry, songscenery
+    from track import songalpine, songamalfiroad, songasfalto, songcassette, songhalongroad, songmars, songmasonry, songscenery
 
     def store(name, raw):
         tile = Image.open(io.BytesIO(raw)).convert("RGB")
@@ -359,7 +360,8 @@ def verge_kit(sheets, full):
     store("cassette_shoulder", songcassette.shoulder())
     store("city_concrete", songscenery._concrete_texture()[1])
     store("mars_kerb", songmars.race_finish()[1][1])
-    for build in (songasfalto.drain, songasfalto.shoulder, songasfalto.walkway, songhalongroad.shoulder):
+    for build in (songasfalto.drain, songasfalto.shoulder, songasfalto.walkway, songhalongroad.shoulder,
+                  songamalfiroad.shoulder):
         _, (name, raw) = build()
         store(Path(name).stem, raw)
     for world in songmasonry.SCANS:

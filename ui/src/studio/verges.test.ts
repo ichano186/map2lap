@@ -118,13 +118,13 @@ test("the bank grades away from a retaining wall's foot under a crest",()=>{
   }
 });
 
-test("the Ha Long villages use concrete between bleached asphalt and patch repairs",()=>{
-  const {sites,mesh}=build("halong",add(blank(),[{x:0,y:0},{x:2400,y:0}]));
+for (const world of ["halong","amalfi"] as const) test(`the ${world} villages alternate paving, asphalt and patch repairs`,()=>{
+  const {sites,mesh}=build(world,add(blank(),[{x:0,y:0},{x:2400,y:0}]));
   expect(new Set(sites.streets?.map(s=>s.finish))).toEqual(new Set([0,1,2]));
   expect(mesh.verges.find(v=>v.name==="runoff_left")?.surface).toBe("grass");
-  expect(mesh.verges.find(v=>v.name==="shoulder_left")?.parts[0].material.texture).toBe("halong_shoulder");
-  expect(worlds.halong.road.material).toBe("halong");
-  expect(build("halong",loop).mesh.verges.some(v=>v.surface==="kerb")).toBe(false);
+  expect(mesh.verges.find(v=>v.name==="shoulder_left")?.parts[0].material.texture).toBe(world+"_shoulder");
+  expect(worlds[world].road.material).toBe(world);
+  expect(build(world,loop).mesh.verges.some(v=>v.surface==="kerb")).toBe(false);
 });
 
 test("the ledge behind City's wall supports lamps without extending the race surface",()=>{

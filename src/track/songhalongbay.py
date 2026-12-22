@@ -241,9 +241,13 @@ def horizon(x, z, level, discs, rng):
     return rows
 
 
-def greenery(rows, bent, pit, seed):
+# Plant, lowest and highest height in metres, and the running share of the plants on the rocks.
+LEDGES = (("halong_bush", 1.5, 3.6, .62), ("halong_fan", 2.2, 5., .84), ("alpine_ash", 3.5, 6.5, 1.))
+
+
+def greenery(rows, bent, pit, seed, kinds=LEDGES, plant=songkarst.plant):
     """Bushes, fan palms and small trees on the ledges and summits of the towers a driver sees up close: TreeFX list. bent: the
-    meshes of this track's tunnels by role."""
+    meshes of this track's tunnels by role. kinds: as LEDGES. plant: the design's own placement."""
     rng = songorbit._random(seed, "halong/ledges")
     centre = pit.deck.centre[::4]
     result = []
@@ -267,9 +271,8 @@ def greenery(rows, bent, pit, seed):
             weight = rng.dirichlet((1., 1., 1.))
             pos = (weight @ corners[k]) @ frame+foot-.12*UP
             roll = rng.random()
-            name, low, high = (("halong_bush", 1.5, 3.6) if roll < .62 else ("halong_fan", 2.2, 5.) if roll < .84
-                               else ("alpine_ash", 3.5, 6.5))
-            result.append(songkarst.plant(name, pos, rng.uniform(low, high), rng))
+            name, low, high, _ = next(kind for kind in kinds if roll < kind[3])
+            result.append(plant(name, pos, rng.uniform(low, high), rng))
     return result
 
 
@@ -416,7 +419,7 @@ def chart(plan, rows):
     return stream.getvalue()
 
 
-def sea(plan, material):
+def sea(plan, material, world="halong"):
     """The water: one flat sheet to beyond the horizon towers, in cells so that AC can sort it. Pure."""
     x, z = plan["terrain"][:2]
     far = np.array([700., 1800., 3600., 6500.])
@@ -426,11 +429,11 @@ def sea(plan, material):
     a = j*len(u)+i
     faces = np.stack((a, a+len(u), a+1, a+1, a+len(u), a+len(u)+1), axis=1).reshape(-1, 3)
     solid = np.column_stack((points[:, 0], np.full(len(points), plan["sea"]), points[:, 1]))
-    return obj_to_kn5.mesh_nodes("nocol_halong_sea", material, True, solid, points/12., faces, up=True)
+    return obj_to_kn5.mesh_nodes(f"nocol_{world}_sea", material, True, solid, points/12., faces, up=True)
 
 
-def water_material():
-    """The base under the sea shader, and its flat emerald: (material, image)."""
+def water_material(world="halong", colour=(26, 112, 104)):
+    """The base under the sea shader, and its flat colour: (material, image)."""
     stream = io.BytesIO()
-    Image.new("RGB", (4, 4), (26, 112, 104)).save(stream, "PNG")
-    return songalpine._material("halong_water", "halong_water.png"), ("halong_water.png", stream.getvalue())
+    Image.new("RGB", (4, 4), colour).save(stream, "PNG")
+    return songalpine._material(world+"_water", world+"_water.png"), (world+"_water.png", stream.getvalue())

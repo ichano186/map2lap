@@ -25,10 +25,12 @@ WORLDS = {asset: world["name"] for world in songdesign.WORLDS.values() for asset
 WORLDS["streets"] = "Track"
 # In these kits the node is named "<assembly> <paint>". The same paint
 # can cover windows, roofs or decking in dozens of different buildings.
-PAINTED = {"halong"}
+PAINTED = {"halong", "amalfi"}
 SINGLE = {"halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
           "halong_buffalostand": "buffalo standing"}
 KIT_LABELS = {
+    "amalfi": {"gozzo": "boat gozzo", "runabout": "boat runabout", "yacht": "yacht", "macera": "terrace wall",
+               "tunnellamp": "tunnel lamp", "timing": "timing tower", "ape": "Ape van", "cinquecento": "Cinquecento"},
     "halong": {"tube": "house", "merchant": "merchant house", "stilt": "stilt house", "float": "floating house",
                "junk": "boat junk", "sampan": "boat sampan", "trawler": "boat trawler", "basket": "basket boat",
                "tunnellamp": "tunnel lamp", "fieldhut": "field hut", "timing": "timing tower"},
@@ -55,7 +57,7 @@ BUILDINGS = {"barn", "beehouse", "chapel", "church", "farmhouse", "hut", "inn", 
              "roundhouse", "granary", "station", "pergola", "bab", "racegate"}
 PLANTS = set("agave aloe bamboo banana banyan bloom broom cactus canopy fan fern ferns flame flowers frond ginger "
              "grass grove heliconia kapok kelp leaves monstera moss mushrooms oleander orchid palm raintree "
-             "rosette seagrass thicket treefern vine".split())
+             "rosette seagrass thicket treefern vine pine cypress olive macchia pear".split())
 
 
 def _category(asset, role):
@@ -136,11 +138,12 @@ def _label(asset, world, role):
     if asset == "medina" and key not in BUILDINGS and key not in LABELS and key not in ("lantern", "boat", "waystone", "aloe", "shingle", "adobe"):
         label = "house "+key.title()
     category = "building" if label.startswith("house ") else _category(asset, role)
-    if asset in PAINTED and key in ("tube", "merchant", "stilt", "float", "pagoda", "temple", "fieldhut", "timing"):
+    if asset in PAINTED and key in ("tube", "merchant", "stilt", "float", "pagoda", "temple", "fieldhut", "timing",
+                                    "casa", "hotel"):
         category = "building"
     if asset == "streets" and key in songdesign.DAYLIGHT:
         return key.title(), "guardrail", "prop"
-    if asset == "halong_rail":
+    if asset in ("halong_rail", "amalfi_rail"):
         return world, "guardrail", "prop"
     if asset == "halong_karst":
         return world, "limestone "+label, "rock"
@@ -243,25 +246,26 @@ def _paint(asset, role, material, uv, images):
             picture = (MUSIC / f"{asset}_{coat}.jpg").read_bytes()
         elif role in alpine.SOLID:
             pbr["baseColorFactor"] = [*((np.array(alpine.SOLID[role])/255)**2.2).tolist(), 1.]
-    elif asset == "halong":
-        from track import songhalongkit, songhalongpaint
-        if role in songhalongpaint.SURFACES:
-            picture = songhalongkit.picture(role)
-            uv = (uv - [0., 1.])/songhalongpaint.SURFACES[role][1]
+    elif asset in ("halong", "amalfi"):
+        from track import songamalfi, songhalongkit
+        kit = songhalongkit.KIT if asset == "halong" else songamalfi.KIT
+        if role in kit.surfaces:
+            picture = kit.picture(role)
+            uv = (uv - [0., 1.])/kit.surfaces[role][1]
         else:
-            pbr["baseColorFactor"] = [*((np.array(songhalongpaint.SOLID[role])/255)**2.2).tolist(), 1.]
+            pbr["baseColorFactor"] = [*((np.array(kit.solid[role])/255)**2.2).tolist(), 1.]
     elif asset.startswith("halong_buffalo"):
         picture = (MUSIC / f"{asset}.jpg").read_bytes()
     elif texture := pbr.get("baseColorTexture"):
         picture = _sheet(asset, _source(asset)[0].document["textures"][texture["index"]]["source"])
     if picture:
-        if asset.startswith(("alpine_", "halong")):
+        if asset.startswith(("alpine_", "halong", "amalfi")):
             pbr.pop("baseColorFactor", None)
         pbr["baseColorTexture"] = {"index": images.setdefault(picture, len(images))}
     paint = {k: v for k, v in material.items() if k not in ("normalTexture", "emissiveTexture")}
     # The song shaders cut leaves and reef cards out at 0.4. This also lets
     # the Editor batch these cards while water and glass remain transparent.
-    if asset in ("jungle", "rainforest", "ocean") and paint.get("alphaMode") == "BLEND" and role != "bubble":
+    if asset in ("jungle", "rainforest", "ocean", "amalfi_plants") and paint.get("alphaMode") == "BLEND" and role != "bubble":
         paint.update(alphaMode="MASK", alphaCutoff=.4)
     return {**paint, "pbrMetallicRoughness": pbr}, uv
 

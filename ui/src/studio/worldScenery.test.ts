@@ -68,6 +68,45 @@ test("Ha Long floats its junks below the road and keeps the villages and animals
   expect(flat.group(/^halong:junk/)).toEqual([]);
 });
 
+test("Amalfi keeps the sea on one side and its own trees, houses and boats on their respective surfaces",()=>{
+  const {mesh,group,all,sample,ground}=landscape("amalfi");
+  expect(mesh.sea).toBe(-19);
+  const sea=mesh.verges.find(v=>v.name==="amalfi_sea")!;
+  expect(sea.collision).toBe(false);
+  const {position,material}=sea.parts[0];
+  expect(material.name).toBe("amalfi_water");
+  expect(material.colour![2]).toBeGreaterThan(material.colour![1]);
+  // Right of a straight eastbound road is +Z. Sea triangles extend under
+  // the beach at the two ends, so test the exposed water along the road.
+  for (let x=0;x<=800;x+=25) {
+    expect(ground(x,180)!).toBeLessThan(mesh.sea!);
+    expect(ground(x,-180)!).toBeGreaterThan(mesh.sea!);
+  }
+  expect(position.every((n,i)=>i%3!==1 || n===mesh.sea)).toBe(true);
+  const boats=group(/^amalfi:(yacht|gozzo|runabout|ferry)/);
+  expect(boats.length).toBeGreaterThan(0);
+  expect(boats.every(p=>p.h===mesh.sea && ground(p.x,p.z)!<p.h)).toBe(true);
+  expect(group(/^tree\/amalfi_pine/).length).toBeGreaterThan(0);
+  expect(group(/^tree\/halong_/)).toEqual([]);
+  expect(sample({hidden:["props"]})).toEqual(all.filter(p=>p.layer!=="props"));
+  expect(effect("amalfi:lamp")?.offset).toHaveLength(3);
+  expect(landscape("amalfi",{relief:0}).mesh.sea).toBeUndefined();
+});
+
+test("Amalfi leaves the centre of a circuit on land in both directions",()=>{
+  const world="amalfi",generated={...worldDefaults(world),width:300};
+  const points=Array.from({length:12},(_,i)=>({x:210*Math.cos(i*Math.PI/6),y:210*Math.sin(i*Math.PI/6)}));
+  for (const nodes of [points,[...points].reverse()]) {
+    const plan=add({...blank(),closed:true},nodes),path=trace(plan);
+    const road=ribbon(plan,path,profile(plan,path));
+    const sites=terrainSites(road,generated.width,{...DEFAULT_DESIGN,world,generated,roadside:false});
+    const mesh=shapeTerrain(sites,generated),ground=terrainSampler(mesh);
+    expect(sites.coast?.open).toBe(false);
+    expect(ground(0,0)!).toBeGreaterThan(mesh.sea!);
+    for (const p of points) expect(ground(1.9*p.x,1.9*p.y)!).toBeLessThan(mesh.sea!);
+  }
+});
+
 test("Ha Long measures sea level from the lowest tilted edge and keeps the pit accessible",()=>{
   const world="halong",generated=worldDefaults(world);
   const banked=add(blank(),[{x:0,y:0},{x:330,y:0},{x:690,y:0}]);

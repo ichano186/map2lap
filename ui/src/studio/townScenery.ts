@@ -1,5 +1,6 @@
 import {rainforest,tijuca} from "../designCatalog";
 import {field} from "./alpine";
+import {coastalBank} from "./coast";
 import {clamp} from "./curves";
 import {jungle} from "./jungleScenery";
 import {medinaTowns} from "./medinaScenery";
@@ -202,26 +203,37 @@ function atlasSpecies(wet:number,roll:()=>number):[string,number,number] {
 export function coastalForest(scene:WorldScene,sea:number) {
   const {sites,design,ground,roll,reserve,add,bank}=scene;
   const {plants}=sites.coast!.profile;
+  const amalfi=design.world==="amalfi",seaward=coastalBank(sites.coast!,scene.settings.seed);
+  const coastalWeight=plants.reduce((sum,p)=>sum+p.shore,0);
   const {x0,x1,z0,z1}=sites.bounds;
-  // songkarst.trees samples the jungle every 5.4 m and thins the distant skyline.
-  const pitch=Math.max(5.4/Math.sqrt(design.density/100),Math.sqrt((x1-x0)*(z1-z0)/(12*scene.left())));
+  // Spacing of the macchia and jungle in songcostiera.trees and songkarst.trees.
+  const pitch=Math.max((amalfi ? 4.6 : 5.4)/Math.sqrt(design.density/100),Math.sqrt((x1-x0)*(z1-z0)/(12*scene.left())));
   const nx=Math.ceil((x1-x0)/pitch),nz=Math.ceil((z1-z0)/pitch);
   const soil={rock:0,meadow:0,forest:0,slope:0};
   for (let i=0;i<nx*nz && scene.left()>0;i++) {
     const row=Math.floor(i/nx),j=row%2 ? nz-(row+1)/2 : row/2;
     const x=x0+(i%nx+roll())*pitch,z=z0+(j+roll())*pitch;
     const h=ground(x,z,soil);
-    if (h===null || h<=sea+1 || soil.rock>=.45 || soil.forest<=.3) continue;
-    const {d}=sites.nearest(x,z);
-    if (d<=24+pitch || roll()>soil.forest*(1-.7*smooth(clamp((d-150)/160,0,1)))) continue;
-    let chance=roll(),k=0;
-    while (k<plants.length-1 && (chance-=plants[k].weight)>0) k++;
+    if (h===null || h<=sea+(amalfi ? 3 : 1) || soil.rock>=(amalfi ? .75 : .45)) continue;
+    const {d,row:station}=sites.nearest(x,z);
+    if (d<=(amalfi ? 14 : 24)+pitch) continue;
+    const shore=seaward(x,z,station);
+    if (amalfi) {
+      const drift=.25+.95*smooth(clamp((field(x,z,46,scene.settings.seed+19)-.32)/.3,0,1));
+      if (d>=520 || roll()>drift*(1-.55*soil.rock)*(1-.78*smooth(clamp((d-120)/200,0,1)))) continue;
+    } else {
+      if (soil.forest<=.3 || roll()>soil.forest*(1-.7*smooth(clamp((d-150)/160,0,1)))) continue;
+      if (shore && d<130 && roll()>.1) continue;
+    }
+    const lowOnly=amalfi ? (shore || d<=26) : (shore && d<130);
+    let chance=roll()*(lowOnly ? coastalWeight : 1),k=0;
+    while (k<plants.length-1 && (chance-=lowOnly ? plants[k].shore : plants[k].weight)>0) k++;
     // At the roadside the broadleaf scans give way to the two tropical palms.
-    if (d<60 && plants[k].role.startsWith("alpine_")) k+=2;
+    if (!amalfi && d<60 && plants[k].role.startsWith("alpine_")) k+=2;
     const {role,low,high}=plants[k],key=treeKey(role),{size,bottom}=bank[key];
     const height=low+(high-low)*roll(),scale=height/(size[1]+bottom);
     if (reserve(x,z,Math.min(pitch*.42,height*.22))) {
-      add({key,x,z,h:h-.15,scale,yaw:roll()*Math.PI*2,shade:height*.3});
+      add({key,x,z,h:h-(amalfi ? .18 : .15),scale,yaw:roll()*Math.PI*2,shade:height*.3});
     }
   }
 }

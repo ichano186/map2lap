@@ -26,7 +26,8 @@ class SongObjects(Base):
                       "Favelas house", "Favelas balcony", "Favelas kiosk", "Morocco tower", "Morocco rugs",
                       "Space freighter", "Space asteroid", "Alien", "Ice", "Lava", "Jungle", "Ocean",
                       "Grandstand", "Pit lane", "Guardrail", "Lamp",
-                      "Ha Long house", "Ha Long boat", "Ha Long bamboo", "Ha Long buffalo", "Ha Long lamp"):
+                      "Ha Long house", "Ha Long boat", "Ha Long bamboo", "Ha Long buffalo", "Ha Long lamp",
+                      "Amalfi house", "Amalfi boat", "Amalfi tower", "Amalfi pine", "Amalfi lamp"):
             with self.subTest(query=query):
                 hits = [a for a in objectlibrary.listing(query)["items"] if a.get("native_song")]
                 self.assertTrue(hits)
@@ -79,6 +80,14 @@ class SongObjects(Base):
         self.assertEqual(bamboo[0]["anchor"][1], 0.)
         leaf = modeldata.load(objectlibrary.original(bamboo[0]["id"]))
         self.assertEqual(leaf.materials[0]["alphaMode"], "MASK")
+
+    def test_amalfi_has_whole_houses_and_one_card_for_each_plant(self):
+        self.check_kit("amalfi", "Amalfi", "casa1")
+        for role in ("pine", "cypress", "olive", "macchia", "broom", "oleander", "pear", "agave"):
+            self.assertEqual(objectlibrary.listing("Amalfi "+role, "plant")["total"], 1)
+
+    def test_amalfi_reuses_the_same_boat_for_both_positions(self):
+        self.check_instances("Amalfi boat")
 
     def test_house_is_one_textured_module_and_lights_stay_with_their_body(self):
         for key, roles in (("song_favelas_casa0", {"casa0"}), ("song_orbital_carrier", {"carrier", "carrier_lit"}),
