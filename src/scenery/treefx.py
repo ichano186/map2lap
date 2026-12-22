@@ -913,6 +913,19 @@ def without_spots(raw):
     return out.getvalue()
 
 
+def reaching(raw, distances):
+    """The tree file raw with other distances in metres to which its LODs show, finest first. Pure."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw)) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            data = source.read(info)
+            if info.filename == "tree.ini":
+                for i, metres in enumerate(distances):
+                    data = re.sub(rb"(\[LOD_%d\][^\[]*?DISTANCE=)[\d.]+" % i, rb"\g<1>%d" % metres, data)
+            target.writestr(zipfile.ZipInfo(info.filename, (1980, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
+    return out.getvalue()
+
+
 def spotless(path):
     """Whether the tree file at path was written by without_spots: a design's own trees, which Play keeps."""
     with zipfile.ZipFile(path) as tree:

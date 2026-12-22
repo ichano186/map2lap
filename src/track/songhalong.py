@@ -251,20 +251,32 @@ def _street(streets, kerb, zone, rng, lamps_out):
 
 
 def _garlands(streets, pit, sides, zone):
-    """Strings of lanterns over the street, hung between the fronts. Their ends clear the traffic by 5.5 m."""
+    """Strings of lanterns over the street between two masts on the pavements, four metres behind the parapets and clear of
+    the house fronts. Where another road or a plot leaves no room for a mast, no string hangs. A kit without a mast hangs them all."""
     deck = pit.deck
     for s in np.arange(zone[0]+16., zone[1]-10., 32.):
         i = int(np.searchsorted(deck.distance, s))
         left, right = (r[i] for r in sides)
         if songkarst.straightness(deck, s) > 6.:
             continue
-        # Poles are the lamps' height too low. The wire ends in the first floor of the houses behind the pavement.
         a, b = left+4.*songstructures._unit(left-right), right+4.*songstructures._unit(right-left)
         middle, span = (a+b)/2., np.linalg.norm((b-a)[[0, 2]])
         frame = songtown.basis(np.cross((b-a), UP))
         if span/18. > 1.7:
             continue
-        songtown.put(streets.rows, "garland", middle+(max(a[1], b[1])-middle[1]+.4)*UP, frame, max(1., span/18.))
+        scale = max(1., span/18.)
+        foot = middle+(max(a[1], b[1])-middle[1]+.4)*UP
+        ends = foot+scale*np.array([[-9., 6.6, 0.], [9., 6.6, 0.]]) @ frame
+        masts = "mast" in streets.kit.models()
+        if masts and not all(streets.room(p, .15) for p in ends):
+            continue
+        songtown.put(streets.rows, "garland", foot, frame, scale)
+        if not masts:
+            continue
+        for p, ground in zip(ends, (a[1], b[1]) if (a-b) @ frame[0] < 0. else (b[1], a[1])):
+            # A mast is 10.4 m long below the wire and stands at least one metre deep.
+            songtown.put(streets.rows, "mast", p, frame, max(1., (p[1]-ground+1.)/10.4))
+            streets.reserve("mast", [(p[0], p[2], .15)], ground)
 
 
 def _tunnel_lights(streets, stations):

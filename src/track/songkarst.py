@@ -54,6 +54,8 @@ CANOPY = (("alpine_maple", 10., 17.), ("alpine_ash", 7., 12.), ("rio_embauba", 7
           ("halong_bamboo", 8., 13.), ("rio_banana", 3., 5.2), ("halong_fan", 4., 7.5), ("halong_bush", 1.8, 3.4))
 CHANCE = (.20, .15, .10, .13, .16, .08, .10, .08)
 LODS = (110, 300)
+# Bamboo and palms lose nine leaves in ten with their first change of detail, plain to see beside the road at 90 m.
+PLANT_LODS = (200, 350, 600)
 height = songtijuca.height
 
 
@@ -464,7 +466,7 @@ def trees(x, z, y, clearance, weights, town, bay, level, seed):
 def _model(name):
     """The TreeFX mesh of a plant, with nearer changes of detail for the heavy broadleaf scans. Pure."""
     if name.startswith(("halong_", "rio_")):
-        return Path(ROOT, "assets/music", name+".bin").read_bytes()
+        return treefx.reaching(Path(ROOT, "assets/music", name+".bin").read_bytes(), PLANT_LODS)
     return treefx.bin_bytes(name, lod_distances=LODS) if name in treefx.PASTURE_TREES else treefx.bin_bytes(name)
 
 

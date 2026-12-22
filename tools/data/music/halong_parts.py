@@ -14,6 +14,12 @@ from alpine_kit import Mesh, unit
 GRAIN = {"teak", "plank", "bluepaint", "greenpaint", "redpaint", "whitepaint", "bamboo", "thatch", "iron", "blueiron", "rediron"}
 
 
+def own(rng):
+    """A generator of its own for one thing. Whatever it draws in full or skips in the distant copy, the next thing
+    gets the same colours and places in both."""
+    return np.random.default_rng(int(rng.integers(1 << 31)))
+
+
 class Part(Mesh):
     """A Mesh that knows whether it is the distant copy."""
 
@@ -35,6 +41,8 @@ class Part(Mesh):
 
     def box(self, material, *args, **more):
         """Mesh.box with its texture's grain along the longer side."""
+        if more.get("rng") is not None:
+            more["rng"] = own(more["rng"])
         self._along(material, lambda bar: bar.box(material, *args, **more))
 
     def log(self, material, *args, **more):
@@ -48,7 +56,9 @@ class Part(Mesh):
 
 
 def sheet(m, key, points, uv=None, two=False, smooth=True, down=False):
-    """A grid of points[rows, columns, 3] as quads that face up (down: the other way); two adds the reverse."""
+    """A grid of points[rows, columns, 3] as quads that face up (down: the other way); two adds the reverse.
+
+    The reverse lies 2 mm behind: Blender drops a face that shares all its corners with another one."""
     p = np.asarray(points, float)
     if uv is None:
         across = np.r_[0., np.cumsum(np.linalg.norm(np.diff(p[len(p)//2], axis=0), axis=1))]
@@ -56,19 +66,24 @@ def sheet(m, key, points, uv=None, two=False, smooth=True, down=False):
         uv = np.stack(np.meshgrid(across, along), axis=-1)
     middle = p[1:, 1:]-p[:-1, :-1], p[1:, :-1]-p[:-1, 1:]
     flip = (np.cross(*middle)[..., 1].sum() < 0.) != down
+    if two:
+        out = np.cross(np.gradient(p, axis=1), np.gradient(p, axis=0))*(-1. if flip else 1.)
+        behind = p-.002*out/np.maximum(np.linalg.norm(out, axis=-1, keepdims=True), 1e-9)
     for j in range(p.shape[0]-1):
         for i in range(p.shape[1]-1):
             index = [(j, i), (j, i+1), (j+1, i+1), (j+1, i)]
+            if two:
+                back = index if flip else index[::-1]
+                m.face(key, [behind[k] for k in back], [uv[k] for k in back], smooth)
             corners, mapped = [p[k] for k in index], [uv[k] for k in index]
             if np.linalg.norm(corners[0]-corners[1]) < 1e-6:
                 corners, mapped = corners[1:], mapped[1:]
             elif np.linalg.norm(corners[2]-corners[3]) < 1e-6:
                 corners, mapped = corners[:3], mapped[:3]
-            if not flip:
+            # Row by column runs counter-clockwise seen from above. AC draws only that side.
+            if flip:
                 corners, mapped = corners[::-1], mapped[::-1]
             m.face(key, corners, mapped, smooth)
-            if two:
-                m.face(key, corners[::-1], mapped[::-1], smooth)
 
 
 def tube(m, key, path, radius, sides=8, caps=True):
@@ -90,10 +105,11 @@ def tube(m, key, path, radius, sides=8, caps=True):
     run = np.r_[0., np.cumsum(np.linalg.norm(np.diff(p, axis=0), axis=1))]
     for j in range(len(p)-1):
         for i in range(sides):
-            q = [(j, i), (j+1, i), (j+1, i+1), (j, i+1)]
+            # Ring tangent crossed with the path points away from the core. AC culls the reverse.
+            q = [(j, i), (j, i+1), (j+1, i+1), (j+1, i)]
             m.face(key, [rings[k] for k in q], [(t[k[1]]*r[j], run[k[0]])[::1 if key in GRAIN else -1] for k in q], True)
     if caps:
-        for ring, order in ((rings[0], 1), (rings[-1], -1)):
+        for ring, order in ((rings[0], -1), (rings[-1], 1)):
             m.face(key, ring[:-1][::order], np.column_stack((np.cos(t[:-1]), np.sin(t[:-1])))[::order]*r[0])
 
 
@@ -136,12 +152,21 @@ def wall(m, key, x0, x1, y0, y1, z, holes=(), depth=.2, base=None):
         a, b, c, d, e = x-w/2., x+w/2., sill, sill+h, z+depth
         for q in ([(a, c, z), (a, c, e), (a, d, e), (a, d, z)], [(b, c, e), (b, c, z), (b, d, z), (b, d, e)],
                   [(a, d, z), (a, d, e), (b, d, e), (b, d, z)], [(a, c, e), (a, c, z), (b, c, z), (b, c, e)]):
-            m.quad(key, q)
+            # The observer sees the inside of a reveal through the opening.
+            m.quad(key, q[::-1])
 
 
 def pane(m, key, x, y, z, w, h):
     """An upright panel facing the street."""
     m.face(key, [(x+w/2., y, z), (x-w/2., y, z), (x-w/2., y+h, z), (x+w/2., y+h, z)], [(0., 0.), (w, 0.), (w, h), (0., h)])
+
+
+def strips(m, key, x, y, z, w, h, bars):
+    """The casing, the middle post and the sash bars at heights bars of a distant window, flat."""
+    for a, b in ((x-w/2.+.03, .06), (x, .05), (x+w/2.-.03, .06)):
+        pane(m, key, a, y, z, b, h)
+    for b in (.03, *bars, h-.03):
+        pane(m, key, x, y+b-.03, z-.005, w, .06)
 
 
 def leaf(m, key, x, y, z, w, h, swing, side):
@@ -167,12 +192,16 @@ def leaf(m, key, x, y, z, w, h, swing, side):
 
 def window(m, x, y, z, w, h, frame="teak", shutters=None, lit=False, bars=False, rng=None):
     """Fill an opening of the front wall: casing, mullions, glass behind, optional louvred shutters and a grille."""
+    rng = own(rng) if rng is not None else None
+    swings = [float(rng.choice((.06, .12, .5, .9))) if rng is not None else .1 for _ in range(2)]
     pane(m, "window" if lit else "glass", x, y, z+.17, w, h)
     m.box(frame, (x, y-.04, z-.03), (w+.2, .08, .26), rng=rng)
+    if shutters:
+        for s, swing in zip((-1, 1), swings):
+            leaf(m, shutters, x+s*w/2., y, z-.03, w/2., h, swing, s)
     if m.lod:
-        if shutters:
-            for s in (-1, 1):
-                m.box(shutters, (x+s*(w*.5+.25*w), y+h/2., z-.04), (w*.48, h, .05))
+        # The white cross of a window is what one sees of it from afar. Flat strips stand in for the sash bars.
+        strips(m, frame, x, y, z+.11, w, h, (h/3., h*2./3.))
         return
     for s in (-1, 1):
         m.box(frame, (x+s*(w/2.-.03), y+h/2., z+.10), (.06, h, .1), grain=1, rng=rng)
@@ -183,9 +212,6 @@ def window(m, x, y, z, w, h, frame="teak", shutters=None, lit=False, bars=False,
     if bars:
         for k in range(1, int(w/.13)):
             tube(m, "dark", [(x-w/2.+k*.13, y, z+.02), (x-w/2.+k*.13, y+h, z+.02)], .008, 5, False)
-    if shutters:
-        for s in (-1, 1):
-            leaf(m, shutters, x+s*w/2., y, z-.03, w/2., h, rng.choice((.06, .12, .5, .9)) if rng is not None else .1, s)
 
 
 def panels(m, x, z, w, h, y=0., key="teak", open_=0, rng=None):
@@ -282,12 +308,11 @@ def swept_roof(m, w, d, y, rise, key="tiles", lift=.55, ridge=None, over=.9, tri
         run = np.r_[0., np.cumsum(np.linalg.norm(np.diff(grid[:, n//2], axis=0), axis=1))]
         uv = np.stack((across, np.broadcast_to(run[:, None], across.shape)), axis=-1)
         sheet(m, key, grid+origin, uv)
-        if m.lod:
-            continue
         sheet(m, "plank", grid[:4]+origin-(0., .13, 0.), down=True)
         edge = grid[0]+origin
-        sheet(m, trim, np.stack((edge-(0., .13, 0.), edge+(0., .01, 0.))), down=side in (0, 3))
-        sheet(m, trim, np.stack((edge-(0., .13, 0.), edge+(0., .01, 0.))), down=side not in (0, 3))
+        sheet(m, trim, np.stack((edge-(0., .13, 0.), edge+(0., .01, 0.))), two=True)
+        if m.lod:
+            continue
         # The round tile at the foot of every course.
         length = np.linalg.norm(np.diff(edge, axis=0), axis=1).sum()
         at = np.linspace(0., 1., int(length/.29)+1)[1:-1]
@@ -324,14 +349,11 @@ def gable_roof(m, w, d, y, rise, key="tiles", over=.55, trim="lime", x=0., z=0.,
     for s in (-1., 1.):
         grid = np.stack(np.broadcast_arrays(u, -drop+(rise+drop)*t-sag*np.sin(pi*t)-wave*t, s*hd*(1.-t)), axis=-1)+origin
         sheet(m, key, grid)
-        if m.lod:
-            continue
         sheet(m, under, grid-(0., thick, 0.), down=True)
-        for down in (False, True):
-            sheet(m, trim, np.stack((grid[0]-(0., thick, 0.), grid[0]+(0., .01, 0.))), down=down)
-            for end in (0, -1):
-                sheet(m, trim, np.stack((grid[:, end]-(0., thick, 0.), grid[:, end]+(0., .02, 0.))), down=down)
-        if key in ("tiles", "redtiles"):
+        sheet(m, trim, np.stack((grid[0]-(0., thick, 0.), grid[0]+(0., .01, 0.))), two=True)
+        for end in (0, -1):
+            sheet(m, trim, np.stack((grid[:, end]-(0., thick, 0.), grid[:, end]+(0., .02, 0.))), two=True)
+        if key in ("tiles", "redtiles") and not m.lod:
             for f in np.linspace(-hw+.15, hw-.15, int(2*hw/.29)):
                 p = np.array([f, -drop-.02, s*hd])+origin
                 slope = unit(np.array([0., rise+drop, -s*hd]))
@@ -342,7 +364,7 @@ def gable_roof(m, w, d, y, rise, key="tiles", over=.55, trim="lime", x=0., z=0.,
 def gable(m, key, w, y, rise, z, face=-1):
     """The triangle of wall under a pitched roof whose ridge runs along X, at x = z facing outwards."""
     corners = [(z, y, -w/2.), (z, y+rise, 0.), (z, y, w/2.)]
-    if face > 0:
+    if face < 0:
         corners = corners[::-1]
     p = np.array(corners)
     m.face(key, p, np.column_stack((p[:, 2], p[:, 1])))
@@ -355,6 +377,8 @@ def lantern(m, centre, size=.30, key="lantern_red", drop=.35):
     outline = [(size*(1.-.72*abs(v)**2.6), .78*size*v) for v in t]
     lathe(m, key, c, outline, 10 if m.lod else 14)
     if m.lod:
+        m.box("gold", c-(0., 1.12*size, 0.), (.2*size, .8*size, .2*size))
+        m.box("rope", c+(0., .8*size+drop/2., 0.), (.012, drop, .012))
         return
     for s in (-1, 1):
         lathe(m, "gold", c+(0., s*.80*size, 0.), [(0., -.04), (.32*size, -.035), (.32*size, .035), (0., .04)], 10)

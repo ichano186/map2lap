@@ -18,16 +18,125 @@ def _rng(name):
     return np.random.default_rng([ord(c) for c in name])
 
 
-def body(m, key, w, d, top, side="damp", back=True):
-    """The side and back walls of a house whose front is drawn by hand, down to its footing."""
-    x = w/2.
+def facing(m, key, points, out, grain=None):
+    """A flat polygon seen from the side that out points to, mapped level and upright. AC draws no back of a face."""
+    p = np.asarray(points, float)
+    if np.cross(p[1]-p[0], p[2]-p[0]) @ np.asarray(out, float) < 0.:
+        p = p[::-1]
+    across = 2 if abs(out[0]) > abs(out[2]) else 0
+    uv = p[:, [across, 1]]
+    m.face(key, p, uv if grain is None else uv[:, ::-1])
+
+
+def flank(s, x, y0, y1, z0, z1):
+    """Corners of the upright rectangle at s*x between two heights and two depths. Pure."""
+    return [(s*x, y0, z0), (s*x, y0, z1), (s*x, y1, z1), (s*x, y1, z0)]
+
+
+def casement(m, x, y, w, h, frame, bars):
+    """A plain window that stays within its reveal: neighbours stand a hand's breadth away. bars: an iron grille."""
+    kit.pane(m, "glass", x, y, .15, w, h)
+    m.box("concrete", (x, y-.04, .04), (w+.16, .08, .22))
+    if m.lod:
+        kit.strips(m, frame, x, y, .09, w, h, ())
+        return
     for s in (-1, 1):
-        corners = [(s*x, -FOOT, 0.), (s*x, -FOOT, d), (s*x, top, d), (s*x, top, 0.)]
-        m.face(side, corners if s > 0 else corners[::-1], [(p[2], p[1]) for p in (corners if s > 0 else corners[::-1])])
-        base = [(s*(x+.012), -FOOT, 0.), (s*(x+.012), -FOOT, d), (s*(x+.012), .7, d), (s*(x+.012), .7, 0.)]
-        m.face("damp", base if s > 0 else base[::-1], [(p[2]*.7, p[1]) for p in (base if s > 0 else base[::-1])])
-    if back:
-        m.quad(key, [(-x, -FOOT, d), (x, -FOOT, d), (x, top, d), (-x, top, d)])
+        m.box(frame, (x+s*(w/2.-.03), y+h/2., .11), (.06, h, .06), grain=1)
+        m.box(frame, (x, y+h/2.+s*(h/2.-.03), .11), (w, .06, .06))
+    m.box(frame, (x, y+h/2., .11), (.05, h, .05), grain=1)
+    if bars:
+        for k in range(1, round(w/.16)):
+            m.box("dark", (x-w/2.+k*w/round(w/.16), y+h/2., .03), (.016, h, .016), grain=1)
+        m.box("dark", (x, y+h/2., .03), (w, .02, .02))
+
+
+def downpipe(m, x, low, top, z=-.055):
+    """A rain pipe with its hopper and brackets."""
+    m.log("concrete", (x, low, z), (x, top-.2, z), .045, 4 if m.lod else 8)
+    m.box("concrete", (x, top-.14, z), (.2, .22, .10))
+    if not m.lod:
+        for y in np.arange(low+1., top-.5, 1.7):
+            m.box("steel", (x, y, z), (.13, .05, .09))
+
+
+def washing(m, x0, x1, y, z, rng):
+    """Clothes on a line between x0 and x1."""
+    kit.tube(m, "steel", [(x0, y, z), (x1, y, z)], .010, 4, False)
+    for x in np.arange(x0+.12, x1-.3, .36):
+        key, long = rng.choice(("white", "bluecloth", "cloth", "greencloth", "lemon")), rng.uniform(.42, .68)
+        grid = [[(x+.28*u, y-v*long, z+.03*sin(9.*u+x)) for u in ((0., 1.) if m.lod else (0., .33, .66, 1.))] for v in (0., 1.)]
+        kit.sheet(m, key, np.array(grid), two=True)
+
+
+def side_face(m, paint, d, top, floors, storey, frame, rng):
+    """A blind side of a house, its middle at x = 0: stair windows on every floor, plaster bands and a rain pipe."""
+    holes = []
+    for floor in range(floors):
+        y = floor*storey+(1.35 if floor else 1.55)
+        for x in (-d*.24, d*.20) if d > 9. else (0.,):
+            wide = .9 if rng.random() < .6 else .6
+            holes.append((x, y, wide, 1.15 if wide > .7 else .7))
+    kit.wall(m, paint, -d/2., d/2., -FOOT, top, 0., holes, .18, (FOOT+.7, "damp"))
+    for hole in holes:
+        casement(m, *hole, frame, hole[1] < storey)
+    for floor in range(1, floors):
+        m.box("damp", (0., floor*storey+.05, -.02), (d, .14, .05))
+    downpipe(m, d*.40, -.4, top)
+
+
+def back_face(m, paint, w, top, floors, storey, frame, shutters, trim, rng):
+    """The yard side of a house, its middle at x = 0: kitchen door under a tin canopy, windows with shutters and
+    grilles, a balcony with the washing, cooling units and pipes."""
+    door = (-w*.24, 0., .95, 2.1)
+    holes = [door, (w*.20, 1.05, min(1.3, w*.28), 1.1)]
+    large = max(1, round((w-2.)/2.6))
+    for floor in range(1, floors):
+        y = floor*storey+.25
+        for k in range(large):
+            x = -w*.20 if large == 1 else (k-(large-1)/2.)*(w-1.6)/large-.35
+            tall = floor == 1 and k == 0
+            holes.append((x, y if tall else y+.8, 1.05, 2.15 if tall else 1.4))
+        holes.append((w/2.-.75, y+1.35, .5, .6))
+    kit.wall(m, paint, -w/2., w/2., -FOOT, top, 0., holes, .2, (FOOT+.7, "damp"))
+    m.box("teak", (door[0], 1.05, .12), (door[2], 2.1, .06), grain=1, rng=rng)
+    m.box("concrete", (door[0], -.10, -.30), (1.5, .2, .6))
+    kit.awning(m, door[0], 2.62, 0., 1.7, .95, "rediron", .25)
+    casement(m, *holes[1], frame, True)
+    for x, y, wide, high in holes[2:]:
+        if wide < .6:
+            casement(m, x, y, wide, high, frame, False)
+        else:
+            kit.window(m, x, y, 0., wide, high, frame, shutters, bars=y > 2.*storey, rng=rng)
+    for floor in range(1, floors):
+        y = floor*storey
+        m.box(trim, (0., y+.05, -.03), (w, .16, .08))
+        aircon(m, w/2.-.72, y+.62, 0.)
+    if floors > 1:
+        # A narrow iron balcony before the first floor's door.
+        x, y, out = holes[2][0], storey+.25, .85
+        a, b = max(-w/2.+.1, x-1.15), min(w/2.-1.3, x+1.15)
+        m.box("concrete", ((a+b)/2., y-.08, -out/2.), (b-a, .14, out))
+        kit.balustrade(m, (a+.05, -out+.05), (b-.05, -out+.05), y-.01, "iron", .9)
+        for u in (a+.05, b-.05):
+            kit.balustrade(m, (u, -out+.05), (u, 0.), y-.01, "iron", .9)
+        washing(m, a+.1, b-.1, y+1.85, -out+.12, rng)
+    downpipe(m, -w/2.+.16, -.4, top)
+    # A soil pipe from the bathrooms, and the gas bottles and pots of the kitchen.
+    m.log("concrete", (w/2.-.30, -.4, -.07), (w/2.-.30, top-.9, -.07), .06, 4 if m.lod else 8)
+    for k in range(2):
+        kit.lathe(m, "bluecloth", (w*.06+.36*k, 0., -.24), [(0., 0.), (.15, .02), (.15, .52), (.08, .62), (.08, .7), (0., .72)], 12)
+    pots(m, [(w*.36, 0., -.32), (w*.27, 0., -.36)], rng)
+
+
+def body(m, name, key, w, d, top, floors, storey, side="damp", frame="whitepaint", shutters="greenpaint", trim="lime"):
+    """The sides and the back of a house whose front is drawn by hand, down to its footing."""
+    for s in (-1, 1):
+        part = kit.Part(m.lod)
+        side_face(part, side, d, top, floors, storey, frame, _rng(f"{name}/side{s}"))
+        m.turned(part, s*pi/2., (s*w/2., 0., d/2.))
+    part = kit.Part(m.lod)
+    back_face(part, key, w, top, floors, storey, frame, shutters, trim, _rng(name+"/back"))
+    m.turned(part, pi, (0., 0., d))
 
 
 def aircon(m, x, y, z):
@@ -74,13 +183,14 @@ def tank(m, x, y, z):
 def pots(m, places, rng):
     """Glazed pots with leafy plants. places are (x, y, z)."""
     for x, y, z in places:
-        r = rng.uniform(.13, .20)
-        kit.lathe(m, rng.choice(("redtiles", "bluecloth", "damp")), (x, y, z), [(0., .01), (.72*r, 0.), (r, .7*r), (1.02*r, 1.5*r), (1.14*r, 1.6*r), (.9*r, 1.55*r)], 12)
+        pot = kit.own(rng)
+        r = pot.uniform(.13, .20)
+        kit.lathe(m, pot.choice(("redtiles", "bluecloth", "damp")), (x, y, z), [(0., .01), (.72*r, 0.), (r, .7*r), (1.02*r, 1.5*r), (1.14*r, 1.6*r), (.9*r, 1.55*r)], 12)
         for k in range(5 if m.lod else 26):
-            t, tall = rng.uniform(0., tau), rng.uniform(.35, .85)
+            t, tall = pot.uniform(0., tau), pot.uniform(.35, .85)
             base = np.array([x, y+1.5*r, z])
             out = np.array([cos(t), 0., sin(t)])
-            across = np.array([-sin(t), 0., cos(t)])*rng.uniform(.03, .06)
+            across = np.array([-sin(t), 0., cos(t)])*pot.uniform(.03, .06)*(2. if m.lod else 1.)
             spine = [base+out*tall*.55*f**1.5+(0., tall*(f-.55*f**3), 0.) for f in (0., .35, .7, 1.)]
             wide = (.35, 1., .8, .02)
             kit.sheet(m, "leaf", np.array([[p-across*w, p+across*w] for p, w in zip(spine, wide)]), two=True)
@@ -96,6 +206,7 @@ def cornice(m, key, w, y, z, steps=((.10, .10), (.18, .08), (.27, .12))):
 
 def shopfront(m, w, z, rng, style, paint):
     """The open or shuttered ground floor of a town house, within a frame of height STOREY."""
+    rng = kit.own(rng)
     wide, high = w-.7, 2.75
     if style == "panels":
         kit.panels(m, 0., z+.05, wide, high, rng=rng, open_=2)
@@ -103,7 +214,7 @@ def shopfront(m, w, z, rng, style, paint):
     kit.pane(m, "dark", 0., 0., z+2.6, wide, high)
     m.box("paving", (0., .04, z+1.3), (wide, .08, 2.6))
     for s in (-1, 1):
-        m.quad(paint, [(s*wide/2., 0., z+(.2 if s > 0 else 2.6)), (s*wide/2., 0., z+(2.6 if s > 0 else .2)), (s*wide/2., high, z+(2.6 if s > 0 else .2)), (s*wide/2., high, z+(.2 if s > 0 else 2.6))][::-1])
+        facing(m, paint, flank(s, wide/2., 0., high, z+.2, z+2.6), (-s, 0., 0.))
     if style == "shutter":
         kit.pane(m, "blueshutter", -wide/4., 0., z+.12, wide/2.-.06, high)
         m.box("shutter", (wide/4., high-.22, z+.16), (wide/2., .44, .30))
@@ -129,7 +240,7 @@ def tubehouse(m, name, w=4.6, d=14., floors=3, paint="mint", trim="lime", shutte
     """A narrow Vietnamese town house: shop below, balconies above, damp blind sides, a tiled gable or a roof terrace."""
     rng = _rng(name)
     height = STOREY*floors+.25
-    body(m, paint, w, d, height, side)
+    body(m, name, paint, w, d, height, floors, STOREY, side, "whitepaint", shutters, trim)
     pier = .35
     kit.wall(m, paint, -w/2., w/2., 0., STOREY, 0., [(0., 0., w-2.*pier, 2.75)], .22, (.5, "damp"))
     m.quad("concrete", [(w/2., -FOOT, 0.), (-w/2., -FOOT, 0.), (-w/2., 0., 0.), (w/2., 0., 0.)])
@@ -164,20 +275,20 @@ def tubehouse(m, name, w=4.6, d=14., floors=3, paint="mint", trim="lime", shutte
             m.box(trim, (s*(w/2.-.11), y+STOREY/2.-.25, -.04), (.22, STOREY, .08), grain=1)
         pots(m, [(rng.uniform(-w*.42, w*.42), y, -out+.28) for _ in range(3)], rng)
         aircon(m, w*.27, y+2.75, -.02)
-        if not m.lod and floor == 1:
+        dry = kit.own(rng)
+        if floor == 1:
             # Washing on a line below the slab.
             for k in range(5):
                 a = -w*.36+k*.33
-                grid = np.array([[(a+u*.27, y+1.95-v*rng.uniform(.5, .6), -out+.16+.03*sin(9.*u+k)) for u in (0., .33, .66, 1.)] for v in (0., 1.)])
-                kit.sheet(m, rng.choice(("white", "bluecloth", "cloth", "greencloth", "lemon")), grid, two=True)
+                grid = np.array([[(a+u*.27, y+1.95-v*dry.uniform(.5, .6), -out+.16+.03*sin(9.*u+k)) for u in (0., .33, .66, 1.)] for v in (0., 1.)])
+                kit.sheet(m, dry.choice(("white", "bluecloth", "cloth", "greencloth", "lemon")), grid, two=True)
             kit.tube(m, "steel", [(-w*.42, y+1.97, -out+.16), (w*.30, y+1.97, -out+.16)], .008, 4, False)
     y = cornice(m, trim, w, height, 0.)
     if top == "gable":
         kit.gable_roof(m, d*.0+w+.1, d*.62, height, 2.1, "redtiles", .5, trim, z=d*.31)
         for s in (-1, 1):
             corners = [(s*w/2., height, 0.), (s*w/2., height+2.1, d*.31), (s*w/2., height, d*.62)]
-            corners = corners if s < 0 else corners[::-1]
-            m.face("damp", corners[::-1], [(p[2], p[1]) for p in corners[::-1]])
+            facing(m, "damp", corners, (s, 0., 0.))
         m.quad("concrete", [(-w/2., height, d), (w/2., height, d), (w/2., height, d*.6), (-w/2., height, d*.6)])
     else:
         m.quad("concrete", [(-w/2., height, d), (w/2., height, d), (w/2., height, 0.), (-w/2., height, 0.)])
@@ -194,8 +305,10 @@ def tubehouse(m, name, w=4.6, d=14., floors=3, paint="mint", trim="lime", shutte
     if top == "pediment":
         n = 5 if m.lod else 15
         ring = [(w*.40*cos(t), y+.8+1.0*sin(t), .02) for t in np.linspace(0., pi, n)]
-        m.face(paint, ring, [(p[0], p[1]) for p in ring])
-        m.face(paint, [(p[0], p[1], .3) for p in ring[::-1]], [(p[0], p[1]) for p in ring[::-1]])
+        facing(m, paint, ring, (0., 0., -1.))
+        facing(m, paint, [(p[0], p[1], .3) for p in ring], (0., 0., 1.))
+        for a, b in zip(ring, ring[1:]):
+            facing(m, paint, [a, b, (b[0], b[1], .3), (a[0], a[1], .3)], (0., 1., 0.))
         kit.tube(m, trim, ring, .10, 8)
         kit.lathe(m, trim, (0., y+1.72, .06), [(.02, 0.), (.16, .06), (.10, .16), (.20, .34), (.14, .55), (0., .72)], 12)
     flag(m, -w/2.+.25, STOREY+1.6, -.05)
@@ -205,7 +318,7 @@ def merchant(m, name, w=8.4, d=13., paint="ochre", gallery=True, lanterns=7, upp
     """An old trading house: ochre lime wash, dark timber doors, a gallery with louvred shutters and mossy barrel tiles."""
     rng = _rng(name)
     ground, eave = 3.3, 3.3+upper
-    body(m, paint, w, d, eave, paint)
+    body(m, name, paint, w, d, eave, 2, ground, paint, "teak", "greenpaint", "damp")
     door = w-1.6
     kit.wall(m, paint, -w/2., w/2., 0., ground, 0., [(0., 0., door, 2.55)], .2, (.6, "damp"))
     m.box("stone", (0., -FOOT/2.+.06, -.75), (w+.2, FOOT+.12, 1.5), rng=rng)
@@ -237,9 +350,7 @@ def merchant(m, name, w=8.4, d=13., paint="ochre", gallery=True, lanterns=7, upp
         front, back = 0., d
     for s in (-1, 1):
         corners = np.array([(s*w/2., eave, front), (s*w/2., eave+2.8, (front+back)/2.), (s*w/2., eave, back)])
-        if s > 0:
-            corners = corners[::-1]
-        m.face(paint, corners[::-1], corners[::-1][:, [2, 1]])
+        facing(m, paint, corners, (s, 0., 0.))
         # Stepped fire wall above the verge.
         for k in range(5):
             f = k/5.
@@ -256,6 +367,7 @@ def merchant(m, name, w=8.4, d=13., paint="ochre", gallery=True, lanterns=7, upp
 
 def raft(m, w, d, rng):
     """A plank deck on float barrels whose top lies .55 m above the water line y = 0. Centred on the origin."""
+    rng = kit.own(rng)
     for z in np.linspace(-d/2.+.5, d/2.-.5, max(2, round(d/1.7))):
         for x in np.linspace(-w/2.+.6, w/2.-.6, max(2, round(w/1.25))):
             kit.drum(m, (x, .12, z), key="drum" if rng.random() < .8 else "greencloth")
@@ -280,12 +392,17 @@ def floating(m, name, w=6.2, d=5.0, paint="bluepaint", roof="iron", porch=1.8, n
     kit.window(part, w*.20, .85, 0., 1.3, 1.05, "whitepaint", "greenpaint" if paint != "greenpaint" else "bluepaint", rng=rng)
     deep = d-porch
     for s in (-1, 1):
-        q = [(s*w/2., 0., 0.), (s*w/2., 0., deep), (s*w/2., 2.5, deep), (s*w/2., 2.5, 0.)]
-        part.quad(paint, q if s > 0 else [q[1], q[0], q[3], q[2]], grain=(0., 1., 0.))
+        face = kit.Part(m.lod)
+        kit.wall(face, paint, -deep/2., deep/2., 0., 2.5, 0., [(0., .9, .9, .95)], .10)
+        casement(face, 0., .9, .9, .95, "whitepaint", False)
+        part.turned(face, s*pi/2., (s*w/2., 0., deep/2.))
         tri = np.array([(s*w/2., 2.5, 0.), (s*w/2., 2.5+.95, deep/2.), (s*w/2., 2.5, deep)])
-        tri = tri[::-1] if s > 0 else tri
-        part.face("mat", tri, tri[:, [2, 1]])
-    part.quad(paint, [(-w/2., 0., deep), (w/2., 0., deep), (w/2., 2.5, deep), (-w/2., 2.5, deep)], grain=(0., 1., 0.))
+        facing(part, "mat", tri, (s, 0., 0.))
+    rear = kit.Part(m.lod)
+    kit.wall(rear, paint, -w/2., w/2., 0., 2.5, 0., [(-w*.24, 0., .9, 2.), (w*.22, .9, 1.1, .95)], .10)
+    rear.box("plank", (-w*.24, 1., .06), (.9, 2., .05), grain=1, rng=rng)
+    kit.window(rear, w*.22, .9, 0., 1.1, .95, "whitepaint", "greenpaint" if paint != "greenpaint" else "bluepaint")
+    part.turned(rear, pi, (0., 0., deep))
     if not m.lod:
         for x in np.linspace(-w/2., w/2., 5):
             part.box("whitepaint", (x, 1.25, -.02), (.09, 2.5, .05), grain=1, rng=rng)
@@ -326,21 +443,31 @@ def stilt(m, name, w=5.6, d=6.0, paint="greenpaint", roof="thatch"):
             m.log("concrete" if z > 0. else "bamboo", (x, -5., z), (x, 1.12, z), .10 if z > 0. else .07, 8)
     for z in np.linspace(-1.6, d-.2, 5):
         m.beam("plank", (-w/2., 1.05, z), (w/2., 1.05, z), .10, .14, rng=rng)
+    boards = kit.own(rng)
     for z in np.arange(-1.8, d, .40 if m.lod else .20):
-        m.box("plank", (0., 1.16, z), (w+.2, .05, .38 if m.lod else .185), rng=rng)
+        m.box("plank", (0., 1.16, z), (w+.2, .05, .38 if m.lod else .185), rng=boards)
     part = kit.Part(m.lod)
     kit.wall(part, "mat", -w/2., w/2., 0., 2.6, 0., [(0., 0., 1.0, 2.05), (-w*.32, .8, 1.1, 1.1), (w*.32, .8, 1.1, 1.1)], .08)
     kit.pane(part, "dark", 0., 0., .5, 1.0, 2.05)
     for s in (-1, 1):
         kit.window(part, s*w*.32, .8, 0., 1.1, 1.1, paint, paint, rng=rng)
-        q = [(s*w/2., 0., 0.), (s*w/2., 0., d-.4), (s*w/2., 2.6, d-.4), (s*w/2., 2.6, 0.)]
-        part.quad("mat", q if s > 0 else [q[1], q[0], q[3], q[2]])
+        face = kit.Part(m.lod)
+        kit.wall(face, "mat", -(d-.4)/2., (d-.4)/2., 0., 2.6, 0., [(0., .85, 1., 1.)], .08)
+        kit.window(face, 0., .85, 0., 1., 1., paint, paint)
+        for x in (-(d-.4)/4., (d-.4)/4.):
+            face.log("bamboo", (x, 0., -.03), (x, 2.6, -.03), .045, 6)
+        part.turned(face, s*pi/2., (s*w/2., 0., (d-.4)/2.))
         tri = np.array([(s*w/2., 2.6, 0.), (s*w/2., 2.6+1.9, (d-.4)/2.), (s*w/2., 2.6, d-.4)])
-        tri = tri[::-1] if s > 0 else tri
-        part.face("mat", tri, tri[:, [2, 1]])
+        facing(part, "mat", tri, (s, 0., 0.))
         for z in (0., d-.4):
             part.log("bamboo", (s*w/2., 0., z), (s*w/2., 2.6, z), .06, 8)
-    part.quad("mat", [(-w/2., 0., d-.4), (w/2., 0., d-.4), (w/2., 2.6, d-.4), (-w/2., 2.6, d-.4)])
+    rear = kit.Part(m.lod)
+    kit.wall(rear, "mat", -w/2., w/2., 0., 2.6, 0., [(-w*.25, 0., .9, 2.), (w*.22, .85, 1.1, 1.)], .08)
+    rear.box("plank", (-w*.25, 1., .06), (.9, 2., .05), grain=1, rng=rng)
+    kit.window(rear, w*.22, .85, 0., 1.1, 1., paint, paint)
+    for x in np.linspace(-w/2., w/2., 5)[1:-1]:
+        rear.log("bamboo", (x, 0., -.03), (x, 2.6, -.03), .045, 6)
+    part.turned(rear, pi, (0., 0., d-.4))
     kit.gable_roof(part, w, d-.4, 2.6, 1.9, roof, .9, "bamboo", z=(d-.4)/2., thick=.22 if roof == "thatch" else .05)
     m.extend(part, (0., 1.19, 0.))
     kit.balustrade(m, (-w/2., -1.75), (w/2.-1.2, -1.75), 1.18, "wood", .85)
@@ -388,6 +515,7 @@ def temple(m):
                 m.box("gold", (x, y+3.58, .3), (.05, .22, .05), grain=1)
     # The sanctuary at the back, between folding doors, with an altar in red and gold.
     m.quad("teak", [(w/2.-.4, y, d-2.4), (-w/2.+.4, y, d-2.4), (-w/2.+.4, y+4., d-2.4), (w/2.-.4, y+4., d-2.4)], grain=(0., 1., 0.))
+    facing(m, "teak", [(-w/2.+.4, y, d-2.38), (w/2.-.4, y, d-2.38), (w/2.-.4, y+4., d-2.38), (-w/2.+.4, y+4., d-2.38)], (0., 0., 1.), 1)
     kit.panels(m, 0., d-2.75, 5., 2.9, y, "teak", 4, rng)
     m.box("lacquer", (0., y+.55, d-3.6), (2.6, 1.1, .8))
     m.box("gold", (0., y+1.13, d-3.6), (2.8, .06, .95))
@@ -395,7 +523,8 @@ def temple(m):
         kit.lathe(m, "gold", (x, y+1.16, d-3.6), [(.05, 0.), (.14, .08), (.09, .2), (.17, .34), (.12, .44)], 12)
     for s in (-1, 1):
         for z0 in (d-2.4,):
-            m.quad("damp", [(s*(w/2.-.4), y, z0+(2.2 if s < 0 else 0.)), (s*(w/2.-.4), y, z0+(0. if s < 0 else 2.2)), (s*(w/2.-.4), y+4., z0+(0. if s < 0 else 2.2)), (s*(w/2.-.4), y+4., z0+(2.2 if s < 0 else 0.))])
+            for out in (-1., 1.):
+                facing(m, "damp", flank(s, w/2.-.4+.01*s*out, y, y+4., z0, z0+2.2), (out, 0., 0.))
     kit.swept_roof(m, w, d, y+4.05, 4.3, "tiles", 1.05, None, 1.35, z=d/2.)
     # Two dragons face the pearl on the ridge.
     if not m.lod:
@@ -427,7 +556,7 @@ def pagoda(m):
             out = (a+b)/np.linalg.norm(a+b)
             along = (b-a)/np.linalg.norm(b-a)
             wide = np.linalg.norm(b-a)
-            place = np.stack((-along, (0., 1., 0.), -out))
+            place = np.stack((along, (0., 1., 0.), -out))
             face = kit.Part(m.lod)
             half = wide/2.
             gap = min(.72, wide*.42)
@@ -477,8 +606,7 @@ def gate(m):
             z = face*.5
             for a, b in zip(t, t[1:]):
                 q = [(x+r*cos(a), spring+r*sin(a), z), (x+r*cos(b), spring+r*sin(b), z), (x+r*cos(b), top, z), (x+r*cos(a), top, z)]
-                q = q if face > 0 else q[::-1]
-                m.face("damp", q, [(p[0], p[1]) for p in q])
+                facing(m, "damp", q, (0., 0., face))
             kit.tube(m, "lime", [(x+(r+.10)*cos(a), spring+(r+.10)*sin(a), z*1.04) for a in t], .07, 6)
         inner = np.array([[(x+r*cos(a), spring+r*sin(a), z) for a in t] for z in (-.5, .5)])
         kit.sheet(m, "damp", inner, down=True)
@@ -510,17 +638,29 @@ def garage(m, name, paint="ochre", roof="tiles"):
         m.box(paint, (s*(w/2.-.33), high/2.-FOOT/2., .3), (.6, high+FOOT, .6))
         m.box("damp", (s*(w/2.-.3), .35, .3), (.72, .7, .72))
         m.box("lime", (s*(w/2.-.3), high-.14, .3), (.76, .24, .76))
-        m.quad(paint, [(s*w/2., -FOOT, 0. if s > 0 else d), (s*w/2., -FOOT, d if s > 0 else 0.), (s*w/2., high+.0, d if s > 0 else 0.), (s*w/2., high, 0. if s > 0 else d)])
-        x = w/2.-.02
-        m.quad("damp", [(s*x, 0., d if s > 0 else 0.), (s*x, 0., 0. if s > 0 else d), (s*x, high, 0. if s > 0 else d), (s*x, high, d if s > 0 else 0.)])
+        facing(m, paint, flank(s, w/2., -FOOT, high, 0., d), (s, 0., 0.))
+        facing(m, "damp", flank(s, w/2.-.02, 0., high, 0., d), (-s, 0., 0.))
+        facing(m, paint, [(s*w/2., high, 0.), (s*w/2., high+2.4, d/2.), (s*w/2., high, d)], (s, 0., 0.))
     m.quad("lime", [(w/2., 0., d-.02), (-w/2., 0., d-.02), (-w/2., high, d-.02), (w/2., high, d-.02)])
-    m.quad(paint, [(-w/2., -FOOT, d), (w/2., -FOOT, d), (w/2., high, d), (-w/2., high, d)])
+    rear = kit.Part(m.lod)
+    kit.wall(rear, paint, -w/2., w/2., -FOOT, high, 0., (), 0., (FOOT+.7, "damp"))
+    for x in (-w/2.+.2, -w/6., w/6., w/2.-.2):
+        rear.box("damp", (x, high/2.-FOOT/2., -.09), (.4, high+FOOT, .18), grain=1)
+    for x in (-w/3., 0., w/3.):
+        # Louvred vents under the eave.
+        rear.box("dark", (x, 2.75, -.01), (1.5, .7, .03))
+        rear.box("concrete", (x, 2.35, -.06), (1.7, .1, .16))
+        for k in range(3 if rear.lod else 7):
+            rear.box("teak", (x, 2.48+(.27 if rear.lod else .09)*k, -.05), (1.5, .05, .05))
+    for s in (-1, 1):
+        downpipe(rear, s*(w/6.+.35), -.4, high)
+    m.turned(rear, pi, (0., 0., d))
     m.quad("concrete", [(-w/2., .015, d), (w/2., .015, d), (w/2., .015, .0), (-w/2., .015, .0)])
     m.box("teak", (0., high-.05, .3), (w, .34, .28), rng=rng)
     for x in (-3.2, 0., 3.2):
         m.beam("teak", (x, high+.05, 0.), (x, high+.05, d), .16, .24, rng=rng)
         if not m.lod:
-            m.beam("teak", (x, high+.1, d/2.), (x, high+2.1, d/2.), .14, .14, rng=rng)
+            m.box("teak", (x, high+1.1, d/2.), (.14, 2., .14), grain=1, rng=rng)
             for s in (-1, 1):
                 m.beam("teak", (x, high+.2, d/2.+s*1.6), (x, high+1.35, d/2.+.1*s), .10, .12, rng=rng)
     kit.gable_roof(m, w, d, high+.15, 2.35, roof, .95, "damp", z=d/2., sag=0.)
