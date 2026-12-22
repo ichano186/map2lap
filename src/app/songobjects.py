@@ -191,11 +191,26 @@ def _sheet(asset, index):
         return out.getvalue()
 
 
+def _norway(role):
+    """(photo or None, metres per repeat, RGB) of a paint of the Norway kits, None for one of the Alpine workshops. Pure."""
+    from track import songnorwaykit as kit
+    if role in kit.SURFACES:
+        return kit.photo(role), *kit.SURFACES[role][1:3]
+    paint = kit.SOLID.get(role) or kit.GLOW.get(role, (None,))[0]
+    return paint and (None, 1., paint)
+
+
 def _paint(asset, role, material, uv, images):
     """Resolve the same colour sheets as the track, including external Alpine photos and coats."""
     pbr = dict(material.get("pbrMetallicRoughness", {}))
     picture = None
-    if asset.startswith("alpine_"):
+    if asset.startswith("norway") and (own := _norway(role)):
+        picture, size, colour = own
+        if picture:
+            uv = (uv - [0., 1.])/size
+        else:
+            pbr["baseColorFactor"] = [*((np.array(colour)/255)**2.2).tolist(), 1.]
+    elif asset.startswith(("alpine_", "norway")):
         from track import songalpinepit as alpine
         if role in alpine.SURFACES:
             picture = alpine._photo(role)[0][1]
@@ -208,7 +223,7 @@ def _paint(asset, role, material, uv, images):
     elif texture := pbr.get("baseColorTexture"):
         picture = _sheet(asset, _source(asset)[0].document["textures"][texture["index"]]["source"])
     if picture:
-        if asset.startswith("alpine_"):
+        if asset.startswith(("alpine_", "norway")):
             pbr.pop("baseColorFactor", None)
         pbr["baseColorTexture"] = {"index": images.setdefault(picture, len(images))}
     paint = {k: v for k, v in material.items() if k not in ("normalTexture", "emissiveTexture")}

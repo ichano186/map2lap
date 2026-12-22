@@ -24,6 +24,7 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Alpine | `track/songalpine.py` (massifs, rock styles, photo ground, GrassFX, trees), `songalpinepit.py` (pit village, grandstand, gates), `songalpinepaving.py` (the pit lane's painted floor), `songalpinevillage.py` (village, inn, cable car, flyers), `songalpinefarm.py` (farms, chapels, herds, flowers, boulders, pasture fence, marker posts) + `map2lap_alpine.lua` (instances), `map2lap_alpineair.lua` (moving cabins, gliders, balloons, birds), `map2lap_alpinesky.lua` (panorama) |
 | Morocco | `track/songatlas.py` (Atlas relief, dry washes and TreeFX oases), `songmorocco.py` (bay, villages, markets, arches and pit), `map2lap_morocco.lua` (model instances) |
 | Favelas | `track/songtijuca.py` (granite domes and forest), `songasfalto.py` (patched asphalt, setts and gutters), `songfavelas.py` (street, garages and timing), `songbairros.py` (plots and plants), `songpostes.py` (wires and lamps), `map2lap_favelas.lua` (instances) |
+| Norway | `track/songnorway.py` (sea, lakes, mountains, water's bed), `songnorwaycoast.py` (which side the water lies on, where bridges, tunnels and villages stand), `songnorwaybridge.py` (bridges and tunnels), `songnorwayside.py` (rails, snowbanks, villages, boats, lamps), `songnorwaykit.py` (models and paints), `songnorwaypit.py` (pit, start and finish gates), `songnorwayroad.py` (asphalt), `songnorwaytrees.py`, `map2lap_norway.lua` (instances, swell, windows, lighthouse), `map2lap_norwaysky.lua` (dusk, northern lights, haze, water) |
 | Daylight streets | `track/songtown.py` (model libraries, timing signs and lights), `songretaining.py` and `songmasonry.py` (retaining walls) |
 | City | `track/songfrontages.py`, `songcity.py`, `songskyline.py`, `songoverhead.py`, `songunderpass.py`, `map2lap_neoncity.lua`, `map2lap_shops.hlsl` |
 | Tunnels, portals, fans | `track/songstructures.py` (`tunnel_layout`, `_vault`), `songportal.py`, `songglacier.py`, `songlavatube.py` |
@@ -80,7 +81,7 @@ The offline asset pack, application and browser bundle must come from the same c
 
 - `songmars.CLIFF_WORLDS` supplies both the song catalogue and the phase list in `songtrack.build_steps`.
   The resolved design determines the steps, including on an automatically assigned Circuit. Alpine, Morocco,
-  Favelas, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
+  Favelas, Norway, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
   `songalpine`. Place scenery on the finished height field. `bake_faces` carves the steep faces while preserving
   their border vertices, normals, diffuse colour and material weights. The planets provide their own relief,
   colours and rock scans in `songcliffs` and spend fewer subdivisions on distant cliffs.
@@ -210,6 +211,23 @@ The offline asset pack, application and browser bundle must come from the same c
 - Alpine's pit floor is one picture four boxes long. `songalpinepaving.lay` maps it onto the shared pit lane, so its
   paint and wear line up with the boxes only as long as `songpit.BAY` and the working lines stay what they are.
 - The Alpine panorama is turned once, at the start, to AC's sun. Its mountains keep their place when the sun moves on.
+- Norway lays its waters before its ground: `songnorwaycoast.survey` puts the open water on one side of the road and gives
+  every stretch far above the sea a lake of its own level. A lake exists only where the natural ground can hold it
+  (`songnorway.lakes`), a ridge divides waters of different height (`divides`) and a sill closes the rest (`dams`). A sheet
+  of water over lower land would hang in the air, so a new rule for the ground needs a look at all three.
+- The cliff mesh has no layer for thin snow. `songnorway.layers` puts rock around every steep face, as Alpine does; without
+  it pale triangles show on the snow slopes by day.
+- A KN5 holds each picture's name once. Norway's ground owns `norway_snow.dds`, its models use `norway_paint_*`.
+- `rail` in the catalogue also dresses the rails at lane changes and at the pit's access roads (`songrails`). Norway's
+  comes from `songnorwaykit.guardrail` and is turned round on the left, because its beam has a front.
+- Norway's `_swatch` counts v upwards because KN5 stores it negated. With the wrong sign every plain paint of the models
+  shows another colour, and the models still look right in Blender.
+- Norway's evening is brighter than AC draws it: `lift` multiplies the finished picture. `dynamic::hdr` and
+  `dynamic::screen` hold the last frame, so adding from them feeds back on itself. Lamps and windows go through the same
+  multiplication: raise a `GLOW` value and they turn red.
+- Norway's drawn sky is a cube of 9.5 km half width. AC cuts off what lies beyond about 17 km, and the cube's corners lie
+  1.73 times as far as its faces. A larger cube leaves a black triangle in the sky.
+- The northern lights, the haze and the swell follow `songEnergy` over about four seconds. They never answer a beat.
 - Desert assemblies use the same local pivots on the installed and live roads. Live prepends the Desert script
   to its own so a retired road piece releases all its particle sources and bearings. The portal sign and old
   collision lining stay fixed when the seed selects different side equipment, crossings and portal crowns.

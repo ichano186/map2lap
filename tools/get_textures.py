@@ -28,8 +28,10 @@ TEXTURES = ("Asphalt031", "Bricks108A", "Concrete034", "Grass005", "Gravel043", 
 ALPINE = ("Grass004", "Ground112", "Ground048", "Planks037A",
           "Planks023A", "WoodSiding012", "Bricks096", "Bricks113A", "Plaster001", "PavingStones151", "Concrete034")
 EXTRA = ("_NormalDX.jpg", "_Displacement.jpg", "_AmbientOcclusion.jpg")
-# Photo scans of real rock faces 7 to 20 m wide, and an even asphalt 2 m wide.
-SCANS = ("marble_cliff_02", "marble_cliff_04", "marble_cliff_05", "marble_cliff_06", "asphalt_pit_lane")
+# Photo scans of real rock faces 7 to 20 m wide, an even asphalt 2 m wide, and Norway's fresh snow, snow over stones and
+# frosted asphalt.
+SCANS = ("marble_cliff_02", "marble_cliff_04", "marble_cliff_05", "marble_cliff_06", "asphalt_pit_lane",
+         "snow_02", "snow_03", "asphalt_snow")
 SCAN_MAPS = {"_Color.jpg": "Diffuse", "_NormalDX.jpg": "nor_dx"}
 SCAN_URL = "https://api.polyhaven.com/files/{}"
 URL = "https://ambientcg.com/get?file={}_2K-JPG.zip"

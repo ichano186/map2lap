@@ -14,7 +14,7 @@ import {panorama} from "./terrainPalette";
 test("the Song and Studio choosers cover the shared designs exactly once",()=>{
   expect(DESIGN_GROUPS.map(g=>g.label)).toEqual(["Space","Earth"]);
   expect(SONG_DESIGNS).toEqual(expect.arrayContaining([
-    "Alpine","Favelas","Morocco","Alien","City","Desert","Ice","Jungle","Lava","Ocean","Space",
+    "Alpine","Favelas","Morocco","Norway","Alien","City","Desert","Ice","Jungle","Lava","Ocean","Space",
   ]));
   expect(Object.keys(worlds)).toEqual(SONG_DESIGNS.map(designKey));
   for (const name of SONG_DESIGNS) {

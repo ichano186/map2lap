@@ -427,10 +427,10 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         materials[8], asphalt = songasfalto.shoulder()
         textures.append(asphalt)
     elif daylight:
-        from track import songalpine
-        paved, asphalt = songalpine.shoulder_material()
-        materials[8] = paved
-        line, white = songalpine.paint_material()
+        from track import songalpine, songnorwayroad
+        paving = songnorwayroad if world == "norway" else songalpine
+        materials[8], asphalt = paving.shoulder_material()
+        line, white = paving.paint_material()
         edges = (first_material+len(materials),)*2
         materials.append(line)
         textures += [asphalt, white]
@@ -479,9 +479,14 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
     if daylight and (base_lanes or pit is not None):
         from track import songalpine
         roles["rail"] = first_material+len(materials)
-        materials.append(songalpine._material(world+"_rail", songrails.SHEET))
-        asset, module = songdesign.WORLDS[world]["rail"].split(":")
-        textures.append(songstructures.diffuse_texture(asset, module, songrails.SHEET))
+        if world == "norway":
+            from track import songnorwaykit
+            materials.append(songalpine._material(world+"_rail", songnorwaykit.RAIL))
+            textures.append((songnorwaykit.RAIL, songnorwaykit.palette()))
+        else:
+            materials.append(songalpine._material(world+"_rail", songrails.SHEET))
+            asset, module = songdesign.WORLDS[world]["rail"].split(":")
+            textures.append(songstructures.diffuse_texture(asset, module, songrails.SHEET))
     elif not daylight and (preset.space_structures or base_lanes or pit is not None):
         for role, colour in (("graphite", (.035, .043, .075)), ("ceramic", (.38, .485, .584))):
             roles[role] = first_material + len(materials)

@@ -7,7 +7,7 @@ import styles from "./DesignPicker.module.css";
 
 // Small landscape illustrations stay legible in the chooser and in the compact sidebar.
 function Silhouette({world}:{world:SongDesign}) {
-  const {shape,colours:[, ,far,mid,ink,light]}=worlds[world].illustration;
+  const {shape,colours:[,haze,far,mid,ink,light]}=worlds[world].illustration;
   switch (shape) {
     case "alpine": case "ice": return <>
       <path fill={far} d="M0 50L30 30 49 41 83 11 109 40 122 30 157 58 200 30V96H0Z"/>
@@ -15,6 +15,16 @@ function Silhouette({world}:{world:SongDesign}) {
       <path fill={mid} d="M0 52L24 42 98 67 156 44 185 50 200 37V96H0Z"/>
       {shape==="ice" ? <path fill="#c6f5ff" d="M0 86L12 50 29 62 39 34 57 72 110 64 105 85 143 68 155 82 178 23 200 58V96H0Z"/> :
         <path fill={ink} d="M20 78L28 59H24L33 38 41 59H37L45 78M43 79L54 54 65 79M139 76L152 47H147L159 25 171 47H166L178 76M175 72L185 47 196 72Z"/>}
+    </>;
+    case "norway": return <>
+      <path fill={far} d="M0 58L20 30 34 45 62 16 88 52 112 62 136 44 158 26 176 47 186 38 200 52V96H0Z"/>
+      <path fill={light} d="M20 30L29 40 22 37 14 39Z M62 16L76 36 65 30 51 32Z M158 26L168 38 159 35 147 37Z"/>
+      <path stroke={haze} strokeWidth="6" opacity=".8" fill="none" strokeLinecap="round" d="M16 17Q44 3 80 12T142 7T190 15"/>
+      {[[18,69],[42,71],[150,73],[174,68]].map(([x,y])=><g key={x} transform={"translate("+x+" "+y+")"}>
+        <path fill={mid} d="M0 0V-13L8 -21 16 -13V0Z"/>
+        <path fill={light} d="M-2 -12L8 -23 18 -12 15 -11 8 -18 1 -11Z"/>
+        <path fill="#ffc46a" d="M6 -12H10V-8H6Z"/>
+      </g>)}
     </>;
     case "morocco": return <>
       <path fill={mid} d="M0 74V53H30V46H53V54H80V48H111V66H153V45H183V59H200V96H0Z"/>

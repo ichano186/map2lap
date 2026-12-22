@@ -73,7 +73,7 @@ def _primitives(key):
                  and studio_fixtures.keep(asset, module, model.document["nodes"][i.node]["name"])]
         if group:
             p, uv, faces, normals = songobjects._geometry(asset, module or "", group, model)
-            if module == "pair" and asset in ("alpine_pitlane", "pitlane"):
+            if module == "pair" and asset in ("alpine_pitlane", "norway_pitlane", "pitlane"):
                 pair = studio_fixtures.bays(asset, p, uv, faces, normals)
                 if pair is None:
                     continue
@@ -239,7 +239,7 @@ def _webp(image, full):
 
 def road_kit(sheets, full):
     """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
-    from track import songalpine, songalpinepaving, songasfalto, songcassette
+    from track import songalpine, songalpinepaving, songasfalto, songcassette, songnorwayroad
 
     def store(name, raw, edges=()):
         tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
@@ -266,6 +266,7 @@ def road_kit(sheets, full):
     for name, (colour, normal), metres in (
             ("alpine", songalpine.road(2), 16.),
             ("favelas", songasfalto.surface(0, 2, 4., resolution=1024), songasfalto.TILE),
+            ("norway", songnorwayroad.surface(songnorwayroad.PLAIN, 2), songnorwayroad.LENGTH),
             ("cassette", (songcassette.road(2), None), 16.)):
         emissive = name == "cassette"
         edges = [(200, 61, 235), (46, 194, 238)] if emissive else daylight

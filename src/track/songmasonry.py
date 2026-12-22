@@ -1,4 +1,4 @@
-"""Retaining wall finishes for Alpine, Morocco and Favelas. U runs along the wall, V down its face."""
+"""Retaining wall finishes for Alpine, Morocco, Favelas and Norway. U runs along the wall, V down its face."""
 
 import io
 from functools import lru_cache
@@ -13,7 +13,8 @@ from track import songalpine
 REPEAT = 6.0
 SIZE = 1024
 # Existing pit-village ashlar, rough rubble masonry and cast concrete. The last two scans are twice as wide as high.
-SCANS = {"alpine": ("Bricks113A", 1), "morocco": ("Bricks096", 2), "favelas": ("Concrete034", 2)}
+SCANS = {"alpine": ("Bricks113A", 1), "morocco": ("Bricks096", 2), "favelas": ("Concrete034", 2),
+         "norway": ("Bricks113A", 1)}
 
 
 def _concrete(photo, normal, rng):
@@ -49,6 +50,9 @@ def _stone(photo, occlusion, world):
     shade = 0.8 * (occlusion - occlusion.mean())
     if world == "alpine":
         base, hue = (132.0, 134.0, 135.0), 0.37
+    elif world == "norway":
+        # Split gabbro blocks, dark and wet from the spray.
+        base, hue = (84.0, 88.0, 94.0), 0.25
     else:
         base, hue = (178.0, 111.0, 76.0), 0.58
     chroma = photo - grey[..., None]

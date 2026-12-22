@@ -609,7 +609,7 @@ test("Fast Design applies every song world offline over the existing hills witho
     await expect(picker).toBeHidden();
     await expect(canvas).toHaveAttribute("data-design",name.toLowerCase());
     const sky=name==="Alpine" ? "alpine_sky" : name==="Ocean" ? "ocean_water" :
-      ["Favelas","Morocco"].includes(name) ? "daylight" : "nebula";
+      ["Favelas","Morocco","Norway"].includes(name) ? "daylight" : "nebula";
     await expect(canvas).toHaveAttribute("data-sky",sky);
     if (name==="Ocean") await expect(canvas).toHaveAttribute("data-shells",/^[1-9]/);
     await expect(canvas).toHaveAttribute("data-instances",/^[1-9]\d+$/);

@@ -34,20 +34,21 @@ function rectangle(w:number,bottom:number,top:number) {
 export function signs(course:Course):Shell[] {
   const output:Shell[]=[],{world}=course;
   const {gate}=worlds[world],alpine=gate==="alpine",street=gate==="beco" || gate==="medina";
+  const norway=gate==="norway";
   for (const {f,finish} of gateSites(course)) {
     const texture=finish ? "title_finish" : "title_start";
     const scale=gate==="medina" ? Math.max(1,(f.half+1)/6) : (f.half+2.6)/10;
     const jet=(f.half+2)/8;
-    const rect=alpine ? rectangle(3.5,4.3,5.6) : street ? rectangle(5.15*scale,6.6,8.3) :
+    const rect=alpine ? rectangle(3.5,4.3,5.6) : norway ? finish ? rectangle(3.2,6.2,7.9) : rectangle(3.8,7.02,9.02) : street ? rectangle(5.15*scale,6.6,8.3) :
       rectangle(4.355*jet,5.41,7.53);
-    const depth=alpine ? .064 : street ? 1.08 : .01;
-    const emissive=alpine || street ? undefined : [1.32,1.32,1.48];
+    const depth=alpine ? .064 : norway ? finish ? .56 : 1.63 : street ? 1.08 : .01;
+    const emissive=alpine || street || norway ? undefined : [1.32,1.32,1.48];
     output.push(panel(f,"studio_"+texture,rect,depth,{name:texture,texture,emissive}));
     if (finish) continue;
-    const step=alpine ? .36 : street ? .78*scale : .95*jet;
-    const radius=alpine ? .13 : Math.min(.255,step*.33);
-    const height=alpine ? 3.75 : street ? 6.12 : 5.84;
-    const front=alpine ? .16 : street ? 1.10 : .03;
+    const step=alpine ? .36 : norway ? .72 : street ? .78*scale : .95*jet;
+    const radius=alpine ? .13 : norway ? .26 : Math.min(.255,step*.33);
+    const height=alpine ? 3.75 : norway ? 5.88 : street ? 6.12 : 5.84;
+    const front=alpine ? .16 : norway ? 1.31 : street ? 1.10 : .03;
     if (alpine || street) {
       const backing=rectangle(step*3.2,height-radius*1.5,height+radius*1.5);
       output.push(panel(f,"studio_signal_panel",backing,front-.012,{name:"Signal panel",colour:[.012,.013,.018,1]}));
