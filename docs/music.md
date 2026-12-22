@@ -64,15 +64,18 @@ same file at build time. The browser never has to request a recipe for a world s
 - `course` supplies shared dimensions in metres. The pit and gate kits, barriers, signs and structure type
   select the hardware. `structures` at the catalogue root defines which types need spans and which shells they
   bend. Both generators use the same minimum radius, bay limits and clearances. Studio fits its own short pit
-  apron and keeps the author's terrain, banking and endpoints.
+  apron and preserves the author's centreline, banking, profile and endpoints.
 - `effects` lists trusted scripts, with an optional Song override for different assemblies. Only layout-derived
   numeric data travels in the named effect source. `modelEffects` gives socket motion and lamps in the units
   defined by `ui/src/studio/designEffects.ts`. Studio shares those transforms between preview, GLB and AC.
-  The `song` section holds parameters specific to the music generator, including farm sites, animal motion,
-  rock counts and planting distances. Each generator retains its own placement and geometry code.
+- The `song` section holds world-specific parameters. [Track Studio](track-studio.md#fast-design) reads the
+  farm and herd settings, forest species, neighbourhood palettes, village footprints, outcrop bands and
+  school sizes from the same catalogue. The two generators keep their own geometry, sampling and random
+  sequences. Studio derives sites from the authored road and finished terrain without a music analysis.
 
 To add a design using existing kits, add a world entry, select matching terrain and structure builders and
-reference the original assets. New kinds of geometry or motion need their own builder support. Run
+reference the original assets. Add its Studio defaults to `LANDSCAPES` and select the relief and placement
+rules for generated terrain. New kinds of geometry or motion need their own builder support. Run
 `tools/check.py test_songdesign test_studio_scenery test_studio_effects`, the Studio tests and the UI build.
 The offline asset pack, application and browser bundle must come from the same catalogue.
 

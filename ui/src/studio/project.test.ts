@@ -2,10 +2,69 @@ import {expect, test} from "bun:test";
 import {add, applyCurve, blank, dragCurve, movePoint, trace, type Layout} from "./layout";
 import {PHI} from "./curves";
 import {setLevel} from "./profile";
-import {DEFAULT_TERRAIN} from "./landscape";
+import {worldIds} from "../designCatalog";
+import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
+import {DEFAULT_TERRAIN,DEFAULT_ALPINE,terrainFor} from "./landscape";
 import {decode, edit, history, simplify, validate, type Timeline} from "./project";
 
 const stroke = Array.from({length:301}, (_, x) => ({x, y: 25*Math.sin(x/35) + .4*Math.cos(x)}));
+
+test("all eleven designs keep their terrain controls while switching worlds, restoring, and undoing",async ()=>{
+  const {chooseWorld,setGeneration,worldDefaults}=await import("./landscape");
+  const manual={...DEFAULT_TERRAIN,width:99,seed:34};
+  const plan={...add(blank(),[stroke[0],stroke[100]]),terrain:manual};
+  let design:FastDesign={...DEFAULT_DESIGN,world:"alpine",generated:{...DEFAULT_ALPINE,relief:451}};
+  for (const [i,world] of worldIds.entries()) {
+    design=chooseWorld(design,world);
+    const active=terrainFor({...plan,fastDesign:design});
+    expect(active.form).toBe(world);
+    if (world==="alpine") expect(active.relief).toBe(451);
+    else expect(active).toEqual(worldDefaults(world));
+    const before={...plan,fastDesign:design};
+    design={...design,generated:{...design.generated!,seed:i+56}};
+    const saved=decode(JSON.stringify({...plan,fastDesign:design}));
+    expect(saved.terrain).toEqual(manual);
+    expect(terrainFor(saved).seed).toBe(i+56);
+    expect(terrainFor(edit(edit(history(before),{commit:saved}),"undo").saved)).toEqual(active);
+    const inactive=setGeneration(design,false);
+    expect(terrainFor({...plan,fastDesign:inactive})).toBe(manual);
+    expect(terrainFor({...plan,fastDesign:setGeneration(inactive,true)})).toEqual(design.generated!);
+    for (const patch of [{width:1e6},{relief:-1},{scale:0},{seed:.5},{blend:0}]) {
+      expect(()=>validate({...plan,fastDesign:{...design,generated:{...design.generated,...patch}}})).toThrow();
+    }
+  }
+  for (const [i,world] of worldIds.entries()) {
+    design=chooseWorld(design,world);
+    expect(terrainFor({...plan,fastDesign:design}).seed).toBe(i+56);
+  }
+  for (const savedTerrains of [null,[],{wrong:DEFAULT_ALPINE},{city:DEFAULT_ALPINE},{ice:{form:"ice"}}]) {
+    expect(()=>validate({...plan,fastDesign:{...design,savedTerrains}})).toThrow();
+  }
+});
+
+test("generating Alpine keeps the complete original terrain and saved variations independent",()=>{
+  const terrain={...DEFAULT_TERRAIN,form:"flat" as const,width:85,seed:19};
+  const design={world:"alpine" as const,seed:123,density:80,roadside:false};
+  const original={...add(blank(),[stroke[0],stroke[100]]),terrain,fastDesign:design};
+  const generated={...DEFAULT_ALPINE,seed:42};
+  const plan={...original,fastDesign:{...design,generated}};
+  const saved=decode(JSON.stringify(plan));
+  expect(saved.terrain).toEqual(terrain);
+  expect(terrainFor(saved)).toEqual(generated);
+  expect(terrainFor(original)).toBe(terrain);
+  expect(terrainFor({...original,fastDesign:{...design,generated:{...generated,enabled:false}}})).toBe(terrain);
+  expect(terrainFor({...plan,fastDesign:{...plan.fastDesign,world:"city"}})).toBe(terrain);
+  expect(terrainFor({...plan,fastDesign:undefined})).toBe(terrain);
+  expect(terrainFor({...plan,fastDesign:{...plan.fastDesign,seed:554}})).toBe(generated);
+  expect(terrainFor(movePoint(saved,1,stroke[75]))).toEqual(generated);
+  const timeline=edit(history(original),{commit:plan});
+  expect(terrainFor(edit(timeline,"undo").saved)).toEqual(terrain);
+  expect(terrainFor(edit(edit(timeline,"undo"),"redo").saved)).toEqual(generated);
+  const mistakes=[{enabled:"yes"},{form:"other"},{width:1e6},{relief:-1},{scale:0},{seed:1.75},{blend:0}];
+  for (const invalid of [false,null,{},...mistakes.map(bad=>({...generated,...bad}))]) {
+    expect(()=>validate({...original,fastDesign:{...design,generated:invalid}})).toThrow();
+  }
+});
 
 test("Fast Design is independent of the road profile and terrain and validated even on older layouts",()=>{
   const design={world:"alpine" as const,seed:123,density:80,roadside:true};

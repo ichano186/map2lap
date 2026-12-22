@@ -34,6 +34,20 @@ interface Recipe {
 interface Pit {garage:string;wall:string;slots:number;side?:string;work?:string}
 
 export const worlds=catalog.worlds as Record<SongDesign,Recipe>;
+type FarmSite=[radius:number,band:[number,number],gap:number,count:number];
+const alpine=catalog.worlds.alpine.song;
+export const alpineFarms=alpine.farms as Record<keyof typeof alpine.farms,FarmSite>;
+export const cowPoses=alpine.poses;
+// These quantities, growth bands and model roles are the inputs used by the Song
+// landscapes. The Studio worker can read them offline without importing any audio data.
+export const medina=catalog.worlds.morocco.song;
+export const rainforest=catalog.worlds.jungle.song;
+type Species=[role:string,low:number,high:number];
+export const tijuca=catalog.worlds.favelas.song as {canopy:Species[];understory:Species[]};
+export const glaciers=catalog.worlds.ice.song.scatter;
+export const outcrops=catalog.worlds.lava.song.outcrops;
+export const mycelium=catalog.worlds.alien.song;
+export const aquarium=catalog.worlds.ocean.song;
 export const dimensions=catalog.course;
 export const worldIds=Object.keys(worlds) as SongDesign[];
 export const gates=catalog.gates;

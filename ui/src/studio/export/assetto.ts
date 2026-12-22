@@ -75,7 +75,7 @@ export function writeRegions(models:Mesh[],add:(path:string,data:string)=>void) 
       if (!regions.has(key)) regions.set(key,{x,z,range:0,groups:[]});
       const region=regions.get(key)!;
       // A tall landmark stays visible at a greater distance than a roadside prop.
-      const range=cell.radius+Math.min(2200,Math.max(300,cell.extent*22));
+      const range=cell.radius+Math.max(cell.minRange ?? 0,Math.min(2200,Math.max(300,cell.extent*22)));
       region.range=Math.max(region.range,Math.hypot(cell.x-x,cell.z-z)+range);
       region.groups.push({id,cell,range});
     }
