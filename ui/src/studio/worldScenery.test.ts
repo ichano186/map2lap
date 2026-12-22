@@ -407,6 +407,39 @@ test("Jungle separates the near villages, forest floor and higher tree line",()=
   band(/^jungle:ridge$/,146,392);
 });
 
+test("Touge uses its cedar rows, roadside houses and local cars without moving hidden neighbours",()=>{
+  const {group,sample,all,sites}=landscape("touge");
+  const trees=group(/^tree\//);
+  expect(trees.length).toBeGreaterThan(300);
+  expect(trees.every(p=>sites.nearest(p.x,p.z).d>3)).toBe(true);
+  expect(group(/^tree\/fir$/).every(p=>p.scale*6>=21 && p.scale*6<=31)).toBe(true);
+  expect(group(/^touge:tofu$/)).toHaveLength(1);
+  expect(group(/^touge:(house|tofu|station|shrine)/).length).toBeGreaterThan(1);
+  expect(group(/^touge:coupe/).length).toBeGreaterThan(0);
+  expect(group(/^alpine_/)).toHaveLength(0);
+  expect(sample({hidden:["buildings"]})).toEqual(all.filter(p=>p.layer!=="buildings"));
+  expect(sample({hidden:["props"]})).toEqual(all.filter(p=>p.layer!=="props"));
+  expect(sample({},250).length).toBeLessThanOrEqual(250);
+});
+
+test("Touge puts mirrors and chevrons on the outside of tight bends",()=>{
+  const quarter=Array.from({length:5},(_,i)=>({x:330+42*Math.sin(i*Math.PI/8),y:42*(1-Math.cos(i*Math.PI/8))}));
+  const curve=add(blank(),[{x:0,y:0},{x:280,y:0},...quarter,{x:372,y:92},{x:372,y:300}]);
+  const path=trace(curve),route=ribbon(curve,path,profile(curve,path));
+  const generated={...worldDefaults("touge"),relief:0},design={...DEFAULT_DESIGN,world:"touge" as const,generated,roadside:false};
+  const sites=terrainSites(route,generated.width,design),mesh=shapeTerrain(sites,generated);
+  // The actual marker is 10 cm deep. The generic four-metre building
+  // stand-in would project into the lane and is deliberately rejected.
+  const markers:ModelSizes={...bank,"touge:mirror":{size:[1.84,3.47,.66],bottom:-.5}};
+  for (const turn of ["left","right"]) markers["touge:"+turn]={size:[.62,2.17,.1],bottom:-.5};
+  const items=scenery(sites,mesh,design,markers);
+  const arrows=items.filter(p=>p.key==="touge:right");
+  expect(arrows.length).toBeGreaterThan(0);
+  expect(items.some(p=>p.key==="touge:mirror")).toBe(true);
+  expect(arrows.every(p=>sites.nearest(p.x,p.z).d>0)).toBe(true);
+  expect(items.some(p=>p.key==="touge:left")).toBe(false);
+});
+
 test("Redwood seats its shallow buildings on a short base on sloping terrain",()=>{
   const slopes=setLevel(plan,1,.4,20),line=trace(slopes);
   const surface=ribbon(slopes,line,profile(slopes,line));
@@ -499,8 +532,8 @@ test("Ocean puts kelp on shallow reefs and turns a school together above the sea
   }
 });
 
-test("generated placements use catalogued models, independent visibility and the existing memory budget",()=>{
-  for (const world of worldIds.filter(w=>w!=="alpine")) {
+for (const world of worldIds.filter(w=>w!=="alpine")) {
+  test(world+" uses catalogued models, independent visibility and the existing memory budget",()=>{
     const {all,sample}=landscape(world);
     const keys=worldModels(world);
     expect(all.length).toBeGreaterThan(20);
@@ -509,5 +542,5 @@ test("generated placements use catalogued models, independent visibility and the
     expect(sample({hidden:[hidden]})).toEqual(all.filter(p=>p.layer!==hidden));
     expect(sample({density:0})).toHaveLength(0);
     expect(sample({density:200},64).length).toBeLessThanOrEqual(64);
-  }
-});
+  });
+}

@@ -885,7 +885,7 @@
       "rail": "norway:rail",
       "lamp": "norway:lamppost",
       "structures": {"type": "none"},
-      "effects": {"studio": [], "song": ["norway", "norwaysky"]},
+      "effects": {"studio": ["norwaysky"], "source": "map2lap_norwaysky.json", "song": ["norway", "norwaysky"]},
       "layers": [
         {"kind": "building", "spacing": 230, "models": ["norway:church", "norway:barn"]},
         {"kind": "front", "spacing": 46, "models": ["norway:cottagea", "norway:cottageb", "norway:cottagec", "norway:cottaged", "norway:villa"]},
@@ -936,6 +936,44 @@
           "redwood:fallen", "redwood:fallenb", "redwood:fallenc", "redwood_life:snaga", "redwood_life:snagb", "redwood_life:snagc"]},
         {"kind": "verge", "spacing": 115, "models": ["redwood_life:signelk", "redwood_life:signpond", "redwood_life:signburn"]}
       ]
+    },
+    "touge": {
+      "name": "Touge",
+      "library": ["touge"],
+      "group": "Earth",
+      "sky": null,
+      "illustration": {
+        "shape": "touge",
+        "colours": ["#0b1636", "#33508a", "#24406b", "#16304c", "#081420", "#ffd98a"]
+      },
+      "road": {"material": "touge", "shoulder": "alpine", "wet": false, "gravel": "gravel"},
+      "terrain": {
+        "textureSlot": 13,
+        "builder": "touge",
+        "palette": ["#14261f", "#3d5a38", "#5a5a55", "#5d5140"],
+        "layers": {
+          "R": ["Grass004", "touge_verge", 3.0, [[70, 84, 42], 0.7, 0.85, 0.3]],
+          "G": ["marble_cliff_05", "touge_rock", 30.0, [[92, 90, 84], 0.25, 1.15, 0.4]],
+          "B": ["Ground112", "touge_earth", 6.0, [[92, 76, 56], 0.5, 0.9, 0.3]],
+          "A": ["Ground048", "touge_forest", 4.0, [[66, 56, 38], 0.6, 0.9, 0.3]]
+        },
+        "cliffStyle": "slabs"
+      },
+      "gate": "touge",
+      "pit": "touge",
+      "stand": "grandstand",
+      "rail": "streets:favelas",
+      "roadsideRail": "touge:rail",
+      "lamp": "touge:pole",
+      "structures": {"type": "none", "models": ["touge:raillong", "touge:wall", "touge:walllong", "touge:frame", "touge:framelong"]},
+      "effects": {"studio": ["tougesky"], "song": ["touge", "tougesky"]},
+      "layers": [
+        {"kind": "grove", "spacing": 6, "models": ["tree/fir", "tree/firb", "tree/spruce", "tree/maple", "tree/ash"]},
+        {"kind": "building", "spacing": 165, "models": ["touge:tofu", "touge:housea", "touge:houseb", "touge:housec", "touge:shrine", "touge:torii", "touge:station"]},
+        {"kind": "verge", "spacing": 80, "models": ["touge:bend", "touge:mirror", "touge:left", "touge:right", "touge:limit", "touge:pass",
+          "touge:rest", "touge:oden", "touge:soba", "touge:lantern", "touge:drinks", "touge:coupea", "touge:coupeb",
+          "touge:coupec", "touge:couped", "touge:crowda", "touge:crowdb", "touge:crowdc"]}
+      ]
     }
   },
   "gates": {
@@ -966,7 +1004,8 @@
     },
     "halong": {"models": ["halong:timing"], "start": "XUẤT PHÁT", "finish": "ĐÍCH", "colour": "#7a1814"},
     "amalfi": {"models": ["amalfi:timing"], "start": "PARTENZA", "finish": "TRAGUARDO", "colour": "#1c468a"},
-    "redwood": {"models": ["redwood_gate:startleg", "redwood_gate:startbeam", "redwood_gate:startsign", "redwood_gate:finishleg", "redwood_gate:finishbeam"], "start": "START", "finish": "FINISH", "colour": "#4a2f1c"}
+    "redwood": {"models": ["redwood_gate:startleg", "redwood_gate:startbeam", "redwood_gate:startsign", "redwood_gate:finishleg", "redwood_gate:finishbeam"], "start": "START", "finish": "FINISH", "colour": "#4a2f1c"},
+    "touge": {"models": ["touge:gatepost", "touge:gatespan"], "start": "START", "finish": "GOAL", "colour": "#124296"}
   },
   "pits": {
     "norway": {"garage": "norway_pitlane:pair", "wall": "norway_pitwall", "slots": 2, "side": "norway_pitstand"},
@@ -976,7 +1015,8 @@
     "medina": {"garage": "medina:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"},
     "halong": {"garage": "halong:garage1", "wall": "pitwall", "slots": 1},
     "amalfi": {"garage": "amalfi:garage1", "wall": "pitwall", "slots": 1},
-    "redwood": {"garage": "redwood_pitlane:pair", "wall": "redwood_pitwall", "slots": 2, "side": "redwood_pitstand"}
+    "redwood": {"garage": "redwood_pitlane:pair", "wall": "redwood_pitwall", "slots": 2, "side": "redwood_pitstand"},
+    "touge": {"garage": "touge:garage", "wall": "pitwall", "slots": 1}
   },
   "cliffStyles": {
     "bands": ["marble_cliff_06", 34.0, [[143, 136, 124], 0.35, 1.3, 1.2], 0.13],
@@ -1019,6 +1059,9 @@
     {"models": ["alpine_balloon"], "motion": [1, 24, 0, 0.13, 2.8, 4, 0, 0, 0]},
     {"models": ["alpine_buzzard", "alpine_glider"], "motion": [2, 12, 0, 0.22, 1.4, 11, 0, 0, 0]},
     {"models": ["streets:rio_post", "streets:medina_post"], "light": [5.7, 3.8, 2.1, 0.9, 24]},
+    {"models": ["touge:pole"], "light": [8.4, 6, 3.48, 1.32, 27]},
+    {"models": ["touge:garage", "touge:drinks"], "light": [2.4, 3.44, 3.76, 4, 15]},
+    {"models": ["touge:tofu", "touge:shrine", "touge:lantern"], "light": [2.3, 3.2, 2.3, 1.34, 11]},
     {"models": ["norway:lamppost"], "light": [7.46, 4.5, 3.24, 1.71, 26]},
     {"models": ["halong:lamp"], "light": [2.6, 4, 2.2, 0.96, 16]},
     {"models": ["amalfi:lamp"], "light": [2.6, 4, 2.88, 1.68, 16]},

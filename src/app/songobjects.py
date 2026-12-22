@@ -25,12 +25,16 @@ WORLDS = {asset: world["name"] for world in songdesign.WORLDS.values() for asset
 WORLDS["streets"] = "Track"
 # In these kits the node is named "<assembly> <paint>". The same paint
 # can cover windows, roofs or decking in dozens of different buildings.
-PAINTED = {"halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk"}
+PAINTED = {"halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk", "touge"}
 SINGLE = {"halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
           "halong_buffalostand": "buffalo standing", "norway_pitlane": "pit lane",
           "norway_pitstand": "pit stand", "norway_pitwall": "pit wall",
           "redwood_pitlane": "pit lane", "redwood_pitstand": "pit stand", "redwood_pitwall": "pit wall"}
 KIT_LABELS = {
+    "touge": {"tofu": "tofu shop", "drinks": "vending machines", "gatepost": "gate post", "gatespan": "gate beam",
+              "rail": "guardrail", "raillong": "long guardrail", "frame": "framed cutting", "framelong": "long framed cutting",
+              "wall": "retaining wall", "walllong": "long retaining wall", "left": "left chevron", "right": "right chevron",
+              "station": "service station", "pole": "lamp", "limit": "speed limit", "pass": "pass sign", "rest": "rest sign"},
     "redwood": {"arch": "tree arch A", "archb": "tree arch B", "barrier": "timber barrier",
                 "rail": "guardrail", "raillong": "long guardrail", "stump": "stump A"},
     "redwood_life": {"spanstone": "stone span", "cover": "covered bridge", "bent": "trestle",
@@ -76,6 +80,8 @@ PLANTS = set("agave aloe bamboo banana banyan bloom broom cactus canopy fan fern
 def _category(asset, role):
     """Editor category of a song assembly or material role. Pure."""
     base = re.sub(r'_?\d+$', '', role)
+    if asset == "touge" and base in ("tofu", "shrine", "torii"):
+        return "building"
     if asset == "redwood_life" and base in ("shop", "canopy", "diner", "station"):
         return "building"
     if asset == "redwood" and base != "barrier" and not base.startswith("rail"):
@@ -173,6 +179,10 @@ def _label(asset, world, role):
                            ("trunk", "trunk"), ("snag", "snag"), ("tent", "tent")):
             if key.startswith(role):
                 return world, name+" "+(key[len(role):].upper() or "A"), category
+    if asset == "touge":
+        for prefix, kind in (("house", "building"), ("coupe", "prop"), ("crowd", "prop")):
+            if key.startswith(prefix):
+                return world, prefix+" "+key[-1].upper(), kind
     if asset == "norway":
         for prefix, title, kind in (("cottage", "house", "building"), ("rorbu", "fishing cabin", "building"),
                                     ("sjark", "boat", "prop"), ("car", "car", "prop"), ("bank", "snow bank", "prop")):
@@ -317,11 +327,26 @@ def _redwood(role):
     return paint and (None, 1., paint)
 
 
+@lru_cache(maxsize=None)
+def _touge(role):
+    """The pass uses one sign atlas, tinted scans and independent lamp diffusers. Pure."""
+    from track import songtougeside as kit
+    if role in kit.SURFACES:
+        return next(iter(kit.finish(role)[1].values())), kit.SURFACES[role][1], None
+    if role in ("sign", "signlit"):
+        return (MUSIC / kit.SHEET).read_bytes(), 1., None
+    if role.startswith("light_"):
+        colour = kit.LAMPS[role[6:]][0]
+        return None, 1., [round(255*float(c)) for c in colour.split(",")]
+    return None, 1., kit.PAINT.get(role) or kit.GLOW[role]
+
+
 def _paint(asset, role, material, uv, images):
     """Resolve the same colour sheets as the track, including external Alpine photos and coats."""
     pbr = dict(material.get("pbrMetallicRoughness", {}))
     picture = None
-    own = _norway(role) if asset.startswith("norway") else _redwood(role) if asset.startswith("redwood") else None
+    recipe = {"norway": _norway, "redwood": _redwood, "touge": _touge}.get(asset.partition("_")[0])
+    own = recipe(role) if recipe else None
     if own:
         picture, size, colour = own
         if picture:
@@ -351,7 +376,7 @@ def _paint(asset, role, material, uv, images):
     elif texture := pbr.get("baseColorTexture"):
         picture = _sheet(asset, _source(asset)[0].document["textures"][texture["index"]]["source"])
     if picture:
-        if asset.startswith(("alpine_", "halong", "amalfi", "norway", "redwood")):
+        if asset.startswith(("alpine_", "halong", "amalfi", "norway", "redwood", "touge")):
             pbr.pop("baseColorFactor", None)
         pbr["baseColorTexture"] = {"index": images.setdefault(picture, len(images))}
     paint = {k: v for k, v in material.items() if k not in ("normalTexture", "emissiveTexture")}

@@ -1,6 +1,7 @@
 import {dimensions,gates,worlds,type SongDesign} from "../designCatalog";
 import {roadAt,type Course,type Frame} from "./designCourse";
 import type {Shell} from "./designShells";
+import rules from "./songRules.json";
 import type {Paint} from "./model";
 
 /** Give the driver 16 m ahead of the line to see the lights, like songjet. Short stages keep
@@ -29,15 +30,20 @@ function rectangle(w:number,bottom:number,top:number) {
   return [-w,bottom,w,bottom,w,top,-w,top];
 }
 
-/** Reuse the sockets of the four original timing assemblies. Each red lens is a distinct AC
+/** The Touge post stands in the middle of the service shelf behind the drain. Pure. */
+export function streetSpan(f:Frame,gate:string) {
+  return f.half+(gate==="touge" ? rules.shoulder+rules.touge.gutter+rules.touge.shelf/2 : 2.6);
+}
+
+/** Reuse the sockets of the original timing assemblies. Each red lens is a distinct AC
  * material so the game can light it independently during a race start. Pure. */
 export function signs(course:Course):Shell[] {
   const output:Shell[]=[],{world}=course;
-  const {gate}=worlds[world],alpine=gate==="alpine" || gate==="redwood",street=gate==="beco" || gate==="medina",teak=gate==="halong" || gate==="amalfi";
+  const {gate}=worlds[world],alpine=gate==="alpine" || gate==="redwood",street=gate==="beco" || gate==="touge" || gate==="medina",teak=gate==="halong" || gate==="amalfi";
   const norway=gate==="norway",redwood=gate==="redwood";
   for (const {f,finish} of gateSites(course)) {
     const texture=finish ? "title_finish" : "title_start";
-    const scale=gate==="medina" ? Math.max(1,(f.half+1)/6) : (f.half+2.6)/10;
+    const scale=gate==="medina" ? Math.max(1,(f.half+1)/6) : streetSpan(f,gate)/10;
     const jet=(f.half+2)/8;
     const rect=redwood ? finish ? rectangle(3.86*(f.half+3.2)/10,5.44,6.92) : rectangle(4.3,4.44,6.1) :
       alpine ? rectangle(3.5,4.3,5.6) : norway ? finish ? rectangle(3.2,6.2,7.9) : rectangle(3.8,7.02,9.02) : street ? rectangle(5.15*scale,6.6,8.3) :

@@ -59,6 +59,15 @@ export function glade(x:number,z:number,seed:number) {
   return ease((field(x,z,redwood.glade,seed+37)-.52)/.10);
 }
 
+/** Verge grass, rock, exposed earth and the shadowed floor of a cedar forest.
+ * The first fifteen metres open onto the road, as in songtouge.layers. Pure. */
+function cedar(x:number,z:number,d:number,slope:number,seed:number) {
+  const rock=ease((slope-1.05+.2*(field(x,z,40,seed+20)-.5))/.4);
+  const earth=(1-rock)*.7*ease((field(x,z,60,seed+21)+.3*field(x,z,19,seed+22)-.93)/.2);
+  const grass=(1-rock-earth)*Math.max(ease((15-d)/6),ease((field(x,z,240,seed+23)-.74)/.1));
+  return [grass,rock,earth,Math.max(0,1-rock-earth-grass)];
+}
+
 /** Moss, exposed rock, dark duff and needle litter as in songredwood.layers. Pure. */
 function needles(x:number,z:number,slope:number,seed:number) {
   const rock=ease((slope-1.1)/.35);
@@ -88,7 +97,8 @@ export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32
     const x=p[3*i],z=p[3*i+2],h=p[3*i+1]-base;
     if (world && world!=="alpine" && isEarth(world)) {
       const up=clamp(normal[3*i+1],.001,1),slope=Math.sqrt(1-up*up)/up;
-      const soil=world==="redwood" ? needles(x,z,slope,seed) : world==="norway" ? norway(x,z,slope,seed,crest?.(x,z,d[i]) ?? 0) :
+      const soil=world==="touge" ? cedar(x,z,d[i],slope,seed) :
+        world==="redwood" ? needles(x,z,slope,seed) : world==="norway" ? norway(x,z,slope,seed,crest?.(x,z,d[i]) ?? 0) :
         world==="morocco" ? atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0) : tijuca(x,z,d[i],slope,seed);
       weights.set(soil,4*i);
       continue;

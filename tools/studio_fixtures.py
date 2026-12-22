@@ -129,6 +129,15 @@ def emission(asset, role, material):
             return [1., .7, .42]
         if role.endswith("_glass") and asset == "streets":
             return [1.4, .83, .4]
+        if asset == "touge":
+            from track import songtougeside as kit
+            if role.startswith("light_"):
+                colour, _, _, power = kit.LAMPS[role[6:]]
+                return [float(c)*power for c in colour.split(",")]
+            if role == "signlit":
+                return [1., 1., 1.]
+            if role in kit.GLOW:
+                return [c/255 for c in kit.GLOW[role]]
         if asset.startswith("redwood"):
             from track import songredwoodside
             if role in songredwoodside.GLOW:

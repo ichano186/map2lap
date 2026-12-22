@@ -57,6 +57,13 @@ function Silhouette({world}:{world:SongDesign}) {
       <path fill={ink} d="M86 83H118L112 90H92Z"/>
       <path fill={light} d="M100 81V54Q113 64 115 81Z M97 81V60Q89 69 88 81Z"/>
     </>;
+    case "touge": return <>
+      <circle cx="152" cy="20" r="10" fill={light}/>
+      <path fill={far} d="M0 58L38 34 72 50 112 22 150 48 200 30V96H0Z"/>
+      <path fill={mid} d="M0 72L10 46 20 70 32 40 44 72 58 48 70 74 86 52 98 76H200V96H0Z"/>
+      <path fill="#a4acb8" d="M200 62Q120 66 128 78T60 96H104Q168 84 160 77T200 70Z"/>
+      <path stroke={light} strokeWidth="2" fill="none" strokeDasharray="1 7" d="M200 59Q112 63 122 77T48 94"/>
+    </>;
     case "favelas": case "city": return <>
       {Array.from({length:15},(_,i)=>{
         const h=shape==="city" ? 24+i*29%45 : 17+i*7%14+12*Math.sin(i/2);

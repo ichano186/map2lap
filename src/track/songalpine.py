@@ -972,7 +972,7 @@ def photo(source, name, size="2K"):
     return tuple(result)
 
 
-def raised_verge(xf, zf, yf, pit, left, right, walks=None):
+def raised_verge(xf, zf, yf, pit, left, right, walks=None, *, lawn=LAWN):
     """The ground yf with the meadow beside the road lifted to the height the car drives on there. Pure.
 
     The grass strip between the shoulder and the fence (songmars._runoff; left, right: songscenery.field_edges) carries on
@@ -981,7 +981,7 @@ def raised_verge(xf, zf, yf, pit, left, right, walks=None):
     lifted ground stays LAWN metres under that plane, deeper below the paving, and falls back to yf behind the fence. A
     triangle whose corners all lie under a plane stays under it, so no grass comes through the asphalt. Where
     two legs of the road pass each other, the lower one limits the ground. walks gives each
-    side's extra horizontal pavement beyond the collision line in metres."""
+    side's extra horizontal pavement beyond the collision line in metres. lawn replaces LAWN under a deeper verge."""
     deck, distance = pit.deck, pit.deck.distance
     pitch = max(xf[1]-xf[0], zf[1]-zf[0])
     rise = np.gradient(deck.centre, axis=0)
@@ -1015,7 +1015,7 @@ def raised_verge(xf, zf, yf, pit, left, right, walks=None):
         ok &= (np.abs(s) <= np.maximum(span[row], pitch*.75)) & (beyond < diagonal+VERGE_FALL)
         # A raised footpath is level across its width, even on a banked corner.
         cross = np.clip(t, -rims[0, row], rims[1, row])
-        plane = cy+s*grade[row]+cross*bank[row]-np.clip(LAWN+.17*inside, LAWN, .5)
+        plane = cy+s*grade[row]+cross*bank[row]-np.clip(lawn+.17*inside, lawn, .5)
         index = (iz*len(xf)+ix)[ok]
         score = (10.*np.maximum(beyond, 0.)+np.abs(s))[ok]
         blend = 1.-_smooth((beyond[ok]-1.)/VERGE_FALL)
@@ -1191,13 +1191,14 @@ def _dashes(rows, per_metre, dash):
 
 
 @lru_cache(maxsize=8)
-def road(panels, lane=4., length=16.):
+def road(panels, lane=4., length=16., *, centre=(PAINT, CENTRE_DASH), shade=1.):
     """The Alpine deck atlas: asphalt with white lines, as PNG colour and DirectX normal map bytes. Pure.
 
     Painted at power-of-two sides: stretched to them afterwards every few columns came out blurred, and JPEG's blocks
     left a grid in the normal map. Same layout as songtrack._neon_panels: panels lanes of lane metres side by side, repeating every length metres.
     The direction seam (panels // 2) carries the long dashed centre line, the other inner seams shorter lane lines.
-    The road's edge lines are separate strips (songscenery), since a lane seam becomes the edge where the road narrows."""
+    The road's edge lines are separate strips (songscenery), since a lane seam becomes the edge where the road narrows.
+    centre: colour and dash of the line between the directions. shade darkens the asphalt under the paint."""
     scale = min(128, 4096//int(panels*lane))
     shape = tuple(1 << (int(metres*scale)-1).bit_length() for metres in (length, panels*lane))
     along, per_metre = shape[0]/length, shape[1]/(panels*lane)
@@ -1205,16 +1206,17 @@ def road(panels, lane=4., length=16.):
     across = (np.arange(shape[1])+.5)/per_metre
     # The tyres' tracks run the whole length, so they never betray the atlas.
     tracks = sum(np.exp(-.5*((across % lane-lane/2-side*TRACK)/.3)**2) for side in (-1, 1))
-    colour = colour*(1.-POLISH*tracks)[None, :, None]
-    paint = np.zeros(shape, "f")
+    colour = shade*colour*(1.-POLISH*tracks)[None, :, None]
+    paint, pigment = np.zeros(shape, "f"), np.full((shape[1], 3), PAINT, "f")
+    pigment[abs(across-panels//2*lane) < LINE_WIDTH] = centre[0]
     for seam in np.arange(1, panels)*lane:
-        dash = CENTRE_DASH if seam == panels//2*lane else LANE_DASH
+        dash = centre[1] if seam == panels//2*lane else LANE_DASH
         line = np.clip((LINE_WIDTH/2-abs(across-seam))*per_metre+.5, 0., 1.)
         paint = np.maximum(paint, line[None, :]*_dashes(shape[0], along, dash)[:, None])
     # Worn paint: the asphalt's own grain shows through, more where tyres cross.
     grain = colour.mean(axis=2)/255.
     cover = paint*np.clip(.72+.5*grain, 0., 1.)
-    colour = colour*(1.-cover[..., None])+np.array(PAINT, "f")*cover[..., None]
+    colour = colour*(1.-cover[..., None])+pigment*cover[..., None]
     normal = normal*(1.-paint[..., None])+np.array([128., 128., 255.], "f")*paint[..., None]
     result = []
     for values in (colour, normal):
@@ -1246,9 +1248,11 @@ def edge_inset(uv, strips, panels, lane=4.):
     return result.reshape(-1, 2)
 
 
-def road_material(panels):
-    """The Alpine deck's KN5 material "song_road" with its atlas: (material, [(name, bytes), ...]). Pure."""
-    colour, normal = road(panels)
+def road_material(panels, atlas=None):
+    """The Alpine deck's KN5 material "song_road" with its atlas: (material, [(name, bytes), ...]). Pure.
+
+    atlas: another pair of the same layout as road, for a design with its own paint."""
+    colour, normal = atlas or road(panels)
     props = [(key, value, (0., 0.), (0., 0., 0.), (0., 0., 0., 0.)) for key, value in ASPHALT.items()]
     material = kn5.Material("song_road", "ksPerPixelNM", 0, 0, 0, props,
                             [("txDiffuse", 0, "song_road.dds"), ("txNormal", 1, "song_road_nm.dds")])

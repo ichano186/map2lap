@@ -70,6 +70,27 @@ test("Rio drains start exactly at each banked shoulder, with a raised footway ou
   expect(at(440,0)).toBeNull();
 });
 
+test("Touge joins the shoulder to a ten centimetre gutter and a level maintenance shelf",()=>{
+  const {mesh,part}=build("touge");
+  for (const side of ["left","right"]) {
+    const gutter=mesh.verges.find(m=>m.name==="drain_"+side);
+    expect(gutter?.surface).toBe("road");
+    const parts=gutter!.parts,shelf=part("service_"+side);
+    expect(parts).toHaveLength(4);
+    expect(parts.every(upward) && upward(shelf)).toBe(true);
+    for (const [j,piece] of [...parts,shelf].entries()) {
+      const before=(j ? parts[j-1] : part("shoulder_"+side)).position;
+      for (let k=0;k<before.length;k+=6) {
+        expect(piece.position.subarray(k,k+3)).toEqual(before.subarray(k+3,k+6));
+      }
+    }
+    const start=parts[0].position,end=parts[3].position;
+    expect(start[1]-start[4]).toBeCloseTo(.1,4);
+    expect(Math.abs(start[2]-end[5])).toBeCloseTo(.5,4);
+    expect(Math.abs(shelf.position[2]-shelf.position[5])).toBeCloseTo(1.2,4);
+  }
+});
+
 test("race kerbs on the inside and exit are bevelled, separate from gravel, and vanish with the edges",()=>{
   const {mesh}=build("desert",loop);
   for (const side of ["left","right"]) {

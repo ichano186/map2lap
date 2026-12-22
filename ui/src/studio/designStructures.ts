@@ -1,6 +1,6 @@
 import {dimensions,pits,worlds} from "../designCatalog";
 import {BAY,roadAt,type Course,type Frame,type Span} from "./designCourse";
-import {gateSites} from "./designSigns";
+import {gateSites,streetSpan} from "./designSigns";
 import type {FastDesign} from "./fastDesign";
 import type {Placement,terrainSampler} from "./scenery";
 import type {ModelSizes} from "./sceneryCatalog";
@@ -101,8 +101,12 @@ function gates(course:Course,put:Put) {
     } else if (gate==="halong" || gate==="amalfi") {
       // The front of the gate looks back at the grid. Its posts stand 10 m from the middle.
       put(gate+":timing",f,{width:(f.half+3.5)/10,reverse:true});
+    } else if (gate==="touge") {
+      const out=streetSpan(f,gate);
+      put("touge:gatespan",f,{anchor:true,reverse:true,width:out/10});
+      for (const side of [-1,1]) put("touge:gatepost",f,{anchor:true,out:side*out});
     } else if (gate==="beco") {
-      const out=f.half+2.6;
+      const out=streetSpan(f,gate);
       put("beco:gantry",f,{height:5.5,width:out/10});
       for (const side of [-1,1]) put("beco:pier",f,{out:side*(out-.3)});
     } else {

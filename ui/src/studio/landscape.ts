@@ -39,6 +39,7 @@ export const LANDSCAPES={
   amalfi:{relief:400,scale:420,height:"Mountain height",spacing:"Ridge spacing",feature:"Limestone slopes, villages and lemon terraces"},
   norway:{relief:435,scale:980,height:"Mountain height",spacing:"Ridge spacing",feature:"Snow mountains, spruce slopes and red cabins"},
   redwood:{relief:280,scale:480,height:"Hill height",spacing:"Hill spacing",feature:"Coast hills under tall forest"},
+  touge:{relief:380,scale:420,height:"Mountain height",spacing:"Ridge spacing",feature:"Steep forested slopes and cedar woods"},
   desert:{relief:210,scale:330,height:"Mesa height",spacing:"Mesa spacing",feature:"Sandstone mesas, dunes and salt flats"},
   lava:{relief:240,scale:330,height:"Basalt height",spacing:"Ridge spacing",feature:"Basalt ridges and lava channels"},
   ice:{relief:320,scale:330,height:"Glacier height",spacing:"Shelf spacing",feature:"Ice shelves and fractured glaciers"},
@@ -57,7 +58,9 @@ export const isEarth=(world:SongDesign)=>worlds[world].group==="Earth";
 export function worldDefaults(form:SongDesign):GeneratedTerrain {
   const {relief,scale}=LANDSCAPES[form];
   const width=form==="space" ? 9 : form==="city" ? 280 : 600;
-  return {form,enabled:true,width,relief,scale,blend:form==="space" ? 3 : 26,seed:1};
+  // The cut behind a Touge wall has to reach the back of the frame at 17 m.
+  const blend=form==="space" ? 3 : form==="touge" ? 16 : 26;
+  return {form,enabled:true,width,relief,scale,blend,seed:1};
 }
 export const DEFAULT_ALPINE=worldDefaults("alpine");
 

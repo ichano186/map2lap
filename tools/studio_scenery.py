@@ -297,7 +297,7 @@ def _webp(image, full):
 
 def road_kit(sheets, full):
     """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
-    from track import songalpine, songalpinepaving, songasfalto, songamalfiroad, songcassette, songhalongroad, songnorwayroad, songredwoodroad
+    from track import songalpine, songalpinepaving, songasfalto, songamalfiroad, songcassette, songhalongroad, songnorwayroad, songredwoodroad, songtouge
 
     def store(name, raw, edges=()):
         tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
@@ -328,6 +328,7 @@ def road_kit(sheets, full):
     result = {}
     for name, (colour, normal), metres in (
             ("alpine", songalpine.road(2), 16.),
+            ("touge", songtouge._road(2), 16.),
             ("favelas", songasfalto.surface(0, 2, 4.), songasfalto.TILE),
             ("halong", songhalongroad.surface(songhalongroad.ASPHALT, 2, 4.), songhalongroad.TILE),
             ("amalfi", songamalfiroad.surface(songamalfiroad.ASPHALT, 2, 4.), songhalongroad.TILE),
@@ -342,8 +343,7 @@ def road_kit(sheets, full):
         result[name] = tile
     for family in park_roads:
         result[family]["pit"] = family+"_pit"
-    for family, source in (("favelas", songasfalto), ("halong", songhalongroad), ("amalfi", songamalfiroad),
-                           *park_roads.items()):
+    for family, source in studiodesign.road_variants().items():
         variants = []
         for kind, name in enumerate(source.NAMES[1:], 1):
             colour, normal = source.surface(kind, 2) if family in park_roads else source.surface(kind, 2, 4.)

@@ -45,6 +45,10 @@ class StudioScenery(unittest.TestCase):
         rules = studio_rules.rules()
         self.assertEqual(json.loads(studio_rules.OUTPUT.read_text(encoding="utf-8")), rules)
         self.assertEqual(rules["shoulder"], songscenery.SHOULDER_WIDTH)
+        village = rules["touge"]["sites"]
+        self.assertEqual([row[0] for row in village["tofu"]], ["tofu", "couped"])
+        self.assertEqual(sum(row[0] == "lantern" for row in village["shrine"]), 4)
+        self.assertEqual(village["station"][0][1:3], [0., 7.2])
         self.assertEqual(rules["inset"], songrails.INSET)
         species = rules["coasts"]["halong"]["plants"]
         self.assertEqual([(p["role"], p["low"], p["high"]) for p in species], list(songkarst.CANOPY))
@@ -107,6 +111,8 @@ class StudioScenery(unittest.TestCase):
                          ["norway_road_sealed", "norway_road_patched", "norway_road_drift"])
         self.assertIn("norway_pit", sheets)
         self.assertIn("norway_pit_nm", sheets)
+        self.assertEqual(roads["touge"]["texture"], "touge_road")
+        self.assertNotEqual(sheets["touge_road"], sheets["alpine_road"])
         self.assertEqual(roads["redwood"]["texture"], "redwood_road")
         self.assertEqual([m["texture"] for m in roads["redwood"]["variants"]],
                          ["redwood_road_sealed", "redwood_road_patched", "redwood_road_needles"])
@@ -136,10 +142,12 @@ class StudioScenery(unittest.TestCase):
         studio_scenery.verge_kit(sheets, True)
         for world, recipe in songdesign.WORLDS.items():
             with self.subTest(world=world):
-                self.assertIn(recipe["road"]["material"]+"_shoulder", sheets.keys())
+                road = recipe["road"]
+                self.assertIn(road.get("shoulder", road["material"])+"_shoulder", sheets.keys())
                 if world in songdesign.DAYLIGHT:
                     self.assertIn(world+"_masonry", sheets.keys())
                     self.assertIn(world+"_masonry_nm", sheets.keys())
+        self.assertNotIn("touge_shoulder", sheets.keys())
         for key in ("alpine_shoulder", "cassette_shoulder", "favelas_shoulder", "favelas_drain", "favelas_walk",
                     "mars_kerb", "city_concrete", "morocco_masonry", "morocco_masonry_nm", "alpine_masonry", "favelas_masonry"):
             with self.subTest(key=key), Image.open(io.BytesIO(b64decode(sheets[key]))) as image:
@@ -277,6 +285,11 @@ class StudioScenery(unittest.TestCase):
                 self.assertLessEqual(np.abs(vertices[:, 0]).max(), 9.61)
                 self.assertGreater((vertices[:, 2]+full["origin"][2]).min(), 9.)
                 self.assertGreater(np.linalg.norm(vertices[:, 3:6], axis=1).min(), .95)
+
+    def test_touge_preserves_the_shop_and_lamp_finishes(self):
+        models = studio_scenery.export_pack(["touge:tofu", "touge:pole"])["models"]
+        self.assertTrue(any(p.get("texture") for p in models["touge:tofu"]["parts"] if p["name"] == "sign"))
+        self.assertTrue(any(p.get("emissive") for p in models["touge:pole"]["parts"]))
 
     def test_redwood_full_height_tree_uses_the_same_foot_as_its_sleeve(self):
         pack = studio_scenery.export_pack(["tree/redwood_a", "redwood:trunka", "redwood_life:neon"])["models"]

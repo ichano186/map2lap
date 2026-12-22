@@ -4,7 +4,7 @@ import {roadAt} from "../designCourse";
 import {modelLayers} from "../designLayers";
 import {generatedTerrain} from "../landscape";
 import {placementRandom} from "../scenerySites";
-import {dampness} from "../songRules.json";
+import {coasts,dampness} from "../songRules.json";
 import {decodeBytes,type Mesh,type Scene} from "./scene";
 import {glints,reflectionLights} from "../glints";
 import {maskPng} from "./mask";
@@ -51,7 +51,7 @@ export function backdrop({plan,bounds,meshes}:Scene):Mesh|undefined {
   }]};
 }
 
-function sources({plan,meshes,surface,course}:Scene,add:Add) {
+function sources({plan,meshes,surface,course,bounds}:Scene,add:Add) {
   const design=plan.fastDesign!;
   const rows=course?.guide ?? surface.parts.flatMap(({rows},i)=>i ? rows.slice(1) : rows);
   const length=rows.at(-1)!.s;
@@ -77,6 +77,13 @@ function sources({plan,meshes,surface,course}:Scene,add:Add) {
       lines.push(csv(p.x+step*x,p.h,p.z+step*z));
     }
     add(path,lines.join("\n"));
+  } else if (source==="map2lap_norwaysky.json") {
+    // The original sky reads the same datum as the water. With hand-shaped
+    // terrain there is no fjord, so anchor the haze below the lowest lane.
+    const {x0,x1,z0,z1}=bounds,{fathoms,freeboard}=coasts.norway;
+    const level=meshes.find(m=>m.name==="norway_sea")?.parts[0].position[1];
+    const sea=level ?? rows.reduce((low,r)=>Math.min(low,r.h-Math.abs(r.rise)),Infinity)-freeboard;
+    add(path,JSON.stringify({bounds:[x0,z0,x1,z1],sea,fathoms}));
   } else if (source==="map2lap_drips.json") {
     // At irregular seals, use the actual road normal to slope the splash ring.
     const drops:number[][]=[];

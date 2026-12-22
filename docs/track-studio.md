@@ -119,8 +119,14 @@ from the road edges, including any pit apron, without changing the layout, eleva
   Glades drive both the moss layer and spacing of the trees. A close tree and its detailed lower
   trunk share the original foot, angle and size. The drive-through trunk needs a gentle section
   outside the pits with space for both roots. Norway and Redwood switch asphalt on whole repeats
-  and keep the original road mesh. The AC export uses Redwood's mist and sunbeams at the script's
+  and keep the original road mesh. Norway's sky reads the bounds of the edited layout and the
+  height of its fjord. The Studio water material draws the sea separately. The AC export uses Redwood's mist and sunbeams at the script's
   neutral energy when there is no music.
+- `tougeScenery.ts` fits the Song shop, lookout and shrine groups to the existing ground before
+  planting the forest. The pass shares Alpine's five tree models and shoulder texture. The gutter
+  follows the bank down to its ten-centimetre channel. `streetEquipment.ts` checks the hillside
+  behind the rail for a long enough run to bury a wall or a framed cut. The AC night sky uses the
+  Song valley lights. The ordinary Studio instance loader supplies the local buildings and cars.
 - `alpineScenery.ts` fits farm walls to meadows, livestock to gentle grass and conifers to forest floor.
   `townScenery.ts` fits street fronts to chords of the banked edges. City uses a shared district field for
   the mix of shops and flats and the skyline behind them. Each grid lot is considered once, including

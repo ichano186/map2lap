@@ -1,6 +1,6 @@
 import {at,ease,field,mountainHeights,ridged,slopes,type Grid} from "./alpine";
 import {clamp} from "./curves";
-import {redwood as wood} from "./songRules.json";
+import {redwood as wood,touge as pass} from "./songRules.json";
 import {shoreHeights,type Coast} from "./coast";
 import {isEarth,LANDSCAPES,sample,smooth,type GeneratedTerrain} from "./landscape";
 
@@ -32,6 +32,18 @@ function atlas(x:number,z:number,d:number,seed:number,flow:ReturnType<typeof win
   const dunes=8*Math.sin(phase+.46*Math.sin(phase-1.6))+3*(field(x,z,65,seed+1)-.5);
   const shelf=ease((field(x,z,510,seed+2)-.32)/.43),ridge=ridged(x,z,740,seed+3);
   return ease((d-35)/70)*dunes+ease((d-65)/155)*shelf*(60+75*ridge)+ease((d-140)/440)*(108+270*ridge);
+}
+
+/** The same signed hillside drives the cut just behind the rail, the middle
+ * slope and the open view down to the plain in songtouge. Pure. */
+function touge(x:number,z:number,d:number,seed:number) {
+  const noise=(size:number,i:number)=>field(x,z,size,seed+i);
+  const lean=clamp((noise(310,1)+.3*noise(120,2)-.65)*4.2,-1,1);
+  const bank=ease((d-6.5)/21)*ease((190-d)/110)*(lean>0 ? 14.5 : 16)*lean;
+  const near=ease((d-45)/170)*(62*lean+14*(noise(130,3)-.5));
+  const closed=ease((noise(1500,4)-.5)/.16);
+  const ridges=70+90*noise(780,5)+170*ridged(x,z,1000,seed+6,3);
+  return bank+near+ease((d-150)/390)*(closed*ridges-(1-closed)*95);
 }
 
 /** songredwood.relief leaves calm, broad clearings near the lane. The coastal
@@ -215,10 +227,10 @@ export function generatedHeights(grid:Grid,settings:GeneratedTerrain,coast?:Coas
     for (let j=0,k=0;j<h;j++) for (let i=0;i<w;i++,k++) {
       const x=(x0+i*dx)*stretch,z=(z0+j*dz)*stretch,d=distance(clear[k]);
       values[k]=form==="morocco" ? atlas(x,z,d,seed,flow) : form==="norway" ? fjell(x,z,d,seed) :
-        form==="redwood" ? redwood(x,z,d,seed) : tijuca(x,z,d,seed);
+        form==="redwood" ? redwood(x,z,d,seed) : form==="touge" ? touge(x,z,d,seed) : tijuca(x,z,d,seed);
     }
     // Norway's gabbro stands at up to 60 degrees.
-    slopes(values,grid,form==="redwood" ? wood.steepest : form==="morocco" ? 1.4 : form==="norway" ? 1.7 : 1.65);
+    slopes(values,grid,form==="touge" ? pass.steepest : form==="redwood" ? wood.steepest : form==="morocco" ? 1.4 : form==="norway" ? 1.7 : 1.65);
   } else values=planet(grid,settings,distance);
   for (let k=0;k<values.length;k++) values[k]=base[k]+values[k]*relief/LANDSCAPES[form].relief;
   if (coast && relief) shoreHeights(grid,values,coast,settings);

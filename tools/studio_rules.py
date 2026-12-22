@@ -3,6 +3,7 @@ import argparse
 import ast
 import inspect
 import json
+import math
 from pathlib import Path
 import sys
 
@@ -11,7 +12,7 @@ OUTPUT = ROOT / "ui/src/studio/songRules.json"
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 from track import songasfalto, songbairros, songjungle, songmars, songmasonry, songocean, songpit, songrails, songscenery
 from track import songbarriers, songcostiera, songkarst, songnorway, songnorwaycoast, songnorwayroad, songnorwayside
-from track import songredwood, songredwoodlife, songredwoodroad, songredwoodside
+from track import songredwood, songredwoodlife, songredwoodroad, songredwoodside, songtouge, songtougeside, songtougesites
 
 
 def _conditions(node, names):
@@ -61,7 +62,7 @@ def _lamps():
     bulbs, signs = {}, {}
     for key in sorted({w["lamp"] for w in songdesign.WORLDS.values() if w.get("lamp")}):
         parts = list(kit._primitives(key))
-        glass = [p for _, role, _, p, _, _, _ in parts if role.endswith("glass") or role in ("lantern_red", "bulb", "lamp")]
+        glass = [p for _, role, _, p, _, _, _ in parts if role.endswith("glass") or role.startswith("light_") or role in ("lantern_red", "bulb", "lamp")]
         if glass:
             bulbs[key] = (np.concatenate(glass).mean(axis=0)-origin(parts)).round(5).tolist()
     for asset in ("shophouses", "tenements", "overhead"):
@@ -97,7 +98,7 @@ def _coasts():
                        plants=_plants_by_height(songcostiera, songcostiera.HIGH, songcostiera.LOW)),
         "norway": dict(freeboard=songnorwaycoast.FREEBOARD, bed=songnorwaycoast.BED, cove=songnorwaycoast.COVE,
                        ledge=songnorway.LEDGE, shelf=songnorway.SHELF, slope=songnorway.STEEPEST,
-                       lampGap=songnorwayside.LAMP_GAP, plants=[]),
+                       lampGap=songnorwayside.LAMP_GAP, fathoms=songnorway.FATHOMS, plants=[]),
     }
 
 
@@ -110,6 +111,19 @@ def _redwood():
                 young=list(map(list, wood.YOUNG)), wholeTrunk=wood.WHOLE_TRUNK, nearFir=list(wood.NEAR_FIR),
                 opening=wood.OPENING*wood.FREE, archTree=wood.ARCH_TREE, archGirth=wood.ARCH_GIRTH,
                 stops={k: list(map(list, v)) for k, v in songredwoodlife.STOPS.items()}, gap=list(songredwoodlife.GAP))
+
+
+def _touge_sites():
+    """Local assembly sockets for each Song village plot: (role, along, out, yaw). Pure."""
+    import numpy as np
+    # A level site at the origin leaves the sockets in the kit's own frame.
+    # Studio chooses the parked cars and spectators again with the layout seed.
+    sites = {}
+    for kind, (half, depth) in songtougesites.SIZES.items():
+        plot = songtougesites.Site(kind, 0., 1, np.zeros(3), np.eye(3), 0., half, depth)
+        rows = songtougeside._site_rows(plot, np.random.default_rng(42))
+        sites[kind] = [[role, x, z, round(math.atan2(-axes[2], axes[0]), 5)] for role, x, _, z, *axes in rows]
+    return sites
 
 
 def rules():
@@ -125,6 +139,9 @@ def rules():
                 dampness=songasfalto.DAMPNESS, pitLines=list(songpit.WORKING_LINES), paint=songpit.LINE_WIDTH,
                 dash=songpit.MOUTH_DASH, edgeStrip=songpit.EDGE_STRIP, jungle=jungle, ocean=ocean,
                 bulbs=bulbs, signs=signs, coasts=_coasts(), redwood=_redwood(),
+                touge=dict(sites=_touge_sites(), run=songtougeside.RUN, cedars=list(map(list, songtouge.CEDARS)), gutter=songtouge.GUTTER, channel=songtouge.CHANNEL.tolist(),
+                           shelf=songtouge.SHELF, steepest=songtouge.STEEPEST, pitch=songtouge.PITCH, trunk=songtouge.TRUNK,
+                           dense=songtouge.DENSE, far=songtouge.FAR, frame=songtougeside.FRAME, wall=songtougeside.WALL),
                 roadRepeats={"norway": songnorwayroad.LENGTH, "redwood": songredwoodroad.LENGTH})
 
 

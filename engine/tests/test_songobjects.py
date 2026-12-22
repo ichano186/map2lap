@@ -109,6 +109,16 @@ class SongObjects(Base):
         from track import songnorwaypit
         self.check_gates("norway", songnorwaypit.NOMINAL)
 
+    def test_touge_shares_the_original_signs_houses_and_parked_cars(self):
+        self.check_kit("touge", "Touge", "tofu")
+        for role in ("house", "shrine", "coupe", "mirror", "lamp", "guardrail", "garage"):
+            self.assertGreater(objectlibrary.listing("Touge "+role)["total"], 0, role)
+        item = next(a for a in songobjects.entries() if a["builtin"]["name"] == "song_touge_tofu")
+        self.assertIn((songobjects.MUSIC / "touge_signs.jpg").read_bytes(), objectlibrary.original(item["id"]))
+
+    def test_touge_reuses_one_shop_for_two_placements(self):
+        self.check_instances("Touge tofu")
+
     def test_redwood_uses_its_own_models_and_forest(self):
         self.check_kit("redwood_life", "Redwood", "diner")
         from track import songredwoodpit

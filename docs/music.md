@@ -29,6 +29,7 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Amalfi | `track/songcostiera.py` (cliff, sea on one side, beaches, macchia), `songamalfi.py` (stacked villages, lemon terraces, wayside, fleet, pit and timing), `songamalfiroad.py` (asphalt and basalt cobbles), `songamalfipaint.py`, `map2lap_amalfi.lua` (sea, haze) |
 | Both coasts | `track/songkit.py` (a village's model library with three levels of detail), `map2lap_coast.lua` (instances, rocking hulls, lamps after dark, wind) |
 | Norway | `track/songnorway.py` (sea, lakes, mountains, water's bed), `songnorwaycoast.py` (which side the water lies on, where bridges, tunnels and villages stand), `songnorwaybridge.py` (bridges and tunnels), `songnorwayside.py` (rails, snowbanks, villages, boats, lamps), `songnorwaykit.py` (models and paints), `songnorwaypit.py` (pit, start and finish gates), `songnorwayroad.py` (asphalt), `songnorwaytrees.py`, `map2lap_norway.lua` (instances, swell, windows, lighthouse), `map2lap_norwaysky.lua` (dusk, northern lights, haze, water) |
+| Touge | `track/songtouge.py` (hillside, cedar forest, yellow centre line, gutter), `songtougesites.py` (level places for buildings and lookouts), `songtougeside.py` (rails, walls, signs, village, lamps and timing), `map2lap_touge.lua` (instances), `map2lap_tougesky.lua` (town lights on the plain) |
 | Daylight streets | `track/songtown.py` (model libraries, timing signs and lights), `songretaining.py` and `songmasonry.py` (retaining walls) |
 | City | `track/songfrontages.py`, `songcity.py`, `songskyline.py`, `songoverhead.py`, `songunderpass.py`, `map2lap_neoncity.lua`, `map2lap_shops.hlsl` |
 | Tunnels, portals, fans | `track/songstructures.py` (`tunnel_layout`, `_vault`), `songportal.py`, `songglacier.py`, `songlavatube.py` |
@@ -88,7 +89,7 @@ The offline asset pack, application and browser bundle must come from the same c
 
 - `songmars.CLIFF_WORLDS` supplies both the song catalogue and the phase list in `songtrack.build_steps`.
   The resolved design determines the steps, including on an automatically assigned Circuit. Alpine, Morocco,
-  Favelas, Ha Long, Amalfi, Norway, Redwood, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
+  Favelas, Ha Long, Amalfi, Norway, Redwood, Touge, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
   `songalpine`. Place scenery on the finished height field. `bake_faces` carves the steep faces while preserving
   their border vertices, normals, diffuse colour and material weights. The planets provide their own relief,
   colours and rock scans in `songcliffs` and spend fewer subdivisions on distant cliffs.
@@ -154,7 +155,7 @@ The offline asset pack, application and browser bundle must come from the same c
   actual grass strip. In town the unused part of `songroute.fields` limits the pavement and the fixtures it supports.
 - At changes in lane count and on the pit entry and exit, `songrails` fits four-metre modules to the banked
   shoulder at one-metre intervals. Alpine uses timber on steel posts, Morocco uses stone with a tiled band and
-  Favelas uses painted concrete and Ha Long and Amalfi have modules of their own (`halong_rail.glb`, `amalfi_rail.glb`). Keep the outside rail and the lamp sockets on the same lateral inset.
+  Favelas and Touge use painted concrete and Ha Long and Amalfi have modules of their own (`halong_rail.glb`, `amalfi_rail.glb`). Keep the outside rail and the lamp sockets on the same lateral inset.
   Keep the visible panels non-colliding. `songrails` fits two smooth, double-sided contact faces to the
   same ribs, down to the buried tips and up to full height at tunnel portals. Leave gaps between runs open.
   Use `1WALL_music_merge_rail_` at lane changes and `1WALL_music_access_rail_` at both pit mouths.
@@ -190,6 +191,11 @@ The offline asset pack, application and browser bundle must come from the same c
   `Coast.perch`: the floor at the ground under the front, the back in the hill, eight metres of foundation in the open.
   The rocks and the tunnel are Ha Long's with a tint (`songhalongkit.Rocks`). A pane of a house needs the paint `glass`,
   and nothing else in a house may wear it: `songrooms` pairs the panes of both levels of detail.
+- Touge is a night design, although `songscenery.DAYLIGHT` lists it: that list only means "no neon, own pit and gates".
+  Its gutter `1ROAD_touge_gutter_` is driveable, 10 cm deep with flanks a tyre climbs. The terrain below it uses the
+  deeper `songtouge.LAWN`. `songtougesites` grades the ground for buildings before the cedars are planted. Rails and
+  walls follow from the finished ground: a wall's shoulder must end inside the slope (`songtougeside.WALL`, `FRAME`).
+  Lamp glass (`light_*` in `touge.glb`) goes into the track's KN5, since CSP's light series only find materials there.
 - On the Favelas deck each stretch of asphalt or granite is a consecutive run of triangles on the original
   `1ROAD_deck_music` surface. Preserve row and face order for AI line recovery. The road detail and wear maps
   share a 32 m repeat. Pavement damage comes from colour and normal maps. The wet pass uses a fraction of the

@@ -5,6 +5,7 @@ import {coastalForest,town} from "./townScenery";
 import {orbit} from "./orbitScenery";
 import {norway} from "./norwayScenery";
 import {redwood} from "./redwoodScenery";
+import {touge} from "./tougeScenery";
 import {ocean} from "./oceanScenery";
 import {planetScenery} from "./planetScenery";
 import {generatedTerrain,isEarth,worldDefaults} from "./landscape";
@@ -425,6 +426,11 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
   if (land?.form==="city" && sites.course) overpasses(sites.course,reserve);
   if (land?.form==="space") {
     orbit({...scene,settings:land,roll:placementRandom(design.seed+land.seed*521),left:()=>capacity-used});
+    return items;
+  }
+  if (world==="touge") {
+    const settings=land ?? {...worldDefaults(world),width:sites.width};
+    touge({...scene,settings,roll:placementRandom(design.seed),left:()=>capacity-used});
     return items;
   }
   // Mountain worlds without an authored town plan keep their catalogue scatter on generated ground.

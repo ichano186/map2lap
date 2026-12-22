@@ -74,7 +74,8 @@ class StreetRailsTest(unittest.TestCase):
     def test_barriers_are_distinct_textured_modules_with_metre_joints(self):
         counts = set()
         # Painted steel beams have continuous four-metre faces (covered by Norway's RailTest).
-        panels = [w for w in songscenery.DAYLIGHT if songdesign.WORLDS[w]["rail"] != "norway:rail"]
+        # Touge uses the same service-lane divider as Favelas. Test each real kit once.
+        panels = {songdesign.WORLDS[w]["rail"]: w for w in songscenery.DAYLIGHT if w != "norway"}.values()
         for world in panels:
             v, f = songrails.module(world)
             p = v["pos"]

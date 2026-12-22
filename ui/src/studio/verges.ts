@@ -83,6 +83,23 @@ function sidewalk(draw:Draw,world:VergePlan["world"]) {
     (r,_,j)=>[r.s/repeat,j*(r.outer-r.cap)/repeat]);
 }
 
+/** Fit the four faces of the Song gutter to the actual bank. At a pinch the
+ * channel shrinks in both directions, meeting the same level shelf at the rim. */
+function gutter(draw:Draw,rim:Vertex) {
+  const {channel,gutter}=rules.touge;
+  const finish={name:"touge_drain",texture:"favelas_drain",wet:true};
+  const lip:Vertex[]=channel.map(([across,depth])=>r=>{
+    const fit=(r.rim-r.shoulder)/(r.cosine*gutter);
+    // Rotate the cut into the local shoulder plane, with depth along its normal.
+    const run=fit*r.cosine*(across-depth*r.slope);
+    return atRow(r,r.shoulder+run,fit*depth/r.cosine);
+  });
+  lip.push(rim);
+  for (let k=0;k<channel.length;k++)
+    draw("drain",finish,lip[k],lip[k+1],(r,_,j)=>[(channel[k+j]?.[0] ?? gutter)/gutter,r.s/rules.inlet],"road");
+  draw("service",finish,rim,r=>atRow(r,r.outer),(r,_,j)=>[j,r.s/rules.inlet],"road");
+}
+
 /** A 24 cm precast wall on the inside of a level service ledge. The vertical
  * contact face and visible back stop at the same apron stations. */
 function concrete(draw:Draw,barriers:boolean) {
@@ -126,7 +143,8 @@ export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) 
     } else if (world==="favelas") {
       draw("drain",{name:"favelas_drain",texture:"favelas_drain",wet:true},shoulder,rim,
         (r,_,j)=>[j,r.s/rules.inlet],"road");
-    } else if (world==="city") concrete(draw,plan.barriers);
+    } else if (world==="touge") gutter(draw,rim);
+    else if (world==="city") concrete(draw,plan.barriers);
     else {
       const tile=skin?.layers[0],repeat=tile?.metres ?? 16;
       const finish={name:world+"_runoff",texture:tile?.texture,normalMap:tile?.normal};

@@ -22,8 +22,8 @@ export function runoffKeys(world:SongDesign,role:string,count:number) {
 }
 
 export function railOptions(world:SongDesign) {
-  const {rail,barriers,firstBarrier=0}=worlds[world];
-  if (!barriers) return [[rail!]];
+  const {rail,roadsideRail,barriers,firstBarrier=0}=worlds[world];
+  if (!barriers) return [[roadsideRail ?? rail!]];
   // A seeded Studio layout can start with the other style than the Song generator.
   return [firstBarrier,1-firstBarrier].map(i=>[1,2,3,"cap"].map(n=>"barriers:"+world+"_"+barriers[i]+"_"+n));
 }
@@ -58,6 +58,7 @@ export function forestModels(world:SongDesign) {
 }
 
 export function railModel(key:string,world:SongDesign) {
+  if (world==="touge" && worlds[world].structures.models?.includes(key)) return true;
   return key===SCENERY[world].rail || key===accessRail(world) || key.startsWith("barriers:") || key===pits[worlds[world].pit].wall;
 }
 

@@ -40,6 +40,7 @@ export function modelLayers(world:SongDesign) {
   const {models}=designLayers(world);
   models.set(accessRail(world),"barriers");
   for (const key of railOptions(world).flat()) models.set(key,"barriers");
+  if (world==="touge") for (const key of worlds[world].structures.models!) models.set(key,"barriers");
   const lamp=SCENERY[world].lamp;
   if (lamp) models.set(lamp,"lights");
   return models;
