@@ -6,27 +6,35 @@ import type {RoadGuide, Row} from "./road";
 
 export interface GroundPoint {x:number; z:number; h:number}
 export interface Bounds {x0:number; z0:number; x1:number; z1:number}
-interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number}
+export interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number}
 interface Branch extends Bounds {from:number; to:number; left?:Branch; right?:Branch}
 
+/** One edge between two corners, with the road on its right. Pure. */
+export function link(a:GroundPoint,b:GroundPoint):Edge {
+  const dx=b.x-a.x,dz=b.z-a.z;
+  return {a,b,dx,dz,length2:dx*dx+dz*dz};
+}
+
 /** One pair per row. Walk both sides with the pavement to the right, and cap open routes.
- * `beside` holds the entered road edges of the stretch that starts at each row, `bridge` whether that stretch is one.
- * The edges are those of the whole road, bridges included. Pure. */
+ * `beside` holds the entered road edges of the stretch that starts at each row, `bridge` and `tunnel` whether that
+ * stretch is one, and `off` whether it is either and leaves the ground alone. The edges are those of the whole road. Pure. */
 export function roadBoundary(surface:RoadGuide,pit?:Pit) {
-  const points:GroundPoint[]=[], guide:Row[]=[], beside:(Edges|undefined)[]=[],bridge:boolean[]=[];
-  for (const {rows,edges,bridge:deck} of surface.parts) {
+  const points:GroundPoint[]=[], guide:Row[]=[], beside:(Edges|undefined)[]=[],bridge:boolean[]=[],tunnel:boolean[]=[];
+  for (const {rows,edges,bridge:deck,tunnel:tube} of surface.parts) {
     // Two sections share the row at their joint. The stretch from there on belongs to the second.
-    if (guide.length) { beside[guide.length-1]=edges; bridge[guide.length-1]=deck; }
+    if (guide.length) { beside[guide.length-1]=edges; bridge[guide.length-1]=deck; tunnel[guide.length-1]=tube; }
     for (let j=points.length ? 1 : 0;j<rows.length;j++) {
       const {left,right,h,rise}=rows[j];
       guide.push(rows[j]);
       beside.push(edges);
       bridge.push(deck);
+      tunnel.push(tube);
       points.push({x:left.x,z:left.y,h:h+rise},pit ? pitEdge(pit,rows[j]) : {x:right.x,z:right.y,h:h-rise});
     }
   }
   return {points,guide,beside:beside.some(Boolean) ? beside : undefined,
-    bridge:bridge.some(Boolean) ? bridge : undefined,...boundary(points)};
+    bridge:bridge.some(Boolean) ? bridge : undefined,tunnel:tunnel.some(Boolean) ? tunnel : undefined,
+    off:bridge.some(Boolean) || tunnel.some(Boolean) ? bridge.map((on,i)=>on || tunnel[i]) : undefined,...boundary(points)};
 }
 
 /** Reuse the same winding and end caps for the road, pit and outside of the verges. Stretches named by `off` are left
@@ -34,8 +42,8 @@ export function roadBoundary(surface:RoadGuide,pit?:Pit) {
 export function boundary(points:GroundPoint[],off?:boolean[]) {
   const edges:Edge[]=[];
   const join=(i:number,j:number)=>{
-    const a=points[i], b=points[j], dx=b.x-a.x, dz=b.z-a.z;
-    if (dx || dz) edges.push({a,b,dx,dz,length2:dx*dx+dz*dz});
+    const edge=link(points[i],points[j]);
+    if (edge.length2) edges.push(edge);
   };
   for (let i=2;i<points.length;i+=2) {
     if (off?.[i/2-1]) continue;

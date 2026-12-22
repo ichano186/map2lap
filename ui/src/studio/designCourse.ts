@@ -10,7 +10,7 @@ import type {Shell} from "./designShells";
 
 type Vec=[number,number,number];
 type Nearest=(x:number,z:number)=>{d:number;h:number};
-/** Whether a place on the road lies on a bridge or under one. */
+/** Whether a place on the road lies on a bridge, in a tunnel or close to one. */
 export type Blocked=(x:number,z:number)=>boolean;
 const plan=({x,z}:{x:number;z:number}):[number,number]=>[x,z];
 export interface Pit {centre:number; start:number; end:number; slots:number}
@@ -129,7 +129,7 @@ export function gridSlots(length:number,closed:boolean) {
 }
 
 /** Determine eligible infrastructure before cutting the terrain. Independent of plant density. Pure. */
-export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false,blocked?:Blocked) {
+export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false,blocked?:Blocked,tunnel?:boolean[]) {
   const length=guide.at(-1)!.s,slots=gridSlots(length,!open),start=open ? slots*8 : 0;
   const pit=pitSite(guide,nearest,slots,start,blocked);
   // Space uses these stations for open shipyards. Ocean has a continuous pressure hull.
@@ -138,7 +138,7 @@ export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:Song
   const covered=!hidden.includes("tunnels"),gates=!hidden.includes("gates");
   const spans=covered && intervals ? tunnels(guide,nearest,pit,detailed,blocked) : [];
   return {guide,open,world,start,finish:open ? length-4 : length,pit:hidden.includes("pits") ? undefined : pit,
-    spans,covered,gates,detailed,blocked,barriers:!hidden.includes("barriers")};
+    spans,covered,gates,detailed,blocked,tunnel,barriers:!hidden.includes("barriers")};
 }
 
 /** A separate driveable strip between the original pavement and reserved terrain. Taper both

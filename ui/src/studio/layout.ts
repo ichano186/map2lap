@@ -5,7 +5,7 @@ import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
 
 /** What carries a section that does not lie on the ground. */
-export const STRUCTURES = ["bridge"] as const;
+export const STRUCTURES = ["bridge", "tunnel"] as const;
 export type Structure = typeof STRUCTURES[number];
 export interface Knot extends Vec {
   id: number;

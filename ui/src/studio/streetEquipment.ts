@@ -123,7 +123,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
     function post(s:number):Foot|undefined {
       if (!access && occupied(course,s,side,w*.55)) return;
       const f=roadAt(guide,s),own=edgeAt(s);
-      if (!access && (own?.barrier===false || rowAt(s).bridge)) return;
+      if (!access && (own?.barrier===false || rowAt(s).bridge || rowAt(s).tunnel)) return;
       const p=socket(scene,f,side,r=>{
         // An entered strip can end at the road. Its rail still needs room for the posts.
         if (own && !access) return Math.max(r.rim-Math.max(rules.inset,d/2)*r.cosine,d/2+.55);

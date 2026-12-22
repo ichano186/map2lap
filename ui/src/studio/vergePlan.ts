@@ -13,13 +13,15 @@ export interface VergeOptions {
   beside?:(Edges|undefined)[]; // entered edges of the stretch that starts at each row
   auto?:boolean;               // the design adds its own strips where nothing is entered
   bridge?:boolean[];           // whether the stretch that starts at each row is a bridge
+  tunnel?:boolean[];           // the same for a tunnel
   deck?:Nearest;               // distance to the edges of the bridges alone
+  tube?:Nearest;               // and to those of the tunnels
   rails?:boolean;              // the design puts guard rails along the outside
 }
 /** Worlds whose strip ends in a wall of its own instead of guard rails. */
 export const walled=(world?:SongDesign)=>world==="city" || world==="favelas" || world==="morocco";
 const CONCRETE=.24; // thickness of the plain barrier in metres
-const DECK_SHOULDER=1,DECK_WALK=1.2; // metres beside the road of a bridge, where every metre has to be carried
+const DECK_SHOULDER=1,DECK_WALK=1.2; // metres beside the road of a bridge or tunnel, where every metre has to be built
 export type VergePlan=ReturnType<typeof vergePlan>;
 export type VergeRow=VergePlan["rows"][number];
 
@@ -90,14 +92,14 @@ function profile(world:SongDesign|undefined,s:number,zones:Zone[]) {
 
 /** Width of the asphalt shoulder, the runoff behind it, the footway and its rise beside one stretch. Entered values replace
  * those of the design, and without a design there is nothing until something is entered. Pure. */
-function strip(world:SongDesign|undefined,s:number,zones:Zone[],edge:Edge|undefined,{auto,rails}:VergeOptions,bridge=false) {
+function strip(world:SongDesign|undefined,s:number,zones:Zone[],edge:Edge|undefined,{auto,rails}:VergeOptions,bridge=false,tunnel=false) {
   const base=auto ? {shoulder:rules.shoulder,...profile(world,s,zones)} : {shoulder:0,field:0,walk:0,rise:0};
-  if (bridge) {
-    // A deck has no free runoff, and always a parapet unless the author takes it off.
+  if (bridge || tunnel) {
+    // Neither has a free runoff. A deck has a parapet unless the author takes it off, a tunnel its walls.
     const shoulder=edge?.shoulder ?? (auto ? base.shoulder : DECK_SHOULDER);
     const field=edge?.width ?? (edge?.surface ? 2 : 0);
-    return {shoulder,field:edge?.kerb ? Math.max(field,rules.kerbWidth-shoulder) : field,rise:base.rise,
-      walk:edge?.barrier===false ? 0 : auto && walled(world) ? Math.min(base.walk,DECK_WALK) : CONCRETE};
+    return {shoulder,field:edge?.kerb ? Math.max(field,rules.kerbWidth-shoulder) : field,rise:tunnel ? 0 : base.rise,
+      walk:tunnel || edge?.barrier===false ? 0 : auto && walled(world) ? Math.min(base.walk,DECK_WALK) : CONCRETE};
   }
   if (!edge) return base;
   let {field,walk}=base;
@@ -138,7 +140,7 @@ function clearance(p:GroundPoint,dx:number,dz:number,span:number,projection:numb
  * stop before they cross, even where an inner hairpin has no neighbouring road.
  * Both the triangulation boundary and all fitted strips reuse these rows. Pure. */
 export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,forest:Zone[],options:VergeOptions={auto:true,rails:true}) {
-  const {guide,world,open,pit}=course,{auto=false,beside,bridge,deck}=options;
+  const {guide,world,open,pit}=course,{auto=false,beside,bridge,tunnel,deck,tube}=options,built=bridge || tunnel;
   const n=guide.length,last=n-1,length=guide[last].s;
   const kerbs=auto ? racingKerbs(course) : new Uint8Array(n),zones=world==="favelas" ? forest : markets(length);
   const edgeAt=(i:number,side:number)=>beside?.[i]?.[side ? "right" : "left"];
@@ -152,11 +154,11 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
   function target(i:number,side:number) {
     const s=guide[i].s;
     const own=(j:number)=>{
-      const {shoulder,field,walk,rise}=strip(world,s,zones,edgeAt(j,side),options,bridge?.[j]);
+      const {shoulder,field,walk,rise}=strip(world,s,zones,edgeAt(j,side),options,bridge?.[j],tunnel?.[j]);
       return {apron:shoulder,reach:shoulder+field,walk,rise};
     };
     const next=own(i<last ? i : open ? last-1 : 0);
-    if (!beside && !bridge) return next;
+    if (!beside && !built) return next;
     const before=own(i ? i-1 : open ? 0 : last-1);
     return {apron:Math.min(before.apron,next.apron),reach:Math.min(before.reach,next.reach),walk:Math.min(before.walk,next.walk),rise:next.rise};
   }
@@ -173,14 +175,14 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
       projection=Math.min(projection,across/(Math.hypot(x,z)||1));
     }
     // The last row only closes the stretch before it.
-    const edge=i<last ? edgeAt(i,side) : undefined,over=i<last && !!bridge?.[i];
-    return {p,ux,uz,s,side,...target(i,side),cosine,slope,projection,limit:0,kerb:!!(kerbs[i]&(1<<side)),edge,bridge:over,
+    const edge=i<last ? edgeAt(i,side) : undefined,over=i<last && !!bridge?.[i],under=i<last && !!tunnel?.[i];
+    return {p,ux,uz,s,side,...target(i,side),cosine,slope,projection,limit:0,kerb:!!(kerbs[i]&(1<<side)),edge,bridge:over,tunnel:under,
       // Rails of a design stand in the ground. A bridge has its own parapet instead.
-      concrete:!(auto && walled(world)) && (over ? edge?.barrier!==false : !!edge?.barrier && !options.rails),
+      concrete:!under && !(auto && walled(world)) && (over ? edge?.barrier!==false : !!edge?.barrier && !options.rails),
       shoulder:0,rim:0,cap:0,outer:0,lift:0,tight:false};
   });
   // Entered widths jump from section to section. Ease them before the footway is laid beside them.
-  if (beside || bridge) {
+  if (beside || built) {
     taper("reach");
     taper("apron");
   }
@@ -188,7 +190,7 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
   rows.forEach((r,k)=>{
     const full=width(r)+r.walk;
     // A road passing over or under this one takes no room from it.
-    const around=r.bridge && rows[k-2]?.bridge && deck || nearest;
+    const around=r.bridge && rows[k-2]?.bridge && deck || r.tunnel && rows[k-2]?.tunnel && tube || nearest;
     if (full>0) r.limit=clearance(r.p,r.ux,r.uz,full,r.projection,around);
   });
   for (let k=2;k<rows.length;k++) {

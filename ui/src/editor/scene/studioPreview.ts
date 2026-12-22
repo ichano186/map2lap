@@ -5,7 +5,7 @@ import type {Vec} from "../../studio/curves";
 import type {Ribbon} from "../../studio/road";
 import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
 import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, STRIPS} from "../../studio/pavement";
-import {DECK} from "../../studio/bridges";
+import {CLEAR,DECK} from "../../studio/bridges";
 import {tickStep, type Camera} from "../../studio/drawing";
 import type {TerrainOptions} from "../../studio/landscape";
 import type {FastDesign} from "../../studio/fastDesign";
@@ -179,8 +179,17 @@ function netMaterial() {
   });
 }
 
+const tunnelSides=(rows:Ribbon["parts"][number]["rows"]):EdgePoint[][]=>
+  [rows.map(r=>({...r.left,h:r.h+r.rise})),rows.map(r=>({...r.right,h:r.h-r.rise}))];
+/** Both edges of every tunnel as line pairs, which stay in sight through the hill above. Pure. */
+export function boreLines(surface:Ribbon) {
+  const points=surface.parts.filter(p=>p.tunnel).flatMap(({rows})=>tunnelSides(rows))
+    .flatMap(line=>line.slice(1).flatMap((b,i)=>[line[i],b].flatMap(p=>[p.x,p.h,p.y])));
+  return new THREE.BufferGeometry().setAttribute("position",new THREE.Float32BufferAttribute(points,3));
+}
+
 const BAND = {asphalt:0x67757c,gravel:0xbfa470,grass:0x64964c};
-/** The entered road edges as flat bands and the sides of the bridges, while no terrain shows the real ones. Pure. */
+/** The entered road edges as flat bands, the sides of the bridges and the ribs of the tunnels, while no terrain shows the real ones. Pure. */
 export function edgeGeometry(strips:EdgeStrip[],surface?:Ribbon) {
   const position:number[]=[],colours:number[]=[];
   function band(a:EdgePoint[],b:EdgePoint[],colour:number,rise=0,lift=0) {
@@ -203,6 +212,24 @@ export function edgeGeometry(strips:EdgeStrip[],surface?:Ribbon) {
     const line=rows.map(r=>({...r[side],h:r.h+(side==="left" ? r.rise : -r.rise)}));
     band(line,line,0x9aa3a6,-DECK);
     band(line,line,0xc9ced0,1);
+  }
+  for (const {rows,tunnel} of surface?.parts ?? []) if (tunnel) {
+    const [left,right]=tunnelSides(rows);
+    for (const line of [left,right]) band(line,line,0x9aa3a6,.4,CLEAR);
+    // An open frame about every twelve metres leaves the road in sight.
+    let next=-Infinity;
+    left.forEach((l,i)=>{
+      const r=right[i],last=i===left.length-1;
+      if (rows[i].s<next && !last) return;
+      next=rows[i].s+12;
+      band([l,r],[l,r],0x9aa3a6,.4,CLEAR);
+      const j=last ? i-1 : i+1;
+      for (const line of [left,right]) {
+        const p=line[i],q=line[j],t=Math.min(1,.5/(Math.hypot(q.x-p.x,q.y-p.y)||1));
+        const foot=[p,{x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,h:p.h+(q.h-p.h)*t}];
+        band(foot,foot,0x9aa3a6,CLEAR);
+      }
+    });
   }
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute("position",new THREE.Float32BufferAttribute(position,3));
@@ -262,10 +289,13 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   }));
   const bands = new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({
     vertexColors:true,side:THREE.DoubleSide,emissive:0x30363a,polygonOffset:true,polygonOffsetFactor:2,polygonOffsetUnits:2}));
+  const bore = new THREE.LineSegments(new THREE.BufferGeometry(),new THREE.LineBasicMaterial({
+    color:0xffffff,transparent:true,opacity:.6,depthTest:false,depthWrite:false}));
+  bore.renderOrder=5;
   const marker = new THREE.Mesh(new THREE.SphereGeometry(1,20,12),new THREE.MeshBasicMaterial({color:0xffb03e}));
   marker.visible=false;
   const layout=new THREE.Group();
-  layout.add(ground,bands,course,gap,edges,shade,marker,net);
+  layout.add(ground,bands,bore,course,gap,edges,shade,marker,net);
   let dark=false,lights=lighting();
   const nightSky=new THREE.Color(0x080f20);
   scene.add(...lights,layout);
@@ -514,6 +544,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     bands(strips:EdgeStrip[],surface:Ribbon) {
       bands.geometry.dispose();
       bands.geometry=edgeGeometry(strips,surface);
+      bore.geometry.dispose();
+      bore.geometry=boreLines(surface);
       render();
     },
     grid(show:boolean) {
@@ -545,6 +577,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       gap.material.dispose();
       bands.geometry.dispose();
       bands.material.dispose();
+      bore.geometry.dispose();
+      bore.material.dispose();
       course.geometry.dispose();
       texture.dispose();
       colours.dispose();

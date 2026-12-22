@@ -304,10 +304,12 @@ function SectionSettings({model}: {model:Studio}) {
       <NumberBox label="Section width" value={width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m"
         set={value=>model.change(patchSection(plan,i,{width:value}))}/>
     </div>
-    <div className={styles.picker} role="group" aria-label="Runs on">
+    <div className={styles.thirds} role="group" aria-label="Runs on">
       <Pick name="Ground" on={on && !plan.nodes[i].structure} title="The ground follows the road" onClick={()=>model.change(setStructure(plan,i,undefined))}/>
       <Pick name="Bridge" on={on && plan.nodes[i].structure==="bridge"} title="The road runs on a bridge and the ground stays below. Cut the road first for a shorter one"
         onClick={()=>model.change(setStructure(plan,i,"bridge"))}/>
+      <Pick name="Tunnel" on={on && plan.nodes[i].structure==="tunnel"} title="The road runs in a tunnel and the ground stays above. Cut the road first for a shorter one"
+        onClick={()=>model.change(setStructure(plan,i,"tunnel"))}/>
     </div>
     <BankField label="Section bank angle" value={bank} set={value=>model.change(patchSection(plan,i,{bank:value}))}/>
   </Group>;

@@ -63,10 +63,10 @@ export interface Placement extends GroundPoint {
 interface Soil {meadow:number;forest:number;slope:number;rock?:number}
 
 /** Include the actual kerbs, runoffs and walks when seating street furniture.
- * The terrain continues outside these bands and the bed is never a plot. A bridge is no ground. Pure. */
+ * The terrain continues outside these bands and the bed is never a plot. Bridges and tunnels are no ground. Pure. */
 export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges">>) {
   const land=sampleFaces(mesh);
-  const strips=mesh.verges?.filter(m=>!m.name.startsWith("bridge_") && (m.surface || /^(pavement|coping|service)_/.test(m.name)))
+  const strips=mesh.verges?.filter(m=>!/^(bridge|tunnel)_/.test(m.name) && (m.surface || /^(pavement|coping|service)_/.test(m.name)))
     .flatMap(m=>m.parts);
   if (!strips?.length) return land;
   const positions=new Float32Array(strips.reduce((n,p)=>n+p.position.length,0));
@@ -230,7 +230,7 @@ function runoffs({verges}:TerrainSites,reserve:ReturnType<typeof footprints>) {
       const w=length/2+.2,d=Math.max(Math.hypot(r.x-l.x,r.z-l.z),Math.hypot(n.x-m.x,n.z-m.z))/2+1;
       reserve((l.x+r.x+m.x+n.x)/4,(l.z+r.z+m.z+n.z)/4,Math.hypot(w,d),{w,d,c:u/length,s:-v/length},true);
     }
-    if (!a.edge || !b || Math.max(a.rim,b.rim)<1) return;
+    if (a.tunnel || !a.edge || !b || Math.max(a.rim,b.rim)<1) return;
     // A rectangle over both ends of the stretch, from the road to the wider rim.
     const d=Math.max(a.rim,b.rim)/2,dx=b.p.x-a.p.x,dz=b.p.z-a.p.z,length=Math.hypot(dx,dz)||1;
     const x=(a.p.x+b.p.x)/2+(a.ux+b.ux)/2*d,z=(a.p.z+b.p.z)/2+(a.uz+b.uz)/2*d,w=length/2+.2;
@@ -242,7 +242,7 @@ function runoffs({verges}:TerrainSites,reserve:ReturnType<typeof footprints>) {
 function beside({verges,guide}:TerrainSites,s:number,side:number) {
   if (!verges) return;
   const {row,t}=roadAt(guide,s),a=verges.rows[2*row+side],b=verges.rows[2*row+side+2];
-  return {edge:a.edge,rim:a.rim+(b.rim-a.rim)*t,bridge:a.bridge};
+  return {edge:a.edge,rim:a.rim+(b.rim-a.rim)*t,built:a.bridge || a.tunnel};
 }
 
 /** Pitch each rail from its own two contact points. Gaps along the verges leave
@@ -253,7 +253,7 @@ function equipment(lane:Lane,ground:Sample,sites:TerrainSites,bank:ModelSizes,
   const [length]=bank[rail].size,styles=railOptions(world);
   const contact=(s:number,offset:number,guard=false)=>{
     const strip=beside(sites,lane.at(s,0).at,side),d=offset+(strip?.rim ?? 0);
-    if (strip?.bridge) return null;
+    if (strip?.built) return null;
     // An entered barrier is a wall of its own here, and a barrier that is off leaves the outside open.
     if (guard && strip?.edge?.barrier!==undefined) return null;
     const p=lane.at(s,d),h=ground(p.x,p.z);

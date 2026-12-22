@@ -9,12 +9,19 @@ export const DECK = 1.2;
 export const HEADROOM = 4.5;
 /** The ground beside a bridge falls one metre in this many, so an approach bank needs as much room. */
 export const BANK_RUN = 1.5;
+/** Free height inside a tunnel in metres, with room for lamps over the headroom. */
+export const CLEAR = 5.5;
+/** Metres from the road surface in a tunnel to the top of its roof. */
+export const TUBE = 6;
+/** Least depth of the ground over a tunnel in metres. */
+export const COVER = .5;
 // Verge in metres beside the lower road that the ends of a bridge keep free.
 const VERGE = 4;
 
 interface Pass {section: number; t: number; s: number; h: number}
-/** Two stretches of the road at one place. Missing metres are negative while there is room to spare. */
-export interface Crossing {upper: Pass; lower: Pass; gap: number; missing: number; bridged: boolean}
+/** Two stretches of the road at one place. Missing metres are negative while there is room to spare. `buried` tells that the lower road
+ * is in a tunnel, `depth` the metres missing for one, and `bridged` that a bridge or a tunnel separates both levels. */
+export interface Crossing {upper: Pass; lower: Pass; gap: number; missing: number; depth: number; bridged: boolean; buried: boolean}
 
 /** Lay a section on the ground (undefined) or on a structure. Pure. */
 export function setStructure(plan: Layout, i: number, structure: Structure | undefined): Layout {
@@ -57,34 +64,39 @@ export function crossings({parts, plan, road}: Pick<Ribbon, "parts" | "plan" | "
         // Neighbouring sections touch at their joint, and a lap at the timing line.
         if (Math.min(along, isLap(plan) ? road.length-along : Infinity) < 1) continue;
         const [upper, lower] = first.h > second.h ? [first, second] : [second, first];
-        const gap = upper.h-lower.h;
-        found.push({upper, lower, gap, missing: DECK+HEADROOM+upper.rise+lower.rise-gap, bridged: parts[upper.section].bridge});
+        const gap = upper.h-lower.h, short = upper.rise+lower.rise-gap, depth = TUBE+COVER+short;
+        const over = parts[upper.section].bridge, buried = parts[lower.section].tunnel;
+        // A deck lies right on the roof of a tunnel. A road on the ground, or a second tunnel, needs earth in between.
+        const missing = !buried ? DECK+HEADROOM+short : over ? TUBE+DECK+short : depth;
+        found.push({upper, lower, gap, missing, depth, bridged: over || buried, buried});
       }
     }
   });
   return found;
 }
 
-/** Put the upper road of a crossing on a bridge that also spans the verges and the bank below it. Cuts the road at both ends
- * without moving it. Null where the road is too short for a bridge. Pure. */
-export function bridgeOver(plan: Layout, {upper, lower, gap}: Pick<Crossing, "upper" | "lower" | "gap">, road: Route = trace(plan)): {plan: Layout; section: number} | null {
+/** Put the upper road of a crossing on a bridge, or the lower one in a tunnel, that also spans the verges and the bank of the other
+ * road. Cuts the road at both ends without moving it. Null where the road is too short for that. Pure. */
+export function bridgeOver(plan: Layout, {upper, lower, gap}: Pick<Crossing, "upper" | "lower" | "gap">, road: Route = trace(plan),
+  structure: Structure = "bridge"): {plan: Layout; section: number} | null {
+  const own = structure === "tunnel" ? lower : upper;
   const direction = (p: Pass) => curveAt(road.sections[p.section], p.t).direction, a = direction(upper), b = direction(lower);
   // Very flat crossings would ask for an endless bridge. Below 15 degrees the ends stay where they are for 15.
   const sine = Math.max(.26, Math.abs(a.x*b.y-a.y*b.x)), cosine = Math.abs(a.x*b.x+a.y*b.y);
   const width = Math.max(plan.width, ...plan.nodes.map(p => p.width ?? 0))/2;
   const reach = Math.min((width+VERGE+width*cosine)/sine+BANK_RUN*gap, road.length*.4), lap = isLap(plan), {length} = road;
   let result = plan;
-  for (const end of [upper.s+reach, upper.s-reach]) {
+  for (const end of [own.s+reach, own.s-reach]) {
     const s = lap ? (end+length)%length : end;
     if (s <= 0 || s >= length) continue;
     // Cutting keeps the length of the road, so both stations stay valid.
     const now = trace(result), {i, t} = sectionAt(now, s);
     result = cut(result, i, t, now) ?? result;
   }
-  const now = trace(result), {i: section} = sectionAt(now, clamp(upper.s, 0, length));
-  const near = (s: number) => { const d = Math.abs(s-upper.s); return Math.min(d, lap ? length-d : Infinity) < reach; };
+  const now = trace(result), {i: section} = sectionAt(now, clamp(own.s, 0, length));
+  const near = (s: number) => { const d = Math.abs(s-own.s); return Math.min(d, lap ? length-d : Infinity) < reach; };
   now.sections.forEach((part, i) => {
-    if (!result.nodes[i].gap && (i === section || near(station(part, .5)))) result = setStructure(result, i, "bridge");
+    if (!result.nodes[i].gap && (i === section || near(station(part, .5)))) result = setStructure(result, i, structure);
   });
   return result === plan ? null : {plan: result, section};
 }

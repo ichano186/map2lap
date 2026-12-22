@@ -5,7 +5,7 @@ import type {Paint, Part} from "./model";
 import type {TerrainSites} from "./terrain";
 import {atRow} from "./vergePlan";
 
-type P = [number, number, number];
+export type P = [number, number, number];
 /** Usual distance of the piers of a plain concrete bridge in metres. */
 const SPAN = 30;
 const PIER = 1.4;       // thickness along the road
@@ -16,7 +16,7 @@ const concrete: Paint = {name: "Bridge concrete", texture: "city_concrete"};
 const PANEL = [.76, .96] as const;
 
 /** Flat faces with their own corners, so every edge of the concrete stays sharp. Pure outside this collector. */
-function facets() {
+export function facets(material = concrete) {
   const position: number[] = [], normal: number[] = [], uv: number[] = [], indices: number[] = [];
   /** Corners against the clock as seen from outside. `u` runs in metres along the first edge. */
   function quad(a: P, b: P, c: P, d: P, u = 0) {
@@ -32,19 +32,19 @@ function facets() {
     indices.push(first, first+1, first+2, first, first+2, first+3);
   }
   const part = (): Part => ({position: Float32Array.from(position), normal: Float32Array.from(normal), uv: Float32Array.from(uv),
-    indices: Uint32Array.from(indices), material: concrete});
+    indices: Uint32Array.from(indices), material});
   return {quad, part};
 }
 type Facets = ReturnType<typeof facets>;
 
 /** An upright block between two level outlines of four corners each, clockwise from above. Tall ones repeat the scan. */
-function block({quad}: Facets, foot: P[], head: P[]) {
+export function block({quad}: Facets, foot: P[], head: P[]) {
   const rings = Math.max(1, Math.ceil((head[0][1]-foot[0][1])/4));
   const at = (i: number, k: number) => foot[i%4].map((v, d) => v+(head[i%4][d]-v)*k/rings) as P;
   for (let i = 0; i < 4; i++) for (let k = 0; k < rings; k++) quad(at(i+1, k), at(i, k), at(i, k+1), at(i+1, k+1));
 }
 
-/** Successive rows on a bridge as [first, last]. A lap can carry one across the timing line as two runs. Pure. */
+/** Successive rows on a bridge, or in a tunnel, as [first, last]. A lap can carry one across the timing line as two runs. Pure. */
 export function bridgeRuns(bridge: boolean[] | undefined, count: number) {
   const runs: [number, number][] = [];
   for (let i = 0; i < count-1; i++) if (bridge?.[i]) {

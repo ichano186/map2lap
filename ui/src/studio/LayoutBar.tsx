@@ -7,7 +7,7 @@ import {clamp, curveAt, distance} from "./curves";
 import {EDGE_WIDTH, type Sides} from "./edges";
 import {edgeWidth, setEdgeWidth} from "./roadEdges";
 import {foldEnds, jointAngle, smoothJoint} from "./joints";
-import {crossSection, patchPoint, patchSection, pointNumber, setStart, trace, type Layout} from "./layout";
+import {crossSection, patchPoint, patchSection, pointNumber, setStart, trace, type Layout, type Structure} from "./layout";
 import {BANK, CORNER, WIDTH} from "./project";
 import type {WheelKeys} from "../editor/types";
 import {lean} from "./selectionInfo";
@@ -47,23 +47,25 @@ export function turned(plan:Layout, at:{point:number; section:number; edges?:Sid
 const MergeAction = ({model}: {model:Studio}) => <ToolAction label="Merge" shortcut="J" disabled={!model.canMerge} onClick={model.join}
   hint="Join the two sections that meet here into one, or close a gap (J)"/>;
 
-/** The road passes over itself here. A bridge solves that once both levels are far enough apart. */
+/** The road passes over itself here. A bridge or a tunnel solves that once both levels are far enough apart. */
 function useCrossing({plan,road,surface,issues,active,change,select}: Studio, i:number) {
   const issue = issues.find(p=>p.kind==="crossing" && (p.section===i || p.other===i));
   const crossing = issue?.kind==="crossing" ? issue : undefined;
   const short = crossing && crossing.missing>.01 ? Math.ceil(crossing.missing*10-1e-6)/10+" m" : null;
-  const build = () => {
+  const build = (structure:Structure) => {
     const found = crossings(surface).find(c=>c.upper.section===crossing!.section && c.upper.t===crossing!.t);
-    const done = found && bridgeOver(plan,found,road);
+    const done = found && bridgeOver(plan,found,road,structure);
     if (done && change(done.plan)) select({section:done.section,t:.5});
   };
-  useShortcuts(active,{b:!!crossing && !crossing.bridged && !short && build});
+  useShortcuts(active,{b:!!crossing && !crossing.bridged && !short && (()=>build("bridge"))});
   if (!crossing) return null;
   return <span className={styles.group}>
-    <span className={styles.warning} title="A bridge needs 5.7 m between the two road surfaces, more where the road is banked">
-      {crossing.bridged ? "Bridge "+short+" too low" : short ? "Crosses itself · "+short+" more height for a bridge" : "Crosses itself"}</span>
-    {!crossing.bridged && !short && <button type="button" className={styles.fix} title="Put the upper road on a bridge (B)" onClick={build}>
+    <span className={styles.warning} title="A bridge needs 5.7 m between the two road surfaces and a tunnel 6.5 m, more where the road is banked">
+      {crossing.buried ? "Tunnel "+short+" too high" : crossing.bridged ? "Bridge "+short+" too low" : short ? "Crosses itself · "+short+" more height for a bridge" : "Crosses itself"}</span>
+    {!crossing.bridged && !short && <button type="button" className={styles.fix} title="Put the upper road on a bridge (B)" onClick={()=>build("bridge")}>
       Make bridge<Key>B</Key></button>}
+    {!crossing.bridged && crossing.depth<=.01 && <button type="button" className={styles.fix} title="Put the lower road in a tunnel"
+      onClick={()=>build("tunnel")}>Make tunnel</button>}
   </span>;
 }
 
@@ -169,7 +171,7 @@ function SelectionBar({model}: {model:Studio}) {
   else if (point<0 && shape.kind==="line") shift = size("Length","Section length",road.sections[section].length,METRES,v=>change(setLength(plan,section,v)));
   else if (point<0 && "sweep" in shape) shift = size(twoRadii(shape,road.sections[section]) ? "Start radius" : "Radius","Section radius",
     curveAt(road.sections[section],0).radius,METRES,v=>change(setRadius(plan,section,v)));
-  const title = point<0 ? (surface.parts[section].bridge ? "Bridge " : "Section ")+(section+1) : (corner ? "Corner " : "Point ")+pointNumber(plan,point);
+  const title = point<0 ? (surface.parts[section].bridge ? "Bridge " : surface.parts[section].tunnel ? "Tunnel " : "Section ")+(section+1) : (corner ? "Corner " : "Point ")+pointNumber(plan,point);
   return <div ref={host} data-studio-controls="" role="toolbar" aria-label="Selection">
     <ToolOptions wheel title={title} options={{shift,
       ctrl:<ToolValue label="Width" hint="Road width here, by 0.5 m" value={Number(width.toFixed(2))+" m"}/>,

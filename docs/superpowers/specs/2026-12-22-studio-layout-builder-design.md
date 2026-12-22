@@ -21,7 +21,7 @@ radius are shown but cannot be entered, and the strip beside the road cannot be 
 1. **This document.** Hot bar, exact sizes, smooth joints, corners, crossings, road edges with kerbs.
 2. Multiple selection (move, rotate, scale, mirror), snapping, background template, redrawing a stretch in the middle.
 3. Pit lane site and side, start and sectors, grade and banking tools, estimated lap time.
-4. Bridges (built before step C, see `docs/track-studio.md`), tunnels under the ground, and drivable branches, which need a road graph.
+4. Bridges and tunnels (built before step C, see `docs/track-studio.md`), and drivable branches, which need a road graph.
 
 Part 1 ships in three steps, each usable alone: **A** hot bar, sizes, joints and corners; **B** road edges; **C** crossings.
 
@@ -151,7 +151,7 @@ not been part of a release (0.8.2 predates it), so files need not open in older 
 
 ## Not in part 1
 
-Tunnels, drivable side streets, on- and off-ramps, choosing the pit site, traffic lights or signs at crossings, AI lines, new Design controls.
+Drivable side streets, on- and off-ramps, choosing the pit site, traffic lights or signs at crossings, AI lines, new Design controls.
 
 ## Checks
 

@@ -6,8 +6,8 @@ import {profile} from "./profile";
 import {ribbon, type Ribbon} from "./road";
 
 export type Problem = {kind: "gap"; section: number} | {kind: "kink"; point: number} | {kind: "fold"; section: number}
-  // A crossing in one level, or a bridge without enough height over the road below. The section is the upper one.
-  | {kind: "crossing"; section: number; t: number; other: number; missing: number; bridged: boolean};
+  // A crossing in one level, or a bridge or tunnel without enough height between both roads. The section is the upper one.
+  | {kind: "crossing"; section: number; t: number; other: number; missing: number; depth: number; bridged: boolean; buried: boolean};
 type Crossed = Extract<Problem, {kind: "crossing"}>;
 // Rounding of the heights at a bridge that was set to the exact limit, in metres.
 const SLACK = .01;
@@ -32,8 +32,8 @@ export function problems(plan: TrackShape, road: Route, surface: Ribbon): Proble
   return [...road.sections.flatMap((_, section) => plan.nodes[section].gap ? [{kind: "gap" as const, section}] : []),
     ...kinks(plan, road).map(point => ({kind: "kink" as const, point})),
     ...surface.parts.flatMap(({folds}, section) => folds ? [{kind: "fold" as const, section}] : []),
-    ...crossings(surface).filter(c => !c.bridged || c.missing > SLACK).map(({upper, lower, missing, bridged}): Crossed =>
-      ({kind: "crossing", section: upper.section, t: upper.t, other: lower.section, missing, bridged}))];
+    ...crossings(surface).filter(c => !c.bridged || c.missing > SLACK).map(({upper, lower, missing, depth, bridged, buried}): Crossed =>
+      ({kind: "crossing", section: upper.section, t: upper.t, other: lower.section, missing, depth, bridged, buried}))];
 }
 
 function troubles(plan: Layout) {

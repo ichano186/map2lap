@@ -29,6 +29,7 @@ export type Surface="road"|"kerb"|"grass"|"gravel";
 export interface Mesh {
   name:string; parts:Part[]; matrices?:Float32Array; cells?:InstanceCell[];
   windows?:{id:number;origin:number[]};
+  /** Places of lamps within a fitted shell, each with an optional colour behind it. */
   reflections?:number[][];
   barrier?:boolean; collision?:boolean; surface?:Surface;
 }

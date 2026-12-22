@@ -30,8 +30,9 @@ const RoadSection = memo(function RoadSection({part, strip, index, active, zoom,
   const edge = strip.rows.map(row => coords(row.right)).reverse().join(" ");
   const heading = curveAt(part,.5).direction;
   const angle = Math.atan2(heading.y,heading.x)*180/Math.PI;
-  return <g className={styles.part} data-active={active || undefined} data-warning={strip.tooTight || undefined}>
+  return <g className={styles.part} data-active={active || undefined} data-buried={strip.tunnel || undefined} data-warning={strip.tooTight || undefined}>
     {strip.bridge && <path data-testid="studio-bridge" d={"M"+left+"M"+edge} className={styles.deck} vectorEffect="non-scaling-stroke"/>}
+    {strip.tunnel && <path data-testid="studio-tunnel" d={"M"+left+"M"+edge} className={styles.bore} vectorEffect="non-scaling-stroke"/>}
     <polygon points={left+" "+edge} data-section={index} className={styles.asphalt}/>
     <path d={"M"+left+"M"+edge} className={styles.edges} vectorEffect="non-scaling-stroke"/>
     <polyline points={centre} className={styles.centre} vectorEffect="non-scaling-stroke"/>
@@ -92,8 +93,8 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <g transform={"translate("+tx+" "+ty+") scale("+zoom+")"}>
         {showHeights && heightScale && <HeightBands surface={surface} range={heightScale}/>}
         <EdgeBands strips={model.strips}/>
-        {/* A bridge lies over the road below it. */}
-        {[false,true].flatMap(bridge => road.sections.map((part,i) => surface.parts[i].bridge===bridge &&
+        {/* A tunnel lies under the other road and a bridge over it. */}
+        {[-1,0,1].flatMap(level => road.sections.map((part,i) => Number(surface.parts[i].bridge)-Number(surface.parts[i].tunnel)===level &&
           <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]} index={i} active={i===section} zoom={zoom} width={plan.width}/>))}
         {gripping(tool) && <EdgeGrips strips={model.strips} width={12/zoom}/>}
         {gestures.ink && <Sketch plan={plan} ink={gestures.ink} smoothing={model.smoothing} view={marks}/>}
