@@ -84,6 +84,13 @@ function norway(x:number,z:number,slope:number,seed:number,rib:number) {
   return [1-rock-thin,rock,0,thin];
 }
 
+/** Mown grass near the track and closed woods on the hills (songgp.woods). Pure. */
+function lawn(x:number,z:number,d:number,slope:number,seed:number) {
+  const rock=ease((slope-.85)/.3);
+  const forest=(1-rock)*ease((field(x,z,260,seed+20)+.25*field(x,z,70,seed+21)-.6)/.12)*ease((d-28)/25);
+  return [1-rock-forest,rock,0,forest];
+}
+
 /** Song terrain mask in RGBA order. Rock replaces grass at 38–48 degrees, with scree below
  * and a dark forest floor on sheltered ground. Use the actual Studio shoulders as the datum. Pure. */
 export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32Array,seed:number,
@@ -97,7 +104,7 @@ export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32
     const x=p[3*i],z=p[3*i+2],h=p[3*i+1]-base;
     if (world && world!=="alpine" && isEarth(world)) {
       const up=clamp(normal[3*i+1],.001,1),slope=Math.sqrt(1-up*up)/up;
-      const soil=world==="touge" ? cedar(x,z,d[i],slope,seed) :
+      const soil=world==="grandprix" ? lawn(x,z,d[i],slope,seed) : world==="touge" ? cedar(x,z,d[i],slope,seed) :
         world==="redwood" ? needles(x,z,slope,seed) : world==="norway" ? norway(x,z,slope,seed,crest?.(x,z,d[i]) ?? 0) :
         world==="morocco" ? atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0) : tijuca(x,z,d[i],slope,seed);
       weights.set(soil,4*i);

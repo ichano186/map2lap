@@ -46,6 +46,12 @@ function touge(x:number,z:number,d:number,seed:number) {
   return bank+near+ease((d-150)/390)*(closed*ridges-(1-closed)*95);
 }
 
+/** The open ground and wooded hills of songgp.relief. Pure. */
+function grandprix(x:number,z:number,d:number,seed:number) {
+  const near=ease((d-80)/160)*(16*(field(x,z,240,seed)-.4)+3*(field(x,z,80,seed+1)-.5));
+  return near+ease((d-140)/420)*(25+65*field(x,z,700,seed+2)+22*field(x,z,300,seed+3));
+}
+
 /** songredwood.relief leaves calm, broad clearings near the lane. The coastal
  * hills begin 150 m back and rise over a further 420 m. Pure. */
 function redwood(x:number,z:number,d:number,seed:number) {
@@ -227,10 +233,12 @@ export function generatedHeights(grid:Grid,settings:GeneratedTerrain,coast?:Coas
     for (let j=0,k=0;j<h;j++) for (let i=0;i<w;i++,k++) {
       const x=(x0+i*dx)*stretch,z=(z0+j*dz)*stretch,d=distance(clear[k]);
       values[k]=form==="morocco" ? atlas(x,z,d,seed,flow) : form==="norway" ? fjell(x,z,d,seed) :
-        form==="redwood" ? redwood(x,z,d,seed) : form==="touge" ? touge(x,z,d,seed) : tijuca(x,z,d,seed);
+        form==="redwood" ? redwood(x,z,d,seed) : form==="touge" ? touge(x,z,d,seed) :
+        form==="grandprix" ? grandprix(x,z,d,seed) : tijuca(x,z,d,seed);
     }
     // Norway's gabbro stands at up to 60 degrees.
-    slopes(values,grid,form==="touge" ? pass.steepest : form==="redwood" ? wood.steepest : form==="morocco" ? 1.4 : form==="norway" ? 1.7 : 1.65);
+    // Grand Prix banks stay mowable, as in songgp.STEEPEST.
+    slopes(values,grid,form==="grandprix" ? .5 : form==="touge" ? pass.steepest : form==="redwood" ? wood.steepest : form==="morocco" ? 1.4 : form==="norway" ? 1.7 : 1.65);
   } else values=planet(grid,settings,distance);
   for (let k=0;k<values.length;k++) values[k]=base[k]+values[k]*relief/LANDSCAPES[form].relief;
   if (coast && relief) shoreHeights(grid,values,coast,settings);

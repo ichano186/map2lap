@@ -793,7 +793,7 @@ test("Design is independent of the layout and restores the built choice", async 
     await expect(preview).toContainText(caption);
     await expect(select.locator("optgroup")).toHaveCount(2);
     await expect(select.locator('optgroup[label="Space"] option')).toHaveText(["Alien", "City", "Desert", "Ice", "Jungle", "Lava", "Ocean", "Space"]);
-    await expect(select.locator('optgroup[label="Earth"] option')).toHaveText(["Alpine", "Amalfi", "Favelas", "Ha Long", "Morocco", "Norway", "Redwood", "Touge"]);
+    await expect(select.locator('optgroup[label="Earth"] option')).toHaveText(["Alpine", "Amalfi", "Favelas", "Grand Prix", "Ha Long", "Morocco", "Norway", "Redwood", "Touge"]);
     const length = page.getByRole("slider", {name: /length$/});
     const lanes = page.getByRole("slider", {name: "Lanes", exact: true});
     await expect(length).toHaveAttribute("min", "100");

@@ -18,6 +18,8 @@ APPROACH = 300.
 STRAIGHT, INSIDE = (4., 12.), (8., 30.)
 # The outside of a fast bend, metres more for each km/h lost under braking, and the widest bed.
 FAST, PER_KMH, WIDEST = 25., .25, 60.
+# Share of the free ground between two legs of the track that both may use up to the barrier. The rest is a service road.
+SHARE = .85
 # Metres of width per metre of road. The barrier runs on while the road turns away, and returns at a shallow angle
 # (16 degrees), so that a car slides along it.
 OPENING, CLOSING = .5, 1/3.5

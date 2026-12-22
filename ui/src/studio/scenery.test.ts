@@ -201,6 +201,7 @@ test("every world uses its detailed song scenery including secondary landmarks, 
     morocco:"medina:azure medina:tower3 medina:pergola souk:produce souk:ceramics souk:fountain",
     norway:"norway:church norway:cottagea norway:boulders1 norway:rack tree/norway_spruceb tree/norway_birch",
     redwood:"tree/redwood_a tree/redwood_fern redwood:trunka redwood_life:diner redwood_elk:elkstand",
+    grandprix:"tree/spruce tree/fir",
     touge:"tree/fir tree/maple touge:tofu touge:shrine touge:torii touge:coupea touge:mirror touge:drinks",
     city:"tenements#4 shophouses#4 towers#3",
     space:"orbit/station orbit/monolith orbital:geode orbital:wheel orbit/rock3",
@@ -349,6 +350,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
     norway:["norway_pitlane:pair","norway_pitwall","norway_pitstand","norway_gate:startleg","norway_gate:startbeam","norway_gate:finishsign"],
     morocco:["medina:garage","medina:racegate","streets:sconce"],
     redwood:["redwood_pitlane:pair","redwood_pitwall","redwood_pitstand","redwood_gate:startleg","redwood_gate:finishbeam"],
+    grandprix:["pitlane:pair","jet:case","jet:rotor"],
     touge:["touge:garage","touge:gatepost","touge:gatespan"],
     ice:["glacier:mount","glacier:rotor","jet:rotor"],
     alien:["jet:case","jet:rotor"],
@@ -373,7 +375,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
       expect(carrier.h).toBeCloseTo(16);
       expect(cradle.slice(0,3).map(p=>Math.round(p.x-carrier.x))).toEqual([-18,0,18]);
     }
-    if (!["alpine","amalfi","favelas","halong","morocco","norway","redwood","touge"].includes(world)) {
+    if (!["alpine","amalfi","favelas","grandprix","halong","morocco","norway","redwood","touge"].includes(world)) {
       expect(items.filter(i=>i.key==="jet:rotor")).toHaveLength(4);
     }
     if (world==="ice") {

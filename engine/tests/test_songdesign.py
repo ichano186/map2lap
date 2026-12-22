@@ -22,7 +22,7 @@ class SongDesign(unittest.TestCase):
         self.assertEqual(songmars.PLANETS, ("lava", "alien", "desert", "jungle", "ocean", "ice"))
         self.assertEqual(tuple(songmars.LANDSCAPES)[:len(songmars.PLANETS)], songmars.PLANETS)
         self.assertEqual(songtrack.resolve_design("route", "song", "auto"), "space")
-        self.assertEqual(set(songscenery.DAYLIGHT), {"alpine", "amalfi", "favelas", "halong", "morocco", "norway", "redwood", "touge"})
+        self.assertEqual(set(songscenery.DAYLIGHT), {"alpine", "amalfi", "favelas", "grandprix", "halong", "morocco", "norway", "redwood", "touge"})
         for value in (None, {}, "__proto__", "../outside", "constructor"):
             with self.assertRaises(ValueError):
                 songtrack.resolve_design("circuit", "song", value)

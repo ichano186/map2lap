@@ -16,7 +16,7 @@ from app import version
 from scenery import gates
 from track import (kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefarm, songalpinepaving, songalpinepit, songamalfi, songamalfiroad,
                    songahead, songaquarium, songasfalto, songbarriers, songbuild, songcassette, songcity, songcourse,
-                   songdeck, songdesert, songdesign, songfavelas, songfrontages, songhalong, songhalongroad, songjet, songjungle, songline, songmars, songmasonry, songmorocco,
+                   songdeck, songdesert, songdesign, songfavelas, songfrontages, songgp, songgprunoff, songhalong, songhalongroad, songjet, songjungle, songline, songmars, songmasonry, songmorocco,
                    songnorway, songnorwaycoast, songnorwaypit, songnorwayroad, songnorwayside,
                    songorbit, songpit, songpresets, songrace, songredwood, songredwoodlife, songredwoodpit,
                    songredwoodroad, songredwoodside, songroute, songrunoff, songscenery, songstructures,
@@ -221,6 +221,10 @@ def surfaces(scene):
         # infer grass from the default WAV even on a visibly sandy shoulder.
         return make_track_folder.SURFACES_TEMPLATE.format(
             gravel_wav="sand.wav", gravel_dirt="DIRT_ADDITIVE=1\n_EXT_SURFACE_TYPE=SAND")
+    if gravel == "trap":
+        # Kunos' SAND, the loose stones beside its own circuits: five times the drag of the usual gravel.
+        head, mark, rest = make_track_folder.SURFACES.partition("KEY=GRAVEL\n")
+        return head+mark+rest.replace("FRICTION=0.75\nDAMPING=0.02", "FRICTION=0.8\nDAMPING=0.1", 1)
     return make_track_folder.SURFACES
 
 
@@ -388,7 +392,12 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             pit = songpit.PitLane(perimeter, circuit)
             axis, edge = perimeter[:, 1], perimeter[:, 2]-perimeter[:, 1]
             field = None if terrain == "city" else songscenery.FIELD if circuit else songroute.fields(axis, edge)
-            racing_shoulder = None
+            racing_shoulder = ease = run = None
+            if terrain == "grandprix":
+                ease = songgp.EASE
+                run = songgprunoff.plan(pit, songroute.fields(axis, edge, songgprunoff.WIDEST, songgprunoff.SHARE,
+                                                              circuit), seed)
+                field = run.width
             if world or circuit:
                 songbuild.checkpoint()
                 layout = songstructures.tunnel_layout(pit.deck, circuit, pit, field)
@@ -418,7 +427,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             if structure == "canopy":
                 zones = songjungle.stretches(layout)
                 field = songjungle.runoff(pit.deck.distance, field, zones, pit)
-            left, right = songscenery.field_edges(axis, edge, pit.width(pit.deck.distance), field)
+            left, right = songscenery.field_edges(axis, edge, pit.width(pit.deck.distance), field, ease)
             # Planets share the physical kerb paint with their barriers.
             if circuit:
                 racing_shoulder = partial(songmars.shoulder, pit, len(materials), submerged=structure == "aquarium",
@@ -428,6 +437,8 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                     materials.append(paint)
                     textures.append(sheet)
             effects, plan = [], coastline
+            if run:
+                plan["runoff"] = run
             if scene in songmars.CLIFF_WORLDS:
                 plan["step"] = step
             if terrain == "redwood":
@@ -465,7 +476,8 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                                                          circuit=circuit, pit=pit,
                                                          base_lanes=usual if changing_width else None,
                                                          preset=preset, field=field, racing_shoulder=racing_shoulder,
-                                                         world=fixtures_world, seed=seed, effects=effects)
+                                                         world=fixtures_world, seed=seed, effects=effects,
+                                                         ease=ease)
             materials.extend(lights)
             # Cave walls and outcrops share the same packed blue ice.
             if structure == "glacier":
@@ -481,7 +493,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             if daylight:
                 builder = {"alpine": songalpinepit, "medina": songmorocco, "beco": songfavelas,
                            "halong": songhalong, "amalfi": songamalfi, "norway": songnorwaypit, "redwood": songredwoodpit,
-                           "touge": songtougeside}[recipe["pit"]]
+                           "touge": songtougeside, "grandprix": songgp}[recipe["pit"]]
                 fixtures, swatches, garages = builder.fittings(pit, len(materials), by_name["music_pit_paint"])
                 songalpinepaving.lay(root.children, pit)
                 songalpine.lay_flat(root.children)
@@ -552,6 +564,11 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                     textures.extend(item for item in swatches if item[0] not in known)
                     root.children.extend(buildings)
                 config += songnorwayside.lights(pit, plan)
+            if terrain == "grandprix":
+                say(songgp.write(folder/"extension", plan))
+                config += songgp.CONFIG
+                bends = [c for c in run.corners if (c.approach-c.slowest)*3.6 > 80.]
+                say(f"Run-off: {len(run.corners)} corners, {len(bends)} hard stops, up to {run.width.max():.0f} m wide")
             if terrain == "redwood":
                 extension = folder/"extension"
                 say(songredwood.write(extension, plan))
@@ -630,12 +647,15 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                     root.children.extend(songjet.start_lights(folder/"data", materials))
                     scripts.append("map2lap_jet.lua")
                 options = dict(tile=tile, dampness=songasfalto.DAMPNESS, warning="DEVAGAR") if street else {}
+                if terrain == "grandprix":
+                    # A race track announces its corners with boards beside the road.
+                    options["warning"] = None
                 patches = songwear.write(folder/"extension", vertices.reshape(-1, 3, 3), uv, panels, pitch, d,
                                          analysis, kind, setting, wet=wet, enamel=not daylight,
                                          **options)
                 scripts.append("map2lap_roadwear.lua")
                 say(f"Road wear: {sum(p.kind != 'slow' for p in patches)} patches, "
-                    f"{len({p.start for p in patches if p.kind == 'slow'})} {options.get('warning', 'SLOW')}")
+                    f"{len({p.start for p in patches if p.kind == 'slow'})} {options.get('warning', 'SLOW') or 'words'}")
             for name_lua in scripts:
                 player = Path(__file__).with_name(name_lua)
                 (folder / "extension" / player.name).write_bytes(player.read_bytes())
