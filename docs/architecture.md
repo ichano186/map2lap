@@ -109,6 +109,10 @@ Environment switches are read on the Python side and enter the cache key. The pa
   (`track/codedeps.py` reads them from the source) and the photo folders these name, so moving a house keeps every
   road. A server older than the code on disk keeps nothing made with the edited modules. Tests and tools work without
   the cache unless they open `songcache.keeping()`.
+- **Painted ahead:** when textures of a daylight design are missing, `track/songahead.py` lets up to the CPU setting's
+  number of processes paint them while the build shapes the land. They only fill the cache; the build waits for the one
+  it needs (`songcache._turn`) and makes whatever the lists in `songahead` lack. Add a design's slow textures and trees
+  there. Stop ends the helpers at once.
 - `tools/measure.py` builds leave a trace in `out/trace/<track>` (`buildtrace.py`).
 - To prove a refactoring changes nothing: `tools\compare_parts.py save before`, the change,
   `tools\measure.py --all --build`, `tools\compare_parts.py compare before`.

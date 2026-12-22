@@ -11,6 +11,7 @@ from track import parallel
 _check = ContextVar("song_build_check", default=None)
 _pool = ContextVar("song_build_pool", default=None)
 _share = ContextVar("song_build_share", default=None)
+_ahead = ContextVar("song_build_ahead", default=False)
 
 
 @contextmanager
@@ -44,10 +45,11 @@ def workers(count, log=print):
         yield
         return
     pool = ThreadPoolExecutor(max_workers=count - 1, thread_name_prefix="Song scenery")
-    token = _pool.set((pool, count - 1, log))
+    token, ahead = _pool.set((pool, count - 1, log)), _ahead.set(False)
     try:
         yield
     finally:
+        _ahead.reset(ahead)
         _pool.reset(token)
         pool.shutdown(wait=True, cancel_futures=True)
 
@@ -59,11 +61,16 @@ def _run(check, task):
         return task()
 
 
+def painted_ahead():
+    """From here on background waits until its result is asked for: other processes paint it (songahead)."""
+    _ahead.set(True)
+
+
 def background(fn, *args):
     """Return a callable for the result of fn(*args), evaluated on demand in a serial build."""
     task = partial(fn, *args)
     state = _pool.get()
-    if state is None:
+    if state is None or _ahead.get():
         return task
     pool, _, _ = state
     return pool.submit(_run, _check.get(), task).result

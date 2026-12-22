@@ -71,7 +71,6 @@ def _dds(pixels, calm):
 
 
 @lru_cache(maxsize=len(SCANS))
-@songcache.stored
 def _maps(world):
     """Build the selected pair of maps only for a world with visible retaining walls."""
     source, rows = SCANS[world]
@@ -89,6 +88,7 @@ def _maps(world):
     return _dds(colour, songalpine.CALM), _dds((normal + 1.0) * 127.5, 0.75)
 
 
+@songcache.stored
 def finish(world):
     """Return one daylight masonry material and its two named DDS maps for world."""
     name = world + "_masonry"

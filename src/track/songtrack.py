@@ -15,8 +15,8 @@ from PIL import Image, ImageDraw
 from app import version
 from scenery import gates
 from track import (kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefarm, songalpinepaving, songalpinepit, songamalfi, songamalfiroad,
-                   songaquarium, songasfalto, songbarriers, songbuild, songcassette, songcity, songcourse,
-                   songdeck, songdesert, songdesign, songfavelas, songfrontages, songhalong, songhalongroad, songjet, songjungle, songline, songmars, songmorocco,
+                   songahead, songaquarium, songasfalto, songbarriers, songbuild, songcassette, songcity, songcourse,
+                   songdeck, songdesert, songdesign, songfavelas, songfrontages, songhalong, songhalongroad, songjet, songjungle, songline, songmars, songmasonry, songmorocco,
                    songnorway, songnorwaycoast, songnorwaypit, songnorwayroad, songnorwayside,
                    songorbit, songpit, songpresets, songrace, songredwood, songredwoodlife, songredwoodpit,
                    songredwoodroad, songredwoodside, songroute, songrunoff, songscenery, songstructures,
@@ -301,7 +301,7 @@ def build_song(analysis, title, output, kind="route", setting=None, mixed_lanes=
     count = songbuild.limit() if scene in songmars.CLIFF_WORLDS else 1
     if count > 1:
         say(f"Scenery using up to {count} threads")
-    with songbuild.workers(count, say):
+    with songbuild.workers(count, say), songahead.helpers():
         return _write(rows, title, output, racing=True, seed=seed, scene=scene, kind=kind, setting=setting, lanes=lanes,
                       mixed_lanes=mixed_lanes, analysis=analysis, preset=preset, step=step, say=say, design=design,
                       profile=profile, curviness=curviness)
@@ -356,19 +356,18 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             # Reserve the deck slots before terrain or pit materials are numbered. None of the
             # road atlases depends on the path taken by the song.
             paving_source = {"norway": songnorwayroad, "redwood": songredwoodroad}.get(terrain)
-            if street:
-                roads = [songbuild.background(songasfalto.material, k, panels, pitch)
-                         for k in range(len(songasfalto.NAMES))]
-            elif coast:
-                roads = [songbuild.background(coast.material, k, panels, pitch)
-                         for k in range(len(coast.NAMES))]
+            if street or coast:
+                source = coast or songasfalto
+                painted = [(source.material, (k, panels, pitch)) for k in range(len(source.NAMES))]
             elif paving_source:
-                roads = [songbuild.background(paving_source.material, k, panels) for k in range(len(paving_source.NAMES))]
+                painted = [(paving_source.material, (k, panels)) for k in range(len(paving_source.NAMES))]
             else:
-                deck_paint = songtouge.road_material if terrain == "touge" else songalpine.road_material
-                roads = [songbuild.background(deck_paint, panels)]
-            floor = paving_source.pit_material if paving_source else songalpinepaving.material
-            paving = songbuild.background(floor, "music_pit_asphalt")
+                painted = [((songtouge if terrain == "touge" else songalpine).road_material, (panels,))]
+            floor = (paving_source.pit_material if paving_source else songalpinepaving.material), ("music_pit_asphalt",)
+            if songahead.begin(scene, [floor, *painted, (songmasonry.finish, (scene,))]):
+                songbuild.painted_ahead()
+            roads = [songbuild.background(make, *args) for make, args in painted]
+            paving = songbuild.background(floor[0], *floor[1])
             materials, textures = [None]*len(roads), []
         else:
             material, texture = _road_material(racing, panels, cassettes=preset.space_structures, wet=wet)

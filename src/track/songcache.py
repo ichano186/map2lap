@@ -7,6 +7,7 @@ keeping(), as tests replace constants.
 """
 
 from contextlib import contextmanager
+import errno
 import functools
 import hashlib
 from importlib.metadata import PackageNotFoundError, version
@@ -15,9 +16,17 @@ from pathlib import Path
 import pickle
 import sys
 import threading
+import time
 import zlib
 
+try:
+    import fcntl
+except ImportError:             # (Windows)
+    fcntl = None
+    import msvcrt
+
 from app.paths import ROOT
+from track import songbuild
 from track.codedeps import Code
 
 FOLDER = Path(ROOT, "cache", "song-textures")
@@ -30,7 +39,7 @@ PHOTOS = ("textures", "music", "alpine-trees", "bushes", "deciduous-trees", "fon
 _folder = None                  # of the running builds; None: nothing is kept
 _edited = frozenset()           # modules and photo folders that changed on disk since this process read them
 _users, _guard = 0, threading.Lock()
-_inside = threading.local()     # depth of the marked functions this thread is in
+_inside = threading.local()     # depth 1: this thread is inside a marked function
 
 
 def photos(root):
@@ -128,40 +137,108 @@ def _write(file, result):
             pass
 
 
+def _held(handle):
+    """Take the lock on an open file if it is free: whether it is ours now. It ends with the file or the process."""
+    try:
+        if fcntl:
+            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        else:
+            msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+        return True
+    except OSError as error:
+        # A disk without locks lets two processes paint the same picture, which is only slower.
+        return error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK)
+
+
+@contextmanager
+def _turn(folder, file):
+    """Wait until no other process or thread makes file. Files share 4096 locks, so a thread may hold only one."""
+    try:
+        Path(folder, "locks").mkdir(parents=True, exist_ok=True)
+        handle = open(Path(folder, "locks", file.name[:3]), "ab")
+    except OSError:
+        yield
+        return
+    with handle:
+        while not _held(handle):
+            songbuild.checkpoint()
+            time.sleep(.02)
+        yield
+
+
 def stored(make):
     """Mark a pure function whose results a build keeps on disk. An lru_cache goes outside of it."""
+    return _marked(make, False)
+
+
+def prepared(make):
+    """Mark a function that only calls stored ones: they are kept each for itself, and here just that it has run."""
+    return _marked(make, True)
+
+
+def _marked(make, parts):
+    """See stored and prepared (parts)."""
     name = f"{make.__module__}.{make.__qualname__}"
 
     @functools.lru_cache(maxsize=1)
     def basis():
         return depends(make.__module__, make.__qualname__)
 
-    @functools.wraps(make)
-    def kept(*args, **options):
-        folder = _folder
-        if folder is None or (needs := basis()) is None or needs[1] & _edited:
-            return make(*args, **options)
+    def place(args, options):
+        """The file for these arguments, or None when nothing is kept."""
+        if _folder is None or (needs := basis()) is None or needs[1] & _edited:
+            return None
         key = hashlib.sha256(needs[0]+name.encode()+b"\0")
         try:
             _feed(key, args)
             _feed(key, sorted(options.items()))
         except TypeError:
+            return None
+        return _folder/key.hexdigest()[:2]/key.hexdigest()
+
+    @functools.wraps(make)
+    def kept(*args, **options):
+        file = place(args, options)
+        if file is None:
             return make(*args, **options)
-        file = folder/key.hexdigest()[:2]/key.hexdigest()
         result = _read(file)
-        if result is None:
-            depth = getattr(_inside, "depth", 0)
-            _inside.depth = depth+1
-            try:
-                result = make(*args, **options)
-            finally:
-                _inside.depth = depth
-            # Inside another marked function only the outer result is read again.
-            if not depth:
+        if result is not None:
+            return result
+        if parts:
+            make(*args, **options)
+            _write(file, True)
+            return True
+        # Inside another marked function only the outer result is read again.
+        if getattr(_inside, "depth", 0):
+            return make(*args, **options)
+        with _turn(file.parent.parent, file):
+            result = _read(file)        # (made while this one waited)
+            if result is None:
+                _inside.depth = 1
+                try:
+                    result = make(*args, **options)
+                finally:
+                    _inside.depth = 0
                 _write(file, result)
         return result
-    kept.kept = True
+
+    def missing(*args, **options):
+        """Whether a build keeps this result and does not have it yet."""
+        file = place(args, options)
+        return file is not None and not file.is_file()
+    kept.kept, kept.missing = True, missing
     return kept
+
+
+def folder():
+    """Where the running build keeps its results, or None."""
+    return _folder
+
+
+def join(place):
+    """In a helper process: read and keep under place for as long as it lives."""
+    global _folder, _edited
+    _folder, _edited = Path(place), frozenset(edited())
 
 
 def edited():
@@ -193,7 +270,7 @@ def _trim(root, limit):
     """Remove the longest unused results under root above limit bytes. Those of older code are never read again, so they
     go first."""
     files = []
-    for file in root.glob("*/*"):
+    for file in root.glob("??/*"):
         try:
             state = file.stat()
             files.append((state.st_mtime_ns, state.st_size, file))

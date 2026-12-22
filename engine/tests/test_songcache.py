@@ -3,7 +3,9 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import numpy as np
@@ -30,7 +32,7 @@ class SongCacheTest(unittest.TestCase):
         return kn5.Material("paint", "ksPerPixel", 0, 0, 0, [], []), [("paint.dds", bytes(1000))], np.arange(3)
 
     def entries(self):
-        return sorted(p for p in self.root.rglob("*") if p.is_file())
+        return sorted(p for p in self.root.glob("??/*") if p.is_file())
 
     def test_a_texture_is_made_once_and_read_after(self):
         with songcache.keeping(self.root):
@@ -101,6 +103,33 @@ class SongCacheTest(unittest.TestCase):
                 self.paint("rock"), self.paint("rock")
         self.assertEqual((len(self.made), len(self.entries())), (5, 1))
 
+    def test_two_that_want_the_same_picture_paint_it_once(self):
+        started, going = threading.Event(), threading.Event()
+
+        def slow(name):
+            self.made.append(name)
+            started.set()
+            going.wait(10.)
+            return name+"!"
+        paint = songcache.stored(slow)
+        with songcache.keeping(self.root), ThreadPoolExecutor(2) as pool:
+            first = pool.submit(paint, "rock")
+            started.wait(10.)
+            second = pool.submit(paint, "rock")
+            going.set()
+            self.assertEqual((first.result(10.), second.result(10.)), ("rock!", "rock!"))
+        self.assertEqual(self.made, ["rock"])
+
+    def test_a_prepared_function_keeps_each_part_for_itself(self):
+        both = songcache.prepared(lambda: (self.paint("one"), self.paint("two")))
+        self.assertFalse(both.missing())        # (outside a build nothing is kept)
+        with songcache.keeping(self.root):
+            self.assertTrue(both.missing() and self.paint.missing("one"))
+            both(), both()
+            self.assertFalse(both.missing() or self.paint.missing("one") or self.paint.missing("two"))
+            self.paint("two")
+        self.assertEqual(len(self.made), 2)
+
     def test_the_longest_unused_go(self):
         with songcache.keeping(self.root):
             for name in ("one", "two", "three"):
@@ -158,9 +187,9 @@ def odd(kind): return "assets", kind
         from scenery import treefx
         from track import (songalpine, songalpinepaving, songamalfiroad, songasfalto, songcliffs, songground, songhalongkit, songhalongroad,
                            songmasonry, songnorwayroad, songredwoodroad)
-        for part in (treefx.bin_bytes, treefx.without_spots, songalpine.mipped, songalpine._graded, songalpine.road, songalpine._tinted,
+        for part in (treefx.bin_bytes, treefx.without_spots, songalpine.mipped, songalpine._graded, songalpine.road, songalpine.road_material, songalpine._tinted,
                      songalpinepaving.material, songhalongroad.material, songamalfiroad.material, songasfalto.material, songasfalto.shoulder,
-                     songcliffs._maps, songground._tiles, songhalongkit._skin, songmasonry._maps, songnorwayroad.material,
+                     songcliffs._maps, songground._tiles, songhalongkit._skin, songmasonry.finish, songnorwayroad.material,
                      songnorwayroad.pit_material, songredwoodroad.material, songredwoodroad.pit_material):
             while part is not None and not getattr(part, "kept", False):
                 part = getattr(part, "__wrapped__", None)

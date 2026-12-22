@@ -7,7 +7,7 @@ from functools import lru_cache
 import numpy as np
 
 from scenery import treefx
-from track import (obj_to_kn5, songalpine as mountain, songalpinefarm, songasfalto, songbuild, songdesign, songmasonry, songorbit,
+from track import (obj_to_kn5, songalpine as mountain, songalpinefarm, songasfalto, songbuild, songcache, songdesign, songmasonry, songorbit,
                    songretaining, songscenery, songstructures, songtougesites)
 
 STEEPEST = 1.15  # Volcanic slopes under forest: about 49 degrees before the soil slides.
@@ -118,6 +118,7 @@ def _road(panels):
     return mountain.road(panels, centre=(YELLOW, (16., 16.)), shade=SHADE)
 
 
+@songcache.stored
 def road_material(panels):
     """The deck's material "song_road" with dark asphalt and the yellow centre line. Pure."""
     return mountain.road_material(panels, _road(panels))

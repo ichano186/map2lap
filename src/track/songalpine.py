@@ -1252,6 +1252,7 @@ def edge_inset(uv, strips, panels, lane=4.):
     return result.reshape(-1, 2)
 
 
+@songcache.stored
 def road_material(panels, atlas=None):
     """The Alpine deck's KN5 material "song_road" with its atlas: (material, [(name, bytes), ...]). Pure.
 
