@@ -1,4 +1,4 @@
-import {gates,pits,worldIds,worlds,type Kind,type SongDesign} from "../designCatalog";
+import {gates,pits,tijuca,worldIds,worlds,type Kind,type SongDesign} from "../designCatalog";
 
 export type {Kind};
 export interface ModelSize {
@@ -36,6 +36,15 @@ function scenery(world:SongDesign) {
 }
 export const SCENERY=Object.fromEntries(worldIds.map(id=>[id,scenery(id)])) as Record<SongDesign,ReturnType<typeof scenery>>;
 
+/** The two broadleaf scans are already in the Alpine kit. All other species
+ * use their original TreeFX names for the kit, the switches and export. Pure. */
+export const treeKey=(role:string)=>"tree/"+role.replace(/^alpine_/,"");
+export function forestModels(world:SongDesign) {
+  if (world==="favelas") return [...tijuca.canopy,...tijuca.understory].map(([role])=>treeKey(role));
+  if (world==="morocco") return ["atlas_date","atlas_dateb","olive","acacia","dry_shrub"].map(treeKey);
+  return [];
+}
+
 export function railModel(key:string,world:SongDesign) {
   return key===SCENERY[world].rail || key.startsWith("barriers:") || key===pits[worlds[world].pit].wall;
 }
@@ -52,5 +61,6 @@ export function worldModels(world:SongDesign) {
     if (roles) for (const role of roles) keys.add("wasteland:"+role);
   }
   for (const key of [side,work,stand,lamp]) if (key) keys.add(key);
+  for (const key of forestModels(world)) keys.add(key);
   return keys;
 }

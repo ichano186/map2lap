@@ -63,8 +63,9 @@ landscape beneath the drawing with five-metre contours.
   of the road edges. Under the pavement, the bed uses the lower diagonal of each banked quad. It sits at
   least 12 cm below the guide rows, with extra clearance for short dips. This is a continuous ground surface.
   Crossings at different levels still need separate bridge geometry.
-- `terrain.worker.ts` is bundled into Studio for offline use. A change to the road or terrain width rebuilds the
-  triangulation. Other terrain controls reuse it and change the heights. `ui/src/editor/scene/studioTerrain.ts`
+- `terrain.worker.ts` is bundled into Studio for offline use. Changes to the road, terrain source, generated
+  world, pit outline or width rebuild the triangulation. Other terrain controls reuse the sample sites.
+  `ui/src/editor/scene/studioTerrain.ts`
   keeps the latest pending edit while the worker is busy and owns the WebGL geometry and materials.
 
 ## Fast Design
@@ -74,6 +75,37 @@ the roadside switch and an optional `hidden` list. Older layouts show all groups
 undo, draft storage, layout files and export. The centreline, profile, banking and terrain controls stay editable.
 Shuffling changes the scenery seed independently of the landscape.
 
+**Keep terrain** uses the manual `terrain` recipe, including for projects saved before terrain generation.
+**Generate terrain** is available for every design. `fastDesign.generated` holds the active world's settings
+and an enabled flag. `chooseWorld` carries the mode across a switch and keeps the other recipes once each in
+`fastDesign.savedTerrains`. `terrainFor` selects only the matching enabled recipe. Switching back restores
+the manual terrain. Removing the design also leaves that recipe intact. The browser rebuilds the landscape
+from the road edges, including any pit apron, without changing the layout, elevation keys or banking.
+
+- `alpine.ts` adapts the Song Route mountainside and Alpine relief to the Studio mesh. A coarse height field
+  interpolates the authored road levels. Meadows extend to 120 m, then ridges, erosion channels and limestone
+  steps rise beyond them. The default margin is 600 m. The seeded fields use world coordinates and the grid
+  coarsens for long routes. This is a browser implementation with its own sampling and random sequence.
+- `worldRelief.ts` builds the Tijuca domes, High Atlas and sand waves, the five cliff planets, the reef and
+  basin in Ocean and the stepped city districts. `terrainCliffs.ts` refines steep faces before `terrainSkin.ts`
+  computes the earth layers. The final triangle normals and soil weights control slope and vegetation.
+  `planetColours.ts` uses the relief fields to locate salt, molten seams, ice fractures and fungal growth.
+  The preview, AC diffuse map and Blender vertex colours combine those tones with the full-sized detail tiles.
+- `spaceDeck.ts` follows both verges around the pit and end caps. A separate ring of samples keeps the
+  space between parallel stretches open even across long circuits. The hull is visual only.
+  `orbitScenery.ts` uses the local deck level to place the belt. Its radius and height control the asteroids.
+- `alpineScenery.ts` fits farm walls to meadows, livestock to gentle grass and conifers to forest floor.
+  `townScenery.ts` fits street fronts to chords of the banked edges. City uses a shared district field for
+  the mix of shops and flats and the skyline behind them. Each grid lot is considered once, including
+  between return legs. The two overpass wings reserve space for their full width along every tunnel.
+  Upper Morro homes face downhill in groups of up to three, each with its own foundation.
+  `medinaScenery.ts` fits paired stalls to their shops, a second street row behind them and date groves
+  on the approach. Hill villages grow out from high kasbahs. House plots are tested against the terrain
+  along each wall and against neighbouring rotated footprints in `scenerySites.ts` and `scenery.ts`.
+  `jungleScenery.ts` fills forest clearings and shaded slopes.
+  `planetScenery.ts` and `oceanScenery.ts` check distance bands against the nearest part of the layout.
+  A fish school shares a heading and clears the highest terrain or road under it as a group.
+  Manual terrain retains its original placement rules.
 - [Shared designs](music.md#shared-designs) supply both choosers, kit roles, dimensions and spacing.
   `sceneryCatalog.ts` expands the authored variants and collects the dependencies for both offline workers.
   `designLayers.ts` groups objects by subject, independently of how they are placed. A cactus on a rocky
@@ -89,8 +121,9 @@ Shuffling changes the scenery seed independently of the landscape.
   The placement budget reserves room for the pavement, terrain and each distinct full-size surface scan.
 - The UI build runs `tools/studio_scenery.py --export` once. The preview and export workers share a compressed
   model catalogue and a separate collection of original-size WebP sheets. Both use the Library's asset and paint
-  lookup, indexed triangles, authored normals and UVs, and the highest authored tree detail. Neither the layout
-  nor the Library holds another copy. `workerKit.ts` slices the packed images on demand.
+  lookup, indexed triangles, authored normals and UVs, and the highest authored tree detail. Rio and Atlas
+  plants come from the Song TreeFX sources at their original trunk pivots. The two broadleaf scans share
+  the Alpine meshes. `workerKit.ts` slices packed images on demand.
 - `sceneryBatches.ts` groups transforms by layer, model and 256 m cell. The preview keeps contact shadows for
   each layer. Toggling vegetation or buildings changes batch visibility and recombines shadows locally. Edits to
   the road, terrain or fitted structures go through the terrain worker.

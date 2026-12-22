@@ -1,5 +1,5 @@
 import {board} from "../designSigns";
-import {colours,panorama} from "../terrainPalette";
+import {colours,panorama,PLANET_DETAIL} from "../terrainPalette";
 import {shader,textureKey} from "./kn5";
 import {maskPng} from "./mask";
 import type {Kit, Scene, Textures} from "./scene";
@@ -43,7 +43,7 @@ const clamp=(t:number)=>Math.max(0,Math.min(1,t));
  * The shorter axis follows the aspect ratio so a long route spends pixels along the road. */
 async function landscape(scene:Scene,result:Textures) {
   const {bounds:{x0,x1,z0,z1},shadows,distances,plan}=scene;
-  const {position,uv,indices:t,normal,weights,material}=scene.meshes[1].parts[0];
+  const {position,uv,indices:t,normal,weights,material,tint}=scene.meshes[1].parts[0];
   const palette=colours[plan.fastDesign?.world ?? "plain"].map(rgb=>[rgb>>16,(rgb>>8)&255,rgb&255]);
   // Resolve the shoulder at about half a metre on ordinary circuits, bounded at 4 megapixels.
   const scale=Math.min(2,2048/Math.max(x1-x0,z1-z0));
@@ -78,6 +78,13 @@ async function landscape(scene:Scene,result:Textures) {
       const noise=grain(x,y), shade=shadows.pixels[Math.floor(y*shadows.height/h)*shadows.width+Math.floor(x*shadows.width/w)];
       const offset=(y*w+x)*4;
       if (material.layers) {
+        if (tint) {
+          const light=(1-shade/255)*(1+.07*noise);
+          for (let j=0;j<3;j++) {
+            pixels[offset+j]=light*(u*tint[4*a+j]+v*tint[4*b+j]+r*tint[4*c+j]);
+          }
+          continue;
+        }
         if (mask && weights) {
           for (let j=0;j<4;j++) {
             mask[offset+j]=Math.round(255*clamp(u*weights[4*a+j]+v*weights[4*b+j]+r*weights[4*c+j]));
@@ -106,14 +113,19 @@ async function landscape(scene:Scene,result:Textures) {
 }
 
 /** A scan's green channel points down in DirectX (AC) and up in glTF. Retain the original leaf alpha. */
-async function sheet(encoded:Blob,invertGreen:boolean) {
+async function sheet(encoded:Blob,invertGreen:boolean,detail=false) {
   const image=await createImageBitmap(encoded);
   const g=canvas(image.width,image.height);
   g.drawImage(image,0,0);
   image.close();
-  if (invertGreen) {
+  if (invertGreen || detail) {
     const data=g.getImageData(0,0,g.canvas.width,g.canvas.height);
-    for (let i=1;i<data.data.length;i+=4) data.data[i]=255-data.data[i];
+    if (invertGreen) for (let i=1;i<data.data.length;i+=4) data.data[i]=255-data.data[i];
+    // Keep every texel. The macro field in AC and the vertex colours in glTF
+    // multiply this detail scan exactly as in the Studio shader.
+    if (detail) for (let i=0;i<data.data.length;i+=4) for (let j=i;j<i+3;j++) {
+      data.data[j]=mix(255,data.data[j],PLANET_DETAIL);
+    }
     g.putImageData(data,0,0);
   }
   return png(g);
@@ -136,12 +148,12 @@ export async function textures(scene:Scene,kit:Kit,ac:boolean) {
     g.fillRect(32,32,32,32);
     result.set("timing",await png(g));
   }
-  for (const mesh of scene.meshes) for (const {material} of mesh.parts) {
+  for (const mesh of scene.meshes) for (const {material,tint} of mesh.parts) {
     if (material.layers || material.normalMap) {
       for (const key of Object.values(shader(material).maps)) {
         if (result.has(key)) continue;
         result.set(key,key==="flat_normal" ? maskPng(1,1,Uint8Array.of(128,128,255,255))
-          : await sheet(kit.sheets[key],!ac && key===material.normalMap));
+          : await sheet(kit.sheets[key],!ac && key===material.normalMap,!!tint && key===material.layers?.tiles[0].texture));
       }
       continue;
     }
@@ -152,7 +164,7 @@ export async function textures(scene:Scene,kit:Kit,ac:boolean) {
     } else if (key==="lens") {
       result.set(key,maskPng(1,1,Uint8Array.of(70,8,8,255)));
     } else if (material.texture) {
-      result.set(key,await sheet(kit.sheets[key],false));
+      result.set(key,await sheet(kit.sheets[key],false,!!tint));
     } else if (ac) {
       const g=canvas(4,4);
       const rgb=material.colour!.slice(0,3).map(v=>Math.round(255*Math.pow(v,1/2.2)));

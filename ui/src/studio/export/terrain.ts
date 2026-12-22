@@ -1,13 +1,12 @@
-import type {TerrainSites} from "../terrain";
-import type {ShapedLand} from "../terrainCliffs";
-import {layerWeights,normals,type SurfaceTile,type TerrainSkin} from "../terrainSkin";
+import type {shapeTerrain,TerrainSites} from "../terrain";
+import {normals,type SurfaceTile,type TerrainSkin} from "../terrainSkin";
 import type {Part} from "./scene";
 
-interface Top {position:Float32Array; normal:Float32Array}
+interface Top {position:Float32Array; normal:Float32Array;tint?:Uint8Array}
 
 /** Upright scans follow the dominant side of a wall. Duplicate a vertex only where
  * projection changes, with exactly the same normal and position on both sides. Pure. */
-function tiled({position:p,normal:n}:Top,faces:Uint32Array,tile:SurfaceTile,wall=false):Part {
+function tiled({position:p,normal:n,tint:colours}:Top,faces:Uint32Array,tile:SurfaceTile,wall=false):Part {
   const keys=new Map<number,number>(),indices=new Uint32Array(faces.length);
   for (let i=0;i<faces.length;i+=3) {
     let side=0;
@@ -27,8 +26,10 @@ function tiled({position:p,normal:n}:Top,faces:Uint32Array,tile:SurfaceTile,wall
   }
   const position=new Float32Array(keys.size*3), normal=new Float32Array(position.length);
   const uv=new Float32Array(keys.size*2), tangent=new Float32Array(keys.size*4);
+  const tint=colours && !wall ? new Uint8Array(keys.size*4) : undefined;
   for (const [key,i] of keys) {
-    const j=3*Math.floor(key/5),side=key%5;
+    const vertex=Math.floor(key/5),j=3*vertex,side=key%5;
+    if (tint && colours) for (let k=0;k<4;k++) tint[4*i+k]=colours[4*vertex+k];
     const x=p[j],y=p[j+1],z=p[j+2];
     for (let k=0;k<3;k++) { position[3*i+k]=p[j+k]; normal[3*i+k]=n[j+k]; }
     uv[2*i]=(side===1 ? -z : side===2 ? z : side===4 ? -x : x)/tile.metres;
@@ -41,7 +42,8 @@ function tiled({position:p,normal:n}:Top,faces:Uint32Array,tile:SurfaceTile,wall
     tangent[4*i+2]=length ? tz/length : 0;
     tangent[4*i+3]=-1;
   }
-  return {position,normal,tangent,uv,indices,material:{name:tile.texture,texture:tile.texture,normalMap:tile.normal}};
+  return {position,normal,tangent,uv,indices,...(tint && {tint}),
+    material:{name:tile.texture,texture:tile.texture,normalMap:tile.normal}};
 }
 
 /** glTF has no AC terrain shader. Give Blender separate, editable materials for the dominant
@@ -62,12 +64,14 @@ function blenderGround(top:Top,indices:Uint32Array,tiles:SurfaceTile[],weights?:
 }
 
 /** Exclude the preview bed and skirts. The road and cliff boundaries share exact edge positions. Pure. */
-export function groundParts(land:ShapedLand,{x0,z0,x1,z1}:TerrainSites["bounds"],seed:number,skin:TerrainSkin|undefined,ac:boolean) {
+export function groundParts(land:ReturnType<typeof shapeTerrain>,{x0,z0,x1,z1}:TerrainSites["bounds"],skin:TerrainSkin|undefined,ac:boolean) {
   const {positions:p,triangles:t,distances,cliffStart,bedStart}=land;
   const count=distances.indexOf(-1);
   const position=p.subarray(0,count*3),indices=t.subarray(0,cliffStart);
-  const normal=normals(position,t.subarray(0,bedStart)), top={position,normal};
-  const weights=skin?.layers.length===4 ? layerWeights(land,normal,seed) : undefined;
+  const normal=land.normal?.subarray(0,count*3) ?? normals(position,t.subarray(0,bedStart));
+  const top:Top={position,normal};
+  if (land.tint) top.tint=land.tint.subarray(0,count*4);
+  const weights=skin?.layers.length===4 ? land.weights?.subarray(0,count*4) : undefined;
   let parts:Part[];
   if (skin && !ac) {
     parts=blenderGround(top,indices,skin.layers,weights);

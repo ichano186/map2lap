@@ -5,7 +5,7 @@ import {blank, count, isLap, remove, split, trace, type Layout, type Level} from
 import {ribbon} from "./road";
 import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
-import {DEFAULT_TERRAIN} from "./landscape";
+import {terrainFor} from "./landscape";
 import {dropLevel, profile} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
 
@@ -84,7 +84,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const preview3D=!!road.length && (design ? design3D : layout3D);
   const setPreview3D=design ? setDesign3D : setLayout3D;
   const showTerrain=!!road.length && (design || terrainVisible);
-  const terrain=plan.terrain ?? DEFAULT_TERRAIN;
+  const terrain=terrainFor(plan);
   const showHeights=design ? designHeights : heightMode==="on";
   const showGrid=gridMode==="on" && !showTerrain;
   const toggleHeights=()=>design ? setDesignHeights(!designHeights) : setHeightMode(showHeights ? "off" : "on");

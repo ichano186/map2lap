@@ -2,7 +2,7 @@ import {fitted} from "../designShells";
 import {modelParts,type Kit,type Mesh,type Paint} from "../model";
 import {apron} from "../designCourse";
 import {isLap, trace, type Layout} from "../layout";
-import {DEFAULT_TERRAIN} from "../landscape";
+import {terrainFor} from "../landscape";
 import {roadMesh, STRIPS} from "../pavement";
 import {profile} from "../profile";
 import {ribbon} from "../road";
@@ -37,21 +37,22 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:"ac"|"glb"
   if (surface.length*10*rowBytes>Math.min(memoryGb*1024**3/3,2**31-1)) {
     throw new Error("This road exceeds the export memory budget. Shorten it or increase the memory setting.");
   }
-  const settings=plan.terrain ?? DEFAULT_TERRAIN;
+  const settings=terrainFor(plan);
   const design=plan.fastDesign;
   const tile=design && kit.roads?.[design.world];
   const deck=roadMesh(surface,Infinity,tile?.metres);
   const asphalt:Paint={name:"Asphalt",texture:tile?.texture ?? "road",normalMap:tile?.normal,wet:tile?.wet,
     emissive:tile?.emissive ? [1.15,1.15,1.3] : undefined};
   const skin=design && kit.ground?.[design.world];
-  const sites=terrainSites(surface,settings.width,design), land=shapeTerrain(sites,settings,!!skin?.cliff);
+  const sites=terrainSites(surface,settings.width,design), land=shapeTerrain(sites,settings,skin);
   const items=design ? scenery(sites,land,design,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [];
   const {batches,count}=packScenery(items,kit.models);
   const meshes:Mesh[]=[
     {name:"Road",parts:[{...deck,material:asphalt,tangent:tile?.normal ? roadTangents(deck.position) : undefined}]},
-    {name:"Terrain",parts:groundParts(land,sites.bounds,settings.seed,skin,format==="ac")},
+    {name:"Terrain",parts:groundParts(land,sites.bounds,skin,format==="ac")},
   ];
   const course=sites.course;
+  if (land.hull) meshes.push({name:"Deck hull",parts:[land.hull],collision:false});
   if (course?.pit) {
     const lane=apron(course.guide,course.pit);
     const material:Paint=kit.sheets.pit ? {name:"Pit paving",texture:"pit",normalMap:"pit_nm"}
@@ -61,6 +62,14 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:"ac"|"glb"
   meshes.push(...fitted(course,kit.shells));
   for (const {key,matrices,cells} of batches) {
     const parts=modelParts(kit,key);
+    if (format==="ac" && settings.form==="space" && key.startsWith("orbit/")) {
+      // These landmarks live outside the deck. A small rock at the edge of a
+      // kilometre-wide belt would never load at its normal prop draw distance.
+      for (const cell of cells) {
+        const {d,h}=sites.nearest(cell.x,cell.z);
+        cell.minRange=Math.hypot(d,h-cell.h)+300;
+      }
+    }
     meshes.push({name:key || "Foundation",matrices,cells,parts,barrier:!!design && railModel(key,design.world)});
   }
   return {meshes,plan,deck,surface,course,closed:isLap(plan),count,distances:land.distances,

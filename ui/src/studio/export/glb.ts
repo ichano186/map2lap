@@ -78,6 +78,14 @@ function effects(nodes:object[],accessors:object[],view:(v:Float32Array)=>number
 
 const padding=(size:number)=>(4-size%4)%4;
 
+/** glTF multiplies vertex colours in linear light. The terrain palettes use display RGB. Pure. */
+function linear(tint:Uint8Array) {
+  const lut=Float32Array.from({length:256},(_,i)=>i<=10 ? i/(255*12.92) : ((i/255+.055)/1.055)**2.4);
+  const rgb=new Float32Array(tint.length/4*3);
+  for (let i=0,k=0;i<tint.length;i+=4) for (let j=0;j<3;j++) rgb[k++]=lut[tint[i+j]];
+  return rgb;
+}
+
 /** Self-contained glTF 2.0. Standard mesh references keep Blender objects individually editable. Pure. */
 export function glb(scene:Scene,textures:Textures) {
   const chunks:BlobPart[]=[], bufferViews:object[]=[], accessors:object[]=[], nodes:object[]=[];
@@ -109,8 +117,9 @@ export function glb(scene:Scene,textures:Textures) {
     ids.set(key,id);
     return id;
   }
-  function primitive({position,normal,uv,indices,material,tangent}:Part) {
+  function primitive({position,normal,uv,indices,material,tangent,tint}:Part) {
     return {attributes:{POSITION:attribute(position,3,true),NORMAL:attribute(normal,3),TEXCOORD_0:attribute(uv,2),
+      COLOR_0:tint ? attribute(linear(tint),3) : undefined,
       TANGENT:tangent ? attribute(tangent,4) : undefined},
       indices:attribute(indices,1),material:paint(material)};
   }
