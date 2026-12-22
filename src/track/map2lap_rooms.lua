@@ -1,11 +1,11 @@
--- Shared by the two town scripts. One hidden KN5 per town, one draw template per house type.
+-- Shared by the three town scripts. One hidden KN5 per town, one draw template per house type.
 -- Integer U is the room ID, including all triangles of an arched opening. Keep this score
 -- in sync with the CPU light selection below. No wall, clock or camera-dependent random noise.
 local shader = [[
 float4 main(PS_IN pin) {
   float room = floor(pin.Tex.x);
   float h = floor(fmod((room+7)*gSeed + (room*room+11)*13,257)+.5);
-  clip(lerp(89.5,50.5,gRio)-h);
+  clip(gShare-.5-h);
   float2 p = (frac(pin.Tex)-.02)/.96;
   float2 edge = min(p,1-p);
   float2 lattice = gRio>.5 ? p*float2(2,2) : float2(3.5*p.x+5*p.y,3.5*p.x-5*p.y);
@@ -31,10 +31,10 @@ local function score(id, seed)
   return ((id+7)*seed+(id*id+11)*13)%257
 end
 
-local function nearby(list, row, panes, seed, rio, camera)
+local function nearby(list, row, panes, seed, share, camera)
   for i,q in ipairs(panes) do
     local h = score(i-1,seed)
-    if h < (rio and 51 or 90) then
+    if h < share then
       -- A short throw just outside the reveal reaches the shutters, balcony and ground.
       local u,v,w = q[1]+q[4]*.54,q[2]+q[5]*.54,q[3]+q[6]*.54
       local x = row[2]+u*row[5]+v*row[8]+w*row[11]
@@ -81,7 +81,9 @@ local function illuminate(pool, list, rio, night)
   end
 end
 
-return function(rows, visible, rio)
+-- share: how many of 257 rooms are lit. Default 51 in Rio, 90 in Morocco.
+return function(rows, visible, rio, share)
+  share = share or (rio and 51 or 90)
   local rooms = JSON.parse(io.load(io.relative('map2lap_rooms.json')))
   local library, templates, pool, active = nil, {}, {}, {}
   local night, last, x,y,z = 0,0
@@ -99,7 +101,7 @@ return function(rows, visible, rio)
     library:setVisible(false)
     for name in pairs(rooms) do
       templates[name] = {mesh=library:findMeshes('nocol_rooms_'..name), shader=shader, async=true,
-                         values={gNight=0, gSeed=1, gRio=rio and 1 or 0}}
+                         values={gNight=0, gSeed=1, gRio=rio and 1 or 0, gShare=share}}
     end
   end
 
@@ -129,7 +131,7 @@ return function(rows, visible, rio)
         local hill = rio and (name:sub(1,5)=='morro' or name:sub(1,6)=='bairro')
         if d<665^2 and (not hill or seed%4==0) then
           active[#active+1] = {id=id,seed=seed,name=name}
-          if d < 90^2 then nearby(lights,row,panes,seed,rio,camera) end
+          if d < 90^2 then nearby(lights,row,panes,seed,share,camera) end
         end
       end
     end
@@ -144,7 +146,7 @@ return function(rows, visible, rio)
     for _,home in ipairs(active) do
       local item = visible[home.id]
       if item and render.isVisible(item.frame.position,32,false) then
-        local pass = templates[home.name..(item.distant and 'lod' or '')]
+        local pass = templates[home.name..((item.distant or (item.level or 1)>1) and 'lod' or '')]
         if pass then
           pass.transform = item.frame
           pass.values.gNight,pass.values.gSeed = night,home.seed

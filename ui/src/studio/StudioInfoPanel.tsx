@@ -1,0 +1,62 @@
+import {steepest} from "./grades";
+import {heightText} from "./heightMap";
+import {pointNumber} from "./layout";
+import {ROWS, selectionInfo} from "./selectionInfo";
+import {Icon} from "./StudioIcons";
+import {SelectionPanel} from "./SelectionPanel";
+import {metres, type Studio} from "./useStudio";
+import styles from "./StudioInfoPanel.module.css";
+
+/** The right panel. In Layout it changes the selection, in Design it only reads values out. */
+export function StudioInfoPanel(props: {model:Studio; collapse:()=>void}) {
+  return props.model.design ? <Statistics {...props}/> : <SelectionPanel {...props}/>;
+}
+
+/** Values to read: the selection first, then the whole track. */
+function Statistics({model,collapse}: {model:Studio; collapse:()=>void}) {
+  const {plan,road,surface,elevation,showHeights,heightScale} = model;
+  const {title,rows} = selectionInfo(model), top = steepest(surface);
+  const widths = plan.nodes.map(p=>p.width ?? plan.width);
+  const narrow = widths.length ? Math.min(...widths) : plan.width;
+  const wide = widths.length ? Math.max(...widths) : plan.width;
+  const format = (n:number)=>Number(n.toFixed(2));
+  const flat = elevation.keys[0]?.h ?? plan.levels[0]?.h ?? 0;
+  const low = heightScale?.low.h ?? flat, high = heightScale?.high.h ?? flat;
+  return <aside aria-label="Studio info" className={styles.panel}>
+    <section className={styles.selection} aria-label="Selection data">
+      <div className={styles.title}>
+        <h2>{title}</h2>
+        <button type="button" aria-label="Collapse info panel" title="Collapse info panel" onClick={collapse}>
+          <Icon name="panelClose" size={18}/>
+        </button>
+      </div>
+      <dl className={styles.stats} style={{gridTemplateRows:"repeat("+ROWS+",17px)"}}>
+        {rows.map(([label,value])=><div key={label} className={styles.pair}><dt>{label}</dt><dd>{value}</dd></div>)}
+      </dl>
+    </section>
+    <section className={styles.section} aria-label="Track statistics">
+      <h3>Track</h3>
+      <dl className={styles.stats}>
+        <dt>Length</dt><dd>{metres(surface.parts.reduce((sum,{gap,rows})=>gap ? sum : sum+rows.at(-1)!.s-rows[0].s,0))}</dd>
+        <dt>Points</dt><dd>{pointNumber(plan,plan.nodes.length)-1}</dd>
+        <dt>Sections</dt><dd>{road.sections.length-model.missing.length}</dd>
+        <dt>Width</dt><dd>{format(narrow)}{wide!==narrow && "–"+format(wide)} m</dd>
+      </dl>
+    </section>
+    <section className={styles.section} aria-label="Elevation statistics">
+      <h3>Elevation</h3>
+      {showHeights && heightScale && <div className={styles.legend} data-testid="studio-height-legend">
+        <span className={styles.ramp}/>
+        <div className={styles.row}><span>{heightText(low)}</span><span>{heightText(high)}</span></div>
+      </div>}
+      <dl className={styles.stats}>
+        {(!showHeights || !heightScale) && <><dt>Lowest</dt><dd>{heightText(low)}</dd><dt>Highest</dt><dd>{heightText(high)}</dd></>}
+        <dt>Height range</dt><dd>{heightText(high-low)}</dd>
+        <dt>Ascent</dt><dd>{heightText(elevation.ascent)}</dd>
+        <dt>Descent</dt><dd>{heightText(elevation.descent)}</dd>
+        <dt>Max grade</dt><dd><button type="button" className={styles.jump} title="Show the steepest place" disabled={!top}
+          onClick={()=>model.show(top!.s)}>{(Math.abs(top?.grade ?? 0)*100).toFixed(1)}%<Icon name="location" size={14}/></button></dd>
+      </dl>
+    </section>
+  </aside>;
+}

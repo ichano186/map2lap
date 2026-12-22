@@ -360,7 +360,7 @@ def run_music_build(ac, song_id, started, kind, setting, lanes, mixed_lanes, pre
                     design="auto", profile=None, curviness=None):
     """Write the selected stage to a temporary directory, then publish it under a free name."""
     try:
-        from track import songbuild, songtrack
+        from track import songbuild, songcache, songtrack
         title, analysis = musicsource.analysis(song_id)
         scene = songtrack.resolve_design(kind, song_id, design)
         for line in _music_heading(title, analysis, song_id, kind, setting, lanes, mixed_lanes, scene):
@@ -369,7 +369,7 @@ def run_music_build(ac, song_id, started, kind, setting, lanes, mixed_lanes, pre
             log(f"Elevation profile: {profile.title()}")
         if curviness is not None:
             log(f"Curviness: {curviness}%")
-        with (songbuild.checking(_check_music_stop, settings.load()["cores"]/100.),
+        with (songbuild.checking(_check_music_stop, settings.load()["cores"]/100.), songcache.keeping(),
               tempfile.TemporaryDirectory(prefix=".map2lap-music-", dir=Path(ac, "content/tracks")) as temp):
             _check_music_stop()
             archive = songtrack.build_song({**analysis, "song_id": song_id}, title, Path(temp), kind=kind, setting=setting,

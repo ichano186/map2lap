@@ -1,22 +1,54 @@
-import {useEffect, useRef, useState, type MouseEvent, type PointerEvent} from "react";
-import {distance, minus, mul, nearest, plus, station, type Section, type Vec} from "./curves";
-import {drawStroke, toWorld, type Camera, type Size} from "./drawing";
-import {add, dragCurve, dragHandle, movePoint, remove, translate, type Layout} from "./layout";
-import type {Studio} from "./useStudio";
+import {useEffect, useEffectEvent, useRef, useState, type MouseEvent, type PointerEvent} from "react";
+import {curveAt, distance, dot, minus, mul, nearest, plus, point, right, sectionAt, station, type Section, type Vec} from "./curves";
+import {drawStroke, type Camera} from "./drawing";
+import {pull} from "./bends";
+import {add, dragHandle, movePoint, remove, translate, type Layout} from "./layout";
+import type {Side} from "./edges";
+import {edgeShoulder, edgeWidth, setEdgeWidth, setShoulder} from "./roadEdges";
+import {useBrushGesture, type BrushPress} from "./brush/useBrushGesture";
+import type {Studio, Tool} from "./useStudio";
 
+type Place = {clientX: number; clientY: number};
+type Tapped = {point: number} | {section: number; t: number} | {stroke: number} | null;
 type Action =
   | {kind:"pan"; origin: Camera}
   | {kind:"add"}
-  | {kind:"sketch"; stroke: Vec[]}
+  | {kind:"tap"; at: Tapped}
+  | {kind:"cut"; section: number; t: number}
+  | {kind:"sketch"; stroke: Vec[]; zoom: number}
   | {kind:"point"; index: number}
   | {kind:"bend" | "move"; index: number; t: number; linked: boolean; part: Section}
+  | {kind:"edge"; index: number; side: Side; line: "shoulder" | "runoff"; part: Section}
+  | {kind:"brush"; press: BrushPress}
   | {kind:"handle"; index: number; side: "out" | "in"; linked: boolean; part: Section};
-type Gesture = Action & {id: number; plan: Layout; start: Vec; screen: Vec; moved: boolean};
-type PlanEvent = PointerEvent<SVGSVGElement>;
+// The height of the level plane that the pointer moves on. The plan ignores it.
+type Gesture = Action & {id: number; plan: Layout; start: Vec; screen: Vec; h: number; moved: boolean};
+/** Kinds that only need a click. Where a drag turns the camera they leave it alone. */
+const CLICKS = new Set<Gesture["kind"]>(["add","tap","cut"]);
+
+/** How one view turns pixels into metres. */
+export interface Space {
+  world: (e: Place, h: number) => Vec | null;
+  scale: (p: Vec, h: number) => number; // pixels per metre there
+  plan?: {camera: Camera; move: (v: Camera) => void}; // a drag of the ground moves the drawing
+  land?: (e: Place) => Vec & {h: number} | null | undefined; // the terrain under the pointer, null beside it and undefined without one
+  station?: (e: Place) => number | null; // the road under the pointer, where it is no SVG of its own
+  rim?: (e: Place, index: number, side: Side) => number; // height of the strip under the pointer
+}
+type PlanEvent = PointerEvent<Element>;
 
 export function pixel(e: {clientX: number; clientY: number}, viewport: Element) {
   const box = viewport.getBoundingClientRect();
   return {x:e.clientX-box.left,y:e.clientY-box.top};
+}
+
+/** The tools that can pull a road edge. Pure. */
+export const gripping = (tool: Tool) => tool === "select" || tool === "move" || tool === "points";
+
+/** How far a place lies beside the road, measured outward on one side. Pure. */
+function beside(part: Section, p: Vec, side: Side) {
+  const t = nearest(part,p);
+  return dot(minus(p,point(part,t)),right(curveAt(part,t).direction))*(side==="right" ? 1 : -1);
 }
 
 /** Apply the displacement to the original geometry each frame. Pure. */
@@ -24,7 +56,13 @@ function reshape(g: Gesture, delta: Vec) {
   switch (g.kind) {
     case "point": return movePoint(g.plan,g.index,plus(g.plan.nodes[g.index],delta));
     case "move": return translate(g.plan,g.index,delta,g.part);
-    case "bend": return dragCurve(g.plan,g.index,g.t,delta,g.linked,g.part);
+    case "bend": return pull(g.plan,g.index,g.t,delta,g.linked,g.part);
+    case "edge": {
+      // Half metres, as the wheel sets them. The road itself bends the direction of the pull.
+      const pull = beside(g.part,plus(g.start,delta),g.side)-beside(g.part,g.start,g.side);
+      const [width,set] = g.line==="shoulder" ? [edgeShoulder,setShoulder] : [edgeWidth,setEdgeWidth];
+      return set(g.plan,g.index,g.side,Math.round(2*(width(g.plan,g.index,g.side)+pull))/2);
+    }
     case "handle": {
       const start = "c" in g.part ? (g.side==="out" ? g.part.c : g.part.d) : g.start;
       return dragHandle(g.plan,g.index,g.side,plus(start,delta),g.linked,g.part);
@@ -33,98 +71,166 @@ function reshape(g: Gesture, delta: Vec) {
   }
 }
 
-/** Hit tests use the plan SVG. A single captured pointer owns each preview through release or cancellation. */
-export function usePlanGesture(model: Studio, camera: Camera, size: Size, move: (v:Camera)=>void) {
+/** Every layout tool, for the plan and the 3D view alike. Points, handles and edges are SVG in both. A single captured pointer
+ * owns each preview through release or cancellation. */
+export function usePlanGesture(model: Studio, space: Space) {
   const current = useRef<Gesture | null>(null);
-  const [ink, setInk] = useState<Vec[]>([]);
-  const {plan,road,tool,select,change,setCursor} = model;
-  const world = (e: MouseEvent<SVGSVGElement>) => toWorld(camera,pixel(e,e.currentTarget),size);
+  const [ink, setInk] = useState<{stroke: Vec[]; zoom: number} | null>(null);
+  const {plan,road,elevation,tool,select,change,setCursor,design} = model, painter = useBrushGesture(model,space);
+  /** The road under the pointer as a section and the place on it. */
+  const onRoad = (e: PlanEvent | MouseEvent) => {
+    const {section,node,handle,edge} = (e.target as SVGElement).dataset;
+    if (section !== undefined) {
+      const p = space.world(e,0);
+      return p && {i:+section,t:nearest(road.sections[+section],p)};
+    }
+    if (node !== undefined || handle || edge || !road.length) return null;
+    const s = space.station?.(e);
+    return s == null ? null : sectionAt(road,Math.min(s,road.length));
+  };
+  const nodeHeight = (i: number) => road.length ? elevation.at(road.sections[i]?.s ?? road.length).height : 0;
+  /** What a press starts, and the height it happens at. */
+  const intent = (e: PlanEvent): {action: Action; h: number} | null => {
+    const {node,handle,edge,strip,line} = (e.target as SVGElement).dataset, view = space.plan;
+    if (view && (e.button === 1 || tool === "pan")) return {action:{kind:"pan",origin:view.camera},h:0};
+    if (e.button) return null;
+    const hit = onRoad(e), h = hit ? elevation.at(station(road.sections[hit.i],hit.t)).height : node !== undefined ? nodeHeight(+node) : 0;
+    const at: Tapped = node !== undefined ? {point:+node} : hit && {section:hit.i,t:hit.t};
+    if (design) {
+      const {pull} = (e.target as SVGElement).dataset;
+      const press = pull ? painter.pull(e,pull as "from" | "to" | "rim") : tool === "brush" ? painter.press(e) : null;
+      if (press) return {action:{kind:"brush",press},h:press.h};
+      const stroke = at ? -1 : painter.tap(e), chosen: Tapped = stroke < 0 ? at : {stroke};
+      return {action:view && !chosen ? {kind:"pan",origin:view.camera} : {kind:"tap",at:chosen},h};
+    }
+    if (tool === "cut" && at && !(hit && plan.nodes[hit.i].gap)) {
+      // The last point of a route has no section of its own.
+      const last = "point" in at && at.point === road.sections.length;
+      return {action:{kind:"cut",...("point" in at ? {section:last ? at.point-1 : at.point,t:last ? 1 : 0} : at)},h};
+    }
+    if (tool === "freehand" && (node === undefined || +node === plan.nodes.length-1)) {
+      const p = space.world(e,0);
+      return p && {action:{kind:"sketch",stroke:[p],zoom:space.scale(p,0)},h:0};
+    }
+    if (handle === "out" || handle === "in") {
+      const i = model.section, part = road.sections[i];
+      return {action:{kind:"handle",side:handle,index:i,linked:!e.altKey,part},
+        h:elevation.at(part.s+(handle === "out" ? 0 : part.length)).height};
+    }
+    if (edge === "left" || edge === "right") {
+      const index = +strip!;
+      return {action:{kind:"edge",index,side:edge,line:line === "shoulder" ? line : "runoff",part:road.sections[index]},
+        h:space.rim?.(e,index,edge) ?? 0};
+    }
+    if (node !== undefined) return {action:{kind:"point",index:+node},h};
+    if (hit) {
+      if (plan.nodes[hit.i].gap) return {action:{kind:"tap",at},h};
+      if (plan.nodes[hit.i].curve.kind === "corner") return {action:{kind:"point",index:hit.i},h};
+      return {action:{kind:e.shiftKey || tool === "move" ? "move" : "bend",index:hit.i,t:hit.t,linked:!e.altKey,part:road.sections[hit.i]},h};
+    }
+    if (tool === "points") return {action:{kind:"add"},h:0};
+    return {action:view ? {kind:"pan",origin:view.camera} : {kind:"tap",at:null},h:0};
+  };
+  /** True if the tool owns this pointer from now on. */
   const begin = (e: PlanEvent) => {
-    if (e.button > 1 || current.current) return;
-    const {node,section,handle} = (e.target as SVGElement).dataset;
-    const start = world(e), screen = pixel(e,e.currentTarget);
-    let action: Action;
-    if (e.button === 1 || tool === "pan") {
-      e.preventDefault();
-      action = {kind:"pan",origin:camera};
-    } else if (tool === "freehand" && (node === undefined || +node === plan.nodes.length-1)) {
-      action = {kind:"sketch",stroke:[start]};
-    } else if (handle === "out" || handle === "in") {
-      action = {kind:"handle",side:handle,index:model.section,linked:!e.altKey,part:road.sections[model.section]};
-    } else if (node !== undefined) {
-      action = {kind:"point",index:+node};
-      select({point:+node});
-    } else if (section !== undefined) {
-      const t = nearest(road.sections[+section],start);
-      action = {kind:e.shiftKey || model.moveMode ? "move" : "bend",index:+section,t,linked:!e.altKey,part:road.sections[+section]};
-      select({section:+section,t});
-    } else action = {kind:"add"};
-    e.currentTarget.setPointerCapture(e.pointerId);
-    current.current = {...action,id:e.pointerId,plan,start,screen,moved:false};
+    if (current.current) return false;
+    const wanted = intent(e);
+    if (!wanted) return false;
+    const {action,h} = wanted, start = space.world(e,h);
+    // Above the horizon there is only the camera to move.
+    if (!start && action.kind !== "tap") return false;
+    if (e.button === 1) e.preventDefault();
+    if (action.kind === "point") select({point:action.index});
+    if (action.kind === "bend" || action.kind === "move") select({section:action.index,t:action.t});
+    if (action.kind === "edge") {
+      const {index,part,side} = action;
+      select(plan.nodes[index].curve.kind === "corner" ? {point:index} : {section:index,t:nearest(part,start!)});
+      model.setEdgeSide(side);
+    }
+    const mine = !!space.plan || !CLICKS.has(action.kind);
+    if (mine) e.currentTarget.setPointerCapture(e.pointerId);
+    current.current = {...action,h,id:e.pointerId,plan,start:start ?? {x:0,y:0},screen:pixel(e,e.currentTarget),moved:false};
     setCursor(null);
+    return mine;
   };
 
+  const pick = (at: Tapped) => at && "stroke" in at ? model.brush.pick(at.stroke) : select(at);
   const update = (e: PlanEvent, finish = false) => {
     const g = current.current;
     if (!g) {
-      const {section,node} = (e.target as SVGElement).dataset;
-      if (section !== undefined) {
-        const part = road.sections[+section];
-        setCursor(station(part,nearest(part,world(e))));
-      } else setCursor(node !== undefined ? road.sections[+node]?.s ?? road.length : null);
+      // While the camera turns, the road only passes under the pointer.
+      if (e.buttons) return painter.hide();
+      if (design && tool === "brush" && !(e.target as SVGElement).dataset.pull) painter.hover(e);
+      else if (painter.ghost) painter.hide();
+      const {node} = (e.target as SVGElement).dataset, hit = onRoad(e);
+      setCursor(hit ? station(road.sections[hit.i],hit.t) : node !== undefined && road.length ? road.sections[+node]?.s ?? road.length : null);
       return;
     }
     if (g.id !== e.pointerId) return;
     if (finish) current.current = null;
-    const screen = pixel(e,e.currentTarget), p = world(e);
+    const screen = pixel(e,e.currentTarget), p = space.world(e,g.h);
     if (distance(g.screen,screen) >= 3) g.moved = true;
     if (g.kind === "pan") {
-      move({...minus(g.origin,mul(minus(screen,g.screen),1/g.origin.zoom)),zoom:g.origin.zoom});
+      if (finish && !g.moved && (tool === "select" || tool === "move" || tool === "brush")) select(null);
+      else space.plan?.move({...minus(g.origin,mul(minus(screen,g.screen),1/g.origin.zoom)),zoom:g.origin.zoom});
     } else if (g.kind === "sketch") {
-      if (distance(g.stroke.at(-1)!,p)*camera.zoom >= (finish ? .01 : 2)) g.stroke.push(p);
+      if (p && distance(g.stroke.at(-1)!,p)*g.zoom >= (finish ? .01 : 2)) g.stroke.push(p);
       if (finish) {
-        const draft = drawStroke(g.plan,g.stroke,camera.zoom,model.smoothing);
+        const draft = drawStroke(g.plan,g.stroke,g.zoom,model.smoothing);
         if (draft !== g.plan && change(draft)) select({point:draft.nodes.length-1});
-        setInk([]);
-      } else setInk([...g.stroke]);
-    } else if (g.kind === "add") {
-      if (finish && !g.moved && change(add(g.plan,[p]))) select({point:g.plan.nodes.length});
+        setInk(null);
+      } else setInk({stroke:[...g.stroke],zoom:g.zoom});
+    } else if (g.kind === "brush") painter.move(e,g.press,g.moved,finish);
+    else if (CLICKS.has(g.kind)) {
+      if (!finish || g.moved) return;
+      if (g.kind === "add" && change(add(g.plan,[g.start]))) select({point:g.plan.nodes.length});
+      if (g.kind === "cut") model.divide(g.section,g.t);
+      if (g.kind === "tap") pick(g.at);
     } else if (g.moved) {
-      change(reshape(g,minus(p,g.start)),!finish);
-    } else if (finish && g.kind === "point" && !g.index && !plan.closed && plan.nodes.length >= 3) {
-      change({...plan,closed:true});
+      // Past the horizon the last place holds.
+      if (p) change(reshape(g,minus(p,g.start)),!finish);
+      else if (finish) change(plan);
+    } else if (finish && tool === "points" && g.kind === "point" && !g.index && !plan.closed && plan.nodes.length >= 3) {
+      if (change({...plan,closed:true})) model.setTool("select");
     }
   };
 
   const abort = () => {
     if (!current.current) return;
     current.current = null;
-    setInk([]);
+    setInk(null);
+    painter.hide();
     model.cancel();
   };
+  const hide = useEffectEvent(painter.hide);
   useEffect(() => {
     const interrupt = (e: KeyboardEvent) => {
-      if (current.current && e.key === "Escape") { current.current = null; setInk([]); }
+      if (e.key !== "Escape") return;
+      hide();
+      if (current.current) { current.current = null; setInk(null); }
     };
     window.addEventListener("keydown",interrupt);
     return () => window.removeEventListener("keydown",interrupt);
   },[]);
 
-  const doubleClick = (e: MouseEvent<SVGSVGElement>) => {
-    if (tool !== "points") return;
-    const hit = document.elementFromPoint(e.clientX,e.clientY) as SVGElement | null;
-    const section = hit?.dataset.section;
-    if (section !== undefined) model.insert(+section,nearest(road.sections[+section],world(e)));
+  const doubleClick = (e: MouseEvent) => {
+    if (design || tool !== "points" && tool !== "select" && tool !== "move") return;
+    // The first click selected the section, which may have put another element under the pointer.
+    const target = document.elementFromPoint(e.clientX,e.clientY);
+    const hit = target && onRoad({target,clientX:e.clientX,clientY:e.clientY} as unknown as MouseEvent);
+    if (hit) model.divide(hit.i,hit.t,true);
   };
-  const contextMenu = (e: MouseEvent<SVGSVGElement>) => {
+  const contextMenu = (e: MouseEvent) => {
     e.preventDefault();
     const {node} = (e.target as SVGElement).dataset;
+    // In 3D a right drag beside the points moves the camera.
+    if (node === undefined && !space.plan || design) return;
     if (node !== undefined) change(remove(plan,+node));
     select(null);
     setCursor(null);
   };
 
-  return {ink, current, events:{onPointerDown:begin,onPointerMove:(e:PlanEvent)=>update(e),
+  return {ink, ghost:painter.ghost, current, begin, events:{onPointerMove:(e:PlanEvent)=>update(e),
     onPointerUp:(e:PlanEvent)=>update(e,true),onLostPointerCapture:abort,onPointerCancel:abort,
-    onDoubleClick:doubleClick,onContextMenu:contextMenu,onPointerLeave:()=>setCursor(null)}};
+    onDoubleClick:doubleClick,onContextMenu:contextMenu,onPointerLeave:()=>{ setCursor(null); if (!current.current) painter.hide(); }}};
 }

@@ -22,6 +22,7 @@ import buildings
 import exitsigns
 import mapcells
 import roads
+import signscripts
 import speedsigns
 
 STEP_M = 10.0           # m between the samples along a road
@@ -50,8 +51,9 @@ PLATE_T = 0.03
 PLATE_BOTTOM_M = 1.8    # the plate's lower edge over the ground
 POST_W = 0.06
 BAR_W = 0.07            # the red bar through the name on the back (the end of the place)
-MATERIALS = speedsigns.MATERIALS     # white, red, metal, black lettering, black
-WHITE, RED, METAL, LETTERS, BLACK = range(5)
+# white, red, metal, black lettering, black, black lettering in another script
+MATERIALS = speedsigns.MATERIALS + [signscripts.LETTERS[1]]
+WHITE, RED, METAL, LETTERS, BLACK, SCRIPT_LETTERS = range(6)
 
 
 def runs(urban, step=STEP_M, gap=GAP_M, run=RUN_M, ends=(OPEN, OPEN)):
@@ -96,11 +98,11 @@ def entries(urban, step=STEP_M, ends=(OPEN, OPEN), oneway=0, gap=GAP_M):
     return out
 
 
-def sign_lines(name):
-    """The name's lines on the plate: a bilingual name ("Grabelsdorf/Grabalja vas") one language per line, in the
-    lettering's glyphs (buildings.sign_text), or () when it can't be written. Pure."""
+def sign_lines(name, country=None):
+    """The name's lines on the plate: a bilingual name ("Grabelsdorf/Grabalja vas") one language per line, as
+    a sign in country can write it (buildings.sign_text), or () when it can't be written. Pure."""
     parts = [p.strip() for p in str(name or "").replace(" - ", "/").split("/") if p.strip()][:2]
-    lines = tuple(t for t in (buildings.sign_text(p) for p in parts) if t)
+    lines = tuple(t for t in (buildings.sign_text(p, country) for p in parts) if t)
     return lines if len(lines) == len(parts) else ()
 
 
@@ -131,7 +133,7 @@ def _samples(pts):
     return np.column_stack([x, y]), s / cum[-1], d
 
 
-def place(frame, box, context, md, left_hand=False, mapped_names=False, centres=None):
+def place(frame, box, context, md, left_hand=False, mapped_names=False, centres=None, country=None):
     """The town signs of box (x0, y0, x1, y1): [(x, y, travel x, travel y, half width, name lines)], the post's
     middle on the road's right (left_hand: left) of the traffic entering the place. mapped_names keeps original
     OSM names instead of guide-sign glyphs; centres, when supplied, collects the places already read."""
@@ -196,7 +198,7 @@ def place(frame, box, context, md, left_hand=False, mapped_names=False, centres=
                 if centres is not None:
                     centres.extend(places)
             name = nearest_place(pts[run[0]:run[1] + 1], places)
-            lines_ = name if mapped_names else sign_lines(name)
+            lines_ = name if mapped_names else sign_lines(name, country)
             if not lines_:
                 continue
             t = dirs[i] * sense
@@ -305,8 +307,8 @@ class _Mesh:
                 np.asarray(self.UV, np.float64).reshape(-1, 2), list(MATERIALS), np.asarray(self.M, np.int64))
 
 
-def _text(m, data, text, c, r, z_mid, cap, max_w):
-    """text in the guide signs' glyphs on a face whose right is r, centred on c (2D) and z_mid, capitals cap high,
+def _text(m, data, text, c, r, z_mid, cap, max_w, mat=LETTERS):
+    """text in data's glyphs (material mat) on a face whose right is r, centred on c (2D) and z_mid, capitals cap high,
     squeezed to max_w (buildings._lettering's quads)."""
     glyphs = data["glyphs"]
     scale = cap / data["capHeight"]
@@ -323,7 +325,7 @@ def _text(m, data, text, c, r, z_mid, cap, max_w):
         if rr > l and b > t:
             p0, p1 = cur + r * (l * scale), cur + r * (rr * scale)
             zb, zt = base - b * scale, base - t * scale
-            m.quad(((*p0, zb), (*p1, zb), (*p1, zt), (*p0, zt)), [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], LETTERS)
+            m.quad(((*p0, zb), (*p1, zb), (*p1, zt), (*p0, zt)), [(u0, v0), (u1, v0), (u1, v1), (u0, v1)], mat)
         cur = cur + r * (g["advance"] * scale)
 
 
@@ -332,14 +334,17 @@ def text_width(data, text, cap):
     return sum(data["glyphs"][ch]["advance"] for ch in text) * cap / data["capHeight"]
 
 
-def sign_mesh(m, data, x, y, z, tx, ty, lines, left_hand=False):
+def sign_mesh(m, data, x, y, z, tx, ty, lines, left_hand=False, country=None):
     """One town sign into m: its posts at (x, y) on ground z, its front (lines) facing the traffic coming along
-    (tx, ty), its back the same name with the red bar."""
+    (tx, ty), its back the same name with the red bar. data: the guide signs' lettering; a line in another
+    script takes its own (signscripts), the characters as country draws them."""
+    written = [(ln, signscripts.script_of(ln, country)) for ln in lines]
+    written = [(ln, signscripts.lettering(s), SCRIPT_LETTERS) if s else (ln, data, LETTERS) for ln, s in written]
     t = np.array([tx, ty], np.float64)
     t /= max(float(np.hypot(*t)), 1e-9)
     front = -t                                          # the face's outward normal: towards the coming traffic
     r = np.array([-front[1], front[0]])                 # its right, seen from the front
-    w = min(max(max(text_width(data, ln, CAP_M) for ln in lines) + 0.4, PLATE_W[0]), PLATE_W[1])
+    w = min(max(max(text_width(font, ln, CAP_M) for ln, font, _ in written) + 0.4, PLATE_W[0]), PLATE_W[1])
     h = PLATE_H[len(lines) - 1]
     c = np.array([x, y], np.float64)
     z0, z1 = z + PLATE_BOTTOM_M, z + PLATE_BOTTOM_M + h
@@ -351,8 +356,8 @@ def sign_mesh(m, data, x, y, z, tx, ty, lines, left_hand=False):
     for n, rr, back in ((front, r, False), (-front, -r, True)):
         fc = c + n * (PLATE_T / 2 + 0.002)
         m.face(fc, rr, w - 2 * BORDER_M, z0 + BORDER_M, z1 - BORDER_M, WHITE)
-        for ln, zr in zip(lines, rows):
-            _text(m, data, ln, fc + n * 0.002, rr, zr, CAP_M, w - 0.3)
+        for (ln, font, mat), zr in zip(written, rows):
+            _text(m, font, ln, fc + n * 0.002, rr, zr, CAP_M, w - 0.3, mat)
         if back:                                        # the end of the place: a red bar corner to corner
             a = fc + n * 0.004
             dx, dz = w - 4 * BORDER_M, h - 4 * BORDER_M
@@ -375,7 +380,8 @@ def build_tile(frame, tx, ty, elev, context, md, decks=(), left_hand=False, coun
     austrian = country == "AT"
     centres = []
     area = np.asarray(box) + np.array([-1, -1, 1, 1]) * AT_HALF_WIDTH if austrian else box
-    signs = place(frame, area, context, md, left_hand, mapped_names=austrian, centres=centres if austrian else None)
+    signs = place(frame, area, context, md, left_hand, mapped_names=austrian, centres=centres if austrian else None,
+                  country=country)
     posts = []
     neighbours = []
     for x, y, tx_, ty_, half, lines in sorted(signs) if austrian else signs:
@@ -408,5 +414,5 @@ def build_tile(frame, tx, ty, elev, context, md, decks=(), left_hand=False, coun
     starts = []
     for (p, tx_, ty_, lines), zz in zip(posts, z):
         starts.append(len(m.P))
-        sign_mesh(m, data, p[0], p[1], zz, tx_, ty_, lines, left_hand)
+        sign_mesh(m, data, p[0], p[1], zz, tx_, ty_, lines, left_hand, country)
     return exitsigns.with_starts(m.arrays(), starts)

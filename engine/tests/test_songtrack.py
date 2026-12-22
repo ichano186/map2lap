@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from zipfile import ZipFile
+from zipfile import ZIP_STORED, ZipFile
 
 import numpy as np
 from PIL import Image
@@ -220,6 +220,8 @@ class SongTrackTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             path = songtrack.build(rows, "Test Song", Path(temp))
             with ZipFile(path) as archive:
+                # The build unpacks it at once: compressing took up to ten seconds for nothing.
+                self.assertEqual({entry.compress_type for entry in archive.infolist()}, {ZIP_STORED})
                 archive.extractall(temp)
             folder = Path(temp, "content/tracks/map2lap_ride_test_song")
             data = kn5.read(folder / "map2lap_ride_test_song.kn5")

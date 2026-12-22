@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import {MeshBVH} from "three-mesh-bvh";
+import type {Shell} from "../../studio/designShells";
 import {studioWorker} from "../../studio/offline";
 import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
 import type {FastDesign} from "../../studio/fastDesign";
@@ -189,7 +191,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   glows.bind(road);
   let sources:TerrainResult["sources"]=[];
   group.add(glows.bulbs);
-  let streets:Paving[]|undefined;
+  let streets:Paving[]|undefined,painted:Shell[]=[];
   const {scans}=scenery.paints;
   const top=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(detail,new THREE.DataTexture()));
   const soil=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
@@ -231,7 +233,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
-    const guide=reuse ? undefined : {parts:surface.parts,length:surface.length};
+    const guide=reuse ? undefined : {parts:surface.parts,length:surface.length,paint:surface.paint};
     worker.postMessage({surface:guide,settings,memoryGb,design} satisfies TerrainJob);
     last=next;
     busy=true;
@@ -247,6 +249,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     scenery.load(data.models,data.scans,data.sky);
     if (data.verges) {
       verges.update(data.verges);
+      painted=data.verges.filter(v=>v.name.startsWith("painted_"));
       canvas.dataset.verges=String(data.verges.length);
     }
     // A queued density edit can reuse this exact shell even if this landscape is superseded.
@@ -280,9 +283,10 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       lane.geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
       lane.geometry.setAttribute("normal",new THREE.BufferAttribute(normal,3));
       lane.geometry.setIndex(new THREE.BufferAttribute(indices,1));
-      lane.material.map=scans.get("pit")!;
+      const pit=data.road?.pit ?? "pit";
+      lane.material.map=scans.get(pit)!;
       lane.material.map.colorSpace=THREE.SRGBColorSpace;
-      lane.material.normalMap=scans.get("pit_nm") ?? null;
+      lane.material.normalMap=scans.get(pit+"_nm") ?? null;
       lane.material.normalScale.set(1,-1);
     }
     const world=last?.design?.world ?? "plain";
@@ -338,8 +342,29 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     showLayers();
   };
   worker.onerror=failed;
+  /** The land with the painted ground in it, indexed for rays. Built when the brush first asks for it. */
+  let picked:{geometry:THREE.BufferGeometry;tree:MeshBVH}|undefined;
+  function pick(ray:THREE.Ray) {
+    if (!group.visible) return null;
+    if (picked?.geometry!==top.geometry) {
+      const land=top.geometry.getAttribute("position").array as Float32Array,index=top.geometry.getIndex()!.array;
+      const parts=painted.flatMap(shell=>shell.parts),position=new Float32Array(parts.reduce((n,p)=>n+p.position.length,land.length));
+      const triangles=new Uint32Array(parts.reduce((n,p)=>n+p.indices.length,index.length));
+      position.set(land); triangles.set(index);
+      let vertex=land.length,corner=index.length;
+      for (const part of parts) {
+        position.set(part.position,vertex);
+        for (const i of part.indices) triangles[corner++]=i+vertex/3;
+        vertex+=part.position.length;
+      }
+      const geometry=new THREE.BufferGeometry().setAttribute("position",new THREE.BufferAttribute(position,3));
+      geometry.setIndex(new THREE.BufferAttribute(triangles,1));
+      picked={geometry:top.geometry,tree:new MeshBVH(geometry)};
+    }
+    return picked!.tree.raycastFirst(ray,THREE.DoubleSide)?.point ?? null;
+  }
   return {
-    group,top,follow:scenery.follow,rename:scenery.paints.rename,
+    group,top,pick,follow:scenery.follow,rename:scenery.paints.rename,
     night(value:boolean) {
       top.material.uniforms.night.value=value;
       scenery.night(value);

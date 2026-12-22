@@ -1,6 +1,6 @@
 import {dimensions,pits,worlds} from "../designCatalog";
 import {BAY,roadAt,type Course,type Frame,type Span} from "./designCourse";
-import {gateSites} from "./designSigns";
+import {gateSites,streetSpan} from "./designSigns";
 import type {FastDesign} from "./fastDesign";
 import type {Placement,terrainSampler} from "./scenery";
 import type {ModelSizes} from "./sceneryCatalog";
@@ -75,7 +75,7 @@ function stand(course:Course,bank:ModelSizes,ground:ReturnType<typeof terrainSam
 
 function gates(course:Course,put:Put) {
   const {gate}=worlds[course.world];
-  for (const {f} of gateSites(course)) {
+  for (const {f,finish} of gateSites(course)) {
     // The timing board and both tower faces have dedicated fittings in songlamps.gates.
     if (gate==="medina" || gate==="beco") {
       const medina=gate==="medina",span=medina ? 10*Math.max(1,(f.half+1)/6) : f.half+2.6;
@@ -91,10 +91,22 @@ function gates(course:Course,put:Put) {
       for (let i=0;i<n;i++) put("alpine_gate:beam",f,{out:-out+(i+.5)*2*out/n,
         width:out/n,height:5.45});
       put("alpine_gate:board",f,{anchor:true,reverse:true});
+    } else if (gate==="norway" || gate==="redwood") {
+      const out=f.half+(gate==="redwood" ? 3.2 : 2.4),kit=gate+"_gate:"+(finish ? "finish" : "start");
+      for (const side of [-1,1]) put(kit+"leg",f,{out:out*side});
+      put(kit+"beam",f,{anchor:true,reverse:true,width:out/10});
+      if (!finish || gate==="norway") put(kit+"sign",f,{anchor:true,reverse:true});
     } else if (gate==="medina") {
       put("medina:racegate",f,{width:Math.max(1,(f.half+1)/6)});
+    } else if (gate==="halong" || gate==="amalfi") {
+      // The front of the gate looks back at the grid. Its posts stand 10 m from the middle.
+      put(gate+":timing",f,{width:(f.half+3.5)/10,reverse:true});
+    } else if (gate==="touge") {
+      const out=streetSpan(f,gate);
+      put("touge:gatespan",f,{anchor:true,reverse:true,width:out/10});
+      for (const side of [-1,1]) put("touge:gatepost",f,{anchor:true,out:side*out});
     } else if (gate==="beco") {
-      const out=f.half+2.6;
+      const out=streetSpan(f,gate);
       put("beco:gantry",f,{height:5.5,width:out/10});
       for (const side of [-1,1]) put("beco:pier",f,{out:side*(out-.3)});
     } else {
@@ -195,6 +207,7 @@ function crossings(course:Course,put:Put) {
   for (let s=90;s<finish-42;s+=54) {
     if (occupied(course,s,1,18) || course.spans.some(span=>s>=span.from && s<=span.to) || pit && s>pit.start-18 && s<pit.end+18) continue;
     const f=roadAt(guide,s);
+    if (course.blocked?.(f.x,f.z)) continue;
     const width=Math.max(.85,f.half/6);
     if (type==="city") put("overhead#"+index%4,f,{width,anchor:true});
     if (lamps?.length) put(lamps[index%lamps.length],f,{width,height:6.5});

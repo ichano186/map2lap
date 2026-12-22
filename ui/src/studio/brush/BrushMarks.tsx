@@ -1,0 +1,55 @@
+import {memo, useMemo} from "react";
+import type {Vec} from "../curves";
+import type {EdgePoint} from "../roadEdges";
+import type {Ribbon} from "../road";
+import {edgeField, roadBoundary} from "../terrainField";
+import {areasOf, shapesOf, type Area} from "./area";
+import {layerOf} from "./layers";
+import type {Brush} from "./useBrush";
+import type {Ghost} from "./useBrushGesture";
+import styles from "./BrushMarks.module.css";
+
+const draw = (loops: Vec[][], line: (points: Vec[]) => string) => loops.map(loop => { const at = line(loop); return at && "M"+at+"Z"; }).join("");
+const flat = (points: Vec[]) => points.map(p => p.x.toFixed(2)+","+p.y.toFixed(2)).join(" ");
+
+/** The painted ground of a layout in the plan. */
+export const PaintedAreas = memo(function PaintedAreas({areas}: {areas: Area[]}) {
+  return <g className={styles.areas}>{areas.map(({layer, fill, drape = false, loops}) => <path key={layer+fill+drape} data-testid="studio-painted" data-fill={fill} d={draw(loops, flat)}
+    fill={"#"+layerOf(layer).fills.find(f => f.id === fill)!.colour.toString(16).padStart(6, "0")} fillRule="evenodd"/>)}</g>;
+});
+
+/** What the brush is laying, and the selected stroke with what can be pulled: both ends and the outside. */
+export function BrushMarks({surface, brush, ghost, trail, pin, land}: {surface: Ribbon; brush: Brush; ghost: Ghost | null;
+  trail: (points: EdgePoint[]) => string; pin: (p: EdgePoint) => string | undefined; land?: (p: Vec) => number | null}) {
+  const {stroke, stretch} = brush;
+  const height = useMemo(() => { const {edges} = roadBoundary(surface); return edges.length ? edgeField(edges) : null; }, [surface]);
+  const chosen = useMemo(() => {
+    const [shape] = stroke ? shapesOf(surface, [stroke]) : [];
+    return shape && {loops: areasOf([shape])[0]?.loops ?? [], shape};
+  }, [surface, stroke]);
+  // The land in sight, or the level of the road where there is none.
+  const raised = (p: Vec): EdgePoint => ({x: p.x, y: p.y, h: land?.(p) ?? height?.(p.x, p.y, true).h ?? 0});
+  const line = (points: Vec[]) => trail(points.map(raised));
+  const ends = chosen && stretch && stroke?.kind === "along" ? (["from", "to"] as const).map(name => {
+    const {rows} = surface.parts.find(({rows}) => rows.at(-1)!.s >= stretch[name]%surface.road.length-1e-6)!, s = stretch[name]%surface.road.length;
+    const j = Math.max(1, rows.findIndex(r => r.s >= s-1e-6)), a = rows[j-1], b = rows[j], t = Math.max(0, Math.min(1, (s-a.s)/(b.s-a.s || 1)));
+    const at = (r: typeof a) => { const p = r[stroke.side], half = Math.hypot(p.x-r.x, p.y-r.y), by = stroke.width/2; return {x: p.x+(p.x-r.x)/half*by, y: p.y+(p.y-r.y)/half*by, h: r.h}; };
+    const p = at(a), q = at(b);
+    return [name, {x: p.x+(q.x-p.x)*t, y: p.y+(q.y-p.y)*t, h: p.h+(q.h-p.h)*t}] as const;
+  }) : [];
+  return <>
+    {!ghost && chosen && <g>
+      <path data-testid="studio-stroke-selected" d={draw(chosen.loops, line)} className={styles.chosen} fillRule="evenodd" vectorEffect="non-scaling-stroke"/>
+      {stroke!.kind === "along" && <path data-testid="studio-stroke-rim" data-pull="rim" d={draw(chosen.loops, line)} className={styles.rim} vectorEffect="non-scaling-stroke"/>}
+    </g>}
+    {ghost && ghost.areas.map(({loops, fill}) => <path key={fill} data-testid="studio-brush-ghost" data-erase={ghost.erase || undefined} d={draw(loops, line)}
+      fill={ghost.erase ? undefined : "#"+layerOf(brush.layer).fills.find(f => f.id === brush.look.fill)!.colour.toString(16).padStart(6, "0")} className={styles.ghost} fillRule="evenodd" vectorEffect="non-scaling-stroke"/>)}
+    {!ghost && ends.map(([name, p]) => {
+      const at = pin(raised(p));
+      return at && <g key={name} transform={at} className={styles.end}>
+        <rect x={-6} y={-6} width={12} height={12} rx={3}/>
+        <circle r={12} data-testid={"studio-stroke-"+name} data-pull={name}/>
+      </g>;
+    })}
+  </>;
+}

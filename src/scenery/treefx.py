@@ -26,6 +26,8 @@ import sys
 import zipfile
 import zlib
 
+from track import songcache
+
 from . import treebranches, treewind
 
 import numpy as np
@@ -898,6 +900,7 @@ def _snow_atlas(texture):
     return Image.fromarray(pixels)
 
 
+@songcache.stored
 def without_spots(raw):
     """The tree file raw without the dark spot CSP paints on the ground under each tree. Pure.
 
@@ -909,6 +912,19 @@ def without_spots(raw):
             data = source.read(info)
             if info.filename == "tree.ini":
                 data = re.sub(rb"(\[FAKE_SHADOW\]\nSIZE=[\d.]+\nOPACITY=)[\d.]+", rb"\g<1>0.0", data)
+            target.writestr(zipfile.ZipInfo(info.filename, (1980, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
+    return out.getvalue()
+
+
+def reaching(raw, distances):
+    """The tree file raw with other distances in metres to which its LODs show, finest first. Pure."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(raw)) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        for info in source.infolist():
+            data = source.read(info)
+            if info.filename == "tree.ini":
+                for i, metres in enumerate(distances):
+                    data = re.sub(rb"(\[LOD_%d\][^\[]*?DISTANCE=)[\d.]+" % i, rb"\g<1>%d" % metres, data)
             target.writestr(zipfile.ZipInfo(info.filename, (1980, 1, 1, 0, 0, 0)), data, zipfile.ZIP_DEFLATED)
     return out.getvalue()
 
@@ -947,6 +963,7 @@ def tree_ini(name, H, W, meshes, season='summer', *, lod_distances=None):
 
 
 @functools.lru_cache(maxsize=96)
+@songcache.stored
 def bin_bytes(name, season='summer', *, bright_snow=False, lod_distances=None):
     """TreeFX bytes for a species and season. Generated trees can override LOD ranges in metres. Pure."""
     if name in LIBRARY_TREES and season == "summer":
@@ -1101,11 +1118,11 @@ def read_bin(path):
     if marker.get('SPECIES') in OWNED_SPECIES and marker.get('TREE_FORMAT') in map(str, range(1, model_format(marker['SPECIES']) + 1)):
         result['seasonal'] = {'format': int(marker['TREE_FORMAT']), 'species': marker['SPECIES'],
                               'deciduous': marker.get('DECIDUOUS') == '1', 'season': marker.get('SEASON', 'summer')}
-        if int(marker['TREE_FORMAT']) == 6:
-            # The padded reference of existing format-6 files is not their physical Editor/Library size.
-            points = np.concatenate([part['pos'] for lod in out for part in lod['parts']])
-            result['height'] = round(float(points[:, 1].max()), 4)
-            result['width'] = round(2 * float(np.abs(points[:, [0, 2]]).max()), 4)
+    points = np.concatenate([part['pos'] for lod in out for part in lod['parts']])
+    top = round(float(points[:, 1].max()), 4)
+    if H > 1.5 * top or (marker.get('SPECIES') in OWNED_SPECIES and marker.get('TREE_FORMAT') == '6'):
+        # The frame that holds a giant still, and that of existing format-6 files, is not the Editor/Library size.
+        result['height'], result['width'] = top, round(2 * float(np.abs(points[:, [0, 2]]).max()), 4)
     return result
 
 

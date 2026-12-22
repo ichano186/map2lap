@@ -1,11 +1,28 @@
-import {worlds} from "../designCatalog";
+import {worlds,type SongDesign} from "../designCatalog";
 import {clamp} from "./curves";
 import {roadAt,type Course} from "./designCourse";
+import {PLAIN_WIDTH,type Edge,type Edges} from "./edges";
 import {smooth} from "./landscape";
 import rules from "./songRules.json";
 import type {GroundPoint,edgeField} from "./terrainField";
 
 type Nearest=ReturnType<typeof edgeField>;
+/** The road that the verges run along. Without a design it has no world and no structures. */
+export interface VergeSite extends Pick<Course,"guide"|"open"|"pit"|"spans"|"start"|"barriers"> {world?:SongDesign}
+export interface VergeOptions {
+  beside?:(Edges|undefined)[]; // entered edges of the stretch that starts at each row
+  auto?:boolean;               // the design adds its own strips where nothing is entered
+  bridge?:boolean[];           // whether the stretch that starts at each row is a bridge
+  tunnel?:boolean[];           // the same for a tunnel
+  deck?:Nearest;               // distance to the edges of the bridges alone
+  tube?:Nearest;               // and to those of the tunnels
+  painted?:(x:number,z:number)=>boolean; // ground that was painted, where the strips end at the shoulder
+  rails?:boolean;              // the design puts guard rails along the outside
+}
+/** Worlds whose strip ends in a wall of its own instead of guard rails. */
+export const walled=(world?:SongDesign)=>world==="city" || world==="favelas" || world==="morocco";
+const CONCRETE=.24; // thickness of the plain barrier in metres
+const DECK_SHOULDER=1,DECK_WALK=1.2; // metres beside the road of a bridge or tunnel, where every metre has to be built
 export type VergePlan=ReturnType<typeof vergePlan>;
 export type VergeRow=VergePlan["rows"][number];
 
@@ -21,14 +38,18 @@ export function markets(length:number,count=Math.max(1,Math.round(length/1620)))
 
 /** Signed curvature over one 10 m window. Use distances along the guide so an
  * extra elevation key cannot turn a small kink into a racing bend. Pure. */
-function racingKerbs(course:Course) {
-  const {guide,open,world,pit,spans}=course,n=guide.length,length=guide[n-1].s;
-  const mask=new Uint8Array(n);
-  if (open || world==="city" || world==="favelas" || world==="morocco" || world==="space") return mask;
-  const bends=guide.map(({s})=>{
+export function curvature(guide:Course["guide"]) {
+  return guide.map(({s})=>{
     const a=roadAt(guide,s-5).right,b=roadAt(guide,s+5).right;
     return Math.atan2(a[0]*b[2]-a[2]*b[0],a[0]*b[0]+a[2]*b[2])/10;
   });
+}
+
+function racingKerbs(course:VergeSite) {
+  const {guide,open,world,pit,spans}=course,n=guide.length,length=guide[n-1].s;
+  const mask=new Uint8Array(n);
+  if (open || world==="city" || world==="favelas" || world==="morocco" || world && world in rules.coasts || world==="redwood" || world==="touge" || world==="space") return mask;
+  const bends=curvature(guide);
   const clear=(s:number)=>s>course.start+12 && s<length-12 && !(pit && s>=pit.start && s<=pit.end) &&
     !spans.some(({from,to})=>s>=from-20 && s<=to+20);
   // As in songmars.kerbs, clip short wiggles, paint the apex and the exit on
@@ -56,8 +77,9 @@ function racingKerbs(course:Course) {
 /** The quay narrows between towns, the Rio sidewalk at forest clearings.
  * Pit garages use the additional apron and never share it with a sidewalk. Pure. */
 type Zone={start:number;end:number};
-function profile(course:Course,s:number,zones:Zone[]) {
-  const {world}=course;
+function profile(world:SongDesign|undefined,s:number,zones:Zone[]) {
+  if (world==="touge") return {field:rules.touge.gutter,walk:rules.touge.shelf,rise:0};
+  if (world==="redwood") return {field:rules.redwood.verge,walk:0,rise:0};
   if (world==="favelas") {
     // Keep a broad landing at the houses, a narrow coping in a clearing.
     const gap=Math.max(0,...zones.map(z=>Math.min(s-z.start,z.end-s)));
@@ -73,6 +95,40 @@ function profile(course:Course,s:number,zones:Zone[]) {
   if (world==="city") return {field:0,walk:.9,rise:0};
   if (world==="space") return {field:0,walk:0,rise:0};
   return {field:world==="jungle" ? 5 : rules.field,walk:0,rise:0};
+}
+
+/** Width of the asphalt shoulder, the runoff behind it, the footway and its rise beside one stretch. Entered values replace
+ * those of the design, and without a design there is nothing until something is entered. Pure. */
+function strip(world:SongDesign|undefined,s:number,zones:Zone[],edge:Edge|undefined,{auto,rails}:VergeOptions,bridge=false,tunnel=false) {
+  const base=auto ? {shoulder:rules.shoulder,...profile(world,s,zones)} : {shoulder:0,field:0,walk:0,rise:0};
+  if (bridge || tunnel) {
+    // Neither has a free runoff. A deck has a parapet unless the author takes it off, a tunnel its walls.
+    const shoulder=edge?.shoulder ?? (auto ? base.shoulder : DECK_SHOULDER);
+    const field=edge?.width ?? (edge?.surface ? 2 : 0);
+    return {shoulder,field:edge?.kerb ? Math.max(field,rules.kerbWidth-shoulder) : field,rise:tunnel ? 0 : base.rise,
+      walk:tunnel || edge?.barrier===false ? 0 : auto && walled(world) ? Math.min(base.walk,DECK_WALK) : CONCRETE};
+  }
+  if (!edge) return base;
+  let {field,walk}=base;
+  // A chosen surface alone lays a shoulder of the usual width.
+  const shoulder=edge.shoulder ?? (base.shoulder || (edge.shoulderSurface ? rules.shoulder : 0));
+  if (edge.width!==undefined) field=edge.width;
+  else if (edge.surface && field<=0) field=PLAIN_WIDTH;
+  if (edge.kerb) field=Math.max(field,rules.kerbWidth-shoulder);
+  if (edge.barrier===false) walk=0;
+  else if (edge.barrier && !walk && !rails) walk=CONCRETE;
+  return {shoulder,field,walk,rise:base.rise};
+}
+
+/** Whether the author fixed anything about the shoulder itself. Pure. */
+export const paves=(edge?:Edge)=>edge?.shoulder!==undefined || !!edge?.shoulderSurface;
+
+/** The shoulder and runoff that a side has while none is entered, at their widest. Pure. */
+export function automaticWidths(edge:Edge,world?:SongDesign,bridge=false) {
+  // The middle of a Rio forest and the open quay between two Moroccan towns.
+  const zones=world==="favelas" ? [{start:-1e3,end:1e3}] : [];
+  const {shoulder}=strip(world,0,zones,{...edge,shoulder:undefined},{auto:!!world},bridge);
+  return {shoulder,field:strip(world,0,zones,{...edge,width:undefined},{auto:!!world},bridge).field};
 }
 
 /** Limit the width to our own bank. At a taper a perpendicular is shorter than
@@ -94,17 +150,43 @@ function clearance(p:GroundPoint,dx:number,dz:number,span:number,projection:numb
 /** Offset each paired road edge exactly once. Converging cross sections must
  * stop before they cross, even where an inner hairpin has no neighbouring road.
  * Both the triangulation boundary and all fitted strips reuse these rows. Pure. */
-export function vergePlan(course:Course,points:GroundPoint[],nearest:Nearest,forest:Zone[]) {
-  const {guide,world,open}=course;
+export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,forest:Zone[],options:VergeOptions={auto:true,rails:true}) {
+  const {guide,world,open,pit}=course,{auto=false,beside,bridge,tunnel,deck,tube}=options,built=bridge || tunnel;
   const n=guide.length,last=n-1,length=guide[last].s;
-  const kerbs=racingKerbs(course),zones=world==="favelas" ? forest : markets(length);
+  const kerbs=auto ? racingKerbs(course) : new Uint8Array(n),zones=world==="favelas" ? forest : markets(length);
+  const edgeAt=(i:number,side:number)=>beside?.[i]?.[side ? "right" : "left"];
+  /** Whether painted ground lies beside a row, right behind the shoulder. */
+  const covered=options.painted && points.map((p,k)=>{
+    const op=points[k^1],width=Math.hypot(p.x-op.x,p.z-op.z)||1,shoulder=strip(world,guide[k>>1].s,zones,edgeAt(k>>1,k&1),options).shoulder;
+    return [1,2.5].some(by=>options.painted!(p.x+(p.x-op.x)/width*(shoulder+by),p.z+(p.z-op.z)/width*(shoulder+by)));
+  });
+  // The timing line and the gate stay free of entered kerbs, and the pit lane has none along its outside.
+  if (beside) for (let i=0;i<last;i++) for (const side of [0,1]) if (edgeAt(i,side)?.kerb) for (const j of [i,i+1]) {
+    const {s}=guide[j];
+    if (s>course.start+12 && s<length-12 && !(side && pit && s>=pit.start && s<=pit.end)) kerbs[j]|=1<<side;
+  }
+  /** Two stretches meet at the narrower of their strips, so a wider one grows inside its own section.
+   * The reach is the shoulder and the runoff together. An entered shoulder is `held`, see below. */
+  function target(i:number,side:number) {
+    const s=guide[i].s;
+    const own=(j:number)=>{
+      const edge=edgeAt(j,side),full=strip(world,s,zones,edge,options,bridge?.[j],tunnel?.[j]);
+      const own=covered?.[2*i+side] && !bridge?.[j] && !tunnel?.[j] ? {...full,walk:0,field:kerbs[i]&(1<<side) ? Math.max(0,rules.kerbWidth-full.shoulder) : 0} : full;
+      const held=paves(edge) ? own.shoulder : undefined;
+      const apron=held===undefined ? own.shoulder : strip(world,s,zones,undefined,options,bridge?.[j],tunnel?.[j]).shoulder;
+      return {apron,reach:apron+own.field,walk:own.walk,rise:own.rise,held};
+    };
+    const next=own(i<last ? i : open ? last-1 : 0);
+    if (!beside && !built && !covered) return next;
+    const before=own(i ? i-1 : open ? 0 : last-1);
+    return {apron:Math.min(before.apron,next.apron),reach:Math.min(before.reach,next.reach),walk:Math.min(before.walk,next.walk),rise:next.rise,
+      held:before.held===undefined ? next.held : Math.max(before.held,next.held ?? 0)};
+  }
   const rows=points.map((p,k)=>{
     const i=k>>1,side=k&1,op=points[k^1],s=guide[i].s;
     const dx=p.x-op.x,dz=p.z-op.z,dh=p.h-op.h;
     const width=Math.hypot(dx,dz)||1,ux=dx/width,uz=dz/width;
     const cosine=width/(Math.hypot(width,dh)||1),slope=dh/width;
-    const {field,walk,rise}=profile(course,s,zones);
-    const full=(rules.shoulder+field)*cosine+walk;
     let projection=1;
     for (const j of [i-1,i+1]) {
       if (j<0 || j>last) continue;
@@ -112,9 +194,25 @@ export function vergePlan(course:Course,points:GroundPoint[],nearest:Nearest,for
       const across=(x*uz-z*ux)*(side ? 1 : -1)*Math.sign(j-i);
       projection=Math.min(projection,across/(Math.hypot(x,z)||1));
     }
-    const limit=clearance(p,ux,uz,full,projection,nearest);
-    return {p,ux,uz,s,side,field,walk,rise,cosine,slope,limit,kerb:!!(kerbs[i]&(1<<side)),
-      shoulder:0,rim:0,cap:0,outer:0,lift:0};
+    // The last row only closes the stretch before it.
+    const edge=i<last ? edgeAt(i,side) : undefined,over=i<last && !!bridge?.[i],under=i<last && !!tunnel?.[i];
+    return {p,ux,uz,s,side,...target(i,side),cosine,slope,projection,limit:0,kerb:!!(kerbs[i]&(1<<side)),edge,bridge:over,tunnel:under,
+      // Rails of a design stand in the ground. A bridge has its own parapet instead.
+      concrete:!under && !(auto && walled(world)) && (over ? edge?.barrier!==false : !!edge?.barrier && !options.rails),
+      covered:!!covered?.[k],paving:edge?.shoulderSurface,source:-1,shoulder:0,rim:0,cap:0,outer:0,lift:0,tight:false};
+  });
+  // Entered widths jump from section to section. Ease them before the footway is laid beside them.
+  if (beside || built || covered) {
+    taper("reach");
+    taper("apron");
+    if (rows.some(r=>r.held!==undefined)) holdShoulders();
+  }
+  const width=(r:typeof rows[number])=>r.reach*r.cosine;
+  rows.forEach((r,k)=>{
+    const full=width(r)+r.walk;
+    // A road passing over or under this one takes no room from it.
+    const around=r.bridge && rows[k-2]?.bridge && deck || r.tunnel && rows[k-2]?.tunnel && tube || nearest;
+    if (full>0) r.limit=clearance(r.p,r.ux,r.uz,full,r.projection,around);
   });
   for (let k=2;k<rows.length;k++) {
     const a=rows[k-2],b=rows[k],sign=b.side ? 1 : -1;
@@ -125,35 +223,78 @@ export function vergePlan(course:Course,points:GroundPoint[],nearest:Nearest,for
     a.limit=Math.min(a.limit,.8*Math.max(0,sign*(dx*b.uz-dz*b.ux))/bend);
     b.limit=Math.min(b.limit,.8*Math.max(0,sign*(dx*a.uz-dz*a.ux))/bend);
   }
-  function seam() {
-    if (!open) for (const i of [0,1]) {
-      const a=rows[i],b=rows[2*last+i];
-      a.limit=b.limit=Math.min(a.limit,b.limit);
+  // Only a lack of room counts here, not the taper into the next section.
+  for (const r of rows) r.tight=r.limit<width(r)-.05;
+  /** An entered shoulder is part of the road, so it has its width on the whole of its section, however short that is. It runs out at
+   * 1:3 beside the neighbours. Between two entered ones the wider holds. The runoff behind it only moves outward. */
+  function holdShoulders() {
+    // The widest and narrowest that the held rows allow, and the row that the widest comes from.
+    const low=rows.map(r=>r.held ?? 0),high=rows.map(r=>r.held ?? Infinity),from=rows.map((r,k)=>r.held===undefined ? -1 : k);
+    const pass=(k:number,j:number)=>{
+      const drop=Math.abs(rows[k].s-rows[j].s)/3;
+      if (low[j]-drop>low[k]+1e-9) { low[k]=low[j]-drop; from[k]=from[j]; }
+      if (rows[k].held===undefined) high[k]=Math.min(high[k],high[j]+drop);
+    };
+    const seam=()=>{
+      if (!open) for (const a of [0,1]) for (const [k,j] of [[a,2*last+a],[2*last+a,a]]) {
+        if (low[j]>low[k]) { low[k]=low[j]; from[k]=from[j]; }
+        high[k]=Math.min(high[k],high[j]);
+      }
+    };
+    for (let round=0;round<(open ? 1 : 2);round++) {
+      seam();
+      for (let k=2;k<rows.length;k++) pass(k,k-2);
+      for (let k=rows.length-3;k>=0;k--) pass(k,k+2);
     }
+    seam();
+    rows.forEach((r,k)=>{
+      const apron=Math.max(low[k],r.held ?? Math.min(high[k],r.apron));
+      if (apron>r.apron+1e-9) r.source=from[k];
+      r.reach+=apron-r.apron;
+      r.apron=apron;
+    });
+    // Beside the neighbours the end of a shoulder keeps its surface.
+    rows.forEach((r,k)=>{
+      const j=r.source>=0 ? r.source : rows[k+2]?.source ?? -1;
+      if (paves(r.edge) || j<0) return;
+      const section=rows[j];
+      r.paving=(paves(section.edge) ? section : rows[j-2])?.edge?.shoulderSurface;
+    });
   }
   // A 1:3 taper gives the driver time to see the verge run out. Propagate
   // across the start line on a lap, including a pinch at the very last knot.
-  for (let pass=0;pass<(open ? 1 : 2);pass++) {
+  function taper(key:"limit"|"reach"|"apron") {
+    const seam=()=>{
+      if (!open) for (const i of [0,1]) {
+        const a=rows[i],b=rows[2*last+i];
+        a[key]=b[key]=Math.min(a[key],b[key]);
+      }
+    };
+    for (let pass=0;pass<(open ? 1 : 2);pass++) {
+      seam();
+      for (let i=2;i<rows.length;i++) {
+        const a=rows[i-2],b=rows[i];
+        b[key]=Math.min(b[key],a[key]+(b.s-a.s)/3);
+      }
+      for (let i=rows.length-3;i>=0;i--) {
+        const a=rows[i],b=rows[i+2];
+        a[key]=Math.min(a[key],b[key]+(b.s-a.s)/3);
+      }
+    }
     seam();
-    for (let i=2;i<rows.length;i++) {
-      const a=rows[i-2],b=rows[i];
-      b.limit=Math.min(b.limit,a.limit+(b.s-a.s)/3);
-    }
-    for (let i=rows.length-3;i>=0;i--) {
-      const a=rows[i],b=rows[i+2];
-      a.limit=Math.min(a.limit,b.limit+(b.s-a.s)/3);
-    }
   }
-  seam();
-  const outer=rows.map(r=>{
-    r.shoulder=Math.min(r.limit,rules.shoulder*r.cosine);
-    r.rim=Math.min(r.limit,r.shoulder+r.field*r.cosine);
+  taper("limit");
+  const outer=rows.map((r,k)=>{
+    r.shoulder=Math.min(r.limit,r.apron*r.cosine,width(r));
+    r.rim=Math.min(r.limit,width(r));
     r.outer=Math.min(r.limit,r.rim+r.walk);
-    r.cap=Math.min(r.outer,r.rim+(world==="morocco" ? .34 : world==="city" ? .24 : .19));
+    const plain=r.concrete || rows[k-2]?.concrete;
+    r.cap=Math.min(r.outer,r.rim+(plain ? CONCRETE : world==="morocco" ? .34 : world==="city" ? .24 : .19));
     r.lift=clamp((r.outer-r.rim)/.19,0,1);
     return atRow(r,r.outer);
   });
-  return {world,rows,outer,family:worlds[world].road.material,barriers:course.barriers};
+  const look=world && worlds[world].road;
+  return {world,rows,outer,auto,family:look ? look.shoulder ?? look.material : "alpine" as const,barriers:course.barriers};
 }
 
 /** A bank continues over the shoulder and runoff. The footway is level across its width. Pure. */

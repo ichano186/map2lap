@@ -1,11 +1,16 @@
 .panel { flex: none; container-type: inline-size; border-top: 1px solid var(--line); background: var(--panel);
   font-variant-numeric: tabular-nums; user-select: none; }
-.head { display: flex; align-items: center; gap: 18px; height: 42px; padding: 0 18px 0 12px; color: var(--muted); font-size: 13px; }
+.head { display: flex; align-items: center; gap: 10px; white-space: nowrap; height: 42px; padding: 0 18px 0 12px; color: var(--muted); font-size: 13px; }
 .head button { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 4px; cursor: pointer;
   font-size: 14px; font-weight: 600; color: var(--text); }
 .head button:enabled:hover { color: var(--accent); }
 .head button span { color: var(--muted); font-size: 13px; font-weight: 400; }
-.head .reset { margin-left: auto; flex: none; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line);
+.head .reset .wide { color: inherit; font-weight: inherit; margin-right: -2px; }
+.limit { margin-left: auto; flex: none; display: flex; align-items: center; gap: 4px; }
+.head .limit button { font-size: 13px; font-weight: 550; color: var(--muted); }
+.head .limit[data-on=true] button { color: var(--accent); }
+.head .limit .wide { color: inherit; }
+.head .reset { flex: none; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line);
   background: var(--raised); font-size: 13px; font-weight: 550; }
 .reset:disabled { opacity: .43; cursor: default; }
 .live { color: var(--accent); font-weight: 600; }
@@ -15,13 +20,33 @@
 .tick, .end { font-size: 11px; fill: var(--muted); pointer-events: none; }
 .tick line { stroke: var(--line); }
 .profile { stroke: var(--accent); stroke-width: 2.4; fill: none; }
+.steep { stroke: var(--error); stroke-width: 3.4; fill: none; pointer-events: none; }
 .span { fill: var(--accent); opacity: .08; }
+.gap { fill: var(--warn); opacity: .14; }
 .mark { cursor: grab; }
 .handle { stroke: var(--accent); stroke-width: 2.4; fill: var(--panel); pointer-events: none; }
 .handle[data-selected=true], .mark:hover .handle { fill: var(--accent); stroke: var(--panel); }
 .cursor { stroke: var(--warn); fill: var(--warn); pointer-events: none; }
 .cursor line { stroke-dasharray: 4 3; }
-@container (max-width: 580px) {
+.markBox { display: flex; align-items: center; gap: 6px; margin: 0 0 0 auto; padding: 0 12px 0 0; border: 0; border-right: 1px solid var(--line); }
+.markBox:disabled { opacity: .43; }
+.markBox:disabled button { opacity: 1; }
+.markBox + .limit { margin-left: 0; }
+@container (max-width: 880px) {
   .help { display: none; }
+}
+@container (max-width: 820px) {
+  .head:has(.live) .wide { display: none; }
+}
+@container (max-width: 640px) {
+  .wide { display: none; }
+  .limit input { width: 38px; }
+  .head .live { font-size: 11px; }
   .head { font-size: 12px; gap: 6px; padding-inline: 5px 10px; height: 36px; }
+}
+
+@container (max-width: 640px) {
+  .markName { display: none; }
+  .markBox { gap: 4px; padding-right: 5px; }
+  .markBox input { width: 38px; }
 }

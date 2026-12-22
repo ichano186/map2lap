@@ -18,7 +18,7 @@ from PIL import Image
 
 from app.paths import ROOT
 from scenery import treefx
-from track import groundmaterial, kn5, obj_to_kn5, songalpinefarm, songbuild, songdesign, songlandscape, songorbit, textures
+from track import groundmaterial, kn5, obj_to_kn5, songalpinefarm, songbuild, songcache, songdesign, songlandscape, songorbit, textures
 
 # Photo layers by mask channel and their repeat in metres. Grass004: a mixed meadow sward, about 3 m across.
 # marble_cliff_05: a drone scan of smooth, cracked limestone.
@@ -676,6 +676,7 @@ def cliff_material(source, scale, *, world="alpine", layers=LAYERS, cliffs=CLIFF
 
 
 @lru_cache(maxsize=8)
+@songcache.stored
 def _relief(source):
     """The scan source as a structure over STRUCTURE_METRES: its light and dark of 3 to 60 m, spread 1 around 0. Pure."""
     grey = _photo_tile(source, "Color", 1024).mean(axis=2)
@@ -925,9 +926,11 @@ def _macro(x, z, colour, weights):
 # The server reuses the same photos, lane atlases and pit tiles from one song to the next.
 # One climate uses 21 maps. Bound the cache so changing regions can evict the previous set.
 @lru_cache(maxsize=24)
-def mipped(data, strength=1., bc7=False, calm=CALM):
+@songcache.stored
+def mipped(data, strength=1., bc7=False, calm=CALM, alpha=None):
     """A photo map (image bytes) as BC1 DDS (BC7 with bc7: BC1's ends turn plain grey asphalt blue and orange) whose smaller levels grow calm: each keeps calm of the contrast that averaging
-    leaves, so no grain flickers in the distance. strength: the contrast of the first level. Pure."""
+    leaves, so no grain flickers in the distance. strength: the contrast of the first level. alpha: one value
+    0 to 255 for every pixel, stored as BC3. Pure."""
     image = Image.open(io.BytesIO(data)).convert("RGB")
     # Sides that halve down to one pixel: a three-lane road is 1536 wide.
     sides = tuple(1 << (n-1).bit_length() for n in image.size)
@@ -940,12 +943,14 @@ def mipped(data, strength=1., bc7=False, calm=CALM):
             levels.append(textures._bc7_level(np.asarray(level.convert("RGBA")), textures._bc7_params()))
         else:
             stream = io.BytesIO()
-            level.save(stream, "DDS", pixel_format="DXT1")
+            if alpha is not None:
+                level.putalpha(alpha)
+            level.save(stream, "DDS", pixel_format="DXT1" if alpha is None else "DXT5")
             levels.append(stream.getvalue()[128:])
         if values.shape[:2] == (1, 1):
             if bc7:
                 return textures._bc7_header(width, height, len(levels))+b"".join(levels)
-            return textures._dds_file(levels, width, height, "DXT1")
+            return textures._dds_file(levels, width, height, "DXT1" if alpha is None else "DXT5")
         values = textures._halved(values)
 
 
@@ -969,7 +974,7 @@ def photo(source, name, size="2K"):
     return tuple(result)
 
 
-def raised_verge(xf, zf, yf, pit, left, right, walks=None):
+def raised_verge(xf, zf, yf, pit, left, right, walks=None, *, lawn=LAWN):
     """The ground yf with the meadow beside the road lifted to the height the car drives on there. Pure.
 
     The grass strip between the shoulder and the fence (songmars._runoff; left, right: songscenery.field_edges) carries on
@@ -978,7 +983,7 @@ def raised_verge(xf, zf, yf, pit, left, right, walks=None):
     lifted ground stays LAWN metres under that plane, deeper below the paving, and falls back to yf behind the fence. A
     triangle whose corners all lie under a plane stays under it, so no grass comes through the asphalt. Where
     two legs of the road pass each other, the lower one limits the ground. walks gives each
-    side's extra horizontal pavement beyond the collision line in metres."""
+    side's extra horizontal pavement beyond the collision line in metres. lawn replaces LAWN under a deeper verge."""
     deck, distance = pit.deck, pit.deck.distance
     pitch = max(xf[1]-xf[0], zf[1]-zf[0])
     rise = np.gradient(deck.centre, axis=0)
@@ -1012,7 +1017,7 @@ def raised_verge(xf, zf, yf, pit, left, right, walks=None):
         ok &= (np.abs(s) <= np.maximum(span[row], pitch*.75)) & (beyond < diagonal+VERGE_FALL)
         # A raised footpath is level across its width, even on a banked corner.
         cross = np.clip(t, -rims[0, row], rims[1, row])
-        plane = cy+s*grade[row]+cross*bank[row]-np.clip(LAWN+.17*inside, LAWN, .5)
+        plane = cy+s*grade[row]+cross*bank[row]-np.clip(lawn+.17*inside, lawn, .5)
         index = (iz*len(xf)+ix)[ok]
         score = (10.*np.maximum(beyond, 0.)+np.abs(s))[ok]
         blend = 1.-_smooth((beyond[ok]-1.)/VERGE_FALL)
@@ -1095,6 +1100,7 @@ def bake(xf, zf, yf, cf, seed, material, tones, macro, mask, rng, *, world="alpi
 
 
 @lru_cache(maxsize=32)
+@songcache.stored
 def _graded(data, mean, hue, grain=1., broad=1.):
     """A tiling photo brought to the mean colour (None: its own): JPEG bytes. Pure.
 
@@ -1188,13 +1194,15 @@ def _dashes(rows, per_metre, dash):
 
 
 @lru_cache(maxsize=8)
-def road(panels, lane=4., length=16.):
+@songcache.stored
+def road(panels, lane=4., length=16., *, centre=(PAINT, CENTRE_DASH), shade=1.):
     """The Alpine deck atlas: asphalt with white lines, as PNG colour and DirectX normal map bytes. Pure.
 
     Painted at power-of-two sides: stretched to them afterwards every few columns came out blurred, and JPEG's blocks
     left a grid in the normal map. Same layout as songtrack._neon_panels: panels lanes of lane metres side by side, repeating every length metres.
     The direction seam (panels // 2) carries the long dashed centre line, the other inner seams shorter lane lines.
-    The road's edge lines are separate strips (songscenery), since a lane seam becomes the edge where the road narrows."""
+    The road's edge lines are separate strips (songscenery), since a lane seam becomes the edge where the road narrows.
+    centre: colour and dash of the line between the directions. shade darkens the asphalt under the paint."""
     scale = min(128, 4096//int(panels*lane))
     shape = tuple(1 << (int(metres*scale)-1).bit_length() for metres in (length, panels*lane))
     along, per_metre = shape[0]/length, shape[1]/(panels*lane)
@@ -1202,16 +1210,17 @@ def road(panels, lane=4., length=16.):
     across = (np.arange(shape[1])+.5)/per_metre
     # The tyres' tracks run the whole length, so they never betray the atlas.
     tracks = sum(np.exp(-.5*((across % lane-lane/2-side*TRACK)/.3)**2) for side in (-1, 1))
-    colour = colour*(1.-POLISH*tracks)[None, :, None]
-    paint = np.zeros(shape, "f")
+    colour = shade*colour*(1.-POLISH*tracks)[None, :, None]
+    paint, pigment = np.zeros(shape, "f"), np.full((shape[1], 3), PAINT, "f")
+    pigment[abs(across-panels//2*lane) < LINE_WIDTH] = centre[0]
     for seam in np.arange(1, panels)*lane:
-        dash = CENTRE_DASH if seam == panels//2*lane else LANE_DASH
+        dash = centre[1] if seam == panels//2*lane else LANE_DASH
         line = np.clip((LINE_WIDTH/2-abs(across-seam))*per_metre+.5, 0., 1.)
         paint = np.maximum(paint, line[None, :]*_dashes(shape[0], along, dash)[:, None])
     # Worn paint: the asphalt's own grain shows through, more where tyres cross.
     grain = colour.mean(axis=2)/255.
     cover = paint*np.clip(.72+.5*grain, 0., 1.)
-    colour = colour*(1.-cover[..., None])+np.array(PAINT, "f")*cover[..., None]
+    colour = colour*(1.-cover[..., None])+pigment*cover[..., None]
     normal = normal*(1.-paint[..., None])+np.array([128., 128., 255.], "f")*paint[..., None]
     result = []
     for values in (colour, normal):
@@ -1243,9 +1252,12 @@ def edge_inset(uv, strips, panels, lane=4.):
     return result.reshape(-1, 2)
 
 
-def road_material(panels):
-    """The Alpine deck's KN5 material "song_road" with its atlas: (material, [(name, bytes), ...]). Pure."""
-    colour, normal = road(panels)
+@songcache.stored
+def road_material(panels, atlas=None):
+    """The Alpine deck's KN5 material "song_road" with its atlas: (material, [(name, bytes), ...]). Pure.
+
+    atlas: another pair of the same layout as road, for a design with its own paint."""
+    colour, normal = atlas or road(panels)
     props = [(key, value, (0., 0.), (0., 0., 0.), (0., 0., 0., 0.)) for key, value in ASPHALT.items()]
     material = kn5.Material("song_road", "ksPerPixelNM", 0, 0, 0, props,
                             [("txDiffuse", 0, "song_road.dds"), ("txNormal", 1, "song_road_nm.dds")])
@@ -1385,6 +1397,7 @@ def _batched(placements):
     return result
 
 
+@songcache.stored
 def _tinted(raw, name, k):
     """The tree file raw of model name with its atlas in the colour TINTS[k] under its own texture names. Pure.
 

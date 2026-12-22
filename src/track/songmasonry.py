@@ -1,4 +1,4 @@
-"""Retaining wall finishes for Alpine, Morocco and Favelas. U runs along the wall, V down its face."""
+"""Retaining wall finishes for the daylight designs. U runs along the wall, V down its face."""
 
 import io
 from functools import lru_cache
@@ -6,14 +6,16 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
-from track import songalpine
+from track import songalpine, songcache
 
 # A square six metres across fits the large blocks of an Alpine retaining wall
 # and four 1.5 m lifts of concrete without cutting a joint at the repeat.
 REPEAT = 6.0
 SIZE = 1024
 # Existing pit-village ashlar, rough rubble masonry and cast concrete. The last two scans are twice as wide as high.
-SCANS = {"alpine": ("Bricks113A", 1), "morocco": ("Bricks096", 2), "favelas": ("Concrete034", 2)}
+SCANS = {"alpine": ("Bricks113A", 1), "morocco": ("Bricks096", 2), "favelas": ("Concrete034", 2),
+         "halong": ("Bricks113A", 1), "amalfi": ("Bricks096", 2), "norway": ("Bricks113A", 1), "redwood": ("Bricks096", 2),
+         "touge": ("Concrete034", 2)}
 
 
 def _concrete(photo, normal, rng):
@@ -41,7 +43,7 @@ def _concrete(photo, normal, rng):
 
 
 def _stone(photo, occlusion, world):
-    """Cool dressed stone or sun-baked ochre rubble, keeping the scan's colour variation at the joints. Pure."""
+    """Cool dressed stone, warm limestone or sun-baked ochre rubble, keeping the scan's colour variation at the joints. Pure."""
     grey = photo.mean(axis=2)
     relief = grey - grey.mean()
     # Broad patches repeat conspicuously across a whole hairpin. Keep contrast primarily on individual stones.
@@ -49,6 +51,11 @@ def _stone(photo, occlusion, world):
     shade = 0.8 * (occlusion - occlusion.mean())
     if world == "alpine":
         base, hue = (132.0, 134.0, 135.0), 0.37
+    elif world == "amalfi":
+        base, hue = (164.0, 150.0, 126.0), 0.40
+    elif world == "norway":
+        # Split gabbro blocks, dark and wet from the spray.
+        base, hue = (84.0, 88.0, 94.0), 0.25
     else:
         base, hue = (178.0, 111.0, 76.0), 0.58
     chroma = photo - grey[..., None]
@@ -73,7 +80,7 @@ def _maps(world):
         return np.tile(tile, (rows, 1, 1)) if rows > 1 else tile
 
     photo, normal = scan("Color"), scan("NormalDX") / 127.5 - 1.0
-    if world == "favelas":
+    if world in ("favelas", "touge"):
         colour = _concrete(photo, normal, np.random.default_rng(413))
     else:
         colour = _stone(photo, scan("AmbientOcclusion")[..., 0], world)
@@ -81,6 +88,7 @@ def _maps(world):
     return _dds(colour, songalpine.CALM), _dds((normal + 1.0) * 127.5, 0.75)
 
 
+@songcache.stored
 def finish(world):
     """Return one daylight masonry material and its two named DDS maps for world."""
     name = world + "_masonry"

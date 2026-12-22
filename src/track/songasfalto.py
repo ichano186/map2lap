@@ -6,7 +6,7 @@ import io
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from track import songalpine, songbuild, songdeck, songorbit, songpit
+from track import songalpine, songbuild, songcache, songdeck, songorbit, songpit
 
 # Two normal song tiles per image leave room for long cracks and patched service trenches.
 TILE = 32.
@@ -287,6 +287,7 @@ def _encode(name, values, calm=.92):
 
 
 @lru_cache(maxsize=9)
+@songcache.stored
 def material(kind, panels, pitch):
     """A daylight surface with low gloss and a second map for asphalt scars or recessed mortar. Pure."""
     name = NAMES[kind]
@@ -322,12 +323,14 @@ def _strip(name, colour):
 
 
 @lru_cache(maxsize=1)
+@songcache.stored
 def walkway():
     """A four-metre repeat of rough, unevenly weathered paving slabs. Pure."""
     return _strip("walk", _slabs((1024, 1024), 5, 6, np.random.default_rng(430)))
 
 
 @lru_cache(maxsize=1)
+@songcache.stored
 def divider():
     """Flaking teal concrete and diagonal yellow warnings on the solid pit divider. Pure."""
     rng = np.random.default_rng(246)
@@ -344,6 +347,7 @@ def divider():
 
 
 @lru_cache(maxsize=1)
+@songcache.stored
 def drain():
     """Damp silt along both lips of a paved gutter, with a cast-iron grate. Pure."""
     rng = np.random.default_rng(431)
@@ -362,6 +366,7 @@ def drain():
 
 
 @lru_cache(maxsize=1)
+@songcache.stored
 def shoulder():
     """Loose aggregate and remnants of old bitumen over the shared 1.8 by 3.6 m shoulder. Pure."""
     shape = 1024, 512

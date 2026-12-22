@@ -15,7 +15,7 @@ test("New track switches between the map draft and Track Studio", async ({page})
   await studio.click();
   const canvas = page.getByRole("tabpanel", {name: "Track Studio"});
   await expect(canvas).toBeVisible();
-  await expect(canvas.getByTestId("studio-plan")).toBeVisible();
+  await expect(canvas.getByTestId("studio-marks")).toBeVisible();
   await expect(page.locator(".leaflet-container")).toBeHidden();
   for (const id of ["track-name", "map-hint", "track-details", "build-action"]) {
     await expect(page.getByTestId(id)).toBeHidden();

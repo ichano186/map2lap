@@ -1,43 +1,64 @@
 import {clamp} from "./curves";
 import {smooth, TERRAIN_LIMITS} from "./landscape";
 import {pitEdge,type Pit} from "./designCourse";
+import type {Edges} from "./edges";
 import type {RoadGuide, Row} from "./road";
 
 export interface GroundPoint {x:number; z:number; h:number}
 export interface Bounds {x0:number; z0:number; x1:number; z1:number}
-interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number}
+export interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number; row:number}
 interface Branch extends Bounds {from:number; to:number; left?:Branch; right?:Branch}
 
-/** One pair per row. Walk both sides with the pavement to the right, and cap open routes. Pure. */
+/** One edge between two corners, with the road on its right, and the guide row where it starts. Pure. */
+export function link(a:GroundPoint,b:GroundPoint,row=0):Edge {
+  const dx=b.x-a.x,dz=b.z-a.z;
+  return {a,b,dx,dz,length2:dx*dx+dz*dz,row};
+}
+
+/** One pair per row. Walk both sides with the pavement to the right, and cap open routes.
+ * `beside` holds the entered road edges of the stretch that starts at each row, `bridge` and `tunnel` whether that
+ * stretch is one, and `off` whether it is either and leaves the ground alone. The edges are those of the whole road. Pure. */
 export function roadBoundary(surface:RoadGuide,pit?:Pit) {
-  const points:GroundPoint[]=[], guide:Row[]=[];
-  for (const {rows} of surface.parts) {
+  const points:GroundPoint[]=[], guide:Row[]=[], beside:(Edges|undefined)[]=[],bridge:boolean[]=[],tunnel:boolean[]=[];
+  for (const {rows,edges,bridge:deck,tunnel:tube} of surface.parts) {
+    // Two sections share the row at their joint. The stretch from there on belongs to the second.
+    if (guide.length) { beside[guide.length-1]=edges; bridge[guide.length-1]=deck; tunnel[guide.length-1]=tube; }
     for (let j=points.length ? 1 : 0;j<rows.length;j++) {
       const {left,right,h,rise}=rows[j];
       guide.push(rows[j]);
+      beside.push(edges);
+      bridge.push(deck);
+      tunnel.push(tube);
       points.push({x:left.x,z:left.y,h:h+rise},pit ? pitEdge(pit,rows[j]) : {x:right.x,z:right.y,h:h-rise});
     }
   }
-  return {points,guide,...boundary(points)};
+  return {points,guide,beside:beside.some(Boolean) ? beside : undefined,
+    bridge:bridge.some(Boolean) ? bridge : undefined,tunnel:tunnel.some(Boolean) ? tunnel : undefined,
+    off:bridge.some(Boolean) || tunnel.some(Boolean) ? bridge.map((on,i)=>on || tunnel[i]) : undefined,...boundary(points)};
 }
 
-/** Reuse the same winding and end caps for the road, pit and outside of the verges. Pure. */
-export function boundary(points:GroundPoint[]) {
+/** Reuse the same winding and end caps for the road, pit and outside of the verges. Stretches named by `off` are left
+ * out, and the road is capped on both sides of them like at the end of a route. Pure. */
+export function boundary(points:GroundPoint[],off?:boolean[]) {
   const edges:Edge[]=[];
   const join=(i:number,j:number)=>{
-    const a=points[i], b=points[j], dx=b.x-a.x, dz=b.z-a.z;
-    if (dx || dz) edges.push({a,b,dx,dz,length2:dx*dx+dz*dz});
+    const edge=link(points[i],points[j],i>>1);
+    if (edge.length2) edges.push(edge);
   };
   for (let i=2;i<points.length;i+=2) {
+    if (off?.[i/2-1]) continue;
     join(i-2,i);
     join(i+1,i-1);
   }
   const last=points.length-2;
   const open=last>0 && (points[0].x!==points[last].x || points[0].z!==points[last].z ||
       points[1].x!==points[last+1].x || points[1].z!==points[last+1].z);
-  if (open) {
-    join(1,0);
-    join(last,last+1);
+  // Whether a stretch leaves or reaches each row. A lap has its first and last row at the same place.
+  const n=points.length/2,missing=(i:number)=>i<0 || i>n-2 ? open || !!off?.[i<0 ? n-2 : 0] : !!off?.[i];
+  if (open || off) for (let i=0;i<(open ? n : n-1);i++) {
+    const before=missing(i-1),after=missing(i);
+    if (before && !after) join(2*i+1,2*i);
+    if (after && !before) join(2*i,2*i+1);
   }
   return {edges,open};
 }
@@ -67,7 +88,7 @@ function boxDistance(b:Bounds,x:number,z:number) {
 export function edgeField(edges:Edge[]) {
   const root=tree(edges,0,edges.length);
   let best=Infinity, height=0, inside=false, nearX=0, nearZ=0;
-  let oppositeX=0, oppositeZ=0;
+  let oppositeX=0, oppositeZ=0, closest=0;
   function visit(branch:Branch,x:number,z:number) {
     // On the second pass only a bank on the far side of the query can contribute.
     if (oppositeX || oppositeZ) {
@@ -89,6 +110,7 @@ export function edgeField(edges:Edge[]) {
       if (d>=best) continue;
       if ((oppositeX || oppositeZ) && (ux*oppositeX+uz*oppositeZ>=0 || dx*pz>dz*px)) continue;
       best=d;
+      closest=edges[i].row;
       nearX=ux;
       nearZ=uz;
       height=a.h+(b.h-a.h)*t;
@@ -99,8 +121,8 @@ export function edgeField(edges:Edge[]) {
     best=Infinity;
     oppositeX=oppositeZ=0;
     visit(root,x,z);
-    const d=Math.sqrt(best)*(inside ? -1 : 1), h=height;
-    if (!blend || d<=0 || d>TERRAIN_LIMITS.blend[1]+2) return {d,h};
+    const d=Math.sqrt(best)*(inside ? -1 : 1), h=height,row=closest;
+    if (!blend || d<=0 || d>TERRAIN_LIMITS.blend[1]+2) return {d,h,row};
     // Interpolate across the middle three quarters of a narrow gap. At its centre the
     // two banks contribute equally, so changing which one is nearest cannot leave a step.
     oppositeX=nearX;
@@ -108,7 +130,7 @@ export function edgeField(edges:Edge[]) {
     best=(7*d)**2;
     visit(root,x,z);
     const weight=smooth(clamp((d/(d+Math.sqrt(best))-.125)/.75,0,.5));
-    return {d,h:h+(height-h)*weight};
+    return {d,h:h+(height-h)*weight,row};
   };
 }
 

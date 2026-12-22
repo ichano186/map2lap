@@ -34,11 +34,13 @@ class StudioEffects(unittest.TestCase):
                 self.assertEqual(files["map2lap_wet.hlsl"], (ROOT / "src/track/map2lap_wet.hlsl").read_bytes())
 
     def test_towns_keep_songs_shared_room_templates_and_original_night_pass(self):
-        for world, example in (("morocco", "kasbah"), ("favelas", "casa1")):
+        for world, example, share in (("morocco", "kasbah", 90), ("favelas", "casa1", 51),
+                                      ("halong", "tube1", 118), ("amalfi", "casa1", 100)):
             files = studiodesign.files(world)
             self.assertEqual(files["map2lap_rooms.lua"], (ROOT / "src/track/map2lap_rooms.lua").read_bytes())
             self.assertEqual(files["map2lap_rooms.kn5"][:6], b"sc6969")
             windows = json.loads(files["map2lap_rooms.json"])
+            self.assertEqual(json.loads(files["map2lap_room_style.json"]), {"grid":world!="morocco", "share":share})
             self.assertTrue(windows[example])
             self.assertNotIn("scooter", windows)
             self.assertNotIn("map2lap_"+world+".kn5", files)
@@ -57,13 +59,33 @@ class StudioEffects(unittest.TestCase):
         self.assertIn("SCRIPT=map2lap_morocco.lua", config)
         self.assertIn("Materials = studio_?_morocco_water", config)
 
+    def test_coastal_water_uses_only_the_matching_song_pass_once(self):
+        for world in ("morocco", "halong", "amalfi", "norway"):
+            config = studiodesign.config(world)
+            self.assertEqual(config.count("[Material_Water]"), 1)
+            self.assertIn(f"Materials = studio_?_{world}_water\nType = SEA", config)
+            self.assertNotIn("tunnel_lens", config)
+            self.assertNotIn("[TREES]", config)
+
+    def test_grass_uses_the_exported_road_materials_including_all_repairs(self):
+        from track import songamalfiroad, songhalongroad, songredwoodroad
+        for world, variants in (("alpine", ()), ("touge", ("touge_drain",)), ("halong", songhalongroad.NAMES[1:]),
+                                ("amalfi", songamalfiroad.NAMES[1:]), ("redwood", songredwoodroad.NAMES[1:])):
+            with self.subTest(world=world):
+                config = studiodesign.config(world)
+                line = next(row for row in config.splitlines() if row.startswith("OCCLUDING_MATERIALS"))
+                shoulder = "alpine" if world == "touge" else world
+                road = ["Asphalt", "Pit paving", "Pit markings", shoulder+"_shoulder", *variants]
+                self.assertEqual(set(line.split(" = ")[1].split(", ")), {"studio_?_"+name for name in road})
+
     def test_world_files_share_the_original_scripts_and_only_select_matching_effects(self):
         pack = studiodesign.bundle()
-        self.assertEqual(len(pack["worlds"]), 11)
+        self.assertEqual(set(pack["worlds"]), set(studiodesign.songdesign.WORLDS))
         scripts = {"alpine": ["alpinesky"], "space": ["moon", "forcefield"], "ice": ["moon", "flurry", "frost"],
                    "ocean": ["ocean", "drips", "flurry"], "jungle": ["moon", "fireflies"],
                    "lava": ["moon", "embers", "magma"], "desert": ["moon", "desert"],
-                   "city": ["moon"], "alien": ["moon"]}
+                   "city": ["moon"], "alien": ["moon"], "touge": ["tougesky"], "redwood": ["redwoodair"],
+                   "norway": ["norwaysky"]}
         for world, recipe in pack["worlds"].items():
             fixed = studiodesign.files(world)
             files = {path: b64decode(pack["assets"][key]) for path, key in recipe["assets"].items()}
@@ -74,15 +96,27 @@ class StudioEffects(unittest.TestCase):
                 self.assertIn("SCRIPT="+path+"\n", config)
                 self.assertEqual(files[path], (ROOT / "src/track" / path).read_bytes())
             self.assertNotIn("map2lap_soundtrack", config)
-            if world in ("alpine", "favelas", "morocco", "ocean"):
+            if world in ("alpine", "amalfi", "favelas", "halong", "morocco", "norway", "redwood", "touge", "ocean"):
                 self.assertNotIn("map2lap_planets.kn5", files)
             else:
                 self.assertEqual(files["map2lap_planets.kn5"][:6], b"sc6969")
                 for planet in json.loads(files["map2lap_planets.json"])["planets"]:
                     self.assertIn("map2lap_planet_"+planet["kind"]+".png", files)
+        self.assertNotIn("map2lap_touge.lua", studiodesign.files("touge"))
+        self.assertNotIn("map2lap_norway.lua", studiodesign.files("norway"))
+        self.assertNotIn("map2lap_redwood.lua", studiodesign.files("redwood"))
         self.assertIn("GRASS_FX", pack["worlds"]["alpine"]["config"])
         self.assertIn("map2lap_alpine_range.png", studiodesign.files("alpine"))
         self.assertNotIn("map2lap_alpine_range.png", studiodesign.files("morocco"))
+
+    def test_norway_lights_accept_only_the_level_depth_and_project_bounds(self):
+        source = "map2lap_norwaysky.json"
+        valid = dict(sea=-12., fathoms=14., bounds=[-250, -360, 540, 860])
+        studiodesign.validate(source, json.dumps(valid))
+        for bad in (dict(sea=True), dict(sea=float("nan")), dict(fathoms=-1), dict(bounds=[]),
+                    dict(bounds=[0, 0, -1, 200]), dict(bounds=[0, 0, 200, 1e10]), dict(music={"energy": []})):
+            with self.subTest(data=bad), self.assertRaises(ValueError):
+                studiodesign.validate(source, json.dumps({**valid, **bad}))
 
     def test_only_bounded_numeric_sources_are_accepted(self):
         for name, valid, bad in [

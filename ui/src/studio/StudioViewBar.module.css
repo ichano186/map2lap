@@ -1,0 +1,15 @@
+/* Beside the Multiplayer button, which floats over the left corner of every view */
+.bar { position: absolute; top: 14px; left: 164px; display: flex; align-items: center; gap: 2px; box-sizing: border-box; height: 39px;
+  padding: 3px; border-radius: 10px; background: var(--panel); border: 1px solid var(--line); font-size: 13px; }
+.bar .views { width: 92px; margin-right: 4px; padding: 0; border: 0; }
+.bar > button { display: flex; align-items: center; gap: 5px; height: 31px; padding: 0 8px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--muted); font-weight: 550; cursor: pointer; }
+.bar > button:enabled:hover { color: var(--text); background: var(--raised); }
+.bar > button[aria-checked=true] { color: var(--accent); background: var(--accent-soft); }
+.bar > button:disabled { opacity: .4; cursor: default; }
+@container (max-width: 800px) {
+  .bar > button span { display: none; }
+}
+@container (max-width: 610px) {
+  .bar { top: 62px; left: 10px; }
+}

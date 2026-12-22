@@ -13,10 +13,17 @@ if (!exporter.success) throw new AggregateError(exporter.logs,"Could not build t
 if (!terrain.success) throw new AggregateError(terrain.logs,"Could not build the Studio terrain worker");
 
 rmSync(OUT, {recursive: true, force: true});
+// GitHub refuses files over 100 MiB. The page joins the parts again (src/studio/offline.ts).
+const PART=64*2**20;
 async function saveKit(kind:string,kit:Blob) {
-  const name="studio-"+kind+"-"+Bun.hash(await kit.arrayBuffer()).toString(36)+".bin";
-  await Bun.write(join(OUT,name),kit);
-  return "/"+name;
+  const names:string[]=[];
+  for (let at=0;at<kit.size;at+=PART) {
+    const part=kit.slice(at,at+PART);
+    const name="studio-"+kind+"-"+Bun.hash(await part.arrayBuffer()).toString(36)+".bin";
+    await Bun.write(join(OUT,name),part);
+    names.push("/"+name);
+  }
+  return names;
 }
 const sources={models:await saveKit("models",kit.models),textures:await saveKit("textures",kit.textures)};
 const built = await Bun.build({

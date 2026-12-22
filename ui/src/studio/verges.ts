@@ -1,4 +1,7 @@
+import {worlds} from "../designCatalog";
 import type {Shell} from "./designShells";
+import type {EdgeSurface} from "./edges";
+import {isEarth} from "./landscape";
 import type {Paint,Part,Surface} from "./model";
 import rules from "./songRules.json";
 import type {GroundPoint} from "./terrainField";
@@ -39,30 +42,84 @@ function band(rows:VergeRow[],side:number,material:Paint,a:Vertex,b:Vertex,uvAt:
   return {position,uv,indices,normal:normals(position,indices),material};
 }
 
+export const asphalt=(family:VergePlan["family"]):Paint=>({name:family+"_shoulder",texture:family+"_shoulder",
+  emissive:family==="cassette" ? [.42,.42,.55] : undefined});
+const kerbed=(a?:VergeRow,b?:VergeRow)=>!!a?.kerb && !!b?.kerb && a.edge?.kerb!==false;
+
+/** The surface that the author chose for the stretch after this row, or undefined where the design decides.
+ * Without automatic strips, and on bridges and in tunnels, a strip of unnamed surface is asphalt. Pure. */
+function paved({world,auto}:VergePlan,{edge,bridge,tunnel}:VergeRow):EdgeSurface|undefined {
+  if (bridge || tunnel) return edge?.surface ?? "asphalt";
+  return edge && (edge.surface ?? (!auto || edge.width!==undefined && (world==="city" || world==="space" || world==="touge") ? "asphalt" : undefined));
+}
+
+/** Whether the first ground of a design is green. */
+const meadow=(world?:VergePlan["world"])=>!!world && isEarth(world) && worlds[world].road.gravel!=="sand";
+
+/** Meadow or stones from the design's own ground where it has them, else the Alpine scans. Pure. */
+export function ground(type:"gravel"|"grass",{world}:Pick<VergePlan,"world">,skin?:TerrainSkin):{paint:Paint;repeat:number} {
+  const tile=skin?.layers[0],green=meadow(world);
+  const own=world && tile && world!=="city" && world!=="space" && world!=="ice" && (type==="grass")===green;
+  if (own) return {repeat:tile.metres,paint:{name:world+"_runoff",texture:tile.texture,normalMap:tile.normal}};
+  return type==="grass" ? {repeat:3,paint:{name:"edge_grass",texture:"alpine_meadow",normalMap:"Grass004_nm"}}
+    : {repeat:7,paint:{name:"edge_gravel",texture:"alpine_scree",normalMap:"Ground112_nm"}};
+}
+
+const distance=(r:VergeRow,p:GroundPoint)=>Math.hypot(p.x-r.p.x,p.z-r.p.z);
+/** Where the kerb ends, inside or beyond the shoulder. */
+const kerbEnd=(r:VergeRow)=>Math.min(r.rim,rules.kerbWidth*r.cosine);
+/** The shoulder scan is as wide as the automatic shoulder. A narrower one shrinks it, a wider one repeats it. Pure. */
+const across:MapUV=(r,p)=>[distance(r,p)/(Math.min(r.shoulder,rules.shoulder*r.cosine)||1),r.s/3.6];
+
 /** Three facets form the four-centimetre kerb crown. Rise only between two
  * active intervals. Both transverse seams are in the banked shoulder plane. */
-function shoulders(draw:Draw,rows:VergeRow[],family:VergePlan["family"]) {
-  const shoulder={name:family+"_shoulder",texture:family+"_shoulder",
-    emissive:family==="cassette" ? [.42,.42,.55] : undefined};
+function shoulders(draw:Draw,rows:VergeRow[],plan:VergePlan,skin?:TerrainSkin) {
   const edge:Vertex=r=>atRow(r,r.shoulder);
+  // Every surface has a mesh of its own, since its name decides the grip in Assetto Corsa.
+  const parts=(["asphalt","gravel","grass"] as const).filter(type=>type==="asphalt" || rows.some(r=>r.paving===type)).map(type=>{
+    const {paint,repeat}=type==="asphalt" ? {paint:asphalt(plan.family),repeat:0} : ground(type,plan,skin);
+    const uv:MapUV=(r,p,j,i)=>repeat ? [p.x/repeat,p.z/repeat] : across(r,p,j,i);
+    const own:Active=a=>(a.paving ?? "asphalt")===type;
+    return (a:Vertex,b:Vertex,active?:Active)=>draw(type==="asphalt" ? "shoulder" : "shoulder_"+type,paint,a,b,uv,type==="asphalt" ? "road" : type,
+      (p,q,i)=>own(p,q,i) && (!active || active(p,q,i)));
+  });
+  const lay=(a:Vertex,b:Vertex,active?:Active)=>parts.forEach(part=>part(a,b,active));
   if (!rows.some(r=>r.kerb)) {
-    draw("shoulder",shoulder,r=>r.p,edge,(r,_,j)=>[j,r.s/3.6],"road");
+    lay(r=>r.p,edge);
     return;
   }
   const race={name:"Racing kerb",texture:"mars_kerb"};
-  const crown:Vertex[]=[0,.3,.7,1].map(t=>(r,i)=>{
-    const up=t>0 && t<1 && r.kerb && rows[i-1]?.kerb && rows[i+1]?.kerb;
-    const width=Math.min(r.shoulder,rules.kerbWidth*r.cosine);
+  const steps=[0,.3,.7,1];
+  const crown:Vertex[]=steps.map(t=>(r,i)=>{
+    const up=t>0 && t<1 && kerbed(rows[i-1],r) && kerbed(r,rows[i+1]),width=kerbEnd(r);
     return atRow(r,t*width,up ? .04*width/rules.kerbWidth : 0);
   });
-  const across=[0,.3,.7,1],w=rules.kerbWidth/rules.shoulder;
+  // Beside a kerb the shoulder shares its stations.
+  const flat:Vertex[]=steps.map(t=>r=>atRow(r,Math.min(t*kerbEnd(r),r.shoulder)));
+  const plain:Active=(a,b)=>!kerbed(a,b);
   for (let j=0;j<3;j++) {
-    draw("kerb",race,crown[j],crown[j+1],(r,_,k)=>[r.s/rules.kerbPair,.51+.1*across[j+k]],
-      "kerb",(a,b)=>a.kerb && b.kerb);
-    draw("shoulder",shoulder,crown[j],crown[j+1],(r,_,k)=>[across[j+k]*w,r.s/3.6],
-      "road",(a,b)=>!a.kerb || !b.kerb);
+    draw("kerb",race,crown[j],crown[j+1],(r,_,k)=>[r.s/rules.kerbPair,.51+.1*steps[j+k]],"kerb",kerbed);
+    lay(flat[j],flat[j+1],plain);
   }
-  draw("shoulder",shoulder,crown[3],edge,(r,_,j)=>[j || w,r.s/3.6],"road");
+  lay(flat[3],edge,plain);
+  lay(crown[3],r=>atRow(r,Math.max(kerbEnd(r),r.shoulder)),kerbed);
+}
+
+/** Everything between the shoulder and the rim. A kerb wider than the shoulder covers the beginning. */
+function runoff(draw:Draw,name:string,finish:Paint,uv:MapUV,surface:Surface,active:Active) {
+  const start:Vertex=r=>atRow(r,Math.max(kerbEnd(r),r.shoulder));
+  draw(name,finish,r=>atRow(r,r.shoulder),start,uv,surface,(a,b,i)=>active(a,b,i) && !kerbed(a,b));
+  draw(name,finish,start,r=>atRow(r,r.rim),uv,surface,active);
+}
+
+/** The surfaces that the author chose behind the shoulder. Share the stations of the automatic strip,
+ * so neighbouring sections meet vertex to vertex. */
+function entered(draw:Draw,plan:VergePlan,skin?:TerrainSkin) {
+  for (const type of ["asphalt","gravel","grass"] as const) {
+    const {paint,repeat}=type==="asphalt" ? {paint:asphalt(plan.family),repeat:0} : ground(type,plan,skin);
+    const uv:MapUV=(r,p)=>repeat ? [p.x/repeat,p.z/repeat] : [distance(r,p)/(rules.shoulder*r.cosine),r.s/3.6];
+    runoff(draw,type,paint,uv,type==="asphalt" ? "road" : type,a=>paved(plan,a)===type);
+  }
 }
 
 function sidewalk(draw:Draw,world:VergePlan["world"]) {
@@ -81,15 +138,44 @@ function sidewalk(draw:Draw,world:VergePlan["world"]) {
     (r,_,j)=>[r.s/repeat,j*(r.outer-r.cap)/repeat]);
 }
 
-/** A 24 cm precast wall on the inside of a level service ledge. The vertical
- * contact face and visible back stop at the same apron stations. */
-function concrete(draw:Draw,barriers:boolean) {
+/** Fit the four faces of the Song gutter to the actual bank. At a pinch the
+ * channel shrinks in both directions, meeting the same level shelf at the rim. It starts behind a kerb that covers more than the shoulder. */
+function gutter(draw:Draw,rim:Vertex,free:Active) {
+  const {channel,gutter}=rules.touge;
+  const finish={name:"touge_drain",texture:"favelas_drain",wet:true};
+  const from=(r:VergeRow)=>r.kerb ? Math.max(kerbEnd(r),r.shoulder) : r.shoulder;
+  const lip:Vertex[]=channel.map(([across,depth])=>r=>{
+    const fit=(r.rim-from(r))/(r.cosine*gutter);
+    // Rotate the cut into the local shoulder plane, with depth along its normal.
+    const run=fit*r.cosine*(across-depth*r.slope);
+    return atRow(r,from(r)+run,fit*depth/r.cosine);
+  });
+  lip.push(rim);
+  for (let k=0;k<channel.length;k++)
+    draw("drain",finish,lip[k],lip[k+1],(r,_,j)=>[(channel[k+j]?.[0] ?? gutter)/gutter,r.s/rules.inlet],"road",free);
+  draw("drain",finish,r=>atRow(r,r.shoulder),r=>atRow(r,from(r)),(r,_,j)=>[j,r.s/rules.inlet],"road",(a,b)=>free(a,b,0) && !kerbed(a,b));
+  // A bridge has its parapet there and a tunnel its wall.
+  draw("service",finish,rim,r=>atRow(r,r.outer),(r,_,j)=>[j,r.s/rules.inlet],"road",a=>!a.bridge && !a.tunnel);
+}
+
+/** A 24 cm precast wall. The vertical contact face and visible back stop at the same stations.
+ * The City scan has warning stripes and lamps. A plain barrier only shows the bare panel below them. */
+function precast(draw:Draw,label:string,plain:boolean,active:Active) {
   const finish={name:"City concrete",texture:"city_concrete"};
+  const [top,foot]=plain ? [.74,.98] : [0,1];
   const inner:Vertex=r=>atRow(r,r.rim,rules.barrier*r.lift);
   const outer:Vertex=r=>atRow(r,r.cap,rules.barrier*r.lift);
-  draw("concrete",finish,r=>atRow(r,r.rim,-.4*r.lift),inner,(r,_,j)=>[r.s/4,1-j],"wall");
-  draw("concrete_cap",finish,inner,outer,(r,_,j)=>[r.s/4,.06+j*.1]);
-  draw("concrete_back",finish,outer,r=>atRow(r,r.cap,-.4*r.lift),(r,_,j)=>[r.s/4,j]);
+  draw(label,finish,r=>atRow(r,r.rim,-.4*r.lift),inner,(r,_,j)=>[r.s/4,j ? top : foot],"wall",active);
+  draw(label+"_cap",finish,inner,outer,(r,_,j)=>[r.s/4,plain ? .92+j*.05 : .06+j*.1],undefined,active);
+  draw(label+"_back",finish,outer,r=>atRow(r,r.cap,-.4*r.lift),(r,_,j)=>[r.s/4,j ? foot : top],undefined,active);
+}
+
+/** The City wall stands on the inside of a level service ledge. An entered barrier belongs to the
+ * road and does not follow the design's Barriers switch. */
+function deckWall(draw:Draw,barriers:boolean) {
+  const finish={name:"City concrete",texture:"city_concrete"};
+  precast(draw,"concrete",false,a=>!a.edge?.barrier);
+  precast(draw,"barrier",false,a=>!!a.edge?.barrier);
   // Only an open shoulder needs a tyre surface under the lamps. Behind
   // a wall the Song service ledge is visual, outside the driving corridor.
   draw("service",finish,r=>atRow(r,r.rim),r=>atRow(r,r.outer),(r,_,j)=>[r.s/4,.22+j*.23],barriers ? undefined : "road");
@@ -98,46 +184,58 @@ function concrete(draw:Draw,barriers:boolean) {
 /** Reuse the terrain's original sand, ice or meadow scan. The working apron
  * and every runoff have their own physical material, with no grass beneath. Pure. */
 export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) {
-  const {world,family}=plan,meshes:Shell[]=[];
+  const {world,auto}=plan,meshes:Shell[]=[];
   for (const side of [0,1]) {
-    const rows=plan.rows.filter(r=>r.side===side);
+    const rows=plan.rows.filter(r=>r.side===side),built=rows.some(r=>r.bridge || r.tunnel);
+    const kind=(r:VergeRow)=>r.bridge ? "bridge_" : r.tunnel ? "tunnel_" : "";
     const draw:Draw=(label,material,a,b,uv,surface,active)=>{
-      const part=band(rows,side,material,a,b,uv,active);
-      if (!part.indices.length) return;
-      const name=label+(side ? "_right" : "_left");
-      const prior=meshes.find(m=>m.name===name);
-      if (prior) prior.parts.push(part);
-      else meshes.push({name,parts:[part],collision:surface==="wall",surface:surface==="wall" ? undefined : surface,
-        layer:label.startsWith("concrete") ? "barriers" : undefined});
+      // Keep the strips of bridges and tunnels apart. The ground there has a height of its own.
+      for (const group of built ? ["","bridge_","tunnel_"] : [undefined]) {
+        // The walls of a tunnel stand right behind its strips.
+        if (group==="tunnel_" && (!surface || surface==="wall")) continue;
+        const part=band(rows,side,material,a,b,uv,group===undefined ? active :
+          (p,q,i)=>kind(p)===group && (!active || active(p,q,i)));
+        if (!part.indices.length) continue;
+        const name=(group ?? "")+label+(side ? "_right" : "_left");
+        const prior=meshes.find(m=>m.name===name);
+        if (prior) prior.parts.push(part);
+        else meshes.push({name,parts:[part],collision:surface==="wall",surface:surface==="wall" ? undefined : surface,
+          layer:label.startsWith("concrete") ? "barriers" : undefined});
+      }
     };
-    shoulders(draw,rows,family);
-    const shoulder:Vertex=r=>atRow(r,r.shoulder),rim:Vertex=r=>atRow(r,r.rim);
-    if (world==="space") {
+    const free:Active=a=>!paved(plan,a);
+    shoulders(draw,rows,plan,skin);
+    if (built || rows.some(r=>r.edge)) entered(draw,plan,skin);
+    if (rows.some(r=>r.concrete)) precast(draw,"barrier",true,a=>a.concrete);
+    const rim:Vertex=r=>atRow(r,r.rim);
+    if (!auto) { /* The design adds nothing here. */ }
+    else if (world==="space") {
       // The visible rim and its outer face share the Song magenta/cyan pair.
       // The shoulder already carries the tyres, so neither glow is collidable.
       const finish={name:side ? "Cyan rim" : "Magenta rim",colour:[1,1,1,1],
         emissive:side ? [.1,3.2,5] : [5,.1,2.3]};
-      const lip:Vertex=r=>atRow(r,r.shoulder,rules.rimLift);
-      const inside:Vertex=r=>atRow(r,Math.max(0,r.shoulder-rules.rimWidth*r.cosine),rules.rimLift);
+      const lip:Vertex=r=>atRow(r,r.rim,rules.rimLift);
+      const inside:Vertex=r=>atRow(r,Math.max(0,r.rim-rules.rimWidth*r.cosine),rules.rimLift);
       draw("rim",finish,inside,lip,(r,_,j)=>[j,r.s/3.6]);
-      draw("neon_lip",finish,lip,shoulder,(r,_,j)=>[j,r.s/3.6]);
+      draw("neon_lip",finish,lip,rim,(r,_,j)=>[j,r.s/3.6]);
     } else if (world==="favelas") {
-      draw("drain",{name:"favelas_drain",texture:"favelas_drain",wet:true},shoulder,rim,
-        (r,_,j)=>[j,r.s/rules.inlet],"road");
-    } else if (world==="city") concrete(draw,plan.barriers);
+      runoff(draw,"drain",{name:"favelas_drain",texture:"favelas_drain",wet:true},
+        (r,p)=>[(distance(r,p)-r.shoulder)/(r.rim-r.shoulder || 1),r.s/rules.inlet],"road",free);
+    } else if (world==="touge") gutter(draw,rim,free);
+    else if (world==="city") deckWall(draw,plan.barriers);
     else {
       const tile=skin?.layers[0],repeat=tile?.metres ?? 16;
       const finish={name:world+"_runoff",texture:tile?.texture,normalMap:tile?.normal};
-      draw("runoff",finish,shoulder,rim,(_,p)=>[p.x/repeat,p.z/repeat],world==="alpine" ? "grass" : "gravel");
+      runoff(draw,"runoff",finish,(_,p)=>[p.x/repeat,p.z/repeat],meadow(world) ? "grass" : "gravel",free);
     }
-    if (world==="favelas" || world==="morocco") sidewalk(draw,world);
-    if (world==="alpine" || world==="favelas" || world==="morocco") {
-      const level=world==="alpine" ? 0 : world==="favelas" ? rules.kerb : .26;
+    if (auto && (world==="favelas" || world==="morocco")) sidewalk(draw,world);
+    if (world && isEarth(world)) {
+      const level=!auto ? 0 : world==="morocco" ? .26 : world==="favelas" ? rules.kerb : 0;
       const wall=world+"_masonry";
       const top:Vertex=r=>atRow(r,r.outer,level*r.lift);
       const foot:Vertex=(r,i)=>({...top(r,i),h:land[3*(2*i+side)+1]});
       draw("retaining",{name:wall,texture:wall,normalMap:wall+"_nm"},top,foot,
-        (r,p)=>[r.s/rules.masonry,-p.h/rules.masonry]);
+        (r,p)=>[r.s/rules.masonry,-p.h/rules.masonry],undefined,a=>!a.bridge && !a.tunnel);
     }
   }
   return meshes;

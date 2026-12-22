@@ -6,7 +6,7 @@ from functools import lru_cache, partial
 import numpy as np
 from PIL import Image
 
-from track import groundmaterial, songalpine, songbuild, songdesign, songground, songorbit
+from track import groundmaterial, songalpine, songbuild, songcache, songdesign, songground, songorbit
 
 # A squared target edge on a split slope costs about five triangles. Leave room
 # for the moving foreground and sky on the planets, even on a long mountain pass.
@@ -94,6 +94,7 @@ def cut_colour(world, raw):
 
 
 @lru_cache(maxsize=len(STYLES))
+@songcache.stored
 def _maps(world):
     """The cliff detail and its normal map plus a matching illuminated rock for the road cut."""
     source = STYLES[world][0]

@@ -17,9 +17,54 @@ Both use the Editor's movement speed and scale travel with the visible span. Cam
 
 Save downloads the same JSON recipe as a `.m2l.json` file. The draft belongs to this browser and origin.
 On the first Studio visit after a page load, `offline.ts` gets both asset packs from the local Map2Lap app
-and keeps them in memory for the page lifetime. Drawing, switching designs, previewing and exporting GLB or
+and keeps them in memory for the page lifetime. The production build divides the two packs into files of
+at most 64 MiB. The browser joins them in manifest order before sharing the blobs with the two workers.
+Drawing, switching designs, previewing and exporting GLB or
 AC ZIP then work with the connection closed. A page reload needs the local app again. Direct installation
 sends the finished ZIP to the local app so it can write to the game's tracks directory.
+
+## Layout tools
+
+The left panel holds the tools, the right one everything about the selection. **Draw** has the tools Select, Move, Points, Freehand
+and Cut beside the actions Merge and Delete. Groups always keep their place. What does not fit the selection is switched off, never hidden.
+`LayoutBar.tsx` repeats sizes, repairs and quick actions for the current selection at the bottom middle of both views.
+`useShortcuts.ts` gives each control its key, which the button names. `useShapeKeys.ts` holds the number keys for the shapes, so they
+work with the right panel closed too. As in the Editor, the wheel turns the values of the bar
+while Shift, Ctrl or Alt is held: length or radius, width and banking. Ctrl and Alt together turn the runoff of the side chosen in
+**Road edges**. One turn is one undo step.
+**Select** is the resting tool as soon as a road exists: a click on empty ground clears the selection and a drag moves the plan. Only
+**Points** and **Freehand** draw. A section's width and banking set both of its ends, so its neighbours taper to their own values.
+
+- **Cut** divides a section at the click and selects the piece between the last two cuts. The road keeps its shape.
+- **Delete** takes the selected section out. In the middle of a route a gap stays, at an end the route gets shorter, and a lap opens
+  into a route that starts behind the missing section. The rest of the road stays where it is.
+- **Merge** joins the selected section with the next one, or the two sections at the selected point. Beside a gap it lays new road.
+  The dashed line in the plan already shows its course.
+- `joints.ts` lists the problems: a gap, a joint that turns by more than one degree without a curve, a bend tighter than half the
+  road width, and a place where the road crosses itself without a bridge or tunnel of enough height. The button above the view visits them in turn and the bar offers the repairs. Only a gap blocks the export.
+- `bends.ts` keeps bends round. A pull follows the pointer until the tip is as tight as the road allows. From there the whole bend
+  moves on and its neighbours get longer. **Fix bend** compares fewer points, a wider tip, a corner, a wider arc and a hairpin, and takes
+  the one that leaves the fewest problems. A finished freehand stroke is rounded the same way, which can take out or move points at a tip.
+
+`usePlanGesture.ts` runs every tool in both views. A view supplies a `Space`, which turns pixels into metres. In the plan that is the
+SVG scale. In 3D `StudioPreview.tsx` moves the pointer on a level plane at the height of whatever it grabbed, finds the road by ray and
+draws points, handles and the edges of the selected section over the canvas (`PlanMarks.tsx`). New points lie at height zero. A tool
+takes its press before the camera controls see it. Clicks and every other drag stay with the camera, and the held wheel always turns it.
+
+## View bar and right panel
+
+The Studio starts in 3D. `StudioViewBar.tsx` above the view chooses 3D or 2D and switches heights, terrain, height grid and night
+preview. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
+The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Shape**,
+**Road edges** and the whole track, each at the same place for a section, a point and no selection. Without a selection the values at the top are those of the whole track. In Design `StudioInfoPanel.tsx` only
+reads values out. `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A click on **Max grade**
+selects the steepest place. A selected height mark has its field above the elevation graph.
+
+**Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
+`grades.ts` measures the drawn profile, since a climb between two level marks is up to one and a half times as steep in its middle as
+height over distance. A mark that is dragged, typed or added stops at the limit. A place that is too steep already may get gentler
+but not steeper. Shortening the road is never blocked. Steep places show red in the graph, and **Flatten** lowers peaks and raises
+dips by the same amount until all of them fit. The start keeps its height.
 
 ## Geometry
 
@@ -28,6 +73,27 @@ sends the finished ZIP to the local app so it can write to the game's tracks dir
 - `curves.ts` evaluates automatic cubics, straight lines, manual Béziers, arcs and logarithmic spirals. Manual handles
   are offsets from their endpoints. Automatic neighbours match an explicit section's end tangent. Positive turns go
   right. A spiral stores the radius multiplier per 90 degrees, inverted for a tightening bend.
+- `autoCurve.ts` gives automatic curves the room that the road needs: half its width and 2 m inside. Where one is tighter, its points turn
+  their direction and its control arms change length, as little as it takes. The points stay in place and other curves keep their shape.
+  Points closer together than a road can turn stay folded. The search starts from the plain curve in small steps, so the road does not
+  jump while a point is dragged.
+- A corner is a section of its own with two points, so heights, banking and export treat it like any other. Its curve
+  stores `at`, where the legs meet, and the radius of the inside road edge. `corners.ts` works out both ends.
+  Short legs reduce the radius in use and
+  keep the requested one for later. The plan shows one point, and either end stands for the whole corner.
+- `cut.ts` divides, deletes and joins sections. A project is one chain of points, so a gap is a section with the `gap` mark. It keeps
+  its place in the numbering, course and profile, and `road.ts` passes the mark on so that no view draws road there. Delete freezes
+  automatic neighbours and pins the heights at both ends. `tidy` joins gaps that meet and removes those at the ends of a route.
+  Merge restores the curve of a section that was cut. Any other pair becomes one Bézier with the same directions at both ends.
+  With terrain or a design on, the ground and scenery still follow the missing stretch until it is closed.
+- `arcs.ts` fits an arc to its neighbours, which keep their shape. An automatic neighbour, a gap or the end of a route leaves the
+  arc free. One fixed neighbour sets the angle of a single circle. Two of them need two circles that share their direction at the
+  join (`biarc`). The split keeps the tighter radius as wide as possible until the author pulls the arc, and a pull never breaks a
+  joint. An angle entered by hand drops the fit and can leave a kink. **Smooth** or **Arc** once more brings the fit back.
+- `settle` in `arcs.ts` runs after every edit, whichever tool made it. It puts corners back on their legs and arcs back to their
+  neighbours, so the saved curve holds the directions it needs and draws without looking at the rest of the plan.
+- `sizes.ts` gives a straight its length and an arc or spiral its radius by moving the section's end point. `smoothJoint`
+  first fits an adjoining arc and otherwise bends the longer section. It rejects a repair that causes a new problem.
 - `profile.ts` anchors height keys to a knot ID and a fraction of its outgoing curve parameter. The graph uses horizontal
   distance. Splitting and reversing remap keys. Moving the lap start keeps the original zero-height datum in place.
   The profile wraps across the timing line with matching grade. Resetting elevation sets all authored heights to zero
@@ -44,8 +110,77 @@ sends the finished ZIP to the local app so it can write to the game's tracks dir
   while panning and zooming. A constant height leaves the road uncoloured. Ascent and descent include the last
   section back to the timing line on circuits.
 - The 3D height grid joins the centreline to a flat reference plane. It sits at zero or at least two metres below
-  the lowest banked edge, whichever is lower, rounded down to whole metres. The two switches for elevation colours
+  the lowest banked edge, whichever is lower, rounded down to whole metres. The switches for elevation colours
   and the grid are browser preferences, independent of the layout file and undo history.
+
+## Road edges
+
+A section can hold `edges` for its left and right side: a shoulder directly beside the road and the runoff behind it, each with a
+surface and a width, a kerb and a barrier. `edges.ts` owns these values. A missing one is automatic: a design with generated terrain supplies its own, any other track has none.
+The layout tools carry the values with their stretch of road, and Reverse swaps the sides.
+
+- `roadBoundary` hands the entered edges to `vergePlan.ts` per stretch between two rows. An entered shoulder belongs
+  to the road: it has its width on the whole of its section and runs out at 1:3 beside the neighbours. Between two entered ones the wider
+  holds. For the runoff and everything automatic the narrower strip applies at a joint, so a wider one grows at 1:3 inside its own
+  section. Terrain, plan and export all use these rows.
+- `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands and marks in
+  red where the entered width does not fit. That is not the taper, but a lack of room beside another leg or inside a bend.
+- The automatic shoulder is asphalt, 1.8 m wide in a design and none elsewhere. Choosing a surface for it lays one of 1.8 m. An entered surface starts behind the shoulder, or behind the kerb
+  where that is wider. It uses the design's own ground where that suits the
+  name, otherwise the Alpine scans. City and Space decks widen by the entered runoff.
+- A kerb needs no strip. It leaves 12 m free around the start and the outside of a pit lane.
+- With guard rails in the design, a barrier is that rail at the outside. City, Favelas and Morocco keep their own wall. Everywhere else
+  it is a plain concrete wall. Off removes the design's barrier on that side.
+- Entered edges belong to the road. They ignore the **Road edges** and **Barriers** switches of a design, and scenery keeps off them.
+- Asphalt exports as `1ROAD_`, gravel, grass and kerbs under their own AC surfaces, the shoulder included, and concrete adds to `1WALL_studio`.
+
+## Painted ground
+
+**Runoff** in Design paints ground beside the road with **Along road**, **Freehand** and **Erase**. Painted ground is an area: everything up to
+the entered width beside the stretch, so the inside of a tight bend fills up. Pieces of one surface that touch grow together, and a later
+stroke covers an earlier one.
+
+- `brush/` knows nothing of runoff. `layers.ts` lists what can be painted, with its surfaces and widths. A new kind of ground is a new layer
+  there plus the code that builds something from its areas.
+- `strokes.ts` keeps what the author did, in order, as `strokes` in the project. An end of a stroke along the road is a node and a
+  fraction of its section. A freehand point also stores its distance from the road, so everything moves with the road. A freehand stroke that reaches further than
+  45 m from the road moves as a whole. `reanchor` finds a new place at the nearest road for strokes whose section was deleted.
+- `area.ts` turns the strokes into outlines. `areaField` counts lines to tell inside from outside: at a pointed corner two lines are
+  equally near, so the side of the nearest one says nothing.
+- `terrain.ts` lays the outlines into the triangulation, and `paintedGround.ts` takes the painted triangles out into a mesh for each surface.
+  Both sides share their vertices, so there is no gap. The meshes go to the preview and the export.
+- **Terrain** belongs to each stroke. Flatten puts the ground level with the nearest road edge and begins the slope behind it. Keep (`drape`) leaves the heights
+  of the land as they are.
+- The strips and rails of a design end where painted ground lies beside the road, and scenery stays off it. Only the feet of a gate may stand there.
+- `useBrushGesture.ts` serves both views. In 3D it paints on the land under the pointer. A press beside the land moves the camera.
+
+## Bridges and tunnels
+
+A section lies on the ground, on a bridge or in a tunnel (`structure` on its first point). **Ground**, **Bridge** and **Tunnel** under **Road** switch
+it, and Cut makes a shorter one.
+
+- `bridges.ts` finds the places where the centre line passes over itself. The upper road needs 5.7 m above the lower one: 1.2 m of
+  deck and 4.5 m of headroom, plus the tilt of both roads. **Make bridge** in the bar cuts out the stretch over the lower road, its
+  verges and the bank below, and never changes a height. While height is missing the bar names the metres. From 6.5 m on
+  **Make tunnel** puts the lower road in a tunnel instead: 6 m of tube and half a metre of ground.
+- `terrainField.ts` gives two sets of edges. The whole road (`nearest`) keeps trees and houses away. The road on the ground
+  (`road`, `outside`) shapes the terrain and is capped at both ends of a bridge as at the end of a route.
+- `terrain.ts` holds the ground 5.7 m below the deck, rising at 1:2 beside it. Next to a road on the ground it falls no faster than
+  1:1.5, which forms the banks at the ends and leaves the lower road at its level.
+- `vergePlan.ts` gives a bridge a one-metre shoulder, or that of the design, and a parapet. Barrier Off removes the parapet. Strips on
+  a bridge are separate meshes with the prefix `bridge_`, so `terrainSampler` never takes a deck for the ground below it.
+- `bridgeDeck.ts` builds the slab, the abutments and a pier about every 30 m. A pier that would stand on a road moves aside or is left
+  out. Decks in Space have none. Piers and parapets collide.
+- A tunnel leaves the ground alone in the same way (`off` marks the rows of both). The hill stays as it is, and where it is too low
+  `terrain.ts` fills it up to half a metre over the roof, falling at 1:2 to both sides.
+- `tunnelTube.ts` opens the ground at the portals. A height field has no upright faces, so the tube stands free for about nine metres
+  while the ground beside it rises at 1:1.5 to its roof. A tunnel shorter than two such mouths gets no ground on top. It also builds
+  the lining, the portal frames and the ceiling lamps. Lining and portals collide. The lamps glow and light the road in the preview.
+  In AC they only glow. A tunnel in Space is a free tube.
+- The view draws the edges of a tunnel through the hill, and the plan dashes them.
+- Pits, design tunnels, arches, lamps and guard rails stay off bridges and tunnels, and everything tall stays off the road below a
+  bridge. A start or finish gate is left out inside a tunnel. Trees and houses may stand on top of one.
+  The Ocean tube follows the road without regard to a second level, so two tubes cut into each other at a crossing.
 
 ## Terrain
 
@@ -62,7 +197,8 @@ landscape beneath the drawing with five-metre contours.
 - `terrain.ts` uses Delaunator for the ground around the road and inside circuits. Width extends the convex outline
   of the road edges. Under the pavement, the bed uses the lower diagonal of each banked quad. It sits at
   least 12 cm below the guide rows, with extra clearance for short dips. This is a continuous ground surface.
-  Crossings at different levels still need separate bridge geometry.
+  Below a bridge it continues at its own height, and over a tunnel it is closed, see
+  [Bridges and tunnels](#bridges-and-tunnels).
 - `terrain.worker.ts` is bundled into Studio for offline use. Changes to the road, terrain source, generated
   world, pit outline or width rebuild the triangulation. Other terrain controls reuse the sample sites.
   `ui/src/editor/scene/studioTerrain.ts`
@@ -86,7 +222,8 @@ from the road edges, including any pit apron, without changing the layout, eleva
   interpolates the authored road levels. Meadows extend to 120 m, then ridges, erosion channels and limestone
   steps rise beyond them. The default margin is 600 m. The seeded fields use world coordinates and the grid
   coarsens for long routes. This is a browser implementation with its own sampling and random sequence.
-- `worldRelief.ts` builds the Tijuca domes, High Atlas and sand waves, the five cliff planets, the reef and
+- `worldRelief.ts` builds the Tijuca domes, High Atlas and sand waves, the Norwegian snow mountains (without the
+  fjords and lakes of the Song world), the five cliff planets, the reef and
   basin in Ocean and the stepped city districts. `terrainCliffs.ts` refines steep faces before `terrainSkin.ts`
   computes the earth layers. The final triangle normals and soil weights control slope and vegetation.
   `planetColours.ts` uses the relief fields to locate salt, molten seams, ice fractures and fungal growth.
@@ -100,11 +237,30 @@ from the road edges, including any pit apron, without changing the layout, eleva
   inside bends and neighbouring return legs, including across the lap seam. `verges.ts` fills that strip
   with shoulders, bevelled kerbs, runoff, drains, pavement, walls or the two glowing Space rims.
   The ground triangulation begins at the outside of the strip. The **Road edges** switch restores the
-  ground to the pavement and retains the placement guides for independent lights and barriers.
+  ground to the pavement, except beside entered edges, and retains the placement guides for independent lights and barriers.
 - `streetPaving.ts` assigns granite and repair patches to complete rows of the existing Favelas asphalt.
   `harbour.ts` finds a clear side of a Morocco road for a bay, checks both road edges and the pit,
   then shapes its beach before cliff refinement. A short road, narrow terrain or a tight loop may
   leave no safe site. The preview clips open water to the terrain outline.
+- `coast.ts` retains the nearest road row on the relief grid for coastal designs. In Ha Long the seaward
+  side changes between coves. Amalfi keeps one seaward bank, on the outside of a lap or the bow
+  of an open road. The sea stays below the lowest banked road and pit edge. Boat footprints
+  need enough water under the entire hull. Dry plots, vegetation and livestock use the carved ground.
+  At zero relief the sea and its boats disappear. The village surfaces (Ha Long concrete or Amalfi
+  basalt) and asphalt repairs use the same pavement rows as the rest of the route. The planting
+  rules include separate heights and proportions for the open shore and the inland forest.
+- `redwoodScenery.ts` uses the Song tree dimensions, species, stop layouts and shoulder width.
+  Glades drive both the moss layer and spacing of the trees. A close tree and its detailed lower
+  trunk share the original foot, angle and size. The drive-through trunk needs a gentle section
+  outside the pits with space for both roots. Norway and Redwood switch asphalt on whole repeats
+  and keep the original road mesh. Norway's sky reads the bounds of the edited layout and the
+  height of its fjord. The Studio water material draws the sea separately. The AC export uses Redwood's mist and sunbeams at the script's
+  neutral energy when there is no music.
+- `tougeScenery.ts` fits the Song shop, lookout and shrine groups to the existing ground before
+  planting the forest. The pass shares Alpine's five tree models and shoulder texture. The gutter
+  follows the bank down to its ten-centimetre channel. `streetEquipment.ts` checks the hillside
+  behind the rail for a long enough run to bury a wall or a framed cut. The AC night sky uses the
+  Song valley lights. The ordinary Studio instance loader supplies the local buildings and cars.
 - `alpineScenery.ts` fits farm walls to meadows, livestock to gentle grass and conifers to forest floor.
   `townScenery.ts` fits street fronts to chords of the banked edges. City uses a shared district field for
   the mix of shops and flats and the skyline behind them. Each grid lot is considered once, including
@@ -113,7 +269,8 @@ from the road edges, including any pit apron, without changing the layout, eleva
   `medinaScenery.ts` fits paired stalls to their shops, a second street row behind them and date groves
   on the approach. Hill villages grow out from high kasbahs. House plots are tested against the terrain
   along each wall and against neighbouring rotated footprints in `scenerySites.ts` and `scenery.ts`.
-  `jungleScenery.ts` fills forest clearings and shaded slopes.
+  `jungleScenery.ts` fills forest clearings and shaded slopes. `norwayScenery.ts` sets short rows of houses
+  along the road and spruce groves up to the tree line.
   `planetScenery.ts` and `oceanScenery.ts` check distance bands against the nearest part of the layout.
   A fish school shares a heading and clears the highest terrain or road under it as a group.
   Manual terrain retains its original placement rules.
@@ -183,7 +340,9 @@ starts enabled when the configured AC folder is available.
   Rail and tunnel collisions stay in the main KN5 even as scenery streams. `designEffects.ts` evaluates
   the catalogue's animation and light parameters. `app/studiodesign.py` supplies the trusted scripts and assets for each world.
   The export worker derives positions for local effects from the edited layout and retained objects.
-  House cells carry the authored pivot and room template for `map2lap_rooms.lua`. Wet roads share the
+  House cells carry the authored pivot and room template for `map2lap_rooms.lua`. The shape of the
+  window lattice and the share of lit rooms come from the same settings in the pack and in CSP.
+  Wet roads share the
   Song reflection shader through `map2lap_studiowet.lua`, which selects only the Studio driving surface.
   Morocco uses the water pass from the original surf script. Only the Studio cells load the buildings,
   boats and window templates.

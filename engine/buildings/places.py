@@ -153,10 +153,10 @@ def signs_for(spec, own, found, country):
         return ()
     import shopnames
     by = CLASS_SIGNS.get(spec.cls)
-    own = sign_text(sign_name(own))
+    own = sign_text(sign_name(own), country)
     kinds = {}
     for k, n in found:
-        t = sign_text(n)
+        t = sign_text(n, country)
         got = kinds.setdefault(k, [])
         if t and t not in got:
             got.append(t)
@@ -164,7 +164,7 @@ def signs_for(spec, own, found, country):
     public = by if by in PUBLIC_KINDS else next((k for k in PUBLIC_KINDS if k in kinds), None)
     if public:
         text = (own if by == public else None) or next(iter(kinds.get(public, ())), None) or own or \
-            sign_text(shopnames.public_word(country, public))
+            sign_text(shopnames.public_word(country, public), country)
         if text:
             out.append(("panel", text, PANEL_TINTS.get(public, PANEL_PLAIN[int(_hash01(spec.seed, "panelc")
                                                                                 * len(PANEL_PLAIN))])))
@@ -174,7 +174,7 @@ def signs_for(spec, own, found, country):
         if text:
             out.append(("panel", text, int(_hash01(spec.seed, "panelc") * len(SIGN_TINTS))))
     if hotel:
-        out.append(("blade", sign_text(shopnames.hotel_word(country)), int(_hash01(spec.seed, "bladec")
+        out.append(("blade", sign_text(shopnames.hotel_word(country), country), int(_hash01(spec.seed, "bladec")
                                                                            * len(SIGN_TINTS))))
     if "pharmacy" in kinds:
         if not out and not spec.shop and kinds["pharmacy"]:
@@ -208,16 +208,19 @@ def sign_name(name, brand=None, limit=SIGN_NAME_CHARS):
     return s.strip(" ,;:-") or None
 
 
-def sign_text(value):
-    """value in the lettering's glyphs (exitsigns' accents and dashes; ß as ss, ł as l), the letters it has none for left out,
-    or None when that is a quarter of it or more (another script: a Tokyo shop's name drawn as a few stray Latin
-    letters). Pure."""
+def sign_text(value, country=None):
+    """value as a sign in country (ISO code) shows it: in the guide signs' glyphs (exitsigns' accents and dashes; ß as ss, ł
+    as l), else whole in another script's font (signscripts: Tokyo's shops), else the guide signs' with the letters they
+    have none for left out, or None when that is a quarter of it or more (a script no font has: Thai, Arabic). Pure."""
     import exitsigns
+    import signscripts
     s = " ".join(str(value or "").replace("ß", "ss").replace("ẞ", "SS").replace("ł", "l").replace("Ł", "L").split())
     if not s:
         return None
     t = [exitsigns._text(c) for c in s]
     bad = sum(1 for c, o in zip(s, t) if o == "?" and c != "?")
+    if bad and signscripts.script_of(signscripts.plain(s), country):
+        return signscripts.plain(s)
     if bad * 4 >= len(s):
         return None
     return "".join(o for c, o in zip(s, t) if not (o == "?" and c != "?")).strip() or None
@@ -236,7 +239,7 @@ def names_for(spec, own, found, country):
     raw = ([own] if own and hall else []) + list(found) + ([own] if own and not hall else [])
     names = []
     for n in raw:
-        t = sign_text(n)
+        t = sign_text(n, country)
         if t and t not in names:
             names.append(t)
     if not names and spec.cls in ('cafe', 'fast_food'):
@@ -245,7 +248,7 @@ def names_for(spec, own, found, country):
     if not names and (spec.cls in INVENTED_CLASSES or industrial or (hall and spec.cls == "commercial")):
         import shopnames
         t = sign_text(shopnames.invented(country, "industrial" if industrial else "retail" if hall else "shop",
-                                         _hash01(spec.seed, "shopname")))
+                                         _hash01(spec.seed, "shopname")), country)
         names = [t] if t else []
     return tuple(names)
 

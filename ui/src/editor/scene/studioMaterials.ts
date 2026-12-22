@@ -26,11 +26,12 @@ export function roadFinish(surface:THREE.MeshPhongMaterial,scans:Map<string,THRE
   }
 }
 
-export function partGeometry({position,normal,uv,indices}:Part) {
+export function partGeometry({position,normal,uv,indices,tint}:Part) {
   const geometry=new THREE.BufferGeometry();
   geometry.setAttribute("position",new THREE.BufferAttribute(position,3));
   geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
   geometry.setAttribute("normal",new THREE.BufferAttribute(normal,3));
+  if (tint) geometry.setAttribute("coastColour",new THREE.BufferAttribute(tint,4,true));
   geometry.setIndex(new THREE.BufferAttribute(indices,1));
   return geometry;
 }
@@ -87,10 +88,11 @@ export function studioMaterials() {
       if (p.wet) {
         material=new THREE.MeshPhongMaterial({...options,specular:0x62697c,shininess:64});
         if (p.name==="morocco_water") surf(material,!!p.openSea);
+        if (p.sea) surf(material,false,true);
       } else {
         material=new THREE.MeshLambertMaterial(options);
-        if (p.name==="Night windows") {
-          windowPass(material,world==="favelas");
+        if (p.windows) {
+          windowPass(material,p.windows.grid,p.windows.share);
           material.visible=dark;
         }
       }

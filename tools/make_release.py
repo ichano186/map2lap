@@ -4,7 +4,7 @@
 Contents: Map2Lap's files (from git, without the developer tools and the other system's start files and Rust module),
 BeamNG.Earth (what its server reads at runtime), the CC0 textures (colour maps, and normal maps for the Alpine song
 design), the Editor's shipped object and texture library (assets/library: an update replaces it, the user's own imports
-in library/ stay) and a Python of its own with the packages from requirements.txt. Users unpack it and double-click
+in library/ stay), Track Studio's packs of the built page (src/web/studio-*.bin) and a Python of its own with the packages from requirements.txt. Users unpack it and double-click
 "Start Map2Lap.bat" (Windows) or Map2Lap.desktop (Linux, or run start.sh); nothing gets installed.
 
     .venv\\Scripts\\python.exe tools\\make_release.py [--win | --linux]
@@ -21,6 +21,7 @@ import io
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -126,6 +127,18 @@ def library():
     return [(p, os.path.relpath(p, HERE).replace(os.sep, "/")) for p in paths if release_asset(p)]
 
 
+def studio_packs():
+    """Track Studio's model and texture packs that the built page names (not in git: every change of a design makes new
+    ones): [(path, path in the release)]. Packs of another build stay out."""
+    web = Path(HERE, "src", "web")
+    names = {name for script in web.glob("*.js")
+             for name in re.findall(r"/(studio-(?:models|textures)-[a-z0-9]+\.bin)", script.read_text(encoding="utf-8"))}
+    missing = sorted(name for name in names if not (web / name).is_file())
+    if missing or not all(any(name.startswith(f"studio-{kind}-") for name in names) for kind in ("models", "textures")):
+        raise SystemExit(f"Track Studio packs missing ({', '.join(missing) or 'the page names none'}): run bun run build in ui/ first")
+    return [(str(web / name), f"src/web/{name}") for name in sorted(names)]
+
+
 def fetch(url, sha256=None):
     """url downloaded once into dist/ (checked against sha256 when given); its path."""
     os.makedirs(DIST, exist_ok=True)
@@ -178,7 +191,7 @@ def build_win():
     for f in fs:
         os.makedirs(os.path.dirname(os.path.join(dst, f)) or dst, exist_ok=True)
         shutil.copy2(os.path.join(HERE, f), os.path.join(dst, f))
-    for p, rel in textures() + library():
+    for p, rel in textures() + library() + studio_packs():
         out = os.path.join(dst, rel)
         os.makedirs(os.path.dirname(out), exist_ok=True)
         shutil.copy2(p, out)
@@ -215,7 +228,7 @@ def build_linux():
         with tarfile.open(archive + ".part", "w:gz", format=tarfile.PAX_FORMAT) as tar:
             for f in fs:
                 _add(tar, os.path.join(HERE, f), f"{NAME}/{f}", 0o755 if f in EXECUTABLE else 0o644)
-            for p, rel in textures() + library():
+            for p, rel in textures() + library() + studio_packs():
                 _add(tar, p, f"{NAME}/{rel}", 0o644)
             with tarfile.open(pbs) as src:          # (python/...: bin, lib with its symlinks and modes as built)
                 for m in src.getmembers():

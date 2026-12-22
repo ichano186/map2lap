@@ -1,9 +1,12 @@
-import {distance, project, type Curve, type Vec} from "./curves";
-import {count, next, type Layout} from "./layout";
+import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
+import {count, next, STRUCTURES, type Layout} from "./layout";
 import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
 import {worlds} from "../designCatalog";
+import {validEdges} from "./edges";
+import {GRADE} from "./grades";
 import {DESIGN_LIMITS,LAYER_NAMES} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
+import {validStrokes} from "./brush/strokes";
 
 export const STORAGE_KEY = "map2lap.studio.layout.v1";
 // The local draft holds a compact editing recipe. Cap imported point counts before building any sampled arrays.
@@ -11,6 +14,8 @@ export const MAX_NODES = 2048;
 export const MAX_LEVELS = 4096;
 export const WIDTH = [3, 40] as const;
 export const BANK = 35;
+// Inside edge in metres: from a yard entrance to a wide bend, where an arc is the better tool.
+export const CORNER = [2, 50] as const;
 
 /** Iterative Ramer-Douglas-Peucker. Tolerance is converted from screen pixels to metres by the drawing tool. Pure. */
 export function simplify(stroke: Vec[], tolerance: number): Vec[] {
@@ -49,13 +54,20 @@ function validGenerated(land:GeneratedTerrain) {
     typeof land.enabled==="boolean" && validLand(land,worldLimits(land.form));
 }
 
+/** Ratio and unit directions of an arc that follows its neighbours. Pure. */
+function validFit(fit: ArcFit) {
+  return fit && valid(fit.ratio, 1e-6, 1e6) && (fit.pulled === undefined || fit.pulled === true) && (fit.ends === undefined || Array.isArray(fit.ends) && fit.ends.length === 2
+    && fit.ends.every(p => vec(p) && Math.abs(Math.hypot(p.x, p.y)-1) < 1e-6));
+}
+
 function validShape(shape: Curve) {
   switch (shape?.kind) {
     case "auto": case "line": return true;
     case "bezier": return vec(shape.out) && vec(shape.in);
+    case "corner": return vec(shape.at) && valid(shape.radius, ...CORNER);
     case "arc": case "spiral":
       return valid(Math.abs(shape.sweep), 1e-8, 330) && Number.isFinite(shape.sweep)
-        && (shape.kind === "arc" || valid(shape.ratio, 1/3, 3));
+        && (shape.kind === "arc" ? shape.fit === undefined || validFit(shape.fit) : valid(shape.ratio, 1/3, 3));
     default: return false;
   }
 }
@@ -68,6 +80,7 @@ export function validate(value: unknown): Layout {
       typeof plan.closed !== "boolean" || !valid(plan.width, ...WIDTH) || !Array.isArray(plan.nodes) ||
       plan.nodes.length > MAX_NODES || !Number.isSafeInteger(plan.nextId) || plan.nextId < 1 ||
       !Array.isArray(plan.levels) || plan.levels.length > MAX_LEVELS) throw invalid;
+  if (plan.maxGrade !== undefined && !valid(plan.maxGrade, ...GRADE)) throw invalid;
   const land = plan.terrain;
   if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) || !validLand(land,TERRAIN_LIMITS))) throw invalid;
   const design=plan.fastDesign;
@@ -85,13 +98,15 @@ export function validate(value: unknown): Layout {
   for (const p of plan.nodes) {
     if (!vec(p) || !validShape(p.curve) || !Number.isSafeInteger(p.id) || ids.has(p.id) ||
         p.id < 1 || p.id >= plan.nextId || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||
-        (p.bank !== undefined && !valid(p.bank, -BANK, BANK))) throw invalid;
+        (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges)) ||
+        (p.structure !== undefined && !STRUCTURES.includes(p.structure)) || (p.gap !== undefined && p.gap !== true)) throw invalid;
     ids.add(p.id);
   }
   for (let i=0; i<count(plan); i++) {
     if (!distance(plan.nodes[i],plan.nodes[next(plan,i)])) throw invalid;
   }
   if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
+  if (plan.strokes !== undefined && !validStrokes(plan.strokes,ids)) throw invalid;
   const seen = new Set<string>();
   for (const k of plan.levels) {
     if (!k || !ids.has(k.node) || !valid(k.t, 0, 1) || k.t >= 1 || !valid(k.h, -10000, 10000)) throw invalid;

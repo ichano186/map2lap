@@ -160,10 +160,10 @@ def _mesh(name, material, points, uv, triangles, normals):
     return nodes
 
 
-def _along(pit, asset, name, shop, centres=(0.,), out=0.):
-    """Bend asset (x along the lane, z right of the race edge plus out) along the pit, once around each centre."""
+def _along(pit, asset, name, shop, centres=(0.,), out=0., parts=None):
+    """Bend asset (x along the lane, z right of the race edge plus out) along the pit, once around each centre. parts: reads the asset (_parts)."""
     nodes = []
-    for _, key, p, n, uv, triangles in _parts(asset):
+    for _, key, p, n, uv, triangles in (parts or _parts)(asset):
         material = shop.get(key)
         points, normals = [], []
         for centre in centres:
@@ -235,6 +235,19 @@ def _gate(pit, role, station, right_out, slim, shop):
     return nodes, lenses
 
 
+def _start_lights(lenses, shop, data):
+    """AC's start lights from lenses (index, points, uv, triangles, normals). Writes data/startinglights.ini."""
+    songjet.enable_start_lights(data)
+    stream, nodes = io.BytesIO(), []
+    Image.new("RGB", (4, 4), (70, 8, 8)).save(stream, "PNG")
+    for k, points, uv, triangles, normals in lenses:
+        lamp = shop.add(f"lens{k}", kn5.Material(f"alpine_start_lamp_{k}", "ksPerPixel", 0, 0, 0,
+                                                 _props(ksEmissive=(0., 0., 0.)), [("txDiffuse", 0, "alpine_lens.png")]),
+                        {"alpine_lens.png": stream.getvalue()})
+        nodes += obj_to_kn5.mesh_nodes(f"KS_START_LIGHT_{k}", lamp, True, points, uv, triangles, normals=normals)
+    return nodes
+
+
 def gates(pit, title, data, first_material):
     """The start gate with AC's start lights and, on an open stage, the finish gate: (materials, images, nodes).
     Writes data/startinglights.ini."""
@@ -243,14 +256,7 @@ def gates(pit, title, data, first_material):
     gate = songdesign.gate("alpine")
     shop.board("sign_start", _board_image([(gate["start"], .44), (title, .24)], size, green))
     nodes, lenses = _gate(pit, "start", pit.station(START_AHEAD), PIT_WALL, SLIM, shop)
-    songjet.enable_start_lights(data)
-    stream = io.BytesIO()
-    Image.new("RGB", (4, 4), (70, 8, 8)).save(stream, "PNG")
-    for k, points, uv, triangles, normals in lenses:
-        lamp = shop.add(f"lens{k}", kn5.Material(f"alpine_start_lamp_{k}", "ksPerPixel", 0, 0, 0,
-                                                 _props(ksEmissive=(0., 0., 0.)), [("txDiffuse", 0, "alpine_lens.png")]),
-                        {"alpine_lens.png": stream.getvalue()})
-        nodes += obj_to_kn5.mesh_nodes(f"KS_START_LIGHT_{k}", lamp, True, points, uv, triangles, normals=normals)
+    nodes += _start_lights(lenses, shop, data)
     if not pit.circuit:
         shop.board("sign_finish", _board_image([(gate["finish"], .44), (title, .24)], size, green))
         nodes += _gate(pit, "finish", pit.deck.distance[-1]-songpit.RUNOUT, songscenery.SHOULDER_WIDTH+1.4, 1.,

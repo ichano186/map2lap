@@ -16,7 +16,8 @@ if io.fileExists and io.fileExists(io.relative('map2lap_rooms.json')) then
     roles[#roles+1] = role
   end
   table.sort(roles)
-  windows = require(package.relative('map2lap_rooms'))(rows,visible,not io.fileExists(io.relative('map2lap_morocco.lua')))
+  local style = JSON.parse(io.load(io.relative('map2lap_room_style.json')))
+  windows = require(package.relative('map2lap_rooms'))(rows,visible,style.grid,style.share)
 end
 
 local function room(item, row, r, i)

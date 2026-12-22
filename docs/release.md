@@ -22,7 +22,7 @@ Push-Location ui; bun install --frozen-lockfile; bun run check; bun run build; P
 - Order: **Editor WASM → UI build → packaging**. Packaging compiles nothing and refuses a stale helper or plugin (hash
   receipts in `src/bin/*.json`).
 - `make_release.py` packs `dist\Map2Lap-<version>-win64.zip` and `dist\Map2Lap-<version>-linux-x64.tar.gz`. It stops
-  when `assets/library` (not in Git) is missing. `tools/` and the tests stay out.
+  when `assets/library` or a Track Studio pack the built page names (`src/web/studio-*.bin`) is missing; neither is in Git. `tools/` and the tests stay out.
 - A GitHub release `v<version>` carries both archives under exactly these names: the page's update check looks for them.
 - Release notes go into the GitHub release; drafts stay under ignored `out/`.
 - `VERSION` and `TRACK_VERSION` in `src/app/version.py` change only at a release (rules in its docstring).

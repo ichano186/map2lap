@@ -214,15 +214,17 @@ def coat(p, n, pose, breed):
     return np.clip(base*hair[..., None], 0., 1.)
 
 
-def skin(pose):
-    """The cow as (vertices, quads) of its distance field, then decimated and unwrapped: a Blender object."""
+def skin(pose, body=None, low=(-1.15, -.04, -.62), high=(1.85, 1.72, .62), name=None):
+    """An animal as (vertices, quads) of its distance field, then decimated and unwrapped: a Blender object.
+
+    body: a distance field like cow, which is the default. low, high: the box around it. name: of the object."""
     import openvdb
-    low, high = np.array([-1.15, -.04, -.62]), np.array([1.85, 1.72, .62])
+    body, low, high = body or cow, np.array(low), np.array(high)
     axes = [np.arange(a, b, CELL) for a, b in zip(low, high)]
     field = np.empty([len(a) for a in axes], np.float32)
     for k in range(0, len(axes[0]), 24):
         p = np.stack(np.meshgrid(axes[0][k:k+24], axes[1], axes[2], indexing="ij"), axis=-1)
-        field[k:k+24] = cow(p, pose)
+        field[k:k+24] = body(p, pose)
     grid = openvdb.FloatGrid(CELL*4)
     grid.copyFromArray(np.clip(field, -CELL*4, CELL*4))
     points, quads = grid.convertToQuads(0.)
@@ -231,7 +233,7 @@ def skin(pose):
     blender = np.column_stack((points[:, 0], -points[:, 2], points[:, 1]))
     data.from_pydata(blender.tolist(), [], quads[:, ::-1].tolist())
     data.validate()
-    obj = bpy.data.objects.new(f"alpine_{pose} {pose}", data)
+    obj = bpy.data.objects.new(name or f"alpine_{pose} {pose}", data)
     bpy.context.scene.collection.objects.link(obj)
     bpy.context.view_layer.objects.active = obj
     obj.select_set(True)
@@ -248,8 +250,9 @@ def skin(pose):
     return obj
 
 
-def paint(obj, pose):
-    """The coats of obj, painted texel by texel over its UVs: {breed: image array}."""
+def paint(obj, pose, body=None, colours=None, breeds=COATS):
+    """The coats of obj, painted texel by texel over its UVs: {breed: image array}. body, colours: as cow and coat."""
+    body, colours_of = body or cow, colours or coat
     data = obj.data
     v = np.array([x.co[:] for x in data.vertices])
     v = np.column_stack((v[:, 0], v[:, 2], -v[:, 1]))
@@ -271,13 +274,13 @@ def paint(obj, pose):
     known = ~np.isnan(where[..., 0])
     p = where[known]
     step = .006
-    n = np.stack([cow(p+step*axis, pose)-cow(p-step*axis, pose) for axis in (X, Y, Z)], axis=-1)
+    n = np.stack([body(p+step*axis, pose)-body(p-step*axis, pose) for axis in (X, Y, Z)], axis=-1)
     n /= np.maximum(np.linalg.norm(n, axis=-1, keepdims=True), 1e-6)
     # Ambient occlusion out of the field itself: how much nearer the skin is than it would be in the open.
-    open_ = sum(np.clip(cow(p+reach*n, pose)/reach, 0., 1.) for reach in (.04, .10, .22))/3.
+    open_ = sum(np.clip(body(p+reach*n, pose)/reach, 0., 1.) for reach in (.04, .10, .22))/3.
     result = {}
-    for breed in COATS:
-        colour = coat(p, n, pose, breed)*(.45+.55*open_)[:, None]
+    for breed in breeds:
+        colour = colours_of(p, n, pose, breed)*(.45+.55*open_)[:, None]
         image = np.zeros((COAT, COAT, 3))
         image[known] = colour
         filled = known.copy()

@@ -1,6 +1,6 @@
 import {field} from "./alpine";
 import {clamp} from "./curves";
-import {smooth,type GeneratedTerrain} from "./landscape";
+import {isEarth,smooth,type GeneratedTerrain} from "./landscape";
 import type {ShapedLand} from "./terrainCliffs";
 import {planetField} from "./worldRelief";
 
@@ -25,7 +25,7 @@ function ramp(palette:number[][],t:number,k:number) {
  * renderer is separate, so the slope contribution here is deliberately light. Pure. */
 export function planetColours({positions:p,distances}:ShapedLand,normal:Float32Array,settings:GeneratedTerrain) {
   const {form,seed,relief}=settings;
-  if (form==="city" || form==="space" || form==="alpine" || form==="favelas" || form==="morocco") return;
+  if (form==="city" || form==="space" || isEarth(form)) return;
   const region=planetField(settings);
   const c=new Uint8ClampedArray(4*distances.length);
   for (let i=0;i<distances.length;i++) {

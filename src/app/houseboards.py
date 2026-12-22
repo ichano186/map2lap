@@ -7,6 +7,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 import exitsigns
+import signscripts
 from app import housefacades, housewindows, modeldata, modelimport, modelmesh
 from scenery import houseshopassets as assets
 from track import kn5, textures
@@ -171,6 +172,9 @@ def sites(scan, pieces, entry, root, details, ground):
         found = _native_site(walls, owner, rows)
         if found:
             kind, site = found
+            # A name in another script stands on the track's own letter sheet, which the kn5 has no list of: the mapped name
+            if not site.text and any(name.startswith(signscripts.LETTERS[0]) for name, *_ in rows):
+                site.text = details.get("name", "") or ""
             if kind not in result or (not result[kind].style and not result[kind].text and site.text):
                 result[kind] = site
     if ground is None:

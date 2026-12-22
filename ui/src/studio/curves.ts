@@ -3,8 +3,12 @@ export interface Vec {x: number; y: number}
 export type Curve =
   | {kind: "auto" | "line"}
   | {kind: "bezier"; out: Vec; in: Vec} // offsets from the two endpoints
-  | {kind: "arc"; sweep: number}
+  | {kind: "arc"; sweep: number; fit?: ArcFit} // with a fit it follows its neighbours
+  | {kind: "corner"; at: Vec; radius: number} // where the two legs meet, radius of the inside road edge
   | {kind: "spiral"; sweep: number; ratio: number}; // signed degrees, radius multiplier per 90 degrees
+/** How an arc meets its neighbours. With the directions at both ends it takes two radii, whose tangent lengths have this ratio.
+ * The Studio looks for the best ratio itself until the author pulls the arc or cuts it. */
+export interface ArcFit {ratio: number; ends?: [Vec, Vec]; pulled?: true}
 export const PHI = (1 + Math.sqrt(5)) / 2;
 export const clamp = (v: number, low: number, high: number) => Math.max(low, Math.min(high, v));
 export const plus = (a: Vec, b: Vec) => ({x: a.x + b.x, y: a.y + b.y});
@@ -19,7 +23,9 @@ export const distance = (a: Vec, b: Vec) => norm(minus(a, b));
 
 interface Cubic {a: Vec; b: Vec; c: Vec; d: Vec}
 interface Spiral {a: Vec; b: Vec; pole: Vec; arm: Vec; turn: number; growth: number}
-export type Geometry = Cubic | Spiral;
+/** Two circles that share their direction at the join. The parameter runs evenly along the road, with the join at `at`. */
+export interface Biarc {a: Vec; b: Vec; join: Vec; first: Spiral; second: Spiral; at: number}
+export type Geometry = Cubic | Spiral | Biarc;
 export interface Sample extends Vec {t: number; s: number}
 export type Section = Geometry & {s: number; length: number; samples: Sample[]};
 export interface Route {sections: Section[]; length: number}
@@ -34,10 +40,43 @@ export function spiral(a: Vec, b: Vec, sweep: number, ratio: number): Spiral {
   return {a, b, arm, pole: minus(a, arm), turn, growth};
 }
 
-/** Point on a cubic or logarithmic spiral. Pure. */
+// Below this turn in degrees a circle is drawn as an almost straight one. Its sagitta stays under a micrometre per metre.
+const FLAT = 1e-4;
+const circle = (a: Vec, b: Vec, sweep: number) => spiral(a, b, Math.abs(sweep) < FLAT ? FLAT : sweep, 1);
+
+/** Two circles from a to b that leave along `from` and arrive along `to`. Each has equal tangents from its ends to where they
+ * cross, and `ratio` divides the first length by the second. Of the two solutions the shorter road wins. Pure. */
+export function biarc(a: Vec, b: Vec, from: Vec, to: Vec, ratio: number): Biarc {
+  const chord = minus(b, a), square = dot(chord, chord);
+  const bend = 2*ratio*(1-dot(from, to)), along = dot(chord, plus(mul(from, ratio), to));
+  const root = Math.sqrt(Math.max(0, along*along+bend*square));
+  const joins = [along+root, along-root].map(q => square/q).filter(d => d && Number.isFinite(d))
+    .map(d => mul(plus(plus(a, mul(from, ratio*d)), mul(minus(b, mul(to, d)), ratio)), 1/(1+ratio)));
+  let best: Biarc | undefined, shortest = Infinity;
+  // Parallel ends straight across the chord have no finite tangents. Two half circles meet on the chord.
+  for (const join of joins.length ? joins : [mix(a, b, ratio/(1+ratio))]) {
+    // A circle leaves its chord by half its turn.
+    const first = circle(a, join, 2*angle(from, minus(join, a))), second = circle(join, b, 2*angle(minus(b, join), to));
+    const start = arcLength(first, 1), length = start+arcLength(second, 1);
+    if (!best || length < shortest) {
+      shortest = length;
+      best = {a, b, join, first, second, at: length ? start/length : .5};
+    }
+  }
+  return best!;
+}
+
+/** The circle of a two-radius arc at t, and the place on it. Pure. */
+const half = (g: Biarc, t: number): [Spiral, number] =>
+  t < g.at ? [g.first, t/g.at] : [g.second, g.at < 1 ? (t-g.at)/(1-g.at) : 1];
+/** Signed turn of an arc in degrees. Pure. */
+export const sweepOf = (g: Spiral | Biarc) => ("join" in g ? g.first.turn+g.second.turn : g.turn)*180/Math.PI;
+
+/** Point on any curve. Pure. */
 export function point(g: Geometry, t: number): Vec {
   if (t <= 0) return {x:g.a.x, y:g.a.y};
   if (t >= 1) return {x:g.b.x, y:g.b.y};
+  if ("join" in g) return point(...half(g, t));
   if ("pole" in g) {
     const angle = g.turn*t;
     return plus(g.pole, mul(plus(mul(g.arm, Math.cos(angle)), mul(right(g.arm), Math.sin(angle))), Math.exp(g.growth*t)));
@@ -47,7 +86,8 @@ export function point(g: Geometry, t: number): Vec {
 }
 
 /** Travel direction and local radius of curvature. Pure. */
-export function curveAt(g: Geometry, t: number) {
+export function curveAt(g: Geometry, t: number): {direction: Vec; radius: number} {
+  if ("join" in g) return curveAt(...half(g, t));
   if ("pole" in g) {
     const arm = minus(point(g, t), g.pole);
     return {direction: unit(plus(mul(arm, g.growth), mul(right(arm), g.turn))),
@@ -65,26 +105,29 @@ export function handlePair(g: Geometry): [Vec, Vec] | null {
   return "c" in g ? [g.c, g.d] : null;
 }
 
-/** Arc length up to t on a spiral, including a constant radius. Pure. */
-function arcLength(g: Spiral, t: number) {
+/** Arc length up to t on a spiral, including a constant radius, and on two circles. Pure. */
+function arcLength(g: Spiral | Biarc, t: number): number {
+  if ("join" in g) return t*(arcLength(g.first, 1)+arcLength(g.second, 1));
   const speed = norm(g.arm) * Math.hypot(g.turn, g.growth);
   return speed * (g.growth ? Math.expm1(g.growth*t)/g.growth : t);
 }
 
 /** Shared polyline for drawing, picking, the profile and 3D. Pure. */
 export function sample(g: Geometry, s: number, limit: number): Section {
-  const bound = "pole" in g ? arcLength(g, 1) : distance(g.a, g.c) + distance(g.c, g.d) + distance(g.d, g.b);
+  const round = "pole" in g || "join" in g;
+  const bound = round ? arcLength(g, 1) : distance(g.a, g.c) + distance(g.c, g.d) + distance(g.d, g.b);
   // The maximum cubic chord error is bounded by max |p''| / (8 * steps²).
   // Aim for 2.5 cm, under one pixel at the closest plan zoom. A spiral gets a sample per degree.
-  const second = "pole" in g ? 0 : 6*Math.max(norm(minus(minus(g.a,g.c),minus(g.c,g.d))),
+  const second = round ? 0 : 6*Math.max(norm(minus(minus(g.a,g.c),minus(g.c,g.d))),
     norm(minus(minus(g.b,g.d),minus(g.d,g.c))));
-  const detail = "turn" in g ? Math.abs(g.turn)*180/Math.PI : Math.sqrt(second/(8*.025));
+  const detail = "join" in g ? (Math.abs(g.first.turn)+Math.abs(g.second.turn))*180/Math.PI :
+    "turn" in g ? Math.abs(g.turn)*180/Math.PI : Math.sqrt(second/(8*.025));
   const steps = clamp(Math.ceil(Math.max(bound/3,detail)),16,limit);
   const samples: Sample[] = [];
   let length = 0;
   for (let i=0; i<=steps; i++) {
     const t = i/steps, p = point(g, t);
-    if ("pole" in g) length = arcLength(g, t);
+    if (round) length = arcLength(g, t);
     else if (i) length += distance(samples[i-1], p);
     samples.push({...p, t, s: s + length});
   }
@@ -93,7 +136,7 @@ export function sample(g: Geometry, s: number, limit: number): Section {
 
 /** Distance from the start of the layout for parameter t on a section. Pure. */
 export function station(part: Section, t: number) {
-  if ("pole" in part) return part.s + arcLength(part, t);
+  if ("pole" in part || "join" in part) return part.s + arcLength(part, t);
   const x = t * (part.samples.length-1), i = clamp(Math.floor(x), 0, part.samples.length-2);
   return part.samples[i].s + (part.samples[i+1].s - part.samples[i].s) * (x-i);
 }
@@ -143,14 +186,14 @@ export function nearest(part: Section, p: Vec) {
 }
 
 /** Signed angle between two directions in screen coordinates. Pure. */
-function angle(a: Vec, b: Vec) {
+export function angle(a: Vec, b: Vec) {
   return Math.atan2(dot(right(a),b),dot(a,b))*180/Math.PI;
 }
 
 /** Start a circular or spiral replacement at the bend's total heading change.
  * A straight has no preferred bend, so offer a quarter turn. Pure. */
 export function suggestedSweep(part: Section) {
-  if ("turn" in part) return part.turn*180/Math.PI;
+  if ("turn" in part || "join" in part) return sweepOf(part);
   let previous = curveAt(part,0).direction, turn = 0, deviation = 0;
   for (const {t} of part.samples) {
     const dir = curveAt(part,t).direction;

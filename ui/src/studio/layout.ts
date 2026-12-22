@@ -1,13 +1,22 @@
-import {clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepThrough, unit,
-  type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
+import {INSIDE, makeRoom} from "./autoCurve";
+import {angle, biarc, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
+  type Biarc, type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
+import {mirrored, type Edges} from "./edges";
 import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
+import type {Stroke} from "./brush/strokes";
 
+/** What carries a section that does not lie on the ground. */
+export const STRUCTURES = ["bridge", "tunnel"] as const;
+export type Structure = typeof STRUCTURES[number];
 export interface Knot extends Vec {
   id: number;
   curve: Curve; // outgoing segment
   width?: number;
   bank?: number;
+  edges?: Edges; // beside the outgoing segment
+  structure?: Structure; // under the outgoing segment, which lies on the ground without one
+  gap?: true;    // the outgoing segment is missing. Its curve shows where Merge would lay the road
 }
 /** Anchor to the section's stable start ID, so editing earlier corners never moves this mark to a different bend. */
 export interface Level {node: number; t: number; h: number}
@@ -16,12 +25,14 @@ export interface TrackShape {
   width: number;
   nodes: Knot[];
   levels: Level[];
+  strokes?: Stroke[]; // painted ground beside the road, in the order it was painted
   datum?: number; // original default height landmark when the lap start moves
 }
 export interface Layout extends TrackShape {
   version: 1;
   name: string;
   nextId: number;
+  maxGrade?: number; // percent, while the grade is locked
   terrain?: TerrainSettings;
   fastDesign?: FastDesign;
 }
@@ -40,14 +51,22 @@ export function add(plan: Layout, points: Vec[]): Layout {
   return {...plan, nextId, nodes};
 }
 
+const straight = (a: Vec, b: Vec): Geometry => ({a, b, c: mix(a, b, 1/3), d: mix(a, b, 2/3)});
+/** Heading change of a corner between its two ends, in degrees. Pure. */
+export const cornerTurn = (a: Vec, at: Vec, b: Vec) => angle(minus(at, a), minus(b, at));
+
 /** Explicit arcs, straights and user handles take precedence over automatic tangents. Pure. */
-function explicit(a: Knot, b: Knot): Geometry | null {
-  const shape = a.curve;
+export function explicit(shape: Curve, a: Vec, b: Vec): Geometry | null {
   switch (shape.kind) {
-    case "arc": return spiral(a, b, shape.sweep, 1);
+    case "corner": {
+      // Both ends lie at the same distance from the apex, so one circle meets both legs.
+      const turn = cornerTurn(a, shape.at, b);
+      return Math.abs(turn) < .01 ? straight(a, b) : spiral(a, b, turn, 1);
+    }
+    case "arc": return shape.fit?.ends ? biarc(a, b, ...shape.fit.ends, shape.fit.ratio) : spiral(a, b, shape.sweep, 1);
     case "spiral": return spiral(a, b, shape.sweep, shape.ratio);
     case "bezier": return {a, b, c: plus(a, shape.out), d: plus(b, shape.in)};
-    case "line": return {a, b, c: mix(a, b, 1/3), d: mix(a, b, 2/3)};
+    case "line": return straight(a, b);
     case "auto": return null;
   }
 }
@@ -55,7 +74,7 @@ function explicit(a: Knot, b: Knot): Geometry | null {
 /** Smooth automatic spans share their bisector even when the point spacing is uneven. Pure. */
 export function trace(plan: TrackShape): Route {
   const {nodes} = plan, closed = isLap(plan);
-  const fixed = nodes.slice(0, count(plan)).map((a, i) => explicit(a, nodes[next(plan, i)]));
+  const fixed = nodes.slice(0, count(plan)).map((a, i) => explicit(a.curve, a, nodes[next(plan, i)]));
   const tangents = nodes.map((p, i) => {
     const prev = i ? i-1 : closed ? nodes.length-1 : -1;
     const before = fixed[prev], after = fixed[i];
@@ -66,14 +85,19 @@ export function trace(plan: TrackShape): Route {
     const sum = plus(incoming, outgoing);
     return norm(sum) > 1e-8 ? unit(sum) : outgoing;
   });
+  const auto = fixed.flatMap((shape, i) => {
+    const j = next(plan, i), width = Math.max(nodes[i].width ?? plan.width, nodes[j].width ?? plan.width);
+    return shape || nodes[i].gap ? [] : [{i, j, need: width/2+INSIDE}];
+  });
+  const roomy = makeRoom(nodes, tangents, auto, i => !fixed[i] && !fixed[i ? i-1 : closed ? nodes.length-1 : -1]);
   // Bound the SVG and WebGL working set even for imports with thousands of very long sections.
   const limit = Math.min(1024,Math.floor(131072/(fixed.length||1)));
   const sections: Section[] = [];
   let length = 0;
   for (let i=0; i<fixed.length; i++) {
     const j = next(plan, i), a = nodes[i], b = nodes[j];
-    const arm = distance(a, b)/3;
-    const section = sample(fixed[i] ?? {a, b, c: plus(a, mul(tangents[i], arm)), d: minus(b, mul(tangents[j], arm))}, length, limit);
+    const arm = distance(a, b)/3, [out, into] = roomy.get(i) ?? [arm, arm];
+    const section = sample(fixed[i] ?? {a, b, c: plus(a, mul(tangents[i], out)), d: minus(b, mul(tangents[j], into))}, length, limit);
     sections.push(section);
     length += section.length;
   }
@@ -85,8 +109,54 @@ export function patch(plan: Layout, index: number, patch: Partial<Knot>): Layout
   return {...plan, nodes: plan.nodes.map((node, i) => index === i ? {...node, ...patch} : node)};
 }
 
-export function movePoint(plan: Layout, index: number, {x, y}: Vec) {
-  return patch(plan, index, {x, y});
+/** First point of the corner that the point at this index belongs to, or -1. Pure. */
+export function cornerOf(plan: TrackShape, i: number) {
+  const n = count(plan), before = i ? i-1 : isLap(plan) ? plan.nodes.length-1 : -1;
+  return [i, before].find(k => k >= 0 && k < n && plan.nodes[k].curve.kind === "corner") ?? -1;
+}
+
+/** Either end of a corner stands for the whole corner. Pure. */
+export function movePoint(plan: Layout, index: number, {x, y}: Vec): Layout {
+  const from = cornerOf(plan, index);
+  if (from < 0) return patch(plan, index, {x, y});
+  const delta = minus({x, y}, plan.nodes[index]), to = next(plan, from);
+  return {...plan, nodes: plan.nodes.map((node, i) => {
+    if (i !== from && i !== to) return node;
+    const {curve} = node;
+    return {...node, ...plus(node, delta), curve: i === from && curve.kind === "corner" ? {...curve, at: plus(curve.at, delta)} : curve};
+  })};
+}
+
+/** Change the road at a point, at both ends of a corner. Pure. */
+export function patchPoint(plan: Layout, i: number, change: Pick<Partial<Knot>, "width" | "bank">): Layout {
+  const from = cornerOf(plan, i);
+  return from < 0 ? patch(plan, i, change) : patch(patch(plan, from, change), next(plan, from), change);
+}
+
+/** Give a whole section one width or banking. Its neighbours taper to their own values. Pure. */
+export function patchSection(plan: Layout, i: number, change: Pick<Partial<Knot>, "width" | "bank">): Layout {
+  return patchPoint(patchPoint(plan, i, change), next(plan, i), change);
+}
+
+/** The number shown to the author, who sees a corner as one point. Pure. */
+export function pointNumber(plan: TrackShape, i: number) {
+  return i+1-plan.nodes.slice(0, i).filter(p => p.curve.kind === "corner").length;
+}
+
+/** Turn a corner back into the one point where its legs meet. Pure. */
+export function dissolve(plan: Layout, i: number): Layout {
+  const from = cornerOf(plan, i);
+  if (from < 0) return plan;
+  const to = next(plan, from), a = plan.nodes[from], b = plan.nodes[to];
+  if (a.curve.kind !== "corner") return plan;
+  const point: Knot = {...a, ...a.curve.at, curve: b.curve, edges: b.edges, structure: b.structure, gap: b.gap};
+  // Across the timing line the merged point takes the place of the first one.
+  const nodes = plan.nodes.map((node, k) => k === Math.min(from, to) ? point : node);
+  nodes.splice(Math.max(from, to), 1);
+  const own = plan.levels.some(k => k.node === a.id && !k.t);
+  const levels = plan.levels.filter(k => !(k.node === a.id && k.t) && !(own && k.node === b.id && !k.t))
+    .map(k => k.node === b.id ? {...k, node: a.id} : k);
+  return {...plan, nodes, levels, datum: plan.datum === b.id ? a.id : plan.datum};
 }
 
 export function applyCurve(plan: Layout, index: number, curve: Curve) {
@@ -104,6 +174,7 @@ export function handles(g: Geometry): Extract<Curve, {kind:"bezier"}> {
 /** Move a whole section while keeping its original shape, even between automatic neighbours. Pure. */
 export function translate(plan: Layout, i: number, delta: Vec, part?: Section) {
   const j = next(plan, i);
+  if (plan.nodes[i].curve.kind === "corner") return movePoint(plan, i, plus(plan.nodes[i], delta));
   const fixed = plan.nodes[i].curve.kind === "auto" ? applyCurve(plan, i, handles(part ?? trace(plan).sections[i])) : plan;
   return movePoint(movePoint(fixed, i, plus(plan.nodes[i], delta)), j, plus(plan.nodes[j], delta));
 }
@@ -113,10 +184,11 @@ export function translate(plan: Layout, i: number, delta: Vec, part?: Section) {
 export function dragCurve(plan: Layout, i: number, t: number, delta: Vec, linked = true, g = trace(plan).sections[i]): Layout {
   if (!norm(delta)) return plan;
   const shape = plan.nodes[i].curve;
+  if (shape.kind === "corner") return movePoint(plan, i, plus(plan.nodes[i], delta));
   if (shape.kind === "spiral" || shape.kind === "arc") {
     const ratio = shape.kind==="arc" ? 1 : shape.ratio;
     const sweep = sweepThrough(g.a,g.b,plus(point(g,t),delta),ratio,t,shape.sweep);
-    return applyCurve(plan, i, {...shape, sweep});
+    return applyCurve(plan, i, shape.kind === "arc" ? {kind: "arc", sweep, ...shape.fit && {fit: {ratio: 1}}} : {...shape, sweep});
   }
   const u = clamp(t, .08, .92), v = 1-u;
   const left = 3*v*v*u, end = 3*v*u*u, total = left*left + end*end;
@@ -150,12 +222,32 @@ export function crossSection(plan: TrackShape, i: number, t: number) {
     bank: (a.bank ?? 0)*(1-u) + (b.bank ?? 0)*u};
 }
 
+/** Curves of the two pieces of a two-radius arc. The piece with the join keeps two radii. Null where a remaining piece turns too
+ * little for the ratio of its tangents, which is only possible in a loop of two large circles. Pure. */
+function splitArc(g: Biarc, t: number, ends: [Vec, Vec]): [Curve, Curve] | null {
+  const plain = (sweep: number): Curve => ({kind: "arc", sweep, fit: {ratio: 1}});
+  const one = sweepOf(g.first), two = sweepOf(g.second), {direction} = curveAt(g, t);
+  if (Math.abs(t-g.at) < 1e-6) return [plain(one), plain(two)];
+  const tangent = (part: {arm: Vec}, sweep: number) => norm(part.arm)*Math.tan(Math.abs(sweep)*Math.PI/360);
+  const early = t < g.at, u = early ? t/g.at : (t-g.at)/(1-g.at);
+  const ratio = early ? tangent(g.first, one*(1-u))/tangent(g.second, two) : tangent(g.first, one)/tangent(g.second, two*u);
+  if (!(ratio > 0) || !Number.isFinite(ratio)) return null;
+  return early ? [plain(one*u), {kind: "arc", sweep: one*(1-u)+two, fit: {ratio, ends: [direction, ends[1]], pulled: true}}] :
+    [{kind: "arc", sweep: one+two*u, fit: {ratio, ends: [ends[0], direction], pulled: true}}, plain(two*(1-u))];
+}
+
 /** Cut the selected span in place, using de Casteljau subdivision for cubic sections. Pure. */
 export function split(plan: Layout, i: number, t: number): Layout {
   if (t <= 0 || t >= 1) return plan;
   const section = trace(plan).sections[i], p = point(section, t);
-  const a = plan.nodes[i], b = plan.nodes[next(plan, i)], shape = a.curve;
+  const a = plan.nodes[i], b = plan.nodes[next(plan, i)];
+  const shape: Curve = a.curve.kind === "corner" ? {kind: "arc", sweep: cornerTurn(a, a.curve.at, b)} : a.curve;
   let left: Curve = shape, end: Curve = shape;
+  if ("join" in section && shape.kind === "arc" && shape.fit?.ends) {
+    const parts = splitArc(section, t, shape.fit.ends);
+    if (!parts) return split(plan, i, section.at);
+    [left, end] = parts;
+  } else
   if (shape.kind === "arc" || shape.kind === "spiral") {
     left = {...shape, sweep: shape.sweep*t};
     end = {...shape, sweep: shape.sweep*(1-t)};
@@ -166,7 +258,7 @@ export function split(plan: Layout, i: number, t: number): Layout {
   }
   const nodes = plan.nodes.slice(), id = plan.nextId;
   const {width, bank} = crossSection(plan,i,t);
-  nodes.splice(i, 1, {...a, curve:left}, {...p, id, curve:end, width: a.width || b.width ? width : undefined, bank});
+  nodes.splice(i, 1, {...a, curve:left}, {...p, id, curve:end, width: a.width || b.width ? width : undefined, bank, edges: a.edges, ...a.structure && {structure: a.structure}});
   const levels = plan.levels.map(k => k.node !== a.id ? k : k.t < t ?
     {...k, t: k.t/t} : {...k, node:id, t:(k.t-t)/(1-t)});
   return {...plan, nextId:id+1, nodes, levels};
@@ -174,6 +266,11 @@ export function split(plan: Layout, i: number, t: number): Layout {
 
 /** Merge the two affected sections into an automatic span and retain interior height keys. Pure. */
 export function remove(plan: Layout, i: number): Layout {
+  const corner = cornerOf(plan, i);
+  if (corner >= 0) {
+    const {id} = plan.nodes[corner], point = dissolve(plan, i);
+    return remove(point, point.nodes.findIndex(p => p.id === id));
+  }
   const nodes = plan.nodes.slice(), previous = i ? i-1 : isLap(plan) ? nodes.length-1 : -1;
   const {sections} = trace(plan);
   const merging = sections[previous] && sections[i] && nodes.length > 2;
@@ -187,10 +284,37 @@ export function remove(plan: Layout, i: number): Layout {
       if (merging) levels.push({...k, t:k.t*cut});
     } else levels.push(k);
   }
-  if (previous >= 0) nodes[previous] = {...nodes[previous], curve:{kind:"auto"}};
+  const gap = nodes[previous]?.gap || sections[i] && nodes[i].gap;
+  if (previous >= 0) nodes[previous] = {...nodes[previous], curve:{kind:"auto"}, ...gap && {gap}};
   const datum = nodes[i].id===plan.datum ? undefined : plan.datum;
   nodes.splice(i, 1);
-  return {...plan, nodes, levels, datum};
+  return tidy({...plan, nodes, levels, datum});
+}
+
+/** A copy of the point without one of its optional values. Pure. */
+export function without(node: Knot, key: "edges" | "gap" | "structure"): Knot {
+  const copy = {...node};
+  delete copy[key];
+  return copy;
+}
+
+/** Combine gaps that meet, and let a route begin and end with road. Points without any road go. Pure. */
+export function tidy(plan: Layout): Layout {
+  if (!plan.nodes.some(p => p.gap)) return plan;
+  const lap = isLap(plan);
+  let nodes = plan.nodes.filter((p, i) => {
+    const before = plan.nodes[i ? i-1 : lap ? plan.nodes.length-1 : -1];
+    return !(p.gap && before?.gap && (lap || i < plan.nodes.length-1));
+  });
+  if (!lap) {
+    while (nodes.length > 1 && nodes[0].gap) nodes = nodes.slice(1);
+    while (nodes.length > 1 && nodes.at(-2)!.gap) nodes = nodes.slice(0, -1);
+    if (nodes.length === 1) nodes = [];
+    // The last point starts no section until the route is closed. That is new road then.
+    nodes = nodes.map((p, i) => p.gap && i === nodes.length-1 ? without(p, "gap") : p);
+  }
+  const ids = new Set(nodes.map(p => p.id));
+  return {...plan, nodes, levels: plan.levels.filter(k => ids.has(k.node)), datum: ids.has(plan.datum!) ? plan.datum : undefined};
 }
 
 /** Rotate the lap ordering, leaving all section IDs in place. Pure. */
@@ -202,8 +326,12 @@ export function setStart(plan: Layout, i: number) {
 
 function reversed(curve: Curve): Curve {
   switch (curve.kind) {
-    case "auto": case "line": return curve;
-    case "arc": return {...curve, sweep: -curve.sweep};
+    case "auto": case "line": case "corner": return curve;
+    case "arc": {
+      const {fit} = curve;
+      return {...curve, sweep: -curve.sweep, ...fit && {fit: {...fit, ratio: 1/fit.ratio,
+        ...fit.ends && {ends: [mul(fit.ends[1], -1), mul(fit.ends[0], -1)] as [Vec, Vec]}}}};
+    }
     case "spiral": return {...curve, sweep: -curve.sweep, ratio: 1/curve.ratio};
     case "bezier": return {kind:"bezier", out: curve.in, in: curve.out};
   }
@@ -213,7 +341,7 @@ function reversed(curve: Curve): Curve {
 export function reverse(plan: Layout): Layout {
   const nodes = plan.nodes.map((p, i) => {
     const before = plan.nodes[(i+plan.nodes.length-1)%plan.nodes.length];
-    return {...p, bank: p.bank && -p.bank, curve: reversed(before.curve)};
+    return {...p, bank: p.bank && -p.bank, curve: reversed(before.curve), edges: mirrored(before.edges), structure: before.structure, gap: before.gap};
   }).reverse();
   if (isLap(plan)) nodes.unshift(nodes.pop()!);
   const levels = plan.levels.map(k => {

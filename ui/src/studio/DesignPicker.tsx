@@ -7,7 +7,7 @@ import styles from "./DesignPicker.module.css";
 
 // Small landscape illustrations stay legible in the chooser and in the compact sidebar.
 function Silhouette({world}:{world:SongDesign}) {
-  const {shape,colours:[, ,far,mid,ink,light]}=worlds[world].illustration;
+  const {shape,colours:[,haze,far,mid,ink,light]}=worlds[world].illustration;
   switch (shape) {
     case "alpine": case "ice": return <>
       <path fill={far} d="M0 50L30 30 49 41 83 11 109 40 122 30 157 58 200 30V96H0Z"/>
@@ -16,10 +16,53 @@ function Silhouette({world}:{world:SongDesign}) {
       {shape==="ice" ? <path fill="#c6f5ff" d="M0 86L12 50 29 62 39 34 57 72 110 64 105 85 143 68 155 82 178 23 200 58V96H0Z"/> :
         <path fill={ink} d="M20 78L28 59H24L33 38 41 59H37L45 78M43 79L54 54 65 79M139 76L152 47H147L159 25 171 47H166L178 76M175 72L185 47 196 72Z"/>}
     </>;
+    case "norway": return <>
+      <path fill={far} d="M0 58L20 30 34 45 62 16 88 52 112 62 136 44 158 26 176 47 186 38 200 52V96H0Z"/>
+      <path fill={light} d="M20 30L29 40 22 37 14 39Z M62 16L76 36 65 30 51 32Z M158 26L168 38 159 35 147 37Z"/>
+      <path stroke={haze} strokeWidth="6" opacity=".8" fill="none" strokeLinecap="round" d="M16 17Q44 3 80 12T142 7T190 15"/>
+      {[[18,69],[42,71],[150,73],[174,68]].map(([x,y])=><g key={x} transform={"translate("+x+" "+y+")"}>
+        <path fill={mid} d="M0 0V-13L8 -21 16 -13V0Z"/>
+        <path fill={light} d="M-2 -12L8 -23 18 -12 15 -11 8 -18 1 -11Z"/>
+        <path fill="#ffc46a" d="M6 -12H10V-8H6Z"/>
+      </g>)}
+    </>;
+    case "redwood": return <>
+      <path fill={far} d="M0 40L8 14 16 40 26 6 36 40 48 20 58 40 70 8 82 40 96 18 108 40 122 4 134 40 146 16 158 40 172 8 184 40 192 22 200 36V96H0Z"/>
+      <path fill={light} opacity=".35" d="M120 0L60 96H92L134 0Z M160 0L122 96H146L170 0Z"/>
+      <path fill={mid} d="M0 80Q50 70 100 76T200 72V96H0Z"/>
+      <path fill={ink} d="M12 0H28L32 84 38 92H2L8 84Z M174 0H190L194 82 200 90V94H162L170 82Z M62 0H71L74 80H59Z"/>
+      <path fill={ink} fillRule="evenodd" d="M104 0H132L138 70 146 88H92L99 70Z M110 88V68Q119 54 128 68V88Z"/>
+    </>;
     case "morocco": return <>
       <path fill={mid} d="M0 74V53H30V46H53V54H80V48H111V66H153V45H183V59H200V96H0Z"/>
       <path fill={ink} d="M30 82L32 32H29V28H34V22H41V28H46V32H43L45 82M73 87V56Q74 45 92 37Q111 46 112 56V88M126 85L127 45H125V42H129V37H134V42H138V45H136L139 85"/>
       <path stroke={light} strokeWidth="2" d="M37 39v5M132 50v4M92 60v8"/>
+    </>;
+    case "amalfi": return <>
+      <path fill={far} d="M200 14Q168 20 150 38T104 62T70 80H200Z"/>
+      <path fill={ink} d="M0 78H92L70 96H0Z"/>
+      <path fill={light} d="M8 82H34M18 87H50M4 92H28" stroke={light} strokeWidth="1.5"/>
+      <path fill={mid} d="M200 44Q160 52 134 70T78 96H200Z"/>
+      {[[112,70],[126,62],[140,54],[154,46],[168,38],[128,76],[142,68],[156,60],[170,52],[184,44],[146,82],[160,74],[174,66],[188,58]].map(([x,y],i)=>
+        <g key={i} transform={"translate("+x+" "+y+")"}>
+          <path fill={["#f0b48c","#f6e2b0","#e07f62","#f3efe2","#e9b84f"][i%5]} d="M0 0H12V14H0Z"/>
+          <path stroke={ink} strokeWidth="2" d="M3 4v3M8 4v3"/>
+        </g>)}
+      <path fill="#d9a43c" d="M172 30Q181 14 190 30Z"/>
+    </>;
+    case "halong": return <>
+      <path fill={far} d="M8 74L12 40Q19 26 27 38L32 74Z M92 74L95 30Q106 14 116 32L121 74Z M176 74L179 44Q187 32 195 46L200 74Z"/>
+      <path fill={mid} d="M36 80L41 34Q55 12 70 32L78 80Z M132 80L136 48Q149 26 164 46L170 80Z"/>
+      <path fill="#2b9c92" d="M0 74H200V96H0Z"/>
+      <path fill={ink} d="M86 83H118L112 90H92Z"/>
+      <path fill={light} d="M100 81V54Q113 64 115 81Z M97 81V60Q89 69 88 81Z"/>
+    </>;
+    case "touge": return <>
+      <circle cx="152" cy="20" r="10" fill={light}/>
+      <path fill={far} d="M0 58L38 34 72 50 112 22 150 48 200 30V96H0Z"/>
+      <path fill={mid} d="M0 72L10 46 20 70 32 40 44 72 58 48 70 74 86 52 98 76H200V96H0Z"/>
+      <path fill="#a4acb8" d="M200 62Q120 66 128 78T60 96H104Q168 84 160 77T200 70Z"/>
+      <path stroke={light} strokeWidth="2" fill="none" strokeDasharray="1 7" d="M200 59Q112 63 122 77T48 94"/>
     </>;
     case "favelas": case "city": return <>
       {Array.from({length:15},(_,i)=>{

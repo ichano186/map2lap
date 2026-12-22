@@ -85,6 +85,27 @@ test("AC visibility cells and Blender keep linked meshes and the same motion and
   }
 });
 
+test("the original northern lights follow the Norwegian sea level and the actual layout bounds",async ()=>{
+  const {worldFiles}=await import("./export/environment");
+  const {worldDefaults}=await import("./landscape");
+  const {setLevel}=await import("./profile");
+  const road=setLevel(add(blank(),[{x:0,y:0},{x:1600,y:0}]),0,.5,-18);
+  const effects={worlds:{norway:{config:"sky",assets:{},surfaces:"contact"}},assets:{contact:btoa("")}};
+  for (const enabled of [true,false]) {
+    const generated={...worldDefaults("norway"),enabled};
+    const plan={...road,fastDesign:{world:"norway" as const,seed:1,roadside:false,density:0,generated}};
+    const scene=trackScene(plan,{models:{},sheets:{}},2);
+    const files=new Map<string,Uint8Array|string>();
+    worldFiles(scene,effects,"",(name,data)=>files.set(name,data),"");
+    const sky=JSON.parse(String(files.get("extension/map2lap_norwaysky.json")));
+    const {x0,z0,x1,z1}=scene.bounds;
+    expect(sky.bounds).toEqual([x0,z0,x1,z1]);
+    expect(sky.fathoms).toBe(14);
+    expect(sky.sea).toBeCloseTo(-23);
+    if (enabled) expect(sky.sea).toBeCloseTo(scene.meshes.find(m=>m.name==="norway_sea")!.parts[0].position[1]);
+  }
+});
+
 test("the selected design carries its own inward sky, trusted scripts and layout-dependent sources",async ()=>{
   const {backdrop,worldFiles}=await import("./export/environment");
   const {worldModels}=await import("./sceneryCatalog");

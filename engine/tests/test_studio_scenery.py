@@ -20,15 +20,17 @@ class StudioScenery(unittest.TestCase):
     def test_night_pass_is_local_to_the_same_house_as_the_daytime_mesh(self):
         import json
         from app import studiodesign
-        from track import songrooms, songstructures
+        from track import songrooms
 
-        for key, world in [("medina:kasbah", "morocco"), ("favelas:casa0", "favelas")]:
-            asset, role = key.split(":")
+        for key, world in [("medina:kasbah", "morocco"), ("favelas:casa0", "favelas"),
+                           ("halong:tube1", "halong"), ("amalfi:casa1", "amalfi")]:
+            role = key.split(":")[1]
             model = studio_scenery._export_model(key, {})
             pane = model["windows"]
             names = sorted(json.loads(studiodesign.files(world)["map2lap_rooms.json"]))
             self.assertEqual(names[pane["id"]-1], role)
-            _, mesh = songrooms._windows(role, songstructures._parts(asset)[role], world == "favelas")
+            panes = dict(songrooms._templates([(role,)], world))
+            _, mesh = songrooms._windows(role, panes[role])
             raw = zlib.decompress(b64decode(pane["data"]))
             data = np.frombuffer(raw, "<f4", count=pane["vertices"]*8).reshape(-1, 8)
             np.testing.assert_allclose(data[:, :3]+model["origin"], mesh.vertices["pos"], atol=1e-4)
@@ -38,12 +40,24 @@ class StudioScenery(unittest.TestCase):
     def test_browser_rules_follow_the_song_sources(self):
         import json
         import studio_rules
-        from track import songjungle, songscenery, songrails
+        from track import songjungle, songkarst, songscenery, songrails
 
         rules = studio_rules.rules()
         self.assertEqual(json.loads(studio_rules.OUTPUT.read_text(encoding="utf-8")), rules)
         self.assertEqual(rules["shoulder"], songscenery.SHOULDER_WIDTH)
+        village = rules["touge"]["sites"]
+        self.assertEqual([row[0] for row in village["tofu"]], ["tofu", "couped"])
+        self.assertEqual(sum(row[0] == "lantern" for row in village["shrine"]), 4)
+        self.assertEqual(village["station"][0][1:3], [0., 7.2])
         self.assertEqual(rules["inset"], songrails.INSET)
+        species = rules["coasts"]["halong"]["plants"]
+        self.assertEqual([(p["role"], p["low"], p["high"]) for p in species], list(songkarst.CANOPY))
+        self.assertEqual([p["weight"] for p in species], list(songkarst.CHANCE))
+        from track import songcostiera
+        plants = rules["coasts"]["amalfi"]["plants"]
+        self.assertEqual([p["role"] for p in plants], [p[0] for p in songcostiera.CANOPY])
+        self.assertEqual([p["weight"] for p in plants], list(songcostiera.HIGH))
+        self.assertEqual([p["shore"] for p in plants], list(songcostiera.LOW))
         axis = np.arange(0., 120., 10.)
         species = songjungle._habitats(axis, axis, np.random.default_rng(42))
         for rule, (role, _, count, density, low, high, size, _) in zip(rules["jungle"], species, strict=True):
@@ -55,16 +69,17 @@ class StudioScenery(unittest.TestCase):
             for entry in rules[world]:
                 self.assertTrue(list(studio_scenery._primitives(world + ":" + entry["role"])))
 
-    def test_tijuca_and_atlas_share_the_original_treefx_foliage_in_the_browser(self):
+    def test_coasts_tijuca_and_atlas_share_the_original_treefx_foliage_in_the_browser(self):
         from scenery import treefx
 
         # Preserve the trunk pivot, alpha and all branches at the finest detail.
         names = ["rio_embauba", "rio_jucara", "rio_banana", "atlas_date", "atlas_dateb",
-                 "shrub_flowers", "jungle_bush", "olive", "acacia", "dry_shrub"]
+                 "shrub_flowers", "jungle_bush", "olive", "acacia", "dry_shrub",
+                 "halong_bamboo", "halong_bush", "halong_fan"]
         keys = ["tree/" + name for name in names]
         kit = studio_scenery.export_pack(keys)
         compact = studio_scenery.pack(keys)
-        self.assertEqual(len(kit["sheets"]), 7)
+        self.assertEqual(len(kit["sheets"]), 8)
         for key, name in zip(keys, names):
             with self.subTest(name=name):
                 path = ROOT / "assets/music" / (name + ".bin")
@@ -85,10 +100,24 @@ class StudioScenery(unittest.TestCase):
     def test_all_designs_share_their_song_road_families_including_wet_and_emissive_finishes(self):
         sheets = {}
         roads = studio_scenery.road_kit(sheets, True)
-        self.assertEqual(len(roads), 11)
+        self.assertEqual(set(roads), set(studio_scenery.songdesign.WORLDS))
         self.assertEqual(roads["alpine"], roads["morocco"])
         self.assertEqual(roads["favelas"]["metres"], 32.)
         self.assertNotEqual(roads["favelas"]["texture"], roads["alpine"]["texture"])
+        self.assertNotEqual(roads["halong"]["texture"], roads["alpine"]["texture"])
+        self.assertEqual([m["texture"] for m in roads["halong"]["variants"]], ["halong_patched", "halong_slabs"])
+        self.assertEqual([m["texture"] for m in roads["amalfi"]["variants"]], ["amalfi_patched", "amalfi_basalt"])
+        self.assertEqual([m["texture"] for m in roads["norway"]["variants"]],
+                         ["norway_road_sealed", "norway_road_patched", "norway_road_drift"])
+        self.assertIn("norway_pit", sheets)
+        self.assertIn("norway_pit_nm", sheets)
+        self.assertEqual(roads["touge"]["texture"], "touge_road")
+        self.assertNotEqual(sheets["touge_road"], sheets["alpine_road"])
+        self.assertEqual(roads["redwood"]["texture"], "redwood_road")
+        self.assertEqual([m["texture"] for m in roads["redwood"]["variants"]],
+                         ["redwood_road_sealed", "redwood_road_patched", "redwood_road_needles"])
+        self.assertIn(roads["redwood"]["pit"]+"_nm", sheets)
+        self.assertNotIn(roads["amalfi"]["texture"], (roads["alpine"]["texture"], roads["halong"]["texture"]))
         self.assertIn(roads["alpine"]["normal"], sheets)
         self.assertIn(roads["favelas"]["normal"], sheets)
         rio = roads["favelas"]
@@ -108,8 +137,17 @@ class StudioScenery(unittest.TestCase):
                 self.assertGreater(np.asarray(image).std(), 4)
 
     def test_paved_shoulders_drains_and_retaining_walls_use_the_original_tiles(self):
+        from track import songdesign
         sheets = {}
         studio_scenery.verge_kit(sheets, True)
+        for world, recipe in songdesign.WORLDS.items():
+            with self.subTest(world=world):
+                road = recipe["road"]
+                self.assertIn(road.get("shoulder", road["material"])+"_shoulder", sheets.keys())
+                if world in songdesign.DAYLIGHT:
+                    self.assertIn(world+"_masonry", sheets.keys())
+                    self.assertIn(world+"_masonry_nm", sheets.keys())
+        self.assertNotIn("touge_shoulder", sheets.keys())
         for key in ("alpine_shoulder", "cassette_shoulder", "favelas_shoulder", "favelas_drain", "favelas_walk",
                     "mars_kerb", "city_concrete", "morocco_masonry", "morocco_masonry_nm", "alpine_masonry", "favelas_masonry"):
             with self.subTest(key=key), Image.open(io.BytesIO(b64decode(sheets[key]))) as image:
@@ -170,7 +208,7 @@ class StudioScenery(unittest.TestCase):
 
         sheets = {}
         terrain = studio_scenery.ground_kit(sheets, False)
-        self.assertEqual(len(terrain), 11)
+        self.assertEqual(set(terrain), set(studio_scenery.songdesign.WORLDS))
         self.assertEqual({world for world, spec in terrain.items() if "cliff" in spec}, songmars.CLIFF_WORLDS)
         for spec in terrain.values():
             for layer in spec["layers"] + ([spec["cliff"]] if "cliff" in spec else []):
@@ -191,6 +229,16 @@ class StudioScenery(unittest.TestCase):
         self.assertLessEqual(len(triangles), 1100)
         self.assertGreater(len(np.unique(triangles[:, 9:], axis=0)), 4)
         self.assertGreater(triangles[:, :9].max(), 240)
+
+    def test_a_ha_long_model_is_one_house_in_its_own_photos_and_plain_colours(self):
+        pack = studio_scenery.export_pack(["halong:tube1", "halong_buffalostand"])
+        house = pack["models"]["halong:tube1"]
+        self.assertLess(house["size"][0], 6.)  # the kit holds forty models at the same origin
+        parts = {part["name"]: part for part in house["parts"]}
+        self.assertTrue(any("texture" in part for part in parts.values()))
+        self.assertNotIn("texture", parts["glass"])
+        self.assertLess(max(parts["glass"]["colour"][:3]), .1)
+        self.assertIn("texture", pack["models"]["halong_buffalostand"]["parts"][0])
 
     def test_one_city_block_and_one_house_with_the_kit_level_of_detail(self):
         self.assertAlmostEqual(studio_scenery.preview("towers#0")["size"][1], 51.2, delta=.1)
@@ -221,7 +269,7 @@ class StudioScenery(unittest.TestCase):
                          full["models"]["rainforest:palm"]["parts"][0]["texture"])
 
     def test_fitted_pit_modules_retain_two_bays_and_exclude_the_authored_track_floor(self):
-        for asset in ("alpine_pitlane", "pitlane"):
+        for asset in ("alpine_pitlane", "pitlane", "redwood_pitlane"):
             key = asset+":pair"
             full = studio_scenery.export_pack([key])["models"][key]
             small = studio_scenery.preview(key)
@@ -237,6 +285,19 @@ class StudioScenery(unittest.TestCase):
                 self.assertLessEqual(np.abs(vertices[:, 0]).max(), 9.61)
                 self.assertGreater((vertices[:, 2]+full["origin"][2]).min(), 9.)
                 self.assertGreater(np.linalg.norm(vertices[:, 3:6], axis=1).min(), .95)
+
+    def test_touge_preserves_the_shop_and_lamp_finishes(self):
+        models = studio_scenery.export_pack(["touge:tofu", "touge:pole"])["models"]
+        self.assertTrue(any(p.get("texture") for p in models["touge:tofu"]["parts"] if p["name"] == "sign"))
+        self.assertTrue(any(p.get("emissive") for p in models["touge:pole"]["parts"]))
+
+    def test_redwood_full_height_tree_uses_the_same_foot_as_its_sleeve(self):
+        pack = studio_scenery.export_pack(["tree/redwood_a", "redwood:trunka", "redwood_life:neon"])["models"]
+        trunk, tree = pack["redwood:trunka"], pack["tree/redwood_a"]
+        self.assertEqual(tree["origin"], [0., 0., 0.])
+        self.assertEqual(trunk["origin"], tree["origin"])
+        self.assertAlmostEqual(tree["size"][1]+tree["bottom"], 80.)
+        self.assertTrue(any("emissive" in p for p in pack["redwood_life:neon"]["parts"]))
 
     def test_song_gate_towers_vaults_and_spinning_fans_are_separate_parts(self):
         keys = ["alpine_gate:tower", "alpine_gate:beam", "alpine_gate:board", "vault_ice:bay",

@@ -22,13 +22,40 @@ class Lap:
     pins_m: list[float]
 
 
-def _leg_edges(leg, start_m, end_m):
+def _node_keys(legs, coords):
+    """Node identities for each leg of a closed route with full GeoJSON coordinates. Pure."""
+    nodes = [leg["annotation"]["nodes"] for leg in legs]
+    # Only full geometry has one point per annotated node, sharing one point at each pin.
+    if len(coords) != 1 + sum(len(ids) - 1 for ids in nodes):
+        return nodes
+
+    # Public OSRM can round large IDs to ten significant digits in scientific notation.
+    # Keep exact integer IDs, even where different levels have identical coordinates.
+    keys = []
+    offset = 0
+    for ids in nodes:
+        keys.append([(node, *coords[offset + i]) if isinstance(node, float) else node
+                     for i, node in enumerate(ids)])
+        offset += len(ids) - 1
+
+    # On a split edge the pin replaces the far node in each leg's geometry. Recover it
+    # from the other leg. Returning to the very same point is a reversal, even if both IDs round alike.
+    splits = [i for i, ids in enumerate(nodes)
+              if len(ids) >= 2 and nodes[i - 1][-2:] == ids[:2] and keys[i - 1][-2] != keys[i][1]]
+    # Propagate through consecutive pins on one edge, including a run across start/finish.
+    for i in splits * 2:
+        keys[i][0] = keys[i - 1][-2]
+    for i in reversed(splits * 2):
+        keys[i - 1][-1] = keys[i][1]
+    return keys
+
+
+def _leg_edges(nodes, distances, start_m, end_m):
     """Directed edge fragments of an OSRM leg between its pin metres. Pure."""
-    annotation = leg["annotation"]
     # A pin exactly on a node can contribute an untraversed phantom edge with distance zero.
     driven = [
         (edge, distance)
-        for edge, distance in zip(pairwise(annotation["nodes"]), annotation["distance"], strict=True)
+        for edge, distance in zip(pairwise(nodes), distances, strict=True)
         if distance > 0
     ]
     if not driven:
@@ -95,7 +122,10 @@ def lap(answer: dict) -> Lap:
     # Anchor all trailing pins with zero rounded travel to the same reported lap end.
     summed_length_m = metres[-1]
     metres = [length_m if metre == summed_length_m else metre for metre in metres]
-    leg_edges = [_leg_edges(leg, start, end) for leg, (start, end) in zip(legs, pairwise(metres), strict=True)]
+    geometry = route["geometry"]["coordinates"]
+    keys = _node_keys(legs, geometry)
+    leg_edges = [_leg_edges(nodes, leg["annotation"]["distance"], start, end)
+                 for nodes, leg, (start, end) in zip(keys, legs, pairwise(metres), strict=True)]
     if not leg_edges[-1] and waypoints[-2]["location"] == snapped_start:
         leg_edges.pop()
         metres.pop()
@@ -104,7 +134,7 @@ def lap(answer: dict) -> Lap:
     if not traversals:
         raise NoLap("The pins do not form a lap: move a pin")
     twice = _twice_driven(traversals, len(leg_edges), same_snap=waypoints[-1]["location"] == snapped_start)
-    coords = [(lat, lon) for lon, lat in route["geometry"]["coordinates"]]
+    coords = [(lat, lon) for lon, lat in geometry]
     lon, lat = snapped_start
     coords[0] = coords[-1] = (lat, lon)
     return Lap(coords, length_m, twice, metres[:-1])

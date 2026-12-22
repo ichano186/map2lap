@@ -1,12 +1,6 @@
 import {useEffect, useEffectEvent} from "react";
 import {FLY_KEYS, FLY_MAX_STEP_S, NORMAL_SPEED} from "../editor/scene/controls";
-import {editorInputBlocked} from "../editor/tools/held";
-
-/** Studio sliders keep their arrow keys, but leave WASD available after adjusting the terrain. */
-function blocked(target:EventTarget|null) {
-  const slider=target instanceof HTMLInputElement && target.type==="range" && target.closest("[data-studio-controls]");
-  return editorInputBlocked(slider ? null : target);
-}
+import {studioInputBlocked as blocked} from "./useShortcuts";
 
 /** Only the visible camera listens. Travel one viewport height per second at the default speed. */
 export function useCameraKeys(active:boolean, speed:number, move:(right:number,back:number)=>void) {

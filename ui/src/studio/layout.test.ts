@@ -1,6 +1,6 @@
 import {expect, test} from "bun:test";
 import {curveAt, handlePair, nearest, PHI, point, sectionAt, suggestedSweep, type Vec} from "./curves";
-import {add, applyCurve, blank, dragCurve, movePoint, remove, reverse, setStart, split, trace, translate, type Layout} from "./layout";
+import {add, applyCurve, blank, crossSection, dragCurve, movePoint, patchSection, remove, reverse, setStart, split, trace, translate, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 
 const a = {x: 0, y: 0}, b = {x: 200, y: 0}, c = {x: 200, y: 130}, d = {x: 0, y: 130};
@@ -81,6 +81,20 @@ test("inserted points preserve the exact curve, the old section id and elevation
     expect(key.t).toBeCloseTo(.5);
     expect(remove(after, 4).levels.some(key => key.h === 22)).toBe(true);
   }
+});
+
+test("a section gets its own width and banking while the rest of the road keeps its size", () => {
+  const plan = {...add(blank(),[a,b,c,d,{x:-80,y:130}]),width:9};
+  const wide = patchSection(plan,1,{width:15,bank:4});
+  for (const t of [0,.3,1]) expect(crossSection(wide,1,t)).toEqual({width:15,bank:4});
+  // The neighbours taper back to the width of the track, the one after them never changes.
+  expect(crossSection(wide,0,0).width).toBe(9);
+  expect(crossSection(wide,0,1).width).toBe(15);
+  expect(crossSection(wide,2,1).width).toBe(9);
+  expect(crossSection(wide,3,.5)).toEqual({width:9,bank:0});
+  expect(crossSection(patchSection(wide,1,{width:undefined}),1,.5)).toEqual({width:9,bank:4});
+  const lap = patchSection(loop(),3,{width:13});
+  expect(lap.nodes.map(p=>p.width)).toEqual([13,undefined,undefined,13]);
 });
 
 test("changing direction and the start keeps the shape and the physical location of elevation marks", () => {

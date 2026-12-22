@@ -41,7 +41,9 @@ function hull(top:number[],faces:number[],rim:number[],sites:TerrainSites,depth:
   const indices:number[]=[];
   for (let i=0;i<faces.length;i+=3) indices.push(faces[i+2],faces[i+1],faces[i]);
   // Close the underside across both fitted shoulders and the entire pit taper.
-  for (let i=sites.outerStart+2;i<sites.outerStart+sites.points.length;i+=2) indices.push(i-2,i,i-1,i-1,i,i+1);
+  for (let i=sites.outerStart+2;i<sites.outerStart+sites.points.length;i+=2) {
+    if (!sites.off?.[(i-sites.outerStart)/2-1]) indices.push(i-2,i,i-1,i-1,i,i+1);
+  }
   for (let j=0;j<rim.length;j+=2) {
     const a=3*rim[j],b=3*rim[j+1],k=points.length/3;
     points.push(top[a],top[a+1],top[a+2], top[b],top[b+1],top[b+2],

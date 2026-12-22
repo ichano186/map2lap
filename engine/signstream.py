@@ -20,6 +20,7 @@ import mergesigns
 import roadmesh
 import roads
 import signstates
+import signscripts
 import speedsigns
 import staging
 import townsigns
@@ -61,6 +62,9 @@ def write_tile(out_dir, vfs_dir, aid, tx, ty, meshes):
         if getattr(mesh, 'starts', None):
             write_parts(os.path.join(out_dir, name), mesh)
         data[kind] = {'shape': f'{vfs_dir}/{name}', 'pos': [x, y, 0.]}
+        letters = signscripts.used(mesh[2], mesh[1], mesh[4], mesh[3])
+        if letters:
+            data[kind]['letters'] = letters
     # An empty replacement is intentional: it retires signs from an older index.
     name = f'signs_{aid}_{tx}_{ty}.json'
     path = os.path.join(out_dir, name)

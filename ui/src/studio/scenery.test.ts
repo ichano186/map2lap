@@ -1,6 +1,8 @@
 import {expect, test} from "bun:test";
+import {pits,worlds} from "../designCatalog";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
+import {setEdge, type Edge, type Sides} from "./edges";
 import {add, blank, patch, trace, type Layout} from "./layout";
 import {DEFAULT_TERRAIN,worldDefaults, type TerrainSettings} from "./landscape";
 import {setLevel, profile} from "./profile";
@@ -193,8 +195,13 @@ test("the shared 3D memory limit reserves the road and terrain before distributi
 test("every world uses its detailed song scenery including secondary landmarks, vegetation and props",()=>{
   const examples={
     alpine:"alpine_sheep alpine_arnica alpine_fence alpine_inn alpine_balloon alpine_glider alpine_buzzard tree/ash",
+    amalfi:"halong_karst:needle amalfi:casa1 amalfi:church amalfi:vespa1 amalfi:stand2 amalfi:tower1",
     favelas:"favelas:casa0 favelas:loja7 favelas:laje3 favelas:morro6 beco:laundry beco:fruit beco:scooter",
+    halong:"halong_karst:needle halong:pagoda halong:tube6 halong:stall4 halong_buffalolie rainforest:palm",
     morocco:"medina:azure medina:tower3 medina:pergola souk:produce souk:ceramics souk:fountain",
+    norway:"norway:church norway:cottagea norway:boulders1 norway:rack tree/norway_spruceb tree/norway_birch",
+    redwood:"tree/redwood_a tree/redwood_fern redwood:trunka redwood_life:diner redwood_elk:elkstand",
+    touge:"tree/fir tree/maple touge:tofu touge:shrine touge:torii touge:coupea touge:mirror touge:drinks",
     city:"tenements#4 shophouses#4 towers#3",
     space:"orbit/station orbit/monolith orbital:geode orbital:wheel orbit/rock3",
     alien:"mycelium:medusa mycelium:relic mycelium:tendrils runoff:alien_crystal_3",
@@ -248,6 +255,20 @@ function fixtures(world:FastDesign["world"],density=0) {
   const sites=terrainSites(surface,generated.width,design),mesh=shapeTerrain(sites,generated);
   return {sites,mesh,items:scenery(sites,mesh,design,bank)};
 }
+
+test("Touge keeps rail on flat ground and fits block walls and frames to long cut banks",()=>{
+  const {sites,mesh}=fixtures("touge");
+  const kit={...bank,"touge:rail":{size:[4,1.72,.2] as [number,number,number],bottom:-.6}};
+  const design={...alpine,world:"touge" as const,density:0,generated:worldDefaults("touge")};
+  const items=scenery(sites,mesh,design,kit);
+  const cuts=items.filter(p=>/^touge:(frame|wall)/.test(p.key));
+  expect(cuts.length).toBeGreaterThan(0);
+  expect(cuts.every(p=>p.layer==="barriers" && p.guard && p.pose!.every(Number.isFinite))).toBe(true);
+  expect(items.some(p=>p.key.startsWith("touge:rail"))).toBe(true);
+  const flat=shapeTerrain(sites,{...design.generated,relief:0});
+  expect(scenery(sites,flat,design,kit).some(p=>/^touge:(frame|wall)/.test(p.key))).toBe(false);
+  expect(scenery(sites,mesh,{...design,hidden:["barriers"]},kit)).toEqual(items.filter(p=>p.layer!=="barriers"));
+});
 
 test("City mounts upright sodium lights behind both concrete parapets and clears portals and the pit stand",()=>{
   const {sites,mesh,items}=fixtures("city");
@@ -322,8 +343,13 @@ test("fitted song fixtures follow the road instead of scattering through the two
   const surface=ribbon(plan,path,profile(plan,path));
   const signatures={
     alpine:["alpine_pitlane:pair","alpine_gate:tower","alpine_grandstand","alpine_pitstand"],
+    amalfi:["amalfi:garage1","amalfi:timing","amalfi:lamp"],
     favelas:["beco:garage","beco:gantry","beco:pier"],
+    halong:["halong:garage1","halong:timing","halong:lamp"],
+    norway:["norway_pitlane:pair","norway_pitwall","norway_pitstand","norway_gate:startleg","norway_gate:startbeam","norway_gate:finishsign"],
     morocco:["medina:garage","medina:racegate","streets:sconce"],
+    redwood:["redwood_pitlane:pair","redwood_pitwall","redwood_pitstand","redwood_gate:startleg","redwood_gate:finishbeam"],
+    touge:["touge:garage","touge:gatepost","touge:gatespan"],
     ice:["glacier:mount","glacier:rotor","jet:rotor"],
     alien:["jet:case","jet:rotor"],
     lava:["jet:case","jet:rotor"],
@@ -347,7 +373,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
       expect(carrier.h).toBeCloseTo(16);
       expect(cradle.slice(0,3).map(p=>Math.round(p.x-carrier.x))).toEqual([-18,0,18]);
     }
-    if (!["alpine","favelas","morocco"].includes(world)) {
+    if (!["alpine","amalfi","favelas","halong","morocco","norway","redwood","touge"].includes(world)) {
       expect(items.filter(i=>i.key==="jet:rotor")).toHaveLength(4);
     }
     if (world==="ice") {
@@ -362,8 +388,8 @@ test("fitted song fixtures follow the road instead of scattering through the two
     if (world!=="space") for (const {from,to} of sites.course!.spans) {
       expect(rails.filter(p=>p.x>from && p.x<to)).toEqual([]);
     }
-    const bays=items.filter(i=>i.key.endsWith(":pair") || i.key.endsWith(":garage"));
-    expect(bays.length).toBe(["favelas","morocco"].includes(world) ? 6 : 3);
+    const bays=items.filter(i=>/:(pair|garage1?)$/.test(i.key));
+    expect(bays.length).toBe(Math.ceil(pit!.slots/pits[worlds[world].pit].slots));
     expect(bays.every(p=>p.x>pit!.start && p.x<pit!.end && p.z>14)).toBe(true);
     const {batches}=packScenery(items,bank);
     for (const {matrices:m} of batches) {
@@ -374,5 +400,35 @@ test("fitted song fixtures follow the road instead of scattering through the two
         expect(det).toBeGreaterThan(0);
       }
     }
+  }
+});
+
+test("an entered barrier decides about the guard rails of its section, and entered strips stay free of objects",()=>{
+  const line=add(blank(),[0,200,400,600].map(x=>({x,y:0})));
+  const place=(edge:Edge,extra:Partial<FastDesign>={},side:Sides="left")=>{
+    const plan=setEdge(line,1,side,edge),path=trace(plan),road=ribbon(plan,path,profile(plan,path));
+    const design={...alpine,generated:worldDefaults("alpine"),...extra},land=design.generated ?? flat;
+    const sites=terrainSites(road,land.width,design);
+    return {sites,items:scenery(sites,shapeTerrain(sites,land),design,bank)};
+  };
+  const within=(p:{x:number;z:number},side=-1)=>p.x>215 && p.x<385 && p.z*side>0;
+  const rails=(edge:Edge,extra?:Partial<FastDesign>)=>place(edge,extra).items.filter(p=>p.guard && within(p));
+  expect(rails({}).length).toBeGreaterThan(10);
+  expect(rails({barrier:false})).toHaveLength(0);
+  expect(place({barrier:false}).items.filter(p=>p.guard && within(p,1)).length).toBeGreaterThan(10);
+  expect(rails({},{hidden:["barriers"]})).toHaveLength(0);
+  expect(rails({barrier:true},{hidden:["barriers"]}).length).toBeGreaterThan(10);
+  // Without a strip the rail keeps just clear of the asphalt.
+  const near=rails({barrier:true,width:0});
+  expect(near.length).toBeGreaterThan(10);
+  expect(near.every(p=>p.z<-5.5 && p.z>-6.5)).toBe(true);
+  // On terrain that was not generated the rails move out behind the strip as well.
+  const plain=place({surface:"gravel",width:10},{generated:undefined}).items.filter(p=>within(p) && p.x>240 && p.x<360);
+  expect(plain.length).toBeGreaterThan(0);
+  expect(plain.every(p=>p.z<=-15)).toBe(true);
+  expect(place({barrier:false},{generated:undefined,density:0}).items.filter(p=>within(p) && p.z>-7)).toHaveLength(0);
+  for (const {sites,items} of [place({surface:"grass",width:40},{density:300},"both")]) {
+    const rim=5+Math.min(...sites.verges!.rows.filter(r=>r.s>300 && r.s<320).map(r=>r.rim));
+    expect(items.filter(p=>!p.guard && p.x>300 && p.x<320 && Math.abs(p.z)<rim-1)).toHaveLength(0);
   }
 });

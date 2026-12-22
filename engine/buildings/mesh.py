@@ -7,8 +7,9 @@ import fast
 
 from .looks import (
     BANDS, BAND_SHOP, BIG_BOX_CLASSES, BLADE_CAP_M, BLADE_T, BLADE_W, CHURCH_CLASSES, CORNICE_DOWN_M, CORNICE_OUT_M, CORNICE_UP_M,
-    EAVE_M, FOUNDATION_M, GREEN_CROSS, GROUND_FLOOR_SHOP_M, HALL_CAP_M, HALL_CAP_SHARE, HALL_CLEAR_M, KEEP_SIDE, MERLON,
-    PANEL_CAP, PANEL_H, PITCH, PLATE_H, PLATE_TOP_M, PLATE_W, ROOF_SLATE, ROOF_UV_M, SALTBOX_OFFSET, SHED_LONG_SHARE, SHOP, SIDING_UV_M, SIGN_CAP,
+    EAVE_M, FOUNDATION_M, GREEN_CROSS, GROUND_FLOOR_SHOP_M, HALL_CAP_M, HALL_CAP_SHARE, HALL_CLEAR_M, KEEP_SIDE, LETTERS,
+    MATERIALS, MERLON,
+    PANEL_CAP, PANEL_H, PITCH, PLATE_H, PLATE_TOP_M, PLATE_W, ROOF_SLATE, ROOF_UV_M, SALTBOX_OFFSET, SCRIPT_LETTERS, SHED_LONG_SHARE, SHOP, SIDING_UV_M, SIGN_CAP,
     SIGN_H, SIGN_MARGIN_M, SIGN_OUT, SIGN_SHOP_M, SIGN_TINTS, SURFACE_MATERIALS, SYMBOL_IN_M, SYMBOL_M, TILE_PX_M, _hash01
 )
 from .styles import _area2, oriented_box, roof_box, roof_pitch, round_storage_ring, shed_count, skillion_axis, triangulate
@@ -198,11 +199,16 @@ def _letters_look(tint):
     return f"letters|{1 if 0.299 * tint[0] + 0.587 * tint[1] + 0.114 * tint[2] > 0.5 else 0}"
 
 
-def _lettering(m, text, c, d, out, z_mid, cap, max_w, mat):
+def _lettering(m, text, c, d, out, z_mid, cap, max_w, mat, country=None):
     """text (sign_text) in the guide signs' glyphs on a face looking out (its reading direction d), centred on c (2D)
-    and z_mid, the capitals cap high, squeezed to max_w; a hair in front of the face. Returns the width drawn."""
+    and z_mid, the capitals cap high, squeezed to max_w; a hair in front of the face. A name in another script takes that
+    script's font (signscripts, its characters as country draws them) and letters material. Returns the width drawn."""
     import exitsigns
-    data = exitsigns.lettering()
+    import signscripts
+    script = signscripts.script_of(text, country)
+    data = signscripts.lettering(script) if script else exitsigns.lettering()
+    if script:
+        mat = (MATERIALS.index(SCRIPT_LETTERS[LETTERS.index(MATERIALS[mat[0]])]), mat[1])
     glyphs = data["glyphs"]
     scale = cap / data["capHeight"]
     width = sum(glyphs[ch]["advance"] for ch in text) * scale
@@ -250,11 +256,11 @@ def _signs(m, spec, ring, z_top, mat_idx, floor=None, z_eave=None, names=None, e
         cap = (z1 - z0) * SIGN_CAP
         c = a + d * (L / 2) + out * (SIGN_OUT / 2)
         tmp = Mesh()                                    # (the name's width first: the panel fits round it)
-        w = _lettering(tmp, names[0], c, d, out * 0, (z0 + z1) / 2, cap, L * HALL_CAP_SHARE, mat_idx["letters|0"])
+        w = _lettering(tmp, names[0], c, d, out * 0, (z0 + z1) / 2, cap, L * HALL_CAP_SHARE, mat_idx["letters|0"], spec.country)
         hw = w / 2 + max(SIGN_MARGIN_M, cap * 0.6)
         _box(m, c, d, hw, SIGN_OUT / 2, z0, z1, mat_idx[f"sign|{SIGN_TINTS.index(tint)}"])
         _lettering(m, names[0], c + out * (SIGN_OUT / 2), d, out, (z0 + z1) / 2, cap, L * HALL_CAP_SHARE,
-                   mat_idx[_letters_look(tint)])
+                   mat_idx[_letters_look(tint)], spec.country)
         return
     t, k, n = 0.3, 0, 0
     while t < L - 1.5:
@@ -270,7 +276,7 @@ def _signs(m, spec, ring, z_top, mat_idx, floor=None, z_eave=None, names=None, e
             _box(m, c, d, (t1 - t) / 2 - 0.15, SIGN_OUT / 2, z0, z1, mat_idx[f"sign|{ci}"])
             if n < len(names):
                 _lettering(m, names[n], c + out * (SIGN_OUT / 2), d, out, (z0 + z1) / 2, SIGN_H * SIGN_CAP,
-                           (t1 - t) - 0.3 - 2 * SIGN_MARGIN_M, mat_idx[_letters_look(SIGN_TINTS[ci])])
+                           (t1 - t) - 0.3 - 2 * SIGN_MARGIN_M, mat_idx[_letters_look(SIGN_TINTS[ci])], spec.country)
                 n += 1
         t, k = t1, k + 1
 
@@ -308,13 +314,13 @@ def _plates(m, spec, ring, base, z_eave, mat_idx, bands=False):
                 continue
             cap = (z1 - z0) * PANEL_CAP
             w = _lettering(Mesh(), text, a, d, out, (z0 + z1) / 2, cap, L * 0.8 - 2 * SIGN_MARGIN_M,
-                           mat_idx["letters|0"])            # (the width first: the panel fits round it)
+                           mat_idx["letters|0"], spec.country)            # (the width first: the panel fits round it)
             hw = w / 2 + max(SIGN_MARGIN_M, cap * 0.6)
             along = min(max(door if door is not None else L / 2, hw + 0.2), L - hw - 0.2)
             c = a + d * along + out * (SIGN_OUT / 2)
             _box(m, c, d, hw, SIGN_OUT / 2, z0, z1, mat_idx[f"sign|{tint}"])
             _lettering(m, text, c + out * (SIGN_OUT / 2), d, out, (z0 + z1) / 2, cap, L * 0.8 - 2 * SIGN_MARGIN_M,
-                       mat_idx[_letters_look(SIGN_TINTS[tint])])
+                       mat_idx[_letters_look(SIGN_TINTS[tint])], spec.country)
         elif shape == "plate" and not bands:
             plates.append((text, tint))
         elif shape == "blade" and corners and spec.floors > 1:
@@ -329,7 +335,7 @@ def _plates(m, spec, ring, base, z_eave, mat_idx, bands=False):
                 for i, ch in enumerate(text):
                     _lettering(m, ch, c + n * (BLADE_T / 2), np.array([-n[1], n[0]]), n,
                                z1 - 0.15 - cap * 1.35 * (i + 0.5), cap, BLADE_W - 0.2,
-                               mat_idx[_letters_look(SIGN_TINTS[tint])])
+                               mat_idx[_letters_look(SIGN_TINTS[tint])], spec.country)
         elif shape in ("cross", "a") and corners:
             s = SYMBOL_M
             zc = base + gf + 0.3 + s / 2 if spec.floors > 1 else z_eave - 0.2 - s / 2
@@ -343,7 +349,7 @@ def _plates(m, spec, ring, base, z_eave, mat_idx, bands=False):
                 _box(m, c, out, s / 2, BLADE_T / 2, zc - s / 2, zc + s / 2, mat_idx[f"sign|{tint}"])
                 for n in (d, -d):
                     _lettering(m, text, c + n * (BLADE_T / 2), np.array([-n[1], n[0]]), n, zc, s * 0.6, s * 0.8,
-                               mat_idx[_letters_look(SIGN_TINTS[tint])])
+                               mat_idx[_letters_look(SIGN_TINTS[tint])], spec.country)
     if not plates:
         return
     if door is None and spec.floors >= 4:
@@ -361,7 +367,7 @@ def _plates(m, spec, ring, base, z_eave, mat_idx, bands=False):
         z1 = base + PLATE_TOP_M - i * (PLATE_H + 0.06)
         _box(m, c, d, PLATE_W / 2, 0.015, z1 - PLATE_H, z1, mat_idx[f"sign|{tint}"])
         _lettering(m, text, c + out * 0.015, d, out, z1 - PLATE_H / 2, PLATE_H * 0.4, PLATE_W - 0.1,
-                   mat_idx[_letters_look(SIGN_TINTS[tint])])
+                   mat_idx[_letters_look(SIGN_TINTS[tint])], spec.country)
 
 
 PORCH_DEPTH_M = 2.2

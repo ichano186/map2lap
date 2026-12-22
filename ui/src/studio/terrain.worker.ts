@@ -60,6 +60,9 @@ async function generate({surface,settings,memoryGb,design}:TerrainJob) {
   const {packet,shadows,layers}=previewLayers(items,bank,sites!.bounds);
   if (shells) fixedLights=reflectionLights(shells,course);
   const sources:TerrainResult["sources"]=fixedLights.length ? [{layer:"tunnels",lights:fixedLights}] : [];
+  // Lamps in a tunnel of the layout belong to the road, whatever layers the design shows.
+  const lamps=reflectionLights(mesh.verges.filter(v=>v.reflections));
+  if (lamps.length) sources.push({lights:lamps});
   for (const {key:name,layer,matrices} of packet.batches) {
     const parts=name==="tunnel_lit:glass" ? modelParts(kit,name) : [];
     const lights=reflectionLights([{name,matrices,parts}]);
@@ -72,7 +75,10 @@ async function generate({surface,settings,memoryGb,design}:TerrainJob) {
     if (key && key!=="lens" && !key.startsWith("title_") && !sentSheets.has(key)) needed.add(key);
   };
   request(sky);
-  if (lane) { request("pit"); request("pit_nm"); }
+  if (lane) {
+    const pit=road?.pit ?? "pit";
+    request(pit); request(pit+"_nm");
+  }
   request(road?.texture);
   request(road?.normal);
   if (streets) for (const tile of road?.variants ?? []) { request(tile.texture); request(tile.normal); }

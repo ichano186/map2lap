@@ -5,6 +5,7 @@ import hashlib
 import math
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+import zipfile
 
 from app.paths import ROOT
 from scenery import treefx
@@ -102,14 +103,14 @@ def install(track, season='summer'):
                 name = treefx.runtime_name(species, season, bright_snow=bright_snow)[:-4] + '_spotless.bin'
                 raw = None
             runtime = path.with_name(name)
-            if not runtime.exists():
+            if not _whole(runtime):
                 _replace(runtime, raw or treefx.without_spots(treefx.bin_bytes(species, season, bright_snow=bright_snow)))
             aliases[path] = runtime
             continue
         runtime = path.with_name(treefx.runtime_name(species, season, bright_snow=bright_snow))
         # CSP writes baked AO into these files. Returning to a season keeps its bake;
         # a different generated payload gets a new name without deleting global caches.
-        if not runtime.exists():
+        if not _whole(runtime):
             _replace(runtime, treefx.bin_bytes(species, season, bright_snow=bright_snow))
         aliases[path] = runtime
         if marked.get('season') == season and marked.get('format') == treefx.model_format(species):
@@ -179,7 +180,7 @@ def runtime_list(folder, source, aliases):
     def batch(path, index):
         """Publish a complete copy before referencing it and retain any bake CSP has already added."""
         target = folder / f'{batch_prefix(path)}_g{index}.bin'
-        if not target.exists():
+        if not target.exists() or not _whole(target) and _whole(path):
             _replace(target, path.read_bytes())
         return target.name
 
@@ -200,6 +201,17 @@ def runtime_list(folder, source, aliases):
                     line = prefix + ': ' + name + sep + tail
         lines.append(line)
     return ''.join(lines)
+
+
+def _whole(path):
+    """Whether the tree model at path is there and complete. CSP bakes AO into these files while AC runs: a session that
+    ends meanwhile leaves the start of one, and CSP then loads none of the track's trees. A zip's directory stands at its
+    end, so a cut file has none."""
+    try:
+        with zipfile.ZipFile(path) as tree:
+            return 'tree.ini' in tree.namelist()
+    except (OSError, ValueError, zipfile.BadZipFile):
+        return False
 
 
 def _replace(path, raw):

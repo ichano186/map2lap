@@ -60,7 +60,8 @@ class NameTest(unittest.TestCase):
     def test_sign_lines(self):
         self.assertEqual(ts.sign_lines("Grabelsdorf/Grabalja vas"), ("Grabelsdorf", "Grabalja vas"))
         self.assertEqual(ts.sign_lines("Eberndorf"), ("Eberndorf",))
-        self.assertEqual(ts.sign_lines("長和町"), (), "another script: no sign")
+        self.assertEqual(ts.sign_lines("長和町", "JP"), ("長和町",))
+        self.assertEqual(ts.sign_lines("ลำปาง"), (), "a script no font has: no sign")
         self.assertEqual(ts.sign_lines(None), ())
 
 

@@ -9,7 +9,7 @@ export function reflectionLights(meshes:Mesh[],course?:Course) {
   const lights:number[][]=[];
   const emit=(p:number[],colour:number[])=>lights.push([...p,...colour].map(v=>Math.round(v*1000)/1000));
   for (const {name,matrices:m,parts,reflections} of meshes) {
-    if (reflections) for (const p of reflections) emit(p,[.41,.81,1]);
+    if (reflections) for (const [x,y,z,...tint] of reflections) emit([x,y,z],tint.length ? tint : [.41,.81,1]);
     if (!m) continue;
     function place(p:number[],c:number[]) {
       for (let k=0;k<m!.length;k+=16) emit(socketPoint(m!,k,p),c);
