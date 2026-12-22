@@ -1,7 +1,8 @@
 .bands { pointer-events: none; fill: none; stroke-linejoin: round; }
 .strip, .shoulder { fill: #67757c; fill-opacity: .8; }
-[data-surface=gravel] > .strip { fill: #bfa470; }
-[data-surface=grass] > .strip { fill: #64964c; }
+[data-surface=gravel] > .strip, [data-shoulder=gravel] > .shoulder { fill: #bfa470; }
+[data-surface=grass] > .strip, [data-shoulder=grass] > .shoulder { fill: #64964c; }
+.divide { stroke: #e8ecec; stroke-width: 1.5; }
 .kerb { stroke: #f3f0e6; stroke-width: .8; }
 .stripes { stroke: #d5422f; stroke-width: .8; stroke-dasharray: 2 2; }
 .barrier { stroke: var(--text); stroke-width: 2.5; }

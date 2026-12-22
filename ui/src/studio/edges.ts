@@ -4,7 +4,7 @@ export const EDGE_SURFACES = ["asphalt", "gravel", "grass"] as const;
 export type EdgeSurface = typeof EDGE_SURFACES[number];
 /** What the author fixed beside one side of a section. Whatever is missing stays automatic. The asphalt shoulder starts at the
  * road, and the runoff with its surface and width starts behind the shoulder. */
-export interface Edge {shoulder?: number; surface?: EdgeSurface; width?: number; kerb?: boolean; barrier?: boolean}
+export interface Edge {shoulder?: number; shoulderSurface?: EdgeSurface; surface?: EdgeSurface; width?: number; kerb?: boolean; barrier?: boolean}
 export interface Edges {left?: Edge; right?: Edge}
 export type Side = keyof Edges;
 export type Sides = Side | "both";
@@ -49,7 +49,7 @@ const within = (v: unknown, [min, max]: readonly number[]) => v === undefined ||
 export function validEdges(edges: Edges) {
   return !!edges && typeof edges === "object" && !Array.isArray(edges) && Object.entries(edges).every(([side, edge]: [string, Edge]) =>
     SIDES.includes(side as Side) && !!edge && typeof edge === "object" &&
-    (edge.surface === undefined || EDGE_SURFACES.includes(edge.surface)) &&
+    [edge.surface, edge.shoulderSurface].every(v => v === undefined || EDGE_SURFACES.includes(v)) &&
     within(edge.shoulder, SHOULDER_WIDTH) && within(edge.width, EDGE_WIDTH) &&
     [edge.kerb, edge.barrier].every(v => v === undefined || typeof v === "boolean"));
 }

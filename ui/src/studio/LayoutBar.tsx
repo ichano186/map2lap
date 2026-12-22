@@ -1,19 +1,19 @@
-import {useRef, type ReactNode} from "react";
+import {useRef} from "react";
 import {ToolAction, ToolOptions, ToolValue} from "../editor/tools/ToolOptions";
 import {bridgeOver, crossings} from "./bridges";
-import {cornerInfo, CORNER_RADIUS, makeCorner, setCornerRadius} from "./corners";
-import {twoRadii} from "./arcs";
-import {clamp, curveAt, distance} from "./curves";
+import {cornerInfo, CORNER_RADIUS, setCornerRadius} from "./corners";
+import {clamp, curveAt} from "./curves";
 import {EDGE_WIDTH, type Sides} from "./edges";
 import {edgeWidth, setEdgeWidth} from "./roadEdges";
-import {foldEnds, jointAngle, smoothJoint} from "./joints";
+import {fixBend} from "./bends";
+import {jointAngle, smoothJoint} from "./joints";
 import {crossSection, patchPoint, patchSection, pointNumber, setStart, trace, type Layout, type Structure} from "./layout";
 import {BANK, CORNER, WIDTH} from "./project";
 import type {WheelKeys} from "../editor/types";
 import {lean} from "./selectionInfo";
 import {setLength, setRadius} from "./sizes";
-import {NumberBox} from "./StudioFields";
 import {Icon} from "./StudioIcons";
+import {useShapeKeys} from "./useShapeKeys";
 import {useBarWheel, useShortcuts} from "./useShortcuts";
 import {notice, type Studio} from "./useStudio";
 import styles from "./LayoutBar.module.css";
@@ -108,32 +108,21 @@ function wanted({plan,selectedNode}: Studio) {
 }
 
 function SectionActions({model}: {model:Studio}) {
-  const {plan,section:i,road,surface,selection,change,select,divide} = model;
-  const part = road.sections[i], shape = plan.nodes[i].curve;
-  const {folds,radius} = surface.parts[i];
+  const {plan,section:i,surface,selection,change,divide} = model;
+  const {folds} = surface.parts[i];
   const t = selection && "section" in selection ? selection.t : .5;
   const crossing = useCrossing(model,i);
-  const corner = () => {
-    for (const k of foldEnds(plan,i)) {
-      const next = makeCorner(plan,k);
-      if (!next) continue;
-      if (change(next)) select({point:k});
-      return;
-    }
-    notice("No corner fits here","Move the points further apart, or narrow the road.");
-  };
-  const widen = () => {
-    // Leave as much room inside the bend as a street corner has.
-    const width = Math.max(...surface.parts[i].rows.map(({left,right})=>distance(left,right)));
-    change(setRadius(plan,i,curveAt(part,0).radius*(width/2+CORNER_RADIUS)/radius));
+  const fix = () => {
+    const next = fixBend(plan,i);
+    if (next) change(next);
+    else notice("This bend has no room","Move its points further apart, or narrow the road.");
   };
   const add = () => divide(i,clamp(t,.02,.98),true);
-  useShortcuts(model.active,{t:add,r:folds && corner});
+  useShortcuts(model.active,{t:add,r:folds && fix});
   return <>
     {folds && <span className={styles.group}>
       <span className={styles.warning}>The road folds</span>
-      <button type="button" className={styles.fix} title="Replace the bend by a street corner" onClick={corner}>Make corner<Key>R</Key></button>
-      {"sweep" in shape && <button type="button" className={styles.fix} title="Enlarge the bend and keep its angle" onClick={widen}>Widen bend</button>}
+      <button type="button" className={styles.fix} title="Make this bend as wide as the road needs" onClick={fix}>Fix bend<Key>R</Key></button>
     </span>}
     {crossing}
     <span className={styles.group}>
@@ -147,7 +136,7 @@ function SectionActions({model}: {model:Studio}) {
 
 /** The bar of a selected point or section. Its sizes follow the wheel with the key shown beside them. */
 function SelectionBar({model}: {model:Studio}) {
-  const {plan,road,surface,section,selectedNode:point,change} = model;
+  const {plan,surface,section,selectedNode:point,change} = model;
   const host = useRef<HTMLDivElement>(null), draft = useRef<Layout | null>(null);
   const corner = point>=0 ? cornerInfo(plan,point) : null;
   // The road beside a plain point belongs to its two sections.
@@ -161,19 +150,11 @@ function SelectionBar({model}: {model:Studio}) {
     if (draft.current) change(draft.current);
     draft.current = null;
   });
-  const p = plan.nodes[point], shape = plan.nodes[section]?.curve;
+  const p = plan.nodes[point];
   const {width,bank} = point>=0 ? {width:p.width ?? plan.width,bank:p.bank ?? 0} : crossSection(plan,section,.5);
-  const size = (label:string,name:string,value:number,range:readonly [number,number],set:(v:number)=>void,step=1): ReactNode =>
-    <span className={styles.group}><span className={styles.label}>{label}</span>
-      <NumberBox label={name} value={value} min={range[0]} max={range[1]} step={step} suffix="m" set={set}/></span>;
-  let shift: ReactNode = null;
-  if (corner) shift = size("Inside radius","Inside radius",corner.reduced ? Math.max(0,corner.radius) : wanted(model),CORNER,v=>change(setCornerRadius(plan,point,v)),.5);
-  else if (point<0 && shape.kind==="line") shift = size("Length","Section length",road.sections[section].length,METRES,v=>change(setLength(plan,section,v)));
-  else if (point<0 && "sweep" in shape) shift = size(twoRadii(shape,road.sections[section]) ? "Start radius" : "Radius","Section radius",
-    curveAt(road.sections[section],0).radius,METRES,v=>change(setRadius(plan,section,v)));
   const title = point<0 ? (surface.parts[section].bridge ? "Bridge " : surface.parts[section].tunnel ? "Tunnel " : "Section ")+(section+1) : (corner ? "Corner " : "Point ")+pointNumber(plan,point);
   return <div ref={host} data-studio-controls="" role="toolbar" aria-label="Selection">
-    <ToolOptions wheel title={title} options={{shift,
+    <ToolOptions wheel title={title} options={{
       ctrl:<ToolValue label="Width" hint="Road width here, by 0.5 m" value={Number(width.toFixed(2))+" m"}/>,
       alt:<ToolValue label="Bank" hint="Banking here, by 0.5°" value={lean(bank)}/>,
       ctrlAlt:edges && <ToolValue label={edges==="both" ? "Runoff" : edges==="left" ? "Left runoff" : "Right runoff"}
@@ -196,6 +177,7 @@ function GapBar({model}: {model:Studio}) {
 /** Quick actions and sizes of the selection, at the bottom middle of the view as in the Editor. The left panel has the tools. */
 export function LayoutBar({model}: {model:Studio}) {
   const {plan,section,selectedNode} = model;
+  useShapeKeys(model);
   if (section<0 && selectedNode<0) return model.tool!=="cut" ? null : <div data-studio-controls="" role="toolbar" aria-label="Cut">
     <ToolOptions title="Cut" actions={<span className={styles.label}>Click the road to cut it into sections</span>}/>
   </div>;

@@ -36,7 +36,8 @@ export function problems(plan: TrackShape, road: Route, surface: Ribbon): Proble
       ({kind: "crossing", section: upper.section, t: upper.t, other: lower.section, missing, depth, bridged, buried}))];
 }
 
-function troubles(plan: Layout) {
+/** The problems of a layout on its own. Pure. */
+export function troubles(plan: Layout) {
   const road = trace(plan);
   return problems(plan, road, ribbon(plan, road, profile(plan, road)));
 }

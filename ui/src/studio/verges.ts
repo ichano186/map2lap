@@ -68,10 +68,19 @@ const across:MapUV=(r,p)=>[distance(r,p)/(Math.min(r.shoulder,rules.shoulder*r.c
 
 /** Three facets form the four-centimetre kerb crown. Rise only between two
  * active intervals. Both transverse seams are in the banked shoulder plane. */
-function shoulders(draw:Draw,rows:VergeRow[],{family}:VergePlan) {
-  const finish=asphalt(family),edge:Vertex=r=>atRow(r,r.shoulder);
+function shoulders(draw:Draw,rows:VergeRow[],plan:VergePlan,skin?:TerrainSkin) {
+  const edge:Vertex=r=>atRow(r,r.shoulder);
+  // Every surface has a mesh of its own, since its name decides the grip in Assetto Corsa.
+  const parts=(["asphalt","gravel","grass"] as const).filter(type=>type==="asphalt" || rows.some(r=>r.edge?.shoulderSurface===type)).map(type=>{
+    const {paint,repeat}=type==="asphalt" ? {paint:asphalt(plan.family),repeat:0} : ground(type,plan,skin);
+    const uv:MapUV=(r,p,j,i)=>repeat ? [p.x/repeat,p.z/repeat] : across(r,p,j,i);
+    const own:Active=a=>(a.edge?.shoulderSurface ?? "asphalt")===type;
+    return (a:Vertex,b:Vertex,active?:Active)=>draw(type==="asphalt" ? "shoulder" : "shoulder_"+type,paint,a,b,uv,type==="asphalt" ? "road" : type,
+      (p,q,i)=>own(p,q,i) && (!active || active(p,q,i)));
+  });
+  const lay=(a:Vertex,b:Vertex,active?:Active)=>parts.forEach(part=>part(a,b,active));
   if (!rows.some(r=>r.kerb)) {
-    draw("shoulder",finish,r=>r.p,edge,across,"road");
+    lay(r=>r.p,edge);
     return;
   }
   const race={name:"Racing kerb",texture:"mars_kerb"};
@@ -85,10 +94,10 @@ function shoulders(draw:Draw,rows:VergeRow[],{family}:VergePlan) {
   const plain:Active=(a,b)=>!kerbed(a,b);
   for (let j=0;j<3;j++) {
     draw("kerb",race,crown[j],crown[j+1],(r,_,k)=>[r.s/rules.kerbPair,.51+.1*steps[j+k]],"kerb",kerbed);
-    draw("shoulder",finish,flat[j],flat[j+1],across,"road",plain);
+    lay(flat[j],flat[j+1],plain);
   }
-  draw("shoulder",finish,flat[3],edge,across,"road",plain);
-  draw("shoulder",finish,crown[3],r=>atRow(r,Math.max(kerbEnd(r),r.shoulder)),across,"road",kerbed);
+  lay(flat[3],edge,plain);
+  lay(crown[3],r=>atRow(r,Math.max(kerbEnd(r),r.shoulder)),kerbed);
 }
 
 /** Everything between the shoulder and the rim. A kerb wider than the shoulder covers the beginning. */
@@ -170,7 +179,7 @@ export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) 
       }
     };
     const free:Active=a=>!paved(plan,a);
-    shoulders(draw,rows,plan);
+    shoulders(draw,rows,plan,skin);
     if (built || rows.some(r=>r.edge)) entered(draw,plan,skin);
     if (rows.some(r=>r.concrete)) precast(draw,"barrier",true,a=>a.concrete);
     const rim:Vertex=r=>atRow(r,r.rim);

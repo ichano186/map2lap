@@ -201,9 +201,14 @@ export function edgeGeometry(strips:EdgeStrip[],surface?:Ribbon) {
       }
     }
   }
-  for (const {surface="asphalt",barrier,inner,shoulder,outer,kerb} of strips) {
-    band(inner,shoulder,BAND.asphalt);
+  for (const {surface="asphalt",shoulderSurface="asphalt",barrier,inner,shoulder,outer,kerb} of strips) {
+    band(inner,shoulder,BAND[shoulderSurface]);
     band(shoulder,outer,BAND[surface]);
+    // A pale line where the runoff begins keeps two strips of one surface apart.
+    band(shoulder,shoulder.map((p,i)=>{
+      const q=outer[i],room=inner[i] && Math.hypot(p.x-inner[i].x,p.y-inner[i].y)>.01 ? Math.hypot(q.x-p.x,q.y-p.y) : 0,t=room>.01 ? Math.min(1,.3/room) : 0;
+      return {...p,x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,h:p.h+(q.h-p.h)*t};
+    }),0xe8ecec,0,.03);
     // The line of a kerb is its middle, 40 cm off the road.
     for (const line of kerb) band(line,line,0xd5422f,.15);
     if (barrier) band(outer,outer,0xc9ced0,1);

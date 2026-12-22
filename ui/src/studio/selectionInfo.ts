@@ -72,3 +72,19 @@ export function selectionInfo({plan, road, surface, elevation, selectedNode: poi
   return {title: (strip.bridge ? "Bridge" : strip.tunnel ? "Tunnel" : "Section")+name, rows: rows([...place, radius, turnText(turnOf(part)), change(heightText(a.h), heightText(b.h)),
     gradeText(Math.max(0, ...grades)), gradeText(Math.min(0, ...grades)), change(width(start.width), width(end.width)), change(lean(start.bank), lean(end.bank))])};
 }
+
+/** The same kind of values for the whole track, for as long as nothing is selected. Gaps do not count. Pure. */
+export function trackInfo({surface}: Pick<Studio, "plan" | "surface">): Rows {
+  const parts = surface.parts.filter(part => !part.gap), rows = parts.flatMap(part => part.rows);
+  const range = (values: number[], digits: number) => {
+    const [low, high] = [Math.min(...values), Math.max(...values)].map(v => Number(v.toFixed(digits)));
+    return (low === high ? "" : low+" – ")+high+" m";
+  };
+  const labels = ["Length", "Tightest bend", "Width", "Height", "Max climb", "Max descent"];
+  if (!rows.length) return labels.map(label => [label, NONE]);
+  const radius = Math.min(...parts.map(part => part.radius)), grades = rows.map(row => row.grade);
+  const widths = rows.map(({left, right}) => Math.hypot(left.x-right.x, left.y-right.y));
+  const values = [metres(parts.reduce((sum, part) => sum+part.rows.at(-1)!.s-part.rows[0].s, 0)), radius > 1e5 ? "Straight" : metres(radius),
+    range(widths, 1), range(rows.map(row => row.h), 1), gradeText(Math.max(0, ...grades)), gradeText(Math.min(0, ...grades))];
+  return labels.map((label, i) => [label, values[i]]);
+}

@@ -1,3 +1,4 @@
+import {INSIDE, makeRoom} from "./autoCurve";
 import {angle, biarc, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
   type Biarc, type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
 import {mirrored, type Edges} from "./edges";
@@ -82,14 +83,19 @@ export function trace(plan: TrackShape): Route {
     const sum = plus(incoming, outgoing);
     return norm(sum) > 1e-8 ? unit(sum) : outgoing;
   });
+  const auto = fixed.flatMap((shape, i) => {
+    const j = next(plan, i), width = Math.max(nodes[i].width ?? plan.width, nodes[j].width ?? plan.width);
+    return shape || nodes[i].gap ? [] : [{i, j, need: width/2+INSIDE}];
+  });
+  const roomy = makeRoom(nodes, tangents, auto, i => !fixed[i] && !fixed[i ? i-1 : closed ? nodes.length-1 : -1]);
   // Bound the SVG and WebGL working set even for imports with thousands of very long sections.
   const limit = Math.min(1024,Math.floor(131072/(fixed.length||1)));
   const sections: Section[] = [];
   let length = 0;
   for (let i=0; i<fixed.length; i++) {
     const j = next(plan, i), a = nodes[i], b = nodes[j];
-    const arm = distance(a, b)/3;
-    const section = sample(fixed[i] ?? {a, b, c: plus(a, mul(tangents[i], arm)), d: minus(b, mul(tangents[j], arm))}, length, limit);
+    const arm = distance(a, b)/3, [out, into] = roomy.get(i) ?? [arm, arm];
+    const section = sample(fixed[i] ?? {a, b, c: plus(a, mul(tangents[i], out)), d: minus(b, mul(tangents[j], into))}, length, limit);
     sections.push(section);
     length += section.length;
   }

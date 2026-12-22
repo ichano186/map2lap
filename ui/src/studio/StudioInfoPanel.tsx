@@ -3,11 +3,17 @@ import {heightText} from "./heightMap";
 import {pointNumber} from "./layout";
 import {ROWS, selectionInfo} from "./selectionInfo";
 import {Icon} from "./StudioIcons";
+import {SelectionPanel} from "./SelectionPanel";
 import {metres, type Studio} from "./useStudio";
 import styles from "./StudioInfoPanel.module.css";
 
-/** Values to read: the selection first, then the whole track. Everything is changed in the left panel. */
-export function StudioInfoPanel({model,collapse}: {model:Studio; collapse:()=>void}) {
+/** The right panel. In Layout it changes the selection, in Design it only reads values out. */
+export function StudioInfoPanel(props: {model:Studio; collapse:()=>void}) {
+  return props.model.design ? <Statistics {...props}/> : <SelectionPanel {...props}/>;
+}
+
+/** Values to read: the selection first, then the whole track. */
+function Statistics({model,collapse}: {model:Studio; collapse:()=>void}) {
   const {plan,road,surface,elevation,showHeights,heightScale} = model;
   const {title,rows} = selectionInfo(model), top = steepest(surface);
   const widths = plan.nodes.map(p=>p.width ?? plan.width);

@@ -1,3 +1,4 @@
+import {folded, roundOff} from "./bends";
 import {clamp, distance, minus, mul, plus, type Route, type Vec} from "./curves";
 import {add, type Layout} from "./layout";
 import {simplify} from "./project";
@@ -35,14 +36,21 @@ export function fitCamera(route: Route, nodes: Vec[], size: Size): Camera {
 }
 
 /** A freehand stroke joins the previous end and snaps within a marker's reach of the start. Pure. */
-export function drawStroke(plan: Layout, stroke: Vec[], zoom: number, smoothing: number): Layout {
-  const last = plan.nodes.at(-1), points = simplify(stroke,smoothing/zoom);
-  if (last && points.length && distance(points[0],last)*zoom < 12) points.shift();
-  if (!points.length) return plan;
-  const start = plan.nodes[0] ?? points[0];
-  const close = plan.nodes.length+points.length >= 4 && distance(points.at(-1)!,start)*zoom <= 12;
-  if (close) points.pop();
-  return add(close ? {...plan,closed:true} : plan,points);
+export function drawStroke(plan: Layout, stroke: Vec[], zoom: number, smoothing: number, finish = true): Layout {
+  const draw = (tolerance: number) => {
+    const last = plan.nodes.at(-1), points = simplify(stroke,tolerance);
+    if (last && points.length && distance(points[0],last)*zoom < 12) points.shift();
+    if (!points.length) return plan;
+    const start = plan.nodes[0] ?? points[0];
+    const close = plan.nodes.length+points.length >= 4 && distance(points.at(-1)!,start)*zoom <= 12;
+    if (close) points.pop();
+    return add(close ? {...plan,closed:true} : plan,points);
+  };
+  const fine = draw(smoothing/zoom), from = plan.nodes.length;
+  // Rounding waits for the end of the stroke, because it is too slow for every move of the pointer.
+  if (!finish || !folded(fine).some(i => i >= from-1)) return fine;
+  // A road cannot follow a tremor that is much smaller than its own width.
+  return roundOff(draw(Math.max(smoothing/zoom,plan.width/20)),from);
 }
 
 /** Readable ruler steps at any magnification. Pure. */

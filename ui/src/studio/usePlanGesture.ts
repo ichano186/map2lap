@@ -1,8 +1,8 @@
 import {useEffect, useRef, useState, type MouseEvent, type PointerEvent} from "react";
 import {curveAt, distance, dot, minus, mul, nearest, plus, point, right, sectionAt, station, type Section, type Vec} from "./curves";
 import {drawStroke, type Camera} from "./drawing";
-import {dragArc} from "./arcs";
-import {add, dragCurve, dragHandle, movePoint, remove, translate, type Layout} from "./layout";
+import {pull} from "./bends";
+import {add, dragHandle, movePoint, remove, translate, type Layout} from "./layout";
 import type {Side} from "./edges";
 import {edgeShoulder, edgeWidth, setEdgeWidth, setShoulder} from "./roadEdges";
 import type {Studio, Tool} from "./useStudio";
@@ -53,8 +53,7 @@ function reshape(g: Gesture, delta: Vec) {
   switch (g.kind) {
     case "point": return movePoint(g.plan,g.index,plus(g.plan.nodes[g.index],delta));
     case "move": return translate(g.plan,g.index,delta,g.part);
-    case "bend": return g.plan.nodes[g.index].curve.kind === "arc" ? dragArc(g.plan,g.index,g.t,delta,g.part) :
-      dragCurve(g.plan,g.index,g.t,delta,g.linked,g.part);
+    case "bend": return pull(g.plan,g.index,g.t,delta,g.linked,g.part);
     case "edge": {
       // Half metres, as the wheel sets them. The road itself bends the direction of the pull.
       const pull = beside(g.part,plus(g.start,delta),g.side)-beside(g.part,g.start,g.side);

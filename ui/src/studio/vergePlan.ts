@@ -103,7 +103,8 @@ function strip(world:SongDesign|undefined,s:number,zones:Zone[],edge:Edge|undefi
   }
   if (!edge) return base;
   let {field,walk}=base;
-  const shoulder=edge.shoulder ?? base.shoulder;
+  // A chosen surface alone lays a shoulder of the usual width.
+  const shoulder=edge.shoulder ?? (base.shoulder || (edge.shoulderSurface ? rules.shoulder : 0));
   if (edge.width!==undefined) field=edge.width;
   else if (edge.surface && field<=0) field=PLAIN_WIDTH;
   if (edge.kerb) field=Math.max(field,rules.kerbWidth-shoulder);

@@ -3,7 +3,7 @@ import {makeCorner} from "./corners";
 import {add, applyCurve, blank, patchSection, trace, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 import {ribbon} from "./road";
-import {ROWS, selectionInfo} from "./selectionInfo";
+import {ROWS, selectionInfo, trackInfo} from "./selectionInfo";
 
 const plan3=()=>applyCurve(add(blank(),[{x:0,y:0},{x:100,y:0},{x:200,y:0},{x:300,y:100}]),1,{kind:"line"});
 function info(plan:Layout,at:{point?:number;section?:number;level?:{node:number;t:number;h:number}}) {
@@ -49,4 +49,20 @@ test("without a selection the same rows stay, empty",()=>{
   expect(Object.values(none).slice(1).every(v=>v==="–")).toBe(true);
   expect(Object.keys(none)).toEqual(["title",...Object.keys(info(plan3(),{section:0})).slice(1)]);
   expect(info(blank(),{}).title).toBe("Selection");
+});
+
+test("without a selection the panel reads out the whole track",()=>{
+  const read=(plan:Layout)=>{
+    const road=trace(plan), elevation=profile(plan,road);
+    return Object.fromEntries(trackInfo({plan,surface:ribbon(plan,road,elevation)}));
+  };
+  let plan=patchSection(plan3(),1,{width:8});
+  plan=setLevel(setLevel(plan,1,0,-2),3,0,4);
+  expect(read(plan)).toMatchObject({Width:"8 – 10 m",Height:"-2 – 4 m"});
+  // The end has no height of its own and returns to zero.
+  expect(read(plan)["Max climb"]).toMatch(/^\+\d+\.\d%$/);
+  expect(read(plan)["Max descent"]).toMatch(/^-\d+\.\d%$/);
+  expect(read(plan)["Tightest bend"]).toMatch(/^\d+ m$/);
+  expect(read(blank())).toEqual({Length:"–","Tightest bend":"–",Width:"–",Height:"–","Max climb":"–","Max descent":"–"});
+  expect(read(applyCurve(add(blank(),[{x:0,y:0},{x:100,y:0}]),0,{kind:"line"}))).toMatchObject({Length:"100 m","Tightest bend":"Straight",Width:"10 m",Height:"0 m"});
 });

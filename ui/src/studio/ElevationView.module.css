@@ -28,12 +28,25 @@
 .handle[data-selected=true], .mark:hover .handle { fill: var(--accent); stroke: var(--panel); }
 .cursor { stroke: var(--warn); fill: var(--warn); pointer-events: none; }
 .cursor line { stroke-dasharray: 4 3; }
+.markBox { display: flex; align-items: center; gap: 6px; margin: 0 0 0 auto; padding: 0 12px 0 0; border: 0; border-right: 1px solid var(--line); }
+.markBox:disabled { opacity: .43; }
+.markBox:disabled button { opacity: 1; }
+.markBox + .limit { margin-left: 0; }
 @container (max-width: 880px) {
   .help { display: none; }
+}
+@container (max-width: 820px) {
+  .head:has(.live) .wide { display: none; }
 }
 @container (max-width: 640px) {
   .wide { display: none; }
   .limit input { width: 38px; }
   .head .live { font-size: 11px; }
   .head { font-size: 12px; gap: 6px; padding-inline: 5px 10px; height: 36px; }
+}
+
+@container (max-width: 640px) {
+  .markName { display: none; }
+  .markBox { gap: 4px; padding-right: 5px; }
+  .markBox input { width: 38px; }
 }

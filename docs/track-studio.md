@@ -23,10 +23,11 @@ sends the finished ZIP to the local app so it can write to the game's tracks dir
 
 ## Layout tools
 
-The left panel holds every tool and setting in groups that always keep their place. A group that does not fit the selection is
-switched off, never hidden. **Draw** has the tools Select, Move, Points, Freehand and Cut beside the actions Merge and Delete.
+The left panel holds the tools, the right one everything about the selection. **Draw** has the tools Select, Move, Points, Freehand
+and Cut beside the actions Merge and Delete. Groups always keep their place. What does not fit the selection is switched off, never hidden.
 `LayoutBar.tsx` repeats sizes, repairs and quick actions for the current selection at the bottom middle of both views.
-`useShortcuts.ts` gives each control its key, which the button names. As in the Editor, the wheel turns the values of the bar
+`useShortcuts.ts` gives each control its key, which the button names. `useShapeKeys.ts` holds the number keys for the shapes, so they
+work with the right panel closed too. As in the Editor, the wheel turns the values of the bar
 while Shift, Ctrl or Alt is held: length or radius, width and banking. Ctrl and Alt together turn the runoff of the side chosen in
 **Road edges**. One turn is one undo step.
 **Select** is the resting tool as soon as a road exists: a click on empty ground clears the selection and a drag moves the plan. Only
@@ -39,6 +40,9 @@ while Shift, Ctrl or Alt is held: length or radius, width and banking. Ctrl and 
   The dashed line in the plan already shows its course.
 - `joints.ts` lists the problems: a gap, a joint that turns by more than one degree without a curve, a bend tighter than half the
   road width, and a place where the road crosses itself without a bridge or tunnel of enough height. The button above the view visits them in turn and the bar offers the repairs. Only a gap blocks the export.
+- `bends.ts` keeps bends round. A pull follows the pointer until the tip is as tight as the road allows. From there the whole bend
+  moves on and its neighbours get longer. **Fix bend** compares fewer points, a wider tip, a corner, a wider arc and a hairpin, and takes
+  the one that leaves the fewest problems. A finished freehand stroke is rounded the same way, which can take out or move points at a tip.
 
 `usePlanGesture.ts` runs every tool in both views. A view supplies a `Space`, which turns pixels into metres. In the plan that is the
 SVG scale. In 3D `StudioPreview.tsx` moves the pointer on a level plane at the height of whatever it grabbed, finds the road by ray and
@@ -49,9 +53,10 @@ takes its press before the camera controls see it. Clicks and every other drag s
 
 The Studio starts in 3D. `StudioViewBar.tsx` above the view chooses 3D or 2D and switches heights, terrain, height grid and night
 preview. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
-`StudioInfoPanel.tsx` on the right only reads values out: the selected section, gap, point, corner or height mark first, then the
-whole track. `selectionInfo.ts` makes these rows. The panel keeps the room of the longest list, so nothing moves with the selection.
-Grades carry the sign of the driving direction. A click on **Max grade** selects the steepest place.
+The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Shape**,
+**Road edges** and the whole track, each at the same place for a section, a point and no selection. Without a selection the values at the top are those of the whole track. In Design `StudioInfoPanel.tsx` only
+reads values out. `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A click on **Max grade**
+selects the steepest place. A selected height mark has its field above the elevation graph.
 
 **Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
 `grades.ts` measures the drawn profile, since a climb between two level marks is up to one and a half times as steep in its middle as
@@ -66,6 +71,10 @@ dips by the same amount until all of them fit. The start keeps its height.
 - `curves.ts` evaluates automatic cubics, straight lines, manual Béziers, arcs and logarithmic spirals. Manual handles
   are offsets from their endpoints. Automatic neighbours match an explicit section's end tangent. Positive turns go
   right. A spiral stores the radius multiplier per 90 degrees, inverted for a tightening bend.
+- `autoCurve.ts` gives automatic curves the room that the road needs: half its width and 2 m inside. Where one is tighter, its points turn
+  their direction and its control arms change length, as little as it takes. The points stay in place and other curves keep their shape.
+  Points closer together than a road can turn stay folded. The search starts from the plain curve in small steps, so the road does not
+  jump while a point is dragged.
 - A corner is a section of its own with two points, so heights, banking and export treat it like any other. Its curve
   stores `at`, where the legs meet, and the radius of the inside road edge. `corners.ts` works out both ends.
   Short legs reduce the radius in use and
@@ -104,7 +113,7 @@ dips by the same amount until all of them fit. The start keeps its height.
 
 ## Road edges
 
-A section can hold `edges` for its left and right side: an asphalt shoulder directly beside the road, the runoff behind it with a
+A section can hold `edges` for its left and right side: a shoulder directly beside the road and the runoff behind it, each with a
 surface and a width, a kerb and a barrier. `edges.ts` owns these values. A missing one is automatic: a design with generated terrain supplies its own, any other track has none.
 The layout tools carry the values with their stretch of road, and Reverse swaps the sides.
 
@@ -112,18 +121,18 @@ The layout tools carry the values with their stretch of road, and Reverse swaps 
   wider one grows at 1:3 inside its own section, the shoulder first. This 1:3 holds for shoulder and runoff together. Terrain, plan and export all use these rows.
 - `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands and marks in
   red where the entered width does not fit. That is not the taper, but a lack of room beside another leg or inside a bend.
-- The automatic shoulder is 1.8 m in a design and none elsewhere. An entered surface starts behind the shoulder, or behind the kerb
+- The automatic shoulder is asphalt, 1.8 m wide in a design and none elsewhere. Choosing a surface for it lays one of 1.8 m. An entered surface starts behind the shoulder, or behind the kerb
   where that is wider. It uses the design's own ground where that suits the
   name, otherwise the Alpine scans. City and Space decks widen by the entered runoff.
 - A kerb needs no strip. It leaves 12 m free around the start and the outside of a pit lane.
 - With guard rails in the design, a barrier is that rail at the outside. City, Favelas and Morocco keep their own wall. Everywhere else
   it is a plain concrete wall. Off removes the design's barrier on that side.
 - Entered edges belong to the road. They ignore the **Road edges** and **Barriers** switches of a design, and scenery keeps off them.
-- Asphalt exports as `1ROAD_`, gravel, grass and kerbs under their own AC surfaces, and concrete adds to `1WALL_studio`.
+- Asphalt exports as `1ROAD_`, gravel, grass and kerbs under their own AC surfaces, the shoulder included, and concrete adds to `1WALL_studio`.
 
 ## Bridges and tunnels
 
-A section lies on the ground, on a bridge or in a tunnel (`structure` on its first point). **Runs on** in the section settings switches
+A section lies on the ground, on a bridge or in a tunnel (`structure` on its first point). **Ground**, **Bridge** and **Tunnel** under **Road** switch
 it, and Cut makes a shorter one.
 
 - `bridges.ts` finds the places where the centre line passes over itself. The upper road needs 5.7 m above the lower one: 1.2 m of

@@ -75,7 +75,7 @@ export const setShoulder = (plan: Layout, i: number, sides: Sides, shoulder: num
 /** A place beside the road at the height of its strip. */
 export interface EdgePoint extends Vec {h: number}
 export interface EdgeStrip {
-  section: number; side: Side; surface: EdgeSurface | undefined; barrier: boolean;
+  section: number; side: Side; surface: EdgeSurface | undefined; shoulderSurface: EdgeSurface | undefined; barrier: boolean;
   inner: EdgePoint[]; shoulder: EdgePoint[]; outer: EdgePoint[];
   kerb: EdgePoint[][]; tight: EdgePoint[][]; // stretches with a kerb, and those where the entered width does not fit
 }
@@ -109,7 +109,7 @@ export function edgeStrips(surface: RoadGuide, design?: FastDesign): EdgeStrip[]
       if (!edge) continue;
       const mine = rows.slice(2*first, 2*(first+own.length)).filter(r => r.side === (side === "right" ? 1 : 0));
       const outer = point(r => r.rim);
-      strips.push({section, side, surface: edge.surface, barrier: !!edge.barrier && !tunnel, inner: mine.map(point(() => 0)),
+      strips.push({section, side, surface: edge.surface, shoulderSurface: edge.shoulderSurface, barrier: !!edge.barrier && !tunnel, inner: mine.map(point(() => 0)),
         shoulder: mine.map(point(r => r.shoulder)), outer: mine.map(outer), kerb: edge.kerb ? runs(mine, point(() => .4), r => r.kerb) : [], tight: runs(mine, outer, r => r.tight)});
     }
     first += own.length-1;

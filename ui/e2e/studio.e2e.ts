@@ -4,6 +4,10 @@ import {SONG_DESIGNS} from "../src/musicSettings";
 import type {Layout} from "../src/studio/layout";
 import {STORAGE_KEY} from "../src/studio/project";
 
+/** The right panel, which holds everything about the selection. */
+const side = (page: Page) => page.getByRole("complementary",{name:"Selection",exact:true});
+const nextOne = (page: Page) => side(page).getByRole("button",{name:"Next",exact:true}).click();
+
 /** Open the Studio in the plan, where a click has a fixed place. The page itself starts in 3D. */
 async function open(page: Page) {
   await page.goto("/");
@@ -75,7 +79,7 @@ test("spiral, direction, width, banking and linked elevation survive a reload an
   await button(page,"Circuit").click();
   await expect(page.getByTestId("studio-section")).toHaveCount(4);
   await page.getByTestId("studio-point").nth(2).click();
-  for (const [label, value] of [["Point width","14"],["Bank angle","7"]]) {
+  for (const [label, value] of [["Width","14"],["Bank angle","7"]]) {
     const input = page.getByLabel(label,{exact:true});
     await input.fill(value);
     await input.press("Enter");
@@ -188,7 +192,7 @@ test("an existing track is selected and edited without drawing until a drawing t
   await expect(page.getByRole("toolbar",{name:"Selection"})).toHaveCount(0);
   expect(await saved(page)).toEqual(before);
   await click(page,.35,.4);
-  const width=page.getByLabel("Section width",{exact:true});
+  const width=page.getByLabel("Width",{exact:true});
   await width.fill("16");
   await width.press("Enter");
   expect((await saved(page)).nodes.map(p=>p.width ?? null)).toEqual([16,16,null]);
@@ -227,7 +231,7 @@ test("keys pick the tools and shapes, and the wheel turns the sizes in the bar i
   const size=page.getByLabel("Section length",{exact:true});
   await expect(size).toHaveValue(String(Math.round(length)+3));
   await turn("Control",2);
-  await expect(page.getByLabel("Section width",{exact:true})).toHaveValue("11");
+  await expect(page.getByLabel("Width",{exact:true})).toHaveValue("11");
   // Each turn is one step, however many notches it had.
   await page.keyboard.press("Control+z");
   expect((await saved(page)).nodes[1].x-before.nodes[0].x).toBeCloseTo(Math.round(length)+3,4);
@@ -255,7 +259,7 @@ test("keys pick the tools and shapes, and the wheel turns the sizes in the bar i
 test("both side panels are equally wide", async ({page}) => {
   await open(page);
   const left=(await page.locator("aside",{has:page.getByLabel("Layout name")}).boundingBox())!;
-  const right=(await page.getByRole("complementary",{name:"Studio info"}).boundingBox())!;
+  const right=(await side(page).boundingBox())!;
   expect(right.width).toBeCloseTo(left.width,0);
 });
 
@@ -294,20 +298,52 @@ test("Cut divides the road, Delete leaves a gap that blocks the export, and Merg
   await expect(page.getByRole("region",{name:"Draw"}).getByRole("button",{name:"Merge"})).toBeDisabled();
 });
 
+test("a hairpin drawn freehand and one pulled out of the road come out round", async ({page}) => {
+  await open(page);
+  await page.keyboard.press("h");
+  const tip=await onPlan(page,.7,.5);
+  await page.mouse.move(tip.x-260,tip.y-40);
+  await page.mouse.down();
+  await page.mouse.move(tip.x,tip.y-4,{steps:20});
+  await page.mouse.move(tip.x+3,tip.y,{steps:3});
+  await page.mouse.move(tip.x,tip.y+4,{steps:3});
+  await page.mouse.move(tip.x-260,tip.y+40,{steps:20});
+  await page.mouse.up();
+  await expect(page.getByTestId("studio-section").first()).toBeVisible();
+  await expect(button(page,/problem/)).toHaveCount(0);
+});
+
+test("a folded bend is repaired with one key, also while the right panel is closed", async ({page}) => {
+  await open(page);
+  const nodes=[[0,0,"line"],[120,0,"bezier"],[120,20,"line"],[0,20,"auto"]].map(([x,y,kind],i)=>
+    ({id:i+1,x,y,curve:kind==="bezier" ? {kind,out:{x:80,y:0},in:{x:80,y:0}} : {kind}}));
+  await page.locator("input[type=file]").first().setInputFiles({name:"fold.m2l.json",mimeType:"application/json",
+    buffer:Buffer.from(JSON.stringify({version:1,name:"Fold",closed:false,width:10,nextId:5,levels:[],nodes}))});
+  await button(page,"Collapse panel").click();
+  await button(page,"1 problem").click();
+  await expect(page.getByText("The road folds")).toBeVisible();
+  await page.keyboard.press("r");
+  await expect(button(page,/problem/)).toHaveCount(0);
+  await page.keyboard.press("1");
+  expect((await saved(page)).nodes[1].curve.kind).toBe("auto");
+});
+
 test("deleting a section of a lap opens it, and every group of the panel stays in its place", async ({page}) => {
   await open(page);
-  const groups=["Track","Draw","Point settings","Section settings","Road edges","Height mark"];
+  const groups=["Track","Draw","Road","Shape","Road edges","Track statistics"];
   for (const name of groups) await expect(page.getByRole("region",{name,exact:true})).toBeVisible();
   await expect(button(page,"Straight")).toBeDisabled();
   await button(page,/Try an example/).click();
-  await page.getByRole("region",{name:"Section settings"}).getByRole("button",{name:"Next section"}).click();
+  await nextOne(page);
   await expect(button(page,"Arc")).toBeEnabled();
   const heights=()=>Promise.all(groups.map(async name=>(await page.getByRole("region",{name,exact:true}).boundingBox())!.y));
   const before=await heights();
   await page.getByTestId("studio-point").nth(1).click();
-  await expect(button(page,"Arc")).toBeDisabled();
+  await expect(button(page,"Corner")).toBeVisible();
   expect(await heights()).toEqual(before);
-  await page.getByRole("region",{name:"Section settings"}).getByRole("button",{name:"Next section"}).click();
+  await page.keyboard.press("Escape");
+  expect(await heights()).toEqual(before);
+  await nextOne(page);
   await page.keyboard.press("Delete");
   await expect(button(page,"Route")).toHaveAttribute("aria-pressed","true");
   await expect(page.getByTestId("studio-section")).toHaveCount(8);
@@ -318,37 +354,36 @@ test("the side that a bank raises is chosen with a button", async ({page}) => {
   await open(page);
   await click(page,.25,.4);
   await click(page,.75,.4);
-  await page.getByRole("region",{name:"Section settings"}).getByRole("button",{name:"Next section"}).click();
-  const side=page.getByRole("group",{name:"Section bank angle side"}), size=page.getByLabel("Section bank angle",{exact:true});
+  await click(page,.5,.4);
+  const road=page.getByRole("region",{name:"Road",exact:true}), size=page.getByLabel("Bank angle",{exact:true});
   const banks=async ()=>(await saved(page)).nodes.map(p=>p.bank);
-  await side.getByRole("button",{name:"Right up"}).click();
+  await road.getByRole("button",{name:"Right up"}).click();
   await size.fill("6");
   await size.press("Enter");
   expect(await banks()).toEqual([-6,-6]);
-  await side.getByRole("button",{name:"Left up"}).click();
+  await road.getByRole("button",{name:"Left up"}).click();
   expect(await banks()).toEqual([6,6]);
   await expect(page.getByRole("toolbar",{name:"Selection"})).toContainText("6° left up");
-  await side.getByRole("button",{name:"Left up"}).click();
+  await road.getByRole("button",{name:"Left up"}).click();
   await expect(size).toHaveValue("0");
 });
 
 test("an arc between fixed neighbours adapts alone and stays smooth when it is pulled", async ({page}) => {
   await open(page);
   for (const [x,y] of [[.15,.3],[.35,.3],[.6,.55],[.4,.75]]) await click(page,x,y);
-  const sections=page.getByTestId("studio-section"), settings=page.getByRole("region",{name:"Section settings"});
+  const sections=page.getByTestId("studio-section"), settings=side(page);
   await page.keyboard.press("v");
   await click(page,.25,.3);
   await button(settings,"Straight").click();
-  await settings.getByRole("button",{name:"Next section"}).click();
-  await settings.getByRole("button",{name:"Next section"}).click();
+  await nextOne(page);
+  await nextOne(page);
   await button(settings,"Straight").click();
   const before=await saved(page);
-  await settings.getByRole("button",{name:"Previous section"}).click();
+  await side(page).getByRole("button",{name:"Previous",exact:true}).click();
   await button(settings,"Arc").click();
   const arc=await saved(page);
   expect([arc.nodes[0],arc.nodes[2],arc.nodes[3]]).toEqual([before.nodes[0],before.nodes[2],before.nodes[3]]);
   await expect(button(page,/problem/)).toHaveCount(0);
-  await expect(settings).toContainText("→");
   const middle=await sections.nth(1).evaluate((line:SVGPolylineElement)=>{
     const p=line.points.getItem(Math.floor(line.points.numberOfItems/2)), q=new DOMPoint(p.x,p.y).matrixTransform(line.getScreenCTM()!);
     return {x:q.x,y:q.y};
@@ -373,17 +408,16 @@ test("the Studio starts in 3D, keeps the chosen view, and the right panel reads 
   await button(page,"2D").click();
   await page.reload();
   await expect(button(page,"2D")).toHaveAttribute("aria-pressed","true");
-  const data=page.getByRole("region",{name:"Selection data"}), track=page.getByRole("region",{name:"Track statistics"});
-  await expect(data).toContainText("Selection");
+  const data=side(page), track=page.getByRole("region",{name:"Track statistics"});
+  await expect(data).toContainText("Whole track");
   await button(page,/Try an example/).click();
   const place=(await track.boundingBox())!.y;
-  await page.getByRole("region",{name:"Section settings"}).getByRole("button",{name:"Next section"}).click();
+  await nextOne(page);
   await expect(data).toContainText("Section 1 / 9");
-  await expect(data).toContainText("Straight");
   await page.getByTestId("studio-point").nth(2).click();
   await expect(data).toContainText("Point 3");
   await page.getByTestId("studio-height").nth(1).click();
-  await expect(data).toContainText("Steepest before");
+  await expect(data).toContainText("Height mark");
   expect((await track.boundingBox())!.y).toBe(place);
   await page.getByTitle("Show the steepest place").click();
   await expect(data).toContainText(/Max (climb|descent)[+-]8.0%/);
@@ -402,7 +436,7 @@ test("a locked grade stops a height mark, marks steep places and flattens them o
   const mark=page.getByTestId("studio-height").nth(1), h=page.getByLabel("Elevation height",{exact:true});
   await h.fill("60");
   await h.press("Enter");
-  expect(parseFloat((await grade.textContent())!)).toBeGreaterThan(10);
+  expect(parseFloat((await grade.textContent())!.replace("Max grade",""))).toBeGreaterThan(10);
   // Nothing changes by itself: the steep place only shows.
   await lock.click();
   await expect(limit).toHaveValue("10");
@@ -411,7 +445,7 @@ test("a locked grade stops a height mark, marks steep places and flattens them o
   await flatten.click();
   await expect(steep).toHaveCount(0);
   await expect(flatten).toBeDisabled();
-  expect(parseFloat((await grade.textContent())!)).toBeLessThanOrEqual(10);
+  expect(parseFloat((await grade.textContent())!.replace("Max grade",""))).toBeLessThanOrEqual(10);
   // Pulled far up, the mark stops at the limit.
   const from=await centre(mark);
   await dragMouse(page,from,{x:from.x,y:from.y-70});
@@ -477,7 +511,7 @@ test("every layout tool works in the 3D view", async ({page}) => {
   await expect(button(page,"Bézier")).toHaveAttribute("aria-pressed","true");
   await expect(page.getByTestId("studio-marks").getByTestId("studio-handle")).toHaveCount(2);
   await button(page,"Right").click();
-  await button(page,"Gravel").click();
+  await button(page.getByRole("group",{name:"Runoff surface"}),"Gravel").click();
   const grip=page.getByTestId("studio-marks").getByTestId("studio-edge-grip");
   const edge=await grip.evaluate((line:SVGPolylineElement)=>{
     const p=line.points.getItem(Math.floor(line.points.numberOfItems/2)), q=new DOMPoint(p.x,p.y).matrixTransform(line.getScreenCTM()!);
@@ -523,7 +557,7 @@ test("runoff, kerb and barrier belong to one side of a section and the runoff ca
   const edges = page.getByRole("region",{name:"Road edges"}), first = async ()=>(await saved(page)).nodes[0].edges;
   await expect(button(edges,"Both")).toHaveAttribute("aria-pressed","true");
   await button(edges,"Right").click();
-  await button(edges,"Gravel").click();
+  await button(edges.getByRole("group",{name:"Runoff surface"}),"Gravel").click();
   expect(await first()).toEqual({right:{surface:"gravel"}});
   await expect(edges.getByLabel("Runoff width",{exact:true})).toHaveValue("6");
   await expect(page.getByTestId("studio-edge")).toHaveAttribute("data-surface","gravel");
@@ -559,7 +593,7 @@ test("runoff, kerb and barrier belong to one side of a section and the runoff ca
   await edges.getByRole("group",{name:"Kerb"}).getByRole("button",{name:"On"}).click();
   await edges.getByRole("group",{name:"Barrier"}).getByRole("button",{name:"On"}).click();
   expect(await first()).toEqual({left:{kerb:true,barrier:true},right:{surface:"gravel",width:6.5,shoulder:2,kerb:true,barrier:true}});
-  await expect(button(edges,"Gravel")).toHaveAttribute("aria-pressed","false");
+  await expect(button(edges.getByRole("group",{name:"Runoff surface"}),"Gravel")).toHaveAttribute("aria-pressed","false");
   // The 3D view builds the same edges without any design.
   await page.getByRole("tab",{name:"Design"}).click();
   await expect.poll(()=>page.getByTestId("studio-preview").locator("canvas").getAttribute("data-verges"),{timeout:15000}).not.toBeNull();
@@ -586,7 +620,7 @@ test("a kink is reported, becomes a street corner with an exact radius and turns
   await expect(button(page,/problem/)).toHaveCount(0);
   // The point stays selected after it is placed. Step to its section to make it straight too.
   await click(page,.25,.4);
-  await button(page,"Next section").click();
+  await nextOne(page);
   await button(page,"Straight").click();
   const before=await saved(page);
   await button(page,"1 problem").click();
@@ -634,7 +668,7 @@ test("a straight takes an exact length and Smooth lets the road run on without a
   await button(page,"Undo").click();
   await click(page,.75,.3);
   await click(page,.3,.5);
-  await button(page,"Next section").click();
+  await nextOne(page);
   await button(page,"Straight").click();
   await button(page,"1 problem").click();
   await button(page,"Smooth").click();
@@ -860,10 +894,9 @@ test("the plan colours the actual height, labels both extremes and follows edits
   await click(page,.25,.5);
   await click(page,.75,.5);
   const toggle = page.getByRole("switch",{name:"Elevation colours"});
-  const scale = page.getByTestId("studio-height-legend");
+  const scale = side(page);
   const bands = page.getByTestId("studio-height-bands");
   await expect(toggle).toBeVisible();
-  await expect(scale).toBeHidden();
   await expect(bands).toHaveCount(0);
   const graph = page.getByTestId("studio-elevation");
   const at = await centre(graph);
@@ -873,8 +906,7 @@ test("the plan colours the actual height, labels both extremes and follows edits
   await number.press("Enter");
   await page.keyboard.press("Escape");
   await expect(toggle).toHaveAttribute("aria-checked","true",{timeout:2000});
-  await expect(scale).toContainText("0 m");
-  await expect(scale).toContainText("28.5 m");
+  await expect(scale).toContainText("0 – 28.5 m");
   await expect(bands).toBeVisible();
   const low = bands.locator("path").first(), high = bands.locator("path").last();
   expect(await low.evaluate(p=>getComputedStyle(p).fill)).not.toEqual(await high.evaluate(p=>getComputedStyle(p).fill));
@@ -892,7 +924,7 @@ test("the plan colours the actual height, labels both extremes and follows edits
   await button(page,"Undo").click();
   await expect(scale).not.toContainText("28.5 m");
   await button(page,"Undo").click();
-  await expect(scale).toBeHidden();
+  await expect(bands).toHaveCount(0);
 });
 
 test("plan elevation remains legible while reshaping a circuit offline and with the graph collapsed",async ({page})=>{
@@ -933,7 +965,7 @@ test("the height label at a raised finish leaves the finish name readable",async
 
 test("the view bar and the statistics hold across 2D and 3D without touching the draft", async ({page})=>{
   await open(page);
-  const panel = page.getByRole("complementary",{name:"Studio info"});
+  const panel = side(page);
   await expect(panel).toBeVisible({timeout:2000});
   const bar = page.getByRole("toolbar",{name:"View",exact:true});
   const colours = bar.getByRole("switch",{name:"Elevation colours"});
@@ -945,7 +977,6 @@ test("the view bar and the statistics hold across 2D and 3D without touching the
   const draft = await saved(page);
   await expect(panel).toContainText("2.03 km");
   await expect(panel).toContainText("9");
-  await expect(panel).toContainText("34 m");
   await expect(panel).toContainText("8.0%");
   await page.context().setOffline(true);
   await bar.getByRole("button",{name:"3D"}).click();
@@ -970,7 +1001,7 @@ test("the view bar and the statistics hold across 2D and 3D without touching the
   await bar.getByRole("button",{name:"3D"}).click();
   await expect(grid).not.toBeChecked();
   await expect(colours).toBeChecked();
-  await button(page,"Collapse info panel").click();
+  await button(page,"Collapse panel").click();
   await expect(panel).toBeHidden();
   await button(page,"Show info panel").click();
   await expect(panel).toBeVisible();
@@ -1675,7 +1706,7 @@ test("a road that crosses itself becomes a bridge once there is enough height",a
   const load=(h:number)=>page.locator("input[type=file]").first().setInputFiles({name:"eight.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan(h)))});
   await open(page);
   await load(3);
-  const bar=page.getByRole("toolbar",{name:"Selection"}),runs=page.getByRole("group",{name:"Runs on"});
+  const bar=page.getByRole("toolbar",{name:"Selection"}),runs=page.getByRole("region",{name:"Road",exact:true});
   await button(page,"1 problem").click();
   await expect(bar).toContainText("2.7 m more height for a bridge");
   await expect(button(page,/Make bridge/)).toHaveCount(0);

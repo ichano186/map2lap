@@ -14,7 +14,7 @@ export interface Placing {
 
 /** The line being sketched and the points it will become. */
 export function Sketch({plan,ink,smoothing,view}: {plan:Layout; ink:{stroke:Vec[]; zoom:number}; smoothing:number; view:Placing}) {
-  const draft = drawStroke(plan,ink.stroke,ink.zoom,smoothing);
+  const draft = drawStroke(plan,ink.stroke,ink.zoom,smoothing,false);
   const added = draft.nodes.length<=MAX_NODES ? draft.nodes.slice(plan.nodes.length) : [];
   const parts = added.length ? trace(draft).sections.slice(Math.max(0,plan.nodes.length-1)) : [];
   return <g className={styles.ink}>

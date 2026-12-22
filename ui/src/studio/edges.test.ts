@@ -43,7 +43,7 @@ test("road edges stay with their stretch of road through every layout tool", () 
 test("a file with an unknown surface or an impossible width is refused", () => {
   expect(validate(gravel)).toBe(gravel);
   expect(() => validate(setEdge(route, 0, "both", {shoulder: 2.5}))).not.toThrow();
-  for (const edges of [null, [], {left: {surface: "ice"}}, {left: {width: 41}}, {right: {width: -1}}, {left: {width: "5"}},
+  for (const edges of [null, [], {left: {surface: "ice"}}, {left: {shoulderSurface: "ice"}}, {left: {width: 41}}, {right: {width: -1}}, {left: {width: "5"}},
     {left: {shoulder: 11}}, {left: {shoulder: "2"}}, {left: {kerb: "on"}}, {right: {barrier: 1}}, {left: null}, {middle: {width: 2}}]) {
     expect(() => validate(patch(route, 0, {edges} as never))).toThrow(/valid Track Studio/);
   }

@@ -75,6 +75,14 @@ test("a shoulder alone needs no runoff, and a kerb may be wider than the shoulde
   expect(Math.min(...edge("grass_left").map(v => v[0]))).toBeCloseTo(.8, 4);
 });
 
+test("a shoulder has a surface of its own, and choosing one lays a shoulder of the usual width", () => {
+  const {names, shell, rows} = build(edged({shoulderSurface: "gravel", surface: "grass", width: 5}));
+  expect(names).toEqual(["shoulder_gravel_left", "grass_left"]);
+  expect(shell("shoulder_gravel_left")!.surface).toBe("gravel");
+  expect(rows(0).find(r => r.s >= 300)!.shoulder).toBeCloseTo(1.8, 4);
+  expect(edgeStrips(surfaceOf(edged({shoulderSurface: "grass"})))[0].shoulderSurface).toBe("grass");
+});
+
 test("a design keeps its own shoulder until one is entered", () => {
   const own = edged({surface: "gravel", width: 12}), plan = {...own, fastDesign: designed("alpine")};
   expect([edgeShoulder(plan, 1, "left"), edgeWidth({...plan, nodes: road.nodes}, 1, "left")]).toEqual([1.8, 12]);

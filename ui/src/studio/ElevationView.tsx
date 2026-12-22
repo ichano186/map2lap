@@ -1,3 +1,4 @@
+import {heightText} from "./heightMap";
 import {useEffect, useRef, useState, type PointerEvent} from "react";
 import {clamp, sectionAt, type Vec} from "./curves";
 import {tickStep} from "./drawing";
@@ -155,6 +156,7 @@ export function ElevationView({model}: {model:Studio}) {
     const levels = plan.levels.map(k=>({...k,h:0}));
     if (model.change({...plan,levels}) && level) model.select({level:{...level,h:0}});
   };
+  const heights = model.surface.parts.flatMap(part=>part.gap ? [] : part.rows.map(row=>row.h));
   const {maxGrade} = plan, locked = maxGrade!==undefined;
   // The number of an open lock is no part of the track.
   const [wanted,setWanted] = useState(GRADE_START);
@@ -172,7 +174,17 @@ export function ElevationView({model}: {model:Studio}) {
         <Icon name={open ? "unfold" : "fold"} size={16}/>Elevation <span>(m)</span>
       </button>
       {at && cursor!==null ? <span className={styles.live}>{metres(cursor)} · {at.height.toFixed(1)} m · {(at.grade*100).toFixed(1)}%</span>
-        : <span className={styles.help}>{road.length ? "Click to add height · Drag to adjust" : "Place two points to begin"}</span>}
+        : <span className={styles.help} title="Click the graph to add height. Drag a mark to change it">{!road.length ? "Place two points to begin" :
+          heightText(heights.length ? Math.min(...heights) : 0)+" to "+heightText(heights.length ? Math.max(...heights) : 0)+
+          " · ↑ "+Math.round(elevation.ascent)+" ↓ "+Math.round(elevation.descent)+" m"}</span>}
+      <fieldset className={styles.markBox} disabled={!level} title={level ? "The selected height mark" : "Click a mark in the graph to select it"}>
+        <span className={styles.markName}>Mark</span>
+        <NumberBox label="Elevation height" value={level?.h ?? 0} min={-10000} max={10000} suffix="m" set={h=>{
+          const draft = model.raise(plan.nodes.findIndex(p=>p.id===level!.node),level!.t,h);
+          if (model.change(draft)) model.select({level:draft.levels.at(-1)!});
+        }}/>
+        <button type="button" className={styles.reset} title="Remove height mark" aria-label="Remove height" onClick={model.erase}><Icon name="trash" size={14}/></button>
+      </fieldset>
       <div className={styles.limit} role="group" aria-label="Grade limit" data-on={locked}>
         <button type="button" aria-label="Lock the grade" aria-pressed={locked} onClick={lock}
           title={locked ? "Remove the grade limit" : "Do not let height marks make the road steeper than this"}>
