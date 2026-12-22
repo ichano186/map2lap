@@ -29,7 +29,9 @@ ALPINE = ("Grass004", "Ground112", "Ground048", "Planks037A",
           "Planks023A", "WoodSiding012", "Bricks096", "Bricks113A", "Plaster001", "PavingStones151", "Concrete034")
 EXTRA = ("_NormalDX.jpg", "_Displacement.jpg", "_AmbientOcclusion.jpg")
 # Photo scans of real rock faces 7 to 20 m wide, and an even asphalt 2 m wide.
-SCANS = ("marble_cliff_02", "marble_cliff_04", "marble_cliff_05", "marble_cliff_06", "asphalt_pit_lane")
+SCANS = ("marble_cliff_02", "marble_cliff_04", "marble_cliff_05", "marble_cliff_06", "asphalt_pit_lane",
+         # Redwood: the furrowed bark of a dawn redwood, needle litter with sticks, moss, a mossy log and river stone walls.
+         "metasequoia_bark", "forest_ground_04", "forrest_ground_01", "moss_wood", "mossy_stone_wall")
 SCAN_MAPS = {"_Color.jpg": "Diffuse", "_NormalDX.jpg": "nor_dx"}
 SCAN_URL = "https://api.polyhaven.com/files/{}"
 URL = "https://ambientcg.com/get?file={}_2K-JPG.zip"

@@ -522,7 +522,7 @@ test("Fast Design applies every song world offline over the existing hills witho
   await button(page,"Ridges").click();
   await expect(canvas).toHaveAttribute("data-terrain","ready");
   const initial=await saved(page);
-  const worlds=["Alpine","Favelas","Morocco","Alien","City","Desert","Ice","Jungle","Lava","Ocean","Space"];
+  const worlds=["Alpine","Favelas","Morocco","Redwood","Alien","City","Desert","Ice","Jungle","Lava","Ocean","Space"];
   for (const name of worlds) {
     await button(page,"Choose design").click({timeout:3000});
     const picker=page.getByRole("dialog",{name:"Fast Design"});

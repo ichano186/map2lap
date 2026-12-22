@@ -22,6 +22,7 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Ocean | `songocean.py` (reef, schools, passages), `songaquarium.py` (tube, backdrop and sand), `map2lap_swim.lua`, `map2lap_ocean.lua` and `map2lap_ocean.hlsl` |
 | Desert | `track/songdesert.py` (dunes, salt pans, verge, pump pivots and modular oil works), `map2lap_desert.lua` (pump drive, wind and flares) |
 | Alpine | `track/songalpine.py` (massifs, rock styles, photo ground, GrassFX, trees), `songalpinepit.py` (pit village, grandstand, gates), `songalpinepaving.py` (the pit lane's painted floor), `songalpinevillage.py` (village, inn, cable car, flyers), `songalpinefarm.py` (farms, chapels, herds, flowers, boulders, pasture fence, marker posts) + `map2lap_alpine.lua` (instances), `map2lap_alpineair.lua` (moving cabins, gliders, balloons, birds), `map2lap_alpinesky.lua` (panorama) |
+| Redwood | `track/songredwood.py` (relief, giants, ferns, trees over the road), `songredwoodroad.py` (deck, shoulder and pit floor), `songredwoodside.py` (trunk sleeves, timber rails, finishes), `songredwoodpit.py` (ranger station pit, gates), `songredwoodlife.py` (bridges, clearings, rest stops) + `map2lap_redwood.lua` (instances), `map2lap_redwoodair.lua` (mist and sunbeams) |
 | Morocco | `track/songatlas.py` (Atlas relief, dry washes and TreeFX oases), `songmorocco.py` (bay, villages, markets, arches and pit), `map2lap_morocco.lua` (model instances) |
 | Favelas | `track/songtijuca.py` (granite domes and forest), `songasfalto.py` (patched asphalt, setts and gutters), `songfavelas.py` (street, garages and timing), `songbairros.py` (plots and plants), `songpostes.py` (wires and lamps), `map2lap_favelas.lua` (instances) |
 | Daylight streets | `track/songtown.py` (model libraries, timing signs and lights), `songretaining.py` and `songmasonry.py` (retaining walls) |
@@ -46,7 +47,7 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 
 - `songmars.CLIFF_WORLDS` supplies both the song catalogue and the phase list in `songtrack.build_steps`.
   The resolved design determines the steps, including on an automatically assigned Circuit. Alpine, Morocco,
-  Favelas, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
+  Favelas, Redwood, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
   `songalpine`. Place scenery on the finished height field. `bake_faces` carves the steep faces while preserving
   their border vertices, normals, diffuse colour and material weights. The planets provide their own relief,
   colours and rock scans in `songcliffs` and spend fewer subdivisions on distant cliffs.
@@ -176,6 +177,21 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 - Alpine's pit floor is one picture four boxes long. `songalpinepaving.lay` maps it onto the shared pit lane, so its
   paint and wear line up with the boxes only as long as `songpit.BAY` and the working lines stay what they are.
 - The Alpine panorama is turned once, at the start, to AC's sun. Its mountains keep their place when the sun moves on.
+- Redwood's giants are TreeFX trees. `songredwoodside.sleeves` puts a detailed model over the lower 26 m of each trunk
+  near the road, so `tools/data/music/redwood_shape.py` holds the one trunk shape both builders read: after a change
+  there run both. Below the sleeve's top a tree must not bend, or its trunk shows beside the sleeve.
+- CSP bends a tree by its share of the frame in `tree.ini`, so the giants stand in a frame four times their size
+  (`STILL` in `build_redwood_trees.py`) and only their sprays move. Keep that factor when a giant is added.
+- Redwood's places (`songredwoodlife.places`) shape the ground first: trees, ferns, soil and the retaining walls all ask
+  `blocked`, `soil` or `spans`, so a new kind of place needs an entry in each. Every role of a kind has its turn before
+  one returns. Models stay clear of the road below 5.5 m, which their test checks for every row.
+- Redwood's deck wears four 16 m pictures (`songredwoodroad.courses`): plain road, and single repeats that are sealed,
+  patched or full of needles. All end alike, so the deck may change between any two. `map2lap_markings.hlsl` colours
+  distant lines from a few fixed metres of the picture; scars stay off those. A new road material belongs in the grass
+  list of `songredwood.CONFIG`, or grass grows through it.
+- Redwood's timber rail stands only outside bends, on bridges and above drops (`songredwoodside.fenced`).
+- Redwood's mist is one full-screen pass. The song's energy thins it slowly, never on single beats, and its first
+  metres stay clear, or pit boxes and the car ahead look smoky.
 - Desert assemblies use the same local pivots on the installed and live roads. Live prepends the Desert script
   to its own so a retired road piece releases all its particle sources and bearings. The portal sign and old
   collision lining stay fixed when the seed selects different side equipment, crossings and portal crowns.

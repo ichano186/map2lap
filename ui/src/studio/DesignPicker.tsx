@@ -9,6 +9,7 @@ const skies:Record<SongDesign,string[]>={
   alpine:["#467f9a","#ffe8be","#7794a1","#4a806f","#163f3d","#ffe8ac"],
   favelas:["#278da5","#fade9d","#478588","#f4a367","#133f4b","#fff2b5"],
   morocco:["#bd6058","#ffcf7e","#dd825b","#ac4939","#632c39","#fff4bb"],
+  redwood:["#7d9c9a","#ffe9b8","#8fa39a","#55705c","#4a2418","#fff0c0"],
   alien:["#432a7b","#eb94c5","#9363bb","#392765","#151c47","#74fbeb"],
   city:["#20205d","#fd739a","#6f478a","#2c2d62","#141935","#ffb976"],
   desert:["#c96245","#ffe4a8","#d57c49","#9d4c37","#552c33","#fff0bc"],
@@ -28,6 +29,13 @@ function Silhouette({world}:{world:SongDesign}) {
       <path fill={mid} d="M0 52L24 42 98 67 156 44 185 50 200 37V96H0Z"/>
       {world==="ice" ? <path fill="#c6f5ff" d="M0 86L12 50 29 62 39 34 57 72 110 64 105 85 143 68 155 82 178 23 200 58V96H0Z"/> :
         <path fill={ink} d="M20 78L28 59H24L33 38 41 59H37L45 78M43 79L54 54 65 79M139 76L152 47H147L159 25 171 47H166L178 76M175 72L185 47 196 72Z"/>}
+    </>;
+    case "redwood": return <>
+      <path fill={far} d="M0 40L8 14 16 40 26 6 36 40 48 20 58 40 70 8 82 40 96 18 108 40 122 4 134 40 146 16 158 40 172 8 184 40 192 22 200 36V96H0Z"/>
+      <path fill={light} opacity=".35" d="M120 0L60 96H92L134 0Z M160 0L122 96H146L170 0Z"/>
+      <path fill={mid} d="M0 80Q50 70 100 76T200 72V96H0Z"/>
+      <path fill={ink} d="M12 0H28L32 84 38 92H2L8 84Z M174 0H190L194 82 200 90V94H162L170 82Z M62 0H71L74 80H59Z"/>
+      <path fill={ink} fillRule="evenodd" d="M104 0H132L138 70 146 88H92L99 70Z M110 88V68Q119 54 128 68V88Z"/>
     </>;
     case "morocco": return <>
       <path fill={mid} d="M0 74V53H30V46H53V54H80V48H111V66H153V45H183V59H200V96H0Z"/>

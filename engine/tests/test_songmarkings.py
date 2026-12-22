@@ -49,7 +49,7 @@ local v = setmetatable({}, {__add=function(a)return a end, __sub=function(a)retu
     __mul=function(a)return a end,__index={length=function()return 1 end}})
 local meshes={}
 local fav=false
-for i,k in ipairs({'song_road.png','song_road.dds','favelas_repair.dds','favelas_setts.dds'}) do
+for i,k in ipairs({'song_road.png','song_road.dds','favelas_repair.dds','favelas_setts.dds','redwood_road.dds','redwood_road_sealed.dds'}) do
   meshes[i] = {name=function()return '1ROAD_deck_music_'..i end,
     getTextureSlotFilename=function()return 'track::track::'..k end, getStaticAABB=function()return v,v end,
     isVisible=function()return true end,cullMode=function()return 0 end}
@@ -65,7 +65,7 @@ render={on=noop, setDepthMode=noop,setBlendMode=noop,setCullMode=noop,DepthMode=
     seen[#seen+1]=p.values.gMarkings
   end}
 dofile(arg[1]);script.draw3D()
-assert(table.concat(seen,',')=='1,2,3,0')
+assert(table.concat(seen,',')=='1,2,3,0,4,4')
 JSON.parse=function()return {panels=3,lane=4,tile=32,slow={}}end
 seen={}
 dofile(arg[1]);script.draw3D()

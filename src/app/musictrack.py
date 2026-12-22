@@ -620,13 +620,16 @@ def prepare_playback(folder, song_id=None, *, ac=None, preset="space", live=Fals
         names.append("map2lap_orbital.lua")
         if installed:
             names.append("map2lap_plasma.png")
-    for library in ("map2lap_barriers", "map2lap_runoff", "map2lap_alpine", "map2lap_morocco", "map2lap_favelas"):
+    for library in ("map2lap_barriers", "map2lap_runoff", "map2lap_alpine", "map2lap_morocco", "map2lap_favelas",
+                    "map2lap_redwood"):
         if (ext / (library+".json")).is_file() and (ext / (library+".kn5")).is_file():
             names.append(library+".lua")
     if (ext / "map2lap_alpineair.json").is_file():
         names.append("map2lap_alpineair.lua")
     if (ext / songalpine.SKY).is_file():
         names.append("map2lap_alpinesky.lua")
+    if (ext / "map2lap_redwoodair.json").is_file():
+        names.append("map2lap_redwoodair.lua")
     if (ext / "map2lap_medusa.lua").is_file():
         names.append("map2lap_medusa.lua")
     if (ext / "map2lap_swim.json").is_file():

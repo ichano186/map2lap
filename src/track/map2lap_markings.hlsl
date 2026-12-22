@@ -1,6 +1,7 @@
 // A lane is narrow across the screen and can cover many metres along the road in one pixel.
 // Integrate the dash along the lane and filter the actual transverse paint profile separately.
-// gMarkings: 0 unpainted, 1 neon, 2 white (Alpine and Morocco), 3 worn yellow (Favelas).
+// gMarkings: 0 unpainted, 1 neon, 2 white (Alpine and Morocco), 3 worn yellow (Favelas),
+// 4 solid yellow pair between white lane lines (Redwood).
 float dashArea(float x, float period, float filled) {
   float cycles = floor(x / period);
   return cycles * filled + min(x - cycles * period, filled);
@@ -10,7 +11,7 @@ float3 markings(float2 uv, float3 base) {
   float lanes = uv.x * gPanels;
   float seam = floor(lanes + .5);
   // Alpine and Space atlases are always drawn on four-metre lanes, stretched on circuits.
-  float pitch = gMarkings > 2.5 ? gLane : 4;
+  float pitch = gMarkings > 2.5 && gMarkings < 3.5 ? gLane : 4;
   float x = lanes * pitch;
   float z = uv.y * gTile;
   float across = length(float2(ddx(x), ddy(x)));
@@ -40,7 +41,7 @@ float3 markings(float2 uv, float3 base) {
   } else {
     // Project the whole pixel onto the periodic dash to avoid flicker at its two ends and beyond the horizon.
     float period = middle ? 16 : 8;
-    float filled = neon ? 5 : white ? period * .375 : 2.8;
+    float filled = neon ? 5 : white || gMarkings > 3.5 ? period * .375 : 2.8;
     float start = neon ? 1.5 : 0;
     float t = frac((z-start) / period) * period;
     float cover = (dashArea(t + .5 * along, period, filled) - dashArea(t - .5 * along, period, filled)) / along;

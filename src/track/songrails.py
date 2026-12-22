@@ -10,6 +10,22 @@ INSET = .33
 SHEET = "music_streets.jpg"
 
 
+def module(world):
+    """Four metres of a daylight design's own rail along x: (vertices, triangles). Pure."""
+    if world == "redwood":
+        from track import songredwoodside
+        return songredwoodside.barrier()
+    return songstructures._parts("streets")[world]
+
+
+def finish(world):
+    """The picture on a daylight design's rail: (name, bytes)."""
+    if world == "redwood":
+        from track import songredwoodside
+        return SHEET, songredwoodside.finish("timber")[1]["redwood_timber.jpg"]
+    return songstructures.diffuse_texture("streets", world, SHEET)
+
+
 def rounded_wall(line, closed=False):
     """Round contact normals along XYZ stations. Carry any extra profile coordinates on the same curve. Pure."""
     # A glancing tyre can catch on a four-degree joint at a pit mouth. Connect adjacent
@@ -148,7 +164,7 @@ def _fit(vertices, path):
 
 def _panels(world, name, material, path):
     """Fit the timber, stone or concrete module to the same ribs as the shoulder."""
-    v, f = songstructures._parts("streets")[world]
+    v, f = module(world)
     nodes = songlandscape.instances(world+"_"+name, material, _fit(v, path), v["uv"], f)
     for node in nodes:
         node.cast_shadows = 1
@@ -169,7 +185,7 @@ def _rail(deck, sign, section, name, materials, pit_width=None, *, world=None):
     path = _path(deck, sign, section, pit_width)
     if world:
         panels = _panels(world, name, materials["rail"], path)
-        return panels + _contact(name, materials["rail"], path, [songstructures._parts("streets")[world]])
+        return panels + _contact(name, materials["rail"], path, [module(world)])
     asset = "rail_twin" if pit_width is None else "rail_panel"
     parts = songstructures._parts(asset)
     nodes = _contact(name, materials["housing"], path, parts.values())

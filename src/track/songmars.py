@@ -6,7 +6,7 @@ from PIL import Image
 
 from track import (obj_to_kn5, songalien, songalpine, songaquarium, songasfalto, songatlas, songbarriers, songbuild, songcanopy, songcliffs, songdesert, songground, songice,
                    songjungle, songlandscape, songlava, songmasonry, songocean,
-                   songorbit, songretaining, songroute, songscenery, songsky, songstructures, songtijuca, songwear)
+                   songorbit, songredwood, songretaining, songroute, songscenery, songsky, songstructures, songtijuca, songwear)
 
 # Two metres of red and two of white. Leave a metre of flat shoulder before loose sand.
 KERB_WIDTH, PAIR = .8, 4.
@@ -446,7 +446,7 @@ def _runoff(pit, left, right, x, z, y, material, loose, *, ice=False, meadow=Fal
             toe = rim + .28*sign*deck.right - [0., .18, 0.]
             bands.append(("nocol_alpine_lip_", rim, toe, material))
             nodes += songretaining.wall("nocol_alpine_retaining_"+label, toe, sign, terrace["ground"],
-                                         terrace["masonry"], songmasonry.REPEAT)
+                                         terrace["masonry"], songmasonry.REPEAT, terrace.get("open"))
         # In town the footpath closes the road and supports its own outer edge.
         for name, a, b, slot in bands:
             points = np.stack((a, b), axis=1).reshape(-1, 3)
@@ -482,7 +482,7 @@ def _desert(x, z, y, clearance, seed, material):
     return paint, images, nodes
 
 
-MOUNTAINS = {"alpine": songalpine, "morocco": songatlas, "favelas": songtijuca}
+MOUNTAINS = {"alpine": songalpine, "morocco": songatlas, "favelas": songtijuca, "redwood": songredwood}
 LANDSCAPES = {"lava": songlava.landscape, "alien": songalien.landscape, "desert": _desert,
               "jungle": songjungle.landscape, "ocean": songocean.landscape, "ice": songice.landscape,
               **{name: module.landscape for name, module in MOUNTAINS.items()}}
@@ -518,7 +518,7 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
     """Build the track furniture and the landscape up to both shoulders.
 
     plan: optional progress callback and daylight landscape data for the extension folder."""
-    if world in ("morocco", "favelas") and pit.circuit:
+    if world in ("morocco", "favelas", "redwood") and pit.circuit:
         # Keep the kerbs at slot zero. Town walls replace the advertising and catch fencing.
         race, sheet = race_finish()
         finishes, atlases, nodes = [race], [sheet], []
@@ -528,7 +528,7 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
     else:
         finishes, atlases, nodes = _race_furniture(pit, left, right, first_material, world, layout)
     ground = first_material+len(finishes)
-    rims = (left, right) if not pit.circuit or world == "favelas" else None
+    rims = (left, right) if not pit.circuit or world in ("favelas", "redwood") else None
     x, z, y, clearance = terrain(pit.deck, seed, rims=rims, world=world)
     cut = None
     if world in songcliffs.STYLES:
@@ -594,6 +594,9 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
         # A mountain road runs between meadows: its verge is grass in the terrain's own material.
         paint[0], extra = songalpine.finish(paint[0], np.ptp(x), np.ptp(z))
         runoff = None
+    elif world == "redwood":
+        paint[0], extra = songredwood.finish(paint[0], np.ptp(x), np.ptp(z))
+        runoff = None
     elif world == "morocco":
         paint[0], extra = songatlas.finish(paint[0], np.ptp(x), np.ptp(z))
         runoff = songatlas.runoff()
@@ -617,7 +620,7 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
         paint.append(finish)
         images.extend(maps)
     nodes += _runoff(pit, left, right, x, z, y, ground, loose, ice=world == "ice", terrace=options.get("plan"), cut=cut,
-                     meadow=world == "alpine", paved=world == "favelas",
+                     meadow=world in ("alpine", "redwood"), paved=world == "favelas",
                      repeat=songatlas.LAYERS["R"][2] if world == "morocco" else songground.RUNOFF_TILE)
     if world not in songscenery.DAYLIGHT:
         nodes += props

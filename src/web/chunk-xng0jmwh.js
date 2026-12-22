@@ -1,0 +1,2 @@
+import{sb as d,ub as r,vb as t}from"./chunk-dfsz4hk0.js";import{fe as l}from"./chunk-e0s8echg.js";var s=l(d(),1);var e={failed:"failed_ozM7Vw"};class o extends s.Component{state={failed:null};static getDerivedStateFromError(i){return{failed:i.message}}render(){if(this.state.failed===null)return this.props.children;return r("div",{className:e.failed,children:t("p",{className:"empty",children:[this.props.message,": ",this.state.failed]})})}}
+export{o as g};

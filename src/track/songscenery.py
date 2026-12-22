@@ -8,7 +8,7 @@ from scenery import lamps
 from track import kn5, obj_to_kn5, songcassette, songglacier, songlavatube, songpit, songportal, songpresets, songrails, songspace, songstructures, songunderpass
 
 
-DAYLIGHT = ("alpine", "favelas", "morocco")
+DAYLIGHT = ("alpine", "favelas", "morocco", "redwood")
 LAMP_GLASS = "music_lamp_glass"
 SODIUM_GLASS = "music_sodium_glass"
 SHOULDER_WIDTH = 1.8
@@ -427,10 +427,10 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         materials[8], asphalt = songasfalto.shoulder()
         textures.append(asphalt)
     elif daylight:
-        from track import songalpine
-        paved, asphalt = songalpine.shoulder_material()
-        materials[8] = paved
-        line, white = songalpine.paint_material()
+        from track import songalpine, songredwoodroad
+        paving = songredwoodroad if world == "redwood" else songalpine
+        materials[8], asphalt = paving.shoulder_material()
+        line, white = paving.paint_material()
         edges = (first_material+len(materials),)*2
         materials.append(line)
         textures += [asphalt, white]
@@ -480,7 +480,7 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         from track import songalpine
         roles["rail"] = first_material+len(materials)
         materials.append(songalpine._material(world+"_rail", songrails.SHEET))
-        textures.append(songstructures.diffuse_texture("streets", world, songrails.SHEET))
+        textures.append(songrails.finish(world))
     elif not daylight and (preset.space_structures or base_lanes or pit is not None):
         for role, colour in (("graphite", (.035, .043, .075)), ("ceramic", (.38, .485, .584))):
             roles[role] = first_material + len(materials)

@@ -60,6 +60,14 @@ export const SCENERY:Record<SongDesign,World>={
       layer("stone",24,"medina:aloe",2.4),
     ],
   },
+  redwood:{
+    rail:"streets:alpine",
+    layers:[
+      layer("grove",8,"tree/fir tree/spruce tree/fir",1.9),
+      layer("grove",15,"tree/fir tree/maple",.7),
+      layer("stone",60,"alpine_boulder",1.1),
+    ],
+  },
   city:{
     rail:"rail_panel",lamp:"sodium",
     layers:[
