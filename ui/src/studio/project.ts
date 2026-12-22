@@ -6,6 +6,7 @@ import {validEdges} from "./edges";
 import {GRADE} from "./grades";
 import {DESIGN_LIMITS,LAYER_NAMES} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
+import {validStrokes} from "./brush/strokes";
 
 export const STORAGE_KEY = "map2lap.studio.layout.v1";
 // The local draft holds a compact editing recipe. Cap imported point counts before building any sampled arrays.
@@ -105,6 +106,7 @@ export function validate(value: unknown): Layout {
     if (!distance(plan.nodes[i],plan.nodes[next(plan,i)])) throw invalid;
   }
   if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
+  if (plan.strokes !== undefined && !validStrokes(plan.strokes,ids)) throw invalid;
   const seen = new Set<string>();
   for (const k of plan.levels) {
     if (!k || !ids.has(k.node) || !valid(k.t, 0, 1) || k.t >= 1 || !valid(k.h, -10000, 10000)) throw invalid;

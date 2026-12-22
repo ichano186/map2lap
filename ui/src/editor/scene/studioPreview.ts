@@ -4,6 +4,9 @@ import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import type {Vec} from "../../studio/curves";
 import type {Ribbon} from "../../studio/road";
 import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
+import {size2} from "../../studio/brush/area";
+import {colourOf} from "../../studio/brush/layers";
+import {edgeField, roadBoundary} from "../../studio/terrainField";
 import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, STRIPS} from "../../studio/pavement";
 import {CLEAR,DECK} from "../../studio/bridges";
 import {tickStep, type Camera} from "../../studio/drawing";
@@ -189,7 +192,12 @@ export function boreLines(surface:Ribbon) {
 }
 
 const BAND = {asphalt:0x67757c,gravel:0xbfa470,grass:0x64964c};
-/** The entered road edges as flat bands, the sides of the bridges and the ribs of the tunnels, while no terrain shows the real ones. Pure. */
+/** Whether a loop runs round a place. Pure. */
+const within=(loop:Vec[],{x,y}:Vec)=>loop.reduce((inside,p,i)=>{
+  const q=loop[(i+1)%loop.length];
+  return (p.y>y)!==(q.y>y) && x<p.x+(q.x-p.x)*(y-p.y)/(q.y-p.y) ? !inside : inside;
+},false);
+/** The entered road edges and the painted ground as flat bands, the sides of the bridges and the ribs of the tunnels, while no terrain shows the real ones. Pure. */
 export function edgeGeometry(strips:EdgeStrip[],surface?:Ribbon) {
   const position:number[]=[],colours:number[]=[];
   function band(a:EdgePoint[],b:EdgePoint[],colour:number,rise=0,lift=0) {
@@ -212,6 +220,20 @@ export function edgeGeometry(strips:EdgeStrip[],surface?:Ribbon) {
     // The line of a kerb is its middle, 40 cm off the road.
     for (const line of kerb) band(line,line,0xd5422f,.15);
     if (barrier) band(outer,outer,0xc9ced0,1);
+  }
+  if (surface?.paint.length) {
+    const {edges}=roadBoundary(surface),height=edgeField(edges);
+    for (const {layer,fill,loops} of surface.paint) {
+      const {r,g,b}=new THREE.Color(colourOf(layer,fill)),rims=loops.filter(l=>size2(l)>0),holes=loops.filter(l=>size2(l)<0);
+      for (const rim of rims) {
+        const ring=(l:Vec[])=>l.map(p=>new THREE.Vector2(p.x,p.y)),own=holes.filter(l=>within(rim,l[0]) && !rims.some(o=>o!==rim && size2(o)<size2(rim) && within(o,l[0])));
+        const points=[rim,...own].flat(),at=points.map(p=>height(p.x,p.y,true).h-.04);
+        for (const face of THREE.ShapeUtils.triangulateShape(ring(rim),own.map(ring))) for (const i of face) {
+          position.push(points[i].x,at[i],points[i].y);
+          colours.push(r,g,b);
+        }
+      }
+    }
   }
   for (const {rows,bridge} of surface?.parts ?? []) if (bridge) for (const side of ["left","right"] as const) {
     const line=rows.map(r=>({...r[side],h:r.h+(side==="left" ? r.rise : -r.rise)}));
@@ -536,6 +558,14 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       const uv = aim(e).intersectObject(guide,false)[0]?.uv;
       return uv ? uv.y*PAINT_REPEAT : null;
     },
+    /** Where the pointer meets the terrain, null beside it and undefined while none shows. */
+    land(e:{clientX:number;clientY:number}) {
+      if (!land?.group.visible) return undefined;
+      const hit=land.pick(aim(e).ray);
+      return hit ? {x:hit.x,y:hit.z,h:hit.y} : null;
+    },
+    /** Height of the terrain at a place in the plan. */
+    landHeight:({x,y}:Vec)=>land?.pick(new THREE.Ray(new THREE.Vector3(x,1e5,y),new THREE.Vector3(0,-1,0)))?.y ?? null,
     /** Where the pointer meets the level plane at a height. Null above the horizon and where a pixel spans too much ground. */
     place(e:{clientX:number;clientY:number},h:number):Vec|null {
       const hit = aim(e).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-h),new THREE.Vector3());

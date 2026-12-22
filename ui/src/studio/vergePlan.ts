@@ -16,6 +16,7 @@ export interface VergeOptions {
   tunnel?:boolean[];           // the same for a tunnel
   deck?:Nearest;               // distance to the edges of the bridges alone
   tube?:Nearest;               // and to those of the tunnels
+  painted?:(x:number,z:number)=>boolean; // ground that was painted, where the strips end at the shoulder
   rails?:boolean;              // the design puts guard rails along the outside
 }
 /** Worlds whose strip ends in a wall of its own instead of guard rails. */
@@ -148,6 +149,11 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
   const n=guide.length,last=n-1,length=guide[last].s;
   const kerbs=auto ? racingKerbs(course) : new Uint8Array(n),zones=world==="favelas" ? forest : markets(length);
   const edgeAt=(i:number,side:number)=>beside?.[i]?.[side ? "right" : "left"];
+  /** Whether painted ground lies beside a row, right behind the shoulder. */
+  const covered=options.painted && points.map((p,k)=>{
+    const op=points[k^1],width=Math.hypot(p.x-op.x,p.z-op.z)||1,shoulder=strip(world,guide[k>>1].s,zones,edgeAt(k>>1,k&1),options).shoulder;
+    return [1,2.5].some(by=>options.painted!(p.x+(p.x-op.x)/width*(shoulder+by),p.z+(p.z-op.z)/width*(shoulder+by)));
+  });
   // The timing line and the gate stay free of entered kerbs, and the pit lane has none along its outside.
   if (beside) for (let i=0;i<last;i++) for (const side of [0,1]) if (edgeAt(i,side)?.kerb) for (const j of [i,i+1]) {
     const {s}=guide[j];
@@ -158,13 +164,14 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
   function target(i:number,side:number) {
     const s=guide[i].s;
     const own=(j:number)=>{
-      const edge=edgeAt(j,side),own=strip(world,s,zones,edge,options,bridge?.[j],tunnel?.[j]);
+      const edge=edgeAt(j,side),full=strip(world,s,zones,edge,options,bridge?.[j],tunnel?.[j]);
+      const own=covered?.[2*i+side] && !bridge?.[j] && !tunnel?.[j] ? {...full,walk:0,field:kerbs[i]&(1<<side) ? Math.max(0,rules.kerbWidth-full.shoulder) : 0} : full;
       const held=paves(edge) ? own.shoulder : undefined;
       const apron=held===undefined ? own.shoulder : strip(world,s,zones,undefined,options,bridge?.[j],tunnel?.[j]).shoulder;
       return {apron,reach:apron+own.field,walk:own.walk,rise:own.rise,held};
     };
     const next=own(i<last ? i : open ? last-1 : 0);
-    if (!beside && !built) return next;
+    if (!beside && !built && !covered) return next;
     const before=own(i ? i-1 : open ? 0 : last-1);
     return {apron:Math.min(before.apron,next.apron),reach:Math.min(before.reach,next.reach),walk:Math.min(before.walk,next.walk),rise:next.rise,
       held:before.held===undefined ? next.held : Math.max(before.held,next.held ?? 0)};
@@ -186,10 +193,10 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
     return {p,ux,uz,s,side,...target(i,side),cosine,slope,projection,limit:0,kerb:!!(kerbs[i]&(1<<side)),edge,bridge:over,tunnel:under,
       // Rails of a design stand in the ground. A bridge has its own parapet instead.
       concrete:!under && !(auto && walled(world)) && (over ? edge?.barrier!==false : !!edge?.barrier && !options.rails),
-      paving:edge?.shoulderSurface,source:-1,shoulder:0,rim:0,cap:0,outer:0,lift:0,tight:false};
+      covered:!!covered?.[k],paving:edge?.shoulderSurface,source:-1,shoulder:0,rim:0,cap:0,outer:0,lift:0,tight:false};
   });
   // Entered widths jump from section to section. Ease them before the footway is laid beside them.
-  if (beside || built) {
+  if (beside || built || covered) {
     taper("reach");
     taper("apron");
     if (rows.some(r=>r.held!==undefined)) holdShoulders();

@@ -40,7 +40,7 @@ function band(rows:VergeRow[],side:number,material:Paint,a:Vertex,b:Vertex,uvAt:
   return {position,uv,indices,normal:normals(position,indices),material};
 }
 
-const asphalt=(family:VergePlan["family"]):Paint=>({name:family+"_shoulder",texture:family+"_shoulder",
+export const asphalt=(family:VergePlan["family"]):Paint=>({name:family+"_shoulder",texture:family+"_shoulder",
   emissive:family==="cassette" ? [.42,.42,.55] : undefined});
 const kerbed=(a?:VergeRow,b?:VergeRow)=>!!a?.kerb && !!b?.kerb && a.edge?.kerb!==false;
 
@@ -52,7 +52,7 @@ function paved({world,auto}:VergePlan,{edge,bridge,tunnel}:VergeRow):EdgeSurface
 }
 
 /** Meadow or stones from the design's own ground where it has them, else the Alpine scans. Pure. */
-function ground(type:"gravel"|"grass",{world}:VergePlan,skin?:TerrainSkin):{paint:Paint;repeat:number} {
+export function ground(type:"gravel"|"grass",{world}:Pick<VergePlan,"world">,skin?:TerrainSkin):{paint:Paint;repeat:number} {
   const tile=skin?.layers[0],green=world==="alpine" || world==="favelas";
   const own=world && tile && world!=="city" && world!=="space" && world!=="ice" && (type==="grass")===green;
   if (own) return {repeat:tile.metres,paint:{name:world+"_runoff",texture:tile.texture,normalMap:tile.normal}};

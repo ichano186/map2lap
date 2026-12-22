@@ -4,6 +4,7 @@ import {angle, biarc, clamp, curveAt, distance, handlePair, minus, mix, mul, nor
 import {mirrored, type Edges} from "./edges";
 import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
+import type {Stroke} from "./brush/strokes";
 
 /** What carries a section that does not lie on the ground. */
 export const STRUCTURES = ["bridge", "tunnel"] as const;
@@ -24,6 +25,7 @@ export interface TrackShape {
   width: number;
   nodes: Knot[];
   levels: Level[];
+  strokes?: Stroke[]; // painted ground beside the road, in the order it was painted
   datum?: number; // original default height landmark when the lap start moves
 }
 export interface Layout extends TrackShape {

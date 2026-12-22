@@ -132,6 +132,26 @@ The layout tools carry the values with their stretch of road, and Reverse swaps 
 - Entered edges belong to the road. They ignore the **Road edges** and **Barriers** switches of a design, and scenery keeps off them.
 - Asphalt exports as `1ROAD_`, gravel, grass and kerbs under their own AC surfaces, the shoulder included, and concrete adds to `1WALL_studio`.
 
+## Painted ground
+
+**Runoff** in Design paints ground beside the road with **Along road**, **Freehand** and **Erase**. Painted ground is an area: everything up to
+the entered width beside the stretch, so the inside of a tight bend fills up. Pieces of one surface that touch grow together, and a later
+stroke covers an earlier one.
+
+- `brush/` knows nothing of runoff. `layers.ts` lists what can be painted, with its surfaces and widths. A new kind of ground is a new layer
+  there plus the code that builds something from its areas.
+- `strokes.ts` keeps what the author did, in order, as `strokes` in the project. An end of a stroke along the road is a node and a
+  fraction of its section. A freehand point also stores its distance from the road, so everything moves with the road. A freehand stroke that reaches further than
+  45 m from the road moves as a whole. `reanchor` finds a new place at the nearest road for strokes whose section was deleted.
+- `area.ts` turns the strokes into outlines. `areaField` counts lines to tell inside from outside: at a pointed corner two lines are
+  equally near, so the side of the nearest one says nothing.
+- `terrain.ts` lays the outlines into the triangulation, and `paintedGround.ts` takes the painted triangles out into a mesh for each surface.
+  Both sides share their vertices, so there is no gap. The meshes go to the preview and the export.
+- **Terrain** belongs to each stroke. Flatten puts the ground level with the nearest road edge and begins the slope behind it. Keep (`drape`) leaves the heights
+  of the land as they are.
+- The strips and rails of a design end where painted ground lies beside the road, and scenery stays off it. Only the feet of a gate may stand there.
+- `useBrushGesture.ts` serves both views. In 3D it paints on the land under the pointer. A press beside the land moves the camera.
+
 ## Bridges and tunnels
 
 A section lies on the ground, on a bridge or in a tunnel (`structure` on its first point). **Ground**, **Bridge** and **Tunnel** under **Road** switch

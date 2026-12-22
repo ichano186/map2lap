@@ -5,6 +5,7 @@ import type {Camera} from "./drawing";
 import {EdgeGrips} from "./EdgeBands";
 import {PreviewHeights} from "./PlanHeights";
 import {Handles, Points, Sketch, type Placing} from "./PlanMarks";
+import {BrushMarks} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {useCameraKeys} from "./useCameraKeys";
 import {gripping, pixel, usePlanGesture} from "./usePlanGesture";
@@ -17,6 +18,7 @@ const hints: Partial<Record<Tool,string>> = {
   points:"Click the ground to add a point · "+camera,
   freehand:"Drag to sketch the road · "+camera,
   cut:"Click the road to cut it · "+camera,
+  brush:"Drag to paint · "+camera,
 };
 
 /** Screen position of a place at a height, or null behind the camera and far outside the view. Pure. */
@@ -47,6 +49,7 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
     world:(e,h)=>scene.current?.place(e,h) ?? null,
     scale:(p,h)=>scene.current?.scale(p,h) ?? 1,
     station:e=>scene.current?.station(e) ?? null,
+    land:e=>design ? scene.current?.land(e) : undefined,
     rim:(e,i,side)=>{
       // Pull at the height of the strip, not of the ground far behind it.
       const at = pixel(e,canvas.current!);
@@ -77,6 +80,10 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
       {gestures.ink && <Sketch plan={plan} ink={gestures.ink} smoothing={model.smoothing} view={view}/>}
       <Handles model={model} view={view}/>
       <Points model={model} view={view}/>
+    </svg>}
+    {on && design && <svg className={styles.marks} onWheel={zoom}>
+      <BrushMarks land={p=>scene.current?.landHeight(p) ?? null} surface={model.surface} brush={model.brush} ghost={gestures.ghost} trail={points=>text(points.map(p=>shown(p,p.h)))}
+        pin={p=>{ const at = shown(p,p.h); return at ? "translate("+at.x.toFixed(1)+" "+at.y.toFixed(1)+")" : undefined; }}/>
     </svg>}
   </div>;
 }
@@ -121,7 +128,7 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
     </Tools>
     {!inPlan && <>
     <PreviewHeights model={model} screen={screen}/>
-    {(model.design || section<0 || hints[tool]) && <span>{!model.design && hints[tool] ||
+    {(model.design || section<0 || hints[tool]) && <span>{hints[tool] ||
       "Click to select · Drag to orbit · WASD or right-drag to move · Wheel to zoom"}</span>}
     <button aria-label="Fit 3D view" title="Fit 3D view (F)" onClick={()=>scene.current?.fit()}><Icon name="fit"/></button>
     </>}

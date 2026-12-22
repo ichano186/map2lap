@@ -1,6 +1,8 @@
 import {curveAt, dot, minus, mul, plus, right, sectionAt, unit, type Sample, type Route, type Vec} from "./curves";
 import {crossSection, isLap, type TrackShape} from "./layout";
 import type {Elevation} from "./profile";
+import {paintedAreas, type Area} from "./brush/area";
+import {stretchOf} from "./brush/strokes";
 
 export interface Row extends Vec {
   s: number;
@@ -18,7 +20,12 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
   let length = 0, maxGrade = 0;
   const {sections} = road;
   const extra = new Map<number,Sample[]>();
-  for (const s of profile.stations) {
+  // Painted ground needs rows of its own at its ends, and often enough for the strips beside the road to make room for it.
+  const painted = (plan.strokes ?? []).flatMap(stroke=>{
+    const at = stroke.kind==="along" && stretchOf(plan,road,stroke);
+    return at ? [at.from,at.to,...Array.from({length:Math.floor((at.to-at.from-1)/5)},(_,i)=>at.from+5*(i+1))].map(s=>s>road.length ? s-road.length : s) : [];
+  });
+  for (const s of [...profile.stations,...painted]) {
     if (s<=0 || s>=road.length) continue;
     const {i,t,position} = sectionAt(road,s);
     if (t<=0 || t>=1) continue;
@@ -29,7 +36,7 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
     let radius = Infinity, folds = false, tight = false, prev: Row | undefined;
     const inserts = extra.get(i);
     const samples = inserts ? [...part.samples,...inserts].sort((a,b)=>a.s-b.s)
-      .filter((p,j,all)=>!j || p.s!==all[j-1].s) : part.samples;
+      .filter((p,j,all)=>!j || p.s-all[j-1].s>1e-6) : part.samples;
     const rows = samples.map((p): Row => {
       const curve = curveAt(part,p.t), {width,bank} = crossSection(plan,i,p.t);
       radius = Math.min(radius,curve.radius);
@@ -59,8 +66,9 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
     return {rows, radius, folds, tooTight:tight, edges:plan.nodes[i].edges, gap:false, bridge:plan.nodes[i].structure==="bridge",
       tunnel:plan.nodes[i].structure==="tunnel"};
   });
-  return {parts,length,maxGrade,plan,road};
+  const paint: Area[] = plan.strokes?.length ? paintedAreas({parts,plan,road},plan.strokes) : [];
+  return {parts,length,maxGrade,plan,road,paint};
 }
 
 export type Ribbon = ReturnType<typeof ribbon>;
-export type RoadGuide = Pick<Ribbon,"parts"|"length">;
+export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]};

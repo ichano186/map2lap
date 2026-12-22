@@ -63,10 +63,10 @@ export interface Placement extends GroundPoint {
 interface Soil {meadow:number;forest:number;slope:number;rock?:number}
 
 /** Include the actual kerbs, runoffs and walks when seating street furniture.
- * The terrain continues outside these bands and the bed is never a plot. Bridges and tunnels are no ground. Pure. */
+ * The terrain continues outside these bands and the bed is never a plot. Bridges, tunnels and painted ground are no place to stand. Pure. */
 export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges">>) {
   const land=sampleFaces(mesh);
-  const strips=mesh.verges?.filter(m=>!/^(bridge|tunnel)_/.test(m.name) && (m.surface || /^(pavement|coping|service)_/.test(m.name)))
+  const strips=mesh.verges?.filter(m=>!/^(bridge|tunnel|painted)_/.test(m.name) && (m.surface || /^(pavement|coping|service)_/.test(m.name)))
     .flatMap(m=>m.parts);
   if (!strips?.length) return land;
   const positions=new Float32Array(strips.reduce((n,p)=>n+p.position.length,0));

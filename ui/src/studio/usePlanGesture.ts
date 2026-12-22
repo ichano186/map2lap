@@ -1,14 +1,15 @@
-import {useEffect, useRef, useState, type MouseEvent, type PointerEvent} from "react";
+import {useEffect, useEffectEvent, useRef, useState, type MouseEvent, type PointerEvent} from "react";
 import {curveAt, distance, dot, minus, mul, nearest, plus, point, right, sectionAt, station, type Section, type Vec} from "./curves";
 import {drawStroke, type Camera} from "./drawing";
 import {pull} from "./bends";
 import {add, dragHandle, movePoint, remove, translate, type Layout} from "./layout";
 import type {Side} from "./edges";
 import {edgeShoulder, edgeWidth, setEdgeWidth, setShoulder} from "./roadEdges";
+import {useBrushGesture, type BrushPress} from "./brush/useBrushGesture";
 import type {Studio, Tool} from "./useStudio";
 
 type Place = {clientX: number; clientY: number};
-type Tapped = {point: number} | {section: number; t: number} | null;
+type Tapped = {point: number} | {section: number; t: number} | {stroke: number} | null;
 type Action =
   | {kind:"pan"; origin: Camera}
   | {kind:"add"}
@@ -18,6 +19,7 @@ type Action =
   | {kind:"point"; index: number}
   | {kind:"bend" | "move"; index: number; t: number; linked: boolean; part: Section}
   | {kind:"edge"; index: number; side: Side; line: "shoulder" | "runoff"; part: Section}
+  | {kind:"brush"; press: BrushPress}
   | {kind:"handle"; index: number; side: "out" | "in"; linked: boolean; part: Section};
 // The height of the level plane that the pointer moves on. The plan ignores it.
 type Gesture = Action & {id: number; plan: Layout; start: Vec; screen: Vec; h: number; moved: boolean};
@@ -29,6 +31,7 @@ export interface Space {
   world: (e: Place, h: number) => Vec | null;
   scale: (p: Vec, h: number) => number; // pixels per metre there
   plan?: {camera: Camera; move: (v: Camera) => void}; // a drag of the ground moves the drawing
+  land?: (e: Place) => Vec & {h: number} | null | undefined; // the terrain under the pointer, null beside it and undefined without one
   station?: (e: Place) => number | null; // the road under the pointer, where it is no SVG of its own
   rim?: (e: Place, index: number, side: Side) => number; // height of the strip under the pointer
 }
@@ -73,7 +76,7 @@ function reshape(g: Gesture, delta: Vec) {
 export function usePlanGesture(model: Studio, space: Space) {
   const current = useRef<Gesture | null>(null);
   const [ink, setInk] = useState<{stroke: Vec[]; zoom: number} | null>(null);
-  const {plan,road,elevation,tool,select,change,setCursor,design} = model;
+  const {plan,road,elevation,tool,select,change,setCursor,design} = model, painter = useBrushGesture(model,space);
   /** The road under the pointer as a section and the place on it. */
   const onRoad = (e: PlanEvent | MouseEvent) => {
     const {section,node,handle,edge} = (e.target as SVGElement).dataset;
@@ -93,7 +96,13 @@ export function usePlanGesture(model: Studio, space: Space) {
     if (e.button) return null;
     const hit = onRoad(e), h = hit ? elevation.at(station(road.sections[hit.i],hit.t)).height : node !== undefined ? nodeHeight(+node) : 0;
     const at: Tapped = node !== undefined ? {point:+node} : hit && {section:hit.i,t:hit.t};
-    if (design) return {action:{kind:"tap",at},h};
+    if (design) {
+      const {pull} = (e.target as SVGElement).dataset;
+      const press = pull ? painter.pull(e,pull as "from" | "to" | "rim") : tool === "brush" ? painter.press(e) : null;
+      if (press) return {action:{kind:"brush",press},h:press.h};
+      const stroke = at ? -1 : painter.tap(e), chosen: Tapped = stroke < 0 ? at : {stroke};
+      return {action:view && !chosen ? {kind:"pan",origin:view.camera} : {kind:"tap",at:chosen},h};
+    }
     if (tool === "cut" && at && !(hit && plan.nodes[hit.i].gap)) {
       // The last point of a route has no section of its own.
       const last = "point" in at && at.point === road.sections.length;
@@ -145,11 +154,14 @@ export function usePlanGesture(model: Studio, space: Space) {
     return mine;
   };
 
+  const pick = (at: Tapped) => at && "stroke" in at ? model.brush.pick(at.stroke) : select(at);
   const update = (e: PlanEvent, finish = false) => {
     const g = current.current;
     if (!g) {
       // While the camera turns, the road only passes under the pointer.
-      if (e.buttons) return;
+      if (e.buttons) return painter.hide();
+      if (design && tool === "brush" && !(e.target as SVGElement).dataset.pull) painter.hover(e);
+      else if (painter.ghost) painter.hide();
       const {node} = (e.target as SVGElement).dataset, hit = onRoad(e);
       setCursor(hit ? station(road.sections[hit.i],hit.t) : node !== undefined && road.length ? road.sections[+node]?.s ?? road.length : null);
       return;
@@ -159,7 +171,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     const screen = pixel(e,e.currentTarget), p = space.world(e,g.h);
     if (distance(g.screen,screen) >= 3) g.moved = true;
     if (g.kind === "pan") {
-      if (finish && !g.moved && (tool === "select" || tool === "move")) select(null);
+      if (finish && !g.moved && (tool === "select" || tool === "move" || tool === "brush")) select(null);
       else space.plan?.move({...minus(g.origin,mul(minus(screen,g.screen),1/g.origin.zoom)),zoom:g.origin.zoom});
     } else if (g.kind === "sketch") {
       if (p && distance(g.stroke.at(-1)!,p)*g.zoom >= (finish ? .01 : 2)) g.stroke.push(p);
@@ -168,11 +180,12 @@ export function usePlanGesture(model: Studio, space: Space) {
         if (draft !== g.plan && change(draft)) select({point:draft.nodes.length-1});
         setInk(null);
       } else setInk({stroke:[...g.stroke],zoom:g.zoom});
-    } else if (CLICKS.has(g.kind)) {
+    } else if (g.kind === "brush") painter.move(e,g.press,g.moved,finish);
+    else if (CLICKS.has(g.kind)) {
       if (!finish || g.moved) return;
       if (g.kind === "add" && change(add(g.plan,[g.start]))) select({point:g.plan.nodes.length});
       if (g.kind === "cut") model.divide(g.section,g.t);
-      if (g.kind === "tap") select(g.at);
+      if (g.kind === "tap") pick(g.at);
     } else if (g.moved) {
       // Past the horizon the last place holds.
       if (p) change(reshape(g,minus(p,g.start)),!finish);
@@ -186,11 +199,15 @@ export function usePlanGesture(model: Studio, space: Space) {
     if (!current.current) return;
     current.current = null;
     setInk(null);
+    painter.hide();
     model.cancel();
   };
+  const hide = useEffectEvent(painter.hide);
   useEffect(() => {
     const interrupt = (e: KeyboardEvent) => {
-      if (current.current && e.key === "Escape") { current.current = null; setInk(null); }
+      if (e.key !== "Escape") return;
+      hide();
+      if (current.current) { current.current = null; setInk(null); }
     };
     window.addEventListener("keydown",interrupt);
     return () => window.removeEventListener("keydown",interrupt);
@@ -213,7 +230,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     setCursor(null);
   };
 
-  return {ink, current, begin, events:{onPointerMove:(e:PlanEvent)=>update(e),
+  return {ink, ghost:painter.ghost, current, begin, events:{onPointerMove:(e:PlanEvent)=>update(e),
     onPointerUp:(e:PlanEvent)=>update(e,true),onLostPointerCapture:abort,onPointerCancel:abort,
-    onDoubleClick:doubleClick,onContextMenu:contextMenu,onPointerLeave:()=>setCursor(null)}};
+    onDoubleClick:doubleClick,onContextMenu:contextMenu,onPointerLeave:()=>{ setCursor(null); if (!current.current) painter.hide(); }}};
 }

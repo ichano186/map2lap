@@ -7,6 +7,7 @@ import {EdgeBands, EdgeGrips} from "./EdgeBands";
 import {HeightBands, HeightLabels} from "./PlanHeights";
 import {Handles, Points, Sketch, type Placing} from "./PlanMarks";
 import type {Ribbon} from "./road";
+import {BrushMarks, PaintedAreas} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {useCameraKeys} from "./useCameraKeys";
 import {gripping, pixel, usePlanGesture} from "./usePlanGesture";
@@ -92,14 +93,17 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <path d="M-7 0H7 M0 -7V7" transform={"translate("+tx+" "+ty+")"} className={styles.origin}/>
       <g transform={"translate("+tx+" "+ty+") scale("+zoom+")"}>
         {showHeights && heightScale && <HeightBands surface={surface} range={heightScale}/>}
+        <PaintedAreas areas={surface.paint}/>
         <EdgeBands strips={model.strips}/>
         {/* A tunnel lies under the other road and a bridge over it. */}
         {[-1,0,1].flatMap(level => road.sections.map((part,i) => Number(surface.parts[i].bridge)-Number(surface.parts[i].tunnel)===level &&
           <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]} index={i} active={i===section} zoom={zoom} width={plan.width}/>))}
-        {gripping(tool) && <EdgeGrips strips={model.strips} width={12/zoom}/>}
+        {!model.design && gripping(tool) && <EdgeGrips strips={model.strips} width={12/zoom}/>}
         {gestures.ink && <Sketch plan={plan} ink={gestures.ink} smoothing={model.smoothing} view={marks}/>}
         <Handles model={model} view={marks}/>
         <Points model={model} view={marks}/>
+        {model.design && <BrushMarks surface={surface} brush={model.brush} ghost={gestures.ghost}
+          trail={points=>points.map(coords).join(" ")} pin={p=>place(p,zoom)}/>}
         {marker && <circle data-testid="studio-location" transform={place(marker,zoom)} className={styles.cursor} r={5}/>}
       </g>
       <HeightLabels model={model} camera={camera} size={size}/>

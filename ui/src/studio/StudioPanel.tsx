@@ -13,6 +13,7 @@ import {designLayers, layerLabel} from "./designLayers";
 import {DESIGN_LIMITS, type DesignLayer, type FastDesign} from "./fastDesign";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
 import {worlds} from "../designCatalog";
+import {BrushControls} from "./brush/BrushControls";
 import {useShortcuts} from "./useShortcuts";
 import {type Studio, type Tool} from "./useStudio";
 import styles from "./StudioPanel.module.css";
@@ -282,7 +283,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     </div>
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+(model.design ? "design" : "layout")}
       aria-labelledby={"studio-tab-"+(model.design ? "design" : "layout")}>
-    {model.design ? <><FastDesignControls model={model}/><TerrainControls model={model}/></> : <>
+    {model.design ? <><BrushControls model={model}/><FastDesignControls model={model}/><TerrainControls model={model}/></> : <>
     <TrackGroup model={model}/>
     <DrawGroup model={model}/>
     {!plan.nodes.length && <button type="button" className={styles.example} onClick={() => replace(example())}>

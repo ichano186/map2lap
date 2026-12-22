@@ -10,14 +10,16 @@ import {holdLevel} from "./grades";
 import {problems} from "./joints";
 import {blank, cornerOf, count, isLap, remove, trace, type Layout, type Level} from "./layout";
 import {ribbon} from "./road";
+import {reanchor} from "./brush/strokes";
+import {useBrush} from "./brush/useBrush";
 import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
 import {terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
 
-export type Selection = {point: number} | {section: number; t: number} | {level: Level} | null;
-export type Tool = "select" | "move" | "points" | "freehand" | "pan" | "cut";
+export type Selection = {point: number} | {section: number; t: number} | {level: Level} | {stroke: number} | null;
+export type Tool = "select" | "move" | "points" | "freehand" | "pan" | "cut" | "brush";
 /** An empty plan starts with the pen in hand. An existing road is only changed on purpose. */
 const restingTool = (plan: Layout): Tool => plan.nodes.length ? "select" : "points";
 export const metres = (length: number) => length < 1000 ? Math.round(length)+" m" : (length/1000).toFixed(2)+" km";
@@ -86,8 +88,8 @@ export function useStudio(active: boolean,controls:Controls) {
   const lastSaved = useRef(initial.plan);
   const plan = timeline.draft;
   // Terrain sliders and name edits leave the sampled road and its triangulation intact.
-  const {nodes,levels,width,closed,datum}=plan;
-  const shape=useMemo(()=>({nodes,levels,width,closed,datum}),[nodes,levels,width,closed,datum]);
+  const {nodes,levels,width,closed,datum,strokes}=plan;
+  const shape=useMemo(()=>({nodes,levels,width,closed,datum,strokes}),[nodes,levels,width,closed,datum,strokes]);
   const road = useMemo(() => trace(shape), [shape]);
   const elevation = useMemo(() => profile(shape, road), [shape, road]);
   const heightScale = useMemo(()=>heightRange(elevation.keys),[elevation]);
@@ -112,8 +114,12 @@ export function useStudio(active: boolean,controls:Controls) {
       setTerrainVisible(true);
       setDesign3D(true);
       setTool("select");
+    } else {
+      setTool(restingTool(plan));
+      select(s=>s && "stroke" in s ? null : s);
     }
   };
+  const stroke = selection && "stroke" in selection ? selection.stroke : -1;
   // A corner is one point to the author, whichever of its ends or its bend was picked.
   const picked = !selection ? -1 : "point" in selection ? selection.point :
     "section" in selection && plan.nodes[selection.section]?.curve.kind === "corner" ? selection.section : -1;
@@ -142,7 +148,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const cancel = () => dispatch("cancel");
   const change = (draft: Layout, preview = false) => {
     // The one place every tool passes through, so no edit can leave a corner behind its legs.
-    const value = settle(draft);
+    const value = reanchor(timeline.saved,settle(draft));
     if (value.nodes.length > MAX_NODES || value.levels.length > MAX_LEVELS) {
       notice("Layout limit reached", "Remove some points or use more freehand smoothing.");
       cancel();
@@ -156,6 +162,8 @@ export function useStudio(active: boolean,controls:Controls) {
     return true;
   };
 
+  const brush = useBrush("runoff",{plan,road,change,selected:stroke,select:index=>select(index===null ? null : {stroke:index}),
+    full:()=>notice("Brush limit reached","Delete some painted ground first.")});
   const clearSelection = () => { select(null); setCursor(null); };
   const travel = (by: "undo" | "redo") => {
     clearSelection();
@@ -180,10 +188,11 @@ export function useStudio(active: boolean,controls:Controls) {
     }
   };
   // Design only shows the selection. Nothing of the layout is deleted from there.
-  const erasable = !!level || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
+  const erasable = !!level || brush.selected >= 0 || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
   const erase = () => {
     if (!erasable) return;
-    if (level) change(dropLevel(plan,level));
+    if (brush.selected >= 0) brush.remove();
+    else if (level) change(dropLevel(plan,level));
     else change(selectedNode >= 0 ? remove(plan,selectedNode) : drop(plan,section));
     clearSelection();
   };
@@ -251,7 +260,7 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {brush, plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, show, closed:isLap(plan)};

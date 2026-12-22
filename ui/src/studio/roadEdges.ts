@@ -1,3 +1,4 @@
+import {areaField} from "./brush/area";
 import {designCourse} from "./designCourse";
 import {edgeOf, EDGE_WIDTH, setEdge, SHOULDER_WIDTH, type Edge, type EdgeSurface, type Side, type Sides} from "./edges";
 import type {FastDesign} from "./fastDesign";
@@ -112,7 +113,9 @@ export function edgeStrips(surface: RoadGuide, design?: FastDesign): EdgeStrip[]
   if (!surface.parts.some(part => part.edges)) return [];
   // The tunnels do not move the edges and take the longest to place.
   const {driving, site, groundField, deckField, tubeField} = edgeSite(surface, design && {...design, hidden: [...design.hidden ?? [], "tunnels"]});
-  const {rows} = vergePlan(site, driving.points, groundField, [], {beside: driving.beside, bridge: driving.bridge, tunnel: driving.tunnel, deck: deckField, tube: tubeField});
+  const paint = surface.paint?.length ? areaField(surface.paint) : undefined;
+  const {rows} = vergePlan(site, driving.points, groundField, [], {beside: driving.beside, bridge: driving.bridge, tunnel: driving.tunnel, deck: deckField, tube: tubeField,
+    painted: paint && ((x, z) => paint(x, z).d < 0)});
   const point = (d: (r: VergeRow) => number) => (r: VergeRow): EdgePoint => {
     const {x, z, h} = atRow(r, d(r));
     return {x, y: z, h};

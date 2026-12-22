@@ -115,6 +115,11 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
   const roll=placementRandom(design.seed+side*339);
   const length=guide.at(-1)!.s,urban=world==="favelas" || world==="morocco";
   const rowAt=(s:number)=>sites.sockets!.rows[2*roadAt(guide,s).row+side],edgeAt=(s:number)=>rowAt(s).edge;
+  // A rail along the road would shut off the painted ground behind it.
+  const open=(s:number)=>{
+    const {rows}=sites.sockets!,k=2*roadAt(guide,s).row+side;
+    return rows[k].covered || !!rows[k+2]?.covered;
+  };
   function run(start:number,end:number,style:string[],access:boolean,previous?:Foot) {
     const {size:[w,h,d],bottom,origin}=bank[style[0]];
     const cap=style.length>1 ? Math.min(rules.panelCap,bank[style[3]].size[0]) : 0;
@@ -123,7 +128,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
     function post(s:number):Foot|undefined {
       if (!access && occupied(course,s,side,w*.55)) return;
       const f=roadAt(guide,s),own=edgeAt(s);
-      if (!access && (own?.barrier===false || rowAt(s).bridge || rowAt(s).tunnel)) return;
+      if (!access && (own?.barrier===false || rowAt(s).bridge || rowAt(s).tunnel || open(s))) return;
       const p=socket(scene,f,side,r=>{
         // An entered strip can end at the road. Its rail still needs room for the posts.
         if (own && !access) return Math.max(r.rim-Math.max(rules.inset,d/2)*r.cosine,d/2+.55);
