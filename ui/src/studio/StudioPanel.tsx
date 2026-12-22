@@ -330,14 +330,26 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
       <input type="text" aria-label="Layout name" placeholder="Layout name" maxLength={120} value={plan.name}
         onChange={e => change({...plan,name:e.target.value},true)}
         onBlur={() => change(plan)} onKeyDown={e => {if (e.key==="Enter") e.currentTarget.blur();}}/>
-      <ExportDialog model={model} {...installation}/>
+      {model.imported ? <button type="button" className={styles.small} onClick={()=>void model.exportTrack()}><Icon name="export"/>Export</button>
+        : <ExportDialog model={model} {...installation}/>}
     </div>
+    <label className={styles.folder}>
+      <Icon name="export"/>{model.imported ? "Open another track folder" : "Open track folder"}
+      <input type="file" aria-label="Track folder" multiple {...{webkitdirectory:""}} onChange={event=>{
+        const files=[...event.currentTarget.files ?? []];
+        event.currentTarget.value="";
+        if (files.length) void model.openTrack(files);
+      }}/>
+    </label>
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+(model.design ? "design" : "layout")}
       aria-labelledby={"studio-tab-"+(model.design ? "design" : "layout")}>
     {model.design ? <><FastDesignControls model={model}/><TerrainControls model={model}/></> : <>
-    <Seg choices={modes} value={plan.closed ? "circuit" : "route"} onChoose={mode => {
+    {/* A finished track has ground only under its own road: nothing can close it into a lap or run past its ends. */}
+    {!model.imported && <Seg choices={modes} value={plan.closed ? "circuit" : "route"} onChoose={mode => {
       if ((mode === "circuit") !== plan.closed) { change({...plan,closed:mode==="circuit"}); select(null); }
-    }}/>
+    }}/>}
+    {/* Its asphalt, lanes and driving direction are built geometry: only the road's course and heights can be edited. */}
+    {!model.imported && <>
     <div className={styles.stack}>
       <div className={styles.row}>Road width
         <NumberBox label="Road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m" set={width => change({...plan,width})}/>
@@ -359,9 +371,10 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
       {section < 0 && !level && <p className={styles.note}>{tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points." :
         tool === "pan" ? "Drag the grid or use WASD to move. Scroll to zoom." :
         "Click to place points. Drag a point to move it, or drag the road to shape a bend."}</p>}
-      {plan.nodes.length >= 3 && !closed && <button className={styles.close} onClick={() => change({...plan,closed:true})}>
+      {plan.nodes.length >= 3 && !closed && !model.imported && <button className={styles.close} onClick={() => change({...plan,closed:true})}>
         <Icon name="cycle"/>Close circuit</button>}
     </section>
+    </>}
     {section >= 0 && <SectionSettings model={model}/>}
     {selectedNode >= 0 && <PointSettings model={model}/>}
     </>}

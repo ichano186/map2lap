@@ -3,6 +3,7 @@ import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import type {Controls} from "../editor/scene/controls";
 import {blank, count, isLap, remove, split, trace, type Layout, type Level} from "./layout";
 import {ribbon} from "./road";
+import {ImportedTrack} from "./import/track";
 import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
 import {terrainFor} from "./landscape";
@@ -71,6 +72,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const [night,setNight]=useState(false);
   const [designHeights,setDesignHeights]=useState(false);
   const [terrainVisible,setTerrainVisible]=useState(!!(initial.plan.terrain || initial.plan.fastDesign));
+  const [imported,setImported]=useState<ImportedTrack|null>(null);
   const [fit, fitView] = useReducer((n: number) => n+1, 0);
   const lastSaved = useRef(initial.plan);
   const plan = timeline.draft;
@@ -162,6 +164,33 @@ export function useStudio(active: boolean,controls:Controls) {
       notice("Could not open layout", "Choose a Track Studio .m2l.json file. Your draft is unchanged.");
     }
   };
+  /** Read an installed track's folder in the browser. Its road becomes the layout; undo returns to the drawing before it. */
+  const openTrack = async (files: File[]) => {
+    const id="studio-import";
+    toasts.post({id,tone:"info",title:"Opening track",message:"Reading the track folder",progress:{value:null,label:"Open track"},dismissible:false});
+    try {
+      const track=await ImportedTrack.open(files);
+      replace(track.layout);
+      setImported(track);
+      setLayout3D(true);
+      toasts.remove(id);
+    } catch (error) {
+      toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The folder could not be read."});
+    }
+  };
+  const exportTrack = async () => {
+    const id="studio-import";
+    const progress=(value:number)=>toasts.post({id,tone:"info",title:"Exporting track",message:"Writing the changed track",
+      progress:{value,label:"Export track"},dismissible:false});
+    try {
+      progress(0);
+      const {file,name}=await imported!.export(progress);
+      saveFile(file,name);
+      toasts.post({id,tone:"success",title:"Track exported",message:name,duration:BRIEF_TOAST_MS});
+    } catch { toasts.post({id,tone:"error",title:"Could not export track",message:"The track's files changed or could not be read. Open the folder again."}); }
+  };
+  // Undoing past the import, or starting another drawing, leaves none of its points.
+  const linked=imported && plan.nodes.some(p=>p.id>=imported.layout.nodes[0].id && p.id<imported.layout.nextId) ? imported : null;
   const erase = () => {
     if (level) change(dropLevel(plan,level));
     else if (selectedNode >= 0) change(remove(plan,selectedNode));
@@ -198,7 +227,7 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {plan, road, surface, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {imported:linked, openTrack, exportTrack, plan, road, surface, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, moveMode, setMoveMode, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, insert, closed:isLap(plan)};

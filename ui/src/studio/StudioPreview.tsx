@@ -32,6 +32,11 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   useEffect(()=>{ scene.current?.terrain(surface,showTerrain ? terrain : null,memoryGb,design); },
     [surface,terrain,showTerrain,memoryGb,design]);
   useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid]);
+  const {imported,plan}=model, {nodes,levels,closed}=plan;
+  useEffect(()=>{ scene.current?.imported(imported); },[imported]);
+  // Only the road's own shape moves finished geometry; its name or design does not.
+  const follow=useEffectEvent(()=>{ if (imported) scene.current?.follow({plan,road,elevation}); });
+  useEffect(()=>{ follow(); },[imported,nodes,levels,closed,surface]);
   const night=model.night && !inPlan && showTerrain && !!design;
   useEffect(()=>{ scene.current?.night(night); },[night]);
   useEffect(()=>{

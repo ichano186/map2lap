@@ -8,6 +8,9 @@ import {tickStep, type Camera} from "../../studio/drawing";
 import type {TerrainOptions} from "../../studio/landscape";
 import type {FastDesign} from "../../studio/fastDesign";
 import {studioTerrain} from "./studioTerrain";
+import {studioImport} from "./studioImport";
+import type {ImportedTrack} from "../../studio/import/track";
+import type {Course} from "../../studio/import/deform";
 
 interface HeightPaint {min:number; max:number; colours:[string,string,string]}
 
@@ -185,6 +188,7 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   overhead.up.set(0,0,-1);
   let plan:Camera|null=null;
   let land:ReturnType<typeof studioTerrain>|null=null;
+  let finished:ReturnType<typeof studioImport>|null=null;
   let autoFit=true,title="";
   const controls = new OrbitControls(camera,canvas);
   controls.maxPolarAngle = Math.PI*.496;
@@ -202,6 +206,7 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   const edges = new THREE.LineSegments(new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.84}));
   const course = new THREE.Mesh<THREE.BufferGeometry,THREE.Material|THREE.Material[]>(new THREE.BufferGeometry(),asphalt);
+  const course3D=(show:boolean)=>{ course.visible=show; };
   function roadMaterial() {
     course.material=current?.extrema ? heightPaint : land?.road(course.geometry) ?? asphalt;
   }
@@ -259,6 +264,14 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   }
   const fit = () => {
     if (plan) return;
+    if (finished && focus) {
+      // One place of a kilometres-long track: close enough to see the road, the verge and what stands beside it.
+      controls.target.set(focus.x,focus.h,focus.y);
+      camera.position.set(focus.x+45,focus.h+45,focus.y+60);
+      controls.update();
+      render();
+      return;
+    }
     autoFit=true;
     const terrain=land?.group.visible ? land.top.geometry : null;
     const box = (terrain ?? course.geometry).boundingBox;
@@ -372,7 +385,7 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
     }
     ground.scale.setScalar(cell);
     shade.position.y=ground.position.y+.04;
-    marker.scale.setScalar(Math.max(1,extent/160));
+    marker.scale.setScalar(finished ? 1.2 : Math.max(1,extent/160));
     // A changed landscape fits itself as soon as the worker returns its new extent.
     if (first) fit();
     else render();
@@ -452,6 +465,23 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
       }
       land.update(surface,settings,memoryGb,design);
     },
+    /** A finished track in place of the drawn road and its generated land; the road's edges and picking stay. */
+    imported(track:ImportedTrack|null) {
+      if (finished) { scene.remove(finished.group); finished.dispose(); finished=null; }
+      if (track) {
+        finished=studioImport(track,renderer.capabilities.getMaxAnisotropy(),render);
+        scene.add(finished.group);
+      }
+      canvas.dataset.imported=String(!!track);
+      render();
+    },
+    follow(course:Course) {
+      const shown=!!finished?.follow(course);
+      ground.visible=shade.visible=!shown && !land;
+      course3D(!shown);
+      if (shown) marker.scale.setScalar(1.2);
+      render();
+    },
     grid(show:boolean) {
       if (show===net.visible) return;
       net.visible=show;
@@ -470,6 +500,7 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
       observer.disconnect();
       theme.disconnect();
       removeTerrain();
+      finished?.dispose();
       canvas.removeEventListener("pointerleave",clear);
       canvas.removeEventListener("wheel",clear);
       canvas.removeEventListener("pointerdown",begin);

@@ -11,9 +11,11 @@ import styles from "./ElevationView.module.css";
 type Drag = {id:number; base:Layout; start:Vec; key?:HeightKey; distance:number};
 type ChartEvent = PointerEvent<SVGSVGElement>;
 
-function range(keys: HeightKey[]) {
+/** A drawing starts at 0 m, so its chart keeps that line. A real road at 800 m would look flat there: it gets its own heights. */
+function range(keys: HeightKey[],real=false) {
   const values = keys.map(k=>k.h);
-  const low = Math.min(-12,...values), high = Math.max(12,...values);
+  const bottom = Math.min(...values), top = Math.max(...values);
+  const low = real ? bottom-6 : Math.min(-12,bottom), high = real ? top+6 : Math.max(12,top);
   const step = tickStep((high-low)/4);
   return {min:Math.floor(low/step)*step, max:Math.ceil(high/step)*step, step};
 }
@@ -27,7 +29,7 @@ function Chart({model}: {model: Studio}) {
   const scale = model.showHeights ? model.heightScale : null;
   const drag = useRef<Drag | null>(null);
   const [frozen,setFrozen] = useState<ReturnType<typeof range> | null>(null);
-  const {min,max,step} = frozen ?? range(keys);
+  const {min,max,step} = frozen ?? range(keys,!!model.imported);
   const left = width>380 ? 54 : 38, top = 10;
   const w = Math.max(1,width-left-25), h = Math.max(1,height-top-26);
   const x = (s:number) => left + w*s/(road.length||1);
@@ -153,10 +155,10 @@ export function ElevationView({model}: {model:Studio}) {
       </button>
       {at && cursor!==null ? <span className={styles.live}>{metres(cursor)} · {at.height.toFixed(1)} m · {(at.grade*100).toFixed(1)}%</span>
         : <span className={styles.help}>{road.length ? "Click to add height · Drag to adjust" : "Place two points to begin"}</span>}
-      <button type="button" className={styles.reset} aria-label="Reset elevation to 0 m"
+      {!model.imported && <button type="button" className={styles.reset} aria-label="Reset elevation to 0 m"
         title="Set all track heights to 0 m and keep the markers" onClick={reset} disabled={!plan.levels.some(k=>k.h!==0)}>
         <Icon name="cycle" size={14}/>Reset to 0 m
-      </button>
+      </button>}
     </div>
     {open && <Chart model={model}/>}
   </section>;
