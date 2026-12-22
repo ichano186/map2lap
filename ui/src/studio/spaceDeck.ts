@@ -40,8 +40,8 @@ function hull(top:number[],faces:number[],rim:number[],sites:TerrainSites,depth:
   const points=top.map((v,i)=>i%3===1 ? v-depth : v);
   const indices:number[]=[];
   for (let i=0;i<faces.length;i+=3) indices.push(faces[i+2],faces[i+1],faces[i]);
-  // The bed rows line up with the exact outside edges of the asphalt and pit.
-  for (let i=2;i<sites.points.length;i+=2) indices.push(i-2,i,i-1,i-1,i,i+1);
+  // Close the underside across both fitted shoulders and the entire pit taper.
+  for (let i=sites.outerStart+2;i<sites.outerStart+sites.points.length;i+=2) indices.push(i-2,i,i-1,i-1,i,i+1);
   for (let j=0;j<rim.length;j+=2) {
     const a=3*rim[j],b=3*rim[j+1],k=points.length/3;
     points.push(top[a],top[a+1],top[a+2], top[b],top[b+1],top[b+2],
@@ -75,7 +75,7 @@ export function spaceDeck(sites:TerrainSites,width:number,depth:number) {
     const f=(width-d[a])/(d[b]-d[a]);
     const x=coords[2*a]+f*(coords[2*b]-coords[2*a]);
     const z=coords[2*a+1]+f*(coords[2*b+1]-coords[2*a+1]);
-    const vertex=push(x,sites.nearest(x,z,true).h-.05,z,width);
+    const vertex=push(x,sites.outside(x,z,true).h-.05,z,width);
     intersections.set(key,vertex);
     return vertex;
   };

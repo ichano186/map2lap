@@ -4,6 +4,7 @@ import {board} from "../../studio/designSigns";
 import {PAINT_REPEAT} from "../../studio/pavement";
 import type {RoadTile} from "../../studio/terrainSkin";
 import type {Paint,Part} from "../../studio/model";
+import {surf,windowPass} from "./studioLighting";
 
 /** Keep the song scan, relief and lighting together when a world changes. */
 export function roadFinish(surface:THREE.MeshPhongMaterial,scans:Map<string,THREE.Texture>,tile?:RoadTile) {
@@ -37,9 +38,9 @@ export function partGeometry({position,normal,uv,indices}:Part) {
 /** One full-size atlas per source, shared by every material, instance and fitted section. */
 export function studioMaterials() {
   const scans=new Map<string,THREE.Texture>();
-  const materials=new Map<string,THREE.MeshLambertMaterial>();
+  const materials=new Map<string,THREE.MeshLambertMaterial|THREE.MeshPhongMaterial>();
   const labels=new Map<string,THREE.CanvasTexture<OffscreenCanvas>>();
-  let title="",world:SongDesign|undefined;
+  let title="",world:SongDesign|undefined,dark=false;
   function label(key:string) {
     if (!labels.has(key)) {
       const texture=new THREE.CanvasTexture(board(key,world!,title).canvas);
@@ -80,9 +81,23 @@ export function studioMaterials() {
       if (map) map.colorSpace=THREE.SRGBColorSpace;
       const colour=p.colour ?? [1,1,1];
       // The mip levels of a cutout atlas average thin leaves with transparent air.
-      material=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,map:map ?? null,
+      const options={side:THREE.DoubleSide,map:map ?? null,
         color:new THREE.Color().fromArray(colour),alphaTest:p.cutout ? .23 : 0,
-        opacity:colour[3] ?? 1,transparent:!!p.transparent,depthWrite:!p.transparent});
+        opacity:colour[3] ?? 1,transparent:!!p.transparent,depthWrite:!p.transparent} as const;
+      if (p.wet) {
+        material=new THREE.MeshPhongMaterial({...options,specular:0x62697c,shininess:64});
+        if (p.name==="morocco_water") surf(material,!!p.openSea);
+      } else {
+        material=new THREE.MeshLambertMaterial(options);
+        if (p.name==="Night windows") {
+          windowPass(material,world==="favelas");
+          material.visible=dark;
+        }
+      }
+      if (p.normalMap) {
+        material.normalMap=scans.get(p.normalMap) ?? null;
+        material.normalScale.set(1,-1);
+      }
       material.name=p.name;
       if (p.texture==="lens") material.color.setHex(0x460808);
       if (p.emissive) {
@@ -105,5 +120,9 @@ export function studioMaterials() {
     }
     scans.clear();
   }
-  return {scans,load,rename,finish,reset};
+  function night(value:boolean) {
+    dark=value;
+    for (const material of materials.values()) if (material.name==="Night windows") material.visible=dark;
+  }
+  return {scans,load,rename,finish,reset,night};
 }

@@ -1,15 +1,12 @@
-import {existsSync} from "node:fs";
+import {python,root} from "./studioPython";
 import {join} from "node:path";
 import {designKey, SONG_DESIGNS} from "../src/musicSettings";
 import {worldModels} from "../src/studio/sceneryCatalog";
 
-const root=join(import.meta.dir,"../..");
-
 /** Bake the shared Song kits once. Keep their compressed data outside the page scripts. */
 async function scenery() {
-  const project=join(root,".venv",process.platform==="win32" ? "Scripts/python.exe" : "bin/python");
   const keys=new Set(SONG_DESIGNS.flatMap(label=>[...worldModels(designKey(label))]));
-  const child=Bun.spawn([existsSync(project) ? project : "python",join(root,"tools/studio_scenery.py"),"--export",...keys],
+  const child=Bun.spawn([python,join(root,"tools/studio_scenery.py"),"--export",...keys],
     {cwd:root,stdout:"pipe",stderr:"inherit"});
   const catalog=await new Response(child.stdout).json();
   if (await child.exited) throw new Error("Could not prepare Studio models with the project Python");

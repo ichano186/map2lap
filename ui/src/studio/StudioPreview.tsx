@@ -32,6 +32,8 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   useEffect(()=>{ scene.current?.terrain(surface,showTerrain ? terrain : null,memoryGb,design); },
     [surface,terrain,showTerrain,memoryGb,design]);
   useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid]);
+  const night=model.night && !inPlan && showTerrain && !!design;
+  useEffect(()=>{ scene.current?.night(night); },[night]);
   useEffect(()=>{
     if (inPlan) return;
     const pin = ({s,h}:{s:number;h:number}) => ({...sectionAt(road,s).position,h});

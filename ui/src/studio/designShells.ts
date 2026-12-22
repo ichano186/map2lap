@@ -1,6 +1,7 @@
 import {worlds} from "../designCatalog";
 import {clamp} from "./curves";
-import {roadAt,pitWidth,type Frame,type Course,type Span} from "./designCourse";
+import {roadAt,pitPaint,pitWidth,type Frame,type Course,type Span} from "./designCourse";
+import type {DesignLayer} from "./fastDesign";
 import {signs} from "./designSigns";
 import {smooth} from "./landscape";
 import {decode,type Mesh,type PackedPart,type Part} from "./model";
@@ -8,7 +9,7 @@ import {normals} from "./terrainSkin";
 
 type Source=(key:string)=>Part[];
 export type ShellKit=Record<string,PackedPart[]>;
-export interface Shell extends Mesh {collision:boolean}
+export interface Shell extends Mesh {collision:boolean;layer?:DesignLayer}
 type Bay={s:number;scale:number;index:number;span:Span;reverse?:boolean};
 
 /** Reproduce the Song glacier and lava tube sections in road coordinates. The 20 m radius
@@ -185,7 +186,24 @@ export function fitShells(course:Course,source:Source):Shell[] {
         const role=part.material.name;
         const family=key.replace("lavatube","lava_tube").replace(":","_");
         const collision=role==="liner" || role==="panel" || key==="wasteland:arch";
-        result.push({name:family+"_"+role+"_"+i,collision,parts:[bend(course,key,part,block)]});
+        const fitted=bend(course,key,part,block);
+        const shell:Shell={name:family+"_"+role+"_"+i,collision,parts:[fitted]};
+        if (key==="glacier:bay" && role==="glass") {
+          // Each Ice bay has two separate light cores. Keep their centres
+          // after the arch has been bent to the road and its crossfall.
+          shell.reflections=[];
+          const p=part.position;
+          for (let b=0;b<block.length;b++) for (const sign of [-1,1]) {
+            const centre=[0,0,0];
+            let n=0;
+            for (let v=0;v<p.length;v+=3) if (sign*p[v]>0) {
+              for (let j=0;j<3;j++) centre[j]+=fitted.position[b*p.length+v+j];
+              n++;
+            }
+            if (n) shell.reflections.push(centre.map(v=>v/n));
+          }
+        }
+        result.push(shell);
       }
       i=j;
     }
@@ -196,5 +214,7 @@ export function fitShells(course:Course,source:Source):Shell[] {
 export function fitted(course?:Course,kit?:ShellKit) {
   if (!course) return [];
   const surfaces=kit ? fitShells(course,key=>kit[key].map(decode)) : [];
+  const paint=course.detailed && pitPaint(course);
+  if (paint) surfaces.push(paint);
   return surfaces.concat(signs(course));
 }

@@ -4,9 +4,12 @@ import {roadAt} from "../designCourse";
 import {modelLayers} from "../designLayers";
 import {generatedTerrain} from "../landscape";
 import {placementRandom} from "../scenerySites";
+import {dampness} from "../songRules.json";
 import {decodeBytes,type Mesh,type Scene} from "./scene";
+import {glints,reflectionLights} from "../glints";
+import {maskPng} from "./mask";
 
-interface Recipe {config:string;assets:Record<string,string>}
+interface Recipe {config:string;assets:Record<string,string>;surfaces:string}
 export interface Effects {assets:Record<string,string>;worlds:Partial<Record<SongDesign,Recipe>>}
 type Add=(path:string,data:string|Uint8Array)=>void;
 
@@ -86,7 +89,7 @@ function sources({plan,meshes,surface,course}:Scene,add:Add) {
     add(path,JSON.stringify(drops));
   } else if (source==="map2lap_desert.csv") {
     positions(/^wasteland:flare$/,(x,h,z)=>lines.push("flare,"+lines.length+","+csv(x,h+20,z)));
-    positions(/^runoff:desert_(tumbleweed|scrap|bones)/,(x,h,z)=>lines.push("sand,"+lines.length+","+csv(x,h,z)));
+    positions(/^wasteland:scree$/,(x,h,z)=>lines.push("sand,"+lines.length+","+csv(x,h,z)));
     add(path,lines.join("\n"));
   } else if (source==="map2lap_boundary.csv") {
     // Separate actual collider segments. Joining runs would flash across gaps and pit mouths.
@@ -103,12 +106,19 @@ function sources({plan,meshes,surface,course}:Scene,add:Add) {
 }
 
 /** Only trusted scripts and textures from the build. Positions come from this layout, not a song. */
-export function worldFiles(scene:Scene,effects:Effects|undefined,base:string,add:Add) {
+export function worldFiles(scene:Scene,effects:Effects|undefined,base:string,add:Add,defaultSurfaces:string) {
   const world=scene.plan.fastDesign?.world;
   const recipe=world && effects?.worlds[world];
+  add("data/surfaces.ini",recipe && effects ? decodeBytes(effects.assets[recipe.surfaces]) : defaultSurfaces);
   if (recipe && effects) {
     for (const [file,key] of Object.entries(recipe.assets)) add("extension/"+file,decodeBytes(effects.assets[key]));
     sources(scene,add);
+    if (world && worlds[world].road.wet) {
+      const {grid,size,pixels,rows}=glints(reflectionLights(scene.meshes,scene.course));
+      const spec={grid,size,width:scene.plan.width,tile:scene.tile,dampness:world==="favelas" ? dampness : 1};
+      add("extension/map2lap_glints.json",JSON.stringify(spec));
+      add("extension/map2lap_glints.png",maskPng(2048,rows,pixels,3));
+    }
   }
   if (base || recipe) add("extension/ext_config.ini",base+(recipe?.config ?? ""));
 }

@@ -1,0 +1,96 @@
+import {clamp} from "./curves";
+import type {Pit} from "./designCourse";
+import type {Row} from "./road";
+import {STRIPS} from "./pavement";
+import {placementRandom} from "./scenerySites";
+
+interface Zone {start:number;end:number}
+export interface Paving {at:number;finish:number}
+
+/** The authored grid takes the place of the long Song approach and runout.
+ * Keep the whole apron and two to three cars clear of a change of paving. Pure. */
+function limits(rows:Row[],open:boolean,pit?:Pit) {
+  const length=rows.at(-1)!.s;
+  return {low:(pit?.end ?? (open ? 48 : 0))+12,high:length-25};
+}
+
+/** The same openings in the street wall govern the drains, trees and patches
+ * of old stone. Keep the start, access road and finish in the built-up area. Pure. */
+export function forestZones(rows:Row[],open:boolean,seed:number,pit?:Pit) {
+  const {low,high}=limits(rows,open,pit);
+  const a=low+160,b=high-160;
+  if (b-a<140) return [];
+  const count=1+Math.floor((b-a)/5500),step=(b-a)/count;
+  const length=clamp(step*.15,135,495),roll=placementRandom(seed+238);
+  return Array.from({length:count},(_,i)=>{
+    const from=a+i*step;
+    const start=from+clamp(step*(.39+.27*roll())-length/2,0,step-length);
+    return {start,end:start+length};
+  });
+}
+
+/** As in songasfalto._streets, put roughly one stone block per kilometre on
+ * a sustained slope. A sharp crest on its own must not decide a district. Pure. */
+export function paving(rows:Row[],open:boolean,zones:Zone[],seed:number,pit?:Pit) {
+  const {low,high}=limits(rows,open,pit),roll=placementRandom(seed+923);
+  const result:Paving[]=[{at:0,finish:0}];
+  if (high<=low) return result;
+  const joints:number[]=[],stones:Zone[]=[];
+  for (let at=0;at<high;) {
+    at+=30+66*roll();
+    joints.push(at);
+  }
+  const climb=new Float64Array(rows.length);
+  for (let i=1;i<rows.length;i++) climb[i]=climb[i-1]+Math.abs(rows[i].h-rows[i-1].h);
+  function gain(s:number) {
+    let a=0,b=rows.length-1;
+    while (b>a+1) {
+      const m=(a+b)>>1;
+      if (rows[m].s<=s) a=m; else b=m;
+    }
+    const t=(s-rows[a].s)/(rows[b].s-rows[a].s || 1);
+    return climb[a]+(climb[b]-climb[a])*t;
+  }
+  const count=Math.max(1,Math.round((high-low)/1050)),width=(high-low)/count;
+  for (let i=0;i<count;i++) {
+    const length=Math.min(.4*width,125+92*roll());
+    let best=-1,start=0;
+    for (let s=low+i*width;s+length<low+(i+1)*width;s+=8) {
+      if (zones.some(z=>s<=z.end+8 && s+length>=z.start-8)) continue;
+      const grade=(gain(s+length)-gain(s))/length+.012*roll();
+      if (grade>best) { best=grade; start=s; }
+    }
+    if (best>=0) stones.push({start,end:start+length});
+  }
+  const cuts=[low,...joints.filter(s=>s>low && s<high),...stones.flatMap(z=>[z.start,z.end]),high].sort((a,b)=>a-b);
+  let joint=0,stone=0;
+  for (const at of cuts) {
+    while (at>=joints[joint]) joint++;
+    while (stone<stones.length && at>=stones[stone].end) stone++;
+    const finish=at>=high ? 0 : stone<stones.length && at>=stones[stone].start ? 2 : joint%2;
+    if (result.at(-1)!.finish!==finish) result.push({at,finish});
+  }
+  return result;
+}
+
+/** Give each 16-strip pavement interval exactly one finish. Section boundaries
+ * duplicate a vertex row for independent selection but have no faces. Pure. */
+export function roadGroups(stations:Float32Array,ends:number[],runs:Paving[]) {
+  const groups:{start:number;count:number;finish:number;first:number;last:number}[]=[];
+  let row=0,run=0,start=0;
+  for (const end of ends) for (;row<end;row++) {
+    if (row+1===end) continue;
+    const s=(stations[row]+stations[row+1])/2;
+    while (run+1<runs.length && s>=runs[run+1].at) run++;
+    const {finish}=runs[run];
+    let group=groups.at(-1);
+    if (!group || group.finish!==finish) {
+      group={start,count:0,finish,first:row,last:row};
+      groups.push(group);
+    }
+    group.last=row+1;
+    group.count+=STRIPS*6;
+    start+=STRIPS*6;
+  }
+  return groups;
+}

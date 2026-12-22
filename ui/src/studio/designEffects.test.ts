@@ -98,8 +98,9 @@ test("the selected design carries its own inward sky, trusted scripts and layout
     const files=new Map<string,Uint8Array|string>();
     const config="custom lighting";
     const assets={"map2lap_glow.lua":"abc"};
-    worldFiles(scene,{worlds:{[world]:{config,assets}},assets:{abc:btoa("glow")}},"base\n",
-      (name,data)=>files.set(name,data));
+    const effects={worlds:{[world]:{config,assets,surfaces:"contact"}},assets:{abc:btoa("glow"),contact:btoa("sand.wav")}};
+    worldFiles(scene,effects,"base\n",(name,data)=>files.set(name,data),"default");
+    expect(new TextDecoder().decode(files.get("data/surfaces.ini") as Uint8Array)).toBe("sand.wav");
     expect(files.get("extension/ext_config.ini")).toBe("base\n"+config);
     expect(new TextDecoder().decode(files.get("extension/map2lap_glow.lua") as Uint8Array)).toBe("glow");
     if (world==="jungle") {
@@ -110,11 +111,16 @@ test("the selected design carries its own inward sky, trusted scripts and layout
     if (world==="ocean" || world==="jungle") {
       const off=trackScene({...plan,fastDesign:{...plan.fastDesign,hidden:["tunnels","vegetation"]}},{models,sheets:{}},2);
       const sources=new Map<string,Uint8Array|string>();
-      worldFiles(off,{worlds:{[world]:{config,assets}},assets:{abc:btoa("glow")}},"",(key,value)=>sources.set(key,value));
+      worldFiles(off,effects,"",(key,value)=>sources.set(key,value),"default");
       if (world==="ocean") expect(sources.get("extension/map2lap_drips.json")).toBe("[]");
       else expect(sources.get("extension/map2lap_fireflies.csv")).toBe("");
     }
-    if (world==="desert") expect(String(files.get("extension/map2lap_desert.csv"))).toContain("flare,");
+    if (world==="desert") {
+      const csv=String(files.get("extension/map2lap_desert.csv"));
+      expect(csv).toContain("flare,");
+      const scree=scene.meshes.find(m=>m.name==="wasteland:scree")!.matrices!;
+      expect(csv).toContain(Array.from(scree.slice(12,15),v=>v.toFixed(4)).join(","));
+    }
     if (world==="space") expect(String(files.get("extension/map2lap_boundary.csv"))).toContain("\n\n");
     if (world==="ocean") expect(JSON.parse(String(files.get("extension/map2lap_drips.json"))).length).toBeGreaterThan(5);
     const sky=backdrop(scene);

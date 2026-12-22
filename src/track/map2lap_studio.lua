@@ -6,6 +6,33 @@ local loaded, pending = {}, {}
 local active, time = {}, 0
 local atan2 = math.atan2 or math.atan
 
+-- Song templates retain the original Blender pivot. The Studio model has been
+-- centred on its footprint. Undo that shift in the local, possibly banked frame
+-- for the glass only, without loading a second copy of any building.
+local windows, changed
+local roles, rows, visible = {}, {}, {}
+if io.fileExists and io.fileExists(io.relative('map2lap_rooms.json')) then
+  for role in pairs(JSON.parse(io.load(io.relative('map2lap_rooms.json')))) do
+    roles[#roles+1] = role
+  end
+  table.sort(roles)
+  windows = require(package.relative('map2lap_rooms'))(rows,visible,not io.fileExists(io.relative('map2lap_morocco.lua')))
+end
+
+local function room(item, row, r, i)
+  if not windows or not roles[r[1]] then return end
+  local id = r[2]+i
+  local function at(k) return row[9+k]-r[3]*row[k]-r[4]*row[3+k]-r[5]*row[6+k] end
+  local x,y,z = at(1),at(2),at(3)
+  local m = mat4x4.identity()
+  m.side:set(row[1],row[2],row[3])
+  m.up:set(row[4],row[5],row[6])
+  m.look:set(row[7],row[8],row[9])
+  m.position:set(x,y,z)
+  rows[id] = {roles[r[1]],x,y,z,row[1],row[2],row[3],row[4],row[5],row[6],row[7],row[8],row[9]}
+  visible[id],item.room,changed = {frame=m},id,true
+end
+
 -- Use the same socket-local rotation as Studio and Blender. Re-evaluating the saved affine
 -- frame also keeps the fan on its original bearing after streaming a tunnel out and back in.
 local function rotate(item, row, motion)
@@ -37,7 +64,7 @@ local function rotate(item, row, motion)
     row[12]+drift*row[3]+rise*row[6]+da*row[i+2]+db*row[j+2])
 end
 
-local function lamp(item, row, spec, camera)
+local function lamp(item, row, spec, camera, offset)
   -- Distant lights fade out before we free their handles. A large city only needs
   -- the handful of lamps within the next two hundred metres.
   local d = (row[10]-camera.x)^2+(row[11]-camera.y)^2+(row[12]-camera.z)^2
@@ -46,7 +73,11 @@ local function lamp(item, row, spec, camera)
     item.light = nil
   elseif d<200^2 and not item.light then
     local light = ac.LightSource()
-    light.position = vec3(row[10]+spec[1]*row[4],row[11]+spec[1]*row[5],row[12]+spec[1]*row[6])
+    local function at(k)
+      if not offset then return row[9+k]+spec[1]*row[3+k] end
+      return row[9+k]+offset[1]*row[k]+offset[2]*row[3+k]+offset[3]*row[6+k]
+    end
+    light.position = vec3(at(1),at(2),at(3))
     light.direction = vec3(0,-1,0)
     light.color = rgb(spec[2],spec[3],spec[4])
     light.range,light.spot = spec[5],145
@@ -60,7 +91,7 @@ local function effects(camera)
   for cell, fx in pairs(active) do
     for i,item in ipairs(cell.items) do
       if fx.motion then rotate(item,cell[6][i],fx.motion) end
-      if fx.light then lamp(item,cell[6][i],fx.light,camera) end
+      if fx.light then lamp(item,cell[6][i],fx.light,camera,fx.offset) end
     end
   end
 end
@@ -80,7 +111,8 @@ local function show(group, budget)
     local model = holder:loadKN5({filename='map2lap_studio.kn5', filter='nocol_studio_'..cell[1]..'_?'})
     items[i] = {node=holder, frame=frame, model=assert(model)}
     if cell[7] then
-      active[cell] = cell[7]
+      if cell[7].light or cell[7].motion then active[cell] = cell[7] end
+      if cell[7].room then room(items[i],row,cell[7].room,i) end
       if cell[7].motion then items[i].axes = {frame.side,frame.up,frame.look} end
     end
   end
@@ -93,6 +125,7 @@ local function release(cell)
   active[cell] = nil
   for _, item in ipairs(cell.items) do
     if item.light then item.light:dispose() end
+    if item.room then visible[item.room],rows[item.room],changed = nil,nil,true end
     item.model:dispose()
     item.node:dispose()
   end
@@ -146,4 +179,13 @@ function script.update(dt)
     if complete then table.remove(pending) end
   end
   effects(p)
+  if windows then
+    -- Let a long queue settle instead of sorting every house on every frame.
+    windows.update(p,changed and #pending==0)
+    if #pending==0 then changed=false end
+  end
+end
+
+function script.draw3D()
+  if windows then windows.draw() end
 end

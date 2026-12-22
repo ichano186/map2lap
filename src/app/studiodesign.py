@@ -14,11 +14,35 @@ TRACK = Path(paths.SRC, "track")
 MUSIC = Path(paths.ROOT, "assets/music")
 SCRIPTS = {key: tuple(w["effects"]["studio"]) for key, w in songdesign.WORLDS.items()}
 SOURCES = {key: w["effects"]["source"] for key, w in songdesign.WORLDS.items() if "source" in w["effects"]}
+TOWNS = {"morocco": "medina", "favelas": "favelas"}
+WET = {key for key, w in songdesign.WORLDS.items() if w["road"]["wet"]}
+
+
+def _scripts(world):
+    """Keep the original recipe and add the adapters for Studio's water and road meshes. Pure."""
+    names = SCRIPTS[world]
+    if world == "morocco" and "morocco" not in names:
+        names += ("morocco",)
+    if world in WET:
+        names += ("studiowet",)
+    return names
+
+
+@lru_cache(maxsize=len(TOWNS))
+def rooms(world):
+    """Only house roles in the design catalogue, once per town, with the original Song shader."""
+    from track import songrooms
+    prefix = TOWNS[world]+":"
+    rows = [(key[len(prefix):],) for layer in songdesign.WORLDS[world]["layers"]
+            for key in layer.get("models", ()) if key.startswith(prefix)]
+    result = songrooms._files(rows, world)
+    result["map2lap_rooms.lua"] = (TRACK / "map2lap_rooms.lua").read_bytes()
+    return result
 
 
 def config(world):
     """CSP script list and the daylight ground settings with Studio material names. Pure."""
-    result = "".join(f"[SCRIPT_...]\nSCRIPT=map2lap_{key}.lua\n" for key in SCRIPTS[world])
+    result = "".join(f"[SCRIPT_...]\nSCRIPT=map2lap_{key}.lua\n" for key in _scripts(world))
     if world in songdesign.DAYLIGHT:
         from track import songmars
         module = songmars.MOUNTAINS[world]
@@ -27,6 +51,10 @@ def config(world):
         ground = ground.replace(world+"_terrain", "studio_?_Landscape").replace(world+"_cliff_?", "studio_?_"+world+"_cliff")
         ground = ground.replace("song_road", "studio_?_Asphalt").replace("music_pit_asphalt", "studio_?_Pit paving")
         result += ground
+    if world == "morocco":
+        from track import songmorocco
+        water = songmorocco.CONFIG[songmorocco.CONFIG.index("[INCLUDE: common/materials_track.ini]"):]
+        result += "\n" + water.replace("Materials = morocco_water", "Materials = studio_?_morocco_water")
     return result
 
 
@@ -42,8 +70,18 @@ def files(world):
     """The exact files installed alongside a world. No music player or audio is needed."""
     if world not in SCRIPTS:
         raise ValueError("Unknown Studio design.")
-    names = SCRIPTS[world]
+    names = _scripts(world)
     result = {f"map2lap_{name}.lua": (TRACK / f"map2lap_{name}.lua").read_bytes() for name in names}
+    if world in TOWNS:
+        result.update(rooms(world))
+    if world in WET:
+        result["map2lap_wet.hlsl"] = (TRACK / "map2lap_wet.hlsl").read_bytes()
+    if world == "morocco":
+        # A second town loader would load the window templates at night even
+        # with an empty list of houses. Keep the Song water pass byte for byte.
+        source = result["map2lap_morocco.lua"]
+        surf = source[source.index(b"local sea, clock"):]
+        result["map2lap_morocco.lua"] = b"local sim, windows = ac.getSim(), nil\n" + surf
     if "moon" in names:
         from track import songsky
         planets = songsky.planet_json("studio/"+world)
@@ -65,17 +103,25 @@ def files(world):
     return result
 
 
+def surfaces(world):
+    """Use Song contact rules, including Morocco's loose sand for the Studio dunes. Pure."""
+    from track import make_track_folder, songtrack
+    source = "morocco" if world == "desert" else world
+    return (songtrack.surfaces(source) + make_track_folder.PIT_SURFACE).encode("utf-8")
+
+
 def bundle():
     """At UI build time embed one copy of each shared asset for all browser exports."""
     assets, worlds = {}, {}
+    def store(data):
+        key = hashlib.sha256(data).hexdigest()[:20]
+        if key not in assets:
+            assets[key] = b64encode(data).decode("ascii")
+        return key
+
     for world in SCRIPTS:
-        keys = {}
-        for path, data in files(world).items():
-            key = hashlib.sha256(data).hexdigest()[:20]
-            if key not in assets:
-                assets[key] = b64encode(data).decode("ascii")
-            keys[path] = key
-        worlds[world] = dict(config=config(world), assets=keys)
+        keys = {path: store(data) for path, data in files(world).items()}
+        worlds[world] = dict(config=config(world), assets=keys, surfaces=store(surfaces(world)))
     return dict(assets=assets, worlds=worlds)
 
 

@@ -63,7 +63,7 @@ function effects(nodes:object[],accessors:object[],view:(v:Float32Array)=>number
       channels.push({sampler:translation,target:{node,path:"translation"}},{sampler:rotation,target:{node,path:"rotation"}});
     }
     if (fx?.light) {
-      children.push(nodes.push({name:name+" light",translation:[0,fx.light[0],0],
+      children.push(nodes.push({name:name+" light",translation:fx.offset ?? [0,fx.light[0],0],
         rotation:[-Math.SQRT1_2,0,0,Math.SQRT1_2],extensions:{KHR_lights_punctual:{light:bulb(fx.light)}}})-1);
     }
     return parent;
@@ -105,11 +105,15 @@ export function glb(scene:Scene,textures:Textures) {
   }
   const images=[...textures].map(([name,data])=>({name,mimeType:"image/png",bufferView:view(data)}));
   const materials:object[]=[], ids=new Map<string,number>();
+  let highEmission=false;
   function paint({name,texture,colour,cutout,transparent,normalMap,wet,emissive}:Paint) {
     const key=JSON.stringify([name,texture,colour,cutout,transparent,normalMap,wet,emissive]);
     if (ids.has(key)) return ids.get(key);
+    const power=emissive ? Math.max(1,...emissive) : 1;
+    highEmission ||= power>1;
     const id=materials.push({name, doubleSided:true,alphaMode:transparent ? "BLEND" : cutout ? "MASK" : "OPAQUE",alphaCutoff:cutout ? .4 : undefined,
-      emissiveFactor:emissive?.map(v=>Math.min(1,v)),
+      emissiveFactor:emissive?.map(v=>v/power),
+      extensions:power>1 ? {KHR_materials_emissive_strength:{emissiveStrength:power}} : undefined,
       emissiveTexture:emissive && texture ? {index:images.findIndex(i=>i.name===texture)} : undefined,
       normalTexture:normalMap ? {index:images.findIndex(i=>i.name===normalMap)} : undefined,
       pbrMetallicRoughness:{baseColorFactor:colour,metallicFactor:0,roughnessFactor:wet ? .38 : .88,
@@ -140,8 +144,10 @@ export function glb(scene:Scene,textures:Textures) {
       roots.push(fx.add(name+" "+suffix,mesh,Array.from(matrices.subarray(i,i+16)),settings));
     }
   }
+  const animation=fx.data();
+  if (highEmission) (animation.extensionsUsed ??=[]).push("KHR_materials_emissive_strength");
   const doc={asset:{version:"2.0",generator:"Map2Lap Track Studio"},scene:0,
-    scenes:[{name:scene.plan.name,nodes:roots}],nodes,meshes,materials,images,...fx.data(),
+    scenes:[{name:scene.plan.name,nodes:roots}],nodes,meshes,materials,images,...animation,
     textures:images.map((_,source)=>({source})),accessors,bufferViews,buffers:[{byteLength:size}]};
   const json=new TextEncoder().encode(JSON.stringify(doc));
   const pad=padding(json.length),length=json.length+pad;

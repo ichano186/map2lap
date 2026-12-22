@@ -1,5 +1,7 @@
 import {fitted} from "../designShells";
-import {modelParts,type Kit,type Mesh,type Paint} from "../model";
+import {modelParts,type Kit,type Mesh,type Paint,type Part} from "../model";
+import {roadGroups,type Paving} from "../streetPaving";
+import type {RoadTile} from "../terrainSkin";
 import {apron} from "../designCourse";
 import {isLap, trace, type Layout} from "../layout";
 import {terrainFor} from "../landscape";
@@ -27,6 +29,22 @@ function roadTangents(p:Float32Array) {
   return result;
 }
 
+/** Keep the same vertices, normals and continuous UVs at every change of finish.
+ * Slice just the rows used by the run, including its shared transverse seams. Pure. */
+function streetParts(deck:ReturnType<typeof roadMesh>,tile?:RoadTile,runs?:Paving[]):Part[] {
+  const asphalt:Paint={name:"Asphalt",texture:tile?.texture ?? "road",normalMap:tile?.normal,wet:tile?.wet,
+    emissive:tile?.emissive ? [1.15,1.15,1.3] : undefined};
+  const tangent=tile?.normal ? roadTangents(deck.position) : undefined;
+  if (!runs || runs.length===1 || !tile?.variants) return [{...deck,material:asphalt,tangent}];
+  const paints=[asphalt,...tile.variants.map(({texture,normal})=>({name:texture,texture,normalMap:normal,wet:tile.wet}))];
+  return roadGroups(deck.stations,deck.ends,runs).map(({start,count,first,last,finish})=>{
+    const a=first*(STRIPS+1),b=(last+1)*(STRIPS+1);
+    return {position:deck.position.subarray(a*3,b*3),normal:deck.normal.subarray(a*3,b*3),
+      uv:deck.uv.subarray(a*2,b*2),tangent:tangent?.subarray(a*4,b*4),
+      indices:deck.indices.subarray(start,start+count).map(i=>i-a),material:paints[finish]};
+  });
+}
+
 /** Rebuild the saved recipe in world metres, independent of selection, view options and camera LOD. Pure. */
 export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:"ac"|"glb"="ac") {
   const road=trace(plan);
@@ -41,15 +59,15 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:"ac"|"glb"
   const design=plan.fastDesign;
   const tile=design && kit.roads?.[design.world];
   const deck=roadMesh(surface,Infinity,tile?.metres);
-  const asphalt:Paint={name:"Asphalt",texture:tile?.texture ?? "road",normalMap:tile?.normal,wet:tile?.wet,
-    emissive:tile?.emissive ? [1.15,1.15,1.3] : undefined};
   const skin=design && kit.ground?.[design.world];
   const sites=terrainSites(surface,settings.width,design), land=shapeTerrain(sites,settings,skin);
   const items=design ? scenery(sites,land,design,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [];
   const {batches,count}=packScenery(items,kit.models);
+  const guards=format==="ac" ? items.filter(p=>p.guard) : [];
   const meshes:Mesh[]=[
-    {name:"Road",parts:[{...deck,material:asphalt,tangent:tile?.normal ? roadTangents(deck.position) : undefined}]},
-    {name:"Terrain",parts:groundParts(land,sites.bounds,skin,format==="ac")},
+    {name:"Road",parts:streetParts(deck,tile,sites.streets)},
+    {name:"Terrain",parts:groundParts(land,sites.bounds,skin,format==="ac"),
+      surface:settings.form==="desert" ? "gravel" : "grass"},
   ];
   const course=sites.course;
   if (land.hull) meshes.push({name:"Deck hull",parts:[land.hull],collision:false});
@@ -59,9 +77,18 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:"ac"|"glb"
       : {name:"Pit paving",colour:[.24,.23,.22,1]};
     meshes.push({name:"Pit lane",parts:[{...lane,material}]});
   }
-  meshes.push(...fitted(course,kit.shells));
+  const visible=land.verges.filter(m=>!m.layer || !design?.hidden?.includes(m.layer));
+  // The planet shader multiplies a pale detail map by the terrain colours.
+  // The runoff has no vertex colours. Export its unmodified scan separately.
+  if (land.tint) for (const mesh of visible) if (mesh.surface==="gravel") {
+    for (const {material} of mesh.parts) if (material.texture) {
+      material.source=material.texture;
+      material.texture=material.name;
+    }
+  }
+  meshes.push(...visible,...fitted(course,kit.shells));
   for (const {key,matrices,cells} of batches) {
-    const parts=modelParts(kit,key);
+    const parts=modelParts(kit,key,format);
     if (format==="ac" && settings.form==="space" && key.startsWith("orbit/")) {
       // These landmarks live outside the deck. A small rock at the edge of a
       // kilometre-wide belt would never load at its normal prop draw distance.
@@ -70,8 +97,11 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:"ac"|"glb"
         cell.minRange=Math.hypot(d,h-cell.h)+300;
       }
     }
-    meshes.push({name:key || "Foundation",matrices,cells,parts,barrier:!!design && railModel(key,design.world)});
+    const model=kit.models[key];
+    const windows=model?.windows && model.origin ? {id:model.windows.id,origin:model.origin} : undefined;
+    meshes.push({name:key || "Foundation",matrices,cells,parts,windows,barrier:!!design && railModel(key,design.world)});
   }
-  return {meshes,plan,deck,surface,course,closed:isLap(plan),count,distances:land.distances,
+  return {meshes,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),count,distances:land.distances,
+    guardKeys:new Set(guards.map(p=>p.key)),guardLinks:guards.map(p=>p.guard!),
     bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};
 }

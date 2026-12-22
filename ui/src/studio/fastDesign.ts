@@ -3,7 +3,7 @@ import type {GeneratedTerrain} from "./landscape";
 
 export const LAYER_NAMES={
   vegetation:"Vegetation",buildings:"Buildings",animals:"Animals",rocks:"Rocks",props:"Props",aircraft:"Aircraft",
-  barriers:"Barriers",lights:"Streetlights",pits:"Pits & stands",gates:"Gates & signs",tunnels:"Tunnels",
+  edges:"Road edges",barriers:"Barriers",lights:"Streetlights",pits:"Pits & stands",gates:"Gates & signs",tunnels:"Tunnels",
 } as const;
 export type DesignLayer=keyof typeof LAYER_NAMES;
 

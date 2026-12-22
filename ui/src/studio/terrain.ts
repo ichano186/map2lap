@@ -3,13 +3,18 @@ import {terrainGrid} from "./alpine";
 import {generatedHeights} from "./worldRelief";
 import {planetColours} from "./planetColours";
 import {deckRing,spaceDeck} from "./spaceDeck";
+import {shoulder} from "./songRules.json";
 import {designCourse} from "./designCourse";
 import type {FastDesign} from "./fastDesign";
 import {clamp} from "./curves";
 import {generatedTerrain,reliefAt,smooth,type TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {carveCliffs} from "./terrainCliffs";
-import {edgeField, regionalHeight, roadBoundary, type GroundPoint} from "./terrainField";
+import {boundary,edgeField, regionalHeight, roadBoundary, type GroundPoint} from "./terrainField";
+import {vergePlan} from "./vergePlan";
+import {vergeMeshes} from "./verges";
+import {forestZones,paving} from "./streetPaving";
+import {beach,harbour,water} from "./harbour";
 import {layerWeights,normals,type TerrainSkin} from "./terrainSkin";
 
 /** Offset the convex footprint, including circuit interiors. Supporting lines keep the width
@@ -69,15 +74,33 @@ function landscapePoints(points:GroundPoint[],width:number,detailed:boolean,add:
  * subsequent hill, scale and slope edits, which only move vertices vertically. Pure. */
 export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) {
   const road=roadBoundary(surface);
-  const course=design?.roadside ? designCourse(road.guide,road.open,edgeField(road.edges),design.world,design.hidden) : undefined;
-  const {points,edges,open,guide}=course?.pit ? roadBoundary(surface,course.pit) : road;
-  const nearest=edgeField(edges);
+  const generated=generatedTerrain(design);
+  const course=design?.roadside ? designCourse(road.guide,road.open,edgeField(road.edges),design.world,design.hidden,!!generated) : undefined;
+  const driving=course?.pit ? roadBoundary(surface,course.pit) : road;
+  const {open,guide}=driving,roadField=edgeField(driving.edges);
+  const space=generated?.form==="space";
+  const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
+  const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit) : undefined;
+  // The posts belong to their own layer. Keep their longitudinal stations
+  // and lateral offsets even when the terrain reaches all the way to the road.
+  const sockets=generated && course ? vergePlan(course,driving.points,roadField,forest) : undefined;
+  const verges=design?.hidden?.includes("edges") ? undefined : sockets;
+  // Triangulate up to the outside of the runoff. Placement and clearance
+  // still refer to the actual edge of the road or the pit apron.
+  const points=verges?.outer ?? driving.points;
+  const bay=generated?.form==="morocco" ? harbour(guide,points,width) : undefined;
+  const edges=verges ? boundary(points).edges : driving.edges;
+  const nearest=verges ? edgeField(edges) : roadField;
   const coords:number[]=[], edgeHeight:number[]=[], distances:number[]=[];
   function push(x:number,z:number,h:number,d:number) {
     coords.push(x,z);
     edgeHeight.push(h);
     distances.push(d);
   }
+  // Keep the bed attached to the original road and pit. Widening a twisting
+  // banked bed across both footways can lift its diagonal through the asphalt.
+  if (verges) for (const p of driving.points) push(p.x,p.z,p.h,0);
+  const outerStart=distances.length;
   for (const p of points) push(p.x,p.z,p.h,0);
   // Sample the end caps too. Otherwise the triangulation cuts across wide, banked finishes.
   const spacing=Math.max(3.2,surface.length/20000);
@@ -97,25 +120,24 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     }
   }
   const rim:number[]=[];
-  const generated=generatedTerrain(design);
-  const space=generated?.form==="space";
-  if (space) deckRing(edges,width,(x,z)=>{
+  const remaining=space && verges ? width-shoulder : width;
+  if (space) deckRing(edges,remaining,(x,z)=>{
     const {d,h}=nearest(x,z,true);
     if (d>2.5) push(x,z,h,d);
   });
-  const bounds=space ? footprint(points,width).bounds : landscapePoints(points,width,!!generated,(x,z,outer)=>{
+  const bounds=space ? footprint(points,remaining).bounds : landscapePoints(points,width,!!generated,(x,z,outer)=>{
     const {d,h}=nearest(x,z,true);
     if (outer) rim.push(distances.length);
     if (outer || d>2.5) push(x,z,h,d);
   });
-  const grid=generated && generated.form!=="space" ? terrainGrid(bounds,nearest,points) : undefined;
+  const grid=generated && !space ? terrainGrid(bounds,roadField,driving.points) : undefined;
   const datum=generated ? undefined : regionalHeight(bounds,nearest);
   const base=datum ? Float32Array.from(distances,(_,i)=>datum(coords[i*2],coords[i*2+1])) : new Float32Array();
-  const mesh=new Delaunator(new Float64Array(coords));
+  const mesh=new Delaunator(new Float64Array(coords).subarray(2*outerStart));
   const indices:number[]=[];
   const t=mesh.triangles;
   for (let i=0;i<t.length;i+=3) {
-    const a=t[i], b=t[i+1], c=t[i+2];
+    const a=t[i]+outerStart, b=t[i+1]+outerStart, c=t[i+2]+outerStart;
     // Interpolation along straight boundaries leaves sub-micrometre rounding errors in plan.
     // Those triangles become tall vertical fins when their vertices are lifted onto hills.
     const dx=coords[2*b]-coords[2*a], dz=coords[2*b+1]-coords[2*a+1];
@@ -139,7 +161,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     drop[j-1]=Math.max(drop[j-1],sag+.02);
     drop[j]=Math.max(drop[j],sag+.02);
   }
-  points.forEach((p,i)=>push(p.x,p.z,p.h-drop[i>>1],-1));
+  driving.points.forEach((p,i)=>push(p.x,p.z,p.h-drop[i>>1],-1));
   for (let i=0;i<points.length-2;i+=2) {
     const a=bed+i;
     // The lower diagonal of a twisting quad stays below the fine driving surface.
@@ -151,28 +173,62 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     const i=points.length-2;
     indices.push(0,bed,1,1,bed,bed+1,i,i+1,i+bed,i+1,i+bed+1,i+bed);
   }
-  return {course,nearest,points,bounds,coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
+  return {course,nearest:roadField,outside:nearest,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,
+    coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }
 
 export type TerrainSites=ReturnType<typeof terrainSites>;
 
+/** A falling hillside starts at the foot of the masonry. Use that lower
+ * contour for every nearby sample, including interpolated edge points.
+ * The top of the runoff and the road bed keep their authored heights. Pure. */
+function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:number)=>number) {
+  const {verges,course,outside}=sites;
+  if (!verges || !course) return;
+  const end=course.guide.at(-1)!.s;
+  let lowered=false;
+  const feet=verges.outer.map((point,i)=>{
+    const {ux,uz,outer,s}=verges.rows[i],{x,z,h}=point;
+    // Sample one runoff width downhill. A metre of fill needs no wall.
+    // Leave half the drop to the graded bank, up to two storeys of masonry.
+    const a=x+ux*12,b=z+uz*12;
+    const fill=h-height(a,b,outer+12,sites.outerStart+i);
+    if (fill<=1 || outer<=2) return point;
+    // Close the wall gently at an open end and before the next hairpin.
+    const room=Math.min(outside(a,b).d,course.open ? Math.min(s,end-s) : Infinity);
+    const drop=Math.min(8,(fill-1)*.5)*smooth(clamp(room/12,0,1))*smooth(clamp((outer-2)/2,0,1));
+    if (!drop) return point;
+    lowered=true;
+    return {x,z,h:h-drop};
+  });
+  return lowered ? edgeField(boundary(feet).edges) : undefined;
+}
+
 /** Smoothly cut down or fill up from the undisturbed landscape to each banked shoulder. Pure. */
 export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:TerrainSkin) {
-  if (settings.form==="space") return spaceDeck(sites,settings.width,settings.blend);
-  const {coords,edgeHeight,base,distances,triangles,rim,bedStart}=sites;
+  if (settings.form==="space") {
+    const land=spaceDeck(sites,settings.width-(sites.verges ? shoulder : 0),settings.blend);
+    const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(sites.outerStart*3)) : [];
+    return {...land,verges,bay:undefined};
+  }
+  const bay=settings.relief>0 ? sites.bay : undefined;
+  const {coords,edgeHeight,base,distances,triangles,rim,bedStart,outerStart}=sites;
   const positions=new Float32Array(distances.length*3);
   const {height,crest}="enabled" in settings ? generatedHeights(sites.grid!,settings)
     : {height:(x:number,z:number,_d:number,i:number)=>base[i]+reliefAt(x,z,settings),crest:undefined};
+  const earth=settings.form==="alpine" || settings.form==="morocco" || settings.form==="favelas";
+  const footing=earth ? retainingBase(sites,height) : undefined;
   for (let i=0;i<distances.length;i++) {
     const x=coords[i*2], z=coords[i*2+1], d=distances[i];
-    let h=edgeHeight[i];
+    let h=footing && i>=outerStart && d>=0 && d<settings.blend+2 ? footing(x,z,true).h : edgeHeight[i];
     if (d>0) {
       const natural=height(x,z,d,i);
       // The first two metres slope gently away, then grade the bank into the surrounding hills.
       h-=Math.min(2,d)*.025;
       const reach=sites.grid ? settings.blend : Math.max(settings.blend,Math.abs(natural-h)*1.25);
       h+=(natural-h)*smooth(clamp((d-2)/reach,0,1));
+      if (bay) h=beach(bay,x,z,h,d);
     }
     positions[3*i]=x;
     positions[3*i+1]=h;
@@ -183,9 +239,10 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   // Sample the finished triangles once. Farms, trees, the renderer and both exporters
   // read the very same surface and meadow, rock, scree and forest proportions.
   const normal=skin || sites.grid ? normals(land.positions,land.triangles.subarray(0,land.bedStart)) : undefined;
-  const earth=settings.form==="alpine" || settings.form==="morocco" || settings.form==="favelas";
   const weights=normal && (earth || skin?.layers.length===4) ? layerWeights(land,normal,settings.seed,crest,
     earth ? settings.form : undefined) : undefined;
   const tint=normal && "enabled" in settings && skin?.layers.length===1 ? planetColours(land,normal,settings) : undefined;
-  return {...land,normal,weights,tint,hull:undefined};
+  const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(outerStart*3),skin) : [];
+  if (bay) verges.push(water(bay));
+  return {...land,normal,weights,tint,hull:undefined,verges,bay};
 }

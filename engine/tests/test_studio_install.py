@@ -56,7 +56,7 @@ class StudioInstall(unittest.TestCase):
             studioinstall.install(self.ac, io.BytesIO(), studioinstall.MAX_UPLOAD+1)
         self.assertEqual(list(self.tracks.iterdir()), [self.existing])
 
-    def archive(self, scenery=False, road_faces=1, pits=False, lights=0, **replace):
+    def archive(self, scenery=False, road_faces=1, pits=False, lights=0, verges=(), **replace):
         matrix = tuple(np.eye(4).ravel())
         points = ["AC_START_0", "AC_PIT_0", "AC_HOTLAP_START_0",
                   "AC_AB_START_L", "AC_AB_START_R", "AC_AB_FINISH_L", "AC_AB_FINISH_R"]
@@ -66,6 +66,9 @@ class StudioInstall(unittest.TestCase):
         if pits:
             from dataclasses import replace as rename
             root.children.append(rename(road, name="1PIT_studio_0"))
+        if verges:
+            from dataclasses import replace as rename
+            root.children.extend(rename(road, name=name) for name in verges)
         if lights:
             from dataclasses import replace as rename
             root.children.extend(rename(road, name=f"KS_START_LIGHT_{i}") for i in range(lights))
@@ -115,6 +118,15 @@ class StudioInstall(unittest.TestCase):
         self.assertIn("KEY=PIT", surfaces)
         self.assertIn("IS_PITLANE=1", surfaces)
         self.assertNotIn("KEY=WALL", surfaces)
+
+    def test_kerbs_and_runoff_have_defined_contact_and_unknown_surfaces_stay_out(self):
+        names = ["1KERB_studio_left_0", "1GRAVEL_studio_right_0"]
+        result = studioinstall.install(self.ac, *self.archive(verges=names))
+        surfaces = (self.tracks / result["name"] / "data/surfaces.ini").read_text(encoding="utf-8")
+        for key in ("KERB", "GRAVEL"):
+            self.assertIn("KEY=" + key, surfaces)
+        with self.assertRaisesRegex(ValueError, "Unknown Studio mesh"):
+            studioinstall.install(self.ac, *self.archive(verges=["1SAND_studio_0"]))
 
     def test_cached_client_cannot_install_an_oversized_collider_with_valid_indices(self):
         with self.assertRaisesRegex(ValueError, "collision"):
@@ -167,10 +179,54 @@ class StudioInstall(unittest.TestCase):
         result = studioinstall.install(self.ac, *self.archive(scenery=True, **paths))
         self.assertEqual((self.tracks / result["name"] / source).read_text(), paths[source])
 
+    def test_desert_accepts_only_the_bundled_sand_and_pit_contact(self):
+        from app import studiodesign
+        from track import make_track_folder, songtrack
+        paths = {"extension/"+key: data for key, data in studiodesign.files("desert").items()}
+        paths["extension/ext_config.ini"] = studiodesign.config("desert")
+        paths["extension/map2lap_desert.csv"] = "sand,0,1,2,3\n"
+        paths["data/studio.m2l.json"] = json.dumps(dict(name="Sand", closed=False, width=9, version=1,
+                                                       nodes=[{}, {}], fastDesign={"world": "desert"}))
+        with self.assertRaisesRegex(ValueError, "bundled Studio file"):
+            studioinstall.install(self.ac, *self.archive(**paths))
+        paths["data/surfaces.ini"] = songtrack.surfaces("morocco")+make_track_folder.PIT_SURFACE
+        result = studioinstall.install(self.ac, *self.archive(verges=["1GRAVEL_ground_studio_0"], **paths))
+        self.assertEqual((self.tracks / result["name"] / "data/surfaces.ini").read_text(), paths["data/surfaces.ini"])
+
+    def test_reflection_grid_and_light_offsets_must_fit_the_installed_table(self):
+        from app import studiodesign
+        from track import make_track_folder, songtrack, songwet
+        paths = {"extension/"+key: data for key, data in studiodesign.files("city").items()}
+        paths["data/surfaces.ini"] = songtrack.surfaces("city")+make_track_folder.PIT_SURFACE
+        config = "extension/ext_config.ini"
+        paths[config] = studioinstall.static_files()[config]+studiodesign.config("city")
+        paths["data/studio.m2l.json"] = json.dumps(dict(name="Ridge", closed=False, width=9, version=1,
+                                                       nodes=[{}, {}], fastDesign={"world": "city"}))
+        table = songwet.glints([[12, 8, 24, .7, .5, 1]])
+        spec = json.loads(table["map2lap_glints.json"]) | dict(width=9, tile=16, dampness=1)
+        grid, image = "extension/map2lap_glints.json", "extension/map2lap_glints.png"
+        paths[grid] = json.dumps(spec)
+        paths[image] = table["map2lap_glints.png"]
+        for name, bad in [(image, b"wrong"), (image, songwet.glints([])["map2lap_glints.png"]),
+                          (grid, json.dumps(spec | dict(grid=[0, 0, 8000, 8000]))),
+                          (grid, json.dumps(spec | dict(size=[0, 0, 0, 0]))), (grid, json.dumps(spec | dict(lua="file")))]:
+            with self.subTest(path=name), self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(scenery=True, **(paths | {name: bad})))
+        result = studioinstall.install(self.ac, *self.archive(scenery=True, **paths))
+        self.assertEqual((self.tracks / result["name"] / image).read_bytes(), paths[image])
+
     def test_cells_can_only_request_numeric_animation_and_light_parameters(self):
         row = [0, 0, 0, 0, 300, [[1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 5]]]
         motion, light = [2, 6, 1, 0, 0, 0, 0, .6, 0], [4, 1, .6, .3, 18]
         studioinstall._check_cells([[*row, {"motion": motion, "light": light}]], {0})
+        studioinstall._check_cells([[*row, {"room": [3, 0, 0, .35, -1.5]}]], {0})
+        studioinstall._check_cells([[*row, {"light": light, "offset": [-1, 7.5, 0]}]], {0})
+        for bad in ([1, "lamp", 0], [1, 2], [1, 0, 500]):
+            with self.assertRaises(ValueError):
+                studioinstall._check_cells([[*row, {"light": light, "offset": bad}]], {0})
+        for bad in (["path", 1, 0, 0, 0], [1, -3, 0, 0, 0], [1, 0, 1, 1, 1e5], [True, 1, 1, 1, 1]):
+            with self.assertRaises(ValueError):
+                studioinstall._check_cells([[*row, {"room": bad}]], {0})
         for fx in ({"script": "custom"}, {"motion": motion[:6]}, {"light": [4, 1, 1, 1, -6]},
                    {"motion": [7, *motion[1:]]}, {"light": [1, True, 2, 3, 4]}, {"motion": [2, 0, *motion[2:]]}):
             with self.subTest(fx=fx), self.assertRaises(ValueError):

@@ -153,7 +153,8 @@ export async function textures(scene:Scene,kit:Kit,ac:boolean) {
       for (const key of Object.values(shader(material).maps)) {
         if (result.has(key)) continue;
         result.set(key,key==="flat_normal" ? maskPng(1,1,Uint8Array.of(128,128,255,255))
-          : await sheet(kit.sheets[key],!ac && key===material.normalMap,!!tint && key===material.layers?.tiles[0].texture));
+          : await sheet(kit.sheets[key===material.texture ? material.source ?? key : key],
+            !ac && key===material.normalMap,!!tint && key===material.layers?.tiles[0].texture));
       }
       continue;
     }
@@ -164,7 +165,7 @@ export async function textures(scene:Scene,kit:Kit,ac:boolean) {
     } else if (key==="lens") {
       result.set(key,maskPng(1,1,Uint8Array.of(70,8,8,255)));
     } else if (material.texture) {
-      result.set(key,await sheet(kit.sheets[key],false,!!tint));
+      result.set(key,await sheet(kit.sheets[material.source ?? key],false,!!tint));
     } else if (ac) {
       const g=canvas(4,4);
       const rgb=material.colour!.slice(0,3).map(v=>Math.round(255*Math.pow(v,1/2.2)));

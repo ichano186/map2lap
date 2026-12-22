@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import {daylight} from "./studioAtlas";
+import {lighting} from "./studioAtlas";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import type {Vec} from "../../studio/curves";
 import type {Ribbon} from "../../studio/road";
@@ -106,9 +106,10 @@ function paintCourse(geometry:THREE.BufferGeometry, surface:Ribbon, selected:num
 
 /** Plan metres become XZ. Adjacent sections duplicate the seam so selection has a clean end. Pure. */
 export function courseGeometry(surface:Ribbon, selected:number, paint?:HeightPaint) {
-  const {position,normal,uv,indices,ends}=roadMesh(surface,EXTRA_PREVIEW_ROWS);
+  const {position,normal,uv,indices,ends,stations}=roadMesh(surface,EXTRA_PREVIEW_ROWS);
   const geometry=new THREE.BufferGeometry();
   geometry.userData.ends=ends;
+  geometry.userData.stations=stations;
   geometry.setAttribute("position",new THREE.BufferAttribute(position,3));
   geometry.setAttribute("color",new THREE.BufferAttribute(new Uint8Array(position.length),3,true));
   geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
@@ -200,9 +201,9 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
     polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
   const edges = new THREE.LineSegments(new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.84}));
-  const course = new THREE.Mesh<THREE.BufferGeometry,THREE.Material>(new THREE.BufferGeometry(),asphalt);
+  const course = new THREE.Mesh<THREE.BufferGeometry,THREE.Material|THREE.Material[]>(new THREE.BufferGeometry(),asphalt);
   function roadMaterial() {
-    course.material=current?.extrema ? heightPaint : land?.road ?? asphalt;
+    course.material=current?.extrema ? heightPaint : land?.road(course.geometry) ?? asphalt;
   }
   const guide = new THREE.Mesh(new THREE.BufferGeometry(),asphalt);
   const shade = new THREE.Mesh(guide.geometry,new THREE.MeshBasicMaterial({
@@ -213,7 +214,9 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   marker.visible=false;
   const layout=new THREE.Group();
   layout.add(ground,course,edges,shade,marker,net);
-  scene.add(...daylight(),layout);
+  let dark=false,lights=lighting();
+  const nightSky=new THREE.Color(0x080f20);
+  scene.add(...lights,layout);
   let current: {surface:Ribbon;selected:number;extrema:Extrema|null} | null = null;
   let focus:Pin|null = null;
   const screen = (pin?: Pin|null) => {
@@ -229,7 +232,8 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   function draw() {
     pending=undefined;
     if (animation!==undefined) { window.clearTimeout(animation); animation=undefined; }
-    scene.background=plan ? null : land?.sky ?? null;
+    scene.background=plan ? null : land?.sky ?? (dark ? nightSky : null);
+    scene.backgroundIntensity=dark ? .13 : 1;
     if (plan) {
       // Match the SVG's pan and pixel scale exactly. The SVG keeps all point and curve hit tests.
       const {x,y,zoom}=plan;
@@ -334,11 +338,11 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
     const paint:HeightPaint|undefined = extrema ? {min:extrema.low.h,max:extrema.high.h,
       colours:[colour("low"),colour("mid"),colour("high")]} : undefined;
     net.material.uniforms.ink.value.set(css.getPropertyValue("--accent").trim());
-    roadMaterial();
     if (changed) {
       course.geometry.dispose();
       course.geometry=courseGeometry(surface,selected,paint);
     } else paintCourse(course.geometry,surface,selected,paint);
+    roadMaterial();
     guide.geometry.dispose();
     guide.geometry=shade.geometry=guideGeometry(surface,selected,!!paint);
     // The finer grid adds internal seams. Outline just the two exterior chords.
@@ -391,6 +395,16 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
   };
   return {
     update,
+    night(value:boolean) {
+      canvas.dataset.night=String(value);
+      if (value===dark) return;
+      dark=value;
+      scene.remove(...lights);
+      lights=lighting(value);
+      scene.add(...lights);
+      land?.night(value);
+      render();
+    },
     rename(name:string) { title=name; land?.rename(name); render(); },
     move(right:number,back:number) {
       if (plan) return;
@@ -428,6 +442,7 @@ export function studioPreview(canvas:HTMLCanvasElement, pick:(station:number)=>v
           },terrainError);
         } catch { terrainError(); return; }
         scene.add(land.group);
+        land.night(dark);
         land.rename(title);
         land.plan(!!plan);
         ground.visible=shade.visible=false;

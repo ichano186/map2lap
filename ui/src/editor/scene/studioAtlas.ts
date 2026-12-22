@@ -1,10 +1,10 @@
 import * as THREE from "three";
 
 /** Shared lighting for the main camera and the off-screen views of the original models. */
-export function daylight() {
-  const sun=new THREE.DirectionalLight(0xfff8ec,2.1);
+export function lighting(night=false) {
+  const sun=new THREE.DirectionalLight(night ? 0x9fadff : 0xfff8ec,night ? .34 : 2.1);
   sun.position.set(-2,4,3);
-  return [sun,new THREE.HemisphereLight(0xe4f6ff,0xd4dedb,2.1)];
+  return [sun,night ? new THREE.HemisphereLight(0xa6c1ff,0x6a7893,.35) : new THREE.HemisphereLight(0xe4f6ff,0xd4dedb,2.1)];
 }
 
 // Eight directions around the object at 0, 30, 60 and 90 degrees above the horizon.
@@ -24,7 +24,7 @@ export function worthCaching(mesh:THREE.InstancedMesh) {
 
 /** Render the full indexed asset into a view atlas once. Preserve the pivot, so a change of
  * view never moves a trunk or the foundation of a house relative to its neighbours. */
-export function studioAtlas(renderer:THREE.WebGLRenderer,source:THREE.InstancedMesh) {
+export function studioAtlas(renderer:THREE.WebGLRenderer,source:THREE.InstancedMesh,night=false) {
   const target=new THREE.WebGLRenderTarget(TILE*COLUMNS,TILE*ROWS,{
     minFilter:THREE.LinearMipmapLinearFilter,generateMipmaps:true,
   });
@@ -33,7 +33,7 @@ export function studioAtlas(renderer:THREE.WebGLRenderer,source:THREE.InstancedM
   camera.position.z=1.5;
   const mesh=new THREE.InstancedMesh(source.geometry,source.material,COLUMNS*ROWS);
   mesh.frustumCulled=false;
-  scene.add(mesh,...daylight());
+  scene.add(mesh,...lighting(night));
   if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
   const {center,radius}=mesh.geometry.boundingSphere!;
   const span=radius*2.15; // Leave an empty border for filtered texture samples.

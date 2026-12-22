@@ -2,7 +2,7 @@ import {expect, test} from "bun:test";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
 import {add, blank, patch, trace, type Layout} from "./layout";
-import {DEFAULT_TERRAIN, type TerrainSettings} from "./landscape";
+import {DEFAULT_TERRAIN,worldDefaults, type TerrainSettings} from "./landscape";
 import {setLevel, profile} from "./profile";
 import {ribbon} from "./road";
 import {terrainSites, shapeTerrain} from "./terrain";
@@ -238,6 +238,83 @@ test("each Desert pump keeps three working parts on the same rotated and scaled 
   }
   const hidden=scenery(sites,mesh,{...design,hidden:["buildings"]},mock);
   expect(hidden).toEqual(items.filter(p=>p.layer!=="buildings"));
+});
+
+function fixtures(world:FastDesign["world"],density=0) {
+  const plan=add(blank(),[{x:0,y:0},{x:2400,y:0}]),path=trace(plan);
+  const surface=ribbon(plan,path,profile(plan,path));
+  const generated={...worldDefaults(world),width:130};
+  const design={...alpine,world,density,generated};
+  const sites=terrainSites(surface,generated.width,design),mesh=shapeTerrain(sites,generated);
+  return {sites,mesh,items:scenery(sites,mesh,design,bank)};
+}
+
+test("City mounts upright sodium lights behind both concrete parapets and clears portals and the pit stand",()=>{
+  const {sites,mesh,items}=fixtures("city");
+  const {spans,pit}=sites.course!,lamps=items.filter(p=>p.key==="sodium");
+  expect(mesh.verges.filter(m=>m.collision && m.name.startsWith("concrete_"))).toHaveLength(2);
+  expect(items.some(p=>p.key==="rail_panel" && p.layer==="barriers")).toBe(false);
+  expect(lamps.length).toBeGreaterThan(18);
+  expect(lamps.every(p=>!spans.some(({from,to})=>p.x>=from-12 && p.x<=to+12))).toBe(true);
+  expect(lamps.every(p=>p.x<=pit!.start || p.x>=pit!.end || p.z<0)).toBe(true);
+  // The stub uses the pole's authored origin. In the actual kit the arm
+  // shifts its bounding box towards the centre of the road.
+  for (const p of lamps) expect(Math.abs(p.z)).toBeCloseTo(5+1.8+.54);
+  const pairs=lamps.slice(1).map((b,i)=>({a:lamps[i],b})).filter(({a,b})=>b.x-a.x>0 && b.x-a.x<=36.01);
+  expect(pairs.filter(({a,b})=>a.z*b.z<0).length).toBeGreaterThan(12);
+});
+
+test("the grandstand has a clear footprint with a continuous guard in front of the seats",()=>{
+  const design={...alpine,generated:worldDefaults("alpine"),density:0};
+  const plan=add(blank(),[{x:0,y:0},{x:800,y:0}]),path=trace(plan);
+  const sites=terrainSites(ribbon(plan,path,profile(plan,path)),design.generated.width,design);
+  const models:ModelSizes={...bank,alpine_grandstand:{size:[75.08,14.35,11.315],bottom:-3}};
+  const items=scenery(sites,shapeTerrain(sites,design.generated),design,models);
+  const seats=items.find(p=>p.key==="alpine_grandstand")!;
+  const front=items.filter(p=>p.guard && p.z<0 && Math.abs(seats.x-p.x)<37.54);
+  expect(front.length).toBeGreaterThan(15);
+  for (const p of front) expect(p.z).toBeGreaterThan(seats.z+11.315/2+.5);
+});
+
+test("a long planet route changes barrier styles together, away from the access roads",()=>{
+  const {mesh,sites}=fixtures("alien");
+  const design={...alpine,world:"alien" as const,generated:worldDefaults("alien"),density:0};
+  const items=scenery(sites,mesh,design,{...bank,rail_panel:{size:[4,.875,.31],bottom:-.02}});
+  const panels=items.filter(p=>p.key.startsWith("barriers:alien_") && !p.key.endsWith("_cap"));
+  const kind=(key:string)=>key.split("_")[1];
+  for (const side of [-1,1]) {
+    const row=panels.filter(p=>p.z*side>0);
+    expect(new Set(row.map(p=>kind(p.key))).size).toBe(2);
+    expect(items.some(p=>p.key.endsWith("_cap") && p.z*side>0)).toBe(true);
+  }
+  const same=new Map(panels.filter(p=>p.z<0).map(p=>[p.x,kind(p.key)]));
+  const pairs=panels.filter(p=>p.z>0 && same.has(p.x));
+  expect(pairs.length).toBeGreaterThan(20);
+  expect(pairs.every(p=>kind(p.key)===same.get(p.x))).toBe(true);
+  const {start,end}=sites.course!.pit!;
+  expect(panels.some(p=>p.z>0 && p.x>=start && p.x<=end)).toBe(false);
+  expect(items.some(p=>p.key==="rail_panel" && p.layer==="barriers" && p.x>start && p.x<end)).toBe(true);
+});
+
+test("access rails follow the outside of both banked tapers, rising from the ground and never crossing a pit mouth",()=>{
+  const {sites,items}=fixtures("alpine");
+  const pit=sites.course!.pit!;
+  const access=items.filter(p=>p.key==="streets:alpine" && p.z>0 && p.x>pit.start && p.x<pit.end);
+  expect(access.length).toBeGreaterThan(24);
+  expect(access.every(p=>sites.nearest(p.x,p.z).d>1.1 && sites.nearest(p.x,p.z).d<1.6)).toBe(true);
+  expect(access.filter(p=>p.x<pit.centre).length).toBe(access.filter(p=>p.x>pit.centre).length);
+  expect(Math.min(...access.map(p=>p.pose![5]))).toBeLessThan(.08);
+  expect(Math.max(...access.map(p=>p.pose![5]))).toBeGreaterThan(.97);
+  expect(access.every(p=>p.layer==="barriers")).toBe(true);
+});
+
+test("a Rio clearing keeps its lines of sight with no shop or light pole, even at full density",()=>{
+  const {sites,items}=fixtures("favelas",100);
+  const [grove]=sites.forest;
+  expect(grove.end-grove.start).toBeGreaterThanOrEqual(135);
+  const inGrove=items.filter(p=>p.x>grove.start+8 && p.x<grove.end-8 && Math.abs(p.z)<20);
+  expect(inGrove.some(p=>p.key==="streets:rio_post" || p.layer==="buildings")).toBe(false);
+  expect(inGrove.some(p=>p.layer==="vegetation")).toBe(true);
 });
 
 test("fitted song fixtures follow the road instead of scattering through the two pit mouths",()=>{

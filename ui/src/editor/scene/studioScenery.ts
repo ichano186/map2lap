@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import {animate,effect,type Effect,type Light} from "../../studio/designEffects";
+import {animate,effect,socketPoint,type Effect,type Light} from "../../studio/designEffects";
 import type {InstanceBatch,SceneryPacket} from "../../studio/sceneryBatches";
 import type {DesignLayer} from "../../studio/fastDesign";
 import type {ModelBank,Part} from "../../studio/model";
@@ -43,8 +43,24 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
   const group=new THREE.Group(),paints=studioMaterials();
   const assets=new Map<string,ReturnType<typeof original>>();
   const batches:Batch[]=[],lights:THREE.PointLight[]=[];
-  const bulbs:{distance:number;spec:Light;matrix:Float32Array;k:number}[]=[];
+  const bulbs:{distance:number;spec:Light;matrix:Float32Array;k:number;offset?:number[]}[]=[];
   const frustum=new THREE.Frustum(),projection=new THREE.Matrix4(),sphere=new THREE.Sphere();
+  let dark=false;
+  function night(value:boolean) {
+    if (dark===value) return;
+    dark=value;
+    paints.night(value);
+    // Distant models bake their lighting into a view atlas. Drop only these
+    // views and rebuild lazily, keeping original geometry and matrices.
+    for (const batch of batches) if (batch.cached) {
+      batch.cached.removeFromParent();
+      batch.cached.dispose();
+      batch.cached=undefined;
+      batch.detail.fill(255);
+    }
+    for (const atlas of atlases.values()) atlas.dispose();
+    atlases.clear();
+  }
   const clear=()=>{
     for (const {near,cached} of batches) { near.dispose(); cached?.dispose(); }
     batches.length=0;
@@ -87,7 +103,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
           animate(fx.motion,matrices,k,near.instanceMatrix.array as Float32Array,offset,active ? time : 0);
           moving ||= active;
         }
-        if (fx.light && distance<120) bulbs.push({distance,spec:fx.light,matrix:matrices,k});
+        if (fx.light && distance<120) bulbs.push({distance,spec:fx.light,matrix:matrices,k,offset:fx.offset});
       }
     }
     if (fx.motion) near.instanceMatrix.needsUpdate=true;
@@ -99,7 +115,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
       const bulb=bulbs[i];
       if (!bulb) { lamp.intensity=0; return; }
       const {spec:[height,r,g,b,range],matrix:m,k}=bulb;
-      lamp.position.set(m[k+12]+height*m[k+4],m[k+13]+height*m[k+5],m[k+14]+height*m[k+6]);
+      lamp.position.fromArray(socketPoint(m,k,bulb.offset ?? [0,height,0]));
       lamp.color.setRGB(r,g,b);
       lamp.distance=range;
       lamp.intensity=22;
@@ -130,7 +146,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
           if (!batch.cacheable && extent*pixels<depth) level=0;
           else if (batch.cacheable && extent*pixels<CACHE_PIXELS*depth) {
             if (!batch.cached) {
-              if (!atlases.has(batch.key)) atlases.set(batch.key,studioAtlas(renderer,batch.near));
+              if (!atlases.has(batch.key)) atlases.set(batch.key,studioAtlas(renderer,batch.near,dark));
               batch.cached=instances(batch.key,batch.matrices.length/16,atlases.get(batch.key));
             }
             level=2;
@@ -145,7 +161,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
     return moving;
   }
   return {
-    group,follow,paints,reset,
+    group,follow,paints,reset,night,
     load(models:ModelBank,sheets:Record<string,ImageBitmap>={},sky?:string) {
       paints.load(sheets,sky);
       for (const [key,{parts}] of Object.entries(models)) assets.set(key,original(parts,paints));

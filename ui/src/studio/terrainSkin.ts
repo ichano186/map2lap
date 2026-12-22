@@ -5,7 +5,7 @@ import {noise,smooth} from "./landscape";
 import type {ShapedLand} from "./terrainCliffs";
 
 export interface SurfaceTile {texture:string; metres:number; normal?:string}
-export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean}
+export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:SurfaceTile[]}
 export type RoadKit=Partial<Record<SongDesign,RoadTile>>;
 export interface TerrainSkin {layers:SurfaceTile[]; cliff?:SurfaceTile}
 export type GroundKit=Partial<Record<SongDesign,TerrainSkin>>;

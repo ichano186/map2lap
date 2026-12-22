@@ -9,6 +9,7 @@ import {scenery,terrainSampler,type Placement} from "./scenery";
 import {worldModels,type ModelSizes} from "./sceneryCatalog";
 import {shapeTerrain,terrainSites} from "./terrain";
 import {planetField} from "./worldRelief";
+import {coastalWater} from "./harbour";
 
 const plan=add(blank(),[{x:0,y:0},{x:350,y:0},{x:800,y:0}]);
 const path=trace(plan),road=ribbon(plan,path,profile(plan,path));
@@ -32,7 +33,7 @@ function landscape(world:SongDesign,params:Partial<GeneratedTerrain>={}) {
     expect(matches.every(p=>distance(p)>=near && distance(p)<=far)).toBe(true);
     return matches;
   };
-  return {all,design,sample,group,distance,band,ground:terrainSampler(mesh)};
+  return {all,design,sample,group,distance,band,ground:terrainSampler(mesh),mesh,sites};
 }
 
 test("Space places a tilted belt on both sides beyond the deck and preserves a clear driving corridor",()=>{
@@ -60,6 +61,20 @@ test("increasing Space density extends the asteroid belt without rolling another
   expect(full.length).toBeGreaterThan(rich.length);
   expect(rich.slice(0,base.length)).toEqual(base);
   expect(full.slice(0,rich.length)).toEqual(rich);
+});
+
+test("the Space barrier follows the outer pit mouths even with the neon rim hidden",()=>{
+  const generated=worldDefaults("space");
+  for (const hidden of [[],["edges"]] as const) {
+    const design={...DEFAULT_DESIGN,world:"space",density:0,generated,hidden:[...hidden]} satisfies FastDesign;
+    const sites=terrainSites(road,generated.width,design),pit=sites.course!.pit!;
+    const models:ModelSizes={...bank,rail_twin:{size:[4,1,.4],bottom:0},rail_panel:{size:[4,.875,.31],bottom:-.02}};
+    const items=scenery(sites,shapeTerrain(sites,generated),design,models);
+    const ramps=items.filter(({x,z,guard})=>guard && z>5 && x>pit.start && x<pit.end);
+    expect(ramps.some(p=>p.z>27 && p.x<pit.centre)).toBe(true);
+    expect(ramps.some(p=>p.z>27 && p.x>pit.centre)).toBe(true);
+    expect(ramps.every(p=>sites.nearest(p.x,p.z).d>.5)).toBe(true);
+  }
 });
 
 test("City puts a street front ahead of a rectilinear skyline of taller blocks",()=>{
@@ -214,6 +229,29 @@ test("a short Morro house keeps most of its facade above the uphill bank and bot
   expect(buried).toBe(0);
 });
 
+test("the medina carves a sheltered shore before placing boats, houses and trees",()=>{
+  const {mesh,sites,ground,group,all,sample}=landscape("morocco");
+  const bay=mesh.bay!;
+  expect(bay).toBeDefined();
+  const water=mesh.verges.find(m=>m.name==="morocco_bay_open")!;
+  expect(water.collision).toBe(false);
+  expect(water.parts[0].material.name).toBe("morocco_water");
+  const clipped=coastalWater(bay,mesh).parts[0],{x0,z0,x1,z1}=sites.bounds;
+  expect(clipped.position.length).toBeGreaterThan(290);
+  for (let i=0;i<clipped.position.length;i+=3) {
+    const x=clipped.position[i],z=clipped.position[i+2];
+    expect(x>=x0-.01 && x<=x1+.01 && z>=z0-.01 && z<=z1+.01).toBe(true);
+  }
+  const boats=group(/^medina:boat$/);
+  expect(boats).toHaveLength(11);
+  expect(boats.every(p=>p.h===bay.level && ground(p.x,p.z)!<p.h-.25)).toBe(true);
+  expect(sample({hidden:["props"]}).some(p=>p.key==="medina:boat")).toBe(false);
+  expect(sites.points.every(p=>Math.hypot(p.x-bay.x,p.z-bay.z)>260)).toBe(true);
+  expect(all.filter(p=>p.key!=="medina:boat").every(p=>Math.hypot(p.x-bay.x,p.z-bay.z)>200)).toBe(true);
+  expect(landscape("morocco",{width:250}).mesh.bay).toBeUndefined();
+  expect(landscape("morocco",{relief:0}).mesh.bay).toBeUndefined();
+});
+
 test("the medina has a second row and market stalls grouped at shopfronts, with open groves beyond",()=>{
   const {band,distance,all}=landscape("morocco");
   const keys=new Set([...medina.warm,...medina.cool].map(k=>"medina:"+k));
@@ -282,6 +320,7 @@ test("Jungle separates the near villages, forest floor and higher tree line",()=
   band(/^jungle:grass$/,57,96);
   band(/^jungle:banyan$/,92,158);
   band(/^jungle:grove$/,156,520);
+  band(/^jungle:ridge$/,146,392);
 });
 
 test("Ocean puts kelp on shallow reefs and turns a school together above the seabed",()=>{

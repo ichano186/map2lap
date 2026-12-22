@@ -1,14 +1,24 @@
 import {modelEffects} from "../designCatalog";
+import {bulbs} from "./songRules.json";
 
 /** Socket-local animation and colour shared by the preview, glTF and the trusted CSP script.
  * Periods divide the 24-second Blender clip. Rotations use a pivot so the bearing stays fixed. */
 export type Motion=[axis:number,period:number,turns:number,swing:number,bob:number,drift:number,
   pivotA:number,pivotB:number,linkage:0|1|2];
 export type Light=[height:number,r:number,g:number,b:number,range:number];
-export interface Effect {motion?:Motion;light?:Light}
+export interface Effect {motion?:Motion;light?:Light;offset?:number[]}
 // The same model keeps its mounting point, animation and light in every world.
 const effects=new Map<string,Effect>();
-for (const {models,...fx} of modelEffects) for (const key of models) effects.set(key,fx as Effect);
+for (const {models,...fx} of modelEffects) for (const key of models) {
+  const offset=(bulbs as Record<string,number[]>)[key];
+  effects.set(key,offset ? {...fx,offset} as Effect : fx as Effect);
+}
+
+/** Project the local socket through all three authored axes. Pure. */
+export function socketPoint(m:Float32Array,k:number,[x,y,z]:number[]) {
+  const at=(i:number)=>m[k+i+12]+x*m[k+i]+y*m[k+i+4]+z*m[k+i+8];
+  return [at(0),at(1),at(2)];
+}
 
 export function effect(key:string) {
   return effects.get(key);

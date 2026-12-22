@@ -91,9 +91,20 @@ from the road edges, including any pit apron, without changing the layout, eleva
   computes the earth layers. The final triangle normals and soil weights control slope and vegetation.
   `planetColours.ts` uses the relief fields to locate salt, molten seams, ice fractures and fungal growth.
   The preview, AC diffuse map and Blender vertex colours combine those tones with the full-sized detail tiles.
+  Runoff uses the original scan at full colour, even when the terrain exporter also needs a pale
+  detail map from the same source for multiplication by the terrain colours.
 - `spaceDeck.ts` follows both verges around the pit and end caps. A separate ring of samples keeps the
   space between parallel stretches open even across long circuits. The hull is visual only.
   `orbitScenery.ts` uses the local deck level to place the belt. Its radius and height control the asteroids.
+- `vergePlan.ts` measures free space along each banked road or pit edge. It tapers the verge at tight
+  inside bends and neighbouring return legs, including across the lap seam. `verges.ts` fills that strip
+  with shoulders, bevelled kerbs, runoff, drains, pavement, walls or the two glowing Space rims.
+  The ground triangulation begins at the outside of the strip. The **Road edges** switch restores the
+  ground to the pavement and retains the placement guides for independent lights and barriers.
+- `streetPaving.ts` assigns granite and repair patches to complete rows of the existing Favelas asphalt.
+  `harbour.ts` finds a clear side of a Morocco road for a bay, checks both road edges and the pit,
+  then shapes its beach before cliff refinement. A short road, narrow terrain or a tight loop may
+  leave no safe site. The preview clips open water to the terrain outline.
 - `alpineScenery.ts` fits farm walls to meadows, livestock to gentle grass and conifers to forest floor.
   `townScenery.ts` fits street fronts to chords of the banked edges. City uses a shared district field for
   the mix of shops and flats and the skyline behind them. Each grid lot is considered once, including
@@ -107,6 +118,10 @@ from the road edges, including any pit apron, without changing the layout, eleva
   A fish school shares a heading and clears the highest terrain or road under it as a group.
   Manual terrain retains its original placement rules.
 - [Shared designs](music.md#shared-designs) supply both choosers, kit roles, dimensions and spacing.
+  The UI build and dev server run `tools/studio_rules.py` before bundling. It reads the Song construction
+  dimensions, Jungle habitat predicates and Ocean planting order, and measures lamp and sign positions
+  on the source models. Keep the generated `songRules.json` with the UI sources. Changes to the shape
+  of a local Song planting table require a matching update to the extractor.
   `sceneryCatalog.ts` expands the authored variants and collects the dependencies for both offline workers.
   `designLayers.ts` groups objects by subject, independently of how they are placed. A cactus on a rocky
   slope still belongs to vegetation. Hidden scenery keeps its reserved space and placement order, so showing a layer
@@ -115,6 +130,9 @@ from the road edges, including any pit apron, without changing the layout, eleva
   `designStructures.ts` places garages, stands, gates and assemblies using those same road frames.
   `designShells.ts` bends the original sections around the road. `designSigns.ts` fits title boards and
   six start lamps. Infrastructure follows edits to the layout. Switching off a pit also closes its terrain cut.
+  `streetEquipment.ts` fits light poles, shared panel runs and tapered pit barriers to the same edge
+  stations. `export/guardWalls.ts` joins the panel ends into smooth two-sided collision surfaces,
+  leaving gaps at tunnel portals and discontinuities in the layout.
 - `scenery.ts` samples the terrain triangles and excludes pavement beds, including at crossings. Rail modules
   follow both banked edges. Buildings need a supported footprint, with deeper foundations for hillside houses
   and a concrete base for City. The Editor's 3D memory setting is shared with Studio.
@@ -131,6 +149,9 @@ from the road edges, including any pit apron, without changing the layout, eleva
   reuses 32 views rendered from the full model with the same materials and lighting. Zooming in switches back to
   the indexed geometry. Small loose props below one pixel can be skipped. Changing worlds releases the previous
   world's WebGL buffers and textures. Terrain shading uses the same ground and cliff scans as export.
+- **Night** changes the 3D view only. `studioLighting.ts` shades house windows and the Morocco surf.
+  `glints.ts` collects visible lamp, tunnel and sign positions for both the preview and AC. The browser
+  samples this table in `studioRoadLights.ts`. Layer visibility affects the table in both formats.
 
 ## Export
 
@@ -147,7 +168,8 @@ starts enabled when the configured AC folder is available.
 - `export/glb.ts` writes self-contained glTF 2.0. Road and terrain have separate meshes. Each placement is a
   node with its own transform and a reference to the shared model mesh. Blender imports these as independent
   objects with linked mesh data. Editing one object's vertices affects every user of that mesh until the
-  object gets its own copy. Animated sockets retain their motion and light sources.
+  object gets its own copy. Animated sockets retain their motion and light sources. Illuminated windows
+  use static emissive materials. The CSP time cycle and game shaders run only in AC.
 - `export/assetto.ts` packages one `content/tracks/m2l_studio_…` folder, including `data/studio.m2l.json`.
   [AC rules](ac-rules.md) apply. The static KN5 contains collision geometry, paint and markers. Lap timing
   starts at the chosen seam. A route reserves space on its own pavement for the grid before the start and
@@ -161,6 +183,13 @@ starts enabled when the configured AC folder is available.
   Rail and tunnel collisions stay in the main KN5 even as scenery streams. `designEffects.ts` evaluates
   the catalogue's animation and light parameters. `app/studiodesign.py` supplies the trusted scripts and assets for each world.
   The export worker derives positions for local effects from the edited layout and retained objects.
+  House cells carry the authored pivot and room template for `map2lap_rooms.lua`. Wet roads share the
+  Song reflection shader through `map2lap_studiowet.lua`, which selects only the Studio driving surface.
+  Morocco uses the water pass from the original surf script. Only the Studio cells load the buildings,
+  boats and window templates.
+  `studiodesign.surfaces` shares the selected Song contact settings with the browser and installer.
+  Studio uses Morocco's sand sound and CSP sand particles on Desert runoff and generated dunes.
+  The manual ground keeps its grass contact. Desert dust plumes follow the placed scree.
 - `POST /api/studio/install` shares the launch and save locks. `app/studioinstall.py` checks the single-folder
   archive, bundled scripts and settings, meshes, markers and map files before publishing a new directory.
   The folder, KN5 and display title receive matching suffixes on a name collision. `app/mytracks.py` treats

@@ -4,12 +4,15 @@ import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
 import type {FastDesign} from "../../studio/fastDesign";
 import type {TerrainOptions} from "../../studio/landscape";
 import {roadFinish} from "./studioMaterials";
+import {roadGroups,type Paving} from "../../studio/streetPaving";
 import type {Ribbon} from "../../studio/road";
 import type {TerrainJob,TerrainMesh,TerrainResult} from "../../studio/terrain.worker";
 import {worlds} from "../../designCatalog";
 import {colours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
 import {studioShells} from "./studioShells";
 import {studioScenery} from "./studioScenery";
+import {studioRoadLights} from "./studioRoadLights";
+import {dampness} from "../../studio/songRules.json";
 
 declare const STUDIO_TERRAIN_WORKER:string;
 
@@ -33,7 +36,7 @@ function grassDetail() {
 /** Warm grass on sunlit slopes, exposed rock on steep cuts and a gravel strip at the shoulder. */
 function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
   return new THREE.ShaderMaterial({
-    uniforms:{detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},
+    uniforms:{detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},night:{value:false},
       palette:{value:colours.plain.map(()=>new THREE.Color())},pattern:{value:0},
       tileCount:{value:0},metres:{value:new THREE.Vector4(1,1,1,1)},wallMetres:{value:0},
       soilR:{value:detail},soilG:{value:detail},soilB:{value:detail},soilA:{value:detail},wall:{value:detail},
@@ -69,6 +72,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
       uniform int pattern;
       uniform vec2 heights;
       uniform bool plan;
+      uniform bool night;
       varying vec3 p;
       varying vec3 n;
       varying float d;
@@ -100,10 +104,11 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
         float gravel=1.-smoothstep(.28,1.35,d+.22*(grain-.5));
         colour=mix(colour,palette[3]*(.8+.24*flecks),gravel);
         if (tileCount>0 && d>=0.) {
-          vec3 soil=texture2D(soilR,p.xz/metres.r).rgb;
+          vec3 soil=sRGBTransferOETF(texture2D(soilR,p.xz/metres.r)).rgb;
           if (tileCount==4) {
-            soil=soil*layers.r+texture2D(soilG,p.xz/metres.g).rgb*layers.g
-              +texture2D(soilB,p.xz/metres.b).rgb*layers.b+texture2D(soilA,p.xz/metres.a).rgb*layers.a;
+            soil=soil*layers.r+sRGBTransferOETF(texture2D(soilG,p.xz/metres.g)).rgb*layers.g
+              +sRGBTransferOETF(texture2D(soilB,p.xz/metres.b)).rgb*layers.b
+              +sRGBTransferOETF(texture2D(soilA,p.xz/metres.a)).rgb*layers.a;
             // DirectX scans encode +U to the right and -V upwards. Keep the same metre scale
             // and weights as the diffuse photos rather than varying the slope material choice.
             vec2 bumps=texture2D(normalR,p.xz/metres.r).rg*layers.r+texture2D(normalG,p.xz/metres.g).rg*layers.g
@@ -129,6 +134,10 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
         float sun=dot(lit,normalize(vec3(-.72,.74,-.45)));
         colour*=vec3(.54,.60,.67)+vec3(.80,.76,.61)*max(0.,sun);
         colour*=1.-texture2D(shade,(p.xz-bounds.xy)/bounds.zw).r;
+        if (night) {
+          vec3 moonlight=colour*vec3(.19,.27,.46);
+          colour=pattern==1 ? mix(moonlight,colour,smoothstep(.22,.55,colour.r-colour.g)) : moonlight;
+        }
         if (plan) {
           float contour=p.y/5.;
           float pixel=max(fwidth(contour),.0001);
@@ -175,19 +184,27 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const scenery=studioScenery(renderer);
   let sky:THREE.Texture|null=null;
   const road=new THREE.MeshPhongMaterial({side:THREE.DoubleSide,polygonOffset:true,polygonOffsetUnits:1});
+  const finishes=[road];
+  const glows=studioRoadLights();
+  glows.bind(road);
+  let sources:TerrainResult["sources"]=[];
+  group.add(glows.bulbs);
+  let streets:Paving[]|undefined;
   const {scans}=scenery.paints;
   const top=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(detail,new THREE.DataTexture()));
   const soil=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
   const lane=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshPhongMaterial({side:THREE.DoubleSide}));
   const shells=studioShells(scenery.paints);
-  group.add(top,soil,lane,scenery.group,shells.group);
+  const verges=studioShells(scenery.paints);
+  group.add(top,soil,lane,scenery.group,shells.group,verges.group);
   group.visible=false;
   type Request={surface:Ribbon;settings:TerrainOptions;memoryGb:number;design?:FastDesign};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
   const layout=(d?:FastDesign)=>d?.roadside ?
-    [d.world,!!d.hidden?.includes("pits"),!!d.hidden?.includes("tunnels"),!!d.hidden?.includes("gates")].join() : undefined;
+    [d.world,!!d.hidden?.includes("pits"),!!d.hidden?.includes("tunnels"),!!d.hidden?.includes("gates"),
+      !!d.hidden?.includes("edges")].join() : undefined;
   function samePlacement(next:Request) {
     return last && last.surface===next.surface && last.settings===next.settings && last.memoryGb===next.memoryGb &&
       last.design?.world===next.design?.world && last.design?.seed===next.design?.seed &&
@@ -198,6 +215,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const {count,trees}=visibleLayers(layers,shadowPixels,hidden);
     top.material.uniforms.shade.value.needsUpdate=true;
     scenery.hide(hidden);
+    verges.hide(hidden);
+    const lights=sources.filter(s=>!s.layer || !hidden?.includes(s.layer)).flatMap(s=>s.lights);
+    const design=last?.design;
+    const wet=design && worlds[design.world].road.wet;
+    glows.update(lights,wet ? design?.world==="favelas" ? dampness : 1 : 0);
+    canvas.dataset.roadLights=String(lights.length);
     canvas.dataset.instances=String(count);
     canvas.dataset.trees=String(trees);
     changed();
@@ -206,6 +229,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const {surface,settings,memoryGb,design}=next;
     const reuse=last && surface===last.surface && last.settings.width===settings.width &&
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
+      (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
     const guide=reuse ? undefined : {parts:surface.parts,length:surface.length};
     worker.postMessage({surface:guide,settings,memoryGb,design} satisfies TerrainJob);
@@ -217,9 +241,14 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     // The worker sends each model once. Retain the assets even when a newer edit supersedes this frame.
     if (data.reset) {
       shells.clear();
+      verges.clear();
       scenery.reset(last?.design?.world);
     }
     scenery.load(data.models,data.scans,data.sky);
+    if (data.verges) {
+      verges.update(data.verges);
+      canvas.dataset.verges=String(data.verges.length);
+    }
     // A queued density edit can reuse this exact shell even if this landscape is superseded.
     if (data.shells) {
       shells.update(data.shells);
@@ -234,6 +263,14 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     sky=data.sky ? scans.get(data.sky) ?? null : null;
     canvas.dataset.sky=data.sky ?? "daylight";
     roadFinish(road,scans,data.road);
+    streets=data.road?.variants ? data.streets : undefined;
+    const variants=streets ? data.road!.variants! : [];
+    while (finishes.length>1+variants.length) finishes.pop()!.dispose();
+    variants.forEach((tile,i)=>{
+      const material=finishes[i+1] ??= new THREE.MeshPhongMaterial({side:THREE.DoubleSide,polygonOffset:true,polygonOffsetUnits:1});
+      glows.bind(material);
+      roadFinish(material,scans,{...tile,wet:data.road?.wet});
+    });
     lane.visible=!!data.lane;
     lane.geometry.dispose();
     lane.geometry=new THREE.BufferGeometry();
@@ -266,7 +303,10 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const normalMaps=[uniforms.normalR,uniforms.normalG,uniforms.normalB,uniforms.normalA];
     [uniforms.soilR,uniforms.soilG,uniforms.soilB,uniforms.soilA].forEach((sampler,i)=>{
       normalMaps[i].value=scans.get(tiles[i]?.normal ?? "") ?? detail;
+      // The runoff shares the exact same diffuse scan. Sample it in linear
+      // space for both materials, then match the terrain palette's display RGB.
       sampler.value=scans.get(tiles[i]?.texture) ?? detail;
+      if (sampler.value!==detail) sampler.value.colorSpace=THREE.SRGBColorSpace;
       uniforms.metres.value.setComponent(i,tiles[i]?.metres ?? 1);
     });
     uniforms.normalWall.value=scans.get(data.skin?.cliff?.normal ?? "") ?? detail;
@@ -282,6 +322,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const shade=new THREE.DataTexture(pixels,width,height,THREE.RedFormat);
     shade.magFilter=shade.minFilter=THREE.LinearFilter;
     layers=data.layers;
+    sources=data.sources;
     shadowPixels=pixels;
     uniforms.shade.value=shade;
     scenery.place(data.packet);
@@ -299,8 +340,24 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   worker.onerror=failed;
   return {
     group,top,follow:scenery.follow,rename:scenery.paints.rename,
+    night(value:boolean) {
+      top.material.uniforms.night.value=value;
+      scenery.night(value);
+      glows.night(value);
+    },
     get sky() { return sky; },
-    get road() { return road.map ? road : null; },
+    road(geometry:THREE.BufferGeometry) {
+      const meta=geometry.userData;
+      if (meta.streets!==streets) {
+        geometry.clearGroups();
+        if (streets && meta.stations) for (const {start,count,finish} of roadGroups(meta.stations,meta.ends,streets)) {
+          geometry.addGroup(start,count,finish);
+        }
+        meta.streets=streets;
+      }
+      canvas.dataset.paving=String(new Set(geometry.groups.map(g=>g.materialIndex)).size || 1);
+      return streets ? finishes : road.map ? road : null;
+    },
     plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=!value; },
     update(surface:Ribbon,settings:TerrainOptions,memoryGb:number,design?:FastDesign) {
       const next={surface,settings,memoryGb,design};
@@ -316,19 +373,24 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       delete canvas.dataset.design;
       delete canvas.dataset.sky;
       delete canvas.dataset.shells;
+      delete canvas.dataset.verges;
+      delete canvas.dataset.paving;
       delete canvas.dataset.memoryGb;
       delete canvas.dataset.instances;
       delete canvas.dataset.trees;
+      delete canvas.dataset.roadLights;
+      glows.dispose();
       group.removeFromParent();
       detail.dispose();
       top.material.uniforms.shade.value.dispose();
       shells.clear();
+      verges.clear();
       scenery.dispose();
       top.geometry.dispose();
       top.material.dispose();
       lane.geometry.dispose();
       lane.material.dispose();
-      road.dispose();
+      for (const material of finishes) material.dispose();
       soil.geometry.dispose();
       soil.material.dispose();
     },

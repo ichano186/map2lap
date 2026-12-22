@@ -132,6 +132,7 @@ export function kn5(meshes:Mesh[],textures:Textures,markers:Marker[]=[]) {
       for (const {vertices,indices,sphere} of splitMesh(part,mesh.name)) {
         children[0]++;
         const exact=mesh.name==="nocol_music_sky" || mesh.name==="nocol_aquarium_water" ||
+          mesh.name==="nocol_morocco_bay" || mesh.name==="nocol_morocco_bay_open" ||
           mesh.name.startsWith("KS_START_LIGHT_");
         int(2); string(exact ? mesh.name : mesh.name+"_"+number++); int(0);
         const shadow=mesh.name.startsWith("nocol_studio_") && mesh.name!=="nocol_studio_lines";

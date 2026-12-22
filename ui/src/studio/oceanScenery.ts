@@ -4,14 +4,7 @@ import {SCENERY} from "./sceneryCatalog";
 import {band,plant,population,quota,type WorldScene} from "./scenerySites";
 import type {Placement} from "./scenery";
 
-// Songocean's reef in order of depth. Tall spires are beyond the shallow
-// garden. The last four models are the remains of the undersea installations.
-const reef=[
-  ["spire",34,205,515,1.94],["buttress",23,158,335,1.7],
-  ["kelp",215,51,99,1.44],["seagrass",140,50,78,1.35],["sponge",42,55,93,1.6],
-  ["coral",136,50,94,1.5],["buoys",15,50,86,1.5],["pipes",18,50,79,1.65],
-  ["cable",17,50,89,1.3],["container",12,50,83,1.26],
-] as const;
+import {ocean as reef} from "./songRules.json";
 
 /** Three staggered ranks of reef fish, or the inside of a five metre bait
  * ball for sardines, expressed in the shared heading of the school. Pure. */
@@ -62,11 +55,15 @@ function swimmers(scene:WorldScene) {
 
 export function ocean(scene:WorldScene) {
   const garden=quota(scene,.55),debris=SCENERY.ocean.layers.find(l=>l.kind==="building")!;
-  for (const [role,count,near,far,size] of reef) {
+  for (const {role,count,low:near,high:far,size} of reef) {
+    // The spires frame the full basin. The lower garden grows in separate banks.
+    const phase=Math.PI*(2*scene.roll()-1);
+    const bank=role==="spire" || role==="buttress" ? undefined :
+      (x:number,z:number)=>Math.sin(x/24+phase)+Math.cos(z/36-phase)>-.28;
     const key="ocean:"+role;
     if (role==="kelp" || role==="seagrass") {
-      band(quota(garden,.55),near,far,population(scene,count),p=>plant(garden,key,p,size*(.58+.42*scene.roll()),.75));
-    } else rocks(quota(garden,.34),key,[count,near,far,size]);
+      band(quota(garden,.55),near,far,population(scene,count),p=>(!bank || bank(p.x,p.z)) && plant(garden,key,p,size*(.58+.42*scene.roll()),.75));
+    } else rocks(quota(garden,.34),key,[count,near,far,size],false,bank);
   }
   for (const key of debris.keys) rocks(garden,key,[6,54,180,.94],true);
   band(garden,47,145,population(scene,50),p=>{

@@ -34,6 +34,11 @@ function streets(scene:WorldScene) {
       const role=key.slice(key.indexOf(":")+1);
       const half=village ? rainforest.homes[role as keyof typeof rainforest.homes] : 0;
       const width=Math.max(1,w,2*half)*scale;
+      const {at}=lane.at(s+width/2,0);
+      if (form==="favelas" && scene.sites.forest.some(z=>at>=z.start-width/2 && at<=z.end+width/2)) {
+        s+=width;
+        continue;
+      }
       // Leave space for street furniture in front of homes.
       const offset=scale*d/2+(city ? 4 : 7);
       const p=frontage(lane,s,width,offset);
@@ -150,6 +155,7 @@ function bairros(scene:WorldScene) {
           const edge=Math.min(score(plots[j],at,depth),score(plots[j+1],at,depth));
           if (edge+.5*(roll()-.5)>(i ? 1 : 1.43)) continue;
           const p=lane.at(at,depth),clear=sites.nearest(p.x,p.z).d;
+          if (!i && scene.sites.forest.some(z=>p.at>=z.start && p.at<=z.end)) continue;
           if (clear<(i ? 48 : 16) || clear>settings.width) continue;
           p.yaw=(i ? downhill(scene,p) : p.yaw)+.28*(roll()-.5);
           if (i) morro(scene,keys,p);
@@ -164,6 +170,17 @@ function bairros(scene:WorldScene) {
  * wall for street fittings and keep the tall forest behind the last row. */
 function understory(scene:WorldScene) {
   const {roll,lanes,design,bank}=scene;
+  for (const zone of scene.sites.forest) for (const lane of lanes) {
+    // Alternate small and tall crowns along the openings. The posts and
+    // storefronts resume beyond the same 30 m transition as the gutter.
+    for (let s=zone.start+4;s<zone.end-4 && scene.left()>0;s+=4+4*roll()) {
+      if (roll()>design.density/100) continue;
+      const at=s*lane.length/scene.sites.guide.at(-1)!.s;
+      const [role,low,high]=pick(roll,tijuca.understory),key=treeKey(role);
+      const {size,bottom}=bank[key];
+      plant(scene,key,lane.at(at,8+5*roll()),(low+(high-low)*roll())/(size[1]+bottom),.85);
+    }
+  }
   const count=Math.ceil((lanes[0].length+lanes[1].length)*design.density/100/3.45);
   band(scene,3,48,count,p=>{
     const [role,low,high]=pick(roll,tijuca.understory),key=treeKey(role);

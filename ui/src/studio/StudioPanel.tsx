@@ -94,7 +94,7 @@ function LayerControls({design,apply}:{design:FastDesign;apply:(value:FastDesign
         Roadside
         <OptionSwitch label="Roadside" checked={roadside} onToggle={()=>apply({...design,roadside:!roadside})}/>
       </div>
-      {switches(layers.roadside,!roadside)}
+      {switches(generatedTerrain(design) ? ["edges",...layers.roadside] : layers.roadside,!roadside)}
     </div>
   </>;
 }

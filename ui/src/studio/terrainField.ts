@@ -10,7 +10,7 @@ interface Branch extends Bounds {from:number; to:number; left?:Branch; right?:Br
 
 /** One pair per row. Walk both sides with the pavement to the right, and cap open routes. Pure. */
 export function roadBoundary(surface:RoadGuide,pit?:Pit) {
-  const points:GroundPoint[]=[], edges:Edge[]=[], guide:Row[]=[];
+  const points:GroundPoint[]=[], guide:Row[]=[];
   for (const {rows} of surface.parts) {
     for (let j=points.length ? 1 : 0;j<rows.length;j++) {
       const {left,right,h,rise}=rows[j];
@@ -18,6 +18,12 @@ export function roadBoundary(surface:RoadGuide,pit?:Pit) {
       points.push({x:left.x,z:left.y,h:h+rise},pit ? pitEdge(pit,rows[j]) : {x:right.x,z:right.y,h:h-rise});
     }
   }
+  return {points,guide,...boundary(points)};
+}
+
+/** Reuse the same winding and end caps for the road, pit and outside of the verges. Pure. */
+export function boundary(points:GroundPoint[]) {
+  const edges:Edge[]=[];
   const join=(i:number,j:number)=>{
     const a=points[i], b=points[j], dx=b.x-a.x, dz=b.z-a.z;
     if (dx || dz) edges.push({a,b,dx,dz,length2:dx*dx+dz*dz});
@@ -33,7 +39,7 @@ export function roadBoundary(surface:RoadGuide,pit?:Pit) {
     join(1,0);
     join(last,last+1);
   }
-  return {points,edges,open,guide};
+  return {edges,open};
 }
 
 /** A hierarchy over successive stretches prunes distant bends even on very long, narrow routes. Pure. */

@@ -5,7 +5,7 @@ import type {ShellKit} from "./designShells";
 import type {InstanceCell} from "./sceneryBatches";
 
 export interface Kit {
-  models:Record<string,ModelSize & {parts:PackedPart[]}>;
+  models:Record<string,ModelSize & {parts:PackedPart[];windows?:PackedPart & {id:number}}>;
   sheets:Record<string,Blob>;
   ground?:GroundKit;
   roads?:RoadKit;
@@ -16,13 +16,22 @@ export type ModelBank=Record<string,{parts:Part[]}>;
 
 export interface Paint {
   name:string; colour?:number[]; texture?:string; cutout?:boolean; transparent?:boolean; normalMap?:string; wet?:boolean; emissive?:number[];
+  /** One source sheet can supply the original roadside colour and a neutral terrain detail. */
+  source?:string;
+  openSea?:boolean;
   layers?:{width:number;height:number;tiles:SurfaceTile[]};
 }
 export interface Part {
   position:Float32Array; normal:Float32Array; uv:Float32Array; indices:Uint32Array; material:Paint;
   tangent?:Float32Array; weights?:Float32Array; tint?:Uint8Array;
 }
-export interface Mesh {name:string; parts:Part[]; matrices?:Float32Array; cells?:InstanceCell[]; barrier?:boolean; collision?:boolean}
+export type Surface="road"|"kerb"|"grass"|"gravel";
+export interface Mesh {
+  name:string; parts:Part[]; matrices?:Float32Array; cells?:InstanceCell[];
+  windows?:{id:number;origin:number[]};
+  reflections?:number[][];
+  barrier?:boolean; collision?:boolean; surface?:Surface;
+}
 export interface PackedPart extends Paint {vertices:number; data:string}
 export function decodeBytes(data:string) {
   const raw=atob(data), bytes=new Uint8Array(raw.length);
@@ -55,10 +64,38 @@ function podium():Part {
     material:{name:"Foundation",colour:[.26,.23,.21,1]}};
 }
 
+/** Blender has no simulation clock. Keep a stable selection of lit panes
+ * on one independently editable emissive material per type of light. Pure. */
+function litRooms(part:Part,rio:boolean,id:number):Part[] {
+  const warm:number[]=[],cool:number[]=[];
+  const seed=1+(id*73+(id*id%101)*31)%256;
+  for (let k=0;k<part.indices.length;k+=3) {
+    const room=Math.floor(part.uv[2*part.indices[k]]);
+    const h=((room+7)*seed+(room*room+11)*13)%257;
+    if (h>=(rio ? 51 : 90)) continue;
+    const target=rio && h%5===1 ? cool : warm;
+    target.push(part.indices[k],part.indices[k+1],part.indices[k+2]);
+  }
+  const result:Part[]=[];
+  for (const list of [warm,cool]) if (list.length) {
+    const emissive=list===warm ? [1,.58,.24] : [.62,.85,1];
+    result.push({...part,indices:Uint32Array.from(list),material:{
+      name:list===warm ? "Warm windows" : "Cool windows",colour:[.09,.07,.05,1],emissive,
+    }});
+  }
+  return result;
+}
+
 /** Preview, Blender and AC use one original indexed mesh and material set per model. Pure. */
-export function modelParts(kit:Kit,key:string) {
+export function modelParts(kit:Kit,key:string,format:"ac"|"glb"|"preview"="ac") {
   if (!key) return [podium()];
   const parts=kit.models[key].parts.map(decode);
+  const glass=kit.models[key].windows;
+  if (glass && format!=="ac") {
+    const pane=decode(glass);
+    if (format==="preview") parts.push(pane);
+    else parts.push(...litRooms(pane,key.startsWith("favelas:"),glass.id));
+  }
   if (key==="alpine_grandstand") for (const part of parts) {
     if (part.material.name==="banner") part.material={name:"Grandstand",texture:"title_stand"};
   }

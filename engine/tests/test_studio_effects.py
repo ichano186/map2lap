@@ -11,6 +11,52 @@ from app import studiodesign
 
 
 class StudioEffects(unittest.TestCase):
+    def test_sand_is_shared_by_the_dunes_and_the_medina_only(self):
+        from track import make_track_folder, songtrack
+        bundle = studiodesign.bundle()
+        surfaces = {world: b64decode(bundle["assets"][recipe["surfaces"]]).decode()
+                    for world, recipe in bundle["worlds"].items()}
+        for world, text in surfaces.items():
+            sandy = world in {"desert", "morocco"}
+            self.assertEqual("WAV=sand.wav" in text, sandy)
+            self.assertEqual("_EXT_SURFACE_TYPE=SAND" in text, sandy)
+            self.assertEqual(text, songtrack.surfaces("morocco" if sandy else world)+make_track_folder.PIT_SURFACE)
+            self.assertNotIn("KEY=WALL", text)
+        self.assertEqual(bundle["worlds"]["morocco"]["surfaces"], bundle["worlds"]["desert"]["surfaces"])
+
+    def test_only_wet_songs_use_the_wet_shader_with_studio_asphalt(self):
+        for world in studiodesign.SCRIPTS:
+            wet = world in {"city", "ice", "ocean", "favelas"}
+            files = studiodesign.files(world)
+            self.assertEqual("SCRIPT=map2lap_studiowet.lua" in studiodesign.config(world), wet)
+            self.assertEqual("map2lap_studiowet.lua" in files, wet)
+            if wet:
+                self.assertEqual(files["map2lap_wet.hlsl"], (ROOT / "src/track/map2lap_wet.hlsl").read_bytes())
+
+    def test_towns_keep_songs_shared_room_templates_and_original_night_pass(self):
+        for world, example in (("morocco", "kasbah"), ("favelas", "casa1")):
+            files = studiodesign.files(world)
+            self.assertEqual(files["map2lap_rooms.lua"], (ROOT / "src/track/map2lap_rooms.lua").read_bytes())
+            self.assertEqual(files["map2lap_rooms.kn5"][:6], b"sc6969")
+            windows = json.loads(files["map2lap_rooms.json"])
+            self.assertTrue(windows[example])
+            self.assertNotIn("scooter", windows)
+            self.assertNotIn("map2lap_"+world+".kn5", files)
+        self.assertNotIn("map2lap_rooms.lua", studiodesign.files("alpine"))
+
+    def test_morocco_uses_the_original_surf_shader_without_a_second_scenery_library(self):
+        fixed = studiodesign.files("morocco")
+        song = (ROOT / "src/track/map2lap_morocco.lua").read_bytes()
+        script = fixed["map2lap_morocco.lua"]
+        self.assertTrue(script.endswith(song[song.index(b"local sea, clock"):]))
+        self.assertNotIn(b"map2lap_rooms", script)
+        self.assertNotIn(b"map2lap_morocco.kn5", script)
+        self.assertNotIn("map2lap_morocco.json", fixed)
+        self.assertNotIn("map2lap_morocco.kn5", fixed)
+        config = studiodesign.config("morocco")
+        self.assertIn("SCRIPT=map2lap_morocco.lua", config)
+        self.assertIn("Materials = studio_?_morocco_water", config)
+
     def test_world_files_share_the_original_scripts_and_only_select_matching_effects(self):
         pack = studiodesign.bundle()
         self.assertEqual(len(pack["worlds"]), 11)

@@ -1,6 +1,8 @@
 import {apron} from "./designCourse";
+import {coastalWater} from "./harbour";
 import {fitted,type Shell} from "./designShells";
-import type {FastDesign} from "./fastDesign";
+import type {DesignLayer,FastDesign} from "./fastDesign";
+import {reflectionLights} from "./glints";
 import type {TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {previewCapacity, scenery} from "./scenery";
@@ -14,15 +16,18 @@ import {workerKit,type StudioPacks} from "./workerKit";
 const library=workerKit<Kit>();
 
 export interface TerrainJob {surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign}
-export type TerrainMesh = ReturnType<typeof shapeTerrain>;
+type Ground = ReturnType<typeof shapeTerrain>;
+export type TerrainMesh = Omit<Ground,"verges"> & {verges?:Shell[]};
 export type TerrainResult = TerrainMesh & ReturnType<typeof previewLayers> & {
+  sources:{layer?:DesignLayer;lights:number[][]}[];
   models:ModelBank; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Record<string,ImageBitmap>;
-  shells?:Shell[]; lane?:ReturnType<typeof apron>};
+  shells?:Shell[]; lane?:ReturnType<typeof apron>; streets?:TerrainSites["streets"]};
 
 let sites:TerrainSites | undefined;
-let cached:{key:string;mesh:TerrainMesh}|undefined;
+let cached:{key:string;mesh:Ground}|undefined;
 const sentModels=new Set<string>(),sentSheets=new Set<string>();
 let world:FastDesign["world"]|undefined;
+let fixedLights:number[][]=[];
 
 async function generate({surface,settings,memoryGb,design}:TerrainJob) {
   const kit=await library();
@@ -35,21 +40,31 @@ async function generate({surface,settings,memoryGb,design}:TerrainJob) {
     world=design?.world;
   }
   if (surface) sites=terrainSites(surface,settings.width,design);
-  const course=sites!.course;
+  const {course,streets}=sites!;
   const shells=surface ? fitted(course,sections) : undefined;
   const lane=course?.pit ? apron(course.guide,course.pit) : undefined;
   const road=design && roads?.[design.world];
   const skin=design && ground?.[design.world];
   // Shuffling the objects, density or roadside must not recarve a mountain pass.
   const key=JSON.stringify([settings,!!skin?.cliff,skin?.layers.length]);
+  const previous=cached;
   if (surface || cached?.key!==key) {
     cached={mesh:shapeTerrain(sites!,settings,skin),key};
   }
   const {mesh}=cached;
+  const verges=previous!==cached ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
+    ? coastalWater(mesh.bay,mesh) : v) : undefined;
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
   const items=design ? scenery(sites!,mesh,{...design,hidden:undefined},bank,previewCapacity(memoryGb,sites!,mesh,skin,road)) : [];
   const {packet,shadows,layers}=previewLayers(items,bank,sites!.bounds);
+  if (shells) fixedLights=reflectionLights(shells,course);
+  const sources:TerrainResult["sources"]=fixedLights.length ? [{layer:"tunnels",lights:fixedLights}] : [];
+  for (const {key:name,layer,matrices} of packet.batches) {
+    const parts=name==="tunnel_lit:glass" ? modelParts(kit,name) : [];
+    const lights=reflectionLights([{name,matrices,parts}]);
+    if (lights.length) sources.push({layer,lights});
+  }
   const models:ModelBank={};
   const sky=panorama(design?.world);
   const needed=new Set<string>();
@@ -60,6 +75,7 @@ async function generate({surface,settings,memoryGb,design}:TerrainJob) {
   if (lane) { request("pit"); request("pit_nm"); }
   request(road?.texture);
   request(road?.normal);
+  if (streets) for (const tile of road?.variants ?? []) { request(tile.texture); request(tile.normal); }
   for (const tile of skin?.layers ?? []) { request(tile.texture); request(tile.normal); }
   request(skin?.cliff?.texture);
   request(skin?.cliff?.normal);
@@ -75,8 +91,14 @@ async function generate({surface,settings,memoryGb,design}:TerrainJob) {
     }
   }
   for (const {parts} of shells ?? []) geometry(parts);
+  // The cached strips support future placements. Copy only on a terrain
+  // change and keep the worker's buffers attached when posting the result.
+  for (const {parts} of verges ?? []) for (const {material} of parts) {
+    request(material.texture);
+    request(material.normalMap);
+  }
   for (const {key} of packet.batches) if (!sentModels.has(key)) {
-    const parts=modelParts(kit,key);
+    const parts=modelParts(kit,key,"preview");
     geometry(parts);
     models[key]={parts};
   }
@@ -90,7 +112,7 @@ async function generate({surface,settings,memoryGb,design}:TerrainJob) {
   }));
   for (const key of Object.keys(models)) sentModels.add(key);
   for (const key of needed) sentSheets.add(key);
-  self.postMessage({...mesh,packet,shadows,layers,models,reset,skin,road,sky,lane,scans,shells} satisfies TerrainResult,{transfer});
+  self.postMessage({...mesh,streets,verges,packet,shadows,layers,models,reset,skin,road,sky,lane,scans,shells,sources} satisfies TerrainResult,{transfer});
 }
 
 self.onmessage=({data}:MessageEvent<TerrainJob|StudioPacks>)=>{

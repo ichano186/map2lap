@@ -28,6 +28,7 @@ REGION = re.compile(r"extension/map2lap_studio_([1-9][0-9]{0,5})\.json")
 SIGNALS = {f"KS_START_LIGHT_{i}" for i in range(6)}
 LIGHTS = "data/startinglights.ini"
 MODEL = re.compile(r"nocol_studio_([0-9]+)_[0-9]+")
+GLINTS = {"extension/map2lap_glints.json", "extension/map2lap_glints.png"}
 
 
 def static_files():
@@ -59,6 +60,7 @@ def _bundle(archive):
             config = "extension/ext_config.ini"
             base = fixed[config] if placed else b""
             fixed[config] = base+studiodesign.config(world).encode("utf-8")
+            fixed["data/surfaces.ini"] = studiodesign.surfaces(world)
             visuals.add(config)
             for name, data in studiodesign.files(world).items():
                 path = "extension/"+name
@@ -66,6 +68,8 @@ def _bundle(archive):
                 visuals.add(path)
             if world in studiodesign.SOURCES:
                 visuals.add("extension/"+studiodesign.SOURCES[world])
+            if world in studiodesign.WET:
+                visuals.update(GLINTS)
         break
     return fixed, visuals
 
@@ -94,7 +98,7 @@ def _unpack(archive, stage):
             if entry.file_size != len(expected) or archive.read(entry) != expected:
                 raise ValueError("A bundled Studio file was modified. Refresh Map2Lap and export again.")
             dest.write_bytes(expected)
-        elif path in visuals:
+        elif path in visuals and path not in GLINTS:
             if entry.file_size > 16*1024**2:
                 raise ValueError("Studio effect list is too large.")
             data = archive.read(entry)
@@ -106,7 +110,42 @@ def _unpack(archive, stage):
     required = SCENERY if regions or (seen - visuals) & SCENERY else set()
     if not name or seen - regions != FILES | {name+".kn5"} | required | visuals:
         raise ValueError("The Studio track is incomplete.")
+    if GLINTS <= visuals:
+        _check_glints(stage / "extension")
     return name
+
+
+def _check_glints(ext):
+    """Check all offsets read by the wet road shader before publishing the PNG."""
+    spec = ext / "map2lap_glints.json"
+    if spec.stat().st_size > 1024:
+        raise ValueError("Invalid Studio reflection settings.")
+    data = json.loads(spec.read_bytes())
+    if not (isinstance(data, dict) and set(data) == {"grid", "size", "width", "tile", "dampness"}
+            and all(isinstance(data[k], list) and len(data[k]) == 4 and _numbers(data[k]) for k in ("grid", "size"))
+            and _numbers([data["width"], data["tile"], data["dampness"]])
+            and 0 < data["width"] <= 1000 and 0 < data["tile"] <= 1000 and 0 <= data["dampness"] <= 1):
+        raise ValueError("Invalid Studio reflection settings.")
+    x, z, width, height = data["grid"]
+    step, reach, low, span = data["size"]
+    if not (type(width) is type(height) is int and min(width, height) >= 1 and width*height < 2**24
+            and step >= 24 and reach == 38 and span >= 1 and max(abs(x), abs(z), abs(low), step, span) < 1e7):
+        raise ValueError("Invalid Studio reflection grid.")
+    try:
+        with Image.open(ext / "map2lap_glints.png", formats=("PNG",)) as image:
+            if image.mode != "RGB" or image.width != 2048 or not 1 <= image.height <= 8192:
+                raise ValueError("Invalid Studio reflection texture.")
+            pixels = np.asarray(image).reshape(-1, 3)
+    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid Studio reflection texture.") from exc
+    count = width*height+1
+    offsets = pixels[:count] @ np.array([1, 256, 65536], dtype=np.int32)
+    # Each entry occupies three texels. Guard the shader loop from an
+    # oversized cell as well as indices pointing outside its own table.
+    delta = np.diff(offsets)
+    if (len(offsets) != count or offsets[0] != count or offsets[-1] > len(pixels)
+            or np.any(delta < 0) or np.any(delta % 3) or np.any(delta > 3*4096)):
+        raise ValueError("Invalid Studio reflection offsets.")
 
 
 def _check_meshes(path, scenery=False):
@@ -115,7 +154,7 @@ def _check_meshes(path, scenery=False):
     names = set()
     for mesh in data["meshes"]:
         name = mesh["name"]
-        allowed = name in SIGNALS or name.startswith(("1ROAD_", "1PIT_", "1GRASS_", "1WALL_", "nocol_"))
+        allowed = name in SIGNALS or name.startswith(("1ROAD_", "1PIT_", "1GRASS_", "1GRAVEL_", "1KERB_", "1WALL_", "nocol_"))
         if not (MODEL.fullmatch(name) if scenery else allowed):
             raise ValueError("Unknown Studio mesh.")
         if not (0 < mesh["vertices"] <= 65535 and mesh["indices"] > 0 and mesh["indices"] % 3 == 0
@@ -149,9 +188,20 @@ def _numbers(values):
 
 
 def _effect(fx):
-    """Only numeric motion and light values enter the local visibility script. Pure."""
-    if not isinstance(fx, dict) or not fx or set(fx) - {"light", "motion"}:
+    """Only numeric motion, light and template coordinates enter the local visibility script. Pure."""
+    if not isinstance(fx, dict) or not fx or set(fx) - {"light", "motion", "room", "offset"}:
         return False
+    if "offset" in fx:
+        p = fx["offset"]
+        if not ("light" in fx and isinstance(p, list) and len(p) == 3 and _numbers(p) and max(map(abs, p)) <= 100):
+            return False
+    if "room" in fx:
+        r = fx["room"]
+        # A template ordinal and a stable house number, followed by its
+        # local pivot. No filenames or user-supplied mesh filters.
+        if not (isinstance(r, list) and len(r) == 5 and _numbers(r) and type(r[0]) is type(r[1]) is int
+                and 0 < r[0] <= 65535 and 0 <= r[1] < 2**31 and max(map(abs, r[2:])) <= 1000):
+            return False
     if "motion" in fx:
         m = fx["motion"]
         if not (isinstance(m, list) and len(m) == 9 and _numbers(m) and m[0] in (0, 1, 2)

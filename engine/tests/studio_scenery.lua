@@ -2,21 +2,34 @@
 script = {}
 io.relative = function(path) return path end
 io.load = function(path) return path end
+io.fileExists = function(path) return path=='map2lap_rooms.json' end
 local function row(x,y,z) return {1,.1,0, 0,1,0, 0,0,2, x,y,z} end
 local forest = {}
 for i=1,70 do forest[i] = row(i,0,270) end
 local pages = {0,0}
 JSON = {parse=function(path)
+  if path=='map2lap_rooms.json' then return {morro0={},casa0={}} end
   if path=='map2lap_studio.json' then return {{0,0,800},{0,2048,600}} end
   local page = tonumber(path:match('map2lap_studio_(%d+)%.json'))
   pages[page] = pages[page]+1
   if page==1 then
-    return {{0,0,0,0,360,{row(1,2,3),row(4,5,6)}, {motion={2,4,1,0,0,0,0,0,0},light={4,1,.6,.35,18}}}, {2,0,0,270,500,forest}}
+    return {{0,0,0,0,360,{row(1,2,3),row(4,5,6)}, {motion={2,4,1,0,0,0,0,0,0},light={4,1,.6,.35,18}}},
+      {2,0,0,270,500,forest,{room={2,10,1,.5,-2}}}}
   end
   return {{5,0,0,2200,400,{row(8,9,2200)},{motion={2,8,0,0,0,0,0,0,2}}}}
 end}
 local function vec() return {set=function(p,x,y,z) p.x,p.y,p.z=x,y,z end} end
 local sim = {cameraPosition=vec()}
+mat4x4={identity=function() return {side=vec(),up=vec(),look=vec(),position=vec()} end}
+local rooms,frames,drawn
+package.relative=function(path) return path end
+package.preload.map2lap_rooms=function()
+  return function(rows,items,rio)
+    assert(rio)
+    rooms,frames=rows,items
+    return {draw=function() drawn=true end,update=function(p) assert(p==sim.cameraPosition) end}
+  end
+end
 local visible, count, root = {}, 0, {}
 function root:createNode(id)
   local m={side=vec(),up=vec(),look=vec(),position=vec()}
@@ -55,10 +68,15 @@ assert(math.abs(first.side.x-1)<1e-6 and math.abs(first.side.y-.1)<1e-6, 'return
 sim.cameraPosition:set(0,0,12)
 for i=1,10 do script.update() end
 assert(count==72, 'continue partially loaded cells after a camera move')
+script.draw3D()
+assert(drawn and rooms[11][1]=='morro0')
+assert(math.abs(rooms[11][3]+.6)<1e-5 and frames[11].frame.position.z==274, 'room origin follows all three model axes')
+assert(visible.M2L_STUDIO_1_2_1.position.z==270, 'keep the house transform')
 assert(pages[1]==1)
 sim.cameraPosition:set(0,0,-380)
 script.update()
 assert(count==2, 'release a remote cell inside the same region and retain the nearer one in the margin')
+assert(not next(rooms) and not next(frames),'release the night pass with its house')
 sim.cameraPosition:set(0,0,2200)
 script.update()
 assert(next(lights)==nil,'unload the lights of distant cells')

@@ -5,6 +5,7 @@ import type {InstanceCell} from "../sceneryBatches";
 import {acMap} from "./acMap";
 import {backdrop,worldFiles,type Effects} from "./environment";
 import {kn5} from "./kn5";
+import {guardWalls} from "./guardWalls";
 import {markings} from "./markings";
 import {markers} from "./markers";
 import type {Mesh, Paint, Part, Scene, Textures} from "./scene";
@@ -67,6 +68,12 @@ function frames(matrices:Float32Array,{start,count}:InstanceCell) {
  * The manifest covers every cell's entire draw distance even if its centre sits at the region edge. */
 export function writeRegions(models:Mesh[],add:(path:string,data:string)=>void) {
   const size=4*CELL_M;
+  let houses=0;
+  const first=models.map(({matrices,windows})=>{
+    const n=houses;
+    if (windows) houses+=matrices!.length/16;
+    return n;
+  });
   const regions=new Map<string,Region>();
   models.forEach(({cells},id)=>{
     for (const cell of cells!) {
@@ -84,7 +91,8 @@ export function writeRegions(models:Mesh[],add:(path:string,data:string)=>void) 
   for (const {x,z,range,groups} of regions.values()) {
     index.push([x,z,range]);
     const cells=groups.map(({id,cell,range})=>{
-      const fx=effect(models[id].name);
+      const {name,windows}=models[id];
+      const fx=windows ? {...effect(name),room:[windows.id,first[id]+cell.start,...windows.origin]} : effect(name);
       return [id,cell.x,cell.h,cell.z,range,frames(models[id].matrices!,cell),...(fx ? [fx] : [])];
     });
     add("extension/map2lap_studio_"+index.length+".json",JSON.stringify(cells));
@@ -115,7 +123,8 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   const {plan,meshes,closed,surface}=scene;
   const grid=markers(scene), {nodes,slots}=grid;
   const {add,finish}=archive(name);
-  const main=[{name:"1ROAD_studio",parts:meshes[0].parts},{name:"1GRASS_studio",parts:meshes[1].parts}];
+  const ground=meshes[1].surface==="gravel" ? "1GRAVEL_ground_studio" : "1GRASS_studio";
+  const main=[{name:"1ROAD_studio",parts:meshes[0].parts},{name:ground,parts:meshes[1].parts}];
   main.push(markings(scene,grid));
   const sky=backdrop(scene);
   if (sky) main.push(sky);
@@ -123,13 +132,16 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   const lane=meshes.find(m=>m.name==="Pit lane");
   if (lane) main.push({name:"1PIT_studio",parts:lane.parts});
   for (const mesh of meshes) if (mesh.collision!==undefined) {
-    main.push({name:mesh.name.startsWith("KS_START_LIGHT_") ? mesh.name : "nocol_"+mesh.name,parts:mesh.parts});
+    const prefix=mesh.surface ? "1"+mesh.surface.toUpperCase()+"_studio_edge_" : "nocol_";
+    main.push({name:mesh.name.startsWith("KS_START_LIGHT_") ? mesh.name : prefix+mesh.name,parts:mesh.parts});
   }
   if (main.some(m=>m.name==="KS_START_LIGHT_0")) {
     add("data/startinglights.ini",kit.files["data/startinglights.ini"]);
   }
   const material=main[0].parts[0].material;
-  const walls=models.filter(m=>m.barrier).flatMap(model=>barriers(model,material).parts);
+  const walls=models.filter(m=>m.barrier && !scene.guardKeys.has(m.name) &&
+    !(scene.guardLinks.length && m.name.endsWith("_cap"))).flatMap(model=>barriers(model,material).parts);
+  if (scene.guardLinks.length) walls.push(guardWalls(scene.guardLinks,material));
   walls.push(...shellWalls(meshes,material));
   if (walls.length) main.push({name:"1WALL_studio",parts:walls});
   add(name+".kn5",kn5(main,textures,nodes));
@@ -140,10 +152,9 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
     const path="extension/map2lap_studio.lua";
     add(path,kit.files[path]);
   }
-  worldFiles(scene,kit.effects,models.length ? kit.files["extension/ext_config.ini"] : "",add);
+  worldFiles(scene,kit.effects,models.length ? kit.files["extension/ext_config.ini"] : "",add,kit.files["data/surfaces.ini"]);
   const title=plan.name.trim() || "Untitled track";
   const length=Math.round(surface.length);
-  add("data/surfaces.ini",kit.files["data/surfaces.ini"]);
   add("data/studio.m2l.json",JSON.stringify(plan));
   add("data/map2lap.json",JSON.stringify({studio:true,title,version:kit.version,track_version:kit.trackVersion,
     built:Date.now()/1000,kind:closed ? "circuit" : "route",length_m:length,width:plan.width,

@@ -15,7 +15,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
-from app import songobjects
+from app import songobjects, studiodesign
 from scenery import treefx
 from track import songdesign
 import studio_fixtures
@@ -202,6 +202,28 @@ def _export_sheet(raw):
     return hashlib.sha256(raw).hexdigest()[:16], b64encode(buf.getvalue()).decode("ascii")
 
 
+@lru_cache(maxsize=len(studiodesign.TOWNS))
+def _room_ids(world):
+    """Match the original, alphabetically ordered room templates in the Studio CSP script."""
+    names = json.loads(studiodesign.rooms(world)["map2lap_rooms.json"])
+    return {name: i for i, name in enumerate(sorted(names), 1)}
+
+
+def _windows(key, origin):
+    """Reuse the original pane selection and room IDs in the centred model's coordinates."""
+    from track import songrooms, songstructures
+    asset, _, role = key.partition(":")
+    for world, town in studiodesign.TOWNS.items():
+        if asset != town or role not in _room_ids(world):
+            continue
+        _, mesh = songrooms._windows(role, songstructures._parts(asset)[role], world == "favelas")
+        v = mesh.vertices
+        points = np.column_stack((v["pos"]-origin, v["normal"], v["uv"])).astype("<f4")
+        raw = points.tobytes() + mesh.indices.astype("<u4").tobytes()
+        return dict(id=_room_ids(world)[role], name="Night windows", vertices=len(v),
+                    data=b64encode(zlib.compress(raw)).decode("ascii"))
+
+
 def _export_model(key, sheets, *, fitted=False, full=True):
     """Original indexed parts in the preview's local frame, including any sunken foundations."""
     parts = list(_primitives(key))
@@ -233,8 +255,11 @@ def _export_model(key, sheets, *, fitted=False, full=True):
         elif paint.get("alphaMode") in ("MASK", "BLEND"):
             mesh["cutout"] = True
         meshes.append(mesh)
-    return dict(bottom=round(float(min(0, low[1])), 4), size=(high-low).round(4).tolist(), parts=meshes,
-                origin=origin.round(4).tolist())
+    model = dict(bottom=round(float(min(0, low[1])), 4), size=(high-low).round(4).tolist(), parts=meshes,
+                 origin=origin.round(4).tolist())
+    if windows := _windows(key, origin):
+        model["windows"] = windows
+    return model
 
 
 def shell_kit(sheets, full):
@@ -294,15 +319,48 @@ def road_kit(sheets, full):
     result = {}
     for name, (colour, normal), metres in (
             ("alpine", songalpine.road(2), 16.),
-            ("favelas", songasfalto.surface(0, 2, 4., resolution=1024), songasfalto.TILE),
+            ("favelas", songasfalto.surface(0, 2, 4.), songasfalto.TILE),
             ("cassette", (songcassette.road(2), None), 16.)):
         emissive = name == "cassette"
-        edges = [(200, 61, 235), (46, 194, 238)] if emissive else daylight
+        # Rio has worn centre paint and a broken edge that meets the gutter.
+        edges = [(200, 61, 235), (46, 194, 238)] if emissive else () if name == "favelas" else daylight
         tile = dict(texture=store(name+"_road", colour, edges), metres=metres, emissive=emissive)
         if full and normal is not None:
             tile["normal"] = store(name+"_road_nm", normal)
         result[name] = tile
+    variants = []
+    for kind, name in enumerate(songasfalto.NAMES[1:], 1):
+        colour, normal = songasfalto.surface(kind, 2, 4.)
+        tile = dict(texture=store(name, colour), metres=songasfalto.TILE)
+        if full:
+            tile["normal"] = store(name+"_nm", normal)
+        variants.append(tile)
+    result["favelas"]["variants"] = variants
     return {key: dict(result[w["road"]["material"]], wet=w["road"]["wet"]) for key, w in songdesign.WORLDS.items()}
+
+
+def verge_kit(sheets, full):
+    """Keep the original Song repeats for shoulders, grates, kerbs and masonry."""
+    from track import songalpine, songasfalto, songcassette, songmars, songmasonry, songscenery
+
+    def store(name, raw):
+        tile = Image.open(io.BytesIO(raw)).convert("RGB")
+        if not full:
+            tile.thumbnail((512, 512), Image.Resampling.LANCZOS)
+        sheets[name] = _webp(tile, full)
+
+    store("alpine_shoulder", songalpine.shoulder_material()[1][1])
+    store("cassette_shoulder", songcassette.shoulder())
+    store("city_concrete", songscenery._concrete_texture()[1])
+    store("mars_kerb", songmars.race_finish()[1][1])
+    for build in (songasfalto.drain, songasfalto.shoulder, songasfalto.walkway):
+        _, (name, raw) = build()
+        store(Path(name).stem, raw)
+    for world in songmasonry.SCANS:
+        _, textures = songmasonry.finish(world)
+        for name, raw in textures:
+            if full or not name.endswith("_nm.dds"):
+                store(Path(name).stem, raw)
 
 
 def ground_kit(sheets, full, worlds=None):
@@ -398,9 +456,10 @@ def main():
     result["shells"] = shell_kit(result["sheets"], args.export)
     result["ground"] = ground_kit(result["sheets"], args.export)
     result["roads"] = road_kit(result["sheets"], args.export)
+    verge_kit(result["sheets"], args.export)
     panoramas(result["sheets"], args.export)
     if args.export:
-        from app import studiodesign, studioinstall, version
+        from app import studioinstall, version
         result.update(files=studioinstall.static_files(), effects=studiodesign.bundle(), version=version.VERSION,
                       trackVersion=version.TRACK_VERSION)
     print(json.dumps(result, separators=(",", ":")))

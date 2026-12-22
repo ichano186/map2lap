@@ -15,6 +15,7 @@ interface Recipe {
   sky:string|null;
   illustration:{shape:string;colours:string[]};
   terrain:{palette:string[];pattern?:"lava"|"ocean"|"city"|"desert";foundations?:string};
+  road:{material:"cassette"|"alpine"|"favelas";wet:boolean;gravel:"sand"|"silent"|"gravel"};
   rail?:string;
   barriers?:string[];
   firstBarrier?:number;

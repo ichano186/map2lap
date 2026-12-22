@@ -30,6 +30,11 @@ export function StudioViewPanel({model,preview,collapse}: {model:Studio; preview
         Elevation
         <OptionSwitch label="Elevation colours" checked={showHeights} onToggle={model.toggleHeights}/>
       </div>
+      {preview && showTerrain && plan.fastDesign && <div className={styles.row}
+        title="Preview the lighting after dark. The time of day in the game stays independent.">
+        Night
+        <OptionSwitch label="Night preview" checked={model.night} onToggle={()=>model.setNight(!model.night)}/>
+      </div>}
       {!design && <>
         <div className={styles.row} data-muted={!road.length} title="Show the terrain from Design while editing the layout">
           Terrain

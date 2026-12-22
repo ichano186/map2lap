@@ -1,4 +1,5 @@
 import {medina} from "../designCatalog";
+import {markets} from "./vergePlan";
 import {SCENERY} from "./sceneryCatalog";
 import {frontage,house,pick,plant,quota,range,type Site,type WorldScene} from "./scenerySites";
 
@@ -122,11 +123,11 @@ export function medinaTowns(scene:WorldScene) {
   const {lanes}=scene,shops=quota(scene,.22);
   const count=Math.max(1,Math.round((lanes[0].length+lanes[1].length)/2/1620));
   for (const [side,lane] of lanes.entries()) {
-    const span=lane.length/count,length=Math.min(720,.72*span,Math.max(230,.39*span));
+    const zones=markets(lane.length,count);
     for (let i=0;i<count && shops.left()>0;i++) {
-      const start=i*span+(span-length)/2;
-      market(shops,lane,start,start+length,(i+side)%2===1);
-      grove(shops,lane,Math.max(i*span,start-170),start-12);
+      const {start,end,approach}=zones[i];
+      market(shops,lane,start,end,(i+side)%2===1);
+      grove(shops,lane,Math.max(approach,start-170),start-12);
     }
   }
   atlas(quota(scene,.35),count);

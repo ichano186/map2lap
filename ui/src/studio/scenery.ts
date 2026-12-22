@@ -1,4 +1,5 @@
 import {placementRandom,range} from "./scenerySites";
+import {moorings,radius} from "./harbour";
 import {town} from "./townScenery";
 import {orbit} from "./orbitScenery";
 import {ocean} from "./oceanScenery";
@@ -8,6 +9,7 @@ import {medina,worlds} from "../designCatalog";
 import {alpineScenery} from "./alpineScenery";
 import {roadAt,type Course} from "./designCourse";
 import {occupied,structures} from "./designStructures";
+import {streetEquipment,type GuardLink} from "./streetEquipment";
 import {modelLayers} from "./designLayers";
 import type {DesignLayer,FastDesign} from "./fastDesign";
 import {COPIES} from "../editor/scene/inspect";
@@ -15,25 +17,27 @@ import {EXTRA_PREVIEW_ROWS, STRIPS} from "./pavement";
 import {railOptions, SCENERY, type Layer, type ModelSizes} from "./sceneryCatalog";
 import type {shapeTerrain, TerrainSites} from "./terrain";
 import type {GroundPoint} from "./terrainField";
-import type {SurfaceTile,TerrainSkin} from "./terrainSkin";
+import type {RoadTile,TerrainSkin} from "./terrainSkin";
 
 type Ground=ReturnType<typeof shapeTerrain>;
 
 /** Leave space for the ground, asphalt and shared model bank, including the graphics card's copies.
  * The estimate includes a second set of matrices while a worker result replaces the current one. Pure. */
-export function previewCapacity(memoryGb:number,sites:TerrainSites,mesh:Ground,skin?:TerrainSkin,tile?:SurfaceTile) {
+export function previewCapacity(memoryGb:number,sites:TerrainSites,mesh:Ground,skin?:TerrainSkin,tile?:RoadTile) {
   const rows=sites.points.length/2+EXTRA_PREVIEW_ROWS;
   // XYZ, normals, UVs and three colour bytes per road vertex. Six 32-bit indices per strip.
   const road=rows*((STRIPS+1)*35+STRIPS*24)*COPIES;
   const shell=mesh.hull;
   const deck=shell ? shell.position.byteLength*2+shell.normal.byteLength+shell.indices.byteLength+shell.uv.byteLength : 0;
-  const land=mesh.positions.byteLength*2+mesh.distances.byteLength+mesh.triangles.byteLength+(mesh.tint?.byteLength ?? 0)+deck;
+  const edges=mesh.verges.flatMap(m=>m.parts).reduce((sum,p)=>sum+p.position.byteLength*2+p.indices.byteLength+p.uv.byteLength,0);
+  const land=mesh.positions.byteLength*2+mesh.distances.byteLength+mesh.triangles.byteLength+(mesh.tint?.byteLength ?? 0)+deck+edges;
   const worker=sites.coords.byteLength+sites.base.byteLength+sites.edgeHeight.byteLength+
     (sites.grid ? sites.grid.base.byteLength+sites.grid.clear.byteLength : 0);
   // A 2K RGBA surface scan has one bitmap, one GPU copy and a mip chain. Reserve the full
   // sheet size for smaller tiles too. Several layers may share the same normal map.
   const scans=new Set<string>();
-  for (const scan of [...(skin?.layers ?? []),skin?.cliff,tile]) if (scan) {
+  const variants=sites.streets ? tile?.variants : undefined;
+  for (const scan of [...(skin?.layers ?? []),skin?.cliff,tile,...variants ?? []]) if (scan) {
     scans.add(scan.texture);
     if (scan.normal) scans.add(scan.normal);
   }
@@ -53,13 +57,34 @@ export interface Placement extends GroundPoint {
   stretch?:number;
   foundation?:number;
   shade?:number;
+  guard?:GuardLink;
 }
 
 interface Soil {meadow:number;forest:number;slope:number;rock?:number}
 
+/** Include the actual kerbs, runoffs and walks when seating street furniture.
+ * The terrain continues outside these bands and the bed is never a plot. Pure. */
+export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges">>) {
+  const land=sampleFaces(mesh);
+  const strips=mesh.verges?.filter(m=>m.surface || /^(pavement|coping|service)_/.test(m.name))
+    .flatMap(m=>m.parts);
+  if (!strips?.length) return land;
+  const positions=new Float32Array(strips.reduce((n,p)=>n+p.position.length,0));
+  const triangles=new Uint32Array(strips.reduce((n,p)=>n+p.indices.length,0));
+  let k=0,j=0;
+  for (const {position,indices} of strips) {
+    positions.set(position,k);
+    for (const i of indices) triangles[j++]=k/3+i;
+    k+=position.length;
+  }
+  const verge=sampleFaces({positions,triangles});
+  return (x:number,z:number,soil?:Soil)=>land(x,z,soil) ?? verge(x,z,soil);
+}
+
 /** Query the exact, piecewise linear surface in the preview. Index the road bed too, since
  * the nearest edge of a crossing can belong to a different leg than the road underneath. Pure. */
-export function terrainSampler({positions:p,triangles:t,distances,weights}:Ground) {
+function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"positions"|"triangles">&
+  Partial<Pick<Ground,"distances"|"weights">>) {
   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
   for (let i=0;i<p.length;i+=3) {
     x0=Math.min(x0,p[i]); x1=Math.max(x1,p[i]);
@@ -88,7 +113,7 @@ export function terrainSampler({positions:p,triangles:t,distances,weights}:Groun
       const u=((x-p[a])*ez-(z-p[a+2])*ex)/det;
       const v=((z-p[a+2])*dx-(x-p[a])*dz)/det;
       if (u<0 || v<0 || u+v>1) continue;
-      if (distances[t[i]]<0 || distances[t[i+1]]<0 || distances[t[i+2]]<0) return null;
+      if (distances && (distances[t[i]]<0 || distances[t[i+1]]<0 || distances[t[i+2]]<0)) return null;
       height=(1-u-v)*p[a+1]+u*p[b+1]+v*p[c+1];
       if (soil) {
         const l=4*t[i],m=4*t[i+1],n=4*t[i+2];
@@ -105,7 +130,7 @@ export function terrainSampler({positions:p,triangles:t,distances,weights}:Groun
 }
 
 /** Sample either edge by distance. Its outward direction includes width and banking changes. Pure. */
-function roadside({points,course}:TerrainSites,side:number) {
+function roadside({points,guide}:TerrainSites,side:number) {
   const edge=points.filter((_,i)=>i%2===side);
   const s=new Float64Array(edge.length);
   for (let i=1;i<edge.length;i++) s[i]=s[i-1]+Math.hypot(edge[i].x-edge[i-1].x,edge[i].z-edge[i-1].z);
@@ -121,7 +146,7 @@ function roadside({points,course}:TerrainSites,side:number) {
     const x=l.x+(r.x-l.x)*t,z=l.z+(r.z-l.z)*t;
     const dx=x-op.x-(oq.x-op.x)*t,dz=z-op.z-(oq.z-op.z)*t;
     const norm=Math.hypot(dx,dz)||1;
-    const at=course ? course.guide[a].s+(course.guide[b].s-course.guide[a].s)*t : station;
+    const at=guide[a].s+(guide[b].s-guide[a].s)*t;
     return {x:x+dx/norm*offset,z:z+dz/norm*offset,yaw:Math.atan2(dx,dz),at};
   }
   return {at,length:s[s.length-1]};
@@ -337,7 +362,8 @@ function assembly(base:Placement,bank:ModelSizes,parts:string[]) {
 export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:ModelSizes,capacity=Infinity) {
   const {world,density}=design, items:Placement[]=[];
   if ((!density && !design.roadside) || !capacity) return items;
-  const ground=terrainSampler(mesh),reserve=footprints();
+  const floor=terrainSampler(mesh),reserve=footprints(),bay=mesh.bay;
+  const ground:Sample=bay ? (x,z,soil)=>radius(bay,x,z)<(soil ? 1.14 : 1) ? null : floor(x,z,soil) : floor;
   const lanes=[roadside(sites,0),roadside(sites,1)];
   // Count hidden models against the same quotas and reserve their footprints. This way
   // toggling a row never moves an unrelated house or changes which tree wins the last slot.
@@ -357,14 +383,18 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
     if (parts) items.push(...assembly(p,bank,parts));
   };
   if (design.roadside) {
+    let standWidth=0;
     for (const p of structures(sites,design,bank,ground)) {
       add(p,true);
       const [width,,depth]=bank[p.key].size;
+      if (p.key===worlds[world].stand) standWidth=width;
       reserve(p.x,p.z,Math.max(width,depth)*p.scale/2);
     }
     // On memory-constrained views leave at least three quarters for objects beyond the verges.
     const room=Math.ceil(capacity/(density ? 8 : 2));
-    lanes.forEach((lane,i)=>{
+    if (sites.sockets) {
+      streetEquipment({sites,design,bank,ground,lanes,reserve,add},room*2,standWidth);
+    } else lanes.forEach((lane,i)=>{
       const end=used+room;
       equipment(lane,ground,sites,bank,design,i,room,p=>{if (used<end) add(p);});
     });
@@ -402,6 +432,7 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
   });
   if (land && world!=="alpine" && used<capacity) {
     const region={...scene,settings:land,roll:placementRandom(design.seed),left:()=>capacity-used};
+    if (bay) moorings(region,bay,floor);
     if (urban) town(region);
     else if (world==="ocean") ocean(region);
     else planetScenery(region);

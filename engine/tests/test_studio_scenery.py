@@ -17,6 +17,44 @@ import studio_scenery
 
 
 class StudioScenery(unittest.TestCase):
+    def test_night_pass_is_local_to_the_same_house_as_the_daytime_mesh(self):
+        import json
+        from app import studiodesign
+        from track import songrooms, songstructures
+
+        for key, world in [("medina:kasbah", "morocco"), ("favelas:casa0", "favelas")]:
+            asset, role = key.split(":")
+            model = studio_scenery._export_model(key, {})
+            pane = model["windows"]
+            names = sorted(json.loads(studiodesign.files(world)["map2lap_rooms.json"]))
+            self.assertEqual(names[pane["id"]-1], role)
+            _, mesh = songrooms._windows(role, songstructures._parts(asset)[role], world == "favelas")
+            raw = zlib.decompress(b64decode(pane["data"]))
+            data = np.frombuffer(raw, "<f4", count=pane["vertices"]*8).reshape(-1, 8)
+            np.testing.assert_allclose(data[:, :3]+model["origin"], mesh.vertices["pos"], atol=1e-4)
+            np.testing.assert_array_equal(data[:, 6], mesh.vertices["uv"][:, 0])
+        self.assertNotIn("windows", studio_scenery._export_model("medina:tower0", {}))
+
+    def test_browser_rules_follow_the_song_sources(self):
+        import json
+        import studio_rules
+        from track import songjungle, songscenery, songrails
+
+        rules = studio_rules.rules()
+        self.assertEqual(json.loads(studio_rules.OUTPUT.read_text(encoding="utf-8")), rules)
+        self.assertEqual(rules["shoulder"], songscenery.SHOULDER_WIDTH)
+        self.assertEqual(rules["inset"], songrails.INSET)
+        axis = np.arange(0., 120., 10.)
+        species = songjungle._habitats(axis, axis, np.random.default_rng(42))
+        for rule, (role, _, count, density, low, high, size, _) in zip(rules["jungle"], species, strict=True):
+            self.assertEqual([rule[k] for k in ("role", "count", "density", "low", "high", "size")],
+                             [role, count, density, low, high, size])
+        self.assertEqual(rules["jungle"][-1]["conditions"], [["woods", ">", .08], ["flowers", "<", .47]])
+        self.assertIn(dict(role="kelp", count=215, low=51., high=99., size=1.44), rules["ocean"])
+        for world in ("jungle", "ocean"):
+            for entry in rules[world]:
+                self.assertTrue(list(studio_scenery._primitives(world + ":" + entry["role"])))
+
     def test_tijuca_and_atlas_share_the_original_treefx_foliage_in_the_browser(self):
         from scenery import treefx
 
@@ -53,6 +91,13 @@ class StudioScenery(unittest.TestCase):
         self.assertNotEqual(roads["favelas"]["texture"], roads["alpine"]["texture"])
         self.assertIn(roads["alpine"]["normal"], sheets)
         self.assertIn(roads["favelas"]["normal"], sheets)
+        rio = roads["favelas"]
+        self.assertEqual([m["texture"] for m in rio["variants"]], ["favelas_repair", "favelas_setts"])
+        for material in [rio, *rio["variants"]]:
+            with Image.open(io.BytesIO(b64decode(sheets[material["texture"]]))) as image:
+                self.assertEqual(image.height, 2048)
+            self.assertIn(material["normal"], sheets)
+            self.assertEqual(material["metres"], rio["metres"])
         self.assertTrue(roads["ice"]["wet"])
         self.assertTrue(roads["space"]["emissive"])
         self.assertEqual(roads["city"]["texture"], roads["space"]["texture"])
@@ -61,6 +106,16 @@ class StudioScenery(unittest.TestCase):
             with Image.open(io.BytesIO(b64decode(sheets[road["texture"]]))) as image:
                 self.assertGreaterEqual(image.height, 1024)
                 self.assertGreater(np.asarray(image).std(), 4)
+
+    def test_paved_shoulders_drains_and_retaining_walls_use_the_original_tiles(self):
+        sheets = {}
+        studio_scenery.verge_kit(sheets, True)
+        for key in ("alpine_shoulder", "cassette_shoulder", "favelas_shoulder", "favelas_drain", "favelas_walk",
+                    "mars_kerb", "city_concrete", "morocco_masonry", "morocco_masonry_nm", "alpine_masonry", "favelas_masonry"):
+            with self.subTest(key=key), Image.open(io.BytesIO(b64decode(sheets[key]))) as image:
+                self.assertGreater(np.asarray(image).std(), 2)
+                if key == "favelas_drain":
+                    self.assertEqual(image.size, (128, 2048))
 
     def test_ground_kit_uses_song_scans_at_their_world_scale_and_shares_normal_maps(self):
         from track import songalpine, songatlas

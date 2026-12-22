@@ -5,6 +5,8 @@ import {smooth} from "./landscape";
 import type {Row} from "./road";
 import type {GroundPoint} from "./terrainField";
 import {normals} from "./terrainSkin";
+import rules from "./songRules.json";
+import type {Shell} from "./designShells";
 
 type Vec=[number,number,number];
 type Nearest=(x:number,z:number)=>{d:number;h:number};
@@ -36,7 +38,7 @@ export function roadAt(rows:Row[],s:number) {
   const at=(out=0,height=0):GroundPoint=>({
     x:x+out*right[0]+height*up[0],h:h+out*right[1]+height*up[1],z:z+out*right[2]+height*up[2],
   });
-  return {x,z,h,right,up,forward,half,at,s};
+  return {x,z,h,right,up,forward,half,at,s,row:i,t};
 }
 
 /** Match the Song pit bays, apron and cubic approach taper in track/songpit.py. */
@@ -84,10 +86,16 @@ function pitSite(guide:Row[],nearest:Nearest,slots:number,start:number):Pit|unde
 
 /** Same rib spacing and 100 m minimum bend radius as songstructures.tunnel_spans. Studio
  * ends at its authored finish, with no synthetic braking road beyond it. Pure. */
-function tunnels(guide:Row[],nearest:Nearest,pit?:Pit) {
+function tunnels(guide:Row[],nearest:Nearest,pit:Pit|undefined,detailed:boolean) {
   const length=guide.at(-1)!.s,spans:Span[]=[];
   const rules=dimensions.tunnel;
   const n=Math.ceil(length/rules.bay),step=(length-4)/n;
+  // The mouth of the vault extends beyond its first rib. As in the Song
+  // portal layout, keep two additional ribs on both sides clear of returns.
+  const clear=detailed ? Array.from({length:n+1},(_,i)=>{
+    const f=roadAt(guide,2+i*step);
+    return room(f,nearest,-1,12) && room(f,nearest,1,12);
+  }) : undefined;
   let from=-1,bays=0,after=rules.approach;
   function flush() {
     if (bays>=rules.minBays) {
@@ -100,7 +108,8 @@ function tunnels(guide:Row[],nearest:Nearest,pit?:Pit) {
   for (let i=0;i<=n;i++) {
     const s=2+i*step;
     const nearPit=pit && s>=pit.start-rules.pitClearance && s<=pit.end+rules.pitClearance;
-    if (s<after || s>length-rules.exit || nearPit) { flush(); continue; }
+    if (s<after || s>length-rules.exit || nearPit ||
+        clear && clear.slice(Math.max(0,i-2),i+3).includes(false)) { flush(); continue; }
     const a=roadAt(guide,s-step/2),b=roadAt(guide,s+step/2);
     const rate=Math.hypot(...b.right.map((v,k)=>v-a.right[k]))/step;
     // Keep at least the 12 m road-side reserve clear of other legs and switchbacks.
@@ -117,16 +126,16 @@ export function gridSlots(length:number,closed:boolean) {
 }
 
 /** Determine eligible infrastructure before cutting the terrain. Independent of plant density. Pure. */
-export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[]) {
+export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false) {
   const length=guide.at(-1)!.s,slots=gridSlots(length,!open),start=open ? slots*8 : 0;
   const pit=pitSite(guide,nearest,slots,start);
   // Space uses these stations for open shipyards. Ocean has a continuous pressure hull.
   const intervals=hasSpans(worlds[world].structures.type);
   // Keep the pit reservation when choosing tunnel stations so hiding a pit never moves a tunnel.
   const covered=!hidden.includes("tunnels"),gates=!hidden.includes("gates");
-  const spans=covered && intervals ? tunnels(guide,nearest,pit) : [];
+  const spans=covered && intervals ? tunnels(guide,nearest,pit,detailed) : [];
   return {guide,open,world,start,finish:open ? length-4 : length,pit:hidden.includes("pits") ? undefined : pit,
-    spans,covered,gates};
+    spans,covered,gates,detailed,barriers:!hidden.includes("barriers")};
 }
 
 /** A separate driveable strip between the original pavement and reserved terrain. Taper both
@@ -146,7 +155,7 @@ export function apron(guide:Row[],pit:Pit) {
         row.right.y+(outer.z-row.right.y)*u);
       axes.push(row.right.x-row.x,-row.rise,row.right.y-row.y);
       // Match songalpinepaving.lay. The gutter shifts with the narrowing access.
-      tex.push((u*width+9.47*(1-width/APRON))/APRON,(pit.centre-row.s)/(4*BAY));
+      tex.push((u*width+rules.pitLines[0]*(1-width/APRON))/APRON,(pit.centre-row.s)/(4*BAY));
     }
     if (i!==first) for (let j=0;j<columns;j++) {
       const a=i===first+1 ? prior : prior+j,b=i===last ? begin : begin+j;
@@ -164,4 +173,41 @@ export function apron(guide:Row[],pit:Pit) {
     tangent.set([...axis,-1],k/3*4);
   }
   return {position,indices,normal,tangent,uv:new Float32Array(tex)};
+}
+
+/** Painted lines follow the banked apron, not a second driving surface. Keep
+ * the Song inlet, ten dashes at each mouth and the 6.5 cm working lines. Pure. */
+export function pitPaint({guide,pit,world}:Course):Shell|undefined {
+  if (!pit) return;
+  const {start,end}=pit;
+  const material={name:"Pit markings",colour:[.94,.91,.77,1],
+    emissive:worlds[world].road.material==="cassette" ? [.68,.65,.58] : undefined};
+  function paint(dashes:boolean) {
+    const points:number[]=[],faces:number[]=[],tex:number[]=[];
+    function strip(a:number,b:number,n:number,offset:(t:number,f:Frame)=>number) {
+      for (let i=0;i<=n;i++) {
+        const t=i/n,f=roadAt(guide,a+(b-a)*t),d=f.half+offset(t,f),k=points.length/3;
+        for (const sign of [-1,1]) {
+          const p=f.at(d+sign*rules.paint/2,.03);
+          points.push(p.x,p.h,p.z);
+          tex.push((sign+1)/2,t);
+        }
+        if (i<n) faces.push(k,k+1,k+2,k+2,k+1,k+3);
+      }
+    }
+    for (const exit of [false,true]) {
+      const from=exit ? end-MOUTH : start;
+      if (dashes) for (let j=1;j<21;j+=2) {
+        strip(from+j*rules.dash,from+(j+1)*rules.dash,1,()=>.11);
+      } else {
+        strip(from,from+MOUTH,64,(t,f)=>{
+          const edge=-f.half*rules.edgeStrip/2;
+          return edge+(rules.pitLines[0]-edge)*smooth(exit ? 1-t : t);
+        });
+      }
+    }
+    const position=Float32Array.from(points),indices=Uint32Array.from(faces);
+    return {position,indices,normal:normals(position,indices),uv:Float32Array.from(tex),material};
+  }
+  return {name:"studio_access_paint",collision:false,parts:[paint(false),paint(true)]};
 }

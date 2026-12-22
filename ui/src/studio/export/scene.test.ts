@@ -13,11 +13,86 @@ import {markings} from "./markings";
 import {markers} from "./markers";
 import {kn5, splitMesh} from "./kn5";
 import {writeRegions} from "./assetto";
+import {guardWalls} from "./guardWalls";
+import {modelParts} from "../model";
 
 const plan=setLevel(patch(add(blank(),[{x:0,y:0},{x:500,y:0},{x:1000,y:0}]),1,{bank:6}),1,0,20);
 const kit={models:{},sheets:{}};
 const png=new Uint8Array([137,80,78,71]);
 const textures=new Map([["road",png],["ground",png]]);
+
+test("the editable GLB uses window panes, while AC draws its own shared night template",()=>{
+  const vertices=3*64,raw=new ArrayBuffer(vertices*36);
+  const points=new Float32Array(raw,0,vertices*8),indices=new Uint32Array(raw,vertices*32);
+  for (let i=0;i<vertices;i++) { points[8*i+6]=Math.floor(i/3)+.2; indices[i]=i; }
+  const windows={id:1,name:"Night windows",vertices,data:btoa(String.fromCharCode(...zlibSync(new Uint8Array(raw))))};
+  const bank:Kit={models:{"medina:rose":{size:[6,8,7],bottom:-4,parts:[],windows}},sheets:{}};
+  const panes=modelParts(bank,"medina:rose","glb");
+  expect(panes.length).toBeGreaterThan(0);
+  expect(panes[0].material.emissive![0]).toBeGreaterThan(.5);
+  const selected=panes.reduce((sum,p)=>sum+p.indices.length,0);
+  expect(selected).toBeGreaterThan(9);
+  expect(selected).toBeLessThan(vertices);
+  expect(modelParts(bank,"medina:rose","ac")).toHaveLength(0);
+  expect(modelParts(bank,"medina:rose","preview")[0].indices.length).toBe(vertices);
+});
+
+test("GLB preserves the original colour ratio and power of bright emission",async ()=>{
+  const scene=trackScene(plan,kit,2);
+  scene.meshes[0].parts[0].material.emissive=[.5,2,4];
+  const file=glb(scene,textures);
+  const length=new DataView(await file.slice(0,20).arrayBuffer()).getUint32(12,true);
+  const doc=JSON.parse(await file.slice(20,20+length).text());
+  expect(doc.materials[0].emissiveFactor).toEqual([.125,.5,1]);
+  expect(doc.materials[0].extensions.KHR_materials_emissive_strength.emissiveStrength).toBe(4);
+  expect(doc.extensionsUsed).toContain("KHR_materials_emissive_strength");
+});
+
+test("rail contacts follow both smooth faces, never bridge a break and stay double-sided across splits",()=>{
+  const post=(x:number,z:number,rise=1)=>({x,h:0,z,half:.22,height:.86,up:[0,1,0],across:[0,0,1],rise});
+  const a=post(0,0,.02),b=post(4,0),c=post(8,.32),d=post(40,0),e=post(44,0);
+  const {indices:t,position:p}=guardWalls([{a,b},{a:b,b:c},{a:d,b:e}],{name:"Contact"});
+  expect(p.length/12).toBeGreaterThan(6);
+  expect(p[1]).toBeCloseTo(-.1);
+  expect(p[4]).toBeCloseTo(.88*.02);
+  expect(p[2]).toBeCloseTo(-.22);
+  expect(p[8]).toBeCloseTo(.22);
+  expect(t.length%24).toBe(0);
+  for (let i=0;i<t.length;i+=6) {
+    expect(t.slice(i,i+3)).toEqual(t.slice(i+3,i+6).reverse());
+    const x=[0,1,2].map(j=>p[3*t[i+j]]);
+    expect(Math.max(...x)-Math.min(...x)).toBeLessThan(5);
+  }
+});
+
+test("Rio switches from asphalt to repairs and granite at a full row without moving or losing a single face",()=>{
+  const design={world:"favelas" as const,generated:worldDefaults("favelas"),seed:1,density:0,roadside:false};
+  const surfaces=["favelas_road","favelas_repair","favelas_setts"].map(texture=>
+    ({texture,normal:texture+"_nm",metres:32,wet:true}));
+  const roads={favelas:{...surfaces[0],variants:surfaces.slice(1)}};
+  const layout={...plan,fastDesign:design};
+  const {deck,meshes}=trackScene(layout,{...kit,roads},4);
+  const parts=meshes[0].parts;
+  expect(new Set(parts.map(p=>p.material.texture))).toEqual(new Set(surfaces.map(s=>s.texture)));
+  expect(parts[0].material.texture).toBe("favelas_road");
+  expect(parts.at(-1)!.material.texture).toBe("favelas_road");
+  let k=0;
+  for (const part of parts) {
+    expect(part.indices.length%(6*STRIPS)).toBe(0);
+    expect(part.material.normalMap).toBe(part.material.texture+"_nm");
+    const offset=deck.indices[k];
+    expect(offset%(STRIPS+1)).toBe(0);
+    expect(part.indices.every((v,i)=>v+offset===deck.indices[k+i])).toBe(true);
+    expect(part.position).toEqual(deck.position.subarray(offset*3,offset*3+part.position.length));
+    expect(part.normal).toEqual(deck.normal.subarray(offset*3,offset*3+part.normal.length));
+    expect(part.uv).toEqual(deck.uv.subarray(offset*2,offset*2+part.uv.length));
+    k+=part.indices.length;
+  }
+  expect(k).toBe(deck.indices.length);
+  const glb=trackScene(layout,{...kit,roads},4,"glb");
+  expect(glb.meshes[0].parts.map(p=>p.material)).toEqual(parts.map(p=>p.material));
+  expect(trackScene({...layout,fastDesign:{...design,generated:undefined}},{...kit,roads},4).meshes[0].parts).toHaveLength(1);
+});
 
 test("the Space sky surrounds the belt, and AC and Blender get the same non-colliding deck hull",()=>{
   const models:Kit["models"]={};
@@ -38,6 +113,26 @@ test("the Space sky surrounds the belt, and AC and Blender get the same non-coll
   });
   expect(ranges.length).toBe(cells.length);
   expect(ranges.every(([,x,h,z,range])=>Math.hypot(x,h,z)<range)).toBe(true);
+});
+
+test("Desert keeps the original sand beside the tinted dunes in AC and Blender",()=>{
+  const generated={...worldDefaults("desert"),width:250};
+  const fastDesign={world:"desert" as const,generated,seed:1,density:0,roadside:true};
+  const layout=add({...blank(),fastDesign},[{x:0,y:0},{x:240,y:0}]);
+  const bank:Kit={models:{},sheets:{},ground:{desert:{layers:[{texture:"desert_soil",metres:16}]}}};
+  for (const key of worldModels("desert")) bank.models[key]={parts:[],size:[4,3,2],bottom:0};
+  for (const format of ["ac","glb"] as const) {
+    const scene=trackScene(layout,bank,2,format);
+    const terrain=scene.meshes[1],strip=scene.meshes.find(m=>m.name==="runoff_left")!;
+    expect(terrain.surface).toBe("gravel");
+    expect(strip.surface).toBe("gravel");
+    const soil=terrain.parts[0],sand=strip.parts[0].material;
+    expect(soil.tint).toBeDefined();
+    expect(sand.texture).not.toBe(soil.material.layers?.tiles[0].texture ?? soil.material.texture);
+    expect(sand.source).toBe("desert_soil");
+  }
+  const manual=trackScene({...layout,fastDesign:{...fastDesign,generated:undefined}},bank,2);
+  expect(manual.meshes[1].surface).toBe("grass");
 });
 
 test("the Ocean colour field feeds AC's diffuse layer and follows the original detail scan into Blender",async ()=>{
@@ -355,4 +450,16 @@ test("CSP can read nearby model frames without parsing the whole forest",()=>{
   expect(read("")).toEqual([[0,0,725],[2048,0,326]]);
   expect(read("_1").map((cell:[number,number])=>cell[1])).toEqual([-400,380]);
   expect(read("_2")).toEqual([[0,2049,6,0,325,[[1,0,0,0,1,0,0,0,1,2049,0,0]]]]);
+});
+
+test("CSP can restore a house pivot with a stable room number across visibility regions",()=>{
+  const matrices=Float32Array.from({length:2*16},(_,i)=>i%16%5===0 ? 1 : 0);
+  const cells=[-400,2049].map((x,start)=>({start,count:1,x,h:6,z:0,radius:25,extent:12}));
+  const files=new Map<string,string>();
+  const windows={id:3,origin:[.5,-.4,-5]};
+  writeRegions([{name:"medina:rose",parts:[],matrices,cells,windows},
+    {name:"medina:kasbah",parts:[],matrices,cells,windows:{...windows,id:7}}],(path,s)=>files.set(path,s));
+  const read=(i:number)=>JSON.parse(files.get("extension/map2lap_studio_"+i+".json")!);
+  expect(read(1)[0][6].room).toEqual([3,0,.5,-.4,-5]);
+  expect(read(2)[1][6].room).toEqual([7,3,.5,-.4,-5]);
 });

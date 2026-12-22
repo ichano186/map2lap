@@ -5,7 +5,7 @@ import {ribbon} from "./road";
 import {DEFAULT_DESIGN} from "./fastDesign";
 import {gateSites} from "./designSigns";
 import {terrainSites} from "./terrain";
-import {roadAt,pitWidth,apron,designCourse} from "./designCourse";
+import {roadAt,pitWidth,apron,designCourse,pitPaint} from "./designCourse";
 import {roadBoundary,edgeField} from "./terrainField";
 import {SONG_DESIGNS,designKey} from "../musicSettings";
 
@@ -33,6 +33,30 @@ test("all song designs adapt pit access, start and finish and retain each song w
       if (i) expect(from-course.spans[i-1].to).toBeGreaterThanOrEqual(850);
     }
   }
+});
+
+test("the whole approach and two ribs beyond each portal must clear neighbouring legs",()=>{
+  const {guide}=roadBoundary(build(route));
+  const nearest=(x:number,z:number)=>({h:0,d:x>510 && x<522 ? 0 : Math.abs(z)-5});
+  const {spans}=designCourse(guide,true,nearest,"ice",[],true);
+  expect(spans.length).toBeGreaterThan(0);
+  expect(spans.every(({from,to})=>to<510-34 || from>522+34)).toBe(true);
+});
+
+test("both painted pit access lines ease into the service lane with ten dashes at each mouth",()=>{
+  const {guide,open,edges}=roadBoundary(build(route));
+  const course=designCourse(guide,open,edgeField(edges),"alpine");
+  const paint=pitPaint(course)!;
+  expect(paint.collision).toBe(false);
+  const [lines,dashes]=paint.parts;
+  expect(lines.indices.length).toBe(2*64*6);
+  expect(dashes.indices.length).toBe(20*6);
+  const pos=lines.position;
+  expect(pos[0]).toBeCloseTo(course.pit!.start,3);
+  expect(pos.at(-3)!).toBeCloseTo(course.pit!.end,3);
+  expect(pos[2]).toBeLessThan(5);
+  expect(pos[64*6+2]).toBeCloseTo(5+9.47-.065/2,3);
+  expect(pitPaint({...course,pit:undefined})).toBeUndefined();
 });
 
 test("infrastructure switches remove just their own fitted geometry, keeping timing and the original road",()=>{

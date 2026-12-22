@@ -54,6 +54,33 @@ test("tree shadows stay round on a long narrow stage and use a bounded image",()
   }
 });
 
+test("the preview switches room lighting without recreating a house or its material",()=>{
+  const scene=studioScenery();
+  scene.reset("morocco");
+  const face=scene.paints.finish({name:"Night windows"});
+  expect(face.visible).toBe(false);
+  scene.night(true);
+  expect(face.visible).toBe(true);
+  expect(scene.paints.finish({name:"Night windows"})).toBe(face);
+  scene.night(false);
+  expect(face.visible).toBe(false);
+  scene.dispose();
+});
+
+test("runoff uses both the terrain photo and the DirectX relief with a single image per scan",()=>{
+  const scenery=studioScenery();
+  let closed=0;
+  const image=()=>({width:1,height:1,close:()=>closed++});
+  scenery.load({},{grass:image(),rock:image()});
+  const material=scenery.paints.finish({name:"verge",texture:"grass",normalMap:"rock"});
+  expect(material.normalMap).toBe(scenery.paints.scans.get("rock")!);
+  expect(material.normalScale.y).toBe(-1);
+  expect(material.map).toBe(scenery.paints.scans.get("grass")!);
+  expect(material.map!.colorSpace).toBe(THREE.SRGBColorSpace);
+  scenery.dispose();
+  expect(closed).toBe(2);
+});
+
 test("multiple foliage batches share the same cutout texture and close it with the scene",()=>{
   const scenery=studioScenery();
   let closed=0;

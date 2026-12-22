@@ -1,3 +1,4 @@
+import {jungle,ocean} from "./songRules.json";
 import {gates,pits,tijuca,worldIds,worlds,type Kind,type SongDesign} from "../designCatalog";
 
 export type {Kind};
@@ -36,17 +37,25 @@ function scenery(world:SongDesign) {
 }
 export const SCENERY=Object.fromEntries(worldIds.map(id=>[id,scenery(id)])) as Record<SongDesign,ReturnType<typeof scenery>>;
 
+/** Daylight streets use their own material. Broad landscape barriers would
+ * block the access roads, so Song fits a narrow beam around each taper. Pure. */
+export function accessRail(world:SongDesign) {
+  const rail=worlds[world].rail;
+  return rail?.startsWith("streets:") ? rail : "rail_panel";
+}
+
 /** The two broadleaf scans are already in the Alpine kit. All other species
  * use their original TreeFX names for the kit, the switches and export. Pure. */
 export const treeKey=(role:string)=>"tree/"+role.replace(/^alpine_/,"");
 export function forestModels(world:SongDesign) {
+  if (world==="jungle") return jungle.map(({role})=>"jungle:"+role);
   if (world==="favelas") return [...tijuca.canopy,...tijuca.understory].map(([role])=>treeKey(role));
   if (world==="morocco") return ["atlas_date","atlas_dateb","olive","acacia","dry_shrub"].map(treeKey);
   return [];
 }
 
 export function railModel(key:string,world:SongDesign) {
-  return key===SCENERY[world].rail || key.startsWith("barriers:") || key===pits[worlds[world].pit].wall;
+  return key===SCENERY[world].rail || key===accessRail(world) || key.startsWith("barriers:") || key===pits[worlds[world].pit].wall;
 }
 
 /** Collect the same dependencies for the offline packer, preview and exporter. Pure. */
@@ -54,13 +63,15 @@ export function worldModels(world:SongDesign) {
   const {structures,gate,pit,stand,assemblies}=worlds[world];
   const {garage,side,wall,work}=pits[pit];
   const {lamp,layers}=SCENERY[world];
-  const keys=new Set([...railOptions(world).flat(),...gates[gate].models,garage,wall,
+  const keys=new Set([...railOptions(world).flat(),accessRail(world),...gates[gate].models,garage,wall,
     ...structures.models ?? [],...structures.lamps ?? [],...Object.values(assemblies ?? {}).flat(),
     ...layers.flatMap(l=>l.keys)]);
   for (const roles of [structures.crowns,structures.roofs,structures.equipment]) {
     if (roles) for (const role of roles) keys.add("wasteland:"+role);
   }
   for (const key of [side,work,stand,lamp]) if (key) keys.add(key);
+  if (world==="ocean") for (const {role} of ocean) keys.add("ocean:"+role);
+  if (world==="morocco") keys.add("medina:boat");
   for (const key of forestModels(world)) keys.add(key);
   return keys;
 }

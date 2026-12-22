@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun run dev.ts",
-    "build": "bun run build.ts",
+    "dev": "bun run tools/studioPython.ts && bun run dev.ts",
+    "build": "bun run tools/studioPython.ts && bun run build.ts",
     "check": "tsc --noEmit && eslint src tools/ground && bun test",
     "e2e": "bun run e2e/socket-check.ts && bun run build && bun --bun x playwright test --project=chrome",
     "e2e:probes": "bun --bun x playwright test --config=playwright.probes.config.ts --project=chrome"

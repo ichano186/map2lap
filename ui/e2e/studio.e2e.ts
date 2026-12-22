@@ -799,6 +799,47 @@ test("the 3D preview binds the original Alpine ground and cliff scans with their
   await expect.poll(async()=>Number(await canvas.getAttribute("data-full-scans"))).toBeGreaterThanOrEqual(10);
 });
 
+test("night preview changes only the 3D view and leaves the chosen design and road edges editable",async ({page})=>{
+  const glErrors:string[]=[];
+  page.on("console",m=>{ if (/GL_INVALID_|Shader Error/.test(m.text())) glErrors.push(m.text()); });
+  await open(page);
+  await click(page,.18,.45);
+  await click(page,.74,.57);
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await button(page,"Choose design").click();
+  await button(page,"Favelas").click();
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-design","favelas");
+  await button(page,"Generate terrain").click();
+  await expect(canvas).toHaveAttribute("data-verges",/^[1-9]\d*$/);
+  const night=page.getByRole("switch",{name:"Night preview"});
+  const before=await saved(page);
+  const count=await canvas.getAttribute("data-instances");
+  await night.click();
+  await expect(canvas).toHaveAttribute("data-night","true");
+  await expect(canvas).toHaveAttribute("data-instances",count!);
+  expect(await saved(page)).toEqual(before);
+  const lamps=page.getByRole("switch",{name:"Streetlights",exact:true});
+  await expect(canvas).toHaveAttribute("data-road-lights",/^[1-9]\d*$/);
+  await lamps.click();
+  await expect(canvas).toHaveAttribute("data-road-lights","0");
+  await lamps.click();
+  await expect(canvas).toHaveAttribute("data-road-lights",/^[1-9]\d*$/);
+  await button(page,"2D").click();
+  await expect(night).toBeHidden();
+  await button(page,"3D").click();
+  await expect(night).toBeChecked();
+  await expect(canvas).toHaveAttribute("data-night","true");
+  const edge=page.getByRole("switch",{name:"Road edges",exact:true});
+  await edge.click();
+  await expect(canvas).toHaveAttribute("data-verges","0");
+  await button(page,"Undo").click();
+  await expect(canvas).toHaveAttribute("data-verges",/^[1-9]\d*$/);
+  await night.click();
+  await expect(canvas).toHaveAttribute("data-night","false");
+  expect(glErrors).toEqual([]);
+});
+
 test("Fast Design can hide vegetation and houses independently and remembers the selection",async ({page})=>{
   await open(page);
   await click(page,.25,.5);

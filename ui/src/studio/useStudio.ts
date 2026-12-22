@@ -68,6 +68,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const [designMode,setDesignMode]=useState(false);
   const [layout3D,setLayout3D]=useState(false);
   const [design3D,setDesign3D]=useState(true);
+  const [night,setNight]=useState(false);
   const [designHeights,setDesignHeights]=useState(false);
   const [terrainVisible,setTerrainVisible]=useState(!!(initial.plan.terrain || initial.plan.fastDesign));
   const [fit, fitView] = useReducer((n: number) => n+1, 0);
@@ -198,7 +199,7 @@ export function useStudio(active: boolean,controls:Controls) {
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
   return {plan, road, surface, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
-    design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls,
+    design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, moveMode, setMoveMode, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, insert, closed:isLap(plan)};
 }
