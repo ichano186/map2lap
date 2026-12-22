@@ -6,7 +6,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image
 
-from track import songalpine
+from track import songalpine, songcache
 
 # A square six metres across fits the large blocks of an Alpine retaining wall
 # and four 1.5 m lifts of concrete without cutting a joint at the repeat.
@@ -71,6 +71,7 @@ def _dds(pixels, calm):
 
 
 @lru_cache(maxsize=len(SCANS))
+@songcache.stored
 def _maps(world):
     """Build the selected pair of maps only for a world with visible retaining walls."""
     source, rows = SCANS[world]

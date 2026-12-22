@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
 
 import numpy as np
 from PIL import Image
@@ -397,6 +399,37 @@ class HalongTest(unittest.TestCase):
             tree = treefx.read_bin(io.BytesIO(songkarst._model(name)))
             self.assertEqual([lod["distance"] for lod in tree["lods"]], [200., 350., 600.], name)
             self.assertEqual([len(lod["parts"]) for lod in tree["lods"]], [len(lod["parts"]) for lod in source["lods"]])
+
+    def test_the_nearest_road_is_found_as_if_every_point_were_compared(self):
+        def compared(xf, zf, clearance, deck, reach):
+            j, i = np.nonzero(clearance < reach)
+            road, d = deck.centre[::2][:, [0, 2]], deck.distance[::2]
+            away = np.hypot(xf[i, None]-road[None, :, 0], zf[j, None]-road[None, :, 1])
+            k = np.argmin(away, axis=1)
+            along = abs(d[None]-d[k][:, None])
+            other = np.where(np.minimum(along, d[-1]-along) > 160., away, np.inf).min(axis=1)
+            return j, i, 2*k, away[np.arange(len(k)), k], other
+        rng = np.random.default_rng(5)
+        # A stage that comes back beside itself, a lap that crosses itself, and a road too short for a second leg.
+        for turns, metres in ((2.3, 5200.), (4., 2600.), (.2, 150.)):
+            t = np.linspace(0., 1., int(metres/3.))
+            centre = np.column_stack((420.*np.sin(turns*np.pi*t), 0.*t, 900.*np.cos(1.7*turns*np.pi*t+.4)))
+            deck = SimpleNamespace(centre=centre, distance=np.r_[0., np.cumsum(np.linalg.norm(np.diff(centre, axis=0), axis=1))])
+            xf, zf = np.sort(rng.uniform(-700., 700., 61)), np.linspace(-1200., 1200., 83)
+            clearance = np.hypot(*np.meshgrid(xf, zf))*rng.uniform(.2, 1., (83, 61))
+            for reach in (90., 480., 1e9, 0.):
+                for ours, theirs in zip(songkarst._nearest(xf, zf, clearance, deck, reach), compared(xf, zf, clearance, deck, reach)):
+                    np.testing.assert_array_equal(ours, theirs)
+
+    def test_the_nearest_road_of_a_long_stage_takes_no_minute(self):
+        # Every grid point against every road point: 17 km took 43 s of a build.
+        deck = SimpleNamespace(centre=np.column_stack((np.arange(0., 17000., 2.), np.zeros(8500), np.zeros(8500))), distance=np.arange(0., 17000., 2.))
+        xf, zf = np.linspace(0., 17000., 1700), np.linspace(-300., 300., 30)
+        compared = []
+        hypot = np.hypot
+        with mock.patch.object(songkarst.np, "hypot", side_effect=lambda a, b: compared.append(np.broadcast(a, b).size) or hypot(a, b)):
+            songkarst._nearest(xf, zf, np.zeros((30, 1700)), deck, 1.)
+        self.assertLess(sum(compared), 1700*30*4250/5)
 
     def test_the_library_uses_only_known_paints(self):
         for role, parts in songhalongkit.KIT.models().items():

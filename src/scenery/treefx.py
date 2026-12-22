@@ -26,6 +26,8 @@ import sys
 import zipfile
 import zlib
 
+from track import songcache
+
 from . import treebranches, treewind
 
 import numpy as np
@@ -898,6 +900,7 @@ def _snow_atlas(texture):
     return Image.fromarray(pixels)
 
 
+@songcache.stored
 def without_spots(raw):
     """The tree file raw without the dark spot CSP paints on the ground under each tree. Pure.
 
@@ -960,6 +963,7 @@ def tree_ini(name, H, W, meshes, season='summer', *, lod_distances=None):
 
 
 @functools.lru_cache(maxsize=96)
+@songcache.stored
 def bin_bytes(name, season='summer', *, bright_snow=False, lod_distances=None):
     """TreeFX bytes for a species and season. Generated trees can override LOD ranges in metres. Pure."""
     if name in LIBRARY_TREES and season == "summer":

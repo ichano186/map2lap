@@ -18,7 +18,7 @@ from PIL import Image
 
 from app.paths import ROOT
 from scenery import treefx
-from track import groundmaterial, kn5, obj_to_kn5, songalpinefarm, songbuild, songdesign, songlandscape, songorbit, textures
+from track import groundmaterial, kn5, obj_to_kn5, songalpinefarm, songbuild, songcache, songdesign, songlandscape, songorbit, textures
 
 # Photo layers by mask channel and their repeat in metres. Grass004: a mixed meadow sward, about 3 m across.
 # marble_cliff_05: a drone scan of smooth, cracked limestone.
@@ -676,6 +676,7 @@ def cliff_material(source, scale, *, world="alpine", layers=LAYERS, cliffs=CLIFF
 
 
 @lru_cache(maxsize=8)
+@songcache.stored
 def _relief(source):
     """The scan source as a structure over STRUCTURE_METRES: its light and dark of 3 to 60 m, spread 1 around 0. Pure."""
     grey = _photo_tile(source, "Color", 1024).mean(axis=2)
@@ -925,6 +926,7 @@ def _macro(x, z, colour, weights):
 # The server reuses the same photos, lane atlases and pit tiles from one song to the next.
 # One climate uses 21 maps. Bound the cache so changing regions can evict the previous set.
 @lru_cache(maxsize=24)
+@songcache.stored
 def mipped(data, strength=1., bc7=False, calm=CALM, alpha=None):
     """A photo map (image bytes) as BC1 DDS (BC7 with bc7: BC1's ends turn plain grey asphalt blue and orange) whose smaller levels grow calm: each keeps calm of the contrast that averaging
     leaves, so no grain flickers in the distance. strength: the contrast of the first level. alpha: one value
@@ -1098,6 +1100,7 @@ def bake(xf, zf, yf, cf, seed, material, tones, macro, mask, rng, *, world="alpi
 
 
 @lru_cache(maxsize=32)
+@songcache.stored
 def _graded(data, mean, hue, grain=1., broad=1.):
     """A tiling photo brought to the mean colour (None: its own): JPEG bytes. Pure.
 
@@ -1191,6 +1194,7 @@ def _dashes(rows, per_metre, dash):
 
 
 @lru_cache(maxsize=8)
+@songcache.stored
 def road(panels, lane=4., length=16., *, centre=(PAINT, CENTRE_DASH), shade=1.):
     """The Alpine deck atlas: asphalt with white lines, as PNG colour and DirectX normal map bytes. Pure.
 
@@ -1392,6 +1396,7 @@ def _batched(placements):
     return result
 
 
+@songcache.stored
 def _tinted(raw, name, k):
     """The tree file raw of model name with its atlas in the colour TINTS[k] under its own texture names. Pure.
 

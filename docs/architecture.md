@@ -102,6 +102,13 @@ Environment switches are read on the Python side and enter the cache key. The pa
 - Roads layers built while OSM tags could not be read (`osmtags.py`) stay out of the map data cache.
 - **Cache ownership:** Settings' map-data limit and Clear own only the build cache; the Editor's folders
   (`app/mapcache.py`, `EDITOR`) are never evicted by it.
+- **Song textures:** `track/songcache.py` keeps the finished textures and trees of the song designs in
+  `cache/song-textures`, up to 3 GB, the longest unused going first. Mark a function `@songcache.stored` (inside its
+  `lru_cache`) only when its arguments, our code and files in the `PHOTOS` folders decide the result; a new folder of
+  photos goes into `PHOTOS`. The key holds just the functions and constants the marked one can reach
+  (`track/codedeps.py` reads them from the source) and the photo folders these name, so moving a house keeps every
+  road. A server older than the code on disk keeps nothing made with the edited modules. Tests and tools work without
+  the cache unless they open `songcache.keeping()`.
 - `tools/measure.py` builds leave a trace in `out/trace/<track>` (`buildtrace.py`).
 - To prove a refactoring changes nothing: `tools\compare_parts.py save before`, the change,
   `tools\measure.py --all --build`, `tools\compare_parts.py compare before`.

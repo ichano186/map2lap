@@ -5,7 +5,7 @@ from functools import lru_cache
 
 import numpy as np
 
-from track import songalpine, songasfalto, songbuild, songdeck, songhalongroad
+from track import songalpine, songasfalto, songbuild, songcache, songdeck, songhalongroad
 
 ASPHALT, PATCHED, BASALT = range(3)
 NAMES = ("song_road", "amalfi_patched", "amalfi_basalt")
@@ -75,12 +75,14 @@ def surface(kind, panels, pitch):
 
 
 @lru_cache(maxsize=6)
+@songcache.stored
 def material(kind, panels, pitch):
     """KN5 material and images of one surface. Pure."""
     return songhalongroad.finished(NAMES[kind], *surface(kind, panels, pitch), .10 if kind == BASALT else .06)
 
 
 @lru_cache(maxsize=1)
+@songcache.stored
 def shoulder():
     """The strip outside the edge line, under pale limestone grit. See songhalongroad.edge. Pure."""
     return songhalongroad.edge("amalfi_shoulder", (1.28, 1.23, 1.15), (152., 138., 114.), 4066)

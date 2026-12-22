@@ -10,7 +10,7 @@ import io
 import numpy as np
 from PIL import Image
 
-from track import kn5, songalpine, songbuild, songpit, songscenery
+from track import kn5, songalpine, songbuild, songcache, songpit, songscenery
 
 # The picture covers the pit's full width (songpit.PitLane.width) and four boxes, after which it repeats.
 WIDTH, LENGTH = 23.5, 4*songpit.BAY
@@ -181,6 +181,7 @@ def floor():
     return tuple(result)
 
 
+@songcache.stored
 def material(name):
     """The paving's KN5 material under name: (material, [(image name, bytes), ...]). Pure."""
     props = [(key, value, (0., 0.), (0., 0., 0.), (0., 0., 0., 0.)) for key, value in LIGHT.items()]

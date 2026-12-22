@@ -10,7 +10,7 @@ import io
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from track import kn5, songalpine, songalpinepaving, songbuild, songdeck, songorbit, songpit
+from track import kn5, songalpine, songalpinepaving, songbuild, songcache, songdeck, songorbit, songpit
 
 NAMES = ("norway_road", "norway_road_sealed", "norway_road_patched", "norway_road_drift")
 PLAIN, SEALED, PATCHED, DRIFT = range(4)
@@ -228,6 +228,7 @@ def surface(kind, panels):
     return _bytes(colour), _normal(slopes*(1.-.6*frost)[..., None], height, density)
 
 
+@songcache.stored
 def material(kind, panels):
     """The deck's KN5 material of a surface: (material, [(image name, bytes), ...]). Pure."""
     name = NAMES[kind]
@@ -268,6 +269,7 @@ def paint_material():
         ("norway_line.png", stream.getvalue())
 
 
+@songcache.stored
 def shoulder_material():
     """The paved shoulder, on whose outer half the plough leaves packed snow: (material, (name, bytes)). Pure.
 
@@ -354,6 +356,7 @@ def pit_floor():
     return _bytes(colour), _normal(slopes*(1.-.7*cover)[..., None], height, density)
 
 
+@songcache.stored
 def pit_material(name):
     """The pit floor's KN5 material under name: (material, [(image name, bytes), ...]). Pure."""
     images = [_packed(label, values) for label, values in zip(PIT_NAMES, pit_floor())]

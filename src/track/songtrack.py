@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 import re
 import tempfile
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZipFile
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -695,7 +695,8 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             ui["tags"].append("traffic-planner-ready")
         (folder / "ui/ui_track.json").write_text(json.dumps(ui, ensure_ascii=False, indent=2), encoding="utf-8")
         staged = Path(temp, target.name)
-        with ZipFile(staged, "w", ZIP_DEFLATED) as archive:
+        # Uncompressed: the build unpacks it a moment later in the same folder.
+        with ZipFile(staged, "w") as archive:
             for path in sorted(folder.rglob("*")):
                 if path.is_file():
                     songbuild.checkpoint()

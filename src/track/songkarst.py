@@ -27,6 +27,7 @@ CLIFFS = {source: (metres, (STONE, .22, *grade[2:]), contrast)
 # The sea lies FREEBOARD metres under the lowest edge of the road: close enough for the water to fill the view beside
 # the wall, far enough for a beach below the verge. The bed is BED metres deep, below any visibility in this water.
 FREEBOARD, BED = 5., 12.
+BLOCK = 24  # Grid points a side that _nearest compares with one stretch of road.
 # Land kept around the road centre in metres where people build: a village street with its houses, or the pit with its
 # garages. Elsewhere only LEDGE metres are left behind the parapet, or a driver would never see the water.
 SHELF, LEDGE = 45., 3.5
@@ -211,19 +212,45 @@ def shoreline(xf, zf, yf, clearance, pit, rims, zones, level, seed):
 
 def _nearest(xf, zf, clearance, deck, reach):
     """Grid points within reach of the road: (rows, columns, nearest deck row, distance to it, distance to the nearest
-    other leg of the road). Pure."""
+    other leg of the road). Pure.
+
+    The points go in blocks. No point of a block lies further than r from its middle, so the nearest road to any of them
+    is at most 2 r further from the middle than the middle's own nearest: only that stretch is compared."""
     j, i = np.nonzero(clearance < reach)
+    place = np.full(clearance.shape, -1)
+    place[j, i] = np.arange(len(j))
     road, d = deck.centre[::2][:, [0, 2]], deck.distance[::2]
     lap = d[-1]
     best, gap, other = np.empty(len(j), int), np.empty(len(j)), np.empty(len(j))
-    for start in range(0, len(j), 4096):
+    for top in range(0, len(zf), BLOCK):
         songbuild.checkpoint()
-        s = slice(start, start+4096)
-        away = np.hypot(xf[i[s], None]-road[None, :, 0], zf[j[s], None]-road[None, :, 1])
-        k = np.argmin(away, axis=1)
-        best[s], gap[s] = 2*k, away[np.arange(len(k)), k]
-        along = abs(d[None]-d[k][:, None])
-        other[s] = np.where(np.minimum(along, lap-along) > 160., away, np.inf).min(axis=1)
+        for left in range(0, len(xf), BLOCK):
+            s = place[top:top+BLOCK, left:left+BLOCK].ravel()
+            s = s[s >= 0]
+            if not len(s):
+                continue
+            px, pz = xf[i[s]], zf[j[s]]
+            cx, cz = (px.min()+px.max())/2, (pz.min()+pz.max())/2
+            reached = 2*np.hypot(px-cx, pz-cz).max()+1e-6
+            middle = np.hypot(road[:, 0]-cx, road[:, 1]-cz)
+
+            def compared(stretch):
+                return np.hypot(px[:, None]-road[None, stretch, 0], pz[:, None]-road[None, stretch, 1])
+            near = np.flatnonzero(middle <= middle.min()+reached)
+            away = compared(near)
+            k = np.argmin(away, axis=1)
+            best[s], gap[s] = 2*near[k], away[np.arange(len(k)), k]
+            # Each nearest row has its own other legs: more than 160 m along the road from it.
+            rows, which = np.unique(near[k], return_inverse=True)
+            along = abs(d[None]-d[rows][:, None])
+            legs = np.minimum(along, lap-along) > 160.
+            closest = np.where(legs, middle, np.inf).min(axis=1)
+            closest = closest[np.isfinite(closest)]
+            if not len(closest):
+                other[s] = np.inf
+                continue
+            near = np.flatnonzero(legs.any(axis=0) & (middle <= closest.max()+reached))
+            other[s] = np.where(legs[:, near][which], compared(near), np.inf).min(axis=1)
     return j, i, best, gap, other
 
 

@@ -9,7 +9,7 @@ import io
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-from track import kn5, songalpine, songasfalto, songbuild, songdeck, songkarst, songorbit, songpit
+from track import kn5, songalpine, songasfalto, songbuild, songcache, songdeck, songkarst, songorbit, songpit
 
 ASPHALT, PATCHED, CONCRETE = range(3)
 NAMES = ("song_road", "halong_patched", "halong_slabs")
@@ -175,6 +175,7 @@ def finished(name, colour, normal, specular):
 
 
 @lru_cache(maxsize=6)
+@songcache.stored
 def material(kind, panels, pitch):
     """KN5 material and images of one surface. Pure."""
     return finished(NAMES[kind], *surface(kind, panels, pitch), .05 if kind == CONCRETE else .06)
@@ -199,6 +200,7 @@ def edge(name, tint, dust, seed):
 
 
 @lru_cache(maxsize=1)
+@songcache.stored
 def shoulder():
     """The strip outside the edge line, under red earth. See edge. Pure."""
     return edge("halong_shoulder", (1.18, 1.13, 1.04), (118., 101., 82.), 2215)

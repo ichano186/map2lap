@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image
 
 from app.paths import ROOT
-from track import kn5, songalpine, songhalongpaint, songkit, songstructures
+from track import kn5, songalpine, songcache, songhalongpaint, songkit, songstructures
 
 TOWERS = ("needle", "dome", "wall", "stack", "table", "fin", "islet", "arch")
 # The towers and the mountain that carries a road tunnel, which songhalongbay bends along each road.
@@ -103,6 +103,7 @@ def relief(name, level, picture):
 
 
 @lru_cache(maxsize=None)
+@songcache.stored
 def _skin(name, tint, level=""):
     """Colour (its alpha 0 lets the detail through) and normal DDS of a tower from the GLB. tint: factors on red, green
     and blue. Pure."""
@@ -120,6 +121,7 @@ def _skin(name, tint, level=""):
 
 
 @lru_cache(maxsize=None)
+@songcache.stored
 def grain(across):
     """Close-up rock that repeats every GRAIN metres, around a mean of one half: DDS. A tower is wider round than it is
     high while AC scales both directions alike, so the sheet holds the scan across times side by side. Pure."""
