@@ -40,6 +40,10 @@ assets/music/songs/Jupiter/*
 # The Editor's shipped object and texture library (too large for git; tools/make_release.py packs it, an update replaces it)
 assets/library/
 
+# Track Studio's model and texture packs (bun run build makes them; every design change makes new ones of up to 64 MB.
+# tools/make_release.py packs them)
+src/web/studio-*.bin
+
 # Single preview images in the project folder
 *_preview.png
 

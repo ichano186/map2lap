@@ -77,6 +77,22 @@ class MaterialUpdatesTest(unittest.TestCase):
                 self.assertEqual(["assets/library/materials/b/preview.png", "assets/library/objects/a/asset.json",
                                   "assets/library/objects/a/original/model.glb"], sorted(rel for _path, rel in make_release.library()))
 
+    def test_the_studio_packs_the_page_names_go_into_the_release_and_a_missing_one_stops_it(self):
+        with tempfile.TemporaryDirectory() as temporary, mock.patch.object(make_release, "HERE", temporary):
+            web = Path(temporary, "src/web")
+            web.mkdir(parents=True)
+            with self.assertRaisesRegex(SystemExit, "bun run build"):       # (a page that names no packs)
+                make_release.studio_packs()
+            (web / "chunk-a.js").write_text('x={models:["/studio-models-1a.bin","/studio-models-2b.bin"],textures:["/studio-textures-3c.bin"]},'
+                                            'y={models:["/studio-models.bin"]}', encoding="utf-8")
+            for name in ("studio-models-1a.bin", "studio-models-2b.bin", "studio-models-0old.bin"):
+                (web / name).write_bytes(b"pack")
+            with self.assertRaisesRegex(SystemExit, "studio-textures-3c.bin"):
+                make_release.studio_packs()
+            (web / "studio-textures-3c.bin").write_bytes(b"pack")
+            self.assertEqual(["src/web/studio-models-1a.bin", "src/web/studio-models-2b.bin", "src/web/studio-textures-3c.bin"],
+                             [rel for _path, rel in make_release.studio_packs()])
+
     def test_update_archives_with_a_library_are_refused_before_the_install_is_marked_ready(self):
         for zip_format in (True, False):
             with self.subTest(zip=zip_format), tempfile.TemporaryDirectory() as temporary:

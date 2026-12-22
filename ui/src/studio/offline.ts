@@ -8,6 +8,8 @@ let preparing:Promise<void>|undefined;
 async function fetchPack(sources:string[]) {
   return new Blob(await Promise.all(sources.map(async source=>{
     const response=await fetch(source);
+    // Git leaves the packs out (too large); releases contain them.
+    if (response.status===404) throw new Error("The Track Studio models are missing. In a Git clone, run \"bun run build\" in ui/.");
     if (!response.ok) throw new Error("Could not load Track Studio models.");
     return response.blob();
   })));

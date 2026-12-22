@@ -132,11 +132,14 @@ py -3.14 -m venv .venv
 ```
 
 Assetto Corsa with CSP is found through Steam, or set it in the page's Settings. The map data cache (`cache\`, 20 GB by
-default) and the textures (`assets\textures\`, CC0 from ambientCG) stay out of git. How to work in the repo:
+default) and the textures (`assets\textures\`, CC0 from ambientCG) stay out of git. So do two more parts
+that releases contain: the Editor's shipped library (copy `assets\library\` from the latest release archive) and Track
+Studio's models (run `bun install --frozen-lockfile` and `bun run build` in `ui/` once). Without them the Editor lists no
+shipped library entries and Track Studio does not open; everything else works. How to work in the repo:
 [AGENTS.md](AGENTS.md).
 
 The generator page's source is React and TypeScript in `ui/`; its built files in `src/web` are committed and shipped
-in releases. Running Map2Lap needs no Bun. To change the page, install Bun and, from `ui/`, run:
+in releases. Running Map2Lap needs no Bun, except for Track Studio in a clone. To change the page, install Bun and, from `ui/`, run:
 
 ```powershell
 bun install --frozen-lockfile
