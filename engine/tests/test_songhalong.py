@@ -1,5 +1,6 @@
 """The Ha Long bay design: emerald sea, limestone towers, rice terraces and villages around the song road."""
 
+import io
 import json
 import re
 import shutil
@@ -7,12 +8,15 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
 
 import numpy as np
+from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/"src"))
+from scenery import treefx  # noqa: E402
 from track import songhalong, songhalongbay, songhalongkit, songhalongpaint, songhalongroad, songkarst, songmars, songpit, songrails, songrooms, songroute, songscenery, songstructures, songtrack  # noqa: E402
 
 
@@ -39,6 +43,34 @@ def scene(**more):
     grid = songkarst.shape(x, z, y, clearance, "bay", plan, (pit, left, right, plan["room"]))
     plan["terrain"], plan["rice"] = grid[:4], grid[4]
     return pit, left, right, zones, plan, grid
+
+
+def open_sides(corners, rays=110):
+    """Share of rays from around a model whose first surface turns its back, per side. corners: (n, 3, 3). Pure."""
+    a, u, v = corners[:, 0], corners[:, 1]-corners[:, 0], corners[:, 2]-corners[:, 0]
+    normal = np.cross(u, v)
+    low, high = corners.min((0, 1)), corners.max((0, 1))
+    low[1] = max(low[1], 0.)
+    rng, result = np.random.default_rng(1), {}
+    for side, axis, sign in (("front", 2, -1), ("back", 2, 1), ("left", 0, -1), ("right", 0, 1)):
+        aim = rng.uniform(low, high, (rays, 3))
+        eye = aim.copy()
+        eye[:, axis] = (low if sign < 0 else high)[axis]+30.*sign
+        eye[:, 1] = rng.uniform(1., high[1]+15., rays)
+        seen = []
+        for o, d in zip(eye, aim-eye):
+            h = np.cross(d, v)
+            det = (u*h).sum(1)
+            f = np.divide(1., det, out=np.zeros_like(det), where=abs(det) > 1e-12)
+            q = np.cross(o-a, u)
+            s, t, away = ((o-a)*h).sum(1)*f, (q @ d)*f, (v*q).sum(1)*f
+            hit = (s >= 0.) & (t >= 0.) & (s+t <= 1.) & (away > 0.)
+            if hit.any():
+                # Cloth has two faces 2 mm apart. The lengths are shares of some 40 m.
+                near = hit & (away < away[hit].min()+1e-3)
+                seen.append(not np.any(normal[near] @ d < 0.))
+        result[side] = float(np.mean(seen))
+    return result
 
 
 class HalongTest(unittest.TestCase):
@@ -188,7 +220,7 @@ class HalongTest(unittest.TestCase):
             self.assertGreaterEqual(len(rooms[role]), 1, role)
             self.assertEqual(len(rooms[role]), len(rooms[role+"lod"]), role)
         # A street front looks towards local -Z.
-        self.assertLess(rooms["tube1"][0][5], -.9)
+        self.assertLess(min(room[5] for room in rooms["tube1"]), -.9)
 
     def test_the_workshops_get_their_lights_in_every_daylight_world(self):
         # The catalogue's lamp may come from a village kit, which has no fitting of its own for the pit's divider.
@@ -237,6 +269,134 @@ class HalongTest(unittest.TestCase):
             gap = np.hypot(deck.centre[:, 0]-x, deck.centre[:, 2]-z)
             i = np.argmin(gap)
             self.assertGreater(gap[i], radius+deck.width[i]+songscenery.SHOULDER_WIDTH, role)
+
+    def test_houses_are_closed_from_every_side(self):
+        # AC draws a face only from its front. A wall wound the other way leaves a hole.
+        roles = (*songhalong.TUBES, *songhalong.HALLS, *songhalong.STILTS, "float1", "float2", "float3", "float4",
+                 "temple", "pagoda", "gate", "garage1", "garage2", "milestone")
+        for role in roles:
+            for name in (role, role+"lod"):
+                parts = songhalongkit.KIT.models()[name].values()
+                corners = np.concatenate([p[t] for p, _, _, t in parts]).astype(float)
+                for side, share in open_sides(corners).items():
+                    # Slits under an eave and the inside of a door before a wall count too. A missing wall gives .35 or more.
+                    self.assertLess(share, .12, f"{name} from {side}")
+
+    def test_houses_have_windows_on_every_side(self):
+        for role in (*songhalong.TUBES, *songhalong.HALLS, *songhalong.STILTS, "float1"):
+            for name in (role, role+"lod"):
+                normals = songhalongkit.KIT.models()[name]["glass"][1]
+                for axis in ((1., 0., 0.), (-1., 0., 0.), (0., 0., 1.), (0., 0., -1.)):
+                    self.assertGreater((normals @ axis > .99).sum(), 2, f"{name} {axis}")
+
+    def test_flag_stars_are_sewn_into_both_sides_of_the_cloth(self):
+        for role in ("tube1", "merchant1", "float1", "garage1"):
+            parts = songhalongkit.KIT.models()[role]
+            for side in (-1, 1):
+                area = 0.
+                for key in ("star", "flag"):
+                    p, _, _, triangles = parts[key]
+                    a, b, c = p[triangles].transpose(1, 0, 2)
+                    projected = side*np.cross(b-a, c-a)[:, 2]/2.
+                    seen = projected[projected > 0.].sum()
+                    self.assertGreater(seen, .04, (role, side, key))
+                    area += seen
+                # Seen face on, the star replaces red cloth. A separate flat star clips through the folds.
+                self.assertAlmostEqual(area, .92*.66, places=5, msg=(role, side))
+
+    def test_both_faces_of_folded_cloth_follow_the_same_diagonal(self):
+        # A quad bent along opposite diagonals on its two faces can cut right through itself.
+        for role, key in (("tube1", "flag"), ("junk1", "sail"), ("float1", "net")):
+            for name in (role, role+"lod"):
+                _, _, uv, triangles = songhalongkit.KIT.models()[name][key]
+                faces = Counter(tuple(sorted(map(tuple, t))) for t in uv[triangles])
+                self.assertEqual(set(faces.values()), {2}, name)
+
+    def test_every_string_of_lanterns_over_a_street_hangs_from_two_masts(self):
+        streets = songhalong.settle(self.pit, (self.left, self.right), self.zones, self.plan, "bay")
+        tops = np.array([r[1:4] for r in streets.rows if r[0] == "mast"])
+        bores = self.plan["tunnels"]
+        hung = 0
+        for row in streets.rows:
+            if row[0] != "garland":
+                continue
+            foot, frame = np.array(row[1:4]), np.array(row[4:13]).reshape(3, 3)
+            station = self.pit.deck.distance[np.argmin(np.linalg.norm(self.pit.deck.centre-foot, axis=1))]
+            if any(abs(station-s) < songkarst.TUNNEL for s in bores):
+                continue
+            hung += 1
+            for x in (-9., 9.):
+                end = foot+np.array([x, 6.6, 0.]) @ frame
+                self.assertLess(np.linalg.norm(tops-end, axis=1).min(), .5)
+        self.assertGreater(hung, 3)
+
+    def test_houses_show_their_detail_before_the_last_two_seconds(self):
+        # 250 km/h is 70 m/s. Swaps come 8 % late, after up to 12 m between two looks around.
+        for role in ("tube1", "merchant1", "stilt1", "garage1", "garland"):
+            near, far = songhalongkit.KIT.distances(role, 1.)
+            self.assertGreater(near*.92-12., 130., role)
+            self.assertGreater(far*.92-12., 340., role)
+        self.assertGreater(songhalongkit.KIT.distances("lamp", 1.)[0]*.92-12., 75.)
+
+    def test_the_light_on_a_rock_stays_when_its_level_changes(self):
+        model = songstructures._model("halong_karst")
+        for name in ("needle", "islet"):
+            surface = next(m for m in model.materials if m["name"] == name)
+            image = model.images[model.document["textures"][surface["normalTexture"]["index"]]["source"]]
+            picture = Image.open(io.BytesIO(image)).convert("RGB")
+            for level in ("lod", "far"):
+                bumps = songhalongkit.relief(name, level, picture)
+                high, wide = bumps.shape[:2]
+                full = np.asarray(picture.resize((wide, high), Image.Resampling.BOX))
+                seen = []
+                for key, texels in ((name, full), (name+level, bumps)):
+                    low, side, climb = songhalongkit._frame(key, wide, high)
+                    x, y, z = np.moveaxis(texels[::-1].astype(float)/127.5-1., -1, 0)[..., None]
+                    n = x*side-y*climb+z*low
+                    seen.append(n/np.linalg.norm(n, axis=-1, keepdims=True))
+                turn = np.degrees(np.arccos(np.clip((seen[0]*seen[1]).sum(axis=-1), -1., 1.)))
+                self.assertLess(np.percentile(turn, 90), 2., name+level)
+
+    def test_the_pattern_on_a_rock_slips_less_than_half_a_pixel_when_its_level_changes(self):
+        def surface(key, wide=360, high=180):
+            # Where each spot of the picture lies in metres on this level's mesh.
+            p, _, uv, _ = songhalongkit.karst()[key]
+            columns, rows = (len(np.unique(np.round(uv[:, k], 5)))-1 for k in (0, 1))
+            grid = np.zeros((rows+1, columns+1, 3))
+            grid[np.round(-uv[:, 1]*rows).astype(int), np.round(uv[:, 0]*columns).astype(int)] = p
+            x, y = np.arange(wide)*columns/wide, np.arange(high)*rows/high
+            i, j = x.astype(int), y.astype(int)
+            a, b = (x-i)[None, :, None], (y-j)[:, None, None]
+            return (grid[j][:, i]*(1-a)+grid[j][:, i+1]*a)*(1-b)+(grid[j+1][:, i]*(1-a)+grid[j+1][:, i+1]*a)*b
+        for name in songhalongkit.ROCK:
+            levels = [surface(name+level) for level in ("", "lod", "far")]
+            for a, b, reach in zip(levels, levels[1:], songhalongkit.KIT.distances(name, 1.)):
+                slip = np.percentile(np.linalg.norm(a-b, axis=2), 90)
+                # 935 pixels per radian: 1080 lines over 60 degrees. Coming closer, a level changes at .92 of its reach.
+                self.assertLess(slip/(reach*.92)*935., .5, name)
+
+    def test_each_level_of_a_rock_wears_its_own_relief(self):
+        shop = songhalongkit.KIT.shop()
+        levels = {name: parts[0][0] for name, parts in songhalongkit.KIT.meshes("islet", shop, {})}
+        self.assertEqual(len(set(levels.values())), 3)
+        maps = [dict((slot, name) for slot, _, name in shop.materials[i].maps) for i in levels.values()]
+        self.assertEqual(len({m["txNormal"] for m in maps}), 3)
+        self.assertEqual(len({m["txDiffuse"] for m in maps}), 1)
+
+    def test_distant_copies_keep_the_paints_of_the_model(self):
+        models = songhalongkit.KIT.models()
+        for role, paint in (("trawler1", "redpaint"), ("junk1", "redpaint"), ("tube1", "whitepaint"), ("merchant1", "teak"), ("fence", "bamboo")):
+            def area(name):
+                p, _, _, t = models[name][paint]
+                return np.linalg.norm(np.cross(p[t[:, 1]]-p[t[:, 0]], p[t[:, 2]]-p[t[:, 0]]), axis=1).sum()
+            self.assertGreater(area(role+"lod"), .25*area(role), role)
+
+    def test_bamboo_and_palms_keep_every_leaf_to_two_hundred_metres(self):
+        for name in ("halong_bamboo", "halong_fan", "halong_bush", "rio_banana", "rio_embauba", "rio_jucara"):
+            source = treefx.read_bin(ROOT/f"assets/music/{name}.bin")
+            tree = treefx.read_bin(io.BytesIO(songkarst._model(name)))
+            self.assertEqual([lod["distance"] for lod in tree["lods"]], [200., 350., 600.], name)
+            self.assertEqual([len(lod["parts"]) for lod in tree["lods"]], [len(lod["parts"]) for lod in source["lods"]])
 
     def test_the_library_uses_only_known_paints(self):
         for role, parts in songhalongkit.KIT.models().items():

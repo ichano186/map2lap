@@ -185,6 +185,12 @@ The offline asset pack, application and browser bundle must come from the same c
   condition. The towers multiply their own colour map with a grain that repeats every 5.5 m (`ksPerPixelMultiMap`; the
   colour map's alpha is 0 to let it through, and the light values are doubled because the grain's mean is one half).
   Every paving material must stand in `OCCLUDING_MATERIALS`, or GrassFX grows through it.
+  AC draws a face only from its front, while Blender's previews show both sides. Build a wall with `facing` or `wall` of
+  the kit scripts. Cloth needs `sheet(two=True)`, whose reverse lies 2 mm behind, or Blender's export drops it as a double.
+  Each copy of a rock has a normal map of its own (`songhalongkit.relief`): the full model's map only holds what its own
+  mesh lacks, so on a coarser mesh the light would jump. A distant copy keeps every paint and draws random things through
+  `own`, or its colours and places differ from the full model's.
+  Every string of lanterns over a street hangs from two `mast`s on the pavements, as the houses stand too far back.
 - Amalfi: `songcostiera.seaward` fixes the sea's side once: outside a Circuit, outside the bow of a Route. `ground` is a
   function of the distance to the road alone, evaluated on both grids, so land and sea meet without a step. The carver may
   add buttresses but only shallow gullies, or its gorges would fall below the road. Houses stand on the slope through

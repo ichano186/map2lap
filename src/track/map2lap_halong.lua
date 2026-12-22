@@ -4,9 +4,10 @@
 local data = JSON.parse(io.load(io.relative('map2lap_halong.json')))
 -- Metres at which a model appears, by the start of its role. The limestone always stands: it is the skyline.
 local TOWER = {needle=true, dome=true, wall=true, stack=true, table=true, fin=true, islet=true, arch=true, tunnel=true}
-local RANGE = {junk=2200, trawler=1300, float=1300, pagoda=2200, temple=1700, gate=700, tube=1500, merchant=1500, stilt=1300,
-  garage=1100, garland=520, tunnellamp=420, sampan=620, basket=420, pole=560, lamp=460, pier=700, market=460, stall=430, fieldhut=700,
-  haystack=560, buffalograze=430, buffalostand=430, buffalolie=430}
+local RANGE = {junk=2300, trawler=1800, float=1800, pagoda=2300, temple=2300, gate=1300, tube=2000, merchant=2000, stilt=2000,
+  garage=1600, garland=900, mast=900, tunnellamp=700, sampan=1100, basket=800, pole=950, lamp=850, pier=1200, market=850,
+  stall=850, fieldhut=1400, haystack=1000, buffalograze=750, buffalostand=750, buffalolie=750, scarecrow=700, fence=700,
+  shrine=750, milestone=420}
 -- Hulls by how much they give to the swell: metres of heave, radians of roll, seconds per roll.
 local HULL = {junk={.16,.030,6.1}, trawler={.17,.045,4.3}, sampan={.10,.060,3.1}, basket={.10,.085,2.6}, float={.05,.007,5.2}}
 -- Silk lanterns by night. These houses have two to five windows to the street, so nearly half of all rooms are lit.

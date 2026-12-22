@@ -26,12 +26,19 @@ BORE = 14.5
 # Metres of rock per repeat of the close-up grain.
 GRAIN = 5.5
 PIXELS = songkit.PIXELS
-# Metres to which the full model and its first copy show, by the start of the role's name.
-DISTANCES = {"needle": (240, 800), "dome": (260, 900), "wall": (280, 950), "stack": (280, 950), "table": (260, 900),
-             "fin": (240, 800), "islet": (130, 420), "arch": (300, 900), "tunnel": (420, 1100), "junk": (130, 520), "trawler": (95, 360),
-             "sampan": (55, 200), "basket": (45, 160), "float": (100, 380), "pagoda": (160, 620), "temple": (130, 500),
-             "tube": (85, 330), "merchant": (85, 330), "stilt": (85, 330), "garage": (110, 420), "timing": (160, 600)}
-STREET = (48, 190)
+# How many times smaller the normal map of each copy is than the full model's, which has 2048 pixels round the rock.
+LEVEL_SHRINK = {"lod": 2, "far": 4}
+# Metres to which the full model and its first copy show, by the start of the role's name. At 250 km/h a driver covers
+# 70 m a second, so a house takes its shutters and railings on two seconds ahead of the car.
+# On a coarser rock the picture slips by up to half a metre, and by a metre and more on the coarsest. A tower stands in
+# view for a minute, so it changes only where that is less than half a pixel.
+DISTANCES = {"needle": (650, 2000), "dome": (1000, 2700), "wall": (1200, 3300), "stack": (950, 2900), "table": (1050, 2700),
+             "fin": (820, 2500), "islet": (350, 1200), "arch": (850, 2600), "tunnel": (1250, 3300), "junk": (240, 900),
+             "trawler": (200, 700), "sampan": (140, 460), "basket": (110, 380), "float": (190, 700), "pagoda": (260, 1000),
+             "temple": (230, 900), "tube": (180, 700), "merchant": (180, 700), "stilt": (190, 700), "garage": (180, 700),
+             "timing": (200, 800), "gate": (200, 700), "garland": (180, 600), "mast": (180, 600), "fieldhut": (220, 700),
+             "stall": (150, 480), "market": (150, 480), "shrine": (170, 480), "haystack": (180, 600), "fence": (170, 420)}
+STREET = (130, 420)
 
 
 @lru_cache(maxsize=1)
@@ -54,8 +61,49 @@ def solids():
     return {name: karst()[name+"lod"][0] for name in TOWERS}
 
 
+def _frame(key, wide, high):
+    """The rock's normal, the direction round it and the one up it at every pixel of a wide by high map whose first row
+    is the foot: three (high, wide, 3). A tower's vertices are a grid over its UVs. Pure."""
+    p, n, uv, _ = karst()[key]
+    u, v = uv[:, 0], -uv[:, 1]
+    columns, rows = (len(np.unique(np.round(c, 5)))-1 for c in (u, v))
+    i, j = np.round(u*columns).astype(int), np.round(v*rows).astype(int)
+    points, normals = np.zeros((2, rows+1, columns+1, 3), "f")
+    points[j, i], normals[j, i] = p, n
+    along = np.diff(points, axis=1)
+    along = np.concatenate((along, along[:, :1]), axis=1)
+    x, y = np.arange(wide)*columns/wide, np.arange(high)*rows/(high-1)
+    i, j = np.minimum(x.astype(int), columns-1), np.minimum(y.astype(int), rows-1)
+    a, b = (x-i)[None, :, None].astype("f"), (y-j)[:, None, None].astype("f")
+
+    def spread(grid):
+        low, top = grid[j], grid[j+1]
+        return (low[:, i]*(1-a)+low[:, i+1]*a)*(1-b)+(top[:, i]*(1-a)+top[:, i+1]*a)*b
+
+    def unit(w):
+        return w/np.maximum(np.linalg.norm(w, axis=-1, keepdims=True), 1e-9)
+    normal, side = unit(spread(normals)), spread(along)
+    side = unit(side-(side*normal).sum(axis=-1, keepdims=True)*normal)
+    return normal, side, np.cross(normal, side)
+
+
+def relief(name, level, picture):
+    """The normal map of a rock's copy. picture: that of the full model, which holds only what its own mesh lacks. The
+    copy's mesh lacks more, so its map says the rest: the light on the rock stays when the level changes. Pure."""
+    wide, high = (s//LEVEL_SHRINK[level] for s in picture.size)
+    local = np.asarray(picture.resize((wide, high), Image.Resampling.BOX), "f")[::-1]/127.5-1.
+    near, far = _frame(name, wide, high), _frame(name+level, wide, high)
+    # Red goes round the rock and green down it, in both meshes alike.
+    world = local[..., 2:]*near[0]+local[..., :1]*near[1]-local[..., 1:2]*near[2]
+    local = np.stack([(world*axis).sum(axis=-1) for axis in (far[1], -far[2], far[0])], axis=-1)
+    # A texel cannot look into its own surface.
+    local[..., 2] = np.maximum(local[..., 2], .15)
+    local /= np.linalg.norm(local, axis=-1, keepdims=True)
+    return np.clip((local[::-1]+1.)*127.5, 0., 255.).astype("uint8")
+
+
 @lru_cache(maxsize=None)
-def _skin(name, tint):
+def _skin(name, tint, level=""):
     """Colour (its alpha 0 lets the detail through) and normal DDS of a tower from the GLB. tint: factors on red, green
     and blue. Pure."""
     model = songstructures._model("halong_karst")
@@ -65,9 +113,10 @@ def _skin(name, tint):
     if tint != (1., 1., 1.):
         colour = songkit.png(np.asarray(Image.open(io.BytesIO(colour)).convert("RGB"), "f")*np.array(tint, "f"))
     # glTF normals have green up, AC reads DirectX ones.
-    relief = np.array(Image.open(io.BytesIO(normal)).convert("RGB"))
-    relief[..., 1] = 255-relief[..., 1]
-    return songalpine.mipped(colour, alpha=0), songalpine.mipped(songkit.png(relief))
+    picture = Image.open(io.BytesIO(normal)).convert("RGB")
+    bumps = relief(name, level, picture) if level else np.array(picture)
+    bumps[..., 1] = 255-bumps[..., 1]
+    return None if level else songalpine.mipped(colour, alpha=0), songalpine.mipped(songkit.png(bumps))
 
 
 @lru_cache(maxsize=None)
@@ -95,19 +144,19 @@ def _repeats(key):
     return max(1, round(along[1]/GRAIN)), int(np.clip(round(along[0]/along[1]), 1, 4))
 
 
-def rock_material(world, key, tint):
+def rock_material(world, key, tint, level=""):
     """A tower's own colour map times the close-up grain: (material, images). The grain's mean is one half, so the light
-    doubles. Pure."""
+    doubles. A copy has a normal map of its own and shares the rest. Pure."""
     up, across = _repeats(key)
     light = {"ksAmbient": 2.*songalpine.LIGHT["ksAmbient"], "ksDiffuse": 2.*songalpine.LIGHT["ksDiffuse"], "ksSpecular": .02,
              "ksSpecularEXP": 10., "useDetail": 1., "detailUVMultiplier": float(up), "fresnelC": 0., "fresnelEXP": 5.,
              "fresnelMaxLevel": 0., "isAdditive": 0., "sunSpecular": 0., "sunSpecularEXP": 10.}
     props = [(name, value, (0., 0.), (0., 0., 0.), (0., 0., 0., 0.)) for name, value in light.items()]
-    names = f"{world}_{key}.dds", f"{world}_{key}_nm.dds", f"{world}_rock_maps.png", f"{world}_grain{across}.dds"
-    paint = kn5.Material(f"{world}_{key}", "ksPerPixelMultiMap", 0, 0, 0, props,
+    names = f"{world}_{key}.dds", f"{world}_{key}{level}_nm.dds", f"{world}_rock_maps.png", f"{world}_grain{across}.dds"
+    paint = kn5.Material(f"{world}_{key}{level}", "ksPerPixelMultiMap", 0, 0, 0, props,
                          [(slot, k, name) for k, (slot, name) in enumerate(zip(("txDiffuse", "txNormal", "txMaps", "txDetail"), names))])
     flat = songkit.png(np.broadcast_to(np.array([255., 128., 0.]), (4, 4, 3)))
-    return paint, dict(zip(names, (*_skin(key, tint), flat, grain(across))))
+    return paint, dict(zip(names, (_skin(key, tint)[0], _skin(key, tint, level)[1], flat, grain(across))))
 
 
 class Rocks(songkit.Kit):
@@ -123,10 +172,10 @@ class Rocks(songkit.Kit):
             yield from super().meshes(role, shop, extra)
             return
         key = "tunnel" if role in extra else role
-        if key not in shop.index:
-            shop.add(key, *rock_material(self.world, key, self.tint))
         for level in ("", "lod", "far"):
-            yield role+level, [(shop.index[key], *(extra[role][level] if role in extra else karst()[role+level]))]
+            if key+level not in shop.index:
+                shop.add(key+level, *rock_material(self.world, key, self.tint, level))
+            yield role+level, [(shop.index[key+level], *(extra[role][level] if role in extra else karst()[role+level]))]
 
 
 class Halong(Rocks):

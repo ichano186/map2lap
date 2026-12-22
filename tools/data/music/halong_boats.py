@@ -19,7 +19,7 @@ def hull(m, length, beam, side, draught, bow=1.2, stern=.6, paint="plank", band=
     """A planked hull. side: height of the gunwale amidships, bow and stern: how much higher it sweeps at the ends,
     full: how square its sections are, transom: width of the stern compared with the beam.
     Returns gunwale(t, s): the rail's point at share t from bow to stern on side s."""
-    n, k = (9, 3) if m.lod else (33, 9)
+    n, k = (13, 9) if m.lod else (33, 9)
     t = np.linspace(0., 1., n)
 
     def shape(t):
@@ -43,7 +43,7 @@ def hull(m, length, beam, side, draught, bow=1.2, stern=.6, paint="plank", band=
         grid[..., 0] += rake*(grid[..., 1]-side)*-.28
     for s in (-1., 1.):
         o, i = outer*[1., 1., s], inner*[1., 1., s]
-        strips = [(paint, 0, k)] if not band or m.lod else [(band, 0, 3), (paint, 2, k)]
+        strips = [(paint, 0, k)] if not band else [(band, 0, 3), (paint, 2, k)]
         for key, p, q in strips:
             for j in range(n-1):
                 for c in range(p, q-1):
@@ -157,7 +157,7 @@ def junk(m, name, sails=3, key="sail", paint="teak"):
         for k in range(count+1):
             part.box("teak", (-run/2.+k*run/count, 1.2, -.04), (.12, 2.4, .10), grain=1, rng=rng)
         m.turned(part, 0. if s < 0 else pi, ((x0+x1)/2., y, s*wide/2.))
-    for x, turn in ((x0, pi/2.), (x1, -pi/2.)):
+    for x, turn in ((x0, -pi/2.), (x1, pi/2.)):
         part = kit.Part(m.lod)
         kit.wall(part, "teak", -wide/2., wide/2., 0., 2.4, 0., [(0., .05, 1.1, 2.0)], .1)
         kit.pane(part, "dark", 0., .05, .09, 1.1, 2.0)
@@ -224,7 +224,7 @@ def trawler(m, name, paint="bluepaint", band="redpaint"):
             kit.window(side, x, 1.1, 0., .9, .7, "bluepaint", rng=rng)
         kit.pane(side, "dark", 1.2, .05, .06, .65, 1.8)
         part.turned(side, 0. if s < 0 else pi, ((x0+x1)/2., y, s*wide/2.))
-    for x, turn in ((x0, pi/2.), (x1, -pi/2.)):
+    for x, turn in ((x0, -pi/2.), (x1, pi/2.)):
         side = kit.Part(m.lod)
         kit.wall(side, "whitepaint", -wide/2., wide/2., 0., 2.2, 0., [(-.62, 1.1, .95, .75), (.62, 1.1, .95, .75)], .06)
         for z in (-.62, .62):

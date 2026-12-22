@@ -17,6 +17,7 @@ def _rng(name):
 
 def heap(m, key, x, y, z, rx, rz, size, rng):
     """A tray's worth of round fruit."""
+    rng = kit.own(rng)
     count = 8 if m.lod else 46
     for k in range(count):
         a, r = k*2.4, (k/count)**.5
@@ -147,6 +148,21 @@ def garland(m):
         kit.lantern(m, (x, 6.6-1.*(1.-(x/9.)**2)-cord-.42, 0.), .20+.045*(k % 3), colours[k % 5], cord)
 
 
+def mast(m):
+    """A bamboo mast for one end of a garland, which is tied on at y = 0. Its foot goes 10.4 m down, into the ground."""
+    kit.tube(m, "bamboo", [(0., -10.4, 0.), (0., -5., 0.), (0., .75, 0.)], [.085, .07, .045], 10)
+    for y in (0., -.12):
+        kit.tube(m, "rope", [(.07*cos(t), y, .07*sin(t)) for t in np.linspace(0., tau, 9)], .022, 5, False)
+    kit.lathe(m, "gold", (0., .72, 0.), [(0., 0.), (.09, .06), (.10, .14), (0., .26)], 10)
+    # A long festival pennant below the finial.
+    u, v = np.linspace(0., 1., 3 if m.lod else 9), (0., 1.)
+    cloth = [[(.05+.95*a, .62-.10*a-(.42-.34*a)*b, .07*sin(7.*a)) for a in u] for b in v]
+    kit.sheet(m, "flag", np.array(cloth), two=True)
+    if not m.lod:
+        for y in np.arange(-8.6, .5, .62):
+            kit.tube(m, "bamboo", [(0., y-.02, 0.), (0., y+.02, 0.)], .063-.0035*y, 10)
+
+
 def tunnellamp(m):
     """A floodlight for the rock tunnels on two rods from the roof. Its lens, .84 x .26 m at y = 0, is the track's."""
     m.box("steel", (0., .015, 0.), (.96, .17, .38))
@@ -187,7 +203,7 @@ def milestone(m):
         for a, b in zip(ring, ring[1:]+([ring[0]] if key == "whitepaint" else [])):
             if key == "whitepaint" and a[1] == b[1]:
                 continue
-            m.quad(key, [(b[0], b[1], -.11), (b[0], b[1], .11), (a[0], a[1], .11), (a[0], a[1], -.11)][::-1])
+            m.quad(key, [(b[0], b[1], -.11), (b[0], b[1], .11), (a[0], a[1], .11), (a[0], a[1], -.11)])
     m.box("dark", (0., .38, -.113), (.2, .12, .004))
 
 
@@ -198,8 +214,8 @@ def fence(m):
         m.log("bamboo", (x, -.7, 0.), (x, 1.15, 0.), .045, 8)
     for y in (.32, .88):
         m.log("bamboo", (-1.55, y, -.05), (1.55, y+.02, -.05), .030, 7)
-    for k in range(6 if m.lod else 24):
-        x = -1.45+2.9*k/(5 if m.lod else 23)
+    for k in range(24):
+        x = -1.45+2.9*k/23
         m.box("bamboo", (x, .54+rng.uniform(-.03, .04), .01), (.055, 1.08, .015), grain=1, rng=rng)
 
 
@@ -209,7 +225,7 @@ def fieldhut(m):
     for x in (-1.4, 1.4):
         for z in (0., 2.6):
             m.log("bamboo", (x, -2., z), (x, 2.3, z), .055, 9)
-    for z in np.linspace(.3, 2.5, 5 if m.lod else 19):
+    for z in np.linspace(.3, 2.5, 19):
         m.box("bamboo", (0., .55, z), (2.7, .035, .10), grain=0, rng=rng)
     kit.gable_roof(m, 3.0, 2.8, 2.25, 1.15, "thatch", .75, "bamboo", z=1.3, thick=.20)
     kit.lathe(m, "mat", (.8, .57, 1.2), [(0., 0.), (.2, .02), (.28, .22), (.25, .22), (.18, .04)], 14)
@@ -286,6 +302,6 @@ def timing(m):
 MODELS = {
     "stall1": partial(stall, name="stall1"), "stall2": partial(stall, name="stall2", cloth="bluecloth", kind="noodle"),
     "stall3": partial(stall, name="stall3", cloth="greencloth"), "stall4": partial(stall, name="stall4", cloth="lemon", kind="noodle"),
-    "market": market, "lamp": lamp, "pole": pole, "garland": garland, "tunnellamp": tunnellamp, "shrine": shrine, "milestone": milestone, "fence": fence,
+    "market": market, "lamp": lamp, "pole": pole, "garland": garland, "mast": mast, "tunnellamp": tunnellamp, "shrine": shrine, "milestone": milestone, "fence": fence,
     "fieldhut": fieldhut, "scarecrow": scarecrow, "haystack": haystack, "pier": pier, "timing": timing,
 }
