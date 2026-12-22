@@ -14,7 +14,7 @@ import {carveCliffs} from "./terrainCliffs";
 import {boundary,edgeField, regionalHeight, roadBoundary, type GroundPoint} from "./terrainField";
 import {markets,vergePlan} from "./vergePlan";
 import {vergeMeshes} from "./verges";
-import {coastPaving,forestZones,paving} from "./streetPaving";
+import {coastPaving,forestZones,paving,winterPaving} from "./streetPaving";
 import {beach,harbour,water} from "./harbour";
 import {layerWeights,normals,type TerrainSkin} from "./terrainSkin";
 
@@ -83,6 +83,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
   const coast=generated && coastline(generated.form,guide,driving.points,open);
   const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit)
+    : generated?.form==="norway" ? winterPaving(guide,generated.seed)
     : generated && coast ? coastPaving(guide,open,markets(guide.at(-1)!.s),generated.seed,course?.pit) : undefined;
   // The posts belong to their own layer. Keep their longitudinal stations
   // and lateral offsets even when the terrain reaches all the way to the road.

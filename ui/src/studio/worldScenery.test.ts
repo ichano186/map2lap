@@ -407,6 +407,50 @@ test("Jungle separates the near villages, forest floor and higher tree line",()=
   band(/^jungle:ridge$/,146,392);
 });
 
+test("Norway keeps the houses down by the road, trees below the bare tops and boulders off the verge",()=>{
+  const {band,group,distance,ground}=landscape("norway");
+  const homes=band(/^norway:(cottage|villa)/,5,60);
+  expect(homes.length).toBeGreaterThan(8);
+  expect(group(/^norway:church$/).length).toBeLessThanOrEqual(1);
+  band(/^norway:barn$/,20,130);
+  band(/^norway:boulders/,8,240);
+  const trees=group(/^tree\/norway_/);
+  expect(group(/^tree\/norway_birch$/).length).toBeGreaterThan(0);
+  expect(trees.length).toBeGreaterThan(100);
+  const soil={rock:0,meadow:0,forest:0,slope:0};
+  for (const p of trees) {
+    ground(p.x,p.z,soil);
+    expect(soil.rock).toBeLessThanOrEqual(.14);
+    expect(p.h).toBeLessThan(210);
+    expect(distance(p)).toBeLessThanOrEqual(420);
+  }
+});
+
+test("Norway fits its own lamps to the snowy banks and switches them independently",()=>{
+  const generated=worldDefaults("norway"),design={...DEFAULT_DESIGN,world:"norway" as const,generated,roadside:true};
+  const sites=terrainSites(road,generated.width,design),mesh=shapeTerrain(sites,generated);
+  const items=scenery(sites,mesh,design,bank);
+  const posts=items.filter(p=>p.key==="norway:lamppost");
+  expect(posts.length).toBeGreaterThan(0);
+  expect(posts.every(p=>p.layer==="lights" && sites.nearest(p.x,p.z).d>=1.8)).toBe(true);
+  expect(scenery(sites,mesh,{...design,hidden:["lights"]},bank)).toEqual(items.filter(p=>p.layer!=="lights"));
+});
+
+test("Norway uses its fjord and winter asphalt on a banked route",()=>{
+  const {mesh,group,ground,sites,sample,all}=landscape("norway");
+  expect(mesh.sea).toBe(-5);
+  const water=mesh.verges.find(v=>v.name==="norway_sea")!;
+  expect(water.collision).toBe(false);
+  expect(water.parts[0].material.name).toBe("norway_water");
+  const boats=group(/^norway:(sjark|rowboat|buoy|ship)/);
+  expect(boats.length).toBeGreaterThan(0);
+  expect(boats.every(p=>p.h===mesh.sea && ground(p.x,p.z)!<p.h-1)).toBe(true);
+  expect(sample({hidden:["props"]})).toEqual(all.filter(p=>p.layer!=="props"));
+  const runs=sites.streets!;
+  expect(new Set(runs.map(s=>s.finish))).toEqual(new Set([0,1,2,3]));
+  expect(runs.every(s=>s.at%16===0)).toBe(true);
+});
+
 test("Ocean puts kelp on shallow reefs and turns a school together above the seabed",()=>{
   const {band,group,ground,sample}=landscape("ocean");
   band(/^ocean:kelp$/,50,100);

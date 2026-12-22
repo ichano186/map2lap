@@ -154,6 +154,9 @@ def sheet(world):
 
 def _panel(world):
     """The visual panels and any paired contact run share their source. Pure apart from model loading."""
+    if world == "norway":
+        from track import songnorwaykit
+        return songnorwaykit.guardrail()
     asset, module = songdesign.WORLDS[world]["rail"].split(":")
     return songstructures._parts(asset)[module]
 
@@ -180,7 +183,11 @@ def _rail(deck, sign, section, name, materials, pit_width=None, *, world=None):
     """Bend one run of local panels or twin beams onto the banked deck."""
     path = _path(deck, sign, section, pit_width)
     if world:
-        panels = _panels(world, name, materials["rail"], path)
+        fitted = path
+        if world == "norway" and sign < 0:
+            # Its beam stands in front of the posts, so on the left the module runs the other way round.
+            fitted = path[0][::-1], -path[1][::-1], path[2][::-1]
+        panels = _panels(world, name, materials["rail"], fitted)
         return panels + _contact(name, materials["rail"], path, [_panel(world)])
     asset = "rail_twin" if pit_width is None else "rail_panel"
     parts = songstructures._parts(asset)

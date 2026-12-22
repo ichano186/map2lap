@@ -103,6 +103,10 @@ class StudioScenery(unittest.TestCase):
         self.assertNotEqual(roads["halong"]["texture"], roads["alpine"]["texture"])
         self.assertEqual([m["texture"] for m in roads["halong"]["variants"]], ["halong_patched", "halong_slabs"])
         self.assertEqual([m["texture"] for m in roads["amalfi"]["variants"]], ["amalfi_patched", "amalfi_basalt"])
+        self.assertEqual([m["texture"] for m in roads["norway"]["variants"]],
+                         ["norway_road_sealed", "norway_road_patched", "norway_road_drift"])
+        self.assertIn("norway_pit", sheets)
+        self.assertIn("norway_pit_nm", sheets)
         self.assertNotIn(roads["amalfi"]["texture"], (roads["alpine"]["texture"], roads["halong"]["texture"]))
         self.assertIn(roads["alpine"]["normal"], sheets)
         self.assertIn(roads["favelas"]["normal"], sheets)

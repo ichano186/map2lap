@@ -88,7 +88,8 @@ from the road edges, including any pit apron, without changing the layout, eleva
   interpolates the authored road levels. Meadows extend to 120 m, then ridges, erosion channels and limestone
   steps rise beyond them. The default margin is 600 m. The seeded fields use world coordinates and the grid
   coarsens for long routes. This is a browser implementation with its own sampling and random sequence.
-- `worldRelief.ts` builds the Tijuca domes, High Atlas and sand waves, the five cliff planets, the reef and
+- `worldRelief.ts` builds the Tijuca domes, High Atlas and sand waves, the Norwegian snow mountains (without the
+  fjords and lakes of the Song world), the five cliff planets, the reef and
   basin in Ocean and the stepped city districts. `terrainCliffs.ts` refines steep faces before `terrainSkin.ts`
   computes the earth layers. The final triangle normals and soil weights control slope and vegetation.
   `planetColours.ts` uses the relief fields to locate salt, molten seams, ice fractures and fungal growth.
@@ -122,7 +123,8 @@ from the road edges, including any pit apron, without changing the layout, eleva
   `medinaScenery.ts` fits paired stalls to their shops, a second street row behind them and date groves
   on the approach. Hill villages grow out from high kasbahs. House plots are tested against the terrain
   along each wall and against neighbouring rotated footprints in `scenerySites.ts` and `scenery.ts`.
-  `jungleScenery.ts` fills forest clearings and shaded slopes.
+  `jungleScenery.ts` fills forest clearings and shaded slopes. `norwayScenery.ts` sets short rows of houses
+  along the road and spruce groves up to the tree line.
   `planetScenery.ts` and `oceanScenery.ts` check distance bands against the nearest part of the layout.
   A fish school shares a heading and clears the highest terrain or road under it as a group.
   Manual terrain retains its original placement rules.

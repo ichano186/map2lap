@@ -55,11 +55,11 @@ def config(world):
         ground = ground.replace(world+"_terrain", "studio_?_Landscape").replace(world+"_cliff_?", "studio_?_"+world+"_cliff")
         ground = ground.replace("song_road", "studio_?_Asphalt").replace("music_pit_asphalt", "studio_?_Pit paving")
         result += ground
-    if world in ("morocco", "halong", "amalfi"):
-        from track import songamalfi, songhalong, songmorocco
+    if world in ("morocco", "halong", "amalfi", "norway"):
+        from track import songamalfi, songhalong, songmorocco, songnorway
         # A town can also have Song-only tunnel lights. Only its water section
         # applies to the projected sea, regardless of the order of the sections.
-        source = {"morocco": songmorocco, "halong": songhalong, "amalfi": songamalfi}[world].CONFIG
+        source = {"morocco": songmorocco, "halong": songhalong, "amalfi": songamalfi, "norway": songnorway}[world].CONFIG
         water = source[source.index("[Material_Water]"):].partition("\n[")[0].rstrip()
         result += "\n[INCLUDE: common/materials_track.ini]\n\n"
         result += water.replace(world+"_water", "studio_?_"+world+"_water") + "\n"

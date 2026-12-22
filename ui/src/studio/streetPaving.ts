@@ -3,9 +3,28 @@ import type {Pit} from "./designCourse";
 import type {Row} from "./road";
 import {STRIPS} from "./pavement";
 import {placementRandom} from "./scenerySites";
+import {roadRepeats} from "./songRules.json";
 
 interface Zone {start:number;end:number}
 export interface Paving {at:number;finish:number}
+
+/** Song winter asphalt alternates one to three plain repeats with one seal,
+ * repair or drift. A change of appearance never adds a road vertex. Pure. */
+export function winterPaving(rows:Row[],seed:number) {
+  const length=rows.at(-1)!.s,pitch=roadRepeats.norway,roll=placementRandom(seed+907);
+  const result:Paving[]=[{at:0,finish:0}];
+  let at=0,last=0;
+  for (;;) {
+    at+=pitch*(1+Math.floor(roll()*3));
+    if (at>=length) break;
+    const choices=[1,2,3,3].filter(n=>n!==last);
+    last=choices[Math.floor(roll()*choices.length)];
+    result.push({at,finish:last});
+    at+=pitch;
+    if (at<length) result.push({at,finish:0});
+  }
+  return result;
+}
 
 /** The authored grid takes the place of the long Song approach and runout.
  * Keep the whole apron and two to three cars clear of a change of paving. Pure. */

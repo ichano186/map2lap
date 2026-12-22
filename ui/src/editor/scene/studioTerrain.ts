@@ -280,9 +280,10 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       lane.geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
       lane.geometry.setAttribute("normal",new THREE.BufferAttribute(normal,3));
       lane.geometry.setIndex(new THREE.BufferAttribute(indices,1));
-      lane.material.map=scans.get("pit")!;
+      const pit=data.road?.pit ?? "pit";
+      lane.material.map=scans.get(pit)!;
       lane.material.map.colorSpace=THREE.SRGBColorSpace;
-      lane.material.normalMap=scans.get("pit_nm") ?? null;
+      lane.material.normalMap=scans.get(pit+"_nm") ?? null;
       lane.material.normalScale.set(1,-1);
     }
     const world=last?.design?.world ?? "plain";

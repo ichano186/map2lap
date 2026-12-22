@@ -15,7 +15,12 @@ const profiles:Partial<Record<SongDesign,Shore>>=coasts;
 export const coastalPlants=(world:SongDesign)=>profiles[world]?.plants ?? [];
 
 // Spacing and minimum draught from each Song fleet, in metres.
-const fleets:Partial<Record<SongDesign,{models:string[];pitch:number;depth:number}[]>>={
+type Fleet={models:string[];pitch?:number;depth:number;offset?:number};
+const fleets:Partial<Record<SongDesign,Fleet[]>>={
+  norway:[
+    {models:["norway:ship"],offset:215,depth:5.2},
+    {models:["norway:sjarka","norway:sjarkb","norway:sjarkc","norway:rowboat","norway:buoy","norway:buoy"],pitch:150,depth:2},
+  ],
   amalfi:[
     {models:["amalfi:ferry"],pitch:1620,depth:2},
     {models:["amalfi:yacht1","amalfi:yacht2"],pitch:150,depth:2},
@@ -37,7 +42,7 @@ export function coastline(world:SongDesign,guide:Row[],points:GroundPoint[],open
   const profile=profiles[world];
   if (!profile) return;
   const sea=points.reduce((low,p)=>Math.min(low,p.h),Infinity)-profile.freeboard;
-  return {profile,sea,guide,open};
+  return {world,profile,sea,guide,open};
 }
 export type Coast=NonNullable<ReturnType<typeof coastline>>;
 
@@ -78,14 +83,15 @@ function outside(guide:Row[],open:boolean) {
 
 /** The sheltered side changes over a 260 m neck between successive coves,
  * as in songkarst.seaward. Use the same town stations as the paving. Pure. */
-function banks({profile,guide,open}:Coast,seed:number) {
+function banks({world,profile,guide,open}:Coast,seed:number) {
   const towns=markets(guide.at(-1)!.s),roll=placementRandom(seed+77);
   let side=profile.cove ? (roll()<.5 ? -1 : 1) : outside(guide,open);
-  let from=0,next=profile.cove ? profile.cove*(.6+.7*roll()) : Infinity,village=0;
+  const cove=()=>profile.cove*(world==="norway" ? .7+.6*roll() : .6+.7*roll());
+  let from=0,next=profile.cove ? cove() : Infinity,village=0;
   return guide.map(({s})=>{
     while (s>=next) {
       from=next;
-      next+=profile.cove*(.6+.7*roll());
+      next+=cove();
       side=-side;
     }
     if (village+1<towns.length && s>towns[village].end+55) village++;
@@ -150,8 +156,8 @@ export function seaMesh(world:SongDesign,level:number,{positions:p,triangles,bed
   const n=source.length,position=new Float32Array(3*n),normal=new Float32Array(3*n),uv=new Float32Array(2*n);
   // Slope colours follow the deep and shallow swatches of the Song water shaders.
   const tint=new Uint8Array(4*n);
-  const deep=world==="amalfi" ? [25,75,113] : [26,112,104];
-  const shallow=world==="amalfi" ? [97,190,186] : [117,195,161];
+  const deep=world==="norway" ? [16,34,46] : world==="amalfi" ? [25,75,113] : [26,112,104];
+  const shallow=world==="norway" ? [69,113,128] : world==="amalfi" ? [97,190,186] : [117,195,161];
   for (let i=0;i<n;i++) {
     const k=3*source[i],x=p[k],z=p[k+2],depth=level-p[k+1];
     position[3*i]=x; position[3*i+1]=level; position[3*i+2]=z;
@@ -174,15 +180,15 @@ export function seaMesh(world:SongDesign,level:number,{positions:p,triangles,bed
 export function offshore(scene:WorldScene,sea:number,floor:WorldScene["ground"]) {
   const {bank,lanes,design,sites,roll,add,reserve}=scene;
   const length=sites.guide.at(-1)!.s;
-  function row(keys:string[],pitch:number,depth:number,rock=false) {
-    const count=Math.round(length*design.density/(100*pitch));
+  function row({models,pitch,depth,offset}:Fleet,rock=false) {
+    const count=pitch ? Math.round(length*design.density/(100*pitch)) : 1;
     for (let i=0;i<count && scene.left()>0;i++) {
-      const key=pick(roll,keys),[w,,d]=bank[key].size;
+      const key=pick(roll,models),[w,,d]=bank[key].size;
       const scale=rock ? .6+.55*roll() : .95+.25*roll();
       const r=scale*Math.hypot(w,d)/2;
       for (let j=0;j<20;j++) {
         const lane=lanes[j%2],s=(i+.15+.7*roll())*lane.length/count;
-        const {x,z}=lane.at(s,(rock ? 140 : 55)+roll()*Math.min(330,scene.settings.width*.65));
+        const {x,z}=lane.at(s,offset ?? (rock ? 140 : 55)+roll()*Math.min(330,scene.settings.width*.65));
         const h=floor(x,z),yaw=roll()*Math.PI*2;
         if (h===null || h>sea-depth || sites.nearest(x,z).d<r+4) continue;
         const pad=range(floor,x,z,h,w*scale/2,d*scale/2,yaw,rock ? 14 : 3);
@@ -192,7 +198,7 @@ export function offshore(scene:WorldScene,sea:number,floor:WorldScene["ground"])
       }
     }
   }
-  for (const {models,pitch,depth} of fleets[design.world] ?? []) row(models,pitch,depth);
+  for (const fleet of fleets[design.world] ?? []) row(fleet);
   const stacks=worlds[design.world].subjects?.rocks;
-  if (stacks?.length) row(stacks,94,1,true);
+  if (stacks?.length) row({models:stacks,pitch:94,depth:1},true);
 }

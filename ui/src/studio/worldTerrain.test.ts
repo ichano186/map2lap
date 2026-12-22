@@ -81,6 +81,21 @@ test("the Atlas and Tijuca keep different soil and forest masks on the same flat
   expect(masks[1]).toBeGreaterThan(masks[0]+.15);
 });
 
+test("Norway wears snow on level ground and bare rock on its steep walls",()=>{
+  const {land}=landscape("norway");
+  const {weights:w,normal:n,distances:d}=land;
+  const mean={flat:[0,0],steep:[0,0]};
+  for (let i=0;i<d.length;i++) {
+    expect(w![4*i]+w![4*i+1]+w![4*i+2]+w![4*i+3]).toBeCloseTo(1,4);
+    const slope=Math.sqrt(1-n![3*i+1]**2)/n![3*i+1];
+    const bin=slope<.3 ? mean.flat : slope>1.3 ? mean.steep : undefined;
+    if (bin) { bin[0]+=w![4*i+1]; bin[1]++; }
+  }
+  expect(mean.steep[1]).toBeGreaterThan(20);
+  expect(mean.flat[0]/mean.flat[1]).toBeLessThan(.02);
+  expect(mean.steep[0]/mean.steep[1]).toBeGreaterThan(.9);
+});
+
 test("the planetary floor changes with the actual depth, mineral bands and fissures",()=>{
   const skin={layers:[{metres:16,texture:"soil"}]};
   for (const world of ["ocean","desert","lava","ice","alien","jungle"] as const) {

@@ -17,6 +17,7 @@ from scenery import gates
 from track import (kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefarm, songalpinepaving, songalpinepit, songamalfi, songamalfiroad,
                    songaquarium, songasfalto, songbarriers, songbuild, songcassette, songcity, songcourse,
                    songdeck, songdesert, songdesign, songfavelas, songfrontages, songhalong, songhalongroad, songjet, songjungle, songline, songmars, songmorocco,
+                   songnorway, songnorwaycoast, songnorwaypit, songnorwayroad, songnorwayside,
                    songorbit, songpit, songpresets, songrace, songroute, songrunoff, songscenery, songstructures,
                    songtraffic, songwear, songwet)
 
@@ -359,9 +360,12 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             elif coast:
                 roads = [songbuild.background(coast.material, k, panels, pitch)
                          for k in range(len(coast.NAMES))]
+            elif terrain == "norway":
+                roads = [songbuild.background(songnorwayroad.material, k, panels) for k in range(len(songnorwayroad.NAMES))]
             else:
                 roads = [songbuild.background(songalpine.road_material, panels)]
-            paving = songbuild.background(songalpinepaving.material, "music_pit_asphalt")
+            floor = songnorwayroad.pit_material if terrain == "norway" else songalpinepaving.material
+            paving = songbuild.background(floor, "music_pit_asphalt")
             materials, textures = [None]*len(roads), []
         else:
             material, texture = _road_material(racing, panels, cassettes=preset.space_structures, wet=wet)
@@ -395,7 +399,11 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                                     inset=inset if daylight else None)
             root.children = (songasfalto.deck(surface, zones, seed, circuit) if street
                              else coast.deck(surface, pit, zones, seed) if coast
+                             else songnorwayroad.deck(surface, seed) if terrain == "norway"
                              else songdeck.mesh_nodes(surface))
+            coastline = songnorwaycoast.survey(pit, seed, analysis) if terrain == "norway" else {}
+            if coastline:
+                field = songnorway.runoff(pit, field, coastline["sites"])
             if town:
                 narrow = town.runoff(pit, field, zones)
                 # The safe runoff calculated on this side already excludes the other leg of a return.
@@ -414,7 +422,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                     paint, sheet = songmars.race_finish()
                     materials.append(paint)
                     textures.append(sheet)
-            effects, plan = [], {}
+            effects, plan = [], coastline
             if scene in songmars.CLIFF_WORLDS:
                 plan["step"] = step
             if town:
@@ -461,7 +469,8 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 songpit.write_ai_marshal(folder/"extension/map2lap_ai_marshal.kn5", preset.marshal)
             by_name = {m.name: i for i, m in enumerate(materials)}
             if daylight:
-                builder = {"alpine": songalpinepit, "medina": songmorocco, "beco": songfavelas, "halong": songhalong, "amalfi": songamalfi}[recipe["pit"]]
+                builder = {"alpine": songalpinepit, "medina": songmorocco, "beco": songfavelas,
+                           "halong": songhalong, "amalfi": songamalfi, "norway": songnorwaypit}[recipe["pit"]]
                 fixtures, swatches, garages = builder.fittings(pit, len(materials), by_name["music_pit_paint"])
                 songalpinepaving.lay(root.children, pit)
                 songalpine.lay_flat(root.children)
@@ -521,6 +530,17 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                     known = {name for name, _ in textures}
                     textures.extend(item for item in swatches if item[0] not in known)
                     root.children.extend(buildings)
+            if terrain == "norway":
+                say(songnorway.write(folder/"extension", plan))
+                config += songnorway.CONFIG+songnorwaypit.LIGHTING
+                for build in (partial(songnorwayside.build, folder/"extension", pit, left, right, plan, seed, analysis),
+                              partial(songnorwaypit.gates, pit, title, folder/"data")):
+                    fixtures, swatches, buildings = build(first_material=len(materials))
+                    materials.extend(fixtures)
+                    known = {name for name, _ in textures}
+                    textures.extend(item for item in swatches if item[0] not in known)
+                    root.children.extend(buildings)
+                config += songnorwayside.lights(pit, plan)
             if town:
                 fixtures, swatches, buildings = builder.build(folder/"extension", pit, left, right, zones, plan,
                                                               seed, len(materials))

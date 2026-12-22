@@ -60,7 +60,7 @@ class StudioEffects(unittest.TestCase):
         self.assertIn("Materials = studio_?_morocco_water", config)
 
     def test_coastal_water_uses_only_the_matching_song_pass_once(self):
-        for world in ("morocco", "halong", "amalfi"):
+        for world in ("morocco", "halong", "amalfi", "norway"):
             config = studiodesign.config(world)
             self.assertEqual(config.count("[Material_Water]"), 1)
             self.assertIn(f"Materials = studio_?_{world}_water\nType = SEA", config)
@@ -84,7 +84,7 @@ class StudioEffects(unittest.TestCase):
                 self.assertIn("SCRIPT="+path+"\n", config)
                 self.assertEqual(files[path], (ROOT / "src/track" / path).read_bytes())
             self.assertNotIn("map2lap_soundtrack", config)
-            if world in ("alpine", "amalfi", "favelas", "halong", "morocco", "ocean"):
+            if world in ("alpine", "amalfi", "favelas", "halong", "morocco", "norway", "ocean"):
                 self.assertNotIn("map2lap_planets.kn5", files)
             else:
                 self.assertEqual(files["map2lap_planets.kn5"][:6], b"sc6969")

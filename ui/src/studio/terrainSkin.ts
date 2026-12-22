@@ -5,7 +5,7 @@ import {isEarth,noise,smooth} from "./landscape";
 import type {ShapedLand} from "./terrainCliffs";
 
 export interface SurfaceTile {texture:string; metres:number; normal?:string}
-export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:SurfaceTile[]}
+export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:SurfaceTile[];pit?:string}
 export type RoadKit=Partial<Record<SongDesign,RoadTile>>;
 export interface TerrainSkin {layers:SurfaceTile[]; cliff?:SurfaceTile}
 export type GroundKit=Partial<Record<SongDesign,TerrainSkin>>;
@@ -53,6 +53,14 @@ function tijuca(x:number,z:number,d:number,slope:number,seed:number) {
   return [Math.max(0,1-rock-earth-forest),rock,earth,forest];
 }
 
+/** Snow, rock, shingle and thin snow as in songnorway. It slides off walls of about 45 degrees and stays
+ * longest in the gullies. Shingle lies only on a shore, and Studio's land has no water. Pure. */
+function norway(x:number,z:number,slope:number,seed:number,rib:number) {
+  const rock=ease((slope-.80+.20*rib+.30*(field(x,z,38,seed+20)-.5))/.34);
+  const thin=(1-rock)*ease((field(x,z,60,seed+21)+.5*slope+.25*field(x,z,14,seed+22)-.86)/.22);
+  return [1-rock-thin,rock,0,thin];
+}
+
 /** Song terrain mask in RGBA order. Rock replaces grass at 38–48 degrees, with scree below
  * and a dark forest floor on sheltered ground. Use the actual Studio shoulders as the datum. Pure. */
 export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32Array,seed:number,
@@ -66,7 +74,8 @@ export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32
     const x=p[3*i],z=p[3*i+2],h=p[3*i+1]-base;
     if (world && world!=="alpine" && isEarth(world)) {
       const up=clamp(normal[3*i+1],.001,1),slope=Math.sqrt(1-up*up)/up;
-      const soil=world==="morocco" ? atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0) : tijuca(x,z,d[i],slope,seed);
+      const soil=world==="norway" ? norway(x,z,slope,seed,crest?.(x,z,d[i]) ?? 0) :
+        world==="morocco" ? atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0) : tijuca(x,z,d[i],slope,seed);
       weights.set(soil,4*i);
       continue;
     }

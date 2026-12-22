@@ -9,7 +9,7 @@ import {decode, edit, history, simplify, validate, type Timeline} from "./projec
 
 const stroke = Array.from({length:301}, (_, x) => ({x, y: 25*Math.sin(x/35) + .4*Math.cos(x)}));
 
-test("all eleven designs keep their terrain controls while switching worlds, restoring, and undoing",async ()=>{
+test("all designs keep their terrain controls while switching worlds, restoring, and undoing",async ()=>{
   const {chooseWorld,setGeneration,worldDefaults}=await import("./landscape");
   const manual={...DEFAULT_TERRAIN,width:99,seed:34};
   const plan={...add(blank(),[stroke[0],stroke[100]]),terrain:manual};

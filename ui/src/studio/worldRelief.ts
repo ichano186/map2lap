@@ -33,6 +33,16 @@ function atlas(x:number,z:number,d:number,seed:number,flow:ReturnType<typeof win
   return ease((d-35)/70)*dunes+ease((d-65)/155)*shelf*(60+75*ridge)+ease((d-140)/440)*(108+270*ridge);
 }
 
+/** Low snow humps beside the road, then the sharp ridges and broad cirques of songnorway.massif.
+ * Two slow waves bend the ground, or the ridges would follow the square lattice of the noise. Pure. */
+function fjell(x:number,z:number,d:number,seed:number) {
+  const n=(size:number,i:number)=>field(x,z,size,seed+i)-.5;
+  const humps=ease((d-22)/50)*(5*n(95,0)+2*n(40,1));
+  const u=x+150*n(520,2)+50*n(170,3),v=z+150*n(520,4)+50*n(170,5);
+  const ridge=390*ridged(u,v,980,seed+6)**1.1*(.6+.4*field(x,z,1300,seed+10));
+  return humps+ease((d-60)/360)*(45+ridge);
+}
+
 /** The broad undulating ground shared by Song's five cliff planets. Pure. */
 function dunes(seed:number) {
   const flow=wind(seed),a=angle(seed+1),b=angle(seed+2),c=angle(seed+3);
@@ -195,9 +205,10 @@ export function generatedHeights(grid:Grid,settings:GeneratedTerrain,coast?:Coas
     values=new Float64Array(clear.length);
     for (let j=0,k=0;j<h;j++) for (let i=0;i<w;i++,k++) {
       const x=(x0+i*dx)*stretch,z=(z0+j*dz)*stretch,d=distance(clear[k]);
-      values[k]=form==="morocco" ? atlas(x,z,d,seed,flow) : tijuca(x,z,d,seed);
+      values[k]=form==="morocco" ? atlas(x,z,d,seed,flow) : form==="norway" ? fjell(x,z,d,seed) : tijuca(x,z,d,seed);
     }
-    slopes(values,grid,form==="morocco" ? 1.4 : 1.65);
+    // Norway's gabbro stands at up to 60 degrees, steeper than the other two.
+    slopes(values,grid,form==="morocco" ? 1.4 : form==="norway" ? 1.7 : 1.65);
   } else values=planet(grid,settings,distance);
   for (let k=0;k<values.length;k++) values[k]=base[k]+values[k]*relief/LANDSCAPES[form].relief;
   if (coast && relief) shoreHeights(grid,values,coast,settings);

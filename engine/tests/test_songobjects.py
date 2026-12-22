@@ -89,6 +89,29 @@ class SongObjects(Base):
     def test_amalfi_reuses_the_same_boat_for_both_positions(self):
         self.check_instances("Amalfi boat")
 
+    def test_norway_exposes_complete_houses_and_standalone_equipment(self):
+        self.check_kit("norway", "Norway", "cottagea")
+        for role in ("house", "boat", "lighthouse", "birch", "spruce", "pit lane", "pit wall", "gate"):
+            self.assertGreater(objectlibrary.listing("Norway "+role)["total"], 0, role)
+
+    def check_gates(self, kit, span):
+        """A standalone gate carries two legs, clear of the lane even below its board."""
+        for role in ("start", "finish"):
+            item = next(a for a in songobjects.entries() if a["builtin"]["name"] == f"song_{kit}_gate_{role}")
+            gate = modeldata.load(objectlibrary.original(item["id"]))
+            p = np.concatenate([part.positions for part in gate.primitives])
+            feet = p[p[:, 1] < .25, 0]
+            self.assertLess(feet.min(), -span/2)
+            self.assertGreater(feet.max(), span/2)
+            self.assertGreater(abs(feet).min(), span/2-2.)
+
+    def test_norway_gates_are_complete_when_placed_from_the_library(self):
+        from track import songnorwaypit
+        self.check_gates("norway", songnorwaypit.NOMINAL)
+
+    def test_norway_keeps_two_positions_of_one_cabin(self):
+        self.check_instances("Norway house")
+
     def test_house_is_one_textured_module_and_lights_stay_with_their_body(self):
         for key, roles in (("song_favelas_casa0", {"casa0"}), ("song_orbital_carrier", {"carrier", "carrier_lit"}),
                            ("song_barriers_alien_crystals_1", {"alien_crystals_1", "alien_crystals_1_glow"})):

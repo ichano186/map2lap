@@ -52,6 +52,7 @@
   "bulbs": {
     "amalfi:lamp": [0.0, 3.36, -0.45907],
     "halong:lamp": [0.00693, 2.62, -0.865],
+    "norway:lamppost": [-0.00212, 7.495, -0.90493],
     "sodium": [-1.3675, 8.8939, 0.0],
     "streets:medina_post": [0.0, 6.682, 0.0],
     "streets:rio_post": [0.0, 6.682, 0.0]
@@ -72,6 +73,10 @@
   },
   "coasts": {
     "halong": {"freeboard": 5.0, "bed": 12.0, "cove": 1100.0, "ledge": 3.5, "shelf": 45.0, "slope": 1.2, "plants": [{"role": "alpine_maple", "low": 10.0, "high": 17.0, "weight": 0.2, "shore": 0}, {"role": "alpine_ash", "low": 7.0, "high": 12.0, "weight": 0.15, "shore": 0}, {"role": "rio_embauba", "low": 7.0, "high": 12.0, "weight": 0.1, "shore": 0}, {"role": "rio_jucara", "low": 9.0, "high": 15.0, "weight": 0.13, "shore": 0}, {"role": "halong_bamboo", "low": 8.0, "high": 13.0, "weight": 0.16, "shore": 0}, {"role": "rio_banana", "low": 3.0, "high": 5.2, "weight": 0.08, "shore": 0}, {"role": "halong_fan", "low": 4.0, "high": 7.5, "weight": 0.1, "shore": 0}, {"role": "halong_bush", "low": 1.8, "high": 3.4, "weight": 0.08, "shore": 1}]},
-    "amalfi": {"freeboard": 19.0, "bed": 14.0, "cove": 0, "ledge": 1.2, "shelf": 16.0, "slope": 1.6, "plants": [{"role": "amalfi_pine", "low": 9.0, "high": 15.0, "weight": 0.13, "shore": 0.012}, {"role": "amalfi_cypress", "low": 7.0, "high": 13.0, "weight": 0.1, "shore": 0.0}, {"role": "amalfi_olive", "low": 3.6, "high": 5.8, "weight": 0.19, "shore": 0.0}, {"role": "amalfi_macchia", "low": 1.3, "high": 3.0, "weight": 0.36, "shore": 0.52}, {"role": "amalfi_broom", "low": 1.0, "high": 2.0, "weight": 0.11, "shore": 0.2}, {"role": "amalfi_oleander", "low": 1.8, "high": 3.2, "weight": 0.03, "shore": 0.05}, {"role": "amalfi_pear", "low": 1.2, "high": 2.4, "weight": 0.05, "shore": 0.118}, {"role": "amalfi_agave", "low": 0.9, "high": 1.7, "weight": 0.03, "shore": 0.1}]}
+    "amalfi": {"freeboard": 19.0, "bed": 14.0, "cove": 0, "ledge": 1.2, "shelf": 16.0, "slope": 1.6, "plants": [{"role": "amalfi_pine", "low": 9.0, "high": 15.0, "weight": 0.13, "shore": 0.012}, {"role": "amalfi_cypress", "low": 7.0, "high": 13.0, "weight": 0.1, "shore": 0.0}, {"role": "amalfi_olive", "low": 3.6, "high": 5.8, "weight": 0.19, "shore": 0.0}, {"role": "amalfi_macchia", "low": 1.3, "high": 3.0, "weight": 0.36, "shore": 0.52}, {"role": "amalfi_broom", "low": 1.0, "high": 2.0, "weight": 0.11, "shore": 0.2}, {"role": "amalfi_oleander", "low": 1.8, "high": 3.2, "weight": 0.03, "shore": 0.05}, {"role": "amalfi_pear", "low": 1.2, "high": 2.4, "weight": 0.05, "shore": 0.118}, {"role": "amalfi_agave", "low": 0.9, "high": 1.7, "weight": 0.03, "shore": 0.1}]},
+    "norway": {"freeboard": 5.0, "bed": 14.0, "cove": 1300.0, "ledge": 2.5, "shelf": 34.0, "slope": 1.7, "lampGap": 34.0, "plants": []}
+  },
+  "roadRepeats": {
+    "norway": 16.0
   }
 }

@@ -72,7 +72,10 @@ async function generate({surface,settings,memoryGb,design}:TerrainJob) {
     if (key && key!=="lens" && !key.startsWith("title_") && !sentSheets.has(key)) needed.add(key);
   };
   request(sky);
-  if (lane) { request("pit"); request("pit_nm"); }
+  if (lane) {
+    const pit=road?.pit ?? "pit";
+    request(pit); request(pit+"_nm");
+  }
   request(road?.texture);
   request(road?.normal);
   if (streets) for (const tile of road?.variants ?? []) { request(tile.texture); request(tile.normal); }

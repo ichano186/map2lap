@@ -3,6 +3,7 @@ import {moorings,radius} from "./harbour";
 import {offshore} from "./coast";
 import {coastalForest,town} from "./townScenery";
 import {orbit} from "./orbitScenery";
+import {norway} from "./norwayScenery";
 import {ocean} from "./oceanScenery";
 import {planetScenery} from "./planetScenery";
 import {generatedTerrain,isEarth} from "./landscape";
@@ -425,9 +426,9 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
     orbit({...scene,settings:land,roll:placementRandom(design.seed+land.seed*521),left:()=>capacity-used});
     return items;
   }
+  // Mountain worlds without an authored town plan keep their catalogue scatter on generated ground.
   const urban=world==="favelas" || world==="morocco" || world==="city" || world==="jungle";
-  // A mountain world without a town plan keeps the scatter of its layers on generated ground too.
-  const free=isEarth(world) && !urban;
+  const free=isEarth(world) && !urban && world!=="norway";
   layers.forEach((layer,index)=>{
     if (sites.grid && world==="alpine" && layer.kind!=="air") return;
     if (sites.coast && layer.kind==="grove") return;
@@ -441,7 +442,7 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
     const stop=Math.min(capacity,used+amount);
     scatter(scene,{...layer,keys},index,target,()=>used>=stop);
   });
-  if (land && sites.coast && used<capacity) {
+  if (land && sites.coast?.profile.plants.length && used<capacity) {
     coastalForest({...scene,settings:land,roll:placementRandom(design.seed+83),left:()=>capacity-used},sites.coast.sea);
   }
   if (land && !free && used<capacity) {
@@ -449,6 +450,7 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
     if (bay) moorings(region,bay,floor);
     if (urban) town(region);
     else if (world==="ocean") ocean(region);
+    else if (world==="norway") norway(region);
     else planetScenery(region);
   }
   if (sites.grid && world==="alpine" && used<capacity) alpineScenery(scene,placementRandom(design.seed),capacity-used);

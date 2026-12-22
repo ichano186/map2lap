@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = ROOT / "ui/src/studio/songRules.json"
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 from track import songasfalto, songbairros, songjungle, songmars, songmasonry, songocean, songpit, songrails, songscenery
-from track import songbarriers, songcostiera, songkarst
+from track import songbarriers, songcostiera, songkarst, songnorway, songnorwaycoast, songnorwayroad, songnorwayside
 
 
 def _conditions(node, names):
@@ -60,7 +60,7 @@ def _lamps():
     bulbs, signs = {}, {}
     for key in sorted({w["lamp"] for w in songdesign.WORLDS.values() if w.get("lamp")}):
         parts = list(kit._primitives(key))
-        glass = [p for _, role, _, p, _, _, _ in parts if role.endswith("glass") or role in ("lantern_red", "bulb")]
+        glass = [p for _, role, _, p, _, _, _ in parts if role.endswith("glass") or role in ("lantern_red", "bulb", "lamp")]
         if glass:
             bulbs[key] = (np.concatenate(glass).mean(axis=0)-origin(parts)).round(5).tolist()
     for asset in ("shophouses", "tenements", "overhead"):
@@ -94,6 +94,9 @@ def _coasts():
         "amalfi": dict(freeboard=songcostiera.FREEBOARD, bed=songcostiera.BED, cove=0,
                        ledge=songcostiera.LEDGE, shelf=songcostiera.STREET, slope=songcostiera.STEEPEST,
                        plants=_plants_by_height(songcostiera, songcostiera.HIGH, songcostiera.LOW)),
+        "norway": dict(freeboard=songnorwaycoast.FREEBOARD, bed=songnorwaycoast.BED, cove=songnorwaycoast.COVE,
+                       ledge=songnorway.LEDGE, shelf=songnorway.SHELF, slope=songnorway.STEEPEST,
+                       lampGap=songnorwayside.LAMP_GAP, plants=[]),
     }
 
 
@@ -109,7 +112,7 @@ def rules():
                 kerbWidth=songmars.KERB_WIDTH, kerbPair=songmars.PAIR, bendRadius=songmars.BEND_RADIUS,
                 dampness=songasfalto.DAMPNESS, pitLines=list(songpit.WORKING_LINES), paint=songpit.LINE_WIDTH,
                 dash=songpit.MOUTH_DASH, edgeStrip=songpit.EDGE_STRIP, jungle=jungle, ocean=ocean,
-                bulbs=bulbs, signs=signs, coasts=_coasts())
+                bulbs=bulbs, signs=signs, coasts=_coasts(), roadRepeats={"norway": songnorwayroad.LENGTH})
 
 
 def main():

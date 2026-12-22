@@ -30,6 +30,7 @@ ALPINE = ("Grass004", "Ground112", "Ground048", "Planks037A",
 EXTRA = ("_NormalDX.jpg", "_Displacement.jpg", "_AmbientOcclusion.jpg")
 # Photo scans of real rock faces 7 to 20 m wide, and an even asphalt 2 m wide.
 SCANS = ("marble_cliff_02", "marble_cliff_04", "marble_cliff_05", "marble_cliff_06", "asphalt_pit_lane",
+         "snow_02", "snow_03", "asphalt_snow",
          # Ha Long: wet limestone, barrel tiles under moss, woven bamboo, painted boat planks, limewash and paddy mud.
          "mossy_rock", "seaside_rock", "ceramic_roof_01", "clay_roof_tiles_02", "reed_roof_03", "worn_corrugated_iron",
          "rusty_painted_metal", "distressed_painted_planks", "weathered_planks", "wood_cabinet_worn_long", "yellow_plaster",

@@ -67,6 +67,10 @@ function posts(scene:Landscape,put:(p:Placement)=>void,standWidth:number) {
       const side=pit && s>=pit.start-2 && s<=pit.end+2 ? 0 : i%2;
       post(s,side,.54);
     });
+  } else if (world==="norway") {
+    // The small Norwegian ports alternate the street lights across the road.
+    const spacing=rules.coasts.norway.lampGap;
+    for (let s=8,i=0;s<length-5;s+=spacing,i++) post(s,i%2,.75);
   } else for (const side of [0,1]) {
     // Rio's staggered 20–32 m poles leave a 45 cm shoe clear of the kerb.
     for (let s=3+22*roll();s<length-2;s+=20+12*roll()) post(s,side,world==="favelas" ? .49 : .73);

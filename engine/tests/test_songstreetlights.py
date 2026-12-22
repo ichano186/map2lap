@@ -18,6 +18,7 @@ from track import (
     songrails,
     kn5,
     songalpinepit,
+    songdesign,
     songfavelas,
     songmorocco,
     songpit,
@@ -72,7 +73,9 @@ class StreetRailsTest(unittest.TestCase):
 
     def test_barriers_are_distinct_textured_modules_with_metre_joints(self):
         counts = set()
-        for world in songscenery.DAYLIGHT:
+        # Painted steel beams have continuous four-metre faces (covered by Norway's RailTest).
+        panels = [w for w in songscenery.DAYLIGHT if songdesign.WORLDS[w]["rail"] != "norway:rail"]
+        for world in panels:
             v, f = songrails._panel(world)
             p = v["pos"]
             np.testing.assert_allclose([p[:, 0].min(), p[:, 0].max()], [-2., 2.], atol=.001)
@@ -84,7 +87,7 @@ class StreetRailsTest(unittest.TestCase):
             a, b, c = v["uv"][f].transpose(1, 0, 2)
             self.assertTrue((abs(np.linalg.det(np.stack((b-a, c-a), axis=-1))) > 0).all(), world)
             counts.add(len(f))
-        self.assertEqual(len(counts), len(songscenery.DAYLIGHT))
+        self.assertEqual(len(counts), len(panels))
 
     def test_pit_divider_ends_are_closed_and_cast_concrete_has_no_blank_course(self):
         v, f = songstructures._parts("streets")["morocco"]
