@@ -76,7 +76,7 @@ class NamedSignTest(unittest.TestCase):
     def test_at_uses_two_owned_and_oriented_model_instances_others_keep_their_mesh(self):
         from types import SimpleNamespace
         frame = SimpleNamespace(enu_to_geodetic=lambda x, y, z: (y, x, z), geodetic_to_enu=lambda y, x, z: (x, y, z))
-        def found(frame, box, context, md, left_hand, mapped_names=False, centres=None):
+        def found(frame, box, context, md, left_hand, mapped_names=False, centres=None, country=None):
             name = 'Sankt Veit an der Glan' if mapped_names else ('Sankt Veit an der Glan',)
             return [(20., 60., 1., 0., 4., name), (80., 60., -1., 0., 4., name)]
         with patch.object(townsigns, 'place', side_effect=found), tempfile.TemporaryDirectory() as folder:

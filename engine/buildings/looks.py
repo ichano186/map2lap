@@ -2,6 +2,7 @@
 import hashlib
 import logging
 
+import signscripts
 
 log = logging.getLogger("earthd.buildings")
 FLOOR_M = 3.0               # m per storey (residential)
@@ -75,6 +76,7 @@ CONCRETE = "bne_bridge_concrete"  # plain concrete (tunnel.materials.json): a pr
 SKY_WALL = "bne_bld_sky"    # the skyline's walls: plain (vertex colours), their windows lit at night (_sky_mesh)
 # the name signs' lettering: the guide signs' (exit.materials.json, the glyph atlas of exitsigns.lettering), light, dark
 LETTERS = ("bne_guide_letters", "bne_guide_letters_black")
+SCRIPT_LETTERS = signscripts.LETTERS    # the same two for names in other scripts, last in MATERIALS
 # Mapped surfaces with their own repeating paint. Three-letter keys also identify AC texture families.
 FACADE_SURFACES = {"cement_block": "blk", "clay": "cly", "plastic": "vny", "timber_framing": "tmf"}
 ROOF_SURFACES = {"eternit": "fbc", "grass": "veg", "plastic": "pol", "solar_panels": "sol", "thatch": "tha",
@@ -82,7 +84,7 @@ ROOF_SURFACES = {"eternit": "fbc", "grass": "veg", "plastic": "pol", "solar_pane
 SURFACE_MATERIALS = {kind: f"bne_bld_surface_{kind}" for kind in
                      (*FACADE_SURFACES.values(), *ROOF_SURFACES.values(), "hvu", "utl", "ind", "ghg", "ent")}
 MATERIALS = (FACADE, SHOP, OFFICE, ROOF_FLAT, ROOF_SLATE, ROOF_SHINGLE, SIDING, STUCCO, ROOF_METAL, PANEL, METALWALL,
-             STONE, MARBLE, BRICK_WALL, CONCRETE, SKY_WALL) + LETTERS + tuple(SURFACE_MATERIALS.values())
+             STONE, MARBLE, BRICK_WALL, CONCRETE, SKY_WALL) + LETTERS + tuple(SURFACE_MATERIALS.values()) + SCRIPT_LETTERS
 LOOKS = {
     "bne_bridge_steel": (METALWALL, (0.50, 0.52, 0.54)),
     "bne_marble": (MARBLE, (1.0, 1.0, 1.0)),

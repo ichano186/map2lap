@@ -31,6 +31,10 @@
   `obj_to_kn5.mesh_nodes` down for AC. Leaving out the middle step swaps window bands.
 - **Sign lettering is not flipped again:** the kn5 exporter already negates V. The export test samples the real glyph
   UVs.
+- **Names in other scripts** (Cyrillic, Greek, Japanese, Korean, Chinese: `engine/signscripts.py`) carry character numbers in
+  their UVs, not places on a texture. `make_obj.write_letters` draws one small sheet with the track's own characters and
+  `signscripts.placed` moves the UVs onto it, so reading such UVs from a shape file needs both. A name no font has whole
+  (Thai, Arabic) gets no sign. US guide signs and Austria's town sign models have lettering of their own.
 - Blank bays and foundations sample the sheet's window-free left margin: elsewhere shutters reach into the bay
   boundaries.
 - Mapped data first: mapped heights, roof shapes, materials and colours override class and regional guesses.

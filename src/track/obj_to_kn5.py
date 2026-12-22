@@ -19,7 +19,10 @@ from zipfile import BadZipFile, ZipFile
 
 import numpy as np
 
+from app.paths import include_engine
 from track import editorinfo, groundmaterial, kn5, objectlist, parallel, route_race
+include_engine()
+import signscripts           # noqa: E402
 
 # Material values, set in AC by eye under CSP's native weather: ksAmbient is the sky's share, ksDiffuse the direct sun's.
 # Grass and asphalt share the same response so a painted road meets its separate bridge deck at the same brightness.
@@ -37,16 +40,18 @@ SMOOTH = {"grass", "asphalt", "cobble", "dirt", "ballast", "paint", "water", "fo
 # gravel edge and arrows (roadtex.py): frayed or cut-out shape through the alpha test
 SHADERS = {"edge_dirt": ("ksPerPixelAT", 1), "arrows": ("ksPerPixelAT", 1)}
 SIGN_LETTERS = ("bne_exit_letters", "bne_guide_letters", "bne_guide_letters_black")     # (make_obj.SIGN_LETTERS)
-SHADERS.update({m: ("ksPerPixelAT", 1) for m in SIGN_LETTERS})
+SHADERS.update({m: ("ksPerPixelAT", 1) for m in SIGN_LETTERS + signscripts.LETTERS})
 SHADERS["fences"] = ("ksPerPixelAT_NS", 1)     # (fences.py: chain link, mesh, pickets cut out; upright quads like trees)
 SHADERS["leisure"] = ("ksPerPixelAT", 1)        # (leisure.py: the goals' and hoops' nets cut out)
 VALUES["trees"] = {"ksAmbient": 0.31, "ksDiffuse": 0.21, "ksSpecular": 0.0, "ksSpecularEXP": 1.0}     # (imported plant models: trackmodels)
 VALUES["edge_dirt"] = VALUES["grass"]
+# (names in other scripts: both on one white sheet, make_obj.write_letters; about the black guide letters' 1 % of white)
+VALUES[signscripts.LETTERS[1]] = {"ksAmbient": 0.01, "ksDiffuse": 0.006, "ksSpecular": 0.02, "ksSpecularEXP": 20.0}
 VALUES["far"] = VALUES["grass"]
 VALUES["arrows"] = VALUES["paint"]
 VALUES["gate_band"] = VALUES["paint"]
 ALPHA_REF = {"edge_dirt": 0.5, "arrows": 0.5}
-ALPHA_REF.update({m: 0.5 for m in SIGN_LETTERS})
+ALPHA_REF.update({m: 0.5 for m in SIGN_LETTERS + signscripts.LETTERS})
 ALPHA_REF["fences"] = 0.5
 ALPHA_REF["leisure"] = 0.5
 FACADE_LEVELS = (0.82, 1.0, 1.15)       # brightness levels of the facades (make_obj.FACADE_LEVELS)

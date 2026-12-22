@@ -603,5 +603,39 @@
    "max_warp": 0.02,
    "max_warp_at_m": 10135.0
   }
+ },
+ "hakone_yumoto_test": {
+  "title": "Hakone Yumoto Test",
+  "about": "Japan: the shopping street of Hakone-Yumoto, shop signs in Japanese characters on both sides.",
+  "points": [
+   [
+    35.2338,
+    139.1085
+   ],
+   [
+    35.2322,
+    139.101
+   ]
+  ],
+  "width": 60.0,
+  "reference": {
+   "road_obstructions": 9,
+   "clearance_partial_m": 130.0,
+   "clearance_missing_m": 0.0,
+   "off_road_m": 0,
+   "over_deck_spots": 0,
+   "max_over_deck": 0.0,
+   "length_m": 926,
+   "over_05g_m": 24,
+   "lanes_over_05g_m": 77,
+   "max_g": 3.01,
+   "max_g_at_m": 815.0,
+   "edges_m": 5,
+   "transitions": 2,
+   "max_g_transition": 0.55,
+   "warp_m": 0,
+   "max_warp": 0.0,
+   "max_warp_at_m": 847.0
+  }
  }
 }
