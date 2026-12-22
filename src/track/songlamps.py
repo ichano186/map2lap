@@ -83,7 +83,9 @@ def _grid(pit, world, metal, glass):
             extra = np.interp(d, pit.deck.distance, pit.width(pit.deck.distance))
             origin = edge+(extra+songscenery.SHOULDER_WIDTH-songrails.INSET)*right
         poses.append((origin, np.stack((forward, up, right))))
-    role = songdesign.WORLDS[world]["lamp"].split(":")[1]
+    # Only the streets kit has fittings with a separate lens. A coast village's own lamp stays in the village.
+    asset, role = songdesign.WORLDS[world]["lamp"].split(":")
+    role = role if asset == "streets" else "medina_post"
     return _fixture(world+"_grid_post", role, poses, metal, glass)
 
 

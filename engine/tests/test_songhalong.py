@@ -190,6 +190,13 @@ class HalongTest(unittest.TestCase):
         # A street front looks towards local -Z.
         self.assertLess(rooms["tube1"][0][5], -.9)
 
+    def test_the_workshops_get_their_lights_in_every_daylight_world(self):
+        # The catalogue's lamp may come from a village kit, which has no fitting of its own for the pit's divider.
+        from track import songlamps
+        for world in songscenery.DAYLIGHT:
+            if world != "alpine":
+                self.assertTrue(songlamps.workshop(self.pit, world, 0)[1], world)
+
     def test_the_parapet_is_its_own_model_and_fits_the_ribs_of_the_rail(self):
         self.assertEqual(songrails.sheet("halong"), "halong_rail.jpg")
         self.assertEqual(songrails.sheet("alpine"), songrails.SHEET)
