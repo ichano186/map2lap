@@ -83,8 +83,9 @@ def _grid(pit, world, metal, glass):
             extra = np.interp(d, pit.deck.distance, pit.width(pit.deck.distance))
             origin = edge+(extra+songscenery.SHOULDER_WIDTH-songrails.INSET)*right
         poses.append((origin, np.stack((forward, up, right))))
-    # Only the streets kit has fittings with a separate lens. A coast village's own lamp stays in the village.
-    asset, role = songdesign.WORLDS[world]["lamp"].split(":")
+    # Only the streets kit has fittings with a separate lens. On an unlit road
+    # the pit divider still gets the same grid lights as a village with its own lamp.
+    asset, role = songdesign.WORLDS[world].get("lamp", "streets:medina_post").split(":")
     role = role if asset == "streets" else "medina_post"
     return _fixture(world+"_grid_post", role, poses, metal, glass)
 

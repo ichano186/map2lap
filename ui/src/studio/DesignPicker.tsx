@@ -26,6 +26,13 @@ function Silhouette({world}:{world:SongDesign}) {
         <path fill="#ffc46a" d="M6 -12H10V-8H6Z"/>
       </g>)}
     </>;
+    case "redwood": return <>
+      <path fill={far} d="M0 40L8 14 16 40 26 6 36 40 48 20 58 40 70 8 82 40 96 18 108 40 122 4 134 40 146 16 158 40 172 8 184 40 192 22 200 36V96H0Z"/>
+      <path fill={light} opacity=".35" d="M120 0L60 96H92L134 0Z M160 0L122 96H146L170 0Z"/>
+      <path fill={mid} d="M0 80Q50 70 100 76T200 72V96H0Z"/>
+      <path fill={ink} d="M12 0H28L32 84 38 92H2L8 84Z M174 0H190L194 82 200 90V94H162L170 82Z M62 0H71L74 80H59Z"/>
+      <path fill={ink} fillRule="evenodd" d="M104 0H132L138 70 146 88H92L99 70Z M110 88V68Q119 54 128 68V88Z"/>
+    </>;
     case "morocco": return <>
       <path fill={mid} d="M0 74V53H30V46H53V54H80V48H111V66H153V45H183V59H200V96H0Z"/>
       <path fill={ink} d="M30 82L32 32H29V28H34V22H41V28H46V32H43L45 82M73 87V56Q74 45 92 37Q111 46 112 56V88M126 85L127 45H125V42H129V37H134V42H138V45H136L139 85"/>

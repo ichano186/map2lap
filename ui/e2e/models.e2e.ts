@@ -496,7 +496,7 @@ test("turning a just-moved town sign keeps its visible angle when the older posi
   } finally { releaseMove.resolve(); }
 });
 
-for (const name of ["Alpine tractor", "Ha Long house 1", "Ha Long bamboo", "Amalfi house 1", "Norway house A"]) test(
+for (const name of ["Alpine tractor", "Ha Long house 1", "Ha Long bamboo", "Amalfi house 1", "Norway house A", "Redwood diner"]) test(
   `song scenery shares the same asset across two insertions of ${name}`, async ({page, backend}) => {
   await backend.post("/__test/builtin-models", {songs: true});
   await openEditor(page);

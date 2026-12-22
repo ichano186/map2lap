@@ -38,6 +38,7 @@ export const LANDSCAPES={
   halong:{relief:300,scale:330,height:"Karst height",spacing:"Karst spacing",feature:"Limestone towers and jungle slopes"},
   amalfi:{relief:400,scale:420,height:"Mountain height",spacing:"Ridge spacing",feature:"Limestone slopes, villages and lemon terraces"},
   norway:{relief:435,scale:980,height:"Mountain height",spacing:"Ridge spacing",feature:"Snow mountains, spruce slopes and red cabins"},
+  redwood:{relief:280,scale:480,height:"Hill height",spacing:"Hill spacing",feature:"Coast hills under tall forest"},
   desert:{relief:210,scale:330,height:"Mesa height",spacing:"Mesa spacing",feature:"Sandstone mesas, dunes and salt flats"},
   lava:{relief:240,scale:330,height:"Basalt height",spacing:"Ridge spacing",feature:"Basalt ridges and lava channels"},
   ice:{relief:320,scale:330,height:"Glacier height",spacing:"Shelf spacing",feature:"Ice shelves and fractured glaciers"},

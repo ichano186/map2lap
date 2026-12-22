@@ -103,7 +103,7 @@ def _primitives(key):
                  and studio_fixtures.keep(asset, module, model.document["nodes"][i.node]["name"])]
         if group:
             p, uv, faces, normals = songobjects._geometry(asset, module or "", group, model)
-            if module == "pair" and asset in ("alpine_pitlane", "norway_pitlane", "pitlane"):
+            if module == "pair" and asset in ("alpine_pitlane", "norway_pitlane", "redwood_pitlane", "pitlane"):
                 pair = studio_fixtures.bays(asset, p, uv, faces, normals)
                 if pair is None:
                     continue
@@ -236,7 +236,7 @@ def _export_model(key, sheets, *, fitted=False, full=True):
     high = np.max([v.max(0) for v in bounds], 0)
     origin = (low+high)*.5
     origin[1] = max(0, low[1])
-    if fitted or parts[0][0] == "treefx":
+    if fitted or parts[0][0] == "treefx" or key.startswith(("redwood:trunk", "redwood:arch")):
         # A shell's leading rib is at Z=0. A plant rotates about the foot of its trunk.
         origin[:] = 0.
     meshes = []
@@ -297,7 +297,7 @@ def _webp(image, full):
 
 def road_kit(sheets, full):
     """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
-    from track import songalpine, songalpinepaving, songasfalto, songamalfiroad, songcassette, songhalongroad, songnorwayroad
+    from track import songalpine, songalpinepaving, songasfalto, songamalfiroad, songcassette, songhalongroad, songnorwayroad, songredwoodroad
 
     def store(name, raw, edges=()):
         tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
@@ -319,9 +319,11 @@ def road_kit(sheets, full):
             tile = Image.open(io.BytesIO(image))
             tile.thumbnail((1024, 2048) if full else (256, 512), Image.Resampling.LANCZOS)
             sheets[name] = _webp(tile, full)
-    for label, image in zip(("norway_pit", "norway_pit_nm"), songnorwayroad.pit_floor(), strict=True):
-        if full or not label.endswith("_nm"):
-            store(label, image)
+    park_roads = {"norway": songnorwayroad, "redwood": songredwoodroad}
+    for family, source in park_roads.items():
+        for suffix, image in zip(("", "_nm"), source.pit_floor(), strict=True):
+            if full or not suffix:
+                store(family+"_pit"+suffix, image)
     daylight = [(218, 215, 200)]*2
     result = {}
     for name, (colour, normal), metres in (
@@ -329,7 +331,7 @@ def road_kit(sheets, full):
             ("favelas", songasfalto.surface(0, 2, 4.), songasfalto.TILE),
             ("halong", songhalongroad.surface(songhalongroad.ASPHALT, 2, 4.), songhalongroad.TILE),
             ("amalfi", songamalfiroad.surface(songamalfiroad.ASPHALT, 2, 4.), songhalongroad.TILE),
-            ("norway", songnorwayroad.surface(songnorwayroad.PLAIN, 2), songnorwayroad.LENGTH),
+            *((name, source.surface(source.PLAIN, 2), source.LENGTH) for name, source in park_roads.items()),
             ("cassette", (songcassette.road(2), None), 16.)):
         emissive = name == "cassette"
         # Rio has worn centre paint and a broken edge that meets the gutter.
@@ -338,12 +340,13 @@ def road_kit(sheets, full):
         if full and normal is not None:
             tile["normal"] = store(name+"_road_nm", normal)
         result[name] = tile
-    result["norway"]["pit"] = "norway_pit"
+    for family in park_roads:
+        result[family]["pit"] = family+"_pit"
     for family, source in (("favelas", songasfalto), ("halong", songhalongroad), ("amalfi", songamalfiroad),
-                           ("norway", songnorwayroad)):
+                           *park_roads.items()):
         variants = []
         for kind, name in enumerate(source.NAMES[1:], 1):
-            colour, normal = source.surface(kind, 2) if family == "norway" else source.surface(kind, 2, 4.)
+            colour, normal = source.surface(kind, 2) if family in park_roads else source.surface(kind, 2, 4.)
             tile = dict(texture=store(name, colour, () if family == "favelas" else daylight), metres=result[family]["metres"])
             if full:
                 tile["normal"] = store(name+"_nm", normal)
@@ -354,7 +357,7 @@ def road_kit(sheets, full):
 
 def verge_kit(sheets, full):
     """Keep the original Song repeats for shoulders, grates, kerbs and masonry."""
-    from track import songalpine, songamalfiroad, songasfalto, songcassette, songhalongroad, songmars, songmasonry, songnorwayroad, songscenery
+    from track import songalpine, songamalfiroad, songasfalto, songcassette, songhalongroad, songmars, songmasonry, songnorwayroad, songredwoodroad, songscenery
 
     def store(name, raw):
         tile = Image.open(io.BytesIO(raw)).convert("RGB")
@@ -367,7 +370,7 @@ def verge_kit(sheets, full):
     store("city_concrete", songscenery._concrete_texture()[1])
     store("mars_kerb", songmars.race_finish()[1][1])
     for build in (songasfalto.drain, songasfalto.shoulder, songasfalto.walkway, songhalongroad.shoulder,
-                  songamalfiroad.shoulder, songnorwayroad.shoulder_material):
+                  songamalfiroad.shoulder, songnorwayroad.shoulder_material, songredwoodroad.shoulder_material):
         _, (name, raw) = build()
         store(Path(name).stem, raw)
     for world in songmasonry.SCANS:

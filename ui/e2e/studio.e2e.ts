@@ -1,5 +1,6 @@
 import type {Page} from "@playwright/test";
 import {button, centre, dragMouse, expect, openSettings, startDriving, test} from "./fixtures";
+import {worlds} from "../src/designCatalog";
 import {designKey,SONG_DESIGNS} from "../src/musicSettings";
 import type {Layout} from "../src/studio/layout";
 import {STORAGE_KEY} from "../src/studio/project";
@@ -603,15 +604,15 @@ test("Fast Design applies every song world offline over the existing hills witho
   // This switches every original model and texture set through the software WebGL renderer.
   test.slow();
   // Finish on Space for the layout edit and undo below.
-  const worlds=[...SONG_DESIGNS.filter(name=>name!=="Space"),"Space"];
-  for (const name of worlds) {
+  const choices=[...SONG_DESIGNS.filter(name=>name!=="Space"),"Space"];
+  for (const name of choices) {
     await button(page,"Choose design").click();
     const picker=page.getByRole("dialog",{name:"Fast Design"});
     await picker.getByRole("button",{name,exact:true}).click();
     await expect(picker).toBeHidden();
     await expect(canvas).toHaveAttribute("data-design",designKey(name));
     const sky=name==="Alpine" ? "alpine_sky" : name==="Ocean" ? "ocean_water" :
-      ["Amalfi","Favelas","Ha Long","Morocco","Norway"].includes(name) ? "daylight" : "nebula";
+      worlds[designKey(name)].group==="Earth" ? "daylight" : "nebula";
     await expect(canvas).toHaveAttribute("data-sky",sky);
     if (name==="Ocean") await expect(canvas).toHaveAttribute("data-shells",/^[1-9]/);
     await expect(canvas).toHaveAttribute("data-instances",/^[1-9]\d+$/);

@@ -10,6 +10,27 @@ INSET = .33
 SHEET = "music_streets.jpg"
 
 
+def module(world):
+    """Four metres of a daylight design's own rail along x: (vertices, triangles). Pure."""
+    if world == "redwood":
+        from track import songredwoodside
+        return songredwoodside.barrier()
+    if world == "norway":
+        from track import songnorwaykit
+        return songnorwaykit.guardrail()
+    asset, name = songdesign.WORLDS[world]["rail"].split(":")
+    return songstructures._parts(asset)[name]
+
+
+def finish(world):
+    """The picture on a daylight design's rail: (name, bytes)."""
+    if world == "redwood":
+        from track import songredwoodside
+        return SHEET, songredwoodside.finish("timber")[1]["redwood_timber.jpg"]
+    asset, name = songdesign.WORLDS[world]["rail"].split(":")
+    return songstructures.diffuse_texture(asset, name, SHEET)
+
+
 def rounded_wall(line, closed=False):
     """Round contact normals along XYZ stations. Carry any extra profile coordinates on the same curve. Pure."""
     # A glancing tyre can catch on a four-degree joint at a pit mouth. Connect adjacent
@@ -152,18 +173,9 @@ def sheet(world):
     return SHEET if asset == "streets" else asset+".jpg"
 
 
-def _panel(world):
-    """The visual panels and any paired contact run share their source. Pure apart from model loading."""
-    if world == "norway":
-        from track import songnorwaykit
-        return songnorwaykit.guardrail()
-    asset, module = songdesign.WORLDS[world]["rail"].split(":")
-    return songstructures._parts(asset)[module]
-
-
 def _panels(world, name, material, path):
     """Fit the timber, stone or concrete module to the same ribs as the shoulder."""
-    v, f = _panel(world)
+    v, f = module(world)
     nodes = songlandscape.instances(world+"_"+name, material, _fit(v, path), v["uv"], f)
     for node in nodes:
         node.cast_shadows = 1
@@ -188,7 +200,7 @@ def _rail(deck, sign, section, name, materials, pit_width=None, *, world=None):
             # Its beam stands in front of the posts, so on the left the module runs the other way round.
             fitted = path[0][::-1], -path[1][::-1], path[2][::-1]
         panels = _panels(world, name, materials["rail"], fitted)
-        return panels + _contact(name, materials["rail"], path, [_panel(world)])
+        return panels + _contact(name, materials["rail"], path, [module(world)])
     asset = "rail_twin" if pit_width is None else "rail_panel"
     parts = songstructures._parts(asset)
     nodes = _contact(name, materials["housing"], path, parts.values())

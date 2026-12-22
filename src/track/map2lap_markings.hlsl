@@ -1,7 +1,7 @@
 // A lane is narrow across the screen and can cover many metres along the road in one pixel.
 // Integrate the dash along the lane and filter the actual transverse paint profile separately.
 // gMarkings: 0 unpainted, 1 neon, 2 white (Alpine and Morocco), 3 worn yellow (Favelas),
-// 4 solid yellow between white lane lines (Norway).
+// 4 solid yellow between white lane lines (Norway, Redwood).
 float dashArea(float x, float period, float filled) {
   float cycles = floor(x / period);
   return cycles * filled + min(x - cycles * period, filled);

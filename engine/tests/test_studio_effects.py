@@ -73,7 +73,7 @@ class StudioEffects(unittest.TestCase):
         scripts = {"alpine": ["alpinesky"], "space": ["moon", "forcefield"], "ice": ["moon", "flurry", "frost"],
                    "ocean": ["ocean", "drips", "flurry"], "jungle": ["moon", "fireflies"],
                    "lava": ["moon", "embers", "magma"], "desert": ["moon", "desert"],
-                   "city": ["moon"], "alien": ["moon"]}
+                   "city": ["moon"], "alien": ["moon"], "redwood": ["redwoodair"]}
         for world, recipe in pack["worlds"].items():
             fixed = studiodesign.files(world)
             files = {path: b64decode(pack["assets"][key]) for path, key in recipe["assets"].items()}
@@ -84,12 +84,13 @@ class StudioEffects(unittest.TestCase):
                 self.assertIn("SCRIPT="+path+"\n", config)
                 self.assertEqual(files[path], (ROOT / "src/track" / path).read_bytes())
             self.assertNotIn("map2lap_soundtrack", config)
-            if world in ("alpine", "amalfi", "favelas", "halong", "morocco", "norway", "ocean"):
+            if world in ("alpine", "amalfi", "favelas", "halong", "morocco", "norway", "redwood", "ocean"):
                 self.assertNotIn("map2lap_planets.kn5", files)
             else:
                 self.assertEqual(files["map2lap_planets.kn5"][:6], b"sc6969")
                 for planet in json.loads(files["map2lap_planets.json"])["planets"]:
                     self.assertIn("map2lap_planet_"+planet["kind"]+".png", files)
+        self.assertNotIn("map2lap_redwood.lua", studiodesign.files("redwood"))
         self.assertIn("GRASS_FX", pack["worlds"]["alpine"]["config"])
         self.assertIn("map2lap_alpine_range.png", studiodesign.files("alpine"))
         self.assertNotIn("map2lap_alpine_range.png", studiodesign.files("morocco"))

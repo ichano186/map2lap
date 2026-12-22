@@ -1,7 +1,7 @@
 import {worlds,type SongDesign} from "../designCatalog";
 import {boats} from "./coast";
 import {LAYER_NAMES,type DesignLayer} from "./fastDesign";
-import {accessRail,forestModels,railOptions,runoffKeys,SCENERY,type Kind} from "./sceneryCatalog";
+import {accessRail,forestModels,railOptions,runoffKeys,SCENERY,stopModels,type Kind} from "./sceneryCatalog";
 
 const defaults:Record<Kind,DesignLayer>={
   front:"buildings",building:"buildings",grove:"vegetation",pasture:"animals",stone:"rocks",air:"aircraft",verge:"props",
@@ -21,6 +21,7 @@ export function designLayers(world:SongDesign) {
     for (const key of keys) models.set(key,layer as DesignLayer);
   }
   for (const key of forestModels(world)) models.set(key,"vegetation");
+  if (world==="redwood") for (const key of stopModels) if (!models.has(key)) models.set(key,"props");
   if (world==="morocco") models.set("medina:boat","props");
   for (const key of boats(world)) models.set(key,"props");
   const groups=new Set(models.values());

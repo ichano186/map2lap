@@ -22,10 +22,27 @@ class SongDesign(unittest.TestCase):
         self.assertEqual(songmars.PLANETS, ("lava", "alien", "desert", "jungle", "ocean", "ice"))
         self.assertEqual(tuple(songmars.LANDSCAPES)[:len(songmars.PLANETS)], songmars.PLANETS)
         self.assertEqual(songtrack.resolve_design("route", "song", "auto"), "space")
-        self.assertEqual(set(songscenery.DAYLIGHT), {"alpine", "amalfi", "favelas", "halong", "morocco", "norway"})
+        self.assertEqual(set(songscenery.DAYLIGHT), {"alpine", "amalfi", "favelas", "halong", "morocco", "norway", "redwood"})
         for value in (None, {}, "__proto__", "../outside", "constructor"):
             with self.assertRaises(ValueError):
                 songtrack.resolve_design("circuit", "song", value)
+
+    def test_grassy_verges_share_the_ground_material_and_keep_the_wall_slot(self):
+        from types import SimpleNamespace
+        pit = SimpleNamespace(circuit=False, deck=None)
+        grid = ([0., 1.], [0., 1.], None, None)
+        for world in ("alpine", "halong", "amalfi", "norway", "redwood"):
+            # Isolate the material table from the expensive scans and the landscape bake.
+            with (self.subTest(world=world), patch.object(songmars, "terrain", return_value=grid),
+                  patch.dict(songmars.LANDSCAPES, {world: lambda *a, **k: (["base"], [], [])}),
+                  patch.object(songmars.MOUNTAINS[world], "finish", return_value=("grass", [])),
+                  patch.object(songmars.songmasonry, "finish", return_value=("wall", [])),
+                  patch.object(songmars, "_runoff", return_value=[]) as verge):
+                plan = {}
+                paints, _, _ = songmars.scenery(pit, None, None, 4, "verge", world, plan=plan)
+                self.assertEqual(paints, ["grass", "wall"])
+                self.assertEqual(plan["masonry"], 5)
+                self.assertTrue(verge.call_args.kwargs["meadow"])
 
     def test_terrain_and_effects_are_selected_by_the_recipe(self):
         for key, world in songdesign.WORLDS.items():

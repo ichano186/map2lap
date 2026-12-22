@@ -76,7 +76,7 @@ class StreetRailsTest(unittest.TestCase):
         # Painted steel beams have continuous four-metre faces (covered by Norway's RailTest).
         panels = [w for w in songscenery.DAYLIGHT if songdesign.WORLDS[w]["rail"] != "norway:rail"]
         for world in panels:
-            v, f = songrails._panel(world)
+            v, f = songrails.module(world)
             p = v["pos"]
             np.testing.assert_allclose([p[:, 0].min(), p[:, 0].max()], [-2., 2.], atol=.001)
             self.assertLessEqual(np.ptp(p[f, 0], axis=1).max(), 1.001)

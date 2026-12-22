@@ -8,16 +8,17 @@ import {roadRepeats} from "./songRules.json";
 interface Zone {start:number;end:number}
 export interface Paving {at:number;finish:number}
 
-/** Song winter asphalt alternates one to three plain repeats with one seal,
- * repair or drift. A change of appearance never adds a road vertex. Pure. */
-export function winterPaving(rows:Row[],seed:number) {
-  const length=rows.at(-1)!.s,pitch=roadRepeats.norway,roll=placementRandom(seed+907);
+/** Alternate whole repeats of plain asphalt with a seal, repair, drift or needles.
+ * As in each Song kit's courses, only change material, never the driving mesh. Pure. */
+export function regionalPaving(rows:Row[],seed:number,world:keyof typeof roadRepeats) {
+  const length=rows.at(-1)!.s,pitch=roadRepeats[world],roll=placementRandom(seed+907);
+  const winter=world==="norway",finishes=winter ? [1,2,3,3] : [1,2,3];
   const result:Paving[]=[{at:0,finish:0}];
   let at=0,last=0;
   for (;;) {
-    at+=pitch*(1+Math.floor(roll()*3));
+    at+=pitch*((winter ? 1 : 2)+Math.floor(roll()*3));
     if (at>=length) break;
-    const choices=[1,2,3,3].filter(n=>n!==last);
+    const choices=finishes.filter(n=>n!==last);
     last=choices[Math.floor(roll()*choices.length)];
     result.push({at,finish:last});
     at+=pitch;

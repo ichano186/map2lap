@@ -11,6 +11,7 @@ OUTPUT = ROOT / "ui/src/studio/songRules.json"
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 from track import songasfalto, songbairros, songjungle, songmars, songmasonry, songocean, songpit, songrails, songscenery
 from track import songbarriers, songcostiera, songkarst, songnorway, songnorwaycoast, songnorwayroad, songnorwayside
+from track import songredwood, songredwoodlife, songredwoodroad, songredwoodside
 
 
 def _conditions(node, names):
@@ -100,6 +101,17 @@ def _coasts():
     }
 
 
+def _redwood():
+    """The Song tree dimensions, species, roadside stops and their original socket offsets. Pure."""
+    wood = songredwood
+    return dict(height=wood.HEIGHT, low=wood.LOW, high=wood.HIGH, reach=wood.REACH, grove=wood.GROVE,
+                dense=wood.DENSE, far=wood.FAR, sleeves=wood.SLEEVES, row=wood.ROW, glade=wood.GLADE,
+                verge=wood.VERGE, steepest=wood.STEEPEST, giants=[[name, share] for name, share in wood.GIANTS.items()], trunks=list(songredwoodside.TRUNKS),
+                young=list(map(list, wood.YOUNG)), wholeTrunk=wood.WHOLE_TRUNK, nearFir=list(wood.NEAR_FIR),
+                opening=wood.OPENING*wood.FREE, archTree=wood.ARCH_TREE, archGirth=wood.ARCH_GIRTH,
+                stops={k: list(map(list, v)) for k, v in songredwoodlife.STOPS.items()}, gap=list(songredwoodlife.GAP))
+
+
 def rules():
     """Song dimensions in metres and the original habitat order. Pure."""
     jungle, ocean = _plants()
@@ -112,7 +124,8 @@ def rules():
                 kerbWidth=songmars.KERB_WIDTH, kerbPair=songmars.PAIR, bendRadius=songmars.BEND_RADIUS,
                 dampness=songasfalto.DAMPNESS, pitLines=list(songpit.WORKING_LINES), paint=songpit.LINE_WIDTH,
                 dash=songpit.MOUTH_DASH, edgeStrip=songpit.EDGE_STRIP, jungle=jungle, ocean=ocean,
-                bulbs=bulbs, signs=signs, coasts=_coasts(), roadRepeats={"norway": songnorwayroad.LENGTH})
+                bulbs=bulbs, signs=signs, coasts=_coasts(), redwood=_redwood(),
+                roadRepeats={"norway": songnorwayroad.LENGTH, "redwood": songredwoodroad.LENGTH})
 
 
 def main():

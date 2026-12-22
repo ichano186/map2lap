@@ -107,6 +107,10 @@ class StudioScenery(unittest.TestCase):
                          ["norway_road_sealed", "norway_road_patched", "norway_road_drift"])
         self.assertIn("norway_pit", sheets)
         self.assertIn("norway_pit_nm", sheets)
+        self.assertEqual(roads["redwood"]["texture"], "redwood_road")
+        self.assertEqual([m["texture"] for m in roads["redwood"]["variants"]],
+                         ["redwood_road_sealed", "redwood_road_patched", "redwood_road_needles"])
+        self.assertIn(roads["redwood"]["pit"]+"_nm", sheets)
         self.assertNotIn(roads["amalfi"]["texture"], (roads["alpine"]["texture"], roads["halong"]["texture"]))
         self.assertIn(roads["alpine"]["normal"], sheets)
         self.assertIn(roads["favelas"]["normal"], sheets)
@@ -257,7 +261,7 @@ class StudioScenery(unittest.TestCase):
                          full["models"]["rainforest:palm"]["parts"][0]["texture"])
 
     def test_fitted_pit_modules_retain_two_bays_and_exclude_the_authored_track_floor(self):
-        for asset in ("alpine_pitlane", "pitlane"):
+        for asset in ("alpine_pitlane", "pitlane", "redwood_pitlane"):
             key = asset+":pair"
             full = studio_scenery.export_pack([key])["models"][key]
             small = studio_scenery.preview(key)
@@ -273,6 +277,14 @@ class StudioScenery(unittest.TestCase):
                 self.assertLessEqual(np.abs(vertices[:, 0]).max(), 9.61)
                 self.assertGreater((vertices[:, 2]+full["origin"][2]).min(), 9.)
                 self.assertGreater(np.linalg.norm(vertices[:, 3:6], axis=1).min(), .95)
+
+    def test_redwood_full_height_tree_uses_the_same_foot_as_its_sleeve(self):
+        pack = studio_scenery.export_pack(["tree/redwood_a", "redwood:trunka", "redwood_life:neon"])["models"]
+        trunk, tree = pack["redwood:trunka"], pack["tree/redwood_a"]
+        self.assertEqual(tree["origin"], [0., 0., 0.])
+        self.assertEqual(trunk["origin"], tree["origin"])
+        self.assertAlmostEqual(tree["size"][1]+tree["bottom"], 80.)
+        self.assertTrue(any("emissive" in p for p in pack["redwood_life:neon"]["parts"]))
 
     def test_song_gate_towers_vaults_and_spinning_fans_are_separate_parts(self):
         keys = ["alpine_gate:tower", "alpine_gate:beam", "alpine_gate:board", "vault_ice:bay",

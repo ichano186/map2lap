@@ -427,8 +427,8 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         materials[8], asphalt = songasfalto.shoulder()
         textures.append(asphalt)
     elif daylight:
-        from track import songalpine, songnorwayroad
-        paving = songnorwayroad if world == "norway" else songalpine
+        from track import songalpine, songnorwayroad, songredwoodroad
+        paving = {"norway": songnorwayroad, "redwood": songredwoodroad}.get(world, songalpine)
         if world in ("halong", "amalfi"):
             from track import songamalfiroad, songhalongroad
             paved, asphalt = (songhalongroad if world == "halong" else songamalfiroad).shoulder()
@@ -488,6 +488,9 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
             from track import songnorwaykit
             materials.append(songalpine._material(world+"_rail", songnorwaykit.RAIL))
             textures.append((songnorwaykit.RAIL, songnorwaykit.palette()))
+        elif world == "redwood":
+            materials.append(songalpine._material(world+"_rail", songrails.SHEET))
+            textures.append(songrails.finish(world))
         else:
             materials.append(songalpine._material(world+"_rail", songrails.sheet(world)))
             asset, module = songdesign.WORLDS[world]["rail"].split(":")

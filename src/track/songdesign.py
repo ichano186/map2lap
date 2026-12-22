@@ -9,7 +9,7 @@ from app.paths import ROOT
 FILE = Path(ROOT, "assets/music/designs.json")
 # These are implemented construction methods. The names of the designs using them are data.
 # Keys select existing terrain algorithms. Multiple recipes may select the same algorithm.
-TERRAIN = {"city", "space", "alpine", "atlas", "tijuca", "karst", "costiera", "norway", "alien", "desert", "ice", "jungle", "lava", "ocean"}
+TERRAIN = {"city", "space", "alpine", "atlas", "tijuca", "karst", "costiera", "norway", "redwood", "alien", "desert", "ice", "jungle", "lava", "ocean"}
 LUA = frozenset(p.stem.removeprefix("map2lap_") for p in Path(__file__).parent.glob("map2lap_*.lua"))
 SOURCES = {"fireflies": "map2lap_fireflies.csv", "drips": "map2lap_drips.json",
            "desert": "map2lap_desert.csv", "forcefield": "map2lap_boundary.csv"}
@@ -44,7 +44,7 @@ def _check_world(catalog, key, w):
     _check(re.fullmatch("[a-z][a-z0-9_]*", key) and w["name"].lower().replace(" ", "") == key, "invalid world key")
     _check(w["gate"] in catalog["gates"] and w["pit"] in catalog["pits"], "unknown gate or pit")
     _check(w["structures"]["type"] in catalog["structures"], "unknown structure")
-    _check(w["road"]["material"] in ("alpine", "favelas", "halong", "amalfi", "norway", "cassette")
+    _check(w["road"]["material"] in ("alpine", "favelas", "halong", "amalfi", "norway", "redwood", "cassette")
            and w["road"]["gravel"] in ("sand", "gravel", "silent") and type(w["road"]["wet"]) is bool,
            "invalid road")
     _check(bool(w.get("rail")) != bool(w.get("barriers")), "expected a rail or barrier styles")

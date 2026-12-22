@@ -14,7 +14,7 @@ import {carveCliffs} from "./terrainCliffs";
 import {boundary,edgeField, regionalHeight, roadBoundary, type GroundPoint} from "./terrainField";
 import {markets,vergePlan} from "./vergePlan";
 import {vergeMeshes} from "./verges";
-import {coastPaving,forestZones,paving,winterPaving} from "./streetPaving";
+import {coastPaving,forestZones,paving,regionalPaving} from "./streetPaving";
 import {beach,harbour,water} from "./harbour";
 import {layerWeights,normals,type TerrainSkin} from "./terrainSkin";
 
@@ -83,7 +83,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
   const coast=generated && coastline(generated.form,guide,driving.points,open);
   const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit)
-    : generated?.form==="norway" ? winterPaving(guide,generated.seed)
+    : generated && (generated.form==="norway" || generated.form==="redwood") ? regionalPaving(guide,generated.seed,generated.form)
     : generated && coast ? coastPaving(guide,open,markets(guide.at(-1)!.s),generated.seed,course?.pit) : undefined;
   // The posts belong to their own layer. Keep their longitudinal stations
   // and lateral offsets even when the terrain reaches all the way to the road.
@@ -177,7 +177,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     const i=points.length-2;
     indices.push(0,bed,1,1,bed,bed+1,i,i+1,i+bed,i+1,i+bed+1,i+bed);
   }
-  return {course,nearest:roadField,outside:nearest,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
+  return {width,course,nearest:roadField,outside:nearest,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
     coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }
@@ -193,7 +193,7 @@ function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:n
   const end=course.guide.at(-1)!.s;
   let lowered=false;
   const feet=verges.outer.map((point,i)=>{
-    const {ux,uz,outer,s}=verges.rows[i],{x,z,h}=point;
+    const {ux,uz,outer,s,field,cosine,walk}=verges.rows[i],{x,z,h}=point;
     // Sample one runoff width downhill. A metre of fill needs no wall.
     // Leave half the drop to the graded bank, up to two storeys of masonry.
     const a=x+ux*12,b=z+uz*12;
@@ -201,7 +201,10 @@ function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:n
     if (fill<=1 || outer<=2) return point;
     // Close the wall gently at an open end and before the next hairpin.
     const room=Math.min(outside(a,b).d,course.open ? Math.min(s,end-s) : Infinity);
-    const drop=Math.min(8,(fill-1)*.5)*smooth(clamp(room/12,0,1))*smooth(clamp((outer-2)/2,0,1));
+    // Taper only where the verge is squeezed. The complete Redwood section is
+    // just 2.4 m across and can still carry the full wall down to the bank.
+    const taper=Math.min(2,(shoulder+field)*cosine+walk-2);
+    const drop=Math.min(8,(fill-1)*.5)*smooth(clamp(room/12,0,1))*smooth(clamp((outer-2)/taper,0,1));
     if (!drop) return point;
     lowered=true;
     return {x,z,h:h-drop};

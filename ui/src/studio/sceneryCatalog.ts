@@ -1,4 +1,4 @@
-import {jungle,ocean} from "./songRules.json";
+import {jungle,ocean,redwood} from "./songRules.json";
 import {boats,coastalPlants} from "./coast";
 import {gates,pits,tijuca,worldIds,worlds,type Kind,type SongDesign} from "../designCatalog";
 
@@ -49,6 +49,8 @@ export function accessRail(world:SongDesign) {
  * use their original TreeFX names for the kit, the switches and export. Pure. */
 export const treeKey=(role:string)=>"tree/"+role.replace(/^alpine_/,"");
 export function forestModels(world:SongDesign) {
+  if (world==="redwood") return [...redwood.trunks.map(role=>"redwood:"+role),
+    treeKey(String(redwood.nearFir[0])),"redwood:arch","redwood:archb","tree/redwood_crown"];
   if (world==="jungle") return jungle.map(({role})=>"jungle:"+role);
   if (world==="favelas") return [...tijuca.canopy,...tijuca.understory].map(([role])=>treeKey(role));
   if (world==="morocco") return ["atlas_date","atlas_dateb","olive","acacia","dry_shrub"].map(treeKey);
@@ -58,6 +60,8 @@ export function forestModels(world:SongDesign) {
 export function railModel(key:string,world:SongDesign) {
   return key===SCENERY[world].rail || key===accessRail(world) || key.startsWith("barriers:") || key===pits[worlds[world].pit].wall;
 }
+
+export const stopModels=new Set(Object.values(redwood.stops).flat().map(([role])=>"redwood_life:"+role));
 
 /** Collect the same dependencies for the offline packer, preview and exporter. Pure. */
 export function worldModels(world:SongDesign) {
@@ -73,6 +77,7 @@ export function worldModels(world:SongDesign) {
   for (const key of [side,work,stand,lamp]) if (key) keys.add(key);
   if (world==="ocean") for (const {role} of ocean) keys.add("ocean:"+role);
   if (world==="morocco") keys.add("medina:boat");
+  if (world==="redwood") for (const key of stopModels) keys.add(key);
   for (const key of boats(world)) keys.add(key);
   for (const key of forestModels(world)) keys.add(key);
   return keys;

@@ -3,7 +3,7 @@ import {medina,worldIds,type SongDesign} from "../designCatalog";
 import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
 import {worldDefaults,type GeneratedTerrain} from "./landscape";
 import {add,blank,movePoint,trace} from "./layout";
-import {profile} from "./profile";
+import {profile,setLevel} from "./profile";
 import {ribbon} from "./road";
 import {scenery,terrainSampler,type Placement} from "./scenery";
 import {worldModels,type ModelSizes} from "./sceneryCatalog";
@@ -405,6 +405,37 @@ test("Jungle separates the near villages, forest floor and higher tree line",()=
   band(/^jungle:banyan$/,92,158);
   band(/^jungle:grove$/,156,520);
   band(/^jungle:ridge$/,146,392);
+});
+
+test("Redwood seats its shallow buildings on a short base on sloping terrain",()=>{
+  const slopes=setLevel(plan,1,.4,20),line=trace(slopes);
+  const surface=ribbon(slopes,line,profile(slopes,line));
+  const generated=worldDefaults("redwood"),design={...DEFAULT_DESIGN,world:"redwood" as const,generated,roadside:true};
+  const sites=terrainSites(surface,generated.width,design),mesh=shapeTerrain(sites,generated);
+  const sizes={...bank};
+  for (const role of ["diner","shop","station","tenta","tentb","tentc"]) {
+    sizes["redwood_life:"+role]={size:[14,6,9],bottom:-.03};
+  }
+  const buildings=scenery(sites,mesh,design,sizes).filter(p=>p.layer==="buildings");
+  expect(buildings.some(p=>p.foundation && p.foundation<2)).toBe(true);
+});
+
+test("Redwood shares the original giant and its detailed trunk, reserves clearings for stops and elk",()=>{
+  const {all,group,distance,sample,sites}=landscape("redwood");
+  const giants=group(/^tree\/redwood_[a-d]$/);
+  expect(giants.length).toBeGreaterThan(100);
+  expect(giants.every(p=>distance(p)>3 && distance(p)<=430 && p.scale>=58/80 && p.scale<=92/80)).toBe(true);
+  const close=giants.filter(p=>distance(p)<62).map(({x,z,h,yaw,scale})=>[x,z,h,yaw,scale]);
+  expect(close.length).toBeGreaterThan(10);
+  expect(group(/^redwood:trunk/).map(({x,z,h,yaw,scale})=>[x,z,h,yaw,scale])).toEqual(close);
+  expect(group(/^tree\/redwood_fern/).length).toBeGreaterThan(10);
+  expect(group(/^redwood_life:(diner|station|shop|tent)/).length).toBeGreaterThan(0);
+  expect(group(/^redwood_elk:/).length).toBeGreaterThan(1);
+  expect(sample({hidden:["vegetation","animals"]})).toEqual(all.filter(p=>p.layer!=="vegetation" && p.layer!=="animals"));
+  expect(sample({},275).length).toBeLessThanOrEqual(275);
+  const runs=sites.streets!;
+  expect(new Set(runs.map(s=>s.finish))).toEqual(new Set([0,1,2,3]));
+  expect(runs.every(s=>s.at%16===0)).toBe(true);
 });
 
 test("Norway keeps the houses down by the road, trees below the bare tops and boulders off the verge",()=>{

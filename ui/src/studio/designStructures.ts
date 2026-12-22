@@ -91,11 +91,11 @@ function gates(course:Course,put:Put) {
       for (let i=0;i<n;i++) put("alpine_gate:beam",f,{out:-out+(i+.5)*2*out/n,
         width:out/n,height:5.45});
       put("alpine_gate:board",f,{anchor:true,reverse:true});
-    } else if (gate==="norway") {
-      const out=f.half+2.4,kit="norway_gate:"+(finish ? "finish" : "start");
+    } else if (gate==="norway" || gate==="redwood") {
+      const out=f.half+(gate==="redwood" ? 3.2 : 2.4),kit=gate+"_gate:"+(finish ? "finish" : "start");
       for (const side of [-1,1]) put(kit+"leg",f,{out:out*side});
       put(kit+"beam",f,{anchor:true,reverse:true,width:out/10});
-      put(kit+"sign",f,{anchor:true,reverse:true});
+      if (!finish || gate==="norway") put(kit+"sign",f,{anchor:true,reverse:true});
     } else if (gate==="medina") {
       put("medina:racegate",f,{width:Math.max(1,(f.half+1)/6)});
     } else if (gate==="halong" || gate==="amalfi") {

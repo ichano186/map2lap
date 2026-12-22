@@ -894,6 +894,48 @@
         {"kind": "stone", "spacing": 30, "scale": 1.3, "models": ["norway:boulders0", "norway:boulders1", "norway:boulders2", "norway:cairn"]},
         {"kind": "verge", "spacing": 58, "models": ["norway:rack", "norway:snowman", "norway:signnorth", "norway:flagpole", "norway:stack"]}
       ]
+    },
+    "redwood": {
+      "name": "Redwood",
+      "library": ["redwood", "redwood_life", "redwood_elk", "redwood_gate", "redwood_pitlane", "redwood_pitstand", "redwood_pitwall",
+                  "redwood_a.bin", "redwood_b.bin", "redwood_c.bin", "redwood_d.bin", "redwood_crown.bin", "redwood_fern.bin"],
+      "group": "Earth",
+      "sky": null,
+      "illustration": {
+        "shape": "redwood",
+        "colours": ["#7d9c9a", "#ffe9b8", "#8fa39a", "#55705c", "#4a2418", "#fff0c0"]
+      },
+      "road": {"material": "redwood", "wet": false, "gravel": "gravel"},
+      "terrain": {
+        "textureSlot": 12,
+        "builder": "redwood",
+        "palette": ["#2b3a22", "#6f7a3c", "#6b4a35", "#8a6a4c"],
+        "layers": {
+          "R": ["forrest_ground_01", "redwood_moss", 4.0, [[84, 86, 46], 0.8, 0.9, 0.3]],
+          "G": ["marble_cliff_05", "redwood_rock", 30.0, [[104, 99, 88], 0.25, 1.15, 0.4]],
+          "B": ["Ground048", "redwood_duff", 4.0, [[92, 66, 44], 0.6, 0.9, 0.3]],
+          "A": ["forest_ground_04", "redwood_litter", 5.0, [[104, 74, 50], 0.6, 0.9, 0.3]]
+        },
+        "cliffStyle": "slabs"
+      },
+      "gate": "redwood",
+      "pit": "redwood",
+      "stand": "grandstand",
+      "rail": "redwood:barrier",
+      "structures": {"type": "none"},
+      "effects": {"studio": ["redwoodair"], "song": ["redwood", "redwoodair"]},
+      "herd": {"min": 3, "max": 8, "maxSlope": 0.18},
+      "layers": [
+        {"kind": "building", "spacing": 300, "models": ["redwood_life:diner", "redwood_life:station", "redwood_life:shop",
+          "redwood_life:tenta", "redwood_life:tentb", "redwood_life:tentc", "redwood_life:canopy"]},
+        {"kind": "pasture", "spacing": 440, "models": ["redwood_elk:elkstand", "redwood_elk:elkgraze", "redwood_elk:elklie",
+          "redwood_elk:bullstand", "redwood_elk:bullgraze"]},
+        {"kind": "grove", "spacing": 14, "models": ["tree/redwood_a", "tree/redwood_b", "tree/redwood_c", "tree/redwood_d"]},
+        {"kind": "grove", "spacing": 13, "models": ["tree/spruce", "tree/firb", "tree/maple", "tree/redwood_fern"]},
+        {"kind": "grove", "spacing": 90, "models": ["redwood:stump", "redwood:stumpb", "redwood:stumpc", "redwood:sawna", "redwood:sawnb",
+          "redwood:fallen", "redwood:fallenb", "redwood:fallenc", "redwood_life:snaga", "redwood_life:snagb", "redwood_life:snagc"]},
+        {"kind": "verge", "spacing": 115, "models": ["redwood_life:signelk", "redwood_life:signpond", "redwood_life:signburn"]}
+      ]
     }
   },
   "gates": {
@@ -923,7 +965,8 @@
       "colour": "#0b424a"
     },
     "halong": {"models": ["halong:timing"], "start": "XUẤT PHÁT", "finish": "ĐÍCH", "colour": "#7a1814"},
-    "amalfi": {"models": ["amalfi:timing"], "start": "PARTENZA", "finish": "TRAGUARDO", "colour": "#1c468a"}
+    "amalfi": {"models": ["amalfi:timing"], "start": "PARTENZA", "finish": "TRAGUARDO", "colour": "#1c468a"},
+    "redwood": {"models": ["redwood_gate:startleg", "redwood_gate:startbeam", "redwood_gate:startsign", "redwood_gate:finishleg", "redwood_gate:finishbeam"], "start": "START", "finish": "FINISH", "colour": "#4a2f1c"}
   },
   "pits": {
     "norway": {"garage": "norway_pitlane:pair", "wall": "norway_pitwall", "slots": 2, "side": "norway_pitstand"},
@@ -932,7 +975,8 @@
     "beco": {"garage": "beco:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"},
     "medina": {"garage": "medina:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"},
     "halong": {"garage": "halong:garage1", "wall": "pitwall", "slots": 1},
-    "amalfi": {"garage": "amalfi:garage1", "wall": "pitwall", "slots": 1}
+    "amalfi": {"garage": "amalfi:garage1", "wall": "pitwall", "slots": 1},
+    "redwood": {"garage": "redwood_pitlane:pair", "wall": "redwood_pitwall", "slots": 2, "side": "redwood_pitstand"}
   },
   "cliffStyles": {
     "bands": ["marble_cliff_06", 34.0, [[143, 136, 124], 0.35, 1.3, 1.2], 0.13],

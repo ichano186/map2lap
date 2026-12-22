@@ -1,4 +1,4 @@
-"""Retaining wall finishes for Alpine, Morocco, Favelas and Norway. U runs along the wall, V down its face."""
+"""Retaining wall finishes for the daylight designs. U runs along the wall, V down its face."""
 
 import io
 from functools import lru_cache
@@ -14,7 +14,7 @@ REPEAT = 6.0
 SIZE = 1024
 # Existing pit-village ashlar, rough rubble masonry and cast concrete. The last two scans are twice as wide as high.
 SCANS = {"alpine": ("Bricks113A", 1), "morocco": ("Bricks096", 2), "favelas": ("Concrete034", 2),
-         "halong": ("Bricks113A", 1), "amalfi": ("Bricks096", 2), "norway": ("Bricks113A", 1)}
+         "halong": ("Bricks113A", 1), "amalfi": ("Bricks096", 2), "norway": ("Bricks113A", 1), "redwood": ("Bricks096", 2)}
 
 
 def _concrete(photo, normal, rng):

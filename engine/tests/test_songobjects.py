@@ -109,6 +109,19 @@ class SongObjects(Base):
         from track import songnorwaypit
         self.check_gates("norway", songnorwaypit.NOMINAL)
 
+    def test_redwood_uses_its_own_models_and_forest(self):
+        self.check_kit("redwood_life", "Redwood", "diner")
+        from track import songredwoodpit
+        self.check_gates("redwood", songredwoodpit.NOMINAL)
+        for role in ("elk", "tent", "fern", "pit lane", "pit wall", "giant", "guardrail", "gate"):
+            self.assertGreater(objectlibrary.listing("Redwood "+role)["total"], 0, role)
+        for role in ("bullstand", "elkstand"):
+            item = next(a for a in songobjects.entries() if a["builtin"]["name"] == f"song_redwood_elk_{role}")
+            self.assertIn((songobjects.MUSIC / f"redwood_{role}.jpg").read_bytes(), objectlibrary.original(item["id"]))
+
+    def test_redwood_reuses_one_elk_for_two_placements(self):
+        self.check_instances("Redwood elk")
+
     def test_norway_keeps_two_positions_of_one_cabin(self):
         self.check_instances("Norway house")
 

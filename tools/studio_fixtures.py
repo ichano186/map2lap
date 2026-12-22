@@ -13,9 +13,9 @@ VAULT = {
 def roles(asset, module, groups):
     """Material groups that belong together at one socket. Pure."""
     if asset == "alpine_gate" and module in ("tower", "beam", "board") or (
-            asset in ("alpine_pitlane", "norway_pitlane", "pitlane") and module == "pair"):
+            asset in ("alpine_pitlane", "norway_pitlane", "redwood_pitlane", "pitlane") and module == "pair"):
         return groups
-    if asset in ("norway", "norway_gate"):
+    if asset in ("norway", "norway_gate", "redwood_gate"):
         # Objects there are named "<model> <paint>", and many models share a paint.
         return groups
     if asset == "glacier":
@@ -47,10 +47,10 @@ def keep(asset, module, node):
         return node.startswith("Tower" if module == "tower" else "Span")
     if asset == "norway":
         return node.rsplit(" ", 1)[0] == module
-    if asset == "norway_gate":
+    if asset in ("norway_gate", "redwood_gate"):
         # The painted name and the six active lenses have per-layout finishes.
         part = "".join(node.lower().split()[:2])
-        return not node.endswith("Sign sign") and (part == module or module == "startsign" and node.startswith("Lamps"))
+        return not node.endswith(" sign") and (part == module or module == "startsign" and node.startswith("Lamps"))
     if asset == "jet" and module == "case":
         return node == "body"
     if asset == "jet" and module == "rotor":
@@ -129,6 +129,10 @@ def emission(asset, role, material):
             return [1., .7, .42]
         if role.endswith("_glass") and asset == "streets":
             return [1.4, .83, .4]
+        if asset.startswith("redwood"):
+            from track import songredwoodside
+            if role in songredwoodside.GLOW:
+                return list(songredwoodside.GLOW[role][1])
         if role in ("lamp", "window") and asset.startswith("norway"):
             return [1., .7, .42]
         if role in ("lamp", "glass", "beacon") and asset in ("alpine_pitlane", "wasteland", "sodium"):

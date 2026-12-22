@@ -25,11 +25,19 @@ WORLDS = {asset: world["name"] for world in songdesign.WORLDS.values() for asset
 WORLDS["streets"] = "Track"
 # In these kits the node is named "<assembly> <paint>". The same paint
 # can cover windows, roofs or decking in dozens of different buildings.
-PAINTED = {"halong", "amalfi", "norway"}
+PAINTED = {"halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk"}
 SINGLE = {"halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
           "halong_buffalostand": "buffalo standing", "norway_pitlane": "pit lane",
-          "norway_pitstand": "pit stand", "norway_pitwall": "pit wall"}
+          "norway_pitstand": "pit stand", "norway_pitwall": "pit wall",
+          "redwood_pitlane": "pit lane", "redwood_pitstand": "pit stand", "redwood_pitwall": "pit wall"}
 KIT_LABELS = {
+    "redwood": {"arch": "tree arch A", "archb": "tree arch B", "barrier": "timber barrier",
+                "rail": "guardrail", "raillong": "long guardrail", "stump": "stump A"},
+    "redwood_life": {"spanstone": "stone span", "cover": "covered bridge", "bent": "trestle",
+                     "giant": "giant statue", "fire": "campfire", "signcamp": "camp sign", "neon": "neon sign",
+                     "signelk": "elk sign", "signpond": "pond sign", "signburn": "burn sign", "signgifts": "gift shop sign"},
+    "redwood_elk": {"elkgraze": "elk grazing", "elkstand": "elk standing", "elklie": "elk resting",
+                    "bullgraze": "elk bull grazing", "bullstand": "elk bull standing"},
     "norway": {"ship": "coastal steamer", "rowboat": "rowboat", "rail": "guardrail", "raillong": "long guardrail",
                "lamppost": "lamp", "signharbour": "harbour sign", "signnorth": "north sign", "signlight": "lighthouse sign",
                "signisland": "island sign", "rack": "drying rack", "buoy": "buoy"},
@@ -55,7 +63,8 @@ TAGS = {"farmhouse": "Bauernhaus Bauernhäuser Bauernhof", "barn": "Scheune", "c
         "freighter": "spaceship Raumschiff Raumschiffe", "asteroid": "Asteroiden", "lamp": "Lampe Lampen Licht",
         "grandstand": "Tribüne Tribünen", "guardrail": "Leitplanke Leitplanken", "pit": "Boxengasse Boxenanlage Boxenanlagen",
         "plant": "Pflanzen", "rock": "Felsen", "building": "Gebäude", "boat": "Boot Boote",
-        "buffalo": "Büffel Wasserbüffel", "bamboo": "Bambus", "gate": "gate Tor Starttor Zieltor"}
+        "buffalo": "Büffel Wasserbüffel", "bamboo": "Bambus", "gate": "gate Tor Starttor Zieltor",
+        "elk": "Wapiti Hirsch Hirsche", "fern": "Farn", "tent": "Zelt Zelte", "giant tree": "Mammutbaum Mammutbäume"}
 BUILDINGS = {"barn", "beehouse", "chapel", "church", "farmhouse", "hut", "inn", "garage", "grandstand",
              "pitlane", "kasbah", "mosque", "tower", "kiosk", "lodge", "market", "hall", "longhouse",
              "roundhouse", "granary", "station", "pergola", "bab", "racegate"}
@@ -67,7 +76,13 @@ PLANTS = set("agave aloe bamboo banana banyan bloom broom cactus canopy fan fern
 def _category(asset, role):
     """Editor category of a song assembly or material role. Pure."""
     base = re.sub(r'_?\d+$', '', role)
-    if base in BUILDINGS or asset == "favelas" and base != "balcony":
+    if asset == "redwood_life" and base in ("shop", "canopy", "diner", "station"):
+        return "building"
+    if asset == "redwood" and base != "barrier" and not base.startswith("rail"):
+        return "plant"
+    if asset == "redwood_life" and (base.startswith("snag") or base == "reeds"):
+        return "plant"
+    if asset.endswith("_pitlane") or base in BUILDINGS or asset == "favelas" and base != "balcony":
         return "building"
     if asset != "fan" and (base in PLANTS or base.startswith("kapok_")):
         return "plant"
@@ -90,6 +105,8 @@ def _kits():
     for name, world in WORLDS.items():
         if name.endswith(".bin"):
             label = {"norway_spruceb.bin": "young spruce"}.get(name, Path(name).stem.partition("_")[2].replace("_", " "))
+            if re.fullmatch(r"redwood_[a-d]\.bin", name):
+                label = "giant tree "+label.upper()
             yield name, world, label
         else:
             yield name, world, SINGLE.get(name, "")
@@ -105,7 +122,7 @@ def assembly(node):
 def _modules(asset, model):
     """Name and material roles of each high-detail object. Keep glass and glow with their supports. Pure."""
     groups = defaultdict(list)
-    if asset == "norway_gate":
+    if _gate_kit(asset):
         for gate in ("Start", "Finish"):
             yield gate.lower(), list(dict.fromkeys(model.materials[model.primitives[p].material]["name"]
                 for i in model.instances if _gate_node(model.document["nodes"][i.node]["name"], gate.lower())
@@ -149,8 +166,13 @@ def _label(asset, world, role):
     if asset == "medina" and key not in BUILDINGS and key not in LABELS and key not in ("lantern", "boat", "waystone", "aloe", "shingle", "adobe"):
         label = "house "+key.title()
     category = "building" if label.startswith("house ") else _category(asset, role)
-    if asset == "norway_gate":
+    if _gate_kit(asset):
         return world, label+" gate", "prop"
+    if asset in ("redwood", "redwood_life"):
+        for role, name in (("fallen", "fallen tree"), ("sawn", "sawn log"), ("stump", "stump"),
+                           ("trunk", "trunk"), ("snag", "snag"), ("tent", "tent")):
+            if key.startswith(role):
+                return world, name+" "+(key[len(role):].upper() or "A"), category
     if asset == "norway":
         for prefix, title, kind in (("cottage", "house", "building"), ("rorbu", "fishing cabin", "building"),
                                     ("sjark", "boat", "prop"), ("car", "car", "prop"), ("bank", "snow bank", "prop")):
@@ -207,6 +229,9 @@ def _gate_kit(asset):
     if asset == "norway_gate":
         from track import songnorwaypit
         return songnorwaypit
+    if asset == "redwood_gate":
+        from track import songredwoodpit
+        return songredwoodpit
     return None
 
 
@@ -281,17 +306,29 @@ def _norway(role):
     return paint and (None, 1., paint)
 
 
+@lru_cache(maxsize=None)
+def _redwood(role):
+    """Song bark, wood stain, end grain and animal coats, including the artist's tint. Pure."""
+    from track import songredwoodside as kit
+    if role in kit.SURFACES or role in kit.ELK or role == "rings":
+        _, pictures = kit.finish(role)
+        return next(iter(pictures.values())), kit.SURFACES[role][1] if role in kit.SURFACES else 1., None
+    paint = kit.SOLID.get(role) or kit.GLOW.get(role, (None,))[0]
+    return paint and (None, 1., paint)
+
+
 def _paint(asset, role, material, uv, images):
     """Resolve the same colour sheets as the track, including external Alpine photos and coats."""
     pbr = dict(material.get("pbrMetallicRoughness", {}))
     picture = None
-    if asset.startswith("norway") and (own := _norway(role)):
+    own = _norway(role) if asset.startswith("norway") else _redwood(role) if asset.startswith("redwood") else None
+    if own:
         picture, size, colour = own
         if picture:
             uv = (uv - [0., 1.])/size
         else:
             pbr["baseColorFactor"] = [*((np.array(colour)/255)**2.2).tolist(), 1.]
-    elif asset.startswith(("alpine_", "norway")):
+    elif asset.startswith(("alpine_", "norway", "redwood")):
         from track import songalpinepit as alpine
         if role in alpine.SURFACES:
             picture = alpine._photo(role)[0][1]
@@ -314,7 +351,7 @@ def _paint(asset, role, material, uv, images):
     elif texture := pbr.get("baseColorTexture"):
         picture = _sheet(asset, _source(asset)[0].document["textures"][texture["index"]]["source"])
     if picture:
-        if asset.startswith(("alpine_", "halong", "amalfi", "norway")):
+        if asset.startswith(("alpine_", "halong", "amalfi", "norway", "redwood")):
             pbr.pop("baseColorFactor", None)
         pbr["baseColorTexture"] = {"index": images.setdefault(picture, len(images))}
     paint = {k: v for k, v in material.items() if k not in ("normalTexture", "emissiveTexture")}
@@ -352,7 +389,7 @@ def _render(asset, key, roles):
         paint, uv = _paint(asset, role, material, uv, images)
         if role == "sign" and (gate := _gate_kit(asset)):
             word = songdesign.gate(asset.removesuffix("_gate"))[key]
-            picture = gate._board([(word, .58)], (2048, 540))
+            picture = gate._board([(word, .58)], (2048, 400 if asset == "redwood_gate" else 540))
             paint["pbrMetallicRoughness"] = {"baseColorTexture": {"index": images.setdefault(picture, len(images))}}
         parts.append((p, uv, faces, paint, normal))
     return builtinobjects._glb(parts, list(images), indexed=True)

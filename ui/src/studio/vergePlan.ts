@@ -24,7 +24,7 @@ export function markets(length:number,count=Math.max(1,Math.round(length/1620)))
 function racingKerbs(course:Course) {
   const {guide,open,world,pit,spans}=course,n=guide.length,length=guide[n-1].s;
   const mask=new Uint8Array(n);
-  if (open || world==="city" || world==="favelas" || world==="morocco" || world in rules.coasts || world==="space") return mask;
+  if (open || world==="city" || world==="favelas" || world==="morocco" || world in rules.coasts || world==="redwood" || world==="space") return mask;
   const bends=guide.map(({s})=>{
     const a=roadAt(guide,s-5).right,b=roadAt(guide,s+5).right;
     return Math.atan2(a[0]*b[2]-a[2]*b[0],a[0]*b[0]+a[2]*b[2])/10;
@@ -58,6 +58,7 @@ function racingKerbs(course:Course) {
 type Zone={start:number;end:number};
 function profile(course:Course,s:number,zones:Zone[]) {
   const {world}=course;
+  if (world==="redwood") return {field:rules.redwood.verge,walk:0,rise:0};
   if (world==="favelas") {
     // Keep a broad landing at the houses, a narrow coping in a clearing.
     const gap=Math.max(0,...zones.map(z=>Math.min(s-z.start,z.end-s)));

@@ -2,6 +2,7 @@ import type {SongDesign} from "../musicSettings";
 import {ease,field} from "./alpine";
 import {clamp} from "./curves";
 import {isEarth,noise,smooth} from "./landscape";
+import {redwood} from "./songRules.json";
 import type {ShapedLand} from "./terrainCliffs";
 
 export interface SurfaceTile {texture:string; metres:number; normal?:string}
@@ -53,6 +54,19 @@ function tijuca(x:number,z:number,d:number,slope:number,seed:number) {
   return [Math.max(0,1-rock-earth-forest),rock,earth,forest];
 }
 
+/** Glades replace giant trees with ferns on the same mossy soil. Pure. */
+export function glade(x:number,z:number,seed:number) {
+  return ease((field(x,z,redwood.glade,seed+37)-.52)/.10);
+}
+
+/** Moss, exposed rock, dark duff and needle litter as in songredwood.layers. Pure. */
+function needles(x:number,z:number,slope:number,seed:number) {
+  const rock=ease((slope-1.1)/.35);
+  const moss=(1-rock)*ease((field(x,z,34,seed+41)+.35*field(x,z,11,seed+42)+.30*glade(x,z,seed)-.80)/.22);
+  const duff=(1-rock-moss)*ease((field(x,z,52,seed+43)-.45)/.3);
+  return [moss,rock,duff,1-rock-moss-duff];
+}
+
 /** Snow, rock, shingle and thin snow as in songnorway. It slides off walls of about 45 degrees and stays
  * longest in the gullies. Shingle lies only on a shore, and Studio's land has no water. Pure. */
 function norway(x:number,z:number,slope:number,seed:number,rib:number) {
@@ -74,7 +88,7 @@ export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32
     const x=p[3*i],z=p[3*i+2],h=p[3*i+1]-base;
     if (world && world!=="alpine" && isEarth(world)) {
       const up=clamp(normal[3*i+1],.001,1),slope=Math.sqrt(1-up*up)/up;
-      const soil=world==="norway" ? norway(x,z,slope,seed,crest?.(x,z,d[i]) ?? 0) :
+      const soil=world==="redwood" ? needles(x,z,slope,seed) : world==="norway" ? norway(x,z,slope,seed,crest?.(x,z,d[i]) ?? 0) :
         world==="morocco" ? atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0) : tijuca(x,z,d[i],slope,seed);
       weights.set(soil,4*i);
       continue;

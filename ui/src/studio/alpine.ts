@@ -236,7 +236,8 @@ export function mountainHeights(grid:Grid,settings:GeneratedTerrain,values:Float
     // Taper erosion into the valley floor, allowing only the 8 m of meadow undulations below it.
     const room=8+Math.max(0,y-at(grid.base,w,h,u,v));
     const delta=cut<0 ? room*Math.tanh(cut/room) : cut;
-    return datum+y+near*delta*strength;
+    // songredwood.landscape softens the Alpine cuts beneath its forest floor.
+    return datum+y+near*delta*strength*(settings.form==="redwood" ? .12 : 1);
   };
   const crest=(x:number,z:number,d:number)=>at(ribs,w,h,(x-x0)/dx,(z-z0)/dz)*ease((d-35)/55)*strength;
   return {height,crest};

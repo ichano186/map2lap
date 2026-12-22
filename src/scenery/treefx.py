@@ -1101,11 +1101,11 @@ def read_bin(path):
     if marker.get('SPECIES') in OWNED_SPECIES and marker.get('TREE_FORMAT') in map(str, range(1, model_format(marker['SPECIES']) + 1)):
         result['seasonal'] = {'format': int(marker['TREE_FORMAT']), 'species': marker['SPECIES'],
                               'deciduous': marker.get('DECIDUOUS') == '1', 'season': marker.get('SEASON', 'summer')}
-        if int(marker['TREE_FORMAT']) == 6:
-            # The padded reference of existing format-6 files is not their physical Editor/Library size.
-            points = np.concatenate([part['pos'] for lod in out for part in lod['parts']])
-            result['height'] = round(float(points[:, 1].max()), 4)
-            result['width'] = round(2 * float(np.abs(points[:, [0, 2]]).max()), 4)
+    points = np.concatenate([part['pos'] for lod in out for part in lod['parts']])
+    top = round(float(points[:, 1].max()), 4)
+    if H > 1.5 * top or (marker.get('SPECIES') in OWNED_SPECIES and marker.get('TREE_FORMAT') == '6'):
+        # The frame that holds a giant still, and that of existing format-6 files, is not the Editor/Library size.
+        result['height'], result['width'] = top, round(2 * float(np.abs(points[:, [0, 2]]).max()), 4)
     return result
 
 

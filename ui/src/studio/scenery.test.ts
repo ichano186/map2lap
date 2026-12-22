@@ -198,6 +198,7 @@ test("every world uses its detailed song scenery including secondary landmarks, 
     halong:"halong_karst:needle halong:pagoda halong:tube6 halong:stall4 halong_buffalolie rainforest:palm",
     morocco:"medina:azure medina:tower3 medina:pergola souk:produce souk:ceramics souk:fountain",
     norway:"norway:church norway:cottagea norway:boulders1 norway:rack tree/norway_spruceb tree/norway_birch",
+    redwood:"tree/redwood_a tree/redwood_fern redwood:trunka redwood_life:diner redwood_elk:elkstand",
     city:"tenements#4 shophouses#4 towers#3",
     space:"orbit/station orbit/monolith orbital:geode orbital:wheel orbit/rock3",
     alien:"mycelium:medusa mycelium:relic mycelium:tendrils runoff:alien_crystal_3",
@@ -330,6 +331,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
     halong:["halong:garage1","halong:timing","halong:lamp"],
     norway:["norway_pitlane:pair","norway_pitwall","norway_pitstand","norway_gate:startleg","norway_gate:startbeam","norway_gate:finishsign"],
     morocco:["medina:garage","medina:racegate","streets:sconce"],
+    redwood:["redwood_pitlane:pair","redwood_pitwall","redwood_pitstand","redwood_gate:startleg","redwood_gate:finishbeam"],
     ice:["glacier:mount","glacier:rotor","jet:rotor"],
     alien:["jet:case","jet:rotor"],
     lava:["jet:case","jet:rotor"],
@@ -353,7 +355,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
       expect(carrier.h).toBeCloseTo(16);
       expect(cradle.slice(0,3).map(p=>Math.round(p.x-carrier.x))).toEqual([-18,0,18]);
     }
-    if (!["alpine","amalfi","favelas","halong","morocco","norway"].includes(world)) {
+    if (!["alpine","amalfi","favelas","halong","morocco","norway","redwood"].includes(world)) {
       expect(items.filter(i=>i.key==="jet:rotor")).toHaveLength(4);
     }
     if (world==="ice") {

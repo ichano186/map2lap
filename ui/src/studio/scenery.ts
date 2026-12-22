@@ -4,9 +4,10 @@ import {offshore} from "./coast";
 import {coastalForest,town} from "./townScenery";
 import {orbit} from "./orbitScenery";
 import {norway} from "./norwayScenery";
+import {redwood} from "./redwoodScenery";
 import {ocean} from "./oceanScenery";
 import {planetScenery} from "./planetScenery";
-import {generatedTerrain,isEarth} from "./landscape";
+import {generatedTerrain,isEarth,worldDefaults} from "./landscape";
 import {medina,worlds} from "../designCatalog";
 import {alpineScenery} from "./alpineScenery";
 import {roadAt,type Course} from "./designCourse";
@@ -432,7 +433,7 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
   layers.forEach((layer,index)=>{
     if (sites.grid && world==="alpine" && layer.kind!=="air") return;
     if (sites.coast && layer.kind==="grove") return;
-    if (land && !free && layer.kind!=="verge") return;
+    if ((land && !free || world==="redwood") && layer.kind!=="verge") return;
     // The medina fits stalls in pairs to their own shopfront. Only loose
     // fittings from that layer still need the independent roadside scatter.
     const keys=land?.form==="morocco" ? layer.keys.filter(k=>!medina.stalls.some(role=>k==="souk:"+role)) : layer.keys;
@@ -442,6 +443,10 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
     const stop=Math.min(capacity,used+amount);
     scatter(scene,{...layer,keys},index,target,()=>used>=stop);
   });
+  if (world==="redwood" && used<capacity) {
+    const settings=land ?? {...worldDefaults(world),width:sites.width};
+    redwood({...scene,settings,roll:placementRandom(design.seed),left:()=>capacity-used});
+  }
   if (land && sites.coast?.profile.plants.length && used<capacity) {
     coastalForest({...scene,settings:land,roll:placementRandom(design.seed+83),left:()=>capacity-used},sites.coast.sea);
   }

@@ -115,6 +115,12 @@ from the road edges, including any pit apron, without changing the layout, eleva
   At zero relief the sea and its boats disappear. The village surfaces (Ha Long concrete or Amalfi
   basalt) and asphalt repairs use the same pavement rows as the rest of the route. The planting
   rules include separate heights and proportions for the open shore and the inland forest.
+- `redwoodScenery.ts` uses the Song tree dimensions, species, stop layouts and shoulder width.
+  Glades drive both the moss layer and spacing of the trees. A close tree and its detailed lower
+  trunk share the original foot, angle and size. The drive-through trunk needs a gentle section
+  outside the pits with space for both roots. Norway and Redwood switch asphalt on whole repeats
+  and keep the original road mesh. The AC export uses Redwood's mist and sunbeams at the script's
+  neutral energy when there is no music.
 - `alpineScenery.ts` fits farm walls to meadows, livestock to gentle grass and conifers to forest floor.
   `townScenery.ts` fits street fronts to chords of the banked edges. City uses a shared district field for
   the mix of shops and flats and the skyline behind them. Each grid lot is considered once, including
