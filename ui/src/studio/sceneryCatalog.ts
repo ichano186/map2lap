@@ -49,6 +49,17 @@ export const SCENERY:Record<SongDesign,World>={
       layer("grove",28,"rainforest:palm rainforest:treefern",.75),
     ],
   },
+  halong:{
+    rail:"halong_rail:halong",lamp:"halong:lamp",
+    layers:[
+      layer("front",16,"halong:tube1 halong:tube3 halong:merchant1 halong:tube5 halong:merchant3"),
+      layer("verge",40,"halong:stall1 halong:stall4 halong:shrine"),
+      layer("building",62,"halong_karst:domefar halong_karst:stackfar halong_karst:needlefar halong_karst:finfar",.6),
+      layer("building",120,"halong:pagoda halong:temple halong:stilt1"),
+      layer("pasture",90,"halong_buffalograze halong_buffalostand"),
+      layer("grove",22,"rainforest:palm rainforest:treefern",.6),
+    ],
+  },
   morocco:{
     rail:"streets:morocco",lamp:"streets:medina_post",
     layers:[

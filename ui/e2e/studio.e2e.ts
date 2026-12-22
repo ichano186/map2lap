@@ -522,17 +522,17 @@ test("Fast Design applies every song world offline over the existing hills witho
   await button(page,"Ridges").click();
   await expect(canvas).toHaveAttribute("data-terrain","ready");
   const initial=await saved(page);
-  const worlds=["Alpine","Favelas","Morocco","Alien","City","Desert","Ice","Jungle","Lava","Ocean","Space"];
+  const worlds=["Alpine","Favelas","Ha Long","Morocco","Alien","City","Desert","Ice","Jungle","Lava","Ocean","Space"];
   for (const name of worlds) {
     await button(page,"Choose design").click({timeout:3000});
     const picker=page.getByRole("dialog",{name:"Fast Design"});
     await picker.getByRole("button",{name,exact:true}).click();
     await expect(picker).toBeHidden();
-    await expect(canvas).toHaveAttribute("data-design",name.toLowerCase());
+    await expect(canvas).toHaveAttribute("data-design",name.toLowerCase().replace(" ",""));
     await expect(canvas).toHaveAttribute("data-instances",/^[1-9]\d+$/);
     const {fastDesign,...rest}=await saved(page);
     expect(rest).toEqual(initial);
-    expect(fastDesign?.world).toBe(name.toLowerCase());
+    expect(fastDesign?.world).toBe(name.toLowerCase().replace(" ",""));
   }
   await button(page,"Shuffle scenery").click();
   await page.getByRole("switch",{name:"Roadside"}).click();

@@ -4,7 +4,7 @@ import io
 import numpy as np
 from PIL import Image
 
-from track import (obj_to_kn5, songalien, songalpine, songaquarium, songasfalto, songatlas, songbarriers, songbuild, songcanopy, songcliffs, songdesert, songground, songice,
+from track import (obj_to_kn5, songalien, songalpine, songaquarium, songasfalto, songatlas, songbarriers, songbuild, songcanopy, songcliffs, songdesert, songground, songice, songkarst,
                    songjungle, songlandscape, songlava, songmasonry, songocean,
                    songorbit, songretaining, songroute, songscenery, songsky, songstructures, songtijuca, songwear)
 
@@ -396,11 +396,12 @@ def _banks(pit, left, right):
     return np.maximum(0., room-np.linalg.norm(rims-deck.centre[:, None], axis=2))
 
 
-def _runoff(pit, left, right, x, z, y, material, loose, *, ice=False, meadow=False, paved=False, terrace=None, cut=None,
+def _runoff(pit, left, right, x, z, y, material, loose, *, ice=False, meadow=False, walled=False, paved=False, terrace=None, cut=None,
             repeat=songground.RUNOFF_TILE):
     """Continue the banked shoulders to the walls and close the ground behind each barrier.
 
-    cut gives the planet, seed, upright rock and growth materials. Paved carries ROAD contact up to the kerb."""
+    cut gives the planet, seed, upright rock and growth materials. Paved carries ROAD contact up to the kerb.
+    Meadow gives the verge grass, walled closes it with a turf lip over a retaining wall."""
     deck = pit.deck
     nodes = []
     cells = _grid(len(deck.centre), 2).reshape(-1, 3)
@@ -440,7 +441,7 @@ def _runoff(pit, left, right, x, z, y, material, loose, *, ice=False, meadow=Fal
             i, j = np.searchsorted(x, toe[:, 0]), np.searchsorted(z, toe[:, 2])
             toe[:, 1] = np.minimum.reduce([y[j+dz, i+dx] for dz in (-1, 0) for dx in (-1, 0)])-.15
             bands.append(("nocol_mars_bank_", rim, toe, material))
-        elif meadow:
+        elif walled:
             # A lip of turf above the masonry. Use the refined ground below it. On a tight return
             # a single coarse cell can span the *entire* step and stretch the meadow down a cliff.
             toe = rim + .28*sign*deck.right - [0., .18, 0.]
@@ -482,7 +483,7 @@ def _desert(x, z, y, clearance, seed, material):
     return paint, images, nodes
 
 
-MOUNTAINS = {"alpine": songalpine, "morocco": songatlas, "favelas": songtijuca}
+MOUNTAINS = {"alpine": songalpine, "morocco": songatlas, "favelas": songtijuca, "halong": songkarst}
 LANDSCAPES = {"lava": songlava.landscape, "alien": songalien.landscape, "desert": _desert,
               "jungle": songjungle.landscape, "ocean": songocean.landscape, "ice": songice.landscape,
               **{name: module.landscape for name, module in MOUNTAINS.items()}}
@@ -518,7 +519,7 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
     """Build the track furniture and the landscape up to both shoulders.
 
     plan: optional progress callback and daylight landscape data for the extension folder."""
-    if world in ("morocco", "favelas") and pit.circuit:
+    if world in ("morocco", "favelas", "halong") and pit.circuit:
         # Keep the kerbs at slot zero. Town walls replace the advertising and catch fencing.
         race, sheet = race_finish()
         finishes, atlases, nodes = [race], [sheet], []
@@ -528,7 +529,7 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
     else:
         finishes, atlases, nodes = _race_furniture(pit, left, right, first_material, world, layout)
     ground = first_material+len(finishes)
-    rims = (left, right) if not pit.circuit or world == "favelas" else None
+    rims = (left, right) if not pit.circuit or world in ("favelas", "halong") else None
     x, z, y, clearance = terrain(pit.deck, seed, rims=rims, world=world)
     cut = None
     if world in songcliffs.STYLES:
@@ -594,6 +595,10 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
         # A mountain road runs between meadows: its verge is grass in the terrain's own material.
         paint[0], extra = songalpine.finish(paint[0], np.ptp(x), np.ptp(z))
         runoff = None
+    elif world == "halong":
+        # Grass runs up to the parapet, as in the Alps. The parapet carries its own retaining wall.
+        paint[0], extra = songkarst.finish(paint[0], np.ptp(x), np.ptp(z))
+        runoff = None
     elif world == "morocco":
         paint[0], extra = songatlas.finish(paint[0], np.ptp(x), np.ptp(z))
         runoff = songatlas.runoff()
@@ -617,7 +622,7 @@ def scenery(pit, left, right, first_material, seed, world="desert", *, swim_path
         paint.append(finish)
         images.extend(maps)
     nodes += _runoff(pit, left, right, x, z, y, ground, loose, ice=world == "ice", terrace=options.get("plan"), cut=cut,
-                     meadow=world == "alpine", paved=world == "favelas",
+                     meadow=world in ("alpine", "halong"), walled=world == "alpine", paved=world == "favelas",
                      repeat=songatlas.LAYERS["R"][2] if world == "morocco" else songground.RUNOFF_TILE)
     if world not in songscenery.DAYLIGHT:
         nodes += props

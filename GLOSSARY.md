@@ -276,8 +276,8 @@ An older song track with a closed loop and sweeping bends. Existing Highways can
 
 **Design**:
 A song track's world determines its surroundings, runoff, tunnels and effects independently of the layout
-(`songtrack.resolve_design`). Earth groups Alpine, Favelas and Morocco, while Space groups Alien, City, Desert,
-Ice, Jungle, Lava, Ocean and Space.
+(`songtrack.resolve_design`). Earth groups Alpine, Favelas, Ha Long and Morocco, while Space groups Alien, City,
+Desert, Ice, Jungle, Lava, Ocean and Space.
 
 **Shuffle**:
 Playing other local recordings after the installed one on a song track, through the music helper

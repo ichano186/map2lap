@@ -15,6 +15,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
 from track import (
+    songrails,
     kn5,
     songalpinepit,
     songfavelas,
@@ -70,10 +71,9 @@ class StreetRailsTest(unittest.TestCase):
                         self.assertLess((p[abs(p[:, 2]-end) < .002]@up).max(), .004)
 
     def test_barriers_are_distinct_textured_modules_with_metre_joints(self):
-        parts = songstructures._parts("streets")
         counts = set()
         for world in songscenery.DAYLIGHT:
-            v, f = parts[world]
+            v, f = songstructures._parts(songrails.module(world))[world]
             p = v["pos"]
             np.testing.assert_allclose([p[:, 0].min(), p[:, 0].max()], [-2., 2.], atol=.001)
             self.assertLessEqual(np.ptp(p[f, 0], axis=1).max(), 1.001)
@@ -84,7 +84,7 @@ class StreetRailsTest(unittest.TestCase):
             a, b, c = v["uv"][f].transpose(1, 0, 2)
             self.assertTrue((abs(np.linalg.det(np.stack((b-a, c-a), axis=-1))) > 0).all(), world)
             counts.add(len(f))
-        self.assertEqual(len(counts), 3)
+        self.assertEqual(len(counts), len(songscenery.DAYLIGHT))
 
     def test_pit_divider_ends_are_closed_and_cast_concrete_has_no_blank_course(self):
         v, f = songstructures._parts("streets")["morocco"]
@@ -257,7 +257,7 @@ class NightTest(unittest.TestCase):
     def test_room_shader_compiles_for_the_track_renderer(self):
         source = (ROOT/"src/track/map2lap_rooms.lua").read_text().split("[[", 1)[1].split("]]", 1)[0]
         header = """struct PS_IN { float2 Tex : TEXCOORD0; float3 PosC : TEXCOORD1; float Fog : TEXCOORD2; };
-cbuffer State { float gSeed, gRio, gNight, gWhiteRefPoint; };
+cbuffer State { float gSeed, gRio, gShare, gNight, gWhiteRefPoint; };
 """
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)/"windows.hlsl"

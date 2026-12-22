@@ -23,7 +23,7 @@ EQUIPMENT = {
 WORLDS = {"favelas": "Favelas", "beco": "Favelas", "medina": "Morocco", "souk": "Morocco",
           "orbital": "Space", "mycelium": "Alien", "ice": "Ice", "polar": "Ice", "lava": "Lava",
           "jungle": "Jungle", "rainforest": "Jungle", "ocean": "Ocean", "oceanpass": "Ocean",
-          "wasteland": "Desert", "streets": "Track"}
+          "wasteland": "Desert", "streets": "Track", "halong_karst": "Ha Long", "halong_rail": "Ha Long"}
 LABELS = {
     "pitlane": "pit lane", "pitstand": "pit stand", "pitwall": "pit wall", "boulderflat": "flat boulder",
     "cowgraze": "cow grazing", "cowlie": "cow resting", "cowstand": "cow standing", "sheepgraze": "sheep grazing",
@@ -82,7 +82,7 @@ def _modules(asset, model):
     groups = defaultdict(list)
     for mat in model.materials:
         role = mat["name"]
-        if role.endswith("lod"):
+        if role.endswith("lod") or asset == "halong_karst" and role.endswith("far"):
             continue
         base = re.sub(r"_(glow|glass|lit|water|face)$", "", role)
         groups[base].append(role)
@@ -109,6 +109,10 @@ def _label(asset, world, role):
     category = "building" if label.startswith("house ") else _category(asset, role)
     if asset == "streets" and key in ("alpine", "morocco", "favelas"):
         return key.title(), "guardrail", "prop"
+    if asset == "halong_rail":
+        return world, "guardrail", "prop"
+    if asset == "halong_karst":
+        return world, "limestone "+label, "rock"
     if asset == "barriers":
         label += " barrier"
     if number:

@@ -13,7 +13,8 @@ from track import songalpine
 REPEAT = 6.0
 SIZE = 1024
 # Existing pit-village ashlar, rough rubble masonry and cast concrete. The last two scans are twice as wide as high.
-SCANS = {"alpine": ("Bricks113A", 1), "morocco": ("Bricks096", 2), "favelas": ("Concrete034", 2)}
+SCANS = {"alpine": ("Bricks113A", 1), "morocco": ("Bricks096", 2), "favelas": ("Concrete034", 2),
+         "halong": ("Bricks113A", 1)}
 
 
 def _concrete(photo, normal, rng):

@@ -1,0 +1,80 @@
+-- The scenery script against a stub of CSP: detail by distance, boats that roll with the song, water and wind passes.
+local folder = arg[2]
+package.path = folder..'/?.lua;'..package.path
+script = {}
+io.relative = function(s) return folder..'/'..s end
+io.load = function(path) local f = io.open(path) if not f then return nil end local s = f:read('*a') f:close() return s end
+-- Enough JSON for the test's own file: turn it into a Lua table literal.
+JSON = {parse=function(s)
+  s = s:gsub('%[','{'):gsub('%]','}'):gsub('"([%w_]+)"%s*:', '%1=')
+  return assert(loadstring('return '..s))()
+end}
+math.lerp = function(a,b,t) return a+(b-a)*t end
+local function vec() return {set=function(t,x,y,z) if type(x) == 'table' then t.x,t.y,t.z = x.x,x.y,x.z else t.x,t.y,t.z = x,y,z end end} end
+vec3 = function(x,y,z) local v = vec() v.x,v.y,v.z = x,y,z return v end
+rgb = function(r,g,b) return {r=r,g=g,b=b} end
+vec2 = function(x,y) return {x=x,y=y} end
+vec4 = function(x,y,z,w) return {x=x,y=y,z=z,w=w} end
+local sim = {cameraPosition={x=0,y=8,z=0}, rainIntensity=0}
+local shown = {}
+local function spawn()
+  local pose = {position=vec(),side=vec(),look=vec(),up=vec()}
+  return {getTransformationRaw=function() return pose end, dispose=function() end, loadKN5=function(_,args)
+    local role = assert(args.filter:match('^nocol_halong_(%w+)_%?$'))
+    shown[role] = pose
+    return {dispose=function() shown[role] = nil end, findMeshes=function(_, name)
+      local lit = name:match('lamp') and {1} or {}
+      lit.setMaterialProperty = function(_, key, value) assert(key == 'ksEmissive') glow = value.r end
+      return lit
+    end}
+  end}
+end
+local meshes, passes = 0, 0
+render = setmetatable({mesh=function() meshes = meshes+1 end, fullscreenPass=function(p) if p.values.gGust then passes = passes+1 breeze = p.values.gWind else fog = p.values.gThick end end,
+  setDepthMode=function() end, setBlendMode=function() end, setCullMode=function() end},
+  {__index=function() return setmetatable({},{__index=function() return 1 end}) end})
+local clock = {position=0, song=0, active=true}
+ac = {findNodes=function() return {createNode=spawn} end, getSim=function() return sim end, connect=function() return clock end,
+  StructItem=setmetatable({},{__index=function() return function() return 0 end end}), SharedNamespace={TrackScript=1},
+  findMeshes=function() return {1} end, SkyFeature={Sun=1}, getSkyFeatureDirection=function() return vec3(0,sunHeight or .8,.6) end}
+dofile(arg[1])
+
+local function run(n) for _ = 1,n do script.frameBegin(.05,.05) script.update(.05) end end
+run(20)
+assert(shown.junk1 and shown.tube1far and shown.domefar, 'levels by distance')
+assert(not shown.lamp and not shown.lamplod, 'a lamp three kilometres away is not loaded')
+sim.cameraPosition.z = 680
+run(20)
+assert(shown.tube1lod and not shown.tube1far and shown.domelod, 'copies swap as the car comes closer')
+sim.cameraPosition.z = 0
+
+-- The same hull rolls further in the loud part of the song than in the quiet one.
+local function sway()
+  local most = 0
+  for _ = 1,400 do run(1) most = math.max(most, math.abs(shown.junk1.look.y)) end
+  return most
+end
+run(20)
+clock.position = 0
+sway()
+local calm = sway()
+script.draw3D()
+assert(meshes == 1 and passes == 1 and breeze < .02, 'no gusts over the rice without wind')
+local thick = fog
+clock.position = 1
+sway()
+local loud = sway()
+assert(loud > 1.5*calm and loud < .2, 'the swell follows the song')
+script.draw3D()
+assert(meshes == 2 and passes == 2 and breeze > .9 and fog < thick, 'gusts rise and the haze lifts with the song')
+
+-- Lanterns light up at dusk and go out in the morning.
+sim.cameraPosition.z = 3000
+run(20)
+assert(shown.lamp and not glow, 'dark lanterns by day')
+sunHeight = -.2
+run(2)
+assert(glow > 1, 'lit after sunset')
+sunHeight = .8
+run(2)
+assert(glow == 0, 'out by day')

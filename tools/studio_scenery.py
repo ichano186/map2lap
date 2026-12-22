@@ -15,6 +15,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 from app import songobjects
+from track import songhalongkit, songhalongpaint
 
 
 @lru_cache(maxsize=12)
@@ -50,6 +51,12 @@ def _parts(key):
     if not match:
         raise ValueError(key)
     asset, module, node = match.groups()
+    if asset == "halong":
+        # One object per model and paint, coloured by the palette of its farthest level.
+        for paint, (p, _, uv, faces) in songhalongkit.models()[module+"lod"].items():
+            colour = songhalongpaint.SOLID.get(paint) or songhalongpaint.SURFACES[paint][2]
+            yield p[faces], np.broadcast_to(np.uint8(colour), (len(faces), 3)), uv[faces], None
+        return
     if asset.startswith("tree/"):
         asset = "../alpine-trees/alpine_" + asset[5:]
     model, groups = songobjects._source(asset)

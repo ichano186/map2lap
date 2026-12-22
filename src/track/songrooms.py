@@ -42,10 +42,11 @@ def _components(points):
     return [points[faces].reshape(-1, 3) for faces in groups.values()]
 
 
-def _windows(role, model, rio, reference=None):
-    """Pane centres, outward normals and a single luminous skin per module, ordered like its near model. Pure."""
-    v, f = model
-    groups = _components(v["pos"][_panes(role, v, f, rio)].astype(float))
+def _windows(role, points, reference=None):
+    """Pane centres, outward normals and a single luminous skin per module, ordered like its near model. Pure.
+
+    points: the corners of its glass triangles, (n, 3, 3)."""
+    groups = _components(points)
     centres = np.array([.5*(p.min(axis=0)+p.max(axis=0)) for p in groups])
     if reference is not None:
         # A distant Rio wall closes the reveal up to 18 cm in front of the glass.
@@ -77,18 +78,26 @@ def _windows(role, model, rio, reference=None):
 
 
 def _templates(rows, world):
-    """Only house roles used by these placements, including the matching detailed and distant walls."""
-    from track import songbairros, songmorocco
+    """The glass triangles of the house roles used by these placements, with those of the matching distant walls."""
+    from track import songbairros, songhalongkit, songmorocco
 
+    if world == "halong":
+        models = {k: v for k, v in songhalongkit.models().items() if k.startswith(songhalongkit.HOMES) and "glass" in v}
+        for role in sorted({r[0] for r in rows}.intersection(models)):
+            for name in (role, role+"lod"):
+                p, _, _, faces = models[name]["glass"]
+                yield name, p[faces].astype(float)
+        return
     if world == "favelas":
         models = songstructures._parts("favelas") | songbairros.groups()
     else:
         medina = songstructures._parts("medina")
         models = {k: v for k, v in medina.items() if k in songmorocco.HOUSES or k.startswith("adobe") or k == "kasbah"}
     for role in sorted({r[0] for r in rows}.intersection(models)):
-        yield role, models[role]
-        if role+"lod" in models:
-            yield role+"lod", models[role+"lod"]
+        for name in (role, role+"lod"):
+            if name in models:
+                v, f = models[name]
+                yield name, v["pos"][_panes(name, v, f, world == "favelas")].astype(float)
 
 
 def _files(rows, world):
@@ -97,7 +106,7 @@ def _files(rows, world):
     rooms = {}
     for role, part in _templates(rows, world):
         ref = rooms.get(role.removesuffix("lod"))
-        rooms[role], node = _windows(role, part, world == "favelas", ref)
+        rooms[role], node = _windows(role, part, ref)
         root.children.append(node)
     if not rooms:
         return {}

@@ -30,7 +30,7 @@ function unpack({data,bottom,size:[w,h,d],uv}:PreviewModel) {
 function distant(key:string,model:PreviewModel,source:THREE.BufferGeometry) {
   const {size:[w,h,d],bottom}=model;
   const tree=key.startsWith("tree/");
-  const building=/^(towers|tenements|shophouses|favelas|medina|streets|rail)|^alpine_(hut|church|chapel|farmhouse|barn)/.test(key);
+  const building=/^(towers|tenements|shophouses|favelas|medina|streets|rail|halong)|^alpine_(hut|church|chapel|farmhouse|barn)/.test(key);
   const conifer=tree && key!=="tree/maple";
   const mesh=conifer ? new THREE.ConeGeometry(.5,h,5,1,true).scale(w,1,d) :
     building ? new THREE.BoxGeometry(w,h,d) : new THREE.OctahedronGeometry(.5).scale(w,h,d);
