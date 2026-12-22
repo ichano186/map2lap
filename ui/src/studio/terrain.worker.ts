@@ -1,26 +1,26 @@
 import {apron} from "./designCourse";
 import {fitted,type Shell} from "./designShells";
 import type {FastDesign} from "./fastDesign";
-import type {TerrainSettings} from "./landscape";
+import type {TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {previewCapacity, scenery} from "./scenery";
 import {previewLayers} from "./sceneryBatches";
 import {modelParts,type Kit,type ModelBank,type Part} from "./model";
 import {shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
 import {panorama} from "./terrainPalette";
-import {layerWeights,normals,type RoadTile,type TerrainSkin} from "./terrainSkin";
+import type {RoadTile,TerrainSkin} from "./terrainSkin";
 import {workerKit,type StudioPacks} from "./workerKit";
 
 const library=workerKit<Kit>();
 
-export interface TerrainJob {surface?:RoadGuide; settings:TerrainSettings; memoryGb:number; design?:FastDesign}
+export interface TerrainJob {surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign}
 export type TerrainMesh = ReturnType<typeof shapeTerrain>;
 export type TerrainResult = TerrainMesh & ReturnType<typeof previewLayers> & {
   models:ModelBank; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Record<string,ImageBitmap>;
-  weights?:Float32Array; normal?:Float32Array; shells?:Shell[]; lane?:ReturnType<typeof apron>};
+  shells?:Shell[]; lane?:ReturnType<typeof apron>};
 
 let sites:TerrainSites | undefined;
-let cached:{key:string;mesh:TerrainMesh;weights?:Float32Array;normal?:Float32Array}|undefined;
+let cached:{key:string;mesh:TerrainMesh}|undefined;
 const sentModels=new Set<string>(),sentSheets=new Set<string>();
 let world:FastDesign["world"]|undefined;
 
@@ -43,12 +43,9 @@ async function generate({surface,settings,memoryGb,design}:TerrainJob) {
   // Shuffling the objects, density or roadside must not recarve a mountain pass.
   const key=JSON.stringify([settings,!!skin?.cliff,skin?.layers.length]);
   if (surface || cached?.key!==key) {
-    const mesh=shapeTerrain(sites!,settings,!!skin?.cliff);
-    const normal=skin ? normals(mesh.positions,mesh.triangles.subarray(0,mesh.bedStart)) : undefined;
-    const weights=normal && skin?.layers.length===4 ? layerWeights(mesh,normal,settings.seed) : undefined;
-    cached={mesh,normal,weights,key};
+    cached={mesh:shapeTerrain(sites!,settings,skin),key};
   }
-  const {mesh,normal,weights}=cached;
+  const {mesh}=cached;
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
   const items=design ? scenery(sites!,mesh,{...design,hidden:undefined},bank,previewCapacity(memoryGb,sites!,mesh,skin,road)) : [];
@@ -93,7 +90,7 @@ async function generate({surface,settings,memoryGb,design}:TerrainJob) {
   }));
   for (const key of Object.keys(models)) sentModels.add(key);
   for (const key of needed) sentSheets.add(key);
-  self.postMessage({...mesh,packet,shadows,layers,models,reset,skin,road,sky,lane,scans,shells,weights,normal} satisfies TerrainResult,{transfer});
+  self.postMessage({...mesh,packet,shadows,layers,models,reset,skin,road,sky,lane,scans,shells} satisfies TerrainResult,{transfer});
 }
 
 self.onmessage=({data}:MessageEvent<TerrainJob|StudioPacks>)=>{

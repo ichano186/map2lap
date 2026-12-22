@@ -17,6 +17,33 @@ import studio_scenery
 
 
 class StudioScenery(unittest.TestCase):
+    def test_tijuca_and_atlas_share_the_original_treefx_foliage_in_the_browser(self):
+        from scenery import treefx
+
+        # Preserve the trunk pivot, alpha and all branches at the finest detail.
+        names = ["rio_embauba", "rio_jucara", "rio_banana", "atlas_date", "atlas_dateb",
+                 "shrub_flowers", "jungle_bush", "olive", "acacia", "dry_shrub"]
+        keys = ["tree/" + name for name in names]
+        kit = studio_scenery.export_pack(keys)
+        compact = studio_scenery.pack(keys)
+        self.assertEqual(len(kit["sheets"]), 7)
+        for key, name in zip(keys, names):
+            with self.subTest(name=name):
+                path = ROOT / "assets/music" / (name + ".bin")
+                source = treefx.read_bin(path if path.is_file() else io.BytesIO(treefx.bin_bytes(name)))
+                original, = source["lods"][0]["parts"]
+                part, = kit["models"][key]["parts"]
+                raw = zlib.decompress(b64decode(part["data"]))
+                vertices = np.frombuffer(raw, "<f4", part["vertices"] * 8).reshape(-1, 8)
+                np.testing.assert_allclose(vertices[:, :3], original["pos"], atol=1e-5)
+                np.testing.assert_allclose(vertices[:, 6:], original["uv"], atol=1e-5)
+                np.testing.assert_array_equal(np.frombuffer(raw, "<u4", offset=vertices.nbytes), original["indices"])
+                self.assertTrue(part["cutout"])
+                with Image.open(io.BytesIO(b64decode(kit["sheets"][part["texture"]]))) as image:
+                    self.assertIn("A", image.getbands())
+                    self.assertEqual(image.size, Image.open(io.BytesIO(source["textures"][original["diffuse"]])).size)
+                self.assertIn(compact["models"][key]["sheet"], compact["sheets"])
+
     def test_all_designs_share_their_song_road_families_including_wet_and_emissive_finishes(self):
         sheets = {}
         roads = studio_scenery.road_kit(sheets, True)

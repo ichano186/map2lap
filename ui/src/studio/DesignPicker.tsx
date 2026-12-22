@@ -100,7 +100,7 @@ export function DesignPicker({world,choose}:{world?:SongDesign;choose:(value:Son
         <h2 id={title}>Fast Design</h2>
         <button type="button" className={styles.close} aria-label="Close design picker" onClick={()=>dialog.current?.close()}>×</button>
       </div>
-      <p className={styles.note}>Choose a Song Track design. Your layout, elevation and hills stay as drawn.</p>
+      <p className={styles.note}>Your road and elevation stay as drawn. Each design keeps its own terrain settings.</p>
       {[...DESIGN_GROUPS].reverse().map(({label,designs})=><section className={styles.set} key={label}>
         <h3>{label}</h3>
         <div className={styles.options} data-group={label}>

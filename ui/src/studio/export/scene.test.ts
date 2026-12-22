@@ -5,6 +5,8 @@ import {setLevel, profile} from "../profile";
 import {ribbon} from "../road";
 import {pavement, STRIPS} from "../pavement";
 import {worldModels} from "../sceneryCatalog";
+import {worldDefaults} from "../landscape";
+import {backdrop} from "./environment";
 import {trackScene,type Kit} from "./scene";
 import {glb} from "./glb";
 import {markings} from "./markings";
@@ -16,6 +18,47 @@ const plan=setLevel(patch(add(blank(),[{x:0,y:0},{x:500,y:0},{x:1000,y:0}]),1,{b
 const kit={models:{},sheets:{}};
 const png=new Uint8Array([137,80,78,71]);
 const textures=new Map([["road",png],["ground",png]]);
+
+test("the Space sky surrounds the belt, and AC and Blender get the same non-colliding deck hull",()=>{
+  const models:Kit["models"]={};
+  for (const key of worldModels("space")) models[key]={size:[30,30,30],bottom:-15,parts:[]};
+  const design={world:"space" as const,generated:{...worldDefaults("space"),scale:1500},seed:1,density:100,roadside:false};
+  const route=add({...blank(),fastDesign:design},[{x:-100,y:0},{x:100,y:0}]);
+  const ac=trackScene(route,{models,sheets:{}},2),blender=trackScene(route,{models,sheets:{}},2,"glb");
+  const hull=ac.meshes.find(m=>m.name==="Deck hull");
+  expect(hull?.collision).toBe(false);
+  expect(blender.meshes.find(m=>m.name==="Deck hull")).toEqual(hull!);
+  const sky=backdrop(ac)!.parts[0],radius=sky.position[1];
+  const cells=ac.meshes.filter(m=>m.name.startsWith("orbit/")).flatMap(m=>m.cells ?? []);
+  expect(cells.length).toBeGreaterThan(10);
+  expect(cells.every(c=>Math.hypot(c.x,c.h,c.z)+c.radius<radius)).toBe(true);
+  const ranges:number[][]=[];
+  writeRegions(ac.meshes.filter(m=>m.name.startsWith("orbit/")),(name,s)=>{
+    if (name.includes("studio_")) ranges.push(...JSON.parse(s));
+  });
+  expect(ranges.length).toBe(cells.length);
+  expect(ranges.every(([,x,h,z,range])=>Math.hypot(x,h,z)<range)).toBe(true);
+});
+
+test("the Ocean colour field feeds AC's diffuse layer and follows the original detail scan into Blender",async ()=>{
+  const fastDesign={world:"ocean" as const,generated:{...worldDefaults("ocean"),width:350},seed:1,density:0,roadside:false};
+  const layout=add({...blank(),fastDesign},[{x:0,y:0},{x:200,y:0}]);
+  const bank={...kit,ground:{ocean:{layers:[{texture:"ocean_soil",metres:16}]}}};
+  const ac=trackScene(layout,bank,2),blender=trackScene(layout,bank,2,"glb");
+  const a=ac.meshes[1].parts[0],b=blender.meshes[1].parts[0];
+  expect(a.tint?.length).toEqual(a.position.length/3*4);
+  expect(b.tint?.length).toEqual(b.position.length/3*4);
+  expect(b.material.texture).toBe("ocean_soil");
+  for (let i=0;i<a.indices.length;i+=389) {
+    const k=4*a.indices[i],l=4*b.indices[i];
+    expect(b.tint!.subarray(l,l+4)).toEqual(a.tint!.subarray(k,k+4));
+  }
+  const bytes=glb(blender,new Map([...textures,["ocean_soil",png]]));
+  const n=new DataView(await bytes.slice(0,20).arrayBuffer()).getUint32(12,true);
+  const doc=JSON.parse(await bytes.slice(20,20+n).text());
+  const {COLOR_0,POSITION}=doc.meshes[1].primitives[0].attributes;
+  expect(doc.accessors[COLOR_0]).toMatchObject({count:doc.accessors[POSITION].count,type:"VEC3"});
+});
 
 test("an eligible Studio layout has six separate AC pit spawns on a drivable apron in both exports",()=>{
   const models:Kit["models"]={};

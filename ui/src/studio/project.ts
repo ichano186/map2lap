@@ -1,6 +1,7 @@
 import {distance, project, type Curve, type Vec} from "./curves";
 import {count, next, type Layout} from "./layout";
-import {TERRAIN_LIMITS} from "./landscape";
+import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
+import {worlds} from "../designCatalog";
 import {DESIGN_LIMITS,LAYER_NAMES} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 
@@ -38,6 +39,16 @@ export function simplify(stroke: Vec[], tolerance: number): Vec[] {
 const valid = (v: number, min: number, max: number) => Number.isFinite(v) && v >= min && v <= max;
 const vec = (p: Vec) => p && valid(p.x, -1e7, 1e7) && valid(p.y, -1e7, 1e7);
 
+function validLand(land:TerrainOptions,limits:Record<Exclude<keyof TerrainOptions,"form">,readonly [number,number]>) {
+  return Number.isInteger(land.seed) && valid(land.seed,...limits.seed) && valid(land.width,...limits.width)
+    && valid(land.relief,...limits.relief) && valid(land.scale,...limits.scale) && valid(land.blend,...limits.blend);
+}
+
+function validGenerated(land:GeneratedTerrain) {
+  return land && typeof land.form==="string" && Object.hasOwn(worlds,land.form) &&
+    typeof land.enabled==="boolean" && validLand(land,worldLimits(land.form));
+}
+
 function validShape(shape: Curve) {
   switch (shape?.kind) {
     case "auto": case "line": return true;
@@ -58,14 +69,16 @@ export function validate(value: unknown): Layout {
       plan.nodes.length > MAX_NODES || !Number.isSafeInteger(plan.nextId) || plan.nextId < 1 ||
       !Array.isArray(plan.levels) || plan.levels.length > MAX_LEVELS) throw invalid;
   const land = plan.terrain;
-  if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) ||
-      !Number.isInteger(land.seed) || !valid(land.seed,...TERRAIN_LIMITS.seed) ||
-      !valid(land.width,...TERRAIN_LIMITS.width) || !valid(land.relief,...TERRAIN_LIMITS.relief) ||
-      !valid(land.scale,...TERRAIN_LIMITS.scale) || !valid(land.blend,...TERRAIN_LIMITS.blend))) throw invalid;
+  if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) || !validLand(land,TERRAIN_LIMITS))) throw invalid;
   const design=plan.fastDesign;
   if (design !== undefined && (!design || !SONG_DESIGNS.some(label=>designKey(label)===design.world) ||
       !Number.isInteger(design.seed) || !valid(design.seed,...DESIGN_LIMITS.seed) ||
       !valid(design.density,...DESIGN_LIMITS.density) || typeof design.roadside!=="boolean")) throw invalid;
+  const generated=design?.generated;
+  if (generated!==undefined && !validGenerated(generated)) throw invalid;
+  const bank=design?.savedTerrains;
+  if (bank!==undefined && (!bank || typeof bank!=="object" || Array.isArray(bank) ||
+      !Object.entries(bank).every(([key,land])=>validGenerated(land) && land.form===key))) throw invalid;
   const hidden=design?.hidden;
   if (hidden!==undefined && (!Array.isArray(hidden) || hidden.length!==new Set(hidden).size ||
       !hidden.every(k=>typeof k==="string" && Object.hasOwn(LAYER_NAMES,k)))) throw invalid;

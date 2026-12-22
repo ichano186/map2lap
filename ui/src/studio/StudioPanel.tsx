@@ -10,13 +10,15 @@ import {LandscapePicker} from "./LandscapePicker";
 import {ExportDialog, type Installation} from "./ExportDialog";
 import {DesignPicker} from "./DesignPicker";
 import {designLayers, layerLabel} from "./designLayers";
-import {DEFAULT_DESIGN, DESIGN_LIMITS, type DesignLayer, type FastDesign} from "./fastDesign";
-import {TERRAIN_LIMITS, type TerrainSettings} from "./landscape";
+import {DESIGN_LIMITS, type DesignLayer, type FastDesign} from "./fastDesign";
+import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
+import {worlds} from "../designCatalog";
 import {metres, type Studio} from "./useStudio";
 import styles from "./StudioPanel.module.css";
 
 const modes = [["route","Route"],["circuit","Circuit"]] as const;
 const workspaces = [["layout","Layout"],["design","Design"]] as const;
+const terrainModes = [["keep","Keep terrain"],["generate","Generate terrain"]] as const;
 const tools = [["points",<><Icon name="points" /> Points</>], ["freehand",<><Icon name="freehand" /> Freehand</>]] as const;
 const shapes = [
   ["auto", "Auto", "M2 16C8 16 7 4 14 4S21 16 28 16"],
@@ -100,6 +102,7 @@ function LayerControls({design,apply}:{design:FastDesign;apply:(value:FastDesign
 function FastDesignControls({model}:{model:Studio}) {
   const {plan,change}=model;
   const active=plan.fastDesign;
+  const generating=!!generatedTerrain(active);
   const apply=(fastDesign?:FastDesign,live=false)=>change({...plan,fastDesign},live);
   const [min,max]=DESIGN_LIMITS.density;
   return <section className={styles.block} aria-label="Fast Design">
@@ -109,9 +112,18 @@ function FastDesignControls({model}:{model:Studio}) {
         <Icon name="trash" size={14}/>Remove</button>}
     </div>
     <DesignPicker world={active?.world} choose={world=>{
-      if (world!==active?.world) apply({...active ?? DEFAULT_DESIGN,world});
+      if (world!==active?.world) apply(chooseWorld(active,world));
     }}/>
     {active ? <>
+      <div role="group" aria-label="Terrain source" className={styles.stack}>
+        <Seg choices={terrainModes} value={generating ? "generate" : "keep"} className={styles.terrainMode}
+          onChoose={mode=>{
+            const enabled=mode==="generate";
+            if (enabled!==generating) apply(setGeneration(active,enabled));
+          }}/>
+        <p className={styles.note}>{LANDSCAPES[active.world].feature}.
+          {generating ? " Your original terrain is saved." : " Generate around your existing road."}</p>
+      </div>
       <div className={styles.stack}>
         <div className={styles.row}>Scenery density
           <NumberBox label="Scenery density" value={active.density} min={min} max={max} step={1} suffix="%"
@@ -126,15 +138,23 @@ function FastDesignControls({model}:{model:Studio}) {
           <Icon name="cycle" size={14}/>Shuffle scenery</button>
         <span className={styles.metrics}>Variation {active.seed}</span>
       </div>
-    </> : <p className={styles.note}>Add scenery to your terrain. Your road and hills stay as drawn.</p>}
+    </> : <p className={styles.note}>Choose a design, then keep your terrain or generate a landscape around your road.</p>}
   </section>;
 }
 
 function TerrainControls({model}:{model:Studio}) {
   const {plan,terrain,change}=model;
-  const update=(patch:Partial<TerrainSettings>,preview=false)=>change({...plan,terrain:{...terrain,...patch}},preview);
+  const generated="enabled" in terrain;
+  const deck=terrain.form==="space";
+  const limits=generated ? worldLimits(terrain.form) : TERRAIN_LIMITS;
+  const labels=generated ? LANDSCAPES[terrain.form] : undefined;
+  const update=(patch:Partial<Omit<TerrainSettings,"form">>,preview=false)=>{
+    if (generated) change({...plan,fastDesign:{...plan.fastDesign!,generated:{...terrain,...patch}}},preview);
+    else change({...plan,terrain:{...terrain,...patch}},preview);
+  };
+  const reset=()=>generated ? update(worldDefaults(terrain.form)) : change({...plan,terrain:undefined});
   const dimension=(key:"width"|"relief"|"scale"|"blend",label:string)=>{
-    const [min,max]=TERRAIN_LIMITS[key];
+    const [min,max]=limits[key];
     const set=(value:number,live=false)=>update({[key]:value},live);
     return <div className={styles.stack}>
       <div className={styles.row}>{label}
@@ -146,26 +166,28 @@ function TerrainControls({model}:{model:Studio}) {
   return <>
     <section className={styles.block} aria-label="Terrain">
       <div className={styles.row}>
-        <h3>Terrain</h3>
-        <button type="button" className={styles.small} aria-label="Reset terrain" disabled={!plan.terrain}
-          onClick={()=>change({...plan,terrain:undefined})}><Icon name="cycle" size={14}/>Reset</button>
+        <h3>{generated ? worlds[terrain.form].name+(deck ? " deck" : " terrain") : "Terrain"}</h3>
+        <button type="button" className={styles.small} aria-label="Reset terrain" disabled={!generated && !plan.terrain}
+          onClick={reset}><Icon name="cycle" size={14}/>Reset</button>
       </div>
-      <LandscapePicker value={terrain.form} choose={form=>{if (terrain.form!==form) update({form});}}/>
-      {dimension("width","Terrain width")}
-      {dimension("blend","Slope width")}
-      <p className={styles.note}>Width extends past the road on both sides. A wider slope softens cuts and embankments.</p>
+      {!generated && <LandscapePicker value={terrain.form}
+        choose={form=>{if (terrain.form!==form) change({...plan,terrain:{...terrain,form}});}}/>}
+      {dimension("width",deck ? "Deck shoulder" : "Terrain width")}
+      {dimension("blend",deck ? "Deck depth" : "Slope width")}
+      <p className={styles.note}>{deck ? "The shoulder extends past each road edge. Depth sets the thickness of the deck."
+        : "Width extends past the road on both sides. A wider slope softens cuts and embankments."}</p>
     </section>
     {terrain.form!=="flat" && <section className={styles.block} aria-label="Landform">
       <div className={styles.row}>
-        <h3>Relief</h3>
+        <h3>{deck ? "Asteroid belt" : "Relief"}</h3>
         <button className={styles.icon} aria-label="Previous variation" onClick={()=>update({seed:terrain.seed===1 ? TERRAIN_LIMITS.seed[1] : terrain.seed-1})}>
           <Icon name="left"/></button>
         <span className={styles.metrics}>Variation {terrain.seed}</span>
         <button className={styles.icon} aria-label="Next variation" onClick={()=>update({seed:terrain.seed%TERRAIN_LIMITS.seed[1]+1})}>
           <Icon name="right"/></button>
       </div>
-      {dimension("relief","Hill height")}
-      {dimension("scale","Hill size")}
+      {dimension("relief",labels?.height ?? "Hill height")}
+      {dimension("scale",labels?.spacing ?? "Hill size")}
     </section>}
   </>;
 }

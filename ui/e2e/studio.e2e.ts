@@ -639,6 +639,131 @@ test("Fast Design applies every song world offline over the existing hills witho
   expect(requests).toEqual([]);
 });
 
+test("generated landscapes follow every Fast Design offline and remember the controls for each world",async ({page})=>{
+  test.slow();
+  await open(page);
+  const requests:string[]=[];
+  page.on("request",r=>{
+    const path=new URL(r.url()).pathname;
+    if (/^\/(?:api\/studio\/|studio-(?:models|textures)-)|\/designs\.json$/.test(path)) requests.push(path);
+  });
+  await button(page,/Try an example/).click();
+  await page.context().setOffline(true);
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await button(page,"Ridges").click();
+  const before=await saved(page);
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  const choose=async (name:string)=>{
+    await button(page,"Choose design").click();
+    await page.getByRole("dialog",{name:"Fast Design"}).getByRole("button",{name,exact:true}).click();
+  };
+  await choose("Ocean");
+  await expect(button(page,"Keep terrain")).toHaveAttribute("aria-pressed","true");
+  await button(page,"Generate terrain").click();
+  const depth=page.getByLabel("Basin depth",{exact:true});
+  await depth.fill("83");
+  await depth.press("Enter");
+  for (const name of [...SONG_DESIGNS.filter(s=>s!=="Ocean"),"Ocean"]) {
+    await choose(name);
+    await expect(button(page,"Generate terrain")).toHaveAttribute("aria-pressed","true");
+    await expect(canvas).toHaveAttribute("data-design",name.toLowerCase(),{timeout:30000});
+    await expect(canvas).toHaveAttribute("data-terrain","ready");
+    await expect(canvas).toHaveAttribute("data-instances",/^[1-9]\d+$/);
+    const {fastDesign,...after}=await saved(page);
+    expect(after).toEqual(before);
+    expect(fastDesign?.generated).toMatchObject({form:name.toLowerCase(),enabled:true});
+    if (name==="Space") await expect(page.getByLabel("Belt radius",{exact:true})).toBeVisible();
+    if (name==="Favelas" || name==="Morocco") {
+      const count=async ()=>Number(await canvas.getAttribute("data-instances"));
+      const full=await count(),trees=await canvas.getAttribute("data-trees");
+      expect(Number(trees)).toBeGreaterThan(30);
+      const buildings=page.getByRole("switch",{name:"Buildings",exact:true});
+      const plants=page.getByRole("switch",{name:"Vegetation",exact:true});
+      await buildings.click();
+      await expect.poll(count).toBeLessThan(full);
+      await expect(canvas).toHaveAttribute("data-trees",trees!);
+      const withoutHouses=await count();
+      await plants.click();
+      await expect(canvas).toHaveAttribute("data-trees","0");
+      expect(await count()).toBeLessThan(withoutHouses);
+      await plants.click();
+      await buildings.click();
+      await expect.poll(count).toBe(full);
+    }
+  }
+  await expect(depth).toHaveValue("83");
+  await button(page,"Keep terrain").click();
+  await choose("City");
+  await expect(button(page,"Ridges")).toHaveAttribute("aria-pressed","true");
+  await expect(button(page,"Keep terrain")).toHaveAttribute("aria-pressed","true");
+  await button(page,"Remove design").click();
+  expect(await saved(page)).toEqual(before);
+  expect(requests).toEqual([]);
+});
+
+test("Alpine can generate mountains offline and restore the original land after edits and reload",async ({page})=>{
+  await open(page);
+  await button(page,/Try an example/).click();
+  const design=page.getByRole("tab",{name:"Design",exact:true});
+  await design.click();
+  await button(page,"Flat").click();
+  const width=page.getByLabel("Terrain width",{exact:true});
+  await width.fill("450");
+  await width.press("Enter");
+  const before=await saved(page);
+  await page.context().setOffline(true);
+  await button(page,"Choose design").click();
+  await button(page,"Alpine").click();
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await expect(button(page,"Keep terrain")).toHaveAttribute("aria-pressed","true");
+  await button(page,"Generate terrain").click();
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  const original=await saved(page);
+  expect(original.fastDesign?.generated).toMatchObject({form:"alpine",width:600,enabled:true});
+  expect(original.terrain).toEqual(before.terrain);
+  // Both sources have the same width, but switching still needs a different terrain grid.
+  await width.fill("450");
+  await width.press("Enter");
+  const height=page.getByLabel("Mountain height",{exact:true});
+  await height.fill("275");
+  await height.press("Enter");
+  await button(page,"Next variation").click();
+  await button(page,"Shuffle scenery").click();
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  const edited=await saved(page);
+  expect(edited.fastDesign?.generated).toMatchObject({seed:2,relief:275,width:450});
+  expect(edited.nodes).toEqual(before.nodes);
+  expect(edited.levels).toEqual(before.levels);
+  const trees=await canvas.getAttribute("data-trees");
+  await page.getByRole("tab",{name:"Layout",exact:true}).click();
+  const p=await centre(page.getByTestId("studio-point").nth(4));
+  await dragMouse(page,p,{x:p.x-63,y:p.y+28});
+  const moved=await saved(page);
+  expect(moved.nodes).not.toEqual(edited.nodes);
+  expect(moved.fastDesign).toEqual(edited.fastDesign);
+  await design.click();
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  expect(await canvas.getAttribute("data-trees")).not.toBe(trees);
+  await button(page,"Undo").click();
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  expect(await canvas.getAttribute("data-trees")).toBe(trees);
+  expect(await saved(page)).toEqual(edited);
+  const mountains=await canvas.screenshot();
+  await button(page,"Keep terrain").click();
+  await expect(button(page,"Flat")).toHaveAttribute("aria-pressed","true");
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  expect((await canvas.screenshot()).equals(mountains)).toBe(false);
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(edited);
+  await page.context().setOffline(false);
+  await page.reload();
+  await design.click();
+  await expect(button(page,"Generate terrain")).toHaveAttribute("aria-pressed","true");
+  await expect(height).toHaveValue("275");
+  await button(page,"Remove design").click();
+  expect(await saved(page)).toEqual(before);
+});
+
 test("the 3D preview binds the original Alpine ground and cliff scans with their normal maps",async ({page})=>{
   await page.addInitScript(()=>{
     // This layout has no models. Each of four soils and the cliff uses two 2K scans.
@@ -864,7 +989,9 @@ test("changing the elevation reshapes the terrain and the 3D height grid returns
   expect(await saved(page)).toEqual(draft);
 });
 
-test("export an Alpine scene offline with editable linked GLB objects and an AC circuit ZIP", async ({page})=>{
+for (const generate of [false,true]) test(
+  "export an Alpine scene offline with editable linked GLB objects and an AC circuit ZIP "+(generate ? "on generated mountains" : "on saved terrain"),
+  async ({page})=>{
   await open(page);
   await expect(button(page,"Export")).toBeDisabled();
   await button(page,/Try an example/).click();
@@ -872,9 +999,13 @@ test("export an Alpine scene offline with editable linked GLB objects and an AC 
   await page.getByRole("tab",{name:"Design"}).click();
   await button(page,"Choose design").click();
   await button(page,"Alpine").click();
+  if (generate) await button(page,"Generate terrain").click();
   await page.getByRole("switch",{name:"Buildings",exact:true}).click();
   const original=await saved(page);
   expect(original.fastDesign!.hidden).toEqual(["buildings"]);
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  const instances=Number(await canvas.getAttribute("data-instances"));
   await button(page,"Export").click();
   await button(page,/Blender/).click();
   const glb=page.waitForEvent("download");
@@ -892,9 +1023,18 @@ test("export an Alpine scene offline with editable linked GLB objects and an AC 
   expect(json.accessors[fir.primitives[0].indices].count).toBeGreaterThan(9000*3);
   const ground=json.meshes[1].primitives.map((p:{material:number})=>json.materials[p.material]);
   expect(ground.some((m:{name:string})=>m.name==="alpine_meadow")).toBe(true);
+  if (generate) {
+    expect(original.fastDesign?.generated?.enabled).toBe(true);
+    expect(ground.some((m:{name:string})=>m.name==="alpine_cliff")).toBe(true);
+    const peaks=json.meshes[1].primitives.map((p:{attributes:{POSITION:number}})=>json.accessors[p.attributes.POSITION].max[1]);
+    expect(Math.max(...peaks)).toBeGreaterThan(150);
+  }
   for (const material of ground) expect(material.normalTexture.index).toBeGreaterThanOrEqual(0);
   const placements=json.nodes.filter((n:{matrix?:number[]})=>n.matrix);
   expect(placements.length).toBeGreaterThan(50);
+  // The preview counts each placed object once. GLB and AC also give supporting plinths their own transforms.
+  const foundation=json.meshes.findIndex((m:{name:string})=>m.name==="Foundation");
+  expect(placements.filter((n:{mesh?:number})=>n.mesh!==foundation).length).toBe(instances);
   expect(new Set(placements.map((n:{mesh:number})=>n.mesh)).size).toBeLessThan(placements.length);
   expect(json.images.length).toBeGreaterThan(2);
   expect(json.materials.some((m:{alphaMode:string})=>m.alphaMode==="MASK")).toBe(true);

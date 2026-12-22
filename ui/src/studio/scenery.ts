@@ -1,4 +1,12 @@
-import {worlds} from "../designCatalog";
+import {placementRandom,range} from "./scenerySites";
+import {town} from "./townScenery";
+import {orbit} from "./orbitScenery";
+import {ocean} from "./oceanScenery";
+import {planetScenery} from "./planetScenery";
+import {generatedTerrain,isEarth} from "./landscape";
+import {medina,worlds} from "../designCatalog";
+import {alpineScenery} from "./alpineScenery";
+import {roadAt,type Course} from "./designCourse";
 import {occupied,structures} from "./designStructures";
 import {modelLayers} from "./designLayers";
 import type {DesignLayer,FastDesign} from "./fastDesign";
@@ -17,8 +25,11 @@ export function previewCapacity(memoryGb:number,sites:TerrainSites,mesh:Ground,s
   const rows=sites.points.length/2+EXTRA_PREVIEW_ROWS;
   // XYZ, normals, UVs and three colour bytes per road vertex. Six 32-bit indices per strip.
   const road=rows*((STRIPS+1)*35+STRIPS*24)*COPIES;
-  const land=mesh.positions.byteLength*2+mesh.distances.byteLength+mesh.triangles.byteLength;
-  const worker=sites.coords.byteLength+sites.base.byteLength+sites.edgeHeight.byteLength;
+  const shell=mesh.hull;
+  const deck=shell ? shell.position.byteLength*2+shell.normal.byteLength+shell.indices.byteLength+shell.uv.byteLength : 0;
+  const land=mesh.positions.byteLength*2+mesh.distances.byteLength+mesh.triangles.byteLength+(mesh.tint?.byteLength ?? 0)+deck;
+  const worker=sites.coords.byteLength+sites.base.byteLength+sites.edgeHeight.byteLength+
+    (sites.grid ? sites.grid.base.byteLength+sites.grid.clear.byteLength : 0);
   // A 2K RGBA surface scan has one bitmap, one GPU copy and a mip chain. Reserve the full
   // sheet size for smaller tiles too. Several layers may share the same normal map.
   const scans=new Set<string>();
@@ -44,9 +55,11 @@ export interface Placement extends GroundPoint {
   shade?:number;
 }
 
+interface Soil {meadow:number;forest:number;slope:number;rock?:number}
+
 /** Query the exact, piecewise linear surface in the preview. Index the road bed too, since
  * the nearest edge of a crossing can belong to a different leg than the road underneath. Pure. */
-export function terrainSampler({positions:p,triangles:t,distances}:Ground) {
+export function terrainSampler({positions:p,triangles:t,distances,weights}:Ground) {
   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
   for (let i=0;i<p.length;i+=3) {
     x0=Math.min(x0,p[i]); x1=Math.max(x1,p[i]);
@@ -64,7 +77,7 @@ export function terrainSampler({positions:p,triangles:t,distances}:Ground) {
     const near=row(Math.min(p[a+2],p[b+2],p[c+2])),far=row(Math.max(p[a+2],p[b+2],p[c+2]));
     for (let z=near;z<=far;z++) for (let x=left;x<=right;x++) buckets[z*stride+x].push(i);
   }
-  return (x:number,z:number)=>{
+  return (x:number,z:number,soil?:Soil)=>{
     if (x<x0 || x>x1 || z<z0 || z>z1) return null;
     let height:number|null=null;
     for (const i of buckets[row(z)*stride+col(x)]) {
@@ -77,6 +90,15 @@ export function terrainSampler({positions:p,triangles:t,distances}:Ground) {
       if (u<0 || v<0 || u+v>1) continue;
       if (distances[t[i]]<0 || distances[t[i+1]]<0 || distances[t[i+2]]<0) return null;
       height=(1-u-v)*p[a+1]+u*p[b+1]+v*p[c+1];
+      if (soil) {
+        const l=4*t[i],m=4*t[i+1],n=4*t[i+2];
+        soil.meadow=weights ? (1-u-v)*weights[l]+u*weights[m]+v*weights[n] : 1;
+        soil.rock=weights ? (1-u-v)*weights[l+1]+u*weights[m+1]+v*weights[n+1] : 0;
+        soil.forest=weights ? (1-u-v)*weights[l+3]+u*weights[m+3]+v*weights[n+3] : 0;
+        // A smoothed vertex normal can disguise a steep cliff at a meadow boundary.
+        const dh=p[b+1]-p[a+1],eh=p[c+1]-p[a+1];
+        soil.slope=Math.hypot(dh*ez-dz*eh,dx*eh-dh*ex)/Math.abs(det);
+      }
     }
     return height;
   };
@@ -105,35 +127,67 @@ function roadside({points,course}:TerrainSites,side:number) {
   return {at,length:s[s.length-1]};
 }
 
-export function placementRandom(seed:number) {
-  let state=Math.imul(seed,0x9e3779b1);
-  return ()=>{
-    state=(Math.imul(state,1664525)+1013904223)>>>0;
-    return state/4294967296;
-  };
+interface Rectangle {c:number;s:number;w:number;d:number}
+interface Parcel {x:number;z:number;r:number;box?:Rectangle}
+
+/** Separate rotated footprints along the four wall normals. Round crowns and
+ * street furniture keep their circular clearance from the nearest wall. Pure. */
+function overlaps(a:Parcel,b:Parcel) {
+  const x=b.x-a.x,z=b.z-a.z;
+  if (x*x+z*z>=(a.r+b.r)**2) return false;
+  const l=a.box,r=b.box;
+  if (!l && !r) return true;
+  if (l && r) {
+    const c=Math.abs(l.c*r.c+l.s*r.s),s=Math.abs(l.s*r.c-l.c*r.s);
+    const separate=(p:Rectangle,q:Rectangle)=>Math.abs(x*p.c-z*p.s)>=p.w+c*q.w+s*q.d ||
+      Math.abs(x*p.s+z*p.c)>=p.d+s*q.w+c*q.d;
+    return !separate(l,r) && !separate(r,l);
+  }
+  const {c,s,w,d}=l ?? r!;
+  const u=Math.max(0,Math.abs(x*c-z*s)-w),v=Math.max(0,Math.abs(x*s+z*c)-d);
+  return u*u+v*v<(l ? b.r : a.r)**2;
 }
 
 /** Neighbour queries for a mixture of small plants and large landmarks. Pure. */
 function footprints() {
   const size=20;
-  const cells=new Map<string,{x:number;z:number;r:number}[]>();
-  return (x:number,z:number,r:number)=>{
+  const cells=new Map<string,Parcel[]>();
+  return (x:number,z:number,r:number,box?:Rectangle,fixed=false)=>{
+    const p={x,z,r,box};
     const keys:string[]=[];
     for (let i=Math.floor((x-r)/size);i<=Math.floor((x+r)/size);i++) {
       for (let j=Math.floor((z-r)/size);j<=Math.floor((z+r)/size);j++) {
         const key=i+"/"+j;
         const nearby=cells.get(key);
-        if (nearby?.some(p=>(p.x-x)**2+(p.z-z)**2<(p.r+r)**2)) return false;
+        if (!fixed && nearby?.some(q=>overlaps(p,q))) return false;
         keys.push(key);
       }
     }
-    const p={x,z,r};
     for (const key of keys) {
       if (!cells.has(key)) cells.set(key,[]);
       cells.get(key)!.push(p);
     }
     return true;
   };
+}
+
+/** A fitted City overpass has no individual placement. Reserve both apartment
+ * wings plus their projecting signs (16 m past the kerb, as in songfrontages).
+ * Adjacent half-bays overlap on the inside of a turn and must all be recorded. */
+function overpasses({guide,spans}:Course,reserve:ReturnType<typeof footprints>) {
+  for (const {from,to,bays} of spans) {
+    let a=roadAt(guide,from);
+    for (let i=1;i<=2*bays;i++) {
+      const b=roadAt(guide,from+(to-from)*i/(2*bays));
+      const dx=b.x-a.x,dz=b.z-a.z,length=Math.hypot(dx,dz);
+      if (length>0) {
+        // One metre covers the chord error at the minimum permitted tunnel radius.
+        const w=length/2+1,d=Math.max(4,a.half,b.half)+16;
+        reserve((a.x+b.x)/2,(a.z+b.z)/2,Math.hypot(w,d),{w,d,c:dx/length,s:-dz/length},true);
+      }
+      a=b;
+    }
+  }
 }
 
 type Sample=ReturnType<typeof terrainSampler>;
@@ -192,23 +246,7 @@ function equipment(lane:Lane,ground:Sample,sites:TerrainSites,bank:ModelSizes,
   }
 }
 
-/** Sample the corners and side midpoints of the actual rotated footprint. Tall buildings
- * often fit on a narrow terrace that would fail a test on the whole bounding circle. Pure. */
-function range(ground:Sample,x:number,z:number,h:number,w:number,d:number,yaw:number) {
-  let low=h,high=h;
-  const c=Math.cos(yaw),s=Math.sin(yaw);
-  for (let i=-1;i<=1;i++) for (let j=-1;j<=1;j++) {
-    const a=i*w,b=j*d;
-    if (!a && !b) continue;
-    const y=ground(x+c*a+s*b,z-s*a+c*b);
-    if (y===null) return null;
-    low=Math.min(low,y);
-    high=Math.max(high,y);
-  }
-  return {low,high};
-}
-
-interface Landscape {
+export interface Landscape {
   sites:TerrainSites;
   design:FastDesign;
   bank:ModelSizes;
@@ -343,11 +381,33 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
   });
   const ratio=Math.min(1,(capacity-used)/requests.reduce((n,k)=>n+k,0));
   const scene={sites,design,bank,lanes,ground,reserve,add};
+  const land=generatedTerrain(design);
+  if (land?.form==="city" && sites.course) overpasses(sites.course,reserve);
+  if (land?.form==="space") {
+    orbit({...scene,settings:land,roll:placementRandom(design.seed+land.seed*521),left:()=>capacity-used});
+    return items;
+  }
+  const urban=world==="favelas" || world==="morocco" || world==="city" || world==="jungle";
+  // A mountain world without a town plan keeps the scatter of its layers on generated ground too.
+  const free=isEarth(world) && !urban;
   layers.forEach((layer,index)=>{
-    const amount=Math.ceil(requests[index]*ratio);
+    if (sites.grid && world==="alpine" && layer.kind!=="air") return;
+    if (land && !free && layer.kind!=="verge") return;
+    // The medina fits stalls in pairs to their own shopfront. Only loose
+    // fittings from that layer still need the independent roadside scatter.
+    const keys=land?.form==="morocco" ? layer.keys.filter(k=>!medina.stalls.some(role=>k==="souk:"+role)) : layer.keys;
+    if (!keys.length) return;
+    const amount=Math.ceil(requests[index]*ratio*(keys.length/layer.keys.length));
     const target=layer.kind==="pasture" ? Math.ceil(amount/10) : amount;
     const stop=Math.min(capacity,used+amount);
-    scatter(scene,layer,index,target,()=>used>=stop);
+    scatter(scene,{...layer,keys},index,target,()=>used>=stop);
   });
+  if (land && !free && used<capacity) {
+    const region={...scene,settings:land,roll:placementRandom(design.seed),left:()=>capacity-used};
+    if (urban) town(region);
+    else if (world==="ocean") ocean(region);
+    else planetScenery(region);
+  }
+  if (sites.grid && world==="alpine" && used<capacity) alpineScenery(scene,placementRandom(design.seed),capacity-used);
   return items;
 }

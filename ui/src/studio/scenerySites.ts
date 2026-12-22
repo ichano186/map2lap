@@ -1,0 +1,141 @@
+import type {GeneratedTerrain} from "./landscape";
+import type {Landscape} from "./scenery";
+
+export type Site={x:number;z:number;yaw:number};
+export interface WorldScene extends Landscape {
+  settings:GeneratedTerrain;
+  roll:()=>number;
+  left:()=>number;
+}
+
+/** Each independently seeded group owns its sequence of layout samples. Pure. */
+export function placementRandom(seed:number) {
+  let state=Math.imul(seed,0x9e3779b1);
+  return ()=>{
+    state=(Math.imul(state,1664525)+1013904223)>>>0;
+    return state/4294967296;
+  };
+}
+
+/** Give each group room even in a memory-constrained preview. Hidden models still
+ * occupy a place so changing visibility keeps the rest of the scene fixed. Pure. */
+export function quota(scene:WorldScene,fraction:number) {
+  const capacity=scene.left();
+  if (!Number.isFinite(capacity)) return scene;
+  const keep=Math.floor(capacity*(1-fraction));
+  return {...scene,left:()=>scene.left()-keep};
+}
+
+export const pick=<T>(roll:()=>number,choices:readonly T[])=>choices[Math.floor(roll()*choices.length)];
+
+/** Fit a rigid shop to the street chord, skipping folded inside edges.
+ * Keep enough pavement between the shop and the road for the lamp and railing. Pure. */
+export function frontage(lane:WorldScene["lanes"][number],start:number,width:number,offset:number) {
+  const end=start+width;
+  if (end>=lane.length) return;
+  const a=lane.at(start,0),b=lane.at(end,0),m=lane.at(start+width/2,0);
+  const dx=b.x-a.x,dz=b.z-a.z;
+  if (Math.hypot(dx,dz)<.9*width) return;
+  let yaw=Math.atan2(-dz,dx);
+  if (Math.cos(yaw-m.yaw)<0) yaw+=Math.PI;
+  const x=(a.x+b.x)/2,z=(a.z+b.z)/2,c=Math.cos(yaw),s=Math.sin(yaw);
+  const d=offset+Math.max(0,(m.x-x)*s+(m.z-z)*c);
+  return {x:x+s*d,z:z+c*d,yaw};
+}
+
+/** Sample the corners and side midpoints of the actual rotated footprint. Tall buildings
+ * often fit on a narrow terrace that would fail a test on the whole bounding circle. Pure. */
+export function range(ground:Landscape["ground"],x:number,z:number,h:number,w:number,d:number,yaw:number,
+                      pitch=Infinity,clear?:(x:number,z:number)=>boolean) {
+  let low=h,high=h;
+  const c=Math.cos(yaw),s=Math.sin(yaw);
+  const cols=Math.max(1,Math.ceil(w/pitch)),rows=Math.max(1,Math.ceil(d/pitch));
+  for (let i=-cols;i<=cols;i++) for (let j=-rows;j<=rows;j++) {
+    if (i && j && Math.abs(i)!==cols && Math.abs(j)!==rows) continue;
+    const a=i*w/cols,b=j*d/rows;
+    if (!a && !b) continue;
+    const u=x+c*a+s*b,v=z-s*a+c*b;
+    if (clear && !clear(u,v)) return null;
+    const y=ground(u,v);
+    if (y===null) return null;
+    low=Math.min(low,y);
+    high=Math.max(high,y);
+  }
+  return {low,high};
+}
+
+/** Sample at the scale of a house so stones on the hillside cannot turn a whole row. Pure. */
+export function downhill({ground}:WorldScene,{x,z,yaw}:Site) {
+  const a=ground(x+5,z),b=ground(x-5,z),c=ground(x,z+5),d=ground(x,z-5);
+  if (a===null || b===null || c===null || d===null) return yaw;
+  return Math.hypot(a-b,c-d)>1 ? Math.atan2(a-b,c-d) : yaw;
+}
+
+/** Sink the authored foundation into the uphill side. Leave a tenth of a metre
+ * of wall underground on the low side. Only City can extend its concrete podium. */
+export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1) {
+  const {bank,ground,settings,reserve,sites,add}=scene;
+  if (scene.left()<=0) return false;
+  const {size:[w,height,d],bottom}=bank[key],width=w*scale/2,depth=d*scale/2;
+  const radius=Math.hypot(width,depth);
+  const h=ground(x,z);
+  if (h===null) return false;
+  const margin=sites.nearest(x,z).d-2;
+  if (margin<Math.min(width,depth)) return false;
+  // Half a terrain cell resolves local breaks along a wall. Only near the street
+  // or another leg do we also have to check the individual corners for clearance.
+  // The deep brick walls of the Morro can span a break in the hillside. As
+  // in songbairros, sample at least seven locations across their foundations.
+  const pitch=key.startsWith("favelas:morro") ? Math.min(width/3,depth/3,2.5) : 2.5;
+  const pad=range(ground,x,z,h,width,depth,yaw,pitch,margin<radius ? (u,v)=>sites.nearest(u,v).d>=2 : undefined);
+  if (!pad) return false;
+  const city=settings.form==="city",rise=pad.high-pad.low;
+  const wall=Math.max(0,-bottom*scale-.1);
+  // A city podium reaches two floors. The deep morro houses can lose up to
+  // 1.6 m of their ground floor against the hill, narrow shopfronts much less.
+  const sink=Math.min(1.6,wall*.2,(height+bottom)*scale*.3);
+  if (rise>(city ? Math.min(8,.46*radius) : wall+sink+.04)) return false;
+  if (!reserve(x,z,radius,{w:width,d:depth,c:Math.cos(yaw),s:Math.sin(yaw)})) return false;
+  const base=city ? pad.high : Math.max(pad.high-sink,Math.min(pad.low+wall,h+.15));
+  add({x,z,key,yaw,scale,h:base,shade:radius,foundation:city && rise>.01 ? rise+.3 : undefined});
+  return true;
+}
+
+/** Test a group of plots along the two banks against the nearest part of the full
+ * layout. A bend can put the opposite lane much closer than the sampled bank. */
+export function band(scene:WorldScene,low:number,high:number,count:number,place:(p:Site,d:number)=>boolean) {
+  const {roll,lanes,settings,sites}=scene;
+  high=Math.min(high,settings.width);
+  if (low>=high || count<=0) return;
+  let left=count;
+  // Try several slopes per site, but stop searching bounded, unsuitable terrain.
+  for (let i=0;i<count*12 && left>0 && scene.left()>0;i++) {
+    const lane=lanes[i%2];
+    const p=lane.at(lane.length*roll(),low+(high-low)*roll());
+    const {d}=sites.nearest(p.x,p.z);
+    if (d>=low && d<=high && place(p,d)) left--;
+  }
+}
+
+/** Scale whole-lap populations down on small layouts. Longer roads keep the Song
+ * maximum per role. At low density even single landmarks thin out. Pure. */
+export function population({design,lanes,roll}:WorldScene,count:number) {
+  const length=(lanes[0].length+lanes[1].length)/2;
+  // 3.5 km is the length of one landscape group in songorbit.
+  return Math.floor(Math.min(1,Math.max(.15,length/3500))*count*design.density/100+roll());
+}
+
+/** Plants can touch at the crown while the roots need solid, separate ground.
+ * The slope comes from the triangle at the trunk, including around rock faces. */
+export function plant(scene:WorldScene,key:string,{x,z}:Site,scale:number,maxSlope:number) {
+  const {ground,bank,sites,reserve,add,roll}=scene;
+  const soil={rock:0,meadow:0,forest:0,slope:0},h=ground(x,z,soil);
+  if (h===null || soil.slope>maxSlope || soil.rock>.14) return false;
+  const [w,,d]=bank[key].size,r=Math.max(w,d)*scale/2;
+  // The wide street maples face upper floors and overpass wings on all sides.
+  // Reserve the entire rotating crown here. In woodland, crowns can overlap.
+  const space=scene.settings.form==="city" ? Math.hypot(w,d)*scale/2 : .44*r;
+  if (sites.nearest(x,z).d<Math.max(space,r)+2 || !reserve(x,z,space)) return false;
+  add({x,z,key,h:h-.06,scale,yaw:roll()*Math.PI*2,shade:r*.84});
+  return true;
+}

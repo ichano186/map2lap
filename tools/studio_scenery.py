@@ -16,6 +16,7 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 from app import songobjects
+from scenery import treefx
 from track import songdesign
 import studio_fixtures
 
@@ -28,10 +29,18 @@ def _sheet(raw):
         return np.asarray(im.convert("RGB"))
 
 
+def _paint(asset, role, material, uv, images):
+    """Resolve the diffuse sheet of a Song mesh or an original TreeFX atlas."""
+    if asset == "treefx":
+        images[material["atlas"]] = 0
+        return material, uv
+    return songobjects._paint(asset, role, material, uv, images)
+
+
 def _colours(asset, role, material, uv, faces):
     """Sample each face at its UV centroid using the Library's material lookup."""
     images = {}
-    paint, uv = songobjects._paint(asset, role, material, uv, images)
+    paint, uv = _paint(asset, role, material, uv, images)
     pbr = paint["pbrMetallicRoughness"]
     factor = np.array(pbr.get("baseColorFactor", [1., 1., 1.])[:3])**(1/2.2)
     if images:
@@ -43,8 +52,24 @@ def _colours(asset, role, material, uv, faces):
         rgb = np.broadcast_to(factor*255, (len(faces), 3))
     # A single colour would turn a leaf with a transparent surround into a black rectangle.
     cutout = images and paint.get("alphaMode") in ("BLEND", "MASK") and (
-        asset.startswith("../alpine-trees/") or asset in ("jungle", "rainforest", "ocean"))
+        asset.startswith("../alpine-trees/") or asset in ("jungle", "rainforest", "ocean", "treefx"))
     return np.uint8(rgb.clip(0, 255)), uv[faces], next(iter(images)) if cutout else None
+
+
+def _foliage(name):
+    """Reuse the Song world's canonical plant, including the original trunk pivot and finest leaves."""
+    from track import songatlas, songtijuca
+
+    if name in songatlas.PALMS.values() or name in ("acacia", "olive", "dry_shrub"):
+        source = songatlas._model(name)
+    elif any(name == role for role, *_ in songtijuca.CANOPY + songtijuca.UNDERSTORY):
+        source = songtijuca._model(name)
+    else:
+        raise ValueError(f"Unknown Studio plant {name}")
+    tree = treefx.read_bin(io.BytesIO(source))
+    for part in tree["lods"][0]["parts"]:
+        material = {"atlas": tree["textures"][part["diffuse"]], "alphaMode": "MASK", "pbrMetallicRoughness": {}}
+        yield "treefx", name, material, part["pos"], part["uv"], part["indices"].reshape(-1, 3), part["normals"]
 
 
 def _primitives(key):
@@ -54,6 +79,9 @@ def _primitives(key):
         raise ValueError(key)
     asset, module, node = match.groups()
     if asset.startswith("tree/"):
+        if "alpine_" + asset[5:] not in treefx.ALPINE_TREES:
+            yield from _foliage(asset[5:])
+            return
         asset = "../alpine-trees/alpine_" + asset[5:]
     model, groups = songobjects._source(asset)
     roles = studio_fixtures.roles(asset, module, groups)
@@ -141,7 +169,8 @@ def preview(key, sheets=None):
     size = high-low
     points = (points-low)/np.maximum(size, 1e-8)
     uv = np.concatenate(coords)
-    reduced, keep = _tree(key, points, uv) if key.startswith("tree/") else _reduce(points, 900)
+    scan = key.startswith("tree/") and "alpine_" + key[5:] in treefx.ALPINE_TREES
+    reduced, keep = _tree(key, points, uv) if scan else _reduce(points, 900)
     xyz = np.uint8(np.rint(reduced*255)).reshape(-1, 9)
     data = b64encode(np.column_stack((xyz, np.concatenate(paint)[keep])).tobytes()).decode("ascii")
     if not data:
@@ -181,13 +210,13 @@ def _export_model(key, sheets, *, fitted=False, full=True):
     high = np.max([v.max(0) for v in bounds], 0)
     origin = (low+high)*.5
     origin[1] = max(0, low[1])
-    if fitted:
-        # The leading rib is at Z=0. Recentring would separate adjacent bays on a bend.
+    if fitted or parts[0][0] == "treefx":
+        # A shell's leading rib is at Z=0. A plant rotates about the foot of its trunk.
         origin[:] = 0.
     meshes = []
     for asset, role, material, p, uv, faces, normals in parts:
         images = {}
-        paint, uv = songobjects._paint(asset, role, material, uv, images)
+        paint, uv = _paint(asset, role, material, uv, images)
         factor = paint["pbrMetallicRoughness"].get("baseColorFactor", [1., 1., 1., 1.])
         vertices = np.column_stack((p-origin, normals, uv)).astype("<f4")
         raw = vertices.tobytes() + faces.astype("<u4").tobytes()
