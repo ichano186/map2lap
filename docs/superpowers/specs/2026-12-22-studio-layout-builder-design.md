@@ -41,14 +41,17 @@ follows the selection. Labels are English like the rest of the page.
 - Changed after trying step A: the tools stand in the left panel as buttons, the bar holds only sizes and quick actions.
 - Selecting a point no longer opens the section block as well.
 - The left panel is made of titled groups of buttons as in the Editor (Track, Draw, Point or Section), without segment switches.
-- Keys follow the Editor where it has one: V Select, R repair, X delete. New are P, H, C, M, T, N, the digits, and O, Enter and
-  Shift in Cut. The wheel with Shift, Ctrl or Alt turns length or radius, width and banking.
+- Keys follow the Editor where it has one: V Select, R repair, X delete. New are P, H, C, M, J (Merge), T, N and the digits.
+  The wheel with Shift, Ctrl or Alt turns length or radius, width and banking, with Ctrl and Alt together the runoff.
 - Both side panels have the same width.
 - Drawing has to be switched on: **Select** is the resting tool once a road exists. An empty plan starts with Points.
 - A section has its own width and banking, set at both of its ends.
-- **Cut** removes the road between two places: shorten or join a route, open or join a lap.
+- **Cut** only divides the road at a click. **Delete** removes the selected section and leaves a gap in the middle of a route. **Merge** joins
+  sections or closes a gap. A gap blocks the export.
+- **Move** is a tool beside Select. Every group of the panel stays visible and is switched off while it does not apply.
+- Banking names the higher side instead of a sign.
 - Zoom and fit move to the upper right below Undo, so the bar has the bottom edge for itself.
-- In 3D the bar shows the same actions for a selected section. Drawing tools are left out there.
+- Every layout tool works in 3D as well. The held wheel turns the camera, as in the Editor.
 - No new keyboard shortcuts in part 1. Existing ones stay (Delete, F, Esc, Ctrl+S/Z/Y, WASD, Shift-drag, Alt-drag).
 - Every change is one undo step, dragging a number included.
 
@@ -112,8 +115,9 @@ Each section may hold `edges: {left?, right?}`, each side with:
 
 | Setting | Values |
 |---|---|
-| Surface | Automatic, Asphalt, Gravel, Grass |
-| Width | 0–40 m from the road edge |
+| Runoff surface | Automatic, Asphalt, Gravel, Grass |
+| Shoulder | 0–10 m of asphalt directly beside the road |
+| Runoff width | 0–40 m behind the shoulder |
 | Kerb | Automatic, On, Off |
 | Barrier | Automatic, On at the outside, Off |
 

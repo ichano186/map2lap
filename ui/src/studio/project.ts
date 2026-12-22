@@ -1,4 +1,4 @@
-import {distance, project, type Curve, type Vec} from "./curves";
+import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
 import {count, next, type Layout} from "./layout";
 import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
 import {worlds} from "../designCatalog";
@@ -52,6 +52,12 @@ function validGenerated(land:GeneratedTerrain) {
     typeof land.enabled==="boolean" && validLand(land,worldLimits(land.form));
 }
 
+/** Ratio and unit directions of an arc that follows its neighbours. Pure. */
+function validFit(fit: ArcFit) {
+  return fit && valid(fit.ratio, 1e-6, 1e6) && (fit.pulled === undefined || fit.pulled === true) && (fit.ends === undefined || Array.isArray(fit.ends) && fit.ends.length === 2
+    && fit.ends.every(p => vec(p) && Math.abs(Math.hypot(p.x, p.y)-1) < 1e-6));
+}
+
 function validShape(shape: Curve) {
   switch (shape?.kind) {
     case "auto": case "line": return true;
@@ -59,7 +65,7 @@ function validShape(shape: Curve) {
     case "corner": return vec(shape.at) && valid(shape.radius, ...CORNER);
     case "arc": case "spiral":
       return valid(Math.abs(shape.sweep), 1e-8, 330) && Number.isFinite(shape.sweep)
-        && (shape.kind === "arc" || valid(shape.ratio, 1/3, 3));
+        && (shape.kind === "arc" ? shape.fit === undefined || validFit(shape.fit) : valid(shape.ratio, 1/3, 3));
     default: return false;
   }
 }
@@ -89,7 +95,8 @@ export function validate(value: unknown): Layout {
   for (const p of plan.nodes) {
     if (!vec(p) || !validShape(p.curve) || !Number.isSafeInteger(p.id) || ids.has(p.id) ||
         p.id < 1 || p.id >= plan.nextId || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||
-        (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges))) throw invalid;
+        (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges)) ||
+        (p.gap !== undefined && p.gap !== true)) throw invalid;
     ids.add(p.id);
   }
   for (let i=0; i<count(plan); i++) {

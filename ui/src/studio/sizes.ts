@@ -1,4 +1,4 @@
-import {settleCorners} from "./corners";
+import {settle} from "./arcs";
 import {curveAt, distance, minus, mul, plus, type Section} from "./curves";
 import {movePoint, next, trace, type Layout} from "./layout";
 
@@ -10,7 +10,7 @@ function resize(plan: Layout, i: number, target: number, measure: (part: Section
     const part = trace(result).sections[i], size = measure(part);
     if (Math.abs(size-target) < 1e-7) break;
     const j = next(result, i), chord = minus(part.b, part.a);
-    result = settleCorners(movePoint(result, j, plus(part.b, mul(chord, target/size-1))));
+    result = settle(movePoint(result, j, plus(part.b, mul(chord, target/size-1))));
   }
   return result;
 }

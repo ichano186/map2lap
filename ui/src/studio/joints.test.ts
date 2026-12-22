@@ -44,14 +44,15 @@ test("two straights are joined by bending the longer one", () => {
   expect(smoothJoint(next,1)).toBeNull();
 });
 
-test("an arc between two straights keeps its smooth end", () => {
+test("an arc between two straights becomes smooth at both ends and leaves them alone", () => {
   // The first joint is smooth at 90 degrees. Fixing the second must not break it.
   const plan=applyCurve(applyCurve(applyCurve(add(blank(),
     [{x:-200,y:0},{x:0,y:0},{x:50,y:50},{x:90,y:220}]),0,line),1,{kind:"arc",sweep:90}),2,line);
   expect(kinks(plan)).toEqual([2]);
   const next=smoothJoint(plan,2)!;
   expect(kinks(next)).toEqual([]);
-  expect(next.nodes[1].curve).toEqual({kind:"arc",sweep:90});
+  expect(next.nodes[1].curve.kind).toBe("arc");
+  for (const i of [0,2]) expect(next.nodes[i]).toEqual(plan.nodes[i]);
 });
 
 test("problems name the kink or the folded section once, and a corner has none", () => {

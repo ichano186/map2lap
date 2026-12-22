@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import {dissolve, add, blank, patch, remove, reverse, setStart, split, type Layout} from "./layout";
 import {makeCorner} from "./corners";
-import {cut} from "./cut";
+import {drop} from "./cut";
 import {edgeOf, setEdge} from "./edges";
 import {validate} from "./project";
 
@@ -36,14 +36,15 @@ test("road edges stay with their stretch of road through every layout tool", () 
   const own = setEdge(corner, 1, "both", {surface: "asphalt"});
   expect(dissolve(own, 1).nodes[1].edges).toEqual(gravel.nodes[1].edges!);
   expect(remove(gravel, 2).nodes[1].edges).toEqual(gravel.nodes[1].edges!);
-  const shorter = cut(gravel, {section: 0, t: 0}, {section: 1, t: .5}, false)!;
+  const shorter = drop(gravel, 0);
   expect(shorter.nodes[0].edges).toEqual(gravel.nodes[1].edges!);
 });
 
 test("a file with an unknown surface or an impossible width is refused", () => {
   expect(validate(gravel)).toBe(gravel);
+  expect(() => validate(setEdge(route, 0, "both", {shoulder: 2.5}))).not.toThrow();
   for (const edges of [null, [], {left: {surface: "ice"}}, {left: {width: 41}}, {right: {width: -1}}, {left: {width: "5"}},
-    {left: {kerb: "on"}}, {right: {barrier: 1}}, {left: null}, {middle: {width: 2}}]) {
+    {left: {shoulder: 11}}, {left: {shoulder: "2"}}, {left: {kerb: "on"}}, {right: {barrier: 1}}, {left: null}, {middle: {width: 2}}]) {
     expect(() => validate(patch(route, 0, {edges} as never))).toThrow(/valid Track Studio/);
   }
 });

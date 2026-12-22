@@ -85,25 +85,27 @@ function profile(world:SongDesign|undefined,s:number,zones:Zone[]) {
   return {field:world==="jungle" ? 5 : rules.field,walk:0,rise:0};
 }
 
-/** Width of the runoff, the footway and its rise beside one stretch. Entered values replace those of the design,
- * and without a design there is nothing until something is entered. Pure. */
+/** Width of the asphalt shoulder, the runoff behind it, the footway and its rise beside one stretch. Entered values replace
+ * those of the design, and without a design there is nothing until something is entered. Pure. */
 function strip(world:SongDesign|undefined,s:number,zones:Zone[],edge:Edge|undefined,{auto,rails}:VergeOptions) {
-  const base=auto ? profile(world,s,zones) : {field:-rules.shoulder,walk:0,rise:0};
+  const base=auto ? {shoulder:rules.shoulder,...profile(world,s,zones)} : {shoulder:0,field:0,walk:0,rise:0};
   if (!edge) return base;
   let {field,walk}=base;
-  if (edge.width!==undefined) field=edge.width-rules.shoulder;
-  else if (edge.surface && field<=0) field=PLAIN_WIDTH-rules.shoulder;
-  if (edge.kerb) field=Math.max(field,rules.kerbWidth-rules.shoulder);
+  const shoulder=edge.shoulder ?? base.shoulder;
+  if (edge.width!==undefined) field=edge.width;
+  else if (edge.surface && field<=0) field=PLAIN_WIDTH;
+  if (edge.kerb) field=Math.max(field,rules.kerbWidth-shoulder);
   if (edge.barrier===false) walk=0;
   else if (edge.barrier && !walk && !rails) walk=CONCRETE;
-  return {field,walk,rise:base.rise};
+  return {shoulder,field,walk,rise:base.rise};
 }
 
-/** The width that a side has while none is entered, at its widest. Pure. */
-export function automaticWidth(edge:Edge,world?:SongDesign) {
+/** The shoulder and runoff that a side has while none is entered, at their widest. Pure. */
+export function automaticWidths(edge:Edge,world?:SongDesign) {
   // The middle of a Rio forest and the open quay between two Moroccan towns.
   const zones=world==="favelas" ? [{start:-1e3,end:1e3}] : [];
-  return rules.shoulder+strip(world,0,zones,{...edge,width:undefined},{auto:!!world}).field;
+  const {shoulder}=strip(world,0,zones,{...edge,shoulder:undefined},{auto:!!world});
+  return {shoulder,field:strip(world,0,zones,{...edge,width:undefined},{auto:!!world}).field};
 }
 
 /** Limit the width to our own bank. At a taper a perpendicular is shorter than
@@ -135,13 +137,18 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
     const {s}=guide[j];
     if (s>course.start+12 && s<length-12 && !(side && pit && s>=pit.start && s<=pit.end)) kerbs[j]|=1<<side;
   }
-  /** Two stretches meet at the narrower of their strips, so a wider one grows inside its own section. */
+  /** Two stretches meet at the narrower of their strips, so a wider one grows inside its own section.
+   * The reach is the shoulder and the runoff together. */
   function target(i:number,side:number) {
-    const s=guide[i].s,own=(j:number)=>strip(world,s,zones,edgeAt(j,side),options);
+    const s=guide[i].s;
+    const own=(j:number)=>{
+      const {shoulder,field,walk,rise}=strip(world,s,zones,edgeAt(j,side),options);
+      return {apron:shoulder,reach:shoulder+field,walk,rise};
+    };
     const next=own(i<last ? i : open ? last-1 : 0);
     if (!beside) return next;
     const before=own(i ? i-1 : open ? 0 : last-1);
-    return {field:Math.min(before.field,next.field),walk:Math.min(before.walk,next.walk),rise:next.rise};
+    return {apron:Math.min(before.apron,next.apron),reach:Math.min(before.reach,next.reach),walk:Math.min(before.walk,next.walk),rise:next.rise};
   }
   const rows=points.map((p,k)=>{
     const i=k>>1,side=k&1,op=points[k^1],s=guide[i].s;
@@ -162,8 +169,11 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
       shoulder:0,rim:0,cap:0,outer:0,lift:0,tight:false};
   });
   // Entered widths jump from section to section. Ease them before the footway is laid beside them.
-  if (beside) taper("field");
-  const width=(r:typeof rows[number])=>Math.max(0,rules.shoulder+r.field)*r.cosine;
+  if (beside) {
+    taper("reach");
+    taper("apron");
+  }
+  const width=(r:typeof rows[number])=>r.reach*r.cosine;
   for (const r of rows) {
     const full=width(r)+r.walk;
     if (full>0) r.limit=clearance(r.p,r.ux,r.uz,full,r.projection,nearest);
@@ -181,7 +191,7 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
   for (const r of rows) r.tight=r.limit<width(r)-.05;
   // A 1:3 taper gives the driver time to see the verge run out. Propagate
   // across the start line on a lap, including a pinch at the very last knot.
-  function taper(key:"limit"|"field") {
+  function taper(key:"limit"|"reach"|"apron") {
     const seam=()=>{
       if (!open) for (const i of [0,1]) {
         const a=rows[i],b=rows[2*last+i];
@@ -203,7 +213,7 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
   }
   taper("limit");
   const outer=rows.map((r,k)=>{
-    r.shoulder=Math.min(r.limit,rules.shoulder*r.cosine,width(r));
+    r.shoulder=Math.min(r.limit,r.apron*r.cosine,width(r));
     r.rim=Math.min(r.limit,width(r));
     r.outer=Math.min(r.limit,r.rim+r.walk);
     const plain=r.concrete || rows[k-2]?.concrete;

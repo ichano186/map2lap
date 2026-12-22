@@ -125,7 +125,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
       const p=socket(scene,f,side,r=>{
         // An entered strip can end at the road. Its rail still needs room for the posts.
         if (own && !access) return Math.max(r.rim-Math.max(rules.inset,d/2)*r.cosine,d/2+.55);
-        if (access || world==="ocean" || world==="space") return r.shoulder-rules.inset*r.cosine;
+        if (access || world==="ocean" || world==="space") return Math.max(0,r.shoulder-rules.inset*r.cosine);
         const outer=r.rim-Math.max(rules.inset,d/2)*r.cosine;
         if (side || !standWidth || !pit) return outer;
         // The seating begins five metres off the road. Ease in over one

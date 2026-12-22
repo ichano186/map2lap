@@ -14,33 +14,15 @@
 .arrow { fill: var(--paint); stroke: var(--edge); stroke-width: 1.4; stroke-linejoin: round; }
 .target { pointer-events: stroke; stroke: transparent; fill: none; cursor: grab; }
 .part:hover .edges { stroke-width: 3; }
-.ink { pointer-events: none; fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
-.ink polyline { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .8; }
-.ink circle { fill: var(--panel); stroke-width: 2; }
-.cut { pointer-events: none; }
-.cut polyline { fill: none; stroke: var(--error); opacity: .75; stroke-linejoin: round; }
-.cut circle { fill: var(--error); stroke: var(--panel); stroke-width: 2; }
-.arms, .node { pointer-events: none; }
-.arms path { stroke: var(--warn); stroke-width: 1.6; stroke-dasharray: 5 4; }
-.arms rect { stroke: var(--warn); stroke-width: 2; fill: var(--warn-soft); }
-.node { color: var(--accent); }
-.node[data-warning] { color: var(--warn); }
-.node[data-end=Start] { color: var(--ok); }
-.node[data-end=Finish] { color: var(--error); }
-.node text { font-size: 12px; font-weight: 650; paint-order: stroke; stroke-width: 5; stroke-linejoin: round;
-  stroke: var(--bg); fill: currentColor; }
-.anchor { fill: var(--panel); stroke: currentColor; stroke-width: 2.7; }
-.node[data-end] .anchor { fill: currentColor; stroke: var(--panel); stroke-width: 2; }
-.halo { stroke: currentColor; stroke-width: 1.7; fill: var(--panel); fill-opacity: .6; }
-.node:has(.hit:hover) .anchor { stroke-width: 4; }
-.hit { pointer-events: all; fill: transparent; cursor: grab; }
+.gap { fill: none; stroke: var(--warn); stroke-width: 2.5; stroke-dasharray: 3 8; stroke-linecap: round; opacity: .8; }
+.part[data-active] .gap, .part:hover .gap { stroke-width: 4; opacity: 1; }
 .cursor { fill: var(--warn); stroke: var(--panel); stroke-width: 2; pointer-events: none; }
-.canvas[data-move=true] :is(.target,.asphalt) { cursor: move; }
-.canvas[data-tool=select], .canvas[data-tool=cut] { cursor: default; }
-.canvas[data-tool=cut] :is(.target,.asphalt,.hit) { cursor: crosshair; }
+.canvas[data-tool=move] :is(.target,.asphalt) { cursor: move; }
+.canvas:is([data-tool=select],[data-tool=move],[data-tool=cut]) { cursor: default; }
+.canvas[data-tool=cut] :is(.target,.asphalt) { cursor: crosshair; }
 .canvas[data-tool=pan], .canvas[data-tool=pan] * { cursor: grab; }
 .canvas[data-tool=freehand] :is(.target,.asphalt) { cursor: crosshair; }
-.canvas[data-tool=pan]:active, .hit:active, .target:active { cursor: grabbing; }
+.canvas[data-tool=pan]:active, .target:active { cursor: grabbing; }
 .empty { position: absolute; top: calc(50% + 24px); inset-inline: 8px; text-align: center; font-size: 14px;
   color: var(--muted); pointer-events: none; }
 .scale { position: absolute; bottom: 72px; left: 18px; text-align: center; border: 1.5px solid var(--muted); border-top: 0;

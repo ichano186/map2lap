@@ -59,46 +59,51 @@ function ground(type:"gravel"|"grass",{world}:VergePlan,skin?:TerrainSkin):{pain
     : {repeat:7,paint:{name:"edge_gravel",texture:"alpine_scree",normalMap:"Ground112_nm"}};
 }
 
+const distance=(r:VergeRow,p:GroundPoint)=>Math.hypot(p.x-r.p.x,p.z-r.p.z);
+/** Where the kerb ends, inside or beyond the shoulder. */
+const kerbEnd=(r:VergeRow)=>Math.min(r.rim,rules.kerbWidth*r.cosine);
+/** The shoulder scan is as wide as the automatic shoulder. A narrower one shrinks it, a wider one repeats it. Pure. */
+const across:MapUV=(r,p)=>[distance(r,p)/(Math.min(r.shoulder,rules.shoulder*r.cosine)||1),r.s/3.6];
+
 /** Three facets form the four-centimetre kerb crown. Rise only between two
  * active intervals. Both transverse seams are in the banked shoulder plane. */
-function shoulders(draw:Draw,rows:VergeRow[],plan:VergePlan) {
-  const {family}=plan,shoulder=asphalt(family);
-  const edge:Vertex=r=>atRow(r,r.shoulder);
-  const free:Active=a=>!paved(plan,a);
+function shoulders(draw:Draw,rows:VergeRow[],{family}:VergePlan) {
+  const finish=asphalt(family),edge:Vertex=r=>atRow(r,r.shoulder);
   if (!rows.some(r=>r.kerb)) {
-    draw("shoulder",shoulder,r=>r.p,edge,(r,_,j)=>[j,r.s/3.6],"road",free);
+    draw("shoulder",finish,r=>r.p,edge,across,"road");
     return;
   }
   const race={name:"Racing kerb",texture:"mars_kerb"};
-  const crown:Vertex[]=[0,.3,.7,1].map(t=>(r,i)=>{
-    const up=t>0 && t<1 && kerbed(rows[i-1],r) && kerbed(r,rows[i+1]);
-    const width=Math.min(r.shoulder,rules.kerbWidth*r.cosine);
+  const steps=[0,.3,.7,1];
+  const crown:Vertex[]=steps.map(t=>(r,i)=>{
+    const up=t>0 && t<1 && kerbed(rows[i-1],r) && kerbed(r,rows[i+1]),width=kerbEnd(r);
     return atRow(r,t*width,up ? .04*width/rules.kerbWidth : 0);
   });
-  const across=[0,.3,.7,1],w=rules.kerbWidth/rules.shoulder;
+  // Beside a kerb the shoulder shares its stations.
+  const flat:Vertex[]=steps.map(t=>r=>atRow(r,Math.min(t*kerbEnd(r),r.shoulder)));
+  const plain:Active=(a,b)=>!kerbed(a,b);
   for (let j=0;j<3;j++) {
-    draw("kerb",race,crown[j],crown[j+1],(r,_,k)=>[r.s/rules.kerbPair,.51+.1*across[j+k]],
-      "kerb",kerbed);
-    draw("shoulder",shoulder,crown[j],crown[j+1],(r,_,k)=>[across[j+k]*w,r.s/3.6],
-      "road",(a,b,i)=>free(a,b,i) && !kerbed(a,b));
+    draw("kerb",race,crown[j],crown[j+1],(r,_,k)=>[r.s/rules.kerbPair,.51+.1*steps[j+k]],"kerb",kerbed);
+    draw("shoulder",finish,flat[j],flat[j+1],across,"road",plain);
   }
-  draw("shoulder",shoulder,crown[3],edge,(r,_,j)=>[j || w,r.s/3.6],"road",free);
+  draw("shoulder",finish,flat[3],edge,across,"road",plain);
+  draw("shoulder",finish,crown[3],r=>atRow(r,Math.max(kerbEnd(r),r.shoulder)),across,"road",kerbed);
 }
 
-/** An entered surface covers the whole strip from the road or its kerb. Share the stations of the
- * automatic strip, so neighbouring sections meet vertex to vertex. */
+/** Everything between the shoulder and the rim. A kerb wider than the shoulder covers the beginning. */
+function runoff(draw:Draw,name:string,finish:Paint,uv:MapUV,surface:Surface,active:Active) {
+  const start:Vertex=r=>atRow(r,Math.max(kerbEnd(r),r.shoulder));
+  draw(name,finish,r=>atRow(r,r.shoulder),start,uv,surface,(a,b,i)=>active(a,b,i) && !kerbed(a,b));
+  draw(name,finish,start,r=>atRow(r,r.rim),uv,surface,active);
+}
+
+/** The surfaces that the author chose behind the shoulder. Share the stations of the automatic strip,
+ * so neighbouring sections meet vertex to vertex. */
 function entered(draw:Draw,plan:VergePlan,skin?:TerrainSkin) {
-  const kerb:Vertex=r=>atRow(r,Math.min(r.shoulder,rules.kerbWidth*r.cosine));
-  const shoulder:Vertex=r=>atRow(r,r.shoulder),rim:Vertex=r=>atRow(r,r.rim);
   for (const type of ["asphalt","gravel","grass"] as const) {
-    const active:Active=a=>paved(plan,a)===type;
     const {paint,repeat}=type==="asphalt" ? {paint:asphalt(plan.family),repeat:0} : ground(type,plan,skin);
-    const uv:MapUV=(r,p)=>repeat ? [p.x/repeat,p.z/repeat]
-      : [Math.hypot(p.x-r.p.x,p.z-r.p.z)/(rules.shoulder*r.cosine),r.s/3.6];
-    const surface=type==="asphalt" ? "road" : type;
-    draw(type,paint,r=>r.p,kerb,uv,surface,(a,b,i)=>active(a,b,i) && !kerbed(a,b));
-    draw(type,paint,kerb,shoulder,uv,surface,active);
-    draw(type,paint,shoulder,rim,uv,surface,active);
+    const uv:MapUV=(r,p)=>repeat ? [p.x/repeat,p.z/repeat] : [distance(r,p)/(rules.shoulder*r.cosine),r.s/3.6];
+    runoff(draw,type,paint,uv,type==="asphalt" ? "road" : type,a=>paved(plan,a)===type);
   }
 }
 
@@ -160,7 +165,7 @@ export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) 
     shoulders(draw,rows,plan);
     if (rows.some(r=>r.edge)) entered(draw,plan,skin);
     if (rows.some(r=>r.concrete)) precast(draw,"barrier",true,a=>a.concrete);
-    const shoulder:Vertex=r=>atRow(r,r.shoulder),rim:Vertex=r=>atRow(r,r.rim);
+    const rim:Vertex=r=>atRow(r,r.rim);
     if (!auto) { /* The design adds nothing here. */ }
     else if (world==="space") {
       // The visible rim and its outer face share the Song magenta/cyan pair.
@@ -172,13 +177,13 @@ export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) 
       draw("rim",finish,inside,lip,(r,_,j)=>[j,r.s/3.6]);
       draw("neon_lip",finish,lip,rim,(r,_,j)=>[j,r.s/3.6]);
     } else if (world==="favelas") {
-      draw("drain",{name:"favelas_drain",texture:"favelas_drain",wet:true},shoulder,rim,
-        (r,_,j)=>[j,r.s/rules.inlet],"road",free);
+      runoff(draw,"drain",{name:"favelas_drain",texture:"favelas_drain",wet:true},
+        (r,p)=>[(distance(r,p)-r.shoulder)/(r.rim-r.shoulder || 1),r.s/rules.inlet],"road",free);
     } else if (world==="city") deckWall(draw,plan.barriers);
     else {
       const tile=skin?.layers[0],repeat=tile?.metres ?? 16;
       const finish={name:world+"_runoff",texture:tile?.texture,normalMap:tile?.normal};
-      draw("runoff",finish,shoulder,rim,(_,p)=>[p.x/repeat,p.z/repeat],world==="alpine" ? "grass" : "gravel",free);
+      runoff(draw,"runoff",finish,(_,p)=>[p.x/repeat,p.z/repeat],world==="alpine" ? "grass" : "gravel",free);
     }
     if (auto && (world==="favelas" || world==="morocco")) sidewalk(draw,world);
     if (world==="alpine" || world==="favelas" || world==="morocco") {

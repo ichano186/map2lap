@@ -2,7 +2,7 @@ import {expect, test} from "bun:test";
 import {makeCorner} from "./corners";
 import {curveAt} from "./curves";
 import {add, applyCurve, blank, trace} from "./layout";
-import {turned} from "./LayoutBar";
+import {lean, turned} from "./LayoutBar";
 
 const line = {kind:"line"} as const;
 const road = () => applyCurve(applyCurve(add(blank(),[{x:0,y:0},{x:200.4,y:0},{x:200.4,y:200}]),0,line),1,line);
@@ -31,11 +31,16 @@ test("a point turns its own width and banking and a corner also its inside radiu
   expect(narrow.nodes[1].width).toBeGreaterThan(0);
 });
 
-test("while the road edges are open the wheel sets the width of their strip", () => {
-  const plan = turned(road(),{point:-1,section:0,edges:"right"},"shift",1)!;
+test("Ctrl and Alt together turn the runoff of the chosen side", () => {
+  const plan = turned(road(),{point:-1,section:0,edges:"right"},"ctrlAlt",1)!;
   expect(plan.nodes[0].edges).toEqual({right:{width:.5}});
-  const both = turned(plan,{point:-1,section:0,edges:"both"},"shift",1)!;
+  const both = turned(plan,{point:-1,section:0,edges:"both"},"ctrlAlt",1)!;
   expect(both.nodes[0].edges).toEqual({left:{width:.5},right:{width:.5}});
-  expect(turned(both,{point:-1,section:0,edges:"left"},"shift",-1)!.nodes[0].edges!.left).toEqual({width:0});
+  expect(turned(both,{point:-1,section:0,edges:"left"},"ctrlAlt",-1)!.nodes[0].edges!.left).toEqual({width:0});
+  expect(turned(both,{point:-1,section:0},"ctrlAlt",1)).toBeNull();
   expect(turned(both,{point:-1,section:0,edges:"left"},"ctrl",1)!.nodes[0]).toMatchObject({width:10.5,edges:both.nodes[0].edges});
+});
+
+test("banking names the higher side", () => {
+  expect([lean(3), lean(-2.5), lean(0)]).toEqual(["3° left up","2.5° right up","0°"]);
 });

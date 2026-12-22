@@ -1,72 +1,123 @@
-import {point, station, type Route, type Vec} from "./curves";
-import {isLap, next, split, trace, type Layout} from "./layout";
+import {angle, biarc, curveAt, distance, dot, minus, mul, norm, point, spiral, station, sweepOf, type Curve, type Route, type Section, type Vec} from "./curves";
+import {settle} from "./arcs";
+import {count, handles, isLap, next, split, tidy, trace, without, type Knot, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
-import {settleCorners} from "./corners";
 
-/** A place on the road, as a fraction of one section. */
-export interface Spot {section: number; t: number}
-// A mark this close to a point in metres means the point. It would otherwise leave a stub of road behind.
-const SNAP = 1;
+// A cut this close to a point in metres would leave a stub of road behind.
+const STUB = 1;
+// Two arcs count as one circle if the point between them lies this close to it, in metres.
+const SAME = .05;
 
-const at = (road: Route, {section, t}: Spot) => station(road.sections[section], t);
-/** A route is always cut in driving order. On a lap the order says which side goes. Pure. */
-const ordered = (plan: Layout, road: Route, a: Spot, b: Spot) => !isLap(plan) && at(road, a) > at(road, b) ? [b, a] : [a, b];
+const before = (plan: Layout, i: number) => i ? i-1 : isLap(plan) ? plan.nodes.length-1 : -1;
 
-/** The road from one mark forward to the other, for the plan and the length shown. Pure. */
-export function stretch(plan: Layout, road: Route, from: Spot, to: Spot) {
-  const [a, b] = ordered(plan, road, from, to), start = at(road, a), end = at(road, b);
-  const wraps = end < start, points: Vec[] = [point(road.sections[a.section], a.t)];
-  const samples = road.sections.flatMap(part => part.samples);
-  if (wraps) points.push(...samples.filter(p => p.s > start), ...samples.filter(p => p.s < end));
-  else points.push(...samples.filter(p => p.s > start && p.s < end));
-  points.push(point(road.sections[b.section], b.t));
-  return {points, length: end-start+(wraps ? road.length : 0)};
+/** Sections that are missing from the road, in driving order. Pure. */
+export const gaps = (plan: Pick<Layout, "nodes" | "closed">) =>
+  plan.nodes.slice(0, count(plan as Layout)).flatMap((p, i) => p.gap ? [i] : []);
+
+/** Divide a section at a place without changing the road. Null beside a point and in a gap. Pure. */
+export function cut(plan: Layout, i: number, t: number, road: Route = trace(plan)): Layout | null {
+  const part = road.sections[i], s = part && station(part, t)-part.s;
+  return !part || plan.nodes[i].gap || s < STUB || part.length-s < STUB ? null : split(plan, i, t);
 }
 
-/** What removing this stretch leaves: a shorter route, a route to be joined, or a lap that can be opened or joined. Pure. */
-export function cutKind(plan: Layout, from: Spot, to: Spot): "trim" | "join" | "lap" {
-  if (isLap(plan)) return "lap";
-  const road = trace(plan), [a, b] = ordered(plan, road, from, to);
-  return at(road, a) < SNAP || at(road, b) > road.length-SNAP ? "trim" : "join";
-}
-
-/** Put a point at a mark without changing the road, or take the one already there. Pure. */
-function mark(plan: Layout, {section, t}: Spot) {
-  const part = trace(plan).sections[section], s = station(part, t)-part.s;
-  if (s < SNAP) return {plan, id: plan.nodes[section].id};
-  if (part.length-s < SNAP) return {plan, id: plan.nodes[next(plan, section)].id};
-  return {plan: split(plan, section, t), id: plan.nextId};
-}
-
-/** Remove the road from one mark forward to the other. On a lap, join keeps it closed and otherwise it becomes a route that
- * starts behind the cut. Null if nothing would be cut or no road would remain. Pure. */
-export function cut(plan: Layout, from: Spot, to: Spot, join: boolean): Layout | null {
-  const road = trace(plan), lap = isLap(plan), [a, b] = ordered(plan, road, from, to);
-  const heights = profile(plan, road), start = heights.at(at(road, a)).height, end = heights.at(at(road, b)).height;
-  const first = mark(plan, a), added = first.plan !== plan;
-  // The first mark may have divided the section or moved the index of the second one.
-  const later = !added || b.section < a.section ? b : b.section > a.section ? {section: b.section+1, t: b.t} :
-    b.t > a.t ? {section: b.section+1, t: (b.t-a.t)/(1-a.t)} : {section: b.section, t: b.t/a.t};
-  const second = mark(first.plan, later), marked = second.plan;
-  if (first.id === second.id) return null;
-  const n = marked.nodes.length, i = marked.nodes.findIndex(p => p.id === first.id), j = marked.nodes.findIndex(p => p.id === second.id);
-  // Points left on the road, from the end of the cut round to its beginning.
-  const kept = new Set<number>();
-  if (lap) for (let k = j; ; k = (k+1)%n) { kept.add(k); if (k === i) break; }
-  else marked.nodes.forEach((_, k) => { if (k <= i && i > 0 || k >= j && j < n-1) kept.add(k); });
-  if (kept.size < 2) return null;
-  const closed = lap && join && kept.size >= 3;
-  if (lap && join && !closed) return null;
-  const order = lap && !join ? [...kept] : [...kept].sort((x, y) => x-y);
-  // The cut section belongs to its first point. The point itself stays.
-  const nodes = order.map(k => k === i ? {...marked.nodes[k], curve: {kind: "auto" as const}} : marked.nodes[k]);
-  const ids = new Set(nodes.map(p => p.id));
-  let result: Layout = {...marked, closed, nodes, datum: marked.datum !== undefined && ids.has(marked.datum) ? marked.datum : undefined,
-    levels: marked.levels.filter(k => ids.has(k.node) && !(k.node === first.id && k.t))};
-  // An open end without a height falls to zero, and a new neighbour changes the slope. Pin the height the road had there.
-  if (plan.levels.length) for (const [id, h] of [[first.id, start], [second.id, end]] as const) {
-    const k = result.nodes.findIndex(p => p.id === id);
-    if (k >= 0) result = setLevel(result, k, 0, h);
+/** Take a section out of the road. In the middle of a route a gap stays, at an end the route gets shorter, and a lap opens into
+ * a route that starts behind the missing section. The rest of the road keeps its place, shape and height. Pure. */
+export function drop(plan: Layout, i: number): Layout {
+  const road = trace(plan), heights = profile(plan, road), part = road.sections[i], j = next(plan, i);
+  const {id} = plan.nodes[i], end = plan.nodes[j].id;
+  const beside = [before(plan, i), j];
+  let nodes = plan.nodes.map((node, k): Knot => {
+    if (k === i) return {...without(node, "edges"), curve: {kind: "auto"}, gap: true};
+    // An automatic neighbour would bend towards its new neighbour.
+    return beside.includes(k) && node.curve.kind === "auto" && road.sections[k] ? {...node, curve: handles(road.sections[k])} : node;
+  });
+  if (isLap(plan)) nodes = [...nodes.slice(j), ...nodes.slice(0, j)];
+  let result: Layout = {...plan, closed: false, nodes, levels: plan.levels.filter(k => !(k.node === id && k.t))};
+  // An open end without a height falls to zero. Pin the height the road had there.
+  if (plan.levels.length) for (const [node, s] of [[id, part.s], [end, part.s+part.length]] as const) {
+    result = setLevel(result, result.nodes.findIndex(p => p.id === node), 0, heights.at(s).height);
   }
-  return settleCorners(result);
+  return settle(tidy(result));
+}
+
+/** The arc of two radii that two smoothly joined arcs came from. One of them may hold the join already. Null for a single circle
+ * and for more than two. Pure. */
+function rejoined(a: Section, b: Section): {curve: Curve; t: number} | null {
+  const from = curveAt(a, 0), leave = curveAt(a, 1), arrive = curveAt(b, 0), to = curveAt(b, 1);
+  // An arc between two fixed neighbours can still be one circle. Its join means nothing then.
+  const joinOf = (g: Section) => "join" in g && Math.abs(curveAt(g, 0).radius/curveAt(g, 1).radius-1) > 1e-4 ? g.join : null;
+  const inside = joinOf(a) ?? joinOf(b);
+  if (!inside && Math.abs(leave.radius/arrive.radius-1) < 1e-4 || dot(leave.direction, arrive.direction) < .9999) return null;
+  const join = inside ?? a.b;
+  // Both tangents of a circle have the same length. It follows from the chord and the angle beside it.
+  const tangent = (chord: Vec, direction: Vec) => dot(chord, chord)/2/dot(chord, direction);
+  const ratio = tangent(minus(join, a.a), from.direction)/tangent(minus(b.b, join), to.direction);
+  if (!(ratio > 1e-6) || !(ratio < 1e6)) return null;
+  const ends: [Vec, Vec] = [from.direction, to.direction], whole = biarc(a.a, b.b, ...ends, ratio);
+  const t = a.length/(a.length+b.length);
+  // Three different radii do not fit into two.
+  const checks = [[point(whole, t), a.b], [point(whole, t/2), point(a, .5)], [point(whole, (1+t)/2), point(b, .5)]];
+  if (checks.some(([p, q]) => distance(p, q) > SAME)) return null;
+  const sweep = sweepOf(whole);
+  return {curve: {kind: "arc", sweep: (sweep < 0 ? -1 : 1)*Math.min(330, Math.max(1, Math.abs(sweep))), fit: {ratio, ends, pulled: true}}, t};
+}
+
+/** One curve for two that follow each other, and where on it they met. A section that was cut gets its old curve back. Any other
+ * pair keeps the direction at both ends. Pure. */
+function joined(a: Section, b: Section, first: Curve, second: Curve): {curve: Curve; t: number} {
+  if (first.kind === "line" && second.kind === "line" && Math.abs(angle(minus(a.b, a.a), minus(b.b, b.a))) < .1) {
+    return {curve: first, t: a.length/(a.length+b.length)};
+  }
+  if (first.kind === "arc" && second.kind === "arc" && !("c" in a) && !("c" in b)) {
+    const whole = rejoined(a, b);
+    if (whole) return whole;
+  }
+  if ((first.kind === "arc" || first.kind === "spiral") && first.kind === second.kind) {
+    const sweep = first.sweep+second.sweep, ratio = "ratio" in first ? first.ratio : 1, other = "ratio" in second ? second.ratio : 1;
+    if (first.sweep*second.sweep > 0 && Math.abs(sweep) <= 330 && Math.abs(ratio-other) < 1e-6) {
+      const t = first.sweep/sweep;
+      if (distance(point(spiral(a.a, b.b, sweep, ratio), t), a.b) < SAME) return {curve: first.kind === "arc" ? {kind: "arc", sweep, ...first.fit && {fit: {ratio: 1}}} : {...first, sweep}, t};
+    }
+  }
+  // Undo a subdivision of a cubic: the handles at the joint divide in the same ratio as the curve did.
+  const out = handles(a), back = handles(b), left = norm(out.in), right = norm(back.out);
+  const t = Math.min(.95, Math.max(.05, left/(left+right || 1)));
+  return {curve: {kind: "bezier", out: mul(out.out, 1/t), in: mul(back.in, 1/(1-t))}, t};
+}
+
+/** Join the two sections that meet at a point. Pure. */
+function fuse(plan: Layout, i: number): Layout {
+  const road = trace(plan), k = before(plan, i), first = plan.nodes[k], point = plan.nodes[i];
+  const {curve, t} = joined(road.sections[k], road.sections[i], first.curve, point.curve);
+  const levels = plan.levels.map(key => key.node === point.id ? {...key, node: first.id, t: t+key.t*(1-t)} :
+    key.node === first.id && key.t ? {...key, t: key.t*t} : key);
+  const nodes = plan.nodes.map((node, n) => n === k ? {...node, curve} : node).filter((_, n) => n !== i);
+  return settle({...plan, nodes, levels, datum: plan.datum === point.id ? undefined : plan.datum});
+}
+
+/** What Merge would join here: a gap to close, or the point between two sections. A gap comes first, then the road ahead. Null
+ * at a corner, and where a lap would lose its third point. Pure. */
+export function mergeable(plan: Layout, at: {section: number} | {point: number}): {gap: number} | {joint: number} | null {
+  const n = count(plan), plain = (i: number) => i >= 0 && i < n && plan.nodes[i].curve.kind !== "corner";
+  const own = "section" in at ? at.section : at.point, behind = before(plan, own), ahead = next(plan, own);
+  const near = ("section" in at ? [own, ahead, behind] : [own, behind]).filter(i => i >= 0 && i < n);
+  const gap = near.find(i => plan.nodes[i].gap);
+  if (gap !== undefined) return {gap};
+  if (isLap(plan) && plan.nodes.length < 4) return null;
+  const joints = "section" in at ? [ahead, own] : [own];
+  const joint = joints.find(i => plain(i) && plain(before(plan, i)));
+  return joint === undefined ? null : {joint};
+}
+
+/** Join neighbouring sections into one, or lay new road across a gap. Null where nothing can be joined. The number is the
+ * resulting section. Pure. */
+export function merge(plan: Layout, at: {section: number} | {point: number}): {plan: Layout; section: number} | null {
+  const found = mergeable(plan, at);
+  if (!found) return null;
+  if ("gap" in found) {
+    const nodes = plan.nodes.map((node, i) => i === found.gap ? without(node, "gap") : node);
+    return {plan: settle({...plan, nodes}), section: found.gap};
+  }
+  const {id} = plan.nodes[before(plan, found.joint)], result = fuse(plan, found.joint);
+  return {plan: result, section: result.nodes.findIndex(p => p.id === id)};
 }

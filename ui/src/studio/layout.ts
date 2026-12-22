@@ -1,5 +1,5 @@
-import {angle, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepThrough, unit,
-  type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
+import {angle, biarc, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
+  type Biarc, type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
 import {mirrored, type Edges} from "./edges";
 import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
@@ -10,6 +10,7 @@ export interface Knot extends Vec {
   width?: number;
   bank?: number;
   edges?: Edges; // beside the outgoing segment
+  gap?: true;    // the outgoing segment is missing. Its curve shows where Merge would lay the road
 }
 /** Anchor to the section's stable start ID, so editing earlier corners never moves this mark to a different bend. */
 export interface Level {node: number; t: number; h: number}
@@ -54,7 +55,7 @@ export function explicit(shape: Curve, a: Vec, b: Vec): Geometry | null {
       const turn = cornerTurn(a, shape.at, b);
       return Math.abs(turn) < .01 ? straight(a, b) : spiral(a, b, turn, 1);
     }
-    case "arc": return spiral(a, b, shape.sweep, 1);
+    case "arc": return shape.fit?.ends ? biarc(a, b, ...shape.fit.ends, shape.fit.ratio) : spiral(a, b, shape.sweep, 1);
     case "spiral": return spiral(a, b, shape.sweep, shape.ratio);
     case "bezier": return {a, b, c: plus(a, shape.out), d: plus(b, shape.in)};
     case "line": return straight(a, b);
@@ -135,7 +136,7 @@ export function dissolve(plan: Layout, i: number): Layout {
   if (from < 0) return plan;
   const to = next(plan, from), a = plan.nodes[from], b = plan.nodes[to];
   if (a.curve.kind !== "corner") return plan;
-  const point: Knot = {...a, ...a.curve.at, curve: b.curve, edges: b.edges};
+  const point: Knot = {...a, ...a.curve.at, curve: b.curve, edges: b.edges, gap: b.gap};
   // Across the timing line the merged point takes the place of the first one.
   const nodes = plan.nodes.map((node, k) => k === Math.min(from, to) ? point : node);
   nodes.splice(Math.max(from, to), 1);
@@ -174,7 +175,7 @@ export function dragCurve(plan: Layout, i: number, t: number, delta: Vec, linked
   if (shape.kind === "spiral" || shape.kind === "arc") {
     const ratio = shape.kind==="arc" ? 1 : shape.ratio;
     const sweep = sweepThrough(g.a,g.b,plus(point(g,t),delta),ratio,t,shape.sweep);
-    return applyCurve(plan, i, {...shape, sweep});
+    return applyCurve(plan, i, shape.kind === "arc" ? {kind: "arc", sweep, ...shape.fit && {fit: {ratio: 1}}} : {...shape, sweep});
   }
   const u = clamp(t, .08, .92), v = 1-u;
   const left = 3*v*v*u, end = 3*v*u*u, total = left*left + end*end;
@@ -208,6 +209,20 @@ export function crossSection(plan: TrackShape, i: number, t: number) {
     bank: (a.bank ?? 0)*(1-u) + (b.bank ?? 0)*u};
 }
 
+/** Curves of the two pieces of a two-radius arc. The piece with the join keeps two radii. Null where a remaining piece turns too
+ * little for the ratio of its tangents, which is only possible in a loop of two large circles. Pure. */
+function splitArc(g: Biarc, t: number, ends: [Vec, Vec]): [Curve, Curve] | null {
+  const plain = (sweep: number): Curve => ({kind: "arc", sweep, fit: {ratio: 1}});
+  const one = sweepOf(g.first), two = sweepOf(g.second), {direction} = curveAt(g, t);
+  if (Math.abs(t-g.at) < 1e-6) return [plain(one), plain(two)];
+  const tangent = (part: {arm: Vec}, sweep: number) => norm(part.arm)*Math.tan(Math.abs(sweep)*Math.PI/360);
+  const early = t < g.at, u = early ? t/g.at : (t-g.at)/(1-g.at);
+  const ratio = early ? tangent(g.first, one*(1-u))/tangent(g.second, two) : tangent(g.first, one)/tangent(g.second, two*u);
+  if (!(ratio > 0) || !Number.isFinite(ratio)) return null;
+  return early ? [plain(one*u), {kind: "arc", sweep: one*(1-u)+two, fit: {ratio, ends: [direction, ends[1]], pulled: true}}] :
+    [{kind: "arc", sweep: one+two*u, fit: {ratio, ends: [ends[0], direction], pulled: true}}, plain(two*(1-u))];
+}
+
 /** Cut the selected span in place, using de Casteljau subdivision for cubic sections. Pure. */
 export function split(plan: Layout, i: number, t: number): Layout {
   if (t <= 0 || t >= 1) return plan;
@@ -215,6 +230,11 @@ export function split(plan: Layout, i: number, t: number): Layout {
   const a = plan.nodes[i], b = plan.nodes[next(plan, i)];
   const shape: Curve = a.curve.kind === "corner" ? {kind: "arc", sweep: cornerTurn(a, a.curve.at, b)} : a.curve;
   let left: Curve = shape, end: Curve = shape;
+  if ("join" in section && shape.kind === "arc" && shape.fit?.ends) {
+    const parts = splitArc(section, t, shape.fit.ends);
+    if (!parts) return split(plan, i, section.at);
+    [left, end] = parts;
+  } else
   if (shape.kind === "arc" || shape.kind === "spiral") {
     left = {...shape, sweep: shape.sweep*t};
     end = {...shape, sweep: shape.sweep*(1-t)};
@@ -251,10 +271,37 @@ export function remove(plan: Layout, i: number): Layout {
       if (merging) levels.push({...k, t:k.t*cut});
     } else levels.push(k);
   }
-  if (previous >= 0) nodes[previous] = {...nodes[previous], curve:{kind:"auto"}};
+  const gap = nodes[previous]?.gap || sections[i] && nodes[i].gap;
+  if (previous >= 0) nodes[previous] = {...nodes[previous], curve:{kind:"auto"}, ...gap && {gap}};
   const datum = nodes[i].id===plan.datum ? undefined : plan.datum;
   nodes.splice(i, 1);
-  return {...plan, nodes, levels, datum};
+  return tidy({...plan, nodes, levels, datum});
+}
+
+/** A copy of the point without one of its optional values. Pure. */
+export function without(node: Knot, key: "edges" | "gap"): Knot {
+  const copy = {...node};
+  delete copy[key];
+  return copy;
+}
+
+/** Combine gaps that meet, and let a route begin and end with road. Points without any road go. Pure. */
+export function tidy(plan: Layout): Layout {
+  if (!plan.nodes.some(p => p.gap)) return plan;
+  const lap = isLap(plan);
+  let nodes = plan.nodes.filter((p, i) => {
+    const before = plan.nodes[i ? i-1 : lap ? plan.nodes.length-1 : -1];
+    return !(p.gap && before?.gap && (lap || i < plan.nodes.length-1));
+  });
+  if (!lap) {
+    while (nodes.length > 1 && nodes[0].gap) nodes = nodes.slice(1);
+    while (nodes.length > 1 && nodes.at(-2)!.gap) nodes = nodes.slice(0, -1);
+    if (nodes.length === 1) nodes = [];
+    // The last point starts no section until the route is closed. That is new road then.
+    nodes = nodes.map((p, i) => p.gap && i === nodes.length-1 ? without(p, "gap") : p);
+  }
+  const ids = new Set(nodes.map(p => p.id));
+  return {...plan, nodes, levels: plan.levels.filter(k => ids.has(k.node)), datum: ids.has(plan.datum!) ? plan.datum : undefined};
 }
 
 /** Rotate the lap ordering, leaving all section IDs in place. Pure. */
@@ -267,7 +314,11 @@ export function setStart(plan: Layout, i: number) {
 function reversed(curve: Curve): Curve {
   switch (curve.kind) {
     case "auto": case "line": case "corner": return curve;
-    case "arc": return {...curve, sweep: -curve.sweep};
+    case "arc": {
+      const {fit} = curve;
+      return {...curve, sweep: -curve.sweep, ...fit && {fit: {...fit, ratio: 1/fit.ratio,
+        ...fit.ends && {ends: [mul(fit.ends[1], -1), mul(fit.ends[0], -1)] as [Vec, Vec]}}}};
+    }
     case "spiral": return {...curve, sweep: -curve.sweep, ratio: 1/curve.ratio};
     case "bezier": return {kind:"bezier", out: curve.in, in: curve.out};
   }
@@ -277,7 +328,7 @@ function reversed(curve: Curve): Curve {
 export function reverse(plan: Layout): Layout {
   const nodes = plan.nodes.map((p, i) => {
     const before = plan.nodes[(i+plan.nodes.length-1)%plan.nodes.length];
-    return {...p, bank: p.bank && -p.bank, curve: reversed(before.curve), edges: mirrored(before.edges)};
+    return {...p, bank: p.bank && -p.bank, curve: reversed(before.curve), edges: mirrored(before.edges), gap: before.gap};
   }).reverse();
   if (isLap(plan)) nodes.unshift(nodes.pop()!);
   const levels = plan.levels.map(k => {

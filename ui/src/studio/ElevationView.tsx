@@ -110,6 +110,8 @@ function Chart({model}: {model: Studio}) {
           <stop offset="1" stopColor="var(--height-high)"/>
         </linearGradient>}
       </defs>
+      {model.missing.map(i=>road.sections[i]).map(({s,length})=><rect key={s} className={styles.gap} data-testid="studio-elevation-gap"
+        x={x(s)} y={top} width={x(length)-left} height={h}/>)}
       {part && <rect className={styles.span} x={x(part.s)} y={top} width={x(part.length)-left} height={h}/>}
       {rows.map(v=><g key={v} className={styles.tick}>
         <line x1={left} y1={y(v)} x2={left+w} y2={y(v)} opacity={v===0 ? 1 : .46}/>

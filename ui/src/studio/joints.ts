@@ -1,9 +1,10 @@
+import {fitArc, settle} from "./arcs";
 import {angle, curveAt, minus, mul, norm, type Curve, type Route} from "./curves";
 import {applyCurve, count, handles, isLap, next, trace, type Layout, type TrackShape} from "./layout";
 import {profile} from "./profile";
 import {ribbon, type Ribbon} from "./road";
 
-export type Problem = {kind: "kink"; point: number} | {kind: "fold"; section: number};
+export type Problem = {kind: "gap"; section: number} | {kind: "kink"; point: number} | {kind: "fold"; section: number};
 // One degree is a step of 17 cm in ten metres. A driver feels more than that in the steering.
 const KINK = 1;
 
@@ -15,14 +16,15 @@ export function jointAngle(plan: TrackShape, i: number, road: Route = trace(plan
   return before && after ? angle(curveAt(before, 1).direction, curveAt(after, 0).direction) : 0;
 }
 
-/** Points where the road changes direction without a curve. Pure. */
+/** Points where the road changes direction without a curve. The ends of a gap do not count. Pure. */
 export function kinks(plan: TrackShape, road: Route = trace(plan)) {
-  return plan.nodes.map((_, i) => i).filter(i => Math.abs(jointAngle(plan, i, road)) > KINK);
+  return plan.nodes.map((_, i) => i).filter(i => !plan.nodes[i].gap && !plan.nodes[previous(plan, i)]?.gap && Math.abs(jointAngle(plan, i, road)) > KINK);
 }
 
 /** Everything the author should look at, in driving order within each kind. A fold that a kink causes is not repeated. Pure. */
 export function problems(plan: TrackShape, road: Route, surface: Ribbon): Problem[] {
-  return [...kinks(plan, road).map(point => ({kind: "kink" as const, point})),
+  return [...road.sections.flatMap((_, section) => plan.nodes[section].gap ? [{kind: "gap" as const, section}] : []),
+    ...kinks(plan, road).map(point => ({kind: "kink" as const, point})),
     ...surface.parts.flatMap(({folds}, section) => folds ? [{kind: "fold" as const, section}] : [])];
 }
 
@@ -31,7 +33,7 @@ function troubles(plan: Layout) {
   return problems(plan, road, ribbon(plan, road, profile(plan, road)));
 }
 
-/** Make the road continue through a point. First turn a neighbouring arc, then bend the longer section. Each suggestion must
+/** Make the road continue through a point. A neighbouring arc adapts first, otherwise the longer section bends. Each suggestion must
  * solve this joint without causing a new problem. Null where neither works. Pure. */
 export function smoothJoint(plan: Layout, i: number): Layout | null {
   const road = trace(plan), k = previous(plan, i);
@@ -39,19 +41,12 @@ export function smoothJoint(plan: Layout, i: number): Layout | null {
   const before = road.sections[k], after = road.sections[i];
   const incoming = curveAt(before, 1).direction, outgoing = curveAt(after, 0).direction;
   const drafts: Layout[] = [];
-  function turn(section: number, sweep: number) {
-    if (plan.nodes[section].curve.kind === "arc" && Math.abs(sweep) >= 1 && Math.abs(sweep) <= 330) {
-      drafts.push(applyCurve(plan, section, {kind: "arc", sweep}));
-    }
-  }
-  // A circle leaves its chord by half the turn at both ends.
-  turn(i, 2*angle(incoming, minus(after.b, after.a)));
-  turn(k, 2*angle(minus(before.b, before.a), outgoing));
+  for (const section of [i, k]) if (plan.nodes[section].curve.kind === "arc") drafts.push(settle(fitArc(plan, section)));
   const bend = (section: number) => {
     if (plan.nodes[section].curve.kind === "corner") return;
     const curve = handles(road.sections[section]);
     const shape: Curve = section === i ? {...curve, out: mul(incoming, norm(curve.out))} : {...curve, in: mul(outgoing, -norm(curve.in))};
-    drafts.push(applyCurve(plan, section, shape));
+    drafts.push(settle(applyCurve(plan, section, shape)));
   };
   for (const section of before.length >= after.length ? [k, i] : [i, k]) bend(section);
   const old = troubles(plan).length;

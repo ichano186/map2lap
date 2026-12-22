@@ -7,7 +7,7 @@ import {add, blank, patch, trace, type Layout} from "./layout";
 import {DEFAULT_TERRAIN, worldDefaults} from "./landscape";
 import {profile} from "./profile";
 import {ribbon} from "./road";
-import {edgeStrips} from "./roadEdges";
+import {edgeShoulder, edgeStrips, edgeWidth} from "./roadEdges";
 import {terrainSampler} from "./scenery";
 import {shapeTerrain, terrainSites} from "./terrain";
 
@@ -39,6 +39,48 @@ test("a strip without a design has the entered surface and width and grows out o
   expect(at(300, -11)).toBeCloseTo(0, 5);
   expect(sites.outside(300, -11).d).toBeLessThan(0);
   expect(sites.outside(300, 11).d).toBeGreaterThan(5);
+});
+
+const span = (part: {position: Float32Array; indices: Uint32Array}, from: number, to: number) => {
+  const z = [...part.indices].filter(i => part.position[3*i] > from && part.position[3*i] < to).map(i => -5-part.position[3*i+2]);
+  return [Math.min(...z), Math.max(...z)];
+};
+
+test("an asphalt shoulder lies between the road and the runoff", () => {
+  const plan = edged({shoulder: 2, surface: "gravel", width: 12}), {rows, names, shell} = build(plan);
+  expect(names).toEqual(["shoulder_left", "gravel_left"]);
+  expect(shell("shoulder_left")!.surface).toBe("road");
+  const reach = (name: string) => shell(name)!.parts.map(p => span(p, 290, 310)).filter(v => Number.isFinite(v[0]));
+  expect(reach("shoulder_left")[0]).toEqual([expect.closeTo(0, 4), expect.closeTo(2, 4)]);
+  expect([Math.min(...reach("gravel_left").map(v => v[0])), Math.max(...reach("gravel_left").map(v => v[1]))])
+    .toEqual([expect.closeTo(2, 4), expect.closeTo(14, 4)]);
+  // Both together run out at 1:3, the shoulder first.
+  for (const r of rows(0)) {
+    const inside = Math.max(0, Math.min(r.s-200, 400-r.s))/3;
+    expect(r.rim).toBeCloseTo(Math.min(14, inside), 2);
+    expect(r.shoulder).toBeCloseTo(Math.min(2, inside), 2);
+  }
+  expect([edgeShoulder(plan, 1, "left"), edgeWidth(plan, 1, "left")]).toEqual([2, 12]);
+  const [strip] = edgeStrips(surfaceOf(plan)), k = strip.outer.findIndex(p => p.x >= 300);
+  expect([strip.inner[k].y-strip.shoulder[k].y, strip.inner[k].y-strip.outer[k].y]).toEqual([expect.closeTo(2, 3), expect.closeTo(14, 3)]);
+});
+
+test("a shoulder alone needs no runoff, and a kerb may be wider than the shoulder", () => {
+  const alone = build(edged({shoulder: 3}));
+  expect(alone.names).toEqual(["shoulder_left"]);
+  expect(alone.rows(0).find(r => r.s >= 300)!.outer).toBeCloseTo(3, 5);
+  const {shell} = build(edged({shoulder: .5, surface: "grass", width: 5, kerb: true}));
+  const edge = (name: string) => shell(name)!.parts.map(p => span(p, 290, 310)).filter(v => Number.isFinite(v[0]));
+  expect(Math.max(...edge("kerb_left").map(v => v[1]))).toBeCloseTo(.8, 4);
+  expect(Math.min(...edge("grass_left").map(v => v[0]))).toBeCloseTo(.8, 4);
+});
+
+test("a design keeps its own shoulder until one is entered", () => {
+  const own = edged({surface: "gravel", width: 12}), plan = {...own, fastDesign: designed("alpine")};
+  expect([edgeShoulder(plan, 1, "left"), edgeWidth({...plan, nodes: road.nodes}, 1, "left")]).toEqual([1.8, 12]);
+  expect(build(own, designed("alpine")).rows(0).find(r => r.s >= 300)!.rim).toBeCloseTo(13.8, 2);
+  const none = build(edged({shoulder: 0}), designed("alpine")).rows(0).find(r => r.s >= 300)!;
+  expect([none.shoulder, none.rim]).toEqual([0, expect.closeTo(12, 2)]);
 });
 
 test("nothing changes on a road without entered edges", () => {
@@ -109,7 +151,7 @@ test("City and Space widen their deck by an entered surface without a hole", () 
   for (const world of ["city", "space"] as const) {
     const {rows, names} = build(edged({width: 12}), designed(world));
     expect(names).toContain("asphalt_left");
-    expect(rows(0).find(r => r.s >= 300)!.rim).toBeCloseTo(12, 1);
+    expect(rows(0).find(r => r.s >= 300)!.rim).toBeCloseTo(13.8, 1);
     expect(rows(0)[0].rim).toBeCloseTo(1.8, 5);
   }
 });

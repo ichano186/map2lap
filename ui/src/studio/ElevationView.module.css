@@ -16,6 +16,7 @@
 .tick line { stroke: var(--line); }
 .profile { stroke: var(--accent); stroke-width: 2.4; fill: none; }
 .span { fill: var(--accent); opacity: .08; }
+.gap { fill: var(--warn); opacity: .14; }
 .mark { cursor: grab; }
 .handle { stroke: var(--accent); stroke-width: 2.4; fill: var(--panel); pointer-events: none; }
 .handle[data-selected=true], .mark:hover .handle { fill: var(--accent); stroke: var(--panel); }

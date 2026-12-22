@@ -54,7 +54,9 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
       maxGrade = Math.max(maxGrade,Math.abs(grade));
       return row;
     });
-    return {rows, radius, folds, tooTight:tight, edges:plan.nodes[i].edges};
+    // The rows of a gap keep the course and its heights continuous. Nothing is drawn or reported there.
+    if (plan.nodes[i].gap) return {rows, radius, folds:false, tooTight:false, edges:undefined, gap:true};
+    return {rows, radius, folds, tooTight:tight, edges:plan.nodes[i].edges, gap:false};
   });
   return {parts,length,maxGrade,plan,road};
 }

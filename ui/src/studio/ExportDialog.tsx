@@ -74,7 +74,7 @@ function useExport(onInstalled:()=>void) {
 export interface Installation {acReady:boolean; onInstalled:()=>void}
 
 export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Installation) {
-  const {plan,road,surface,closed,controls}=model;
+  const {plan,road,surface,closed,controls,missing}=model;
   const dialog=useRef<HTMLDialogElement>(null), title=useId();
   const [format,setFormat]=useState<ExportJob["format"]>("ac");
   const [mode,setMode]=useStored("map2lap.studio.install","on",["on","off"] as const);
@@ -83,8 +83,8 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
   const world=SONG_DESIGNS.find(name=>designKey(name)===plan.fastDesign?.world);
   const action=direct ? "Install track" : ac ? "Download ZIP" : "Download GLB";
   return <>
-    <button className={styles.trigger} type="button" aria-haspopup="dialog" disabled={!road.length || busy}
-      title={road.length ? "Export track" : "Draw a road to enable export"} onClick={()=>dialog.current?.showModal()}>
+    <button className={styles.trigger} type="button" aria-haspopup="dialog" disabled={!road.length || !!missing.length || busy}
+      title={!road.length ? "Draw a road to enable export" : missing.length ? "Close the gap in the road with Merge to enable export" : "Export track"} onClick={()=>dialog.current?.showModal()}>
       <Icon name="export"/>Export
     </button>
     {createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={title} closedby="any">

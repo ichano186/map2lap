@@ -24,7 +24,7 @@ export function StudioViewPanel({model,preview,collapse}: {model:Studio; preview
         <Icon name="panelClose" size={18}/>
       </button>
     </div>
-    <Seg choices={views} value={preview ? "3d" : "plan"} disabledChoice={road.length ? undefined : "3d"}
+    <Seg choices={views} value={preview ? "3d" : "plan"}
       onChoose={v=>model.setPreview3D(v==="3d")}/>
     <div className={styles.options}>
       <div className={styles.row} title="Colour the road and profile by elevation">
@@ -51,9 +51,9 @@ export function StudioViewPanel({model,preview,collapse}: {model:Studio; preview
     <section className={styles.section} aria-label="Track statistics">
       <h3>Track</h3>
       <dl className={styles.stats}>
-        <dt>Length</dt><dd>{metres(surface.length)}</dd>
+        <dt>Length</dt><dd>{metres(surface.parts.reduce((sum,{gap,rows})=>gap ? sum : sum+rows.at(-1)!.s-rows[0].s,0))}</dd>
         <dt>Points</dt><dd>{pointNumber(plan,plan.nodes.length)-1}</dd>
-        <dt>Sections</dt><dd>{road.sections.length}</dd>
+        <dt>Sections</dt><dd>{road.sections.length-model.missing.length}</dd>
         <dt>Width</dt><dd>{format(narrow)}{wide!==narrow && "–"+format(wide)} m</dd>
       </dl>
     </section>

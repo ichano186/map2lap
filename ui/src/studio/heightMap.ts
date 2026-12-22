@@ -31,7 +31,8 @@ export function heightBands(surface: Ribbon, {low,high}: HeightRange) {
   const steps = 64;
   const paths = Array.from({length:steps+1},()=>"");
   const shade = (row:Row) => clamp((row.h-low.h)/(high.h-low.h),0,1)*steps;
-  for (const {rows} of surface.parts) {
+  for (const {rows,gap} of surface.parts) {
+    if (gap) continue;
     let band = Math.round(shade(rows[0]));
     let left = [coords(rows[0].left)], right = [coords(rows[0].right)];
     const finish = () => { paths[band]+="M"+left.join(" ")+" "+right.reverse().join(" ")+"Z"; };

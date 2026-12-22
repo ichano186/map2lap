@@ -21,18 +21,29 @@ and keeps them in memory for the page lifetime. Drawing, switching designs, prev
 AC ZIP then work with the connection closed. A page reload needs the local app again. Direct installation
 sends the finished ZIP to the local app so it can write to the game's tracks directory.
 
-## Layout bar
+## Layout tools
 
-As in the Editor, the left panel has the tools: drawing, the shape of a section, curve or corner at a point, and their exact values.
-`LayoutBar.tsx` adds sizes, repairs and quick actions for the current selection at the bottom middle of the plan and the 3D view.
-It is hidden while nothing is selected.
-`useShortcuts.ts` gives each control on show its key, which the button names: V, P, H and C take up a tool, the digits choose a
-shape. As in the Editor, the wheel turns the values of the bar while Shift, Ctrl or Alt is held. One turn is one undo step.
+The left panel holds every tool and setting in groups that always keep their place. A group that does not fit the selection is
+switched off, never hidden. **Draw** has the tools Select, Move, Points, Freehand and Cut beside the actions Merge and Delete.
+`LayoutBar.tsx` repeats sizes, repairs and quick actions for the current selection at the bottom middle of both views.
+`useShortcuts.ts` gives each control its key, which the button names. As in the Editor, the wheel turns the values of the bar
+while Shift, Ctrl or Alt is held: length or radius, width and banking. Ctrl and Alt together turn the runoff of the side chosen in
+**Road edges**. One turn is one undo step.
 **Select** is the resting tool as soon as a road exists: a click on empty ground clears the selection and a drag moves the plan. Only
 **Points** and **Freehand** draw. A section's width and banking set both of its ends, so its neighbours taper to their own values.
-While **Road edges** is open for a side, Shift with the wheel turns the width of that runoff instead of the section's length or radius.
-`joints.ts` lists the problems: a joint that turns by more than one degree without a curve, and a bend tighter than half the road
-width. The button above the plan visits them in turn and the bar offers the repairs. Problems never block saving or export.
+
+- **Cut** divides a section at the click and selects the piece between the last two cuts. The road keeps its shape.
+- **Delete** takes the selected section out. In the middle of a route a gap stays, at an end the route gets shorter, and a lap opens
+  into a route that starts behind the missing section. The rest of the road stays where it is.
+- **Merge** joins the selected section with the next one, or the two sections at the selected point. Beside a gap it lays new road.
+  The dashed line in the plan already shows its course.
+- `joints.ts` lists the problems: a gap, a joint that turns by more than one degree without a curve, and a bend tighter than half the
+  road width. The button above the view visits them in turn and the bar offers the repairs. Only a gap blocks the export.
+
+`usePlanGesture.ts` runs every tool in both views. A view supplies a `Space`, which turns pixels into metres. In the plan that is the
+SVG scale. In 3D `StudioPreview.tsx` moves the pointer on a level plane at the height of whatever it grabbed, finds the road by ray and
+draws points, handles and the edges of the selected section over the canvas (`PlanMarks.tsx`). New points lie at height zero. A tool
+takes its press before the camera controls see it. Clicks and every other drag stay with the camera, and the held wheel always turns it.
 
 ## Geometry
 
@@ -43,12 +54,21 @@ width. The button above the plan visits them in turn and the bar offers the repa
   right. A spiral stores the radius multiplier per 90 degrees, inverted for a tightening bend.
 - A corner is a section of its own with two points, so heights, banking and export treat it like any other. Its curve
   stores `at`, where the legs meet, and the radius of the inside road edge. `corners.ts` works out both ends.
-  `useStudio.change` settles all corners after every edit, whichever tool made it. Short legs reduce the radius in use and
+  Short legs reduce the radius in use and
   keep the requested one for later. The plan shows one point, and either end stands for the whole corner.
-- `cut.ts` removes the road between two marks. It pins the heights on both sides first. A route is shortened or joined, since
-  a project is one unbroken chain of points. A lap can also be opened and then starts behind the cut.
+- `cut.ts` divides, deletes and joins sections. A project is one chain of points, so a gap is a section with the `gap` mark. It keeps
+  its place in the numbering, course and profile, and `road.ts` passes the mark on so that no view draws road there. Delete freezes
+  automatic neighbours and pins the heights at both ends. `tidy` joins gaps that meet and removes those at the ends of a route.
+  Merge restores the curve of a section that was cut. Any other pair becomes one Bézier with the same directions at both ends.
+  With terrain or a design on, the ground and scenery still follow the missing stretch until it is closed.
+- `arcs.ts` fits an arc to its neighbours, which keep their shape. An automatic neighbour, a gap or the end of a route leaves the
+  arc free. One fixed neighbour sets the angle of a single circle. Two of them need two circles that share their direction at the
+  join (`biarc`). The split keeps the tighter radius as wide as possible until the author pulls the arc, and a pull never breaks a
+  joint. An angle entered by hand drops the fit and can leave a kink. **Smooth** or **Arc** once more brings the fit back.
+- `settle` in `arcs.ts` runs after every edit, whichever tool made it. It puts corners back on their legs and arcs back to their
+  neighbours, so the saved curve holds the directions it needs and draws without looking at the rest of the plan.
 - `sizes.ts` gives a straight its length and an arc or spiral its radius by moving the section's end point. `smoothJoint`
-  first turns an adjoining arc and otherwise bends the longer section. It rejects a repair that causes a new problem.
+  first fits an adjoining arc and otherwise bends the longer section. It rejects a repair that causes a new problem.
 - `profile.ts` anchors height keys to a knot ID and a fraction of its outgoing curve parameter. The graph uses horizontal
   distance. Splitting and reversing remap keys. Moving the lap start keeps the original zero-height datum in place.
   The profile wraps across the timing line with matching grade. Resetting elevation sets all authored heights to zero
@@ -70,16 +90,17 @@ width. The button above the plan visits them in turn and the bar offers the repa
 
 ## Road edges
 
-A section can hold `edges` for its left and right side: a surface, a width from the road edge, a kerb and a barrier. `edges.ts`
-owns these values. A missing one is automatic: a design with generated terrain supplies its own, any other track has none.
+A section can hold `edges` for its left and right side: an asphalt shoulder directly beside the road, the runoff behind it with a
+surface and a width, a kerb and a barrier. `edges.ts` owns these values. A missing one is automatic: a design with generated terrain supplies its own, any other track has none.
 The layout tools carry the values with their stretch of road, and Reverse swaps the sides.
 
 - `roadBoundary` hands the entered edges to `vergePlan.ts` per stretch between two rows. At a joint the narrower strip applies, so a
-  wider one grows at 1:3 inside its own section. Terrain, plan and export all use these rows.
+  wider one grows at 1:3 inside its own section, the shoulder first. This 1:3 holds for shoulder and runoff together. Terrain, plan and export all use these rows.
 - `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands and marks in
   red where the entered width does not fit. That is not the taper, but a lack of room beside another leg or inside a bend.
-- An entered surface starts at the road or its kerb and covers the whole strip. It uses the design's own ground where that suits the
-  name, otherwise the Alpine scans. City and Space decks widen to the entered width.
+- The automatic shoulder is 1.8 m in a design and none elsewhere. An entered surface starts behind the shoulder, or behind the kerb
+  where that is wider. It uses the design's own ground where that suits the
+  name, otherwise the Alpine scans. City and Space decks widen by the entered runoff.
 - A kerb needs no strip. It leaves 12 m free around the start and the outside of a pit lane.
 - With guard rails in the design, a barrier is that rail at the outside. City, Favelas and Morocco keep their own wall. Everywhere else
   it is a plain concrete wall. Off removes the design's barrier on that side.

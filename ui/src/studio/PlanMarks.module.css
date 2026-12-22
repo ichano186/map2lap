@@ -1,0 +1,20 @@
+/* Points, handles and the sketched line, in the plan and over the 3D view */
+.ink { pointer-events: none; fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.ink .stroke { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 4 4; opacity: .8; }
+.ink circle { fill: var(--panel); stroke-width: 2; }
+.arms, .node { pointer-events: none; }
+.arms polyline { fill: none; stroke: var(--warn); stroke-width: 1.6; stroke-dasharray: 5 4; }
+.arms rect { stroke: var(--warn); stroke-width: 2; fill: var(--warn-soft); }
+.node { color: var(--accent); }
+.node[data-warning] { color: var(--warn); }
+.node[data-end=Start] { color: var(--ok); }
+.node[data-end=Finish] { color: var(--error); }
+.node text { font-size: 12px; font-weight: 650; paint-order: stroke; stroke-width: 5; stroke-linejoin: round;
+  stroke: var(--bg); fill: currentColor; }
+.anchor { fill: var(--panel); stroke: currentColor; stroke-width: 2.7; }
+.node[data-end] .anchor { fill: currentColor; stroke: var(--panel); stroke-width: 2; }
+.halo { stroke: currentColor; stroke-width: 1.7; fill: var(--panel); fill-opacity: .6; }
+.node:has(.hit:hover) .anchor { stroke-width: 4; }
+.hit { pointer-events: all; fill: transparent; cursor: grab; }
+.hit:active { cursor: grabbing; }
+[data-tool=cut] .hit, [data-tool=freehand] .hit { cursor: crosshair; }
