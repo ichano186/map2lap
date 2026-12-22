@@ -97,8 +97,8 @@ def headlands(pit, zones, seed):
     return result
 
 
-def tunnels(pit, zones, seed):
-    """Deck stations of mountains with a road tunnel, about one for every three kilometres: open, nearly straight and with
+def tunnels(pit, zones, seed, every=3200.):
+    """Deck stations of mountains with a road tunnel, about one for every so many metres: open, nearly straight and with
     no other leg of the road under the rock, by preference where the bay changes sides. Pure."""
     rng, deck = songorbit._random(seed, "karst/tunnels"), pit.deck
     side, plan = seaward(deck, seed), deck.centre[:, [0, 2]]
@@ -114,7 +114,7 @@ def tunnels(pit, zones, seed):
         fits.append((cost, float(s)))
     result = []
     for _, s in sorted(fits):
-        if len(result) < max(1, round(deck.distance[-1]/3200.)) and all(abs(s-t) > 1100. for t in result):
+        if len(result) < max(1, round(deck.distance[-1]/every)) and all(abs(s-t) > 1100. for t in result):
             result.append(s)
     return result
 

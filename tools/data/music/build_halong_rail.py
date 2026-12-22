@@ -16,6 +16,7 @@ import alpine_kit as kit  # noqa: E402,F401  puts the project's packages on the 
 
 ROOT = Path(__file__).resolve().parents[3]
 MUSIC = ROOT/"assets/music"
+NAME = "halong_rail"  # build_amalfi_rail.py exports its own module with this file
 STONE, WHITE, RED = (0., 1.), (1., 1.5), (1.5, 2.)  # metres from the top of the sheet
 POST, HEIGHT = .085, .86
 
@@ -105,7 +106,7 @@ def build():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     pixels = sheet()
     m = module()
-    mesh = bpy.data.meshes.new("halong_rail")
+    mesh = bpy.data.meshes.new(NAME)
     corners = np.array(m.points, float).reshape(-1, 3)
     mesh.from_pydata([(x, -z, y) for x, y, z in corners], [], np.arange(len(corners)).reshape(-1, 4).tolist())
     layer = mesh.uv_layers.new(name="UVMap")
@@ -113,12 +114,12 @@ def build():
     for polygon, smooth in zip(mesh.polygons, m.smooth):
         polygon.use_smooth = smooth
     mesh.validate()
-    image = bpy.data.images.new("halong_rail", 2048, 1024)
+    image = bpy.data.images.new(NAME, 2048, 1024)
     image.pixels.foreach_set(np.dstack((pixels, np.ones(pixels.shape[:2], "f")))[::-1].astype("f").ravel())
-    file = Path(tempfile.mkdtemp())/"halong_rail.jpg"
+    file = Path(tempfile.mkdtemp())/f"{NAME}.jpg"
     image.filepath_raw, image.file_format = str(file), "JPEG"
     image.save()
-    material = bpy.data.materials.new("halong")
+    material = bpy.data.materials.new(NAME.split("_")[0])
     material.use_nodes = True
     texture = material.node_tree.nodes.new("ShaderNodeTexImage")
     texture.image = bpy.data.images.load(str(file))
@@ -126,7 +127,7 @@ def build():
     shader.inputs["Roughness"].default_value = .85
     material.node_tree.links.new(texture.outputs[0], shader.inputs["Base Color"])
     mesh.materials.append(material)
-    obj = bpy.data.objects.new("halong_rail", mesh)
+    obj = bpy.data.objects.new(NAME, mesh)
     bpy.context.scene.collection.objects.link(obj)
     return obj
 
@@ -135,14 +136,14 @@ def main():
     obj = build()
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
-    bpy.ops.export_scene.gltf(filepath=str(MUSIC/"halong_rail.glb"), use_selection=True, export_format="GLB",
+    bpy.ops.export_scene.gltf(filepath=str(MUSIC/f"{NAME}.glb"), use_selection=True, export_format="GLB",
                               export_animations=False, export_image_format="AUTO", export_yup=True)
-    print("halong_rail", len(obj.data.polygons)*2, "triangles")
+    print(NAME, len(obj.data.polygons)*2, "triangles")
     if "--preview" in sys.argv:
         second = obj.copy()
         second.location.x = 4.
         bpy.context.scene.collection.objects.link(second)
-        kit_preview([obj, second], Path(sys.argv[sys.argv.index("--preview")+1])/"halong_rail.png")
+        kit_preview([obj, second], Path(sys.argv[sys.argv.index("--preview")+1])/f"{NAME}.png")
 
 
 def kit_preview(objs, path):

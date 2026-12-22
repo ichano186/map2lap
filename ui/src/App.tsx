@@ -78,9 +78,10 @@ const HINTS: Record<Mode | Exclude<Tab, "new">, string> = {
 
 const balanceSteps = Array.from({length: 101}, (_, i) => String(i));
 const SONG_START_HOUR = 21;
-/** Start hillside streets in afternoon light, the Alpine pass in early afternoon and the bay of Ha Long in late morning. */
+/** Start hillside streets in afternoon light, the Alpine pass in early afternoon, Ha Long in late morning and Amalfi
+ * in the last golden hour. */
 const songStartHour = (world?: string | null) =>
-  world === "morocco" || world === "favelas" ? 16 : world === "alpine" ? 13 : world === "halong" ? 11 : SONG_START_HOUR;
+  world === "morocco" || world === "favelas" ? 16 : world === "alpine" ? 13 : world === "halong" ? 11 : world === "amalfi" ? 16.5 : SONG_START_HOUR;
 
 export function App() {
   const [tab, setTab] = useStored<Tab>("map2lap.tab", "new", TABS);

@@ -219,7 +219,7 @@ class HalongTest(unittest.TestCase):
         streets = songhalong.settle(self.pit, (self.left, self.right), self.zones, self.plan, "bay")
         roles = {r[0] for r in streets.rows}
         self.assertGreater(len(streets.tunnel_lamps), 10)
-        self.assertLessEqual(roles, set(songhalongkit.models()).union(songhalongkit.BUFFALO))
+        self.assertLessEqual(roles, set(songhalongkit.KIT.models()).union(songhalongkit.BUFFALO))
         for wanted in ("junk1", "tube1", "merchant1", "float1", "sampan1", "stall1", "lamp", "pagoda", "temple", "garage1"):
             self.assertIn(wanted, roles)
         grid, level = self.grid[:3], self.plan["sea"]
@@ -239,7 +239,7 @@ class HalongTest(unittest.TestCase):
             self.assertGreater(gap[i], radius+deck.width[i]+songscenery.SHOULDER_WIDTH, role)
 
     def test_the_library_uses_only_known_paints(self):
-        for role, parts in songhalongkit.models().items():
+        for role, parts in songhalongkit.KIT.models().items():
             for key in parts:
                 self.assertTrue(key in songhalongpaint.SURFACES or key in songhalongpaint.SOLID, f"{role} {key}")
 

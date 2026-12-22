@@ -13,7 +13,7 @@ from app import studiodesign
 class StudioEffects(unittest.TestCase):
     def test_world_files_share_the_original_scripts_and_only_select_matching_effects(self):
         pack = studiodesign.bundle()
-        self.assertEqual(len(pack["worlds"]), 12)
+        self.assertEqual(len(pack["worlds"]), 13)
         scripts = {"alpine": ["alpinesky"], "space": ["moon", "forcefield"], "ice": ["moon", "flurry", "frost"],
                    "ocean": ["ocean", "drips", "flurry"], "jungle": ["moon", "fireflies"],
                    "lava": ["moon", "embers", "magma"], "desert": ["moon", "desert"],
@@ -28,7 +28,7 @@ class StudioEffects(unittest.TestCase):
                 self.assertIn("SCRIPT="+path+"\n", config)
                 self.assertEqual(files[path], (ROOT / "src/track" / path).read_bytes())
             self.assertNotIn("map2lap_soundtrack", config)
-            if world in ("alpine", "favelas", "halong", "morocco", "ocean"):
+            if world in ("alpine", "amalfi", "favelas", "halong", "morocco", "ocean"):
                 self.assertNotIn("map2lap_planets.kn5", files)
             else:
                 self.assertEqual(files["map2lap_planets.kn5"][:6], b"sc6969")

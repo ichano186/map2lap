@@ -27,7 +27,8 @@ test("draw and reshape a section with fixed ends or move the whole curve offline
   // Geometry and texture libraries must already be on hand before the first offline edit.
   const packs=await page.evaluate(()=>performance.getEntriesByType("resource")
     .filter(r=>/\/studio-(models|textures)-\w+\.bin$/.test(r.name)).length);
-  expect(packs).toBe(2);
+  // The textures come in two parts, or one file would be too large for GitHub (ui/build.ts).
+  expect(packs).toBe(3);
   await page.context().setOffline(true);
   await click(page,.2,.6);
   await click(page,.7,.6);
@@ -609,7 +610,7 @@ test("Fast Design applies every song world offline over the existing hills witho
     await expect(picker).toBeHidden();
     await expect(canvas).toHaveAttribute("data-design",designKey(name));
     const sky=name==="Alpine" ? "alpine_sky" : name==="Ocean" ? "ocean_water" :
-      ["Favelas","Ha Long","Morocco"].includes(name) ? "daylight" : "nebula";
+      ["Amalfi","Favelas","Ha Long","Morocco"].includes(name) ? "daylight" : "nebula";
     await expect(canvas).toHaveAttribute("data-sky",sky);
     if (name==="Ocean") await expect(canvas).toHaveAttribute("data-shells",/^[1-9]/);
     await expect(canvas).toHaveAttribute("data-instances",/^[1-9]\d+$/);

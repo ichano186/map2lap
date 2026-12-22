@@ -428,9 +428,9 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         textures.append(asphalt)
     elif daylight:
         from track import songalpine
-        if world == "halong":
-            from track import songhalongroad
-            paved, asphalt = songhalongroad.shoulder()
+        if world in ("halong", "amalfi"):
+            from track import songamalfiroad, songhalongroad
+            paved, asphalt = (songhalongroad if world == "halong" else songamalfiroad).shoulder()
         else:
             paved, asphalt = songalpine.shoulder_material()
         materials[8] = paved

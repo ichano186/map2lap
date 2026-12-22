@@ -20,11 +20,12 @@ class StudioScenery(unittest.TestCase):
     def test_all_designs_share_their_song_road_families_including_wet_and_emissive_finishes(self):
         sheets = {}
         roads = studio_scenery.road_kit(sheets, True)
-        self.assertEqual(len(roads), 12)
+        self.assertEqual(len(roads), 13)
         self.assertEqual(roads["alpine"], roads["morocco"])
         self.assertEqual(roads["favelas"]["metres"], 32.)
         self.assertNotEqual(roads["favelas"]["texture"], roads["alpine"]["texture"])
         self.assertNotEqual(roads["halong"]["texture"], roads["alpine"]["texture"])
+        self.assertNotIn(roads["amalfi"]["texture"], (roads["alpine"]["texture"], roads["halong"]["texture"]))
         self.assertIn(roads["alpine"]["normal"], sheets)
         self.assertIn(roads["favelas"]["normal"], sheets)
         self.assertTrue(roads["ice"]["wet"])
@@ -89,7 +90,7 @@ class StudioScenery(unittest.TestCase):
 
         sheets = {}
         terrain = studio_scenery.ground_kit(sheets, False)
-        self.assertEqual(len(terrain), 12)
+        self.assertEqual(len(terrain), 13)
         self.assertEqual({world for world, spec in terrain.items() if "cliff" in spec}, songmars.CLIFF_WORLDS)
         for spec in terrain.values():
             for layer in spec["layers"] + ([spec["cliff"]] if "cliff" in spec else []):

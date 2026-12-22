@@ -586,6 +586,71 @@
         "breeds": ["fleck", "braun", "pinz"]
       }
     },
+    "amalfi": {
+      "name": "Amalfi",
+      "group": "Earth",
+      "library": ["amalfi_rail", "amalfi_plants"],
+      "sky": null,
+      "illustration": {
+        "shape": "amalfi",
+        "colours": ["#e89a5c", "#ffe3a8", "#c08a6a", "#8f9a5a", "#2a4a5e", "#fff0c4"]
+      },
+      "road": {"material": "amalfi", "wet": false, "gravel": "gravel"},
+      "terrain": {
+        "builder": "costiera",
+        "palette": ["#1b4d74", "#a99a58", "#b3a58c", "#c9b48c"],
+        "layers": {
+          "R": ["Grass004", "amalfi_grass", 2.4, [[124, 118, 68], 0.5, 0.9, 0.3]],
+          "G": ["marble_cliff_05", "amalfi_rock", 30.0, [[172, 156, 130], 0.28, 1.15, 0.4]],
+          "B": ["clean_pebbles", "amalfi_pebbles", 2.6, [[208, 200, 184], 0.3, 0.9, 0.3]],
+          "A": ["Ground048", "amalfi_macchia_floor", 4.0, [[88, 88, 50], 0.45, 0.95, 0.35]]
+        },
+        "cliffStyle": "slabs"
+      },
+      "gate": "amalfi",
+      "pit": "amalfi",
+      "stand": "grandstand",
+      "rail": "amalfi_rail:amalfi",
+      "lamp": "amalfi:lamp",
+      "structures": {"type": "none"},
+      "effects": {"studio": [], "song": ["amalfi"]},
+      "layers": [
+        {
+          "kind": "front",
+          "spacing": 13,
+          "models": [
+            "amalfi:casa1", "amalfi:casa2", "amalfi:casa3", "amalfi:casa5", "amalfi:casa6", "amalfi:casa7", "amalfi:casa9",
+            "amalfi:casa10", "amalfi:casa11"
+          ]
+        },
+        {
+          "kind": "building",
+          "spacing": 70,
+          "models": ["amalfi:casa4", "amalfi:casa8", "amalfi:casa12", "amalfi:church", "amalfi:hotel", "amalfi:tower1"]
+        },
+        {
+          "kind": "building",
+          "spacing": 150,
+          "scale": 0.45,
+          "models": ["halong_karst:stack", "halong_karst:needle", "halong_karst:fin"]
+        },
+        {
+          "kind": "verge",
+          "spacing": 34,
+          "models": [
+            "amalfi:stand1", "amalfi:cinquecento1", "amalfi:vespa1", "amalfi:stand2", "amalfi:shrine", "amalfi:ape1",
+            "amalfi:vespa2", "amalfi:cinquecento2"
+          ]
+        },
+        {"kind": "grove", "spacing": 19, "models": ["amalfi_plants:pine", "amalfi_plants:cypress", "amalfi_plants:olive"]},
+        {
+          "kind": "grove",
+          "spacing": 13,
+          "models": ["amalfi_plants:macchia", "amalfi_plants:broom", "amalfi_plants:oleander", "amalfi_plants:pear"]
+        }
+      ],
+      "subjects": {"rocks": ["halong_karst:stack", "halong_karst:needle", "halong_karst:fin"]}
+    },
     "favelas": {
       "name": "Favelas",
       "group": "Earth",
@@ -813,14 +878,16 @@
       "finish": "ARRIVÉE",
       "colour": "#0b424a"
     },
-    "halong": {"models": ["halong:timing"], "start": "XUẤT PHÁT", "finish": "ĐÍCH", "colour": "#7a1814"}
+    "halong": {"models": ["halong:timing"], "start": "XUẤT PHÁT", "finish": "ĐÍCH", "colour": "#7a1814"},
+    "amalfi": {"models": ["amalfi:timing"], "start": "PARTENZA", "finish": "TRAGUARDO", "colour": "#1c468a"}
   },
   "pits": {
     "standard": {"garage": "pitlane:pair", "wall": "pitwall", "slots": 2},
     "alpine": {"garage": "alpine_pitlane:pair", "wall": "alpine_pitwall", "slots": 2, "side": "alpine_pitstand"},
     "beco": {"garage": "beco:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"},
     "medina": {"garage": "medina:garage", "wall": "pitwall", "slots": 1, "work": "streets:work"},
-    "halong": {"garage": "halong:garage1", "wall": "pitwall", "slots": 1}
+    "halong": {"garage": "halong:garage1", "wall": "pitwall", "slots": 1},
+    "amalfi": {"garage": "amalfi:garage1", "wall": "pitwall", "slots": 1}
   },
   "cliffStyles": {
     "bands": ["marble_cliff_06", 34.0, [[143, 136, 124], 0.35, 1.3, 1.2], 0.13],

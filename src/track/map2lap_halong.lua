@@ -2,10 +2,6 @@
 -- The wind follows the song: in quiet passages the rice stands still and the boats lie calm, in loud ones waves run
 -- through the fields and the hulls roll. It eases over seconds and never jumps on a beat.
 local data = JSON.parse(io.load(io.relative('map2lap_halong.json')))
-local rows = data.rows
-local root = ac.findNodes('luaRoot:yes')
-local sim = ac.getSim()
-
 -- Metres at which a model appears, by the start of its role. The limestone always stands: it is the skyline.
 local TOWER = {needle=true, dome=true, wall=true, stack=true, table=true, fin=true, islet=true, arch=true, tunnel=true}
 local RANGE = {junk=2200, trawler=1300, float=1300, pagoda=2200, temple=1700, gate=700, tube=1500, merchant=1500, stilt=1300,
@@ -13,181 +9,10 @@ local RANGE = {junk=2200, trawler=1300, float=1300, pagoda=2200, temple=1700, ga
   haystack=560, buffalograze=430, buffalostand=430, buffalolie=430}
 -- Hulls by how much they give to the swell: metres of heave, radians of roll, seconds per roll.
 local HULL = {junk={.16,.030,6.1}, trawler={.17,.045,4.3}, sampan={.10,.060,3.1}, basket={.10,.085,2.6}, float={.05,.007,5.2}}
-local pitch, reach = 256, 2300
-local cells, skyline = {}, {}
-for id, row in ipairs(rows) do
-  local kind = row[1]:match('^%a+')
-  row.hull = HULL[kind]
-  if TOWER[kind] then
-    skyline[#skyline+1] = id
-  else
-    local i, j = math.floor(row[2]/pitch), math.floor(row[4]/pitch)
-    cells[i] = cells[i] or {}
-    local block = cells[i][j] or {}
-    cells[i][j] = block
-    block[#block+1] = id
-    local range = RANGE[kind] or 380
-    row.enter, row.leave = range^2, (range+90)^2
-  end
-end
-
-local visible, pending, leaving, afloat = {}, {}, {}, {}
-local SUFFIX = {'', 'lod', 'far'}
--- These houses have two to five windows to the street, so nearly half of all rooms are lit.
-local windows = io.fileExists and io.fileExists(io.relative('map2lap_rooms.json'))
-  and require(package.relative('map2lap_rooms'))(rows, visible, true, 118)
-
--- Level of detail at d (squared metres). The level shown now keeps a margin, so it never flickers at a threshold.
-local function level(row, d, now)
-  local result = 1
-  for k = 1, 2 do
-    local limit = row[13+k]
-    if limit then
-      if now and now > k then limit = limit*.92 end
-      if d > limit*limit then result = k+1 end
-    end
-  end
-  return result
-end
-
--- Silk lanterns by night. The track's config cannot reach the materials of a model that a script loads.
-local GLOW = {1.7, 1.25, .95}
-local dusk = 0
-local function kindle(item)
-  if item.glow then item.glow:setMaterialProperty('ksEmissive', rgb(GLOW[1]*dusk, GLOW[2]*dusk, GLOW[3]*dusk)) end
-end
-
-local function display(item, row, at)
-  local model = assert(item.node:loadKN5({filename='map2lap_halong.kn5', filter='nocol_halong_'..row[1]..SUFFIX[at]..'_?'}))
-  if item.model then item.model:dispose() end
-  item.model, item.level = model, at
-  local glow = model:findMeshes('nocol_halong_'..row[1]..SUFFIX[at]..'_glow?')
-  item.glow = #glow > 0 and glow or nil
-  if dusk > 0 then kindle(item) end
-end
-
-local function show(id, d)
-  local row = rows[id]
-  local holder = root:createNode('M2L_HALONG_'..id, false)
-  local frame = holder:getTransformationRaw()
-  frame.position:set(row[2],row[3],row[4])
-  frame.side:set(row[5],row[6],row[7])
-  frame.up:set(row[8],row[9],row[10])
-  frame.look:set(row[11],row[12],row[13])
-  local item = {node=holder, frame=frame}
-  visible[id] = item
-  if row.hull then afloat[id] = item end
-  display(item, row, level(row, d))
-end
-
-local function hide(id)
-  visible[id].model:dispose()
-  visible[id].node:dispose()
-  visible[id], afloat[id] = nil, nil
-end
-
-local x, y, z
-local function distance(row)
-  return (x-row[2])^2+(y-row[3])^2+(z-row[4])^2
-end
-
-local function consider(id)
-  local row, item = rows[id], visible[id]
-  local d = distance(row)
-  if not item then
-    if not row.enter or d < row.enter then pending[#pending+1] = {id=id, d=d} end
-  elseif level(row, d, item.level) ~= item.level then
-    pending[#pending+1] = {id=id, d=d, swap=true}
-  end
-end
-
-local function refresh()
-  pending, leaving = {}, {}
-  for id in pairs(visible) do
-    if rows[id].leave and distance(rows[id]) > rows[id].leave then leaving[#leaving+1] = id end
-  end
-  for _, id in ipairs(skyline) do consider(id) end
-  for i = math.floor((x-reach)/pitch), math.floor((x+reach)/pitch) do
-    local column = cells[i]
-    if column then
-      for j = math.floor((z-reach)/pitch), math.floor((z+reach)/pitch) do
-        for _, id in ipairs(column[j] or {}) do consider(id) end
-      end
-    end
-  end
-  table.sort(pending, function(a,b) return a.d > b.d end)
-end
-
--- The song clock and energy as the other landscapes read them, Shuffle included.
-local clock = ac.connect({ac.StructItem.key('M2LCanyonSongTime2'), position=ac.StructItem.float(), song=ac.StructItem.float(),
-  upcoming=ac.StructItem.float(), active=ac.StructItem.boolean()}, false, ac.SharedNamespace.TrackScript)
-local music, song = data.music, 0
-local function songEnergy()
-  if (clock.song or 0) ~= song then
-    song, music = clock.song, data.music
-    if song > 0 then music = JSON.parse(io.load(io.relative('map2lap_shuffle/'..song..'.json')) or '{}') end
-  end
-  local list, dt = music and music.energy, music and (music.energy_dt or music.window_dt)
-  if not clock.active or not list or #list == 0 or not dt or dt <= 0 then return .5 end
-  local at = math.max(0, clock.position)/dt
-  local i = math.min(#list, 1+math.floor(at))
-  return math.max(0, math.min(1, math.lerp(list[i], list[math.min(#list,i+1)], at%1)))
-end
-
-local wind, time, gust = .5, 0, 0
-local function rock()
-  local swell = .45+1.1*wind
-  for id, item in pairs(afloat) do
-    local row = rows[id]
-    local d = distance(row)
-    if d < 600^2 then
-      local heave, roll, period = row.hull[1]*swell, row.hull[2]*swell, row.hull[3]
-      local t = time*6.2832/period+id*2.399
-      local a, b = roll*math.sin(t), .4*roll*math.sin(.77*t+1.3)
-      local f = item.frame
-      f.position:set(row[2], row[3]+heave*math.sin(.83*t+.6), row[4])
-      -- Roll about the keel (local X), pitch about the beam (local Z). Small angles keep the axes square enough.
-      f.side:set(row[5]+b*row[8], row[6]+b*row[9], row[7]+b*row[10])
-      f.look:set(row[11]+a*row[8], row[12]+a*row[9], row[13]+a*row[10])
-      f.up:set(row[8]-b*row[5]-a*row[11], row[9]-b*row[6]-a*row[12], row[10]-b*row[7]-a*row[13])
-    end
-  end
-end
-
-local filling = true
-function script.update(dt)
-  dt = dt or 0
-  wind = math.lerp(wind, songEnergy(), 1-math.exp(-dt/3))
-  local p = sim.cameraPosition
-  local moved = x and (x-p.x)^2+(y-p.y)^2+(z-p.z)^2 or math.huge
-  if moved > 12^2 then
-    filling = filling or moved > 110^2
-    x,y,z = p.x,p.y,p.z
-    refresh()
-  end
-  -- Everything near is there at once on spawn or after a jump. On the move a few models per frame keep up at 300 km/h.
-  local busy = #pending > 0
-  local budget = filling and 20 or 6
-  for _ = 1, moved > 110^2 and #leaving or math.min(budget, #leaving) do hide(table.remove(leaving)) end
-  for i = 1, #pending do
-    if i > budget and pending[#pending].d > 110^2 then break end
-    local job = table.remove(pending)
-    if job.swap then display(visible[job.id], rows[job.id], level(rows[job.id], job.d, visible[job.id].level)) else show(job.id, job.d) end
-  end
-  if #pending == 0 then filling = false end
-  rock()
-  local t = math.min(1, math.max(0, (.025-ac.getSkyFeatureDirection(ac.SkyFeature.Sun).y)/.12))
-  if math.abs(t-dusk) > .02 or t ~= dusk and (t == 0 or t == 1) then
-    dusk = t
-    for _, item in pairs(visible) do kindle(item) end
-  end
-  if windows then windows.update(p, busy and #pending == 0) end
-end
-
-function script.frameBegin(dt, gameDT)
-  time = time+(gameDT or 0)
-  gust = gust+(gameDT or 0)*(1.5+7*wind)
-end
+-- Silk lanterns by night. These houses have two to five windows to the street, so nearly half of all rooms are lit.
+local coast = require(package.relative('map2lap_coast'))('halong', data,
+  {skyline=TOWER, range=RANGE, hull=HULL, glow={1.7, 1.25, .95}, rooms=118})
+script.update, script.frameBegin = coast.update, coast.frameBegin
 
 -- The water. The chart holds the depth, so the shallows glow turquoise, foam lines the shore and the towers' feet, and
 -- the towers darken the water in front of them like a reflection broken by ripples.
@@ -335,7 +160,7 @@ function script.draw3D()
       values={gTime=0,gSun=vec3(0,1,0),gLight=1,gWind=.5,gBounds=bounds}} or false
   end
   local sun = ac.getSkyFeatureDirection(ac.SkyFeature.Sun)
-  local light = .03+.97*math.min(1,math.max(0,(sun.y+.085)/.31))*(1-.5*math.min(1,sim.rainIntensity*3))
+  local light, time, wind, gust = coast.light(sun), coast.time, coast.wind, coast.gust
   if sea then
     local v = sea.values
     v.gSun:set(sun)
@@ -352,5 +177,5 @@ function script.draw3D()
   v.gSun:set(sun)
   v.gLight, v.gThick = light, .00052-.00022*wind
   render.fullscreenPass(veil)
-  if windows then windows.draw() end
+  if coast.windows then coast.windows.draw() end
 end

@@ -239,7 +239,7 @@ def _webp(image, full):
 
 def road_kit(sheets, full):
     """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
-    from track import songalpine, songalpinepaving, songasfalto, songcassette, songhalongroad
+    from track import songalpine, songalpinepaving, songasfalto, songamalfiroad, songcassette, songhalongroad
 
     def store(name, raw, edges=()):
         tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
@@ -267,6 +267,7 @@ def road_kit(sheets, full):
             ("alpine", songalpine.road(2), 16.),
             ("favelas", songasfalto.surface(0, 2, 4., resolution=1024), songasfalto.TILE),
             ("halong", songhalongroad.surface(songhalongroad.ASPHALT, 2, 4.), songhalongroad.TILE),
+            ("amalfi", songamalfiroad.surface(songamalfiroad.ASPHALT, 2, 4.), songhalongroad.TILE),
             ("cassette", (songcassette.road(2), None), 16.)):
         emissive = name == "cassette"
         edges = [(200, 61, 235), (46, 194, 238)] if emissive else daylight

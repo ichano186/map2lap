@@ -33,7 +33,7 @@ function rectangle(w:number,bottom:number,top:number) {
  * material so the game can light it independently during a race start. Pure. */
 export function signs(course:Course):Shell[] {
   const output:Shell[]=[],{world}=course;
-  const {gate}=worlds[world],alpine=gate==="alpine",street=gate==="beco" || gate==="medina",teak=gate==="halong";
+  const {gate}=worlds[world],alpine=gate==="alpine",street=gate==="beco" || gate==="medina",teak=gate==="halong" || gate==="amalfi";
   for (const {f,finish} of gateSites(course)) {
     const texture=finish ? "title_finish" : "title_start";
     const scale=gate==="medina" ? Math.max(1,(f.half+1)/6) : (f.half+2.6)/10;

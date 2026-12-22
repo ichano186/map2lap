@@ -21,6 +21,18 @@ function Silhouette({world}:{world:SongDesign}) {
       <path fill={ink} d="M30 82L32 32H29V28H34V22H41V28H46V32H43L45 82M73 87V56Q74 45 92 37Q111 46 112 56V88M126 85L127 45H125V42H129V37H134V42H138V45H136L139 85"/>
       <path stroke={light} strokeWidth="2" d="M37 39v5M132 50v4M92 60v8"/>
     </>;
+    case "amalfi": return <>
+      <path fill={far} d="M200 14Q168 20 150 38T104 62T70 80H200Z"/>
+      <path fill={ink} d="M0 78H92L70 96H0Z"/>
+      <path fill={light} d="M8 82H34M18 87H50M4 92H28" stroke={light} strokeWidth="1.5"/>
+      <path fill={mid} d="M200 44Q160 52 134 70T78 96H200Z"/>
+      {[[112,70],[126,62],[140,54],[154,46],[168,38],[128,76],[142,68],[156,60],[170,52],[184,44],[146,82],[160,74],[174,66],[188,58]].map(([x,y],i)=>
+        <g key={i} transform={"translate("+x+" "+y+")"}>
+          <path fill={["#f0b48c","#f6e2b0","#e07f62","#f3efe2","#e9b84f"][i%5]} d="M0 0H12V14H0Z"/>
+          <path stroke={ink} strokeWidth="2" d="M3 4v3M8 4v3"/>
+        </g>)}
+      <path fill="#d9a43c" d="M172 30Q181 14 190 30Z"/>
+    </>;
     case "halong": return <>
       <path fill={far} d="M8 74L12 40Q19 26 27 38L32 74Z M92 74L95 30Q106 14 116 32L121 74Z M176 74L179 44Q187 32 195 46L200 74Z"/>
       <path fill={mid} d="M36 80L41 34Q55 12 70 32L78 80Z M132 80L136 48Q149 26 164 46L170 80Z"/>
