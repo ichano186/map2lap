@@ -3,11 +3,11 @@ import type {Vec} from "./curves";
 import {courseSurface} from "./courseSurface";
 import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
 import {generatedTerrain, worldDefaults, type TerrainOptions} from "./landscape";
-import {add, blank, trace, type Layout} from "./layout";
+import {add, blank, reverse, trace, type Deck, type Layout} from "./layout";
 import {roadMesh} from "./pavement";
 import {ramp} from "./pitWays";
 import {profile, setLevel} from "./profile";
-import {closeCircuit, drawPit, layStart, pitOf, setWay, startShape} from "./startPit";
+import {closeCircuit, drawPit, layStart, pitOf, reanchorPit, setWay, startShape, validPit} from "./startPit";
 import {boundary, edgeField} from "./terrainField";
 import {markers} from "./export/markers";
 import {terrainSampler} from "./scenery";
@@ -201,4 +201,51 @@ test("a ramp of the lane keeps the slope at its ends without swinging past them"
   const away = ramp({s: 0, h: 0, grade: .1}, {s: 300, h: 0, grade: 0}), all = Array.from({length: 301}, (_, s) => away(s));
   expect(away(.01)/.01).toBeCloseTo(.1, 2);
   expect(Math.max(...all)).toBeLessThan(1.2);
+});
+
+const pitNow = (plan: Layout) => startShape(plan, trace(plan), profile(plan, trace(plan)))!;
+/** The same exit with values of the author on the piece that crosses the road. */
+const shaped = (structure: "bridge" | "tunnel", deck: Deck) => {
+  const plan = over(structure), way = pitNow(plan).pit!.plans.exit;
+  return setWay(plan, "exit", {...way, nodes: way.nodes.map((p, i) => i === 3 ? {...p, deck} : p)});
+};
+
+for (const structure of ["bridge", "tunnel"] as const) test(`the author sets height, slope and ramps of a ${structure} of the pit lane`, () => {
+  const [own] = pitNow(over(structure)).pit!.decks, now = (deck: Deck) => pitNow(shaped(structure, deck)).pit!.decks[0];
+  expect(own).toMatchObject({end: "exit", structure, slope: 0, clear: structure === "bridge" ? 4.5 : 5.5});
+  const higher = now({clear: own.clear+2});
+  expect(higher.apart-own.apart).toBeCloseTo(2, 5);
+  expect(higher.ramps).toBeGreaterThan(own.ramps);
+  const tilted = now({slope: 3});
+  expect(tilted.slope).toBe(3);
+  // Its closer end keeps the room.
+  expect(tilted.apart).toBeGreaterThan(own.apart-.01);
+  const steep = own.ramps+4, short = now({ramps: steep});
+  expect(short.ramps).toBeCloseTo(steep, 1);
+  // Steeper ramps are shorter, so more of the lane stays on the ground.
+  const raised = (plan: Layout) => build(plan).surface.pits!.ways.flatMap(w => w.rows).filter(r => Math.abs(r.h) > .5).length;
+  expect(raised(shaped(structure, {ramps: steep}))).toBeLessThan(raised(over(structure)));
+  check(shaped(structure, {clear: own.clear+1, slope: 2, ramps: steep}), undefined, true);
+});
+
+test("the values of a pit bridge are saved, and turn round with the track", () => {
+  const plan = shaped("bridge", {clear: 6, slope: 2, ramps: 14}), saved = JSON.parse(JSON.stringify(plan)) as Layout;
+  const valid = (pit: Layout["pit"]) => validPit(pit, new Set(saved.nodes.map(p => p.id)), () => true), own = pitOf(saved)!;
+  expect(valid(own)).toBe(true);
+  expect(own.exit.decks?.filter(Boolean)).toEqual([{clear: 6, slope: 2, ramps: 14}]);
+  expect(valid({...own, exit: {...own.exit, decks: own.exit.decks!.map(d => d && {...d, clear: 99})}})).toBe(false);
+  const {entry} = pitOf(reanchorPit(plan, reverse(plan)))!;
+  expect(entry.decks?.filter(Boolean)).toEqual([{clear: 6, slope: -2, ramps: 14}]);
+});
+
+test("the pit lane has painted edges where it lies free", () => {
+  const {sites, land} = build(route()), lines = land.verges.filter(m => m.name.endsWith("painted_lines"));
+  expect(lines.length).toBeGreaterThan(0);
+  const paved = heights([pitSurface(sites)!]);
+  for (const {parts: [{position}]} of lines) for (let i = 0; i < position.length; i += 3) {
+    // On the asphalt of the lane and just above it.
+    const [h] = paved(position[i], position[i+2]);
+    expect(position[i+1]-h).toBeGreaterThan(.01);
+    expect(position[i+1]-h).toBeLessThan(.05);
+  }
 });

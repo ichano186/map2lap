@@ -16,8 +16,7 @@ import {mouths,tunnelShells} from "./tunnelTube";
 import {carveCliffs} from "./terrainCliffs";
 import {boundary,edgeField, joinedField, regionalHeight, type Field, type GroundPoint, type roadBoundary} from "./terrainField";
 import {apron} from "./designCourse";
-import {beside,edgesOf,pitMesh,stripMesh,type PitWay} from "./pitWays";
-import {CLEAR} from "./road";
+import {beside,edgesOf,laneLines,pitMesh,stripMesh,type PitWay} from "./pitWays";
 import {markets,vergePlan,walled} from "./vergePlan";
 import {vergeMeshes} from "./verges";
 import {areaField} from "./brush/area";
@@ -103,8 +102,8 @@ function standing({guide,open,off,bridge,tunnel,clear}:Pick<ReturnType<typeof ro
 /** Lay the ways of the pit lane beside the paved road. ground: the outline of everything on the ground. Pure. */
 function laneSides(ways:PitWay[],paved:Field,ground:Field,space:boolean) {
   return ways.flatMap(way=>beside(way,paved)).map(strip=>{
-    const {rows:guide}=strip,own=edgesOf(guide),some=(list:boolean[])=>list.some(Boolean) ? list : undefined;
-    const bridge=some(strip.bridge),tunnel=some(strip.tunnel),off=some(strip.bridge.map((on,i)=>on || strip.tunnel[i])),clear=guide.map(()=>CLEAR);
+    const {rows:guide,clear}=strip,own=edgesOf(guide),some=(list:boolean[])=>list.some(Boolean) ? list : undefined;
+    const bridge=some(strip.bridge),tunnel=some(strip.tunnel),off=some(strip.bridge.map((on,i)=>on || strip.tunnel[i]));
     const alone=(rows?:boolean[])=>rows && edgeField(boundary(own,rows.map(on=>!on)).edges);
     // Only a bridge or a tunnel has strips and walls of its own. On the ground the lane ends at its edge.
     const verges=off && vergePlan({guide,open:true,world:undefined,pit:undefined,spans:[],start:0,barriers:true},own,ground,[],{bridge,tunnel,deck:alone(bridge),tube:alone(tunnel)});
@@ -363,12 +362,11 @@ function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:n
   return lowered ? joinedField(edgeField(sites.outline(feet)),sites.lanes.map(l=>edgeField(l.edges))) : undefined;
 }
 
-/** The strips, slabs, piers and tubes of the bridges and tunnels of the pit lane. land: the shaped ground, or nothing in space. Pure. */
+/** The painted lines of the pit lane, and the strips, slabs, piers and tubes of the bridges and tunnels of the pit lane. land: the shaped ground, or nothing in space. Pure. */
 function laneShells(sites:TerrainSites,land?:Parameters<typeof bridgeShells>[1]) {
   return sites.lanes.flatMap((lane,i)=>{
-    if (!lane.verges) return [];
-    const own={...lane,verges:lane.verges,outside:sites.outside,contact:sites.contact};
-    return [...vergeMeshes(lane.verges),...bridgeShells(own,land),...tunnelShells(own)].map(shell=>({...shell,name:"pit_"+i+"_"+shell.name}));
+    const own=lane.verges && {...lane,verges:lane.verges,outside:sites.outside,contact:sites.contact};
+    return [...laneLines(lane.strip),...own ? [...vergeMeshes(own.verges),...bridgeShells(own,land),...tunnelShells(own)] : []].map(shell=>({...shell,name:"pit_"+i+"_"+shell.name}));
   });
 }
 

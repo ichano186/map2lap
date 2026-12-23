@@ -1,23 +1,23 @@
 import {APRON, CORNER, gridSlots, BAY} from "./designCourse";
-import {LANE, LANE_WIDTH, ramp, untilt, wayRows, type Key, type Level, type PitGround, type PitWay} from "./pitWays";
+import {LANE, LANE_WIDTH, ramp, untilt, wayRows, type Key, type Level, type Piece, type PitGround, type PitWay} from "./pitWays";
 import {anchorAt, besideRoad, stationOf, tracker, type Anchor} from "./brush/strokes";
 import {settle} from "./arcs";
 import {pull} from "./bends";
-import {COVER, DECK, HEADROOM, TUBE} from "./bridges";
+import {CLEARS, COVER, DECK, HEADROOM, ROOF} from "./bridges";
 import {angle, clamp, curveAt, distance, dot, minus, mul, nearest, norm, plus, point, right, sectionAt, unit, type Curve, type Route, type Vec} from "./curves";
 import {cut} from "./cut";
 import type {Side} from "./edges";
-import {add, crossSection, isLap, movePoint, remove, reversed, setClosed, setStart, split, STRUCTURES, trace, type Layout, type Structure, type TrackShape} from "./layout";
+import {add, crossSection, isLap, movePoint, remove, reversed, setClosed, setStart, split, STRUCTURES, trace, type Deck, type Layout, type Structure, type TrackShape} from "./layout";
 import type {Elevation} from "./profile";
-import type {GridGuide} from "./road";
+import {CLEAR, type GridGuide} from "./road";
 
 /** Starting places: how many, metres from one row to the next, how many side by side, and on a route the point with the start line. A lap has
  * its line at its first point. laid: the route begins with a start area, which is as long as the grid and the boxes need and ends its grid at the line. */
 export interface Grid {slots: number; gap: number; columns?: number; line?: number; laid?: true}
 /** Where the pit lane leaves or joins the road. Without a place on the road its end is loose, at `at` or straight ahead of the boxes.
  * via: points of the way between the road and the boxes, in driving direction. curves and structures: of the pieces between them, automatic
- * and on the ground without. */
-export interface Access {on?: Anchor; at?: Vec; via?: Vec[]; curves?: Curve[]; structures?: (Structure | null)[]}
+ * and on the ground without. decks: what is set of their bridges and tunnels. */
+export interface Access {on?: Anchor; at?: Vec; via?: Vec[]; curves?: Curve[]; structures?: (Structure | null)[]; decks?: (Deck | null)[]}
 /** Without a number of boxes there is one for each starting place, and without a place they stand beside the start line. */
 export interface PitLane {side: Side; count?: number; place?: Anchor; entry: Access; exit: Access}
 export type PitEnd = "entry" | "exit";
@@ -54,6 +54,9 @@ const STEEP = 12;
 export const pitOf = ({pit}: Pick<Layout, "pit">) => pit === "none" ? undefined : pit;
 
 export interface P3 extends Vec {h: number}
+/** A bridge or a tunnel of the pit lane where it crosses the road, with the values that it has now. pieces: of the way that it lies on.
+ * apart: metres between both surfaces. */
+export interface PitDeck extends Required<Deck> {end: PitEnd; pieces: number[]; structure: Structure; apart: number}
 export type StartProblem = {kind: "grid" | "entry" | "exit" | "order" | "boxes" | "room"; section: number; t: number; text: string};
 /** The lane in driving direction, its edges, the boxes, and every point that can be dragged. */
 export interface PitShape {
@@ -63,6 +66,7 @@ export interface PitShape {
   plans: Record<PitEnd, Layout>;
   pieces: {end: PitEnd; piece: number; structure?: Structure; left: P3[]; right: P3[]}[];
   via: {part: PitPart; p: P3}[];
+  decks: PitDeck[];
   ground: PitGround | null;
   stations: number[];
 }
@@ -116,8 +120,8 @@ const box = (f: Frame, out: number, wide: number, long: number) =>
 const straight: Curve = {kind: "line"}, auto: Curve = {kind: "auto"};
 /** The way between the road and the boxes as a small road of its own, so that every tool of the road works on it. A short straight at each
  * end holds the direction in which it leaves the road and passes the boxes. Points and curves of the way begin behind the first one. Pure. */
-function wayPlan({via = [], curves, structures}: Access, from: Vec, to: Vec, [leave, arrive]: [Vec, Vec], held: [boolean, boolean]): Layout {
-  const own = [from, ...via].map((p, i) => ({x: p.x, y: p.y, curve: curves?.[i] ?? auto, ...structures?.[i] && {structure: structures[i]}}));
+function wayPlan({via = [], curves, structures, decks}: Access, from: Vec, to: Vec, [leave, arrive]: [Vec, Vec], held: [boolean, boolean]): Layout {
+  const own = [from, ...via].map((p, i) => ({x: p.x, y: p.y, curve: curves?.[i] ?? auto, ...structures?.[i] && {structure: structures[i]}, ...decks?.[i] && {deck: decks[i]}}));
   const nodes = [{...minus(from, leave), curve: straight}, ...own, {x: to.x, y: to.y, curve: straight}, {...plus(to, arrive), curve: auto}];
   return settle(hold({version: 1, name: "", closed: false, width: LANE_WIDTH, levels: [], nextId: nodes.length+1, nodes: nodes.map((p, i) => ({...p, id: i+1}))}, held));
 }
@@ -132,8 +136,8 @@ function hold(way: Layout, [first, last]: [boolean, boolean]): Layout {
 }
 /** Store what a tool made of the small road. Its two ends stay where the road and the boxes are. Pure. */
 function fromWay({on, at}: Access, {nodes}: Layout): Access {
-  const via = nodes.slice(2, -2).map(({x, y}) => ({x, y})), curves = nodes.slice(1, -2).map(p => p.curve), structures = nodes.slice(1, -2).map(p => p.structure ?? null);
-  return {...on && {on}, ...at && {at}, ...via.length && {via}, ...curves.some(c => c.kind !== "auto") && {curves}, ...structures.some(k => k) && {structures}};
+  const via = nodes.slice(2, -2).map(({x, y}) => ({x, y})), curves = nodes.slice(1, -2).map(p => p.curve), structures = nodes.slice(1, -2).map(p => p.structure ?? null), decks = nodes.slice(1, -2).map(p => p.structure && p.deck || null);
+  return {...on && {on}, ...at && {at}, ...via.length && {via}, ...curves.some(c => c.kind !== "auto") && {curves}, ...structures.some(k => k) && {structures}, ...decks.some(k => k) && {decks}};
 }
 /** Take over a way that a tool of the road has changed. Pure. */
 export const setWay = (plan: Layout, name: PitEnd, way: Layout) => withEnd(plan, name, fromWay(pitOf(plan)![name], way));
@@ -186,17 +190,18 @@ function pitShape(plan: Layout, pit: PitLane, road: Route, frame: (s: number) =>
   const inner = {entry: row[0], exit: row.at(-1)!}, first = frames[0].direction, last = frames.at(-1)!.direction;
   const plans = {entry: wayPlan(pit.entry, entry.p, inner.entry, [entry.direction, first], [entry.on, true]),
     exit: wayPlan(pit.exit, inner.exit, exit.p, [last, exit.direction], [true, exit.on])};
-  const stations = [from-CORNER, from, to, to+CORNER, ...frames.map(f => f.s)], built: PitWay[] = [];
+  const stations = [from-CORNER, from, to, to+CORNER, ...frames.map(f => f.s)], built: PitWay[] = [], decks: PitDeck[] = [];
   const way = (name: PitEnd) => {
-    const own = trace(plans[name]).sections.slice(1, -1), begin = own[0].s, {on} = {entry, exit}[name], structures = own.map((_, i) => plans[name].nodes[i+1].structure);
+    const own = trace(plans[name]).sections.slice(1, -1), begin = own[0].s, {on} = {entry, exit}[name], pieces: Piece[] = plans[name].nodes.slice(1, own.length+1);
     const boxes = name === "entry" ? frames[0] : frames.at(-1)!, yard = {h: inner[name].h, rise: boxes.slope*LANE_WIDTH/2, grade: boxes.grade};
     const open = {h: {entry, exit}[name].p.h, rise: 0, grade: 0};
-    const {at, beside} = wayHeights(plan, road, frame, own, structures, name === "entry" ? [open, yard] : [yard, open], [name === "entry" && on, name === "exit" && on],
+    const {at, beside, decks: found} = wayHeights(plan, road, frame, own, pieces, name === "entry" ? [open, yard] : [yard, open], [name === "entry" && on, name === "exit" && on],
       (place, text) => report("room", place, text));
     stations.push(...beside);
+    decks.push(...found.map(d => ({...d, end: name})));
     // Nobody drives into the pits of a route, and a loose end leads nowhere yet.
     if (on) {
-      const made = wayRows({sections: own}, structures, at);
+      const made = wayRows({sections: own}, pieces, at);
       built.push({...made, origin: name === "exit" ? -size/2 : made.rows.at(-1)!.s+size/2});
     }
     return own.map(g => g.samples.map((p): P3 => ({x: p.x, y: p.y, h: at(p.s-begin).h})));
@@ -230,7 +235,7 @@ function pitShape(plan: Layout, pit: PitLane, road: Route, frame: (s: number) =>
     const f = frame(from+(j+.5)*BAY);
     return box(f, k*(f.half+BOX), 4, Math.min(7, BAY-1));
   }), ways, plans, pieces: (["entry", "exit"] as const).flatMap(end => ways[end].map((points, piece) =>
-    ({end, piece, structure: plans[end].nodes[piece+1].structure, left: edge(points, -LANE_WIDTH/2), right: edge(points, LANE_WIDTH/2)}))), via, ends: {entry: {p: entry.p, on: entry.on, needed: lap}, exit: {p: exit.p, on: exit.on, needed: true}},
+    ({end, piece, structure: plans[end].nodes[piece+1].structure, left: edge(points, -LANE_WIDTH/2), right: edge(points, LANE_WIDTH/2)}))), via, decks, ends: {entry: {p: entry.p, on: entry.on, needed: lap}, exit: {p: exit.p, on: exit.on, needed: true}},
     ground: outside || hit ? null : {yard: {centre, start: from, end: to, slots: count, side: pit.side, square: true, ...lap && {round: road.length}}, ways: built, open: exit.on && (entry.on || !lap)},
     stations: outside || hit ? [] : lap ? stations.map(s => (s%road.length+road.length)%road.length) : stations};
 }
@@ -253,13 +258,13 @@ function crowded(plan: Layout, road: Route, frames: Frame[], side: number) {
 /** Heights and tilt of a way along its length, and the stations of the road that runs close beside it. Where the lane still lies on the road it has the road's own
  * surface. Beside the boxes it has that of their ground. A piece on a bridge or in a tunnel is as high or as deep as the road that it
  * crosses needs, with even ramps on both sides. ends: height, tilt and grade at both ends. joins: whether it begins or ends on the road. Pure. */
-function wayHeights(plan: Layout, road: Route, frame: (s: number) => Frame, sections: Route["sections"], structures: (Structure | undefined)[],
+function wayHeights(plan: Layout, road: Route, frame: (s: number) => Frame, sections: Route["sections"], pieces: Piece[],
   ends: [Omit<Key & Level, "s">, Omit<Key & Level, "s">], joins: [boolean, boolean], report: (at: {i: number; t: number}, text: string) => void) {
   const begin = sections[0].s, all = sections.flatMap((g, k) => {
     const n = Math.max(1, Math.ceil(g.length/STEP)), route = {sections, length: 0};
     return Array.from({length: n+(k === sections.length-1 ? 1 : 0)}, (_, j) => {
       const s = g.s+g.length*j/n, {i, t, position: p} = j === n ? {i: k, t: 1, position: g.samples.at(-1)!} : sectionAt(route, s), beside = besideRoad(road, p, plan.closed)!;
-      return {x: p.x, y: p.y, s: s-begin, direction: curveAt(sections[i], t).direction, structure: structures[k], beside, near: onRoad(plan, road, p, beside)};
+      return {x: p.x, y: p.y, s: s-begin, direction: curveAt(sections[i], t).direction, k, structure: pieces[k].structure, beside, near: onRoad(plan, road, p, beside)};
     });
   }), end = all.at(-1)!.s;
   let a = 0, b = all.length;
@@ -275,6 +280,7 @@ function wayHeights(plan: Layout, road: Route, frame: (s: number) => Frame, sect
   };
   const first = all.slice(0, a).map(level), last = all.slice(b).map(level);
   const grade = (p?: Level, q?: Level) => p && q && q.s > p.s ? clamp((q.h-p.h)/(q.s-p.s), -.3, .3) : 0;
+  const found: {pieces: number[]; structure: Structure; clear: number; slope: number; set?: number; key: Key; next: Key; apart: number}[] = [];
   const from = first.at(-1) ?? {...ends[0], s: 0}, to = last[0] ?? {...ends[1], s: end};
   const keys: Key[] = [{...from, grade: first.length ? grade(first.at(-2), first.at(-1)) : ends[0].grade}];
   for (let i = a; i < b; i++) {
@@ -287,12 +293,24 @@ function wayHeights(plan: Layout, road: Route, frame: (s: number) => Frame, sect
       const heights = run.map(p => frame(p.near!.s).at(0).h), {i: k, t} = run[run.length>>1].near!, {width, bank} = crossSection(plan, k, t);
       // What the tilt of the road takes away from the room between both.
       const tilt = Math.abs(Math.tan(bank*Math.PI/180))*width/2;
-      const h = structure === "bridge" ? Math.max(...heights)+tilt+DECK+HEADROOM : Math.min(...heights)-tilt-TUBE-COVER;
-      keys.push({s: all[i].s, h, grade: 0}, {s: all[j].s, h, grade: 0});
+      const under = [...new Set(run.flatMap(p => p.structure ? [p.k] : []))], set = under.map(p => pieces[p].deck).find(Boolean) ?? {};
+      const bridge = structure === "bridge", clear = set.clear ?? (bridge ? HEADROOM : CLEAR), slope = set.slope ?? 0, climb = slope/100*(all[j].s-all[i].s);
+      const h = bridge ? Math.max(...heights)+tilt+DECK+clear : Math.min(...heights)-tilt-clear-ROOF-COVER;
+      // Tilted it keeps that room at the end that is closer to the road.
+      const a = h+(bridge ? Math.max(0, -climb) : -Math.max(0, climb)), key: Key = {s: all[i].s, h: a, grade: slope/100}, next: Key = {s: all[j].s, h: a+climb, grade: slope/100};
+      keys.push(key, next);
+      found.push({pieces: under, structure, clear, slope, set: set.ramps, key, next, apart: Math.min(...run.map((_, n) => Math.abs(a+climb*n/(run.length-1 || 1)-heights[n])))});
     }
     i = j;
   }
   keys.push({...to, grade: last.length ? grade(last[0], last[1]) : ends[1].grade});
+  const natural = ramp(keys[0], keys.at(-1)!);
+  for (const {set, key, next} of found) if (set) for (const [k, way] of [[key, -1], [next, 1]] as const) {
+    const i = keys.indexOf(k), other = keys[i+way], foot = steeper(k, other, set/100, natural);
+    if (foot) keys.splice(way < 0 ? i : i+1, 0, foot);
+  }
+  const slopeOf = (k: Key, way: -1 | 1) => { const other = keys[keys.indexOf(k)+way]; return way < 0 ? steepest(other, k) : steepest(k, other); };
+  const decks = found.map(({pieces, structure, clear, slope, apart, key, next}) => ({pieces, structure, clear, slope, apart, ramps: 100*Math.max(slopeOf(key, -1), slopeOf(next, 1))}));
   const ramps = keys.slice(1).map((k, i) => ramp(keys[i], k)), tilt = untilt(from, to);
   const free = (s: number) => ramps[Math.max(0, keys.findIndex(k => k.s >= s)-1)](s);
   const at = (s: number) => {
@@ -304,11 +322,29 @@ function wayHeights(plan: Layout, road: Route, frame: (s: number) => Frame, sect
   const crossed = all.slice(a, b).find(p => p.near && p.structure);
   if (crossed) {
     const steep = 100*all.slice(Math.max(1, a), b).reduce((most, p, i, list) => i ? Math.max(most, Math.abs(free(p.s)-free(list[i-1].s))/(p.s-list[i-1].s)) : 0, 0);
-    if (steep > (plan.maxGrade ?? STEEP)) report(crossed.near!, `The ramps of the pit lane are ${Math.round(steep)}% steep. Draw it longer.`);
+    // Steeper ramps that the author has set are no problem.
+    if (steep > Math.max(plan.maxGrade ?? STEEP, ...found.map(d => Math.max(d.set ?? 0, Math.abs(d.slope))+.5))) report(crossed.near!, `The ramps of the pit lane are ${Math.round(steep)}% steep. Draw it longer.`);
   }
   // The road needs rows where the lane is close, so its shoulders can make room for it.
   const beside = all.filter(({beside: {i, t, off}}) => !plan.nodes[i].gap && off < crossSection(plan, i, t).width/2+ROOM).map(p => Math.round(p.beside.s/3)*3);
-  return {at, beside: [...new Set(beside)]};
+  return {at, decks, beside: [...new Set(beside)]};
+}
+
+/** Steepest grade between two heights of the lane. Pure. */
+function steepest(a: Key, b: Key) {
+  const at = ramp(a, b), n = 40, step = (b.s-a.s)/n;
+  return step > 0 ? Math.max(...Array.from({length: n}, (_, i) => Math.abs(at(a.s+(i+1)*step)-at(a.s+i*step))/step)) : 0;
+}
+/** The foot of a ramp up to a bridge or down to a tunnel that is this steep, instead of one over all the way to the next fixed height. The lane lies
+ * at its natural height until there. Null where even all the way is no gentler. Pure. */
+function steeper(top: Key, other: Key, grade: number, natural: (s: number) => number): Key | null {
+  const way = Math.sign(other.s-top.s), room = Math.abs(other.s-top.s);
+  const foot = (length: number): Key => { const s = top.s+way*length; return {s, h: natural(s), grade: natural(s+.5)-natural(s-.5)}; };
+  const steep = (length: number) => { const k = foot(length); return way < 0 ? steepest(k, top) : steepest(top, k); };
+  let low = 1, high = room-1;
+  if (high <= low || steep(high) >= grade) return null;
+  for (let i = 0; i < 24; i++) { const m = (low+high)/2; if (steep(m) > grade) low = m; else high = m; }
+  return foot(high);
 }
 
 /** Pits that go along with the grid. Pure. */
@@ -496,10 +532,10 @@ export function movePit(plan: Layout, road: Route, part: PitPart, p: Vec, reach:
 
 /** Draw on from a loose end, as a click draws on from the end of the road. On the road the way is finished. Pure. */
 export function drawPit(plan: Layout, road: Route, name: PitEnd, p: Vec, reach: number): Layout {
-  const access = pitOf(plan)![name], {at, via = [], curves, structures} = access, on = holdAt(plan, road, p, reach), rest = loose(access);
+  const access = pitOf(plan)![name], {at, via = [], curves, structures, decks} = access, on = holdAt(plan, road, p, reach), rest = loose(access);
   const append = <T,>(list: T[], value: T) => name === "entry" ? [value, ...list] : [...list, value];
   // The end that a new track begins with is only a suggestion. One that was set becomes a point of the way.
-  const longer = at ? {...rest, via: append(via, at), ...curves && {curves: append(curves, auto)}, ...structures && {structures: append<Structure | null>(structures, null)}} : rest;
+  const longer = at ? {...rest, via: append(via, at), ...curves && {curves: append(curves, auto)}, ...structures && {structures: append<Structure | null>(structures, null)}, ...decks && {decks: append<Deck | null>(decks, null)}} : rest;
   return withEnd(plan, name, {...longer, ...on ? {on} : {at: {x: p.x, y: p.y}}});
 }
 
@@ -550,7 +586,8 @@ export function reanchorPit(before: Layout, after: Layout): Layout {
   if (!at || !road.length) { const bare = {...plan}; delete bare.pit; return bare; }
   const access = (old: Access): Access => {
     const via = at.back ? {...old.via && {via: [...old.via].reverse()}, ...old.curves && {curves: old.curves.map(reversed).reverse()},
-      ...old.structures && {structures: [...old.structures].reverse()}} : {...old.via && {via: old.via}, ...old.curves && {curves: old.curves}, ...old.structures && {structures: old.structures}};
+      ...old.structures && {structures: [...old.structures].reverse()}, ...old.decks && {decks: old.decks.map(d => d && {...d, ...d.slope && {slope: -d.slope}}).reverse()}}
+      : {...old.via && {via: old.via}, ...old.curves && {curves: old.curves}, ...old.structures && {structures: old.structures}, ...old.decks && {decks: old.decks}};
     if (!old.on) return {...old, ...via};
     if (stays(old.on)) return {...old, ...via};
     const p = place(old.on), moved = move(old.on);
@@ -573,6 +610,8 @@ export function validPit(pit: Layout["pit"], ids: Set<number>, shape: (curve: Cu
   const access = (a: Access) => !!a && typeof a === "object" && (a.on === undefined || anchor(a.on)) && (a.at === undefined || vec(a.at)) &&
     (a.via === undefined || Array.isArray(a.via) && a.via.length <= MAX_VIA && a.via.every(vec)) &&
     (a.curves === undefined || Array.isArray(a.curves) && a.curves.length === (a.via?.length ?? 0)+1 && a.curves.every(c => shape(c) && c.kind !== "band" && c.kind !== "corner")) &&
-    (a.structures === undefined || Array.isArray(a.structures) && a.structures.length === (a.via?.length ?? 0)+1 && a.structures.every(k => k === null || STRUCTURES.includes(k)));
+    (a.structures === undefined || Array.isArray(a.structures) && a.structures.length === (a.via?.length ?? 0)+1 && a.structures.every(k => k === null || STRUCTURES.includes(k))) &&
+    (a.decks === undefined || Array.isArray(a.decks) && a.decks.length === (a.via?.length ?? 0)+1 && a.decks.every(d => d === null || typeof d === "object" &&
+      (d.clear === undefined || within(d.clear, CLEARS)) && (d.slope === undefined || within(d.slope, [-25, 25])) && (d.ramps === undefined || within(d.ramps, [0, 25]))));
   return !!pit && (pit.side === "left" || pit.side === "right") && (pit.count === undefined || Number.isInteger(pit.count) && within(pit.count, BOXES)) && (pit.place === undefined || anchor(pit.place)) && access(pit.entry) && access(pit.exit);
 }

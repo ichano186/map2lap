@@ -1,8 +1,9 @@
 import {APRON, BAY, CORNER, pitSide, type Pit} from "./designCourse";
 import {clamp, curveAt, minus, mix, mul, plus, right, sectionAt, unit, type Route, type Vec} from "./curves";
 import {smooth} from "./landscape";
-import type {Structure} from "./layout";
-import type {Row} from "./road";
+import type {Shell} from "./designShells";
+import type {Deck, Structure} from "./layout";
+import {CLEAR, type Row} from "./road";
 import type {Field, GroundPoint} from "./terrainField";
 import {normals} from "./terrainSkin";
 
@@ -20,7 +21,9 @@ const LEAVE = 40;
 
 /** One way between the road and the boxes in driving direction. The lists hold for the stretch from each row to the next one. origin: metres
  * from its first row to the middle of the boxes, against the driving direction, so the picture of the asphalt runs through. */
-export interface PitWay {rows: Row[]; bridge: boolean[]; tunnel: boolean[]; origin: number}
+export interface PitWay {rows: Row[]; bridge: boolean[]; tunnel: boolean[]; clear: number[]; origin: number}
+/** What carries a piece of a way, and what of that the author has set. */
+export interface Piece {structure?: Structure; deck?: Deck}
 /** The pits of the author as the terrain, the design and the export build them. open: a car gets out of its box, and on a lap back into it. */
 export interface PitGround {yard: Pit; ways: PitWay[]; open: boolean}
 
@@ -50,7 +53,7 @@ export function untilt(a: Level, b: Level) {
 }
 
 /** Rows along the pieces of a way at even distances. at: height and tilt of the lane at a distance on it. Pure. */
-export function wayRows({sections}: Pick<Route, "sections">, structures: (Structure | undefined)[], at: (s: number) => {h: number; rise: number}): PitWay {
+export function wayRows({sections}: Pick<Route, "sections">, pieces: Piece[], at: (s: number) => {h: number; rise: number}): PitWay {
   const begin = sections[0].s, route = {sections, length: sections.reduce((sum, g) => sum+g.length, 0)};
   const rows: Row[] = [];
   sections.forEach((g, k) => {
@@ -61,12 +64,12 @@ export function wayRows({sections}: Pick<Route, "sections">, structures: (Struct
       rows.push({x, y, s: s-begin, left: minus({x, y}, side), right: plus({x, y}, side), h, rise, grade: 0, crossSlope: rise/HALF});
     }
   });
-  const kinds = rows.slice(1).map((next, i) => kindAt(sections, structures, begin+(rows[i].s+next.s)/2));
+  const kinds = rows.slice(1).map((next, i) => pieceAt(sections, pieces, begin+(rows[i].s+next.s)/2));
   rows.forEach((row, i) => { const a = rows[Math.max(0, i-1)], b = rows[Math.min(rows.length-1, i+1)]; row.grade = (b.h-a.h)/(b.s-a.s || 1); });
-  return {rows, bridge: kinds.map(k => k === "bridge"), tunnel: kinds.map(k => k === "tunnel"), origin: 0};
+  return {rows, bridge: kinds.map(k => k.structure === "bridge"), tunnel: kinds.map(k => k.structure === "tunnel"), clear: rows.map((_, i) => kinds[Math.min(i, kinds.length-1)].deck?.clear ?? CLEAR), origin: 0};
 }
-const kindAt = (sections: Route["sections"], structures: (Structure | undefined)[], s: number) =>
-  structures[Math.max(0, sections.filter(g => g.s <= s).length-1)];
+const pieceAt = (sections: Route["sections"], pieces: Piece[], s: number) =>
+  pieces[Math.max(0, sections.filter(g => g.s <= s).length-1)];
 
 /** The left and right edge of every row, as the terrain wants them. Pure. */
 export const edgesOf = (rows: Row[]): GroundPoint[] =>
@@ -78,7 +81,7 @@ export interface Strip extends PitWay {across: [number, number][]}
 
 /** Cut a way where it lies on ground that is paved already: the road with its shoulders, and the ground of the boxes. There it gets the
  * height of their edge. paved: the distance to them. Bridges and tunnels stay whole. Pure. */
-export function beside({rows, bridge, tunnel, origin}: PitWay, paved: Field): Strip[] {
+export function beside({rows, bridge, tunnel, clear, origin}: PitWay, paved: Field): Strip[] {
   const built = (i: number) => !!(bridge[i] || tunnel[i]), strips: Strip[] = [];
   const at = (row: Row, v: number): Vec => mix(row.left, row.right, (v+HALF)/LANE_WIDTH), far = (p: Vec) => paved(p.x, p.y).d;
   /** Where the edge of the paved ground lies between a place on it and one beside it. */
@@ -118,9 +121,9 @@ export function beside({rows, bridge, tunnel, origin}: PitWay, paved: Field): St
     const [a, b] = across, left = at(row, a), rightEdge = at(row, b);
     const level = (v: number, p: Vec) => Math.abs(v) === HALF && a !== b ? row.h-v*row.crossSlope : paved(p.x, p.y).h;
     const l = level(a, left), r = level(b, rightEdge);
-    own ??= {rows: [], bridge: [], tunnel: [], across: [], origin};
+    own ??= {rows: [], bridge: [], tunnel: [], clear: [], across: [], origin};
     own.rows.push({...row, ...mix(left, rightEdge, .5), left, right: rightEdge, h: (l+r)/2, rise: (l-r)/2});
-    own.across.push(across); own.bridge.push(!!bridge[i]); own.tunnel.push(!!tunnel[i]);
+    own.across.push(across); own.bridge.push(!!bridge[i]); own.tunnel.push(!!tunnel[i]); own.clear.push(clear[i]);
   };
   const close = () => { if (own && own.rows.length > 1) strips.push(own); own = null; };
   /** The point in which the lane leaves the paved ground between two rows, or comes back to it. */
@@ -169,6 +172,32 @@ export function stripMesh({rows, across, origin}: Strip, pit: Pit) {
 }
 const area = (p: number[], a: number, b: number, c: number) =>
   Math.abs((p[3*b]-p[3*a])*(p[3*c+2]-p[3*a+2])-(p[3*b+2]-p[3*a+2])*(p[3*c]-p[3*a]));
+
+/** The painted lines of the road are this wide, and as far from its edge. They lie three centimetres high, as the marks of the grid. */
+const LINE = .16, INSET = .18, PAINT = .03;
+/** The white lines along both edges of the lane. Where it runs into the road or the ground of the boxes these have a line of their own. Pure. */
+export function laneLines({rows, across}: Strip): Shell[] {
+  const position: number[] = [], indices: number[] = [];
+  for (const side of [-1, 1] as const) {
+    let open = false;
+    rows.forEach(({left, right: r, h, rise}, i) => {
+      const [a, b] = across[i], on = b-a > 2*(LINE+INSET) && (side < 0 ? a <= -HALF+1e-6 : b >= HALF-1e-6);
+      if (on) {
+        const outer = side*(HALF-INSET), k = position.length/3;
+        for (const v of side < 0 ? [outer, outer+LINE] : [outer-LINE, outer]) {
+          const u = (v-a)/(b-a), p = mix(left, r, u);
+          position.push(p.x, h+rise-2*rise*u+PAINT, p.y);
+        }
+        if (open) indices.push(k-2, k-1, k, k, k-1, k+1);
+      }
+      open = on;
+    });
+  }
+  if (!indices.length) return [];
+  const points = new Float32Array(position), faces = new Uint32Array(indices);
+  return [{name: "painted_lines", collision: false, parts: [{position: points, indices: faces, normal: normals(points, faces), uv: new Float32Array(position.length/3*2),
+    material: {name: "Lane paint", colour: [.84, .85, .86, 1]}}]}];
+}
 
 type PitMesh = ReturnType<typeof stripMesh>;
 /** Several pieces of the same asphalt as one mesh. Pure. */

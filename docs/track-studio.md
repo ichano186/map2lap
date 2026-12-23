@@ -141,6 +141,10 @@ that is there, a click puts the line at that place.
   removing points are the same code. Its ends always keep the direction of the road and of the boxes.
 - A selected piece of a way has the fields of a section: `laneModel.ts` shows it to the right panel as a section of the small road. On a bridge or in a
   tunnel, `wayHeights` gives it the height that the road it crosses needs, with even ramps on both sides.
+  The author can set the free height, the slope and the grade of the ramps there (`Access.decks`). What is not set stays automatic. Steeper ramps are
+  shorter. Gentler ones than those over the whole way need a longer lane.
+- `laneLines` paints a white line along each edge of a way where it lies free. Where it runs into the road or the yard it has none. The lines are
+  meshes without collision in both the design and the export.
 - `grid.laid` marks such a start area. Its line has no point of its own, so the road is in one piece: it lies as far from the first point as the grid
   and the boxes need. `fitStart` grows and shrinks the area with them, and the line and the road drawn on from it stay. Closing the route gives the
   line its point.

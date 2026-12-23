@@ -13,13 +13,13 @@ import {edgeShoulder, edgeWidth, edgeWorld} from "./roadEdges";
 import {worlds} from "../designCatalog";
 import {gradeText, selectionInfo, trackInfo} from "./selectionInfo";
 import {heightText} from "./heightMap";
-import type {P3} from "./startPit";
+import type {P3, PitDeck} from "./startPit";
 import {setLength, setRadius} from "./sizes";
 import {Pick, Reset, Shape, shapes, switches} from "./StudioPanel";
 import {NumberBox} from "./StudioFields";
 import {Icon} from "./StudioIcons";
 import {canReshape, reshape, toCorner, toCurve} from "./useShapeKeys";
-import {laneModel} from "./laneModel";
+import {laneDeck, laneModel} from "./laneModel";
 import {type Studio} from "./useStudio";
 import styles from "./SelectionPanel.module.css";
 
@@ -41,12 +41,13 @@ const Field = ({name,off,title,children}: {name:string; off?:boolean; title?:str
   <fieldset className={styles.field} disabled={off} title={title}><span>{name}</span>{children}</fieldset>;
 
 /** What carries the selected section. */
-function Carrier({model,on,lane=false}: {model:Studio; on:boolean; lane?:boolean}) {
+function Carrier({model,on,lane}: {model:Studio; on:boolean; lane?:{deck?:PitDeck}}) {
   const {plan,road,elevation,surface,section:i,selectedNode:point,change} = model, p = plan.nodes[point];
-  // The pit lane finds its height and its ramps by itself.
-  const built = on && !p && !lane ? plan.nodes[i].structure : undefined;
-  const deck = useMemo(()=>built ? deckValues(plan,road,elevation,i,crossings(surface)) : null,[built,plan,road,elevation,i,surface]);
-  const most = plan.maxGrade ?? 25, off = built ? undefined : lane ? "The pit lane sets this by itself" : "For a bridge or a tunnel";
+  // The pit lane finds its heights by itself. They can be changed where it crosses the road.
+  const kind = on && !p ? plan.nodes[i].structure : undefined, built = lane && !lane.deck ? undefined : kind;
+  const drawn = useMemo(()=>built && !lane ? deckValues(plan,road,elevation,i,crossings(surface)) : null,[built,lane,plan,road,elevation,i,surface]), deck = built && lane?.deck || drawn;
+  const most = plan.maxGrade ?? 25, off = built ? undefined : lane && kind ? "For a piece that crosses the road" : "For a bridge or a tunnel";
+  const high = built==="tunnel" || built && lane, clear = built && lane?.deck ? lane.deck.clear : built==="tunnel" ? surface.parts[i].clear : CLEAR;
   const field = (name:string,label:string,hint:string,value:number,[min,max]:readonly [number,number],suffix:string,key:"slope"|"ramps") =>
     <Field name={name} off={!built} title={off ?? hint}><NumberBox label={label} value={Number(value.toFixed(1))} min={min} max={max} step={.5} suffix={suffix}
       set={v=>model.reshapeDeck(i,{[key]:v})}/></Field>;
@@ -56,10 +57,11 @@ function Carrier({model,on,lane=false}: {model:Studio; on:boolean; lane?:boolean
         onClick={()=>value==="ground" ? change(setStructure(plan,i,undefined)) : model.build(i,value)}/>)}
     </fieldset>
     <div className={styles.two}>
-      <Field name="Height" off={built!=="tunnel"} title={built==="tunnel" ? "Free height inside the tunnel" : "For a tunnel. Raise a bridge with Section below the elevation graph"}>
-        <NumberBox label="Tunnel height" value={built==="tunnel" ? surface.parts[i].clear : CLEAR} min={CLEARS[0]} max={CLEARS[1]} step={.5} suffix="m" set={v=>model.resizeTube(i,v)}/></Field>
+      <Field name="Height" off={!high} title={built==="tunnel" ? "Free height inside the tunnel" : lane ? off ?? "Free height below the bridge" : "For a tunnel. Raise a bridge with Section below the elevation graph"}>
+        <NumberBox label={lane && built==="bridge" ? "Bridge height" : "Tunnel height"} value={clear} min={CLEARS[0]} max={CLEARS[1]} step={.5} suffix="m" set={v=>model.resizeTube(i,v)}/></Field>
       {field("Slope","Structure slope","Climb from one end to the other in driving direction. Below zero it falls",deck?.slope ?? 0,[-most,most],"%","slope")}
-      {field("Ramps","Ramp grade","Steepest grade of the road up to it and down again. Less makes the ramps longer",deck?.ramps ?? 0,[0,most],"%","ramps")}
+      {field("Ramps","Ramp grade",lane ? "Steepest grade of the lane up to it and down again. More makes the ramps shorter. For less, draw the lane longer"
+        : "Steepest grade of the road up to it and down again. Less makes the ramps longer",deck?.ramps ?? 0,[0,most],"%","ramps")}
       <Field name={built==="tunnel" ? "Below road" : "Above road"} off={deck?.apart==null} title="Height between both road surfaces where it crosses the road">
         <output>{deck?.apart==null ? "–" : deck.apart.toFixed(1)+" m"}</output></Field>
     </div>
@@ -227,7 +229,7 @@ export function SelectionPanel({model,collapse}: {model:Studio; collapse:()=>voi
     {sub && lane ? <Tiles rows={laneFacts(sub,pieces[lane.piece])}/> : on ? <Tiles rows={facts.map(name=>[name,value(name)] as const)}/> : free ? <Tiles rows={trackInfo(model)}/> :
       <p className={styles.hint}>{level ? "Set its height above the graph at the bottom." : "The road is missing here. Press J to close the gap."}</p>}
     <Road model={model} on={on} free={free}/>
-    <Carrier model={sub ?? model} on={on || !!sub} lane={!!sub}/>
+    <Carrier model={sub ?? model} on={on || !!sub} lane={sub ? {deck:laneDeck(model)} : undefined}/>
     {onPoint ? <PointShape key="point" model={model}/> : <SectionShape key="section" model={sub ?? model} on={on || !!sub}/>}
     <Strip model={model} group="shoulder" hint="The strip directly beside the road"/>
     <Strip model={model} group="runoff" hint="The strip behind the shoulder"/>

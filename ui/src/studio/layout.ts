@@ -8,6 +8,9 @@ import type {FastDesign} from "./fastDesign";
 import type {Stroke} from "./brush/strokes";
 import type {Grid, PitLane} from "./startPit";
 
+/** What the author has set of a bridge or a tunnel of the pit lane: the free height below or inside it in metres, its climb in driving
+ * direction and the steepest grade of its ramps, both in percent. */
+export interface Deck {clear?: number; slope?: number; ramps?: number}
 /** What carries a section that does not lie on the ground. */
 export const STRUCTURES = ["bridge", "tunnel"] as const;
 export type Structure = typeof STRUCTURES[number];
@@ -20,6 +23,7 @@ export interface Knot extends Vec {
   span?: Span; // of the whole outgoing segment where that is a band, in place of the road's own
   edges?: Edges; // beside the outgoing segment
   structure?: Structure; // under the outgoing segment, which lies on the ground without one
+  deck?: Deck;   // only on the ways of the pit lane, which find their heights by themselves
   clear?: number; // free height inside a tunnel in metres, where it is not the usual one
   gap?: true;    // the outgoing segment is missing. Its curve shows where Merge would lay the road
 }
@@ -318,7 +322,7 @@ export function split(plan: Layout, i: number, t: number): Layout {
     end = {kind:"bezier", out: minus(mix(cd,db,t),p), in: minus(db,b)};
   }
   const nodes = plan.nodes.slice(), given = span && {span};
-  nodes.splice(i, 1, {...without(a, "span"), curve:left, ...given}, {...p, id, curve:end, ...across, ...given, edges: a.edges, ...a.structure && {structure: a.structure}, ...a.clear && {clear: a.clear}});
+  nodes.splice(i, 1, {...without(a, "span"), curve:left, ...given}, {...p, id, curve:end, ...across, ...given, edges: a.edges, ...a.structure && {structure: a.structure}, ...a.clear && {clear: a.clear}, ...a.deck && {deck: a.deck}});
   const levels = plan.levels.map(k => k.node !== a.id ? k : k.t < t ?
     {...k, t: k.t/t} : {...k, node:id, t:(k.t-t)/(1-t)});
   return {...plan, nextId:id+1, nodes, levels};
@@ -352,7 +356,7 @@ export function remove(plan: Layout, i: number): Layout {
 }
 
 /** A copy of the point without one of its optional values. Pure. */
-export function without(node: Knot, key: "edges" | "gap" | "span" | "structure" | "clear"): Knot {
+export function without(node: Knot, key: "edges" | "gap" | "span" | "structure" | "clear" | "deck"): Knot {
   const copy = {...node};
   delete copy[key];
   return copy;
