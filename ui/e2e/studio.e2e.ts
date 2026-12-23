@@ -1695,7 +1695,7 @@ test("Grand Prix exports its own pit, gantries and racing asphalt offline",async
   await page.getByTestId("studio-file").setInputFiles({
     name:"straight.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan)),
   });
-  await page.getByRole("tab",{name:"Design"}).click();
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
   await button(page,"Generate terrain").click();
   const canvas=page.getByTestId("studio-preview").locator("canvas");
   await expect(canvas).toHaveAttribute("data-design","grandprix");
@@ -1844,4 +1844,141 @@ test("Whole curve lifts all of the track, and its last point gives it a steady c
   expect(climbed[1]).toBeCloseTo(others[0]+by/3,1);
   await button(page,/^Undo/).click();
   expect(await heights()).toEqual([first,...others]);
+});
+
+test("generate a track offline, preview without changing the draft and undo a replacement", async ({page})=>{
+  await open(page);
+  await page.context().setOffline(true);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Generate layout").click();
+  const dialog=page.getByRole("dialog",{name:"Track generator"});
+  const outline=dialog.getByTestId("generated-road");
+  const original=await outline.getAttribute("d");
+  await button(page,"Next variation").click();
+  await expect(outline).not.toHaveAttribute("d",original!);
+  await button(page,"Create track").click();
+  await expect(dialog).toBeHidden();
+  const circuit=await saved(page);
+  expect(circuit.closed).toBe(true);
+  expect(circuit.nodes.length).toBeGreaterThan(10);
+  await button(page,"Generate layout").click();
+  await dialog.getByRole("button",{name:"Route",exact:true}).click();
+  const length=dialog.getByRole("spinbutton",{name:"Length"});
+  await length.fill("3.6");
+  await length.blur(); // Commit the new length before selecting the recalculated corner count.
+  await dialog.getByRole("spinbutton",{name:"Corners"}).fill("12");
+  await dialog.getByRole("spinbutton",{name:"Maximum grade"}).fill("0");
+  await dialog.getByRole("button",{name:"Cancel"}).click();
+  expect(await saved(page)).toEqual(circuit);
+  await button(page,"Generate layout").click();
+  await button(page,"Replace track").click();
+  const route=await saved(page);
+  expect(route.closed).toBe(false);
+  expect(route.levels).toEqual([]);
+  expect(route.nodes.filter(n=>n.curve.kind==="arc")).toHaveLength(12);
+  await expect(page.getByRole("region",{name:"Track statistics"})).toContainText("3.60 km");
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(circuit);
+  await button(page,"Redo").click();
+  expect(await saved(page)).toEqual(route);
+  await expect(page.getByRole("region",{name:"Fast Design"})).toBeVisible();
+});
+
+test("the generator creates the chosen Fast Design and the road in one edit",async ({page})=>{
+  await open(page);
+  await page.context().setOffline(true);
+  await button(page,/Try an example/).click();
+  const original=await saved(page);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Generate layout").click();
+  const dialog=page.getByRole("dialog",{name:"Track generator"});
+  await dialog.getByRole("combobox",{name:"Fast Design"}).selectOption("grandprix");
+  await dialog.getByRole("button",{name:"Replace track"}).click();
+  await expect(page.getByRole("tab",{name:"Fast Design",exact:true})).toHaveAttribute("aria-selected","true");
+  const plan=await saved(page);
+  expect(plan.fastDesign).toMatchObject({world:"grandprix",generated:{form:"grandprix",enabled:true}});
+  expect(plan.nodes).not.toEqual(original.nodes);
+  await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-terrain","ready",{timeout:30000});
+  await button(page,"Generate layout").click();
+  await expect(dialog.getByRole("combobox",{name:"Fast Design"})).toHaveValue("grandprix");
+  await dialog.getByRole("button",{name:"Cancel"}).click();
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(original);
+});
+
+test("Fast Design opens without a layout and carries the chosen design into the generator",async ({page})=>{
+  await open(page);
+  await page.context().setOffline(true);
+  const fast=page.getByRole("tab",{name:"Fast Design",exact:true});
+  await expect(fast).toBeEnabled();
+  await fast.click();
+  await expect(fast).toHaveAttribute("aria-selected","true");
+  await expect(button(page,"Export")).toBeDisabled();
+  await button(page,"Choose design").click();
+  await button(page,"Grand Prix").click();
+  const draft=await saved(page);
+  expect(draft.nodes).toEqual([]);
+  expect(draft.fastDesign).toMatchObject({world:"grandprix",generated:{enabled:true}});
+  await button(page,"Generate layout").click();
+  const dialog=page.getByRole("dialog",{name:"Track generator"});
+  await expect(dialog.getByRole("combobox",{name:"Fast Design"})).toHaveValue("grandprix");
+  await button(page,"Cancel").click();
+  expect(await saved(page)).toEqual(draft);
+  await button(page,"Generate layout").click();
+  await button(page,"Create track").click();
+  await expect(fast).toHaveAttribute("aria-selected","true");
+  expect((await saved(page)).fastDesign).toEqual(draft.fastDesign);
+  await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-terrain","ready",{timeout:30000});
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(draft);
+  await expect(fast).toHaveAttribute("aria-selected","true");
+  await button(page,"Keep terrain").click();
+  await button(page,"Generate layout").click();
+  await button(page,"Create track").click();
+  expect((await saved(page)).fastDesign?.generated?.enabled).toBe(false);
+});
+
+test("only Fast Design offers Generate layout, with or without a road",async ({page})=>{
+  await open(page);
+  const tab=(name:string)=>page.getByRole("tab",{name,exact:true});
+  const generator=button(page,"Generate layout");
+  await expect(button(page,"Layout")).toHaveCount(0);
+  await expect(generator).toHaveCount(0);
+  await tab("Fast Design").click();
+  await expect(generator).toBeVisible();
+  await generator.click();
+  await button(page,"Create track").click();
+  await expect(tab("Fast Design")).toHaveAttribute("aria-selected","true");
+  await expect(generator).toBeVisible();
+  for (const name of ["Design","Layout"]) {
+    await tab(name).click();
+    await expect(generator).toHaveCount(0);
+  }
+  await tab("Fast Design").click();
+  await expect(generator).toBeVisible();
+});
+
+test("generator varies corners automatically, allows fixing them and creates real grade-separated crossings",async ({page})=>{
+  await open(page);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Generate layout").click();
+  const dialog=page.getByRole("dialog",{name:"Track generator"});
+  const corners=dialog.getByRole("spinbutton",{name:"Corners"});
+  const initial=await corners.inputValue();
+  await button(page,"Next variation").click();
+  expect(await corners.inputValue()).not.toBe(initial);
+  await corners.fill("13");
+  await button(page,"Next variation").click();
+  await expect(corners).toHaveValue("13");
+  await button(page,"Automatic corners").click();
+  await expect(button(page,"Automatic corners")).toHaveAttribute("aria-pressed","true");
+  const crossing=dialog.getByRole("combobox",{name:"Crossing"});
+  await crossing.selectOption("tunnel");
+  await expect(dialog.getByText("Tunnel",{exact:true}).filter({visible:true})).toBeVisible();
+  await button(page,"Create track").click();
+  expect((await saved(page)).nodes.some(p=>p.structure==="tunnel")).toBe(true);
+  await button(page,"Generate layout").click();
+  await crossing.selectOption("bridge");
+  await button(page,"Replace track").click();
+  expect((await saved(page)).nodes.some(p=>p.structure==="bridge")).toBe(true);
 });

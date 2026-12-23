@@ -116,7 +116,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       </g>
       <HeightLabels model={model} camera={camera} size={size}/>
     </svg>
-    {!plan.nodes.length && !gestures.ink && <div className={styles.empty}>
+    {!model.design && !plan.nodes.length && !gestures.ink && <div className={styles.empty}>
       {tool === "freehand" ? "Drag to sketch your track" : tool === "points" ? "Click to place the start" : "Choose Points or Freehand to draw"}
     </div>}
     <div className={styles.scale} style={{width:ruler*zoom}}>{metres(ruler)}</div>
@@ -128,6 +128,9 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <button title="Fit layout (F)" aria-label="Fit layout" onClick={model.fitView}><Icon name="fit"/></button>
     </div>
     </div>
+    {model.workspace==="fast" && !model.road.length && <div className={styles.empty}>
+      Generate a layout here or draw your track in Layout
+    </div>}
   </>;
 }
 

@@ -190,7 +190,7 @@ export function ElevationView({model}: {model:Studio}) {
         <Icon name={open ? "unfold" : "fold"} size={16}/>Elevation <span>(m)</span>
       </button>
       {at && cursor!==null ? <span className={styles.live}>{metres(cursor)} · {at.height.toFixed(1)} m · {(at.grade*100).toFixed(1)}%</span>
-        : <span className={styles.help} title={whole ? wholeHint : "Click the graph to add height. Drag a mark to change it"}>{!road.length ? "Place two points to begin" :
+        : <span className={styles.help} title={whole ? wholeHint : "Click the graph to add height. Drag a mark to change it"}>{!road.length ? (model.design ? "Create a track to see its elevation" : "Place two points to begin") :
           heightText(heights.length ? Math.min(...heights) : 0)+" to "+heightText(heights.length ? Math.max(...heights) : 0)+
           " · ↑ "+Math.round(elevation.ascent)+" ↓ "+Math.round(elevation.descent)+" m"}</span>}
       <fieldset className={styles.markBox} disabled={!level} title={level ? "The selected height mark" : "Click a mark in the graph to select it"}>

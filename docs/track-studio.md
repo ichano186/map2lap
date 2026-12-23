@@ -11,6 +11,26 @@ commit. Pointer moves preview a change against the layout at gesture start. Rele
 local draft under `map2lap.studio.layout.v1`. Cancel restores the last commit. Opening another file or starting a new
 layout can also be undone in the current session. Only the current draft survives a page reload.
 
+## Generated layouts
+
+`generateLayout.ts` builds an editable road locally from a variation number, a length in plan, a width and a choice of bends.
+The variation chooses a bend count within the style's range unless the author fixes the count. It starts with a few long
+legs and inserts new bends along them, reserving the grid straight and any crossing diagonals. Each turn becomes a circular
+arc tangent to the adjoining straights. The sum of straight and arc lengths determines the final scale. The 3D distance also
+includes the climb.
+
+A crossing reserves two straight, level passes. `reachOver` sizes the span and `bridgeOver` cuts the bridge or tunnel into
+the road as ordinary editable sections. A ramp with level ends needs 1.5 times the run of a constant slope at the same
+maximum grade. The remaining road takes the other hills. With insufficient run or a zero grade, the generator makes a
+route without a crossing. The generator also skips crossings for Ocean because the glass tube would intersect itself.
+
+Hill positions and heights use a separate random sequence. Changing the grade can change the layout when the ramps
+no longer fit. The grade lock for subsequent edits is independent.
+`TrackGenerator.tsx` previews that drawing without touching the draft. Accepting it calls `replace` once, including any chosen
+Fast Design. The saved file contains the resulting points, curves, height marks and design, so it remains editable across versions.
+
+## Views
+
 The 3D view has the camera control of the Editor. `studioCamera.ts` runs the Editor's own `navigation.ts`: the held wheel turns around
 the place under the pointer, a right drag carries the ground along, the wheel zooms to the pointer and WASD flies. Change a control
 there, for both. In the plan `useCameraKeys.ts` pans with WASD along its axes. Camera movement leaves history unchanged.
@@ -217,7 +237,8 @@ landscape beneath the drawing with five-metre contours.
 
 ## Fast Design
 
-Its own tab beside Design holds the song world, the terrain source, the density and the switches of its groups. Design keeps the runoff
+Fast Design can start with an empty layout. Its generator uses the selected design and keeps Fast Design open after creation.
+The tab beside Design holds the song world, the terrain source, the density and the switches of its groups. Design keeps the runoff
 brush and the terrain controls, also those of a generated landscape. Both tabs show the same view, and only Design paints on it
 (`workspace` in `useStudio.ts`).
 

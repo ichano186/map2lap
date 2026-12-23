@@ -7,6 +7,7 @@ import {Icon} from "./StudioIcons";
 import {NumberBox, Slider} from "./StudioFields";
 import {LandscapePicker} from "./LandscapePicker";
 import {ExportDialog, type Installation} from "./ExportDialog";
+import {TrackGenerator} from "./TrackGenerator";
 import {DesignPicker} from "./DesignPicker";
 import {designLayers, layerLabel} from "./designLayers";
 import {DESIGN_LIMITS, type DesignLayer, type FastDesign} from "./fastDesign";
@@ -108,7 +109,9 @@ function FastDesignControls({model}:{model:Studio}) {
         <Icon name="trash" size={14}/>Remove</button>}
     </div>
     <DesignPicker world={active?.world} choose={world=>{
-      if (world!==active?.world) apply(chooseWorld(active,world));
+      if (world===active?.world) return;
+      const next=chooseWorld(active,world);
+      apply(!active && !model.road.length && !plan.terrain && !plan.land ? setGeneration(next,true) : next);
     }}/>
     {active ? <>
       <div role="group" aria-label="Terrain source" className={styles.stack}>
@@ -118,7 +121,7 @@ function FastDesignControls({model}:{model:Studio}) {
             if (enabled!==generating) apply(setGeneration(active,enabled));
           }}/>
         <p className={styles.note}>{LANDSCAPES[active.world].feature}.
-          {generating ? " Your original terrain is saved." : " Generate around your existing road."}</p>
+          {!!model.road.length && (generating ? " Your original terrain is saved." : " Generate around your existing road.")}</p>
       </div>
       <div className={styles.stack}>
         <div className={styles.row}>Scenery density
@@ -134,7 +137,9 @@ function FastDesignControls({model}:{model:Studio}) {
           <Icon name="cycle" size={14}/>Shuffle scenery</button>
         <span className={styles.metrics}>Variation {active.seed}</span>
       </div>
-    </> : <p className={styles.note}>Choose a design, then keep your terrain or generate a landscape around your road.</p>}
+    </> : <p className={styles.note}>{model.road.length
+      ? "Choose a design, then keep your terrain or generate a landscape around your road."
+      : "Choose a design before or after generating your layout."}</p>}
   </section>;
 }
 
@@ -273,11 +278,12 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div className={styles.row}>
       <Seg choices={workspaces} value={workspace} className={styles.steps}
         tabs={{label:"Track Studio tools",buttonPrefix:"studio-tab-",panelPrefix:"studio-tools-"}}
-        disabledChoice={model.road.length ? undefined : ["design","fast"]}
+        disabledChoice={model.road.length ? undefined : "design"}
         onChoose={model.switchMode}/>
     </div>
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+workspace}
       aria-labelledby={"studio-tab-"+workspace}>
+    <TrackGenerator model={model}/>
     {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><BrushControls model={model}/><TerrainControls model={model}/></> : <>
     <TrackGroup model={model}/>
     <Tools model={model}/>

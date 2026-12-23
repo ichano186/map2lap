@@ -107,7 +107,7 @@ export function useStudio(active: boolean,controls:Controls) {
   // The finished land under the drawing, and the same as soon as it is read. A generated landscape takes its place.
   const land=openedLand(plan), linked=land && imported?.owns(plan) ? imported : null;
   // Design and Fast Design share one view of the finished land. Only Design paints on it.
-  const workspace=road.length ? chosen : "layout", design=workspace!=="layout";
+  const workspace=chosen==="design" && !road.length ? "layout" : chosen, design=workspace!=="layout";
   const preview3D=design ? design3D : layoutView==="3d";
   const missing = useMemo(() => gaps(shape), [shape]);
   const setPreview3D=(on:boolean)=>design ? setDesign3D(on) : setLayoutView(on ? "3d" : "plan");
