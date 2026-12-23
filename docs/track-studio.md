@@ -144,8 +144,10 @@ that is there, a click puts the line at that place.
 - `grid.laid` marks such a start area. Its line has no point of its own, so the road is in one piece: it lies as far from the first point as the grid
   and the boxes need. `fitStart` grows and shrinks the area with them, and the line and the road drawn on from it stay. Closing the route gives the
   line its point.
-- `growStart` makes a route with a point for its line longer behind its line as soon as the grid or the boxes need more room there. The line and the road ahead stay. A
-  lap has other road there, so a grid that does not fit is reported.
+- `growStart` makes a route with a point for its line longer behind its line as soon as the grid or the boxes need more room there. The line and the road ahead stay. On a
+  lap `growLap` makes the straight longer where the grid or the boxes would reach into a bend: the bend moves away in one piece, and the first road
+  behind it that leads back gets longer. It does so only when the grid or the pits are changed, and never makes the straight shorter.
+- The entry and the exit on the road move along it when more boxes come too close to them (`followBoxes`).
 - Everything is anchored to a section, as height marks are. `reanchorPit` keeps it in place when the sections change. An end whose road
   is gone becomes loose where it was.
 - Bends, crossings and a grid that is too long are reported and never corrected. A problem does not stop the export.

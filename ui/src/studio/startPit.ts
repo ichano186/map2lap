@@ -333,12 +333,92 @@ export function layStart(plan: Layout, p: Vec): Layout | null {
 /** Change the grid or the pits of a layout and give them the road they need. A start area grows and shrinks with them: its line and the road that
  * was drawn on from it stay. Pure. */
 export function fitStart(before: Layout, after: Layout): Layout {
-  if (!after.grid?.laid || after.closed || after.land) return growStart(after);
+  const plan = after.closed ? growLap(before, after) : growRoute(before, after);
+  return (["entry", "exit"] as const).reduce((value, name) => followBoxes(before, value, name), plan);
+}
+
+/** How far an end on the road is from the line, against the driving direction for the entry, and half the length of the boxes. Null for a
+ * loose end and beside boxes that were put somewhere. Pure. */
+function endRoom(plan: Layout, name: PitEnd) {
+  const pit = pitOf(plan), on = pit?.[name].on, road = trace(plan), s = on && road.length ? stationOf(plan, road, on) : null;
+  if (!pit || pit.place || s === null || s === undefined) return null;
+  const {length} = road, off = (s-lineAt(plan, road))*(name === "entry" ? -1 : 1);
+  return {road, off: isLap(plan) ? (off%length+length)%length : off, half: (pit.count ?? gridOf(plan, road).slots)*BAY/2};
+}
+/** The distance from the line that an end needs so that more boxes do not reach it: as far from the boxes as before. Null where it has room. Pure. */
+function wantedRoom(before: Layout, after: Layout, name: PitEnd) {
+  const old = endRoom(before, name), now = endRoom(after, name);
+  return old && now && now.off < now.half+SWERVE ? now.half+Math.max(SWERVE+1, old.off-old.half) : null;
+}
+/** Move an end that the boxes have come too close to further away from them, with the points of its way. Pure. */
+function followBoxes(before: Layout, plan: Layout, name: PitEnd): Layout {
+  const wanted = wantedRoom(before, plan, name), now = endRoom(plan, name);
+  if (wanted === null || !now) return plan;
+  const {road, off} = now, way = name === "entry" ? -1 : 1, line = lineAt(plan, road), s = line+way*wanted, {length} = road, lap = isLap(plan);
+  // Without that much road the end stays, and the plan says that it is too close.
+  if (lap ? wanted > length/2 : s < 0 || s > length) return plan;
+  const {i, t} = sectionAt(road, lap ? (s%length+length)%length : s), access = pitOf(plan)![name], shift = mul(framesOf(plan, road)(line).direction, way*(wanted-off));
+  return withEnd(plan, name, {...access, on: {node: plan.nodes[i].id, t}, ...access.via && {via: access.via.map(p => plus(p, shift))}});
+}
+
+function growRoute(before: Layout, after: Layout): Layout {
+  if (!after.grid?.laid || after.land) return growStart(after);
   const old = trace(before), alone = after.nodes.length === 2, was = lineAt(before, old), untouched = Math.abs(old.length-was-(before.grid ? aheadOf(before) : 0)) < .01;
   const plan = lengthen(after, roomOf(after, old)-was), road = trace(plan), more = aheadOf(after)-(road.length-lineAt(plan, road));
   if (!alone || !road.length || !(untouched || more > 0)) return plan;
   const [first, last] = plan.nodes, {direction} = curveAt(road.sections[0], 1);
   return shifted({...plan, nodes: [first, {...last, ...plus(last, mul(direction, more))}]}, first.id, t => t*road.length/(road.length+more));
+}
+
+/** Road next to the line of a lap that turns by less than this in degrees is straight already. */
+const LEVELLED = 1;
+/** Make the straight of a lap longer on the sides where the grid or the boxes beside its line reach into a bend. The line stays. The bend there
+ * moves away as a whole, and the road on the other side of the lap, which runs the other way, gets longer. Pure. */
+function growLap(before: Layout, plan: Layout): Layout {
+  const {grid} = plan, pit = pitOf(plan);
+  if (!grid || !isLap(plan) || plan.land) return plan;
+  const half = pit && !pit.place ? (pit.count ?? grid.slots)*BAY/2 : 0;
+  return ([-1, 1] as const).reduce((value: Layout, way) => {
+    const road = trace(value), frame = framesOf(value, road), front = frame(0), turned = (s: number) => Math.abs(angle(frame(way*s).direction, front.direction));
+    const places = way < 0 ? lengthOf(grid) : 0, name = way < 0 ? "entry" : "exit", wanted = wantedRoom(before, value, name) ?? 0;
+    const bent = places > road.length || turned(places) > TURN || Array.from({length: Math.ceil(half/4)+1}, (_, k) => frame(way*Math.min(half, 4*k))).some(f => f.radius < STRAIGHT);
+    let run = 0;
+    while (run < Math.max(places, half, wanted)+LANE && turned(run+1) < LEVELLED) run++;
+    // An end of the pits that was on the straight stays on it.
+    const joins = wanted > run && endRoom(before, name)!.off <= run, need = Math.max(places, half, joins ? wanted+LANE : 0)+1;
+    return (bent || joins) && run < need ? pushBend(value, road, way, run, need-run) : value;
+  }, plan);
+}
+
+/** Move the bend behind (way -1) or ahead of the line of a lap this much further away. run: metres of straight road that are there. Pure. */
+function pushBend(plan: Layout, road: Route, way: -1 | 1, run: number, more: number): Layout {
+  const last = road.sections.length-1, k = way < 0 ? last : 0, {curve, gap} = plan.nodes[k], {length} = road.sections[k];
+  if (gap || curve.kind === "band" || curve.kind === "corner") return plan;
+  // The straight has a section of its own next to the line.
+  const own = curve.kind === "line" || run > length-1 ? length : Math.min(length/2, Math.max(run, 2)), whole = own === length;
+  const {i, t} = sectionAt(road, way < 0 ? road.length-own : own), cutUp = whole ? plan : reanchorPit(plan, split(plan, i, t));
+  const at = way < 0 ? cutUp.nodes.length-1 : 0, end = way < 0 ? at : 1, line = cutUp.nodes[0], {direction} = curveAt(road.sections[way < 0 ? last : 0], way < 0 ? 1 : 0);
+  const base = {...cutUp, nodes: cutUp.nodes.map((p, j) => ({...p, ...j === end && plus(line, mul(direction, way*own)), ...j === at && {curve: straight}}))};
+  const {nodes} = base, delta = mul(direction, way*more);
+  // The first section from the line on that leads back gets longer. Everything between moves.
+  const back = nodes.flatMap((p, j) => {
+    const q = nodes[j+1];
+    return !q || !j || p.gap || p.curve.kind === "band" || p.curve.kind === "corner" ? [] : [{j, turn: dot(unit(minus(q, p)), direction)}];
+  });
+  if (way < 0) back.reverse();
+  const stretch = back.find(s => s.turn < -.7) ?? back.reduce((a, b) => b.turn < a.turn ? b : a, {j: 0, turn: 0});
+  if (stretch.turn > -.2) return plan;
+  const moves = (j: number) => way < 0 ? j > stretch.j : j > 0 && j <= stretch.j;
+  const moved: Layout = {...base, nodes: nodes.map((p, j) => moves(j) ? {...p, ...plus(p, delta), ...p.curve.kind === "corner" && {curve: {...p.curve, at: plus(p.curve.at, delta)}}} : p)};
+  const pit = pitOf(moved);
+  if (!pit) return moved;
+  // What is on the straight itself keeps its place. An end on the bend takes the points of its way along.
+  const {id} = nodes[at], kept = (a: Anchor): Anchor => a.node === id ? {...a, t: clamp((a.t*own+(way < 0 ? more : 0))/(own+more), 0, 1)} : a;
+  const access = (a: Access): Access => {
+    const j = a.on ? nodes.findIndex(p => p.id === a.on!.node) : -1;
+    return {...a, ...a.on && {on: kept(a.on)}, ...a.via && j > 0 && j !== at && moves(j) && {via: a.via.map(p => plus(p, delta))}};
+  };
+  return {...moved, pit: {...pit, ...pit.place && {place: kept(pit.place)}, entry: access(pit.entry), exit: access(pit.exit)}};
 }
 
 /** Carry everything that is anchored to a section along when the section gets longer or shorter. Marks on the piece that went are gone. Pure. */

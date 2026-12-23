@@ -52,6 +52,42 @@ test("a track with a start area keeps its line where it closes", () => {
   expect(closed.grid!.laid).toBeUndefined();
 });
 
+test("the start straight of a lap grows with its grid and boxes, and the bends keep their shape", () => {
+  const plan = joined(lap()), more = fitStart(plan, {...plan, grid: {...plan.grid!, slots: 20}}), shape = shapeOf(more);
+  expect(kinds({...plan, grid: {...plan.grid!, slots: 20}})).toContain("grid");
+  expect(shape.problems.map(p => p.text)).toEqual([]);
+  expect(distance(more.nodes[0], plan.nodes[0])).toBeLessThan(.01);
+  // The bend before the start moves back as a whole, and the road on the other side gets longer.
+  const at = (value: Layout, x: number, y: number) => value.nodes.findIndex(p => Math.abs(p.x-x) < 1 && Math.abs(p.y-y) < 1), bend = at(plan, -120, 150), old = at(plan, 0, 0);
+  const shift = more.nodes[bend].x-plan.nodes[bend].x;
+  expect(shift).toBeLessThan(-50);
+  expect(more.nodes[old].x-plan.nodes[old].x).toBeCloseTo(shift);
+  expect(more.nodes[at(plan, 420, 150)]).toEqual(plan.nodes[at(plan, 420, 150)]);
+  expect(validate(more)).toBe(more);
+  // What fits changes nothing.
+  const few = {...plan, grid: {...plan.grid!, slots: 5}};
+  expect(fitStart(plan, few)).toBe(few);
+});
+
+test("the ends of the pits make room for more boxes, on a lap and on a route", () => {
+  const route = drag(add(begun(), [{x: 500, y: 150}]), "exit", {x: 110, y: 5});
+  for (const plan of [drag(joined(lap()), "exit", {x: 130, y: 5}), route]) {
+    const value = {...plan, grid: {...plan.grid!, slots: 24}}, off = (p: Layout) => shapeOf(p).pit!.ends.exit.p.x-Math.max(...shapeOf(p).pit!.boxes.flat().map(q => q.x));
+    expect(kinds(plan)).toEqual([]);
+    expect(kinds(value)).toContain("order");
+    expect(kinds(fitStart(plan, value))).toEqual([]);
+    expect(off(fitStart(plan, value))).toBeGreaterThan(15);
+  }
+});
+
+test("a lap whose line lies on a curve gets a straight there when the grid needs it", () => {
+  const round = setClosed(add(blank(), [{x: 0, y: 0}, {x: 200, y: 0}, {x: 300, y: 150}, {x: 200, y: 300}, {x: 0, y: 300}, {x: -100, y: 150}]), true);
+  const plan = setLine(round, 0, .5)!, value = {...plan, grid: {...plan.grid!, slots: 24}}, more = fitStart(plan, value);
+  expect(kinds(value)).toContain("grid");
+  expect(shapeOf(more).problems.map(p => p.kind).filter(kind => kind !== "entry" && kind !== "exit")).toEqual([]);
+  expect(distance(more.nodes[0], plan.nodes[0])).toBeLessThan(.01);
+});
+
 test("a first point that is there begins the start area, and the click gives its direction", () => {
   const plan = begun(), shape = shapeOf(plan);
   expect(plan.nodes.map(p => p.x)).toEqual([0, 300]);
