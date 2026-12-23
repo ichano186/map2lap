@@ -15,6 +15,37 @@ from app import buildoptions, mytracks, trackcode
 
 
 class TrackCodeGridTest(unittest.TestCase):
+    def test_incomplete_or_unknown_routing_choices_never_silently_change_the_route(self):
+        for routes in (None, {}, {"pedestrian_roads": False}, {"connect_raceways": 1}, {"walking": True}):
+            data = {"p": [[46, 14], [47, 15]], "w": 100}
+            if routes is not None:
+                data["r"] = routes
+            code = trackcode.ROUTING_PREFIX + base64.urlsafe_b64encode(zlib.compress(json.dumps(data).encode())).decode()
+            with self.subTest(routes=routes), self.assertRaises(trackcode.BadCode):
+                trackcode.decode(code)
+
+    def test_routing_choices_survive_sharing_and_reach_the_build_independently(self):
+        ordinary = self.info()
+        self.assertEqual(trackcode.encode(ordinary),
+                         trackcode.encode(self.info(connect_raceways=False, pedestrian_roads=False)))
+        for race, walk in [(False, True), (True, False), (True, True)]:
+            with self.subTest(race=race, walk=walk):
+                settings = self.info(kind="circuit", connect_raceways=race, pedestrian_roads=walk, infer_sidewalks=False)
+                code = trackcode.encode(settings)
+                self.assertTrue(code.startswith("M2L7-"))
+                with mock.patch.dict(os.environ, buildoptions.environment(settings)):
+                    for got in [trackcode.decode(code), buildoptions.from_environment()]:
+                        self.assertIs(got["connect_raceways"], race)
+                        self.assertIs(got["pedestrian_roads"], walk)
+                        self.assertFalse(got["infer_sidewalks"])
+                self.assertNotEqual(mytracks._same(self.info(kind="circuit", infer_sidewalks=False)), mytracks._same(settings))
+        area = self.info(area=[46, 14, 47, 15])
+        self.assertEqual(trackcode.encode(area), trackcode.encode(dict(area, pedestrian_roads=True, connect_raceways=True)))
+        for option in ("pedestrian_roads", "connect_raceways"):
+            self.assertFalse(trackcode.decode(trackcode.encode(ordinary))[option])
+            with self.assertRaises(ValueError):
+                buildoptions.checked({option: "false"})
+
     def test_mapped_only_survives_sharing_and_reaches_workers(self):
         self.assertTrue(trackcode.decode(trackcode.encode(self.info()))["infer_sidewalks"])
         code = trackcode.encode(self.info(infer_sidewalks=False))
@@ -95,6 +126,28 @@ class TrackCodeGridTest(unittest.TestCase):
 
 
 class BuildGridTest(unittest.TestCase):
+    def test_existing_positional_build_options_still_reach_the_worker(self):
+        with mock.patch.object(server, "_run_build") as run:
+            server.run_build([], "race", False, 0., 1, False, 1., "hd", True, False, False)
+        options = buildoptions.checked(run.call_args.args[-1])
+        self.assertTrue(options["auto_stitch"])
+        self.assertFalse(options["generate_ai_line"])
+        self.assertFalse(options["infer_sidewalks"])
+        self.assertFalse(buildoptions.routing(options))
+
+    def test_mixed_routing_reaches_the_child_process(self):
+        with mock.patch.object(server.threading, "Thread") as thread:
+            status, _ = server.start_build("lake", "Lake", [(46, 14), (47, 15)], 100, None, pedestrian_roads=True)
+        self.assertEqual(status, 200)
+        process = mock.Mock(stdout=['RESULT {"name":"lake"}\n'], pid=123, wait=mock.Mock(return_value=0))
+        with (mock.patch.object(server, "MARK", str(Path(self.root) / "running.json")),
+              mock.patch.object(server, "build_log", return_value=None),
+              mock.patch.object(server.subprocess, "Popen", return_value=process) as popen):
+            server.run_build(*thread.call_args.kwargs["args"], **thread.call_args.kwargs["kwargs"])
+            with mock.patch.dict(os.environ, popen.call_args.kwargs["env"]):
+                self.assertTrue(buildoptions.from_environment()["pedestrian_roads"])
+                self.assertFalse(buildoptions.from_environment()["connect_raceways"])
+
     def test_ground_quality_is_captured_and_sent_to_only_the_child(self):
         with mock.patch.object(server.threading, 'Thread') as thread:
             status, _ = server.start_build('quality', 'Quality', [(46, 14), (47, 15)], 100, None, ground_quality='hd')
@@ -154,7 +207,8 @@ class BuildGridTest(unittest.TestCase):
         self.assertIsNone(server.job["progress"])
         self.assertEqual(server.job["plan"], {"title": "Grid", "phases": server.generator.AREA_PHASES,
                          "options": {"terrain_cell_m": 1, "ground_quality": "hd", "tree_spacing_m": 0,
-                                     "auto_stitch": False, "parked_cars": True, "generate_ai_line": True, "infer_sidewalks": True}})
+                                     "auto_stitch": False, "parked_cars": True, "generate_ai_line": True, "infer_sidewalks": True,
+                                     "pedestrian_roads": False, "connect_raceways": False}})
 
     def test_car_and_tree_options_are_captured_per_build_and_shared_in_codes(self):
         with mock.patch.object(server.threading, "Thread") as thread:

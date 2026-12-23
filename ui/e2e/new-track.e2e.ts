@@ -300,6 +300,98 @@ test("Circuit closes a lap through its numbered pins and builds it", async ({pag
   await expect(card(page)).toContainText("1.00 km");
 });
 
+test("a seven-pin Circuit keeps its last pin, lap actions and routing switches in view", async ({page}) => {
+  await page.goto("/");
+  const points = Array.from({length: 7}, (_, i) => [48.5 + .01 * i, 11 + .005 * i]);
+  const make = {kind: "circuit", title: "Long lap", points, width: 100, pedestrian_roads: true};
+  const {code} = await (await page.request.post("/api/code", {data: {make}})).json();
+  const field = page.getByRole("textbox", {name: "Track code"});
+  await field.fill(code);
+  await field.press("Enter");
+  await expect(button(page, "Build track")).toBeEnabled();
+  for (const control of [page.getByLabel("Pin 7"), button(page, "Close circuit"),
+                         page.getByRole("switch", {name: "Include pedestrian streets"}),
+                         page.getByRole("switch", {name: "Connect raceways"})]) {
+    // The scroll offset is rounded to a whole pixel while Chrome reports fractional input bounds.
+    await expect(control).toBeInViewport({ratio: .99});
+  }
+});
+
+test("turning off mixed routing restores the original Route even if its previous request finishes late", async ({page}) => {
+  await page.goto("/");
+  await clickMap(page, .3, .3);
+  await clickMap(page, .6, .6);
+  const code = page.getByRole("textbox", {name: "Track code"});
+  await expect(code).toHaveValue(/^M2L2-/);
+  const original = await code.inputValue();
+  const raceways = page.getByRole("switch", {name: "Connect raceways"});
+  const delayed = Promise.withResolvers<void>();
+  await page.route("**/api/route", async route => {
+    if (!route.request().postDataJSON().connect_raceways) return route.continue();
+    await delayed.promise;
+    await route.fulfill({status: 400, json: {error: "No connection on the old network"}});
+  });
+  const [mixed] = await Promise.all([page.waitForRequest("**/api/route"), raceways.click()]);
+  expect(mixed.postDataJSON()).toEqual({points: expect.any(Array), connect_raceways: true});
+  await expect(button(page, "Build track")).toBeDisabled();
+  const [restored] = await Promise.all([page.waitForRequest("**/api/route"), raceways.click()]);
+  expect(restored.postDataJSON()).toEqual({points: mixed.postDataJSON().points});
+  await expect(card(page)).toContainText("1.00 km");
+  const finished = page.waitForResponse(response => response.request() === mixed);
+  delayed.resolve();
+  await (await finished).finished();
+  await expect(code).toHaveValue(original);
+  await expect(card(page)).toContainText("1.00 km");
+  await expect(button(page, "Build track")).toBeEnabled();
+});
+
+test("mixed routing recalculates the preview, reopens a lap and survives sharing and rebuilding", async ({page, backend}) => {
+  await page.goto("/");
+  const pedestrian = page.getByRole("switch", {name: "Include pedestrian streets"});
+  const raceways = page.getByRole("switch", {name: "Connect raceways"});
+  await expect(pedestrian).not.toBeChecked();
+  await expect(raceways).not.toBeChecked();
+  await button(page, "Circuit").click();
+  await page.getByLabel("Track name").fill("Lake Street");
+  await clickMap(page, .3, .3);
+  await clickMap(page, .6, .6);
+  await clickMap(page, .7, .3);
+  const close = button(page, "Close circuit");
+  await close.click();
+  const build = button(page, "Build track");
+  await expect(build).toBeEnabled();
+  const [draft] = await Promise.all([page.waitForRequest("**/api/route"), pedestrian.click()]);
+  expect(draft.postDataJSON()).toMatchObject({pedestrian_roads: true, circuit_draft: true});
+  await expect(build).toBeDisabled();
+  await expect(close).toBeEnabled();
+  const [combined] = await Promise.all([page.waitForRequest("**/api/route"), raceways.click()]);
+  const routing = {pedestrian_roads: true, connect_raceways: true};
+  expect(combined.postDataJSON()).toMatchObject(routing);
+  const [lap] = await Promise.all([page.waitForRequest("**/api/route"), close.click()]);
+  expect(lap.postDataJSON()).toMatchObject({...routing, kind: "circuit"});
+  const code = page.getByRole("textbox", {name: "Track code"});
+  await expect(code).toHaveValue(/^M2L7-/);
+  const saved = await code.inputValue();
+  await button(page, "Area").click();
+  await expect(pedestrian).toBeHidden();
+  await expect(raceways).toBeHidden();
+  await page.reload();
+  await code.fill(saved);
+  await code.press("Enter");
+  await expect(pedestrian).toBeChecked();
+  await expect(raceways).toBeChecked();
+  await expect(build).toBeEnabled();
+  const [sent] = await Promise.all([page.waitForRequest("**/api/build"), build.click()]);
+  expect(sent.postDataJSON()).toMatchObject(routing);
+  await expect(card(page)).toContainText("Installed in Assetto Corsa.");
+  await page.getByTestId("nav-my-tracks").click();
+  await page.locator("#pane-mine").getByRole("button").filter({hasText: "Lake Street"}).click();
+  await page.locator("#go").click();
+  await expect.poll(async () => (await backend.calls()).filter(call => call[0] === "routing")).toEqual([
+    ["routing", "lake_street", true, true], ["routing", "lake_street", true, true],
+  ]);
+});
+
 test("a Circuit track code restores the lap in Circuit mode", async ({page}) => {
   await page.goto("/");
   const make = {kind: "circuit", title: "Saved lap", points: [[48.5, 11], [48.51, 11], [48.51, 11.02]], width: 100};

@@ -67,7 +67,11 @@ These features describe the current source tree. For a downloaded build, see its
   start and Race runs once from A to B. On a Circuit, Race lets you choose the lap count. Track details show your best
   stage time or lap. Race offers AI opponents up to the available grid capacity.
 - **Mapped raceways.** Place Route or Circuit pins on a mapped racing circuit to follow its course. Track widths,
-  pit buildings, stepped grandstands, tyre stacks and catch fencing use the available map data.
+  pit buildings, stepped grandstands, tyre stacks and catch fencing use the available map data. Turn on
+  **Connect raceways** to enter or leave a circuit at a mapped junction with a road.
+- **Pedestrian streets.** To recreate an old street circuit, turn on **Include pedestrian streets** and pin the
+  former road. Map2Lap builds the selected sections as drivable roads, including short crossing links where needed.
+  Sidewalks, steps and trails stay out of the route. Both routing options are off by default.
 - **Multiplayer (beta).** Enter a scheduled public race, install the course, choose an installed car and roll for a grid
   position. **Join in Assetto Corsa** launches the race with your assigned slot. Spectate the current official race on
   the live map or follow a car with an onboard camera in the installed track’s 3D view.

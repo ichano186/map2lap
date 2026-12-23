@@ -201,10 +201,10 @@ def not_this_code(names):
     for t in names:
         try:
             with open(os.path.join(TRACKS, t, "tiles", "anchor.json"), encoding="utf-8") as f:
-                key = json.load(f).get("code_key")
+                anchor = json.load(f)
         except OSError:
             continue
-        if key != revisit.code_key():
+        if anchor.get("code_key") != revisit.code_key(anchor.get("routed_streets", [])):
             out.append(t)
     return out
 

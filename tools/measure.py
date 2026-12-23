@@ -73,7 +73,7 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # (the project folder)
 sys.path.insert(0, os.path.join(HERE, "src"))
-from app import named, settings, trackcode, version  # noqa: E402
+from app import buildoptions, named, settings, trackcode, version  # noqa: E402
 from track import editorinfo, fastlane, kn5, obj_to_kn5, parallel  # noqa: E402
 import testbuild  # noqa: E402
 import road_obstacles  # noqa: E402
@@ -123,7 +123,9 @@ def tile_touches(name, box):
 def tile_files(track, box=None):
     """track's OBJ part files of the tiles (t_*.obj), only those that can hold objects in box when given."""
     got = glob.glob(os.path.join(HERE, "out", "tracks", track, "obj", "parts", "t_*.obj"))
-    return [p for p in got if box is None or tile_touches(p, box)]
+    # At overlapping tile edges the first equally close road can decide the measured width.
+    # Worker completion order must not change the clearance report for identical files.
+    return sorted(p for p in got if box is None or tile_touches(p, box))
 
 
 def unsplit(name):
@@ -1108,7 +1110,7 @@ def report_holes(track):
 
 def code(entry, track=None):
     """Code of a test track, using its built options when track and its anchor exist. Pure except for file reads."""
-    options = {}
+    options = buildoptions.routing(entry)
     if "area" in entry:
         return "area " + ", ".join(f"{v:.6f}" for v in entry["area"])
     if track is not None:
@@ -1116,8 +1118,7 @@ def code(entry, track=None):
         try:
             with open(anchor, encoding="utf-8") as stream:
                 saved = json.load(stream)
-            options = {k: saved[k] for k in ("terrain_cell_m", "parked_cars", "tree_spacing_m", "ground_quality", "infer_sidewalks")
-                       if k in saved}
+            options = buildoptions.checked(saved)
         except (OSError, ValueError):
             pass
     return trackcode.encode({"points": entry["points"], "width": entry["width"], "title": entry["title"],
@@ -1135,6 +1136,7 @@ def build_one(test, t, install, share):
     shutil.rmtree(trace, ignore_errors=True)
     os.environ[buildtrace.ENV] = trace
     entry = test[t]
+    os.environ.update(buildoptions.routing_environment(entry))
     kind = entry.get("kind", "route")
     if install:
         generator.build(entry.get("points", []), entry.get("width", 100.0), t, entry["title"],

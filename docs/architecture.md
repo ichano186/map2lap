@@ -22,7 +22,8 @@ Single steps run as modules from `src\`, e.g. `-m track.kn5 <file.kn5>`.
 
 | What | Where |
 |---|---|
-| Circuits: routing on raceways, lap checks | `app/raceway.py`, `app/circuitlap.py` |
+| Route and Circuit pins, raceways and lap checks | `generator.py`, `app/raceway.py`, `app/circuitlap.py` |
+| Combining streets and raceways, building selected pedestrian streets | `app/mixedrouting.py`, `engine/routedstreets.py` |
 | Country rules (left-hand traffic, mph, markings, lamps) | `generator.road_rules` |
 | Gondolas from the shipped OSM snapshot | `scenery/cableways.py`, `assets/cableways` |
 | Toll stations | `engine/buildings/toll.py`, `engine/tollsource.py` |
@@ -33,6 +34,29 @@ Single steps run as modules from `src\`, e.g. `-m track.kn5 <file.kn5>`.
 | HD ground | `track/groundquality.py` |
 | Terrain lattice spacing | `engine/acgrid.py` |
 | Overture release choice | recorded in `data/map2lap.json`, shown in the build log |
+
+## Routing pins
+
+With both routing options off, OSRM supplies the road route. When all the pins are closer to a mapped raceway,
+`raceway.find` can follow that circuit on its own. Areas have no routing options.
+
+Either option selects the directed graph in `mixedrouting` for preview, closing a lap and building. Preview
+selects a compatible Overture release once per server session. A build uses its pinned release. Both read
+the roads layer, adding cells as the search reaches them. Overture connector IDs join
+streets. With `connect_raceways`, OSM raceways can meet them at shared vertices on the same level. When all
+pins are on raceways, the search stays on the course until it needs a road to reach another raceway. A bridge
+or tunnel can change level where its endpoint meets its approach. The open preview and the lap share their
+outward legs. Both routers pass closed laps through `circuitlap`.
+
+With `pedestrian_roads`, only traversed sections of mapped pedestrian streets become service roads. A crosswalk
+can connect a pedestrian street to the road centre, as on South Lake Street in Elkhart Lake. It cannot provide
+a shortcut between ordinary roads. The approach and run-out may continue on a selected street.
+
+`routedstreets.using` passes the selected geometry to workers through a temporary file. `MapData` adds it to
+decoded cells before road planning and leaves the shared map layers unchanged. The geometry digest participates
+in `revisit.code_key`. The anchor and installed metadata keep the sections with the saved line. Mixed routes
+store the exact frame origin in `map2lap_route.txt` so a Circuit rebuild or debug replay projects the selected
+streets onto the same terrain grid.
 
 ## Generator page, server and Editor
 

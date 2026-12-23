@@ -33,7 +33,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from app import buildoptions, circuitlap, drivername, named, personalbest
+from app import buildoptions, drivername, named, personalbest
 
 if __name__ == "__main__":      # (before the engine loads: the python.exe left waiting stays small)
     named.restart_as("server")
@@ -112,18 +112,19 @@ def build_log(name, clean):
 
 
 def run_build(args, name, clean, started, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, ground_quality="sd",
-              auto_stitch=False, generate_ai_line=True, infer_sidewalks=True):
+              auto_stitch=False, generate_ai_line=True, infer_sidewalks=True, *, pedestrian_roads=False, connect_raceways=False):
+    options = dict(terrain_cell_m=terrain_cell_m, parked_cars=parked_cars, tree_spacing_m=tree_spacing_m,
+                   ground_quality=ground_quality, auto_stitch=auto_stitch, generate_ai_line=generate_ai_line,
+                   infer_sidewalks=infer_sidewalks, pedestrian_roads=pedestrian_roads, connect_raceways=connect_raceways)
     model = Path(settings.ac_path(), "content", "tracks", name, name + ".kn5")
     with ailanejobs.changing(model, drain=True):
-        _run_build(args, name, clean, started, terrain_cell_m, parked_cars, tree_spacing_m, ground_quality, auto_stitch, generate_ai_line, infer_sidewalks)
+        _run_build(args, name, clean, started, options)
 
 
-def _run_build(args, name, clean, started, terrain_cell_m, parked_cars, tree_spacing_m, ground_quality, auto_stitch, generate_ai_line, infer_sidewalks):
+def _run_build(args, name, clean, started, options):
     code, result, keep, pid = None, None, None, None
     try:
         keep = build_log(name, clean)
-        options = {"terrain_cell_m": terrain_cell_m, "parked_cars": parked_cars, "tree_spacing_m": tree_spacing_m, "ground_quality": ground_quality,
-                   "infer_sidewalks": infer_sidewalks, "auto_stitch": auto_stitch, "generate_ai_line": generate_ai_line}
         p = subprocess.Popen([named.exe("build"), "-u", os.path.join(SRC, "generator.py"), "--result", *args], cwd=ROOT,
                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
                              errors="replace", env={**named.child_env(), "PYTHONIOENCODING": "utf-8",
@@ -407,7 +408,8 @@ def run_music_build(ac, song_id, started, kind, setting, lanes, mixed_lanes, pre
 
 
 def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, ground_quality="sd",
-                kind="route", *, circuit_source=None, ai_source=None, auto_stitch=False, generate_ai_line=True, infer_sidewalks=True):
+                kind="route", *, circuit_source=None, ai_source=None, auto_stitch=False, generate_ai_line=True,
+                infer_sidewalks=True, pedestrian_roads=False, connect_raceways=False):
     """Start a build (new and rebuild); returns (HTTP code, response)."""
     if not settings.is_ac(settings.ac_path()):
         return 400, {"error": "Assetto Corsa folder not found: set it in Settings"}
@@ -415,6 +417,7 @@ def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=
         return 400, {"error": "Set a start and a finish, or draw an area"}
     try:
         options = buildoptions.checked({"terrain_cell_m": terrain_cell_m, "parked_cars": parked_cars,
+                                        "pedestrian_roads": pedestrian_roads, "connect_raceways": connect_raceways,
                                         "tree_spacing_m": tree_spacing_m, "ground_quality": ground_quality,
                                         "infer_sidewalks": infer_sidewalks, "auto_stitch": auto_stitch, "generate_ai_line": generate_ai_line, "area": area})
     except ValueError as e:
@@ -448,7 +451,8 @@ def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=
         plan = job["plan"]
     threading.Thread(target=run_build, args=(args, name, clean, started, options["terrain_cell_m"],
                                            options["parked_cars"], options["tree_spacing_m"], options["ground_quality"]),
-                     kwargs={"infer_sidewalks": options["infer_sidewalks"], "auto_stitch": options["auto_stitch"], "generate_ai_line": options["generate_ai_line"]}, daemon=True).start()
+                     kwargs={"infer_sidewalks": options["infer_sidewalks"], "auto_stitch": options["auto_stitch"],
+                             "generate_ai_line": options["generate_ai_line"], **buildoptions.routing(options)}, daemon=True).start()
     return 200, {"ok": True, "plan": plan}
 
 
@@ -1137,7 +1141,8 @@ def lobby_build(lobby_id):
     status, answer = start_build(track, code["title"] or view.get("title") or track, code.get("points") or [],
                                  code.get("width"), code.get("area"), code["terrain_cell_m"], code["parked_cars"],
                                  code["tree_spacing_m"], code["ground_quality"], kind=code.get("kind", "route"),
-                                 infer_sidewalks=code["infer_sidewalks"], auto_stitch=code["auto_stitch"], generate_ai_line=code["generate_ai_line"])
+                                 infer_sidewalks=code["infer_sidewalks"], auto_stitch=code["auto_stitch"],
+                                 generate_ai_line=code["generate_ai_line"], **buildoptions.routing(code))
     if status != 200:
         raise multiplayer.Refused(answer.get("error") or "The build could not start.", status)
     # The build is already running locally. Its completion still needs a checksum and report after a timeout.
@@ -2633,14 +2638,15 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             if self.path == "/api/route":
                 points = [tuple(p) for p in body["points"]]
                 try:
+                    routing = buildoptions.routing(body)
                     if body.get("circuit_draft"):
-                        pts, length = generator.circuit_draft(points)
+                        pts, length = generator.circuit_draft(points, **routing)
                     elif body.get("kind") == "circuit":
-                        lap = generator.circuit_route(points)
+                        lap = generator.circuit_route(points, **routing)
                         pts, length = lap.coords, lap.length_m
                     else:
-                        pts, length = generator.route(points)
-                except circuitlap.NoLap as e:
+                        pts, length = generator.route(points, **routing)
+                except ValueError as e:
                     return self._send(400, {"error": str(e)})
                 self._send(200, {"coords": pts, "length_m": length})
             elif self.path == "/api/name":            # suggestion for the track name (generator.auto_title)
@@ -2714,6 +2720,7 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                                         body.get("width", 100), body.get("area"), body.get("terrain_cell_m", 2),
                                         body.get("parked_cars", True), body.get("tree_spacing_m", 0),
                                         body.get("ground_quality", "sd"), auto_stitch=body.get("auto_stitch", False),
+                                        pedestrian_roads=body.get("pedestrian_roads", False), connect_raceways=body.get("connect_raceways", False),
                                         infer_sidewalks=body.get("infer_sidewalks", True), generate_ai_line=body.get("generate_ai_line", True), **mode))
             elif self.path == "/api/rebuild":           # a track from "My tracks" with its settings,
                 name = generator.slug(body.get("name") or "")      # replaced or (copy) as a new one next to it
@@ -2736,7 +2743,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                                         body.get("ground_quality", info.get("ground_quality", "sd")),
                                         auto_stitch=body.get("auto_stitch", info.get("auto_stitch", False)),
                                         infer_sidewalks=body.get("infer_sidewalks", info.get("infer_sidewalks", True)),
-                                        generate_ai_line=body.get("generate_ai_line", info.get("generate_ai_line", True)), **mode))
+                                        generate_ai_line=body.get("generate_ai_line", info.get("generate_ai_line", True)),
+                                        **buildoptions.routing(info), **mode))
             elif self.path == "/api/kunos/play":
                 name, layout = body.get("name"), body.get("layout")
                 if not isinstance(name, str) or name not in kunostracks.LAYOUTS or not isinstance(layout, str):

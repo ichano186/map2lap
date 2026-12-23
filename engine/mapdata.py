@@ -76,6 +76,7 @@ import overture
 import plancache
 import rangeread
 import revisit
+import routedstreets
 import staging
 import sidewalktags
 import xproc
@@ -275,6 +276,7 @@ class MapData:
             from overturebuild import effective
             release = effective()
         self.cache_dir = cache_dir
+        self.routed_streets = routedstreets.read()
         self.fetcher = fetcher if fetcher is not None else netfetch.Fetcher()
         self.release = release
         self.raw_dir = os.path.join(cache_dir, "mapdata", "raw")
@@ -732,6 +734,8 @@ class MapData:
                 en = arrays.pop("en.local", None)     # (the mirror's: this frame's, Features.localize)
                 if layer in VECTOR_LAYERS:
                     f = mapgeom.Features.from_arrays(layer, arrays, "")
+                    if layer == "roads":
+                        f = routedstreets.apply(f, key, self.routed_streets)
                     if en is not None and len(en) == len(f.lonlat):
                         f.en = en
                         cd.layers[layer] = f

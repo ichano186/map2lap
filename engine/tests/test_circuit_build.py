@@ -68,6 +68,8 @@ class CircuitBuildTest(unittest.TestCase):
         lap = circuitlap.Lap(COORDS, 3000.0, [(300.0, 600.0)], [0.0, 1000.0])
         with mock.patch.object(generator, "circuit_route", return_value=lap) as route:
             anchor, log = self.build_anchor(line=None)
+        self.assertNotIn("pedestrian_roads", anchor)
+        self.assertNotIn("connect_raceways", anchor)
         route.assert_called_once_with([(lat, generator.wrap_lon(lon)) for lat, lon in PINS])
         self.assertEqual(anchor["kind"], "circuit")
         self.assertEqual(anchor["aid"], generator.build_tiles.AID)
@@ -79,6 +81,30 @@ class CircuitBuildTest(unittest.TestCase):
         self.assertAlmostEqual(lo, metres / 10, places=2)
         self.assertAlmostEqual(hi, metres / 5, places=2)
         self.assertTrue(any(line.startswith("Circuit, lap ") for line in log))
+
+    def test_selected_streets_follow_the_lap_through_build_and_saved_line_rebuild(self):
+        streets = [{"id": "test", "coords": [[14.62, 46.65], [14.63, 46.66]]}]
+        lap = circuitlap.Lap(COORDS, 3000., [], [0., 1000.])
+        with (mock.patch.dict(os.environ, M2L_PEDESTRIAN_ROADS="1"),
+              mock.patch.object(generator, "_mixed_course", return_value=(mock.Mock(streets=streets), lap)) as solve,
+              mock.patch.object(generator, "circuit_route", side_effect=AssertionError("unexpected OSRM call"))):
+            anchor, _ = self.build_anchor()
+            self.assertEqual(anchor["routed_streets"], streets)
+            import compare_parts
+            with mock.patch.object(compare_parts, "TRACKS", str(self.work.parent)):
+                self.assertEqual(compare_parts.not_this_code(["test"]), [])
+            self.assertTrue(anchor["pedestrian_roads"])
+            self.assertEqual(solve.call_args.args[0], PINS, "Build and preview must snap the same exact pin coordinates")
+            self.assertEqual(solve.call_args.args[1:], (True, {"pedestrian_roads": True}))
+            (self.installed / "data").mkdir(parents=True)
+            mytracks.save(self.installed, anchor)
+            (self.installed / "data/map2lap_route.txt").write_text(
+                "anchor 46.65 14.62\n0 0\n100 0\n100 -100\n0 0\n", encoding="utf-8")
+            with mock.patch.object(generator.make_track_folder, "AC", str(self.root)):
+                saved, timing = generator._saved_circuit("test")
+            restored, _ = self.build_anchor(line=saved, circuit_timing=timing)
+            self.assertEqual(restored["routed_streets"], streets)
+            solve.assert_called_once()
 
     def test_debug_anchor_preserves_placed_timing_and_uses_given_line(self):
         with mock.patch.object(generator, "circuit_route", side_effect=AssertionError("Circuit re-routed a saved lap")):
@@ -123,10 +149,11 @@ class CircuitBuildTest(unittest.TestCase):
         anchor, _ = self.build_anchor(kind="route", line=(points, len(points) - 1))
         self.assertGreater(anchor["timing"]["finish_m"], anchor["timing"]["start_m"])
 
-    def test_circuit_is_not_point_to_point(self):
+    def finish_circuit(self, **inputs):
+        """Install the test circuit through the real route writer, with a stand-in KN5."""
         anchor = {"kind": "circuit", "route": [[0., 0.], [0., 100.], [50., 50.], [0., 0.]], "lat": 46.65, "lon": 14.62,
                   "aid": generator.build_tiles.AID, "tiles": [[0, 0]], "points": PINS, "width": 120, "length_m": 242.0,
-                  "timing": {"start_m": 0.0, "twice": SAVED_TIMING["twice"]}}
+                  "timing": {"start_m": 0.0, "twice": SAVED_TIMING["twice"]}, **inputs}
         self.anchor.parent.mkdir(parents=True)
         self.anchor.write_text(json.dumps(anchor), encoding="utf-8")
         (self.installed / "data").mkdir(parents=True)
@@ -159,6 +186,19 @@ class CircuitBuildTest(unittest.TestCase):
               mock.patch("track.fastlane.regenerate", side_effect=regenerate_line) as regenerate):
             result = generator._finish("test", "Test", self.work, anchor, np.asarray(anchor["route"]), COORDS, [], (0, 0, 0),
                                        0, lambda msg: None, progress, False, None)
+        return result, progress, regenerate, make
+
+    def test_mixed_circuit_rebuild_keeps_the_exact_map_origin(self):
+        # The middle of two longitudes on the Elkhart Lake circuit is one float away from its printed value.
+        origin = 43.8316602, -88.02700279999999
+        self.finish_circuit(lat=origin[0], lon=origin[1], pedestrian_roads=True)
+        saved = generator.SavedLine.read(self.installed / generator.fastlane.ROUTE)
+        self.assertEqual(saved.anchor, origin)
+
+    def test_circuit_is_not_point_to_point(self):
+        result, progress, regenerate, make = self.finish_circuit()
+        route = (self.installed / generator.fastlane.ROUTE).read_text(encoding="utf-8")
+        self.assertEqual(route.splitlines()[0], "anchor 46.65000000 14.62000000")
         progress.assert_has_calls([mock.call("kn5", 0, 0), mock.call("ai_line", 0, 0), mock.call("clean", 0, 0)])
         self.assertEqual(regenerate.call_args.args, (result["kn5"],))
         self.assertTrue(regenerate.call_args.kwargs["circuit"])

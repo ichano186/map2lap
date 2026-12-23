@@ -26,6 +26,7 @@ import grading as gradingmod
 import mapgeom
 import roadmesh
 import roads as roadsmod
+import routedstreets
 import surface as surfacemod
 
 from scenery import groundcover, leisure, roadpaint, structurecut, wallcut, water
@@ -78,7 +79,7 @@ PITCH_LINE = (236, 236, 230)       # the pitches' chalk / paint
 # side), a trail's 1.5, a bridleway's 2 (a horse and room to pass), a pedestrian street's 5. Steps are left out (a
 # flight on a slope: no surface to paint).
 PATHS = {"cycleway": (2.5, True), "footway": (1.8, True), "path": (1.5, False), "bridleway": (2.0, False),
-         "pedestrian": (5.0, True)}
+         "pedestrian": (routedstreets.WIDTH_M, True)}
 PATH_WIDTH_M = (0.5, 20.0)      # a mapped width outside this is no path's (a typo, an area's)
 PATH_LOOK = {"paved": "service", "cobble": "cobble", "gravel": "gravel", "dirt": "dirt"}     # (ROAD_LOOKS)
 TRACK_GRASS = 0.22            # dirt track: grass strip in the middle, share of the width (0.16 looked like a line)

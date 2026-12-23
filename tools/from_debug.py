@@ -18,7 +18,7 @@ import time
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "src"))
 import generator  # noqa: E402
-from app import version  # noqa: E402
+from app import buildoptions, version  # noqa: E402
 
 
 def differences(info):
@@ -60,17 +60,18 @@ def main():
             for m in csv.DictReader(f):
                 print(f"  mark {m['mark']}: {float(m['route_m']):.0f} m along the route, {float(m['off_m']):.1f} m off "
                       f"it, {float(m['speed_kmh']):.0f} km/h")
+    os.environ.update(buildoptions.routing_environment(info))
     if info.get("area"):
         res = generator.build([], None, name, title, area=info["area"], upto=a.upto)
     else:
         kind = info.get("kind", "route")
         route = os.path.join(a.folder, "map2lap_route.txt")
         if info.get("route_end") is None or not os.path.exists(route):
-            print("  no route as built in the folder: routed again from the pins (OSRM, today's map)")
+            print("  no saved route in the folder, routing again from the pins on today's map")
             res = generator.build(info["points"], info["width"], name, title, upto=a.upto, kind=kind)
         else:
             try:
-                line = generator.SavedLine.read(route, int(info["route_end"]), info.get("stage_timing"))
+                line = generator.SavedLine.read(route, int(info["route_end"]), info.get("stage_timing"), info.get("routed_streets"))
             except ValueError as error:
                 raise SystemExit(f"{route}: {error}") from error
             res = generator.build(info["points"], info["width"], name, title, upto=a.upto,

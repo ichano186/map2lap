@@ -1,15 +1,20 @@
 /* Scrolls in a low window. Its scrollbar has its place in the sidebar's padding, always: the form's width never changes */
-.pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 16px; overflow-y: auto;
+.pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow-y: auto;
         scrollbar-gutter: stable; margin-right: -14px; padding-right: 4px; }
-.pane > * { flex: none; }
+.pane > *, .block > * { flex: none; }
 .off { visibility: hidden; }     /* (keeps its height: nothing below moves) */
 
-.block { display: flex; flex-direction: column; gap: 16px; }
+.header { display: flex; flex-direction: column; gap: 16px; margin-bottom: 10px; }
+.block { display: contents; }
+.routing { display: grid; gap: 4px; margin-top: 10px; }
+.choice { display: flex; align-items: center; justify-content: space-between; gap: 10px;
+          font-size: var(--sidebar-label); font-weight: var(--sidebar-label-weight); }
+.choice:not(:first-child) { margin-top: 8px; }
 
-/* The first five pin rows fit without scrolling; the lap's return row sits below them. */
-.stopList { display: flex; flex-direction: column; gap: 6px; }
-.stops { --stop-height: 38px; --stop-gap: 6px; min-height: 0; overflow-y: auto; display: flex;
-         flex-direction: column; gap: var(--stop-gap); max-height: calc(5 * var(--stop-height) + 4 * var(--stop-gap)); }
+/* Give the list two to five rows so the route controls below it stay visible when the lap closes. */
+.stops { --stop-height: 38px; --stop-gap: 6px; flex-shrink: 1; overflow-y: auto; display: flex;
+         flex-direction: column; gap: var(--stop-gap); min-height: calc(2 * var(--stop-height) + var(--stop-gap));
+         max-height: calc(5 * var(--stop-height) + 4 * var(--stop-gap)); }
 .stop { flex: none; display: flex; gap: 6px; }
 .stop input { flex: 1; min-width: 0; height: var(--stop-height); }
 .stop .tag { flex: none; align-self: center; width: 22px; height: 22px; border-radius: 50%; display: grid;

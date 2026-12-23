@@ -4,6 +4,7 @@ import {type MapMove, type NewTrack, type Point} from "../hooks/useNewTrack";
 import type {Mode, Place} from "../types";
 import {CodeField} from "./CodeField";
 import styles from "./NewTrackPane.module.css";
+import {OptionSwitch} from "./OptionSwitch";
 import {SearchField} from "./SearchField";
 import {Seg} from "./Seg";
 
@@ -40,36 +41,35 @@ function Stops({track, disabled}: {track: NewTrack; disabled: boolean}) {
   const last = Math.max(1, points.length - 1);
   const box = useRef<HTMLDivElement>(null);
   const shown = useRef(0);
+  const returning = track.closing || track.circuitClosed;
 
   useLayoutEffect(() => {
-    if (box.current && points.length > shown.current) box.current.scrollTop = box.current.scrollHeight;
+    if (box.current && (points.length > shown.current || returning)) box.current.scrollTop = box.current.scrollHeight;
     shown.current = points.length;
-  }, [points.length]);
+  }, [points.length, returning]);
 
   return (
-    <div className="field">
+    <>
       <div className="label-row"><span>{circuit ? "Circuit" : "Route"}</span></div>
-      <div className={styles.stopList}>
-        <div className={styles.stops} ref={box}>
-          {points.map((p, i) => (
-            <StopRow key={p.id} index={i} last={last} point={p} circuit={circuit} onPick={place => track.movePlace(p.id, place)}
-                     onRemove={() => track.removePoint(p.id)} />
-          ))}
-          {points.length < 2 && <StopRow key={`new-${points.length}`} index={points.length} last={last} point={null}
-                                        circuit={circuit} onPick={track.addPlace} label={circuit ? "Next pin" : undefined} />}
-        </div>
-        {(track.closing || track.circuitClosed) && <div className={`${styles.stop} ${styles.lap}`}>
-          <span className={styles.tag} aria-hidden="true">↻</span>
-          <span>Back to S{track.circuitClosed && track.routeKm !== undefined && ` · Lap ${track.routeKm.toFixed(1)} km`}</span>
-        </div>}
+      <div className={styles.stops} ref={box}>
+        {points.map((p, i) => (
+          <StopRow key={p.id} index={i} last={last} point={p} circuit={circuit} onPick={place => track.movePlace(p.id, place)}
+                   onRemove={() => track.removePoint(p.id)} />
+        ))}
+        {points.length < 2 && <StopRow key={`new-${points.length}`} index={points.length} last={last} point={null}
+                                      circuit={circuit} onPick={track.addPlace} label={circuit ? "Next pin" : undefined} />}
       </div>
+      {returning && <div className={`${styles.stop} ${styles.lap}`}>
+        <span className={styles.tag} aria-hidden="true">↻</span>
+        <span>Back to S{track.circuitClosed && track.routeKm !== undefined && ` · Lap ${track.routeKm.toFixed(1)} km`}</span>
+      </div>}
       <div className={styles.stopActions}>
         <button className="add-stop clear" disabled={disabled} onClick={track.clear}>Clear all</button>
         {circuit && <button className={`add-stop clear ${styles.closeCircuit}`}
                             disabled={disabled || points.length < 2 || !track.canCloseCircuit}
                             onClick={track.closeCircuit}>Close circuit</button>}
       </div>
-    </div>
+    </>
   );
 }
 
@@ -92,18 +92,36 @@ export function NewTrackPane({track, off, busy, onMove}: {track: NewTrack; off: 
   const nothing = busy || (!track.points.length && !track.area);       // (nothing to clear: quiet)
   return (
     <div className={`${styles.pane}${off ? ` ${styles.off}` : ""}`}>
-      <Seg choices={MODES} value={mode} onChoose={track.setMode} />
-      <div className="field">
-        <div className="label-row"><span>Track name</span></div>
-        <input id="title" data-testid="track-name" type="text" value={track.title} spellCheck={false} aria-label="Track name"
-               onChange={e => track.setTitle(e.target.value)} />
-      </div>
-      <div className="field">
-        <label className="label-row" htmlFor={codeId}>Track code</label>
-        <CodeField id={codeId} code={track.code} onPaste={track.pasteCode} />
+      <div className={styles.header}>
+        <Seg choices={MODES} value={mode} onChoose={track.setMode} />
+        <div className="field">
+          <div className="label-row"><span>Track name</span></div>
+          <input id="title" data-testid="track-name" type="text" value={track.title} spellCheck={false} aria-label="Track name"
+                 onChange={e => track.setTitle(e.target.value)} />
+        </div>
+        <div className="field">
+          <label className="label-row" htmlFor={codeId}>Track code</label>
+          <CodeField id={codeId} code={track.code} onPaste={track.pasteCode} />
+        </div>
       </div>
       <div className={styles.block} hidden={mode === "area"}>
         <Stops track={track} disabled={nothing} />
+        <div className={styles.routing}>
+          <div className={styles.choice}>
+            <span>Include pedestrian streets</span>
+            <OptionSwitch label="Include pedestrian streets" checked={track.options.pedestrian_roads}
+                          description="pedestrian-hint" disabled={busy}
+                          onToggle={() => track.setOptions({pedestrian_roads: !track.options.pedestrian_roads})} />
+          </div>
+          <p className="small muted" id="pedestrian-hint">Build as roads. Sidewalks and trails stay excluded.</p>
+          <div className={styles.choice}>
+            <span>Connect raceways</span>
+            <OptionSwitch label="Connect raceways" checked={track.options.connect_raceways}
+                          description="raceway-hint" disabled={busy}
+                          onToggle={() => track.setOptions({connect_raceways: !track.options.connect_raceways})} />
+          </div>
+          <p className="small muted" id="raceway-hint">Use mapped entrances and exits at racing circuits.</p>
+        </div>
       </div>
       <div className={styles.block} hidden={mode !== "area"}>
         <div className="field">

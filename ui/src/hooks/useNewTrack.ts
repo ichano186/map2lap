@@ -2,7 +2,7 @@ import L from "leaflet";
 import {useEffect, useEffectEvent, useRef, useState} from "react";
 import {post} from "../api";
 import {shortName, slug} from "../format";
-import type {Box, BuildOptions, CodeContent, LatLon, Mode, Place} from "../types";
+import type {Box, BuildOptions, CodeContent, LatLon, Mode, Place, RoutingOptions} from "../types";
 
 export const MAX_KM = 500;
 const TILE_M = 256;
@@ -40,6 +40,12 @@ interface CircuitClosure {
   result?: RouteResult;
 }
 
+/** Pins and just the routing choices that affect their preview. Pure. */
+function routeRequest(points: LatLon[], options: Partial<RoutingOptions>) {
+  return JSON.stringify({points, ...(options.pedestrian_roads && {pedestrian_roads: true}),
+                         ...(options.connect_raceways && {connect_raceways: true})});
+}
+
 /** The box two corners span, on the real earth though drawn on a copy of it. Pure. */
 export function boxOf(a: L.LatLng, b: L.LatLng): Box {
   const turns = 360 * Math.round((a.lng + b.lng) / 720);
@@ -69,7 +75,8 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
   const [mode, setModeState] = useState<Mode>("route");
   const [title, setTitleState] = useState("My Route");
   const [width, setWidthState] = useState(100);
-  const [options, setOptionsState] = useState<BuildOptions>({infer_sidewalks: true, terrain_cell_m: 2, parked_cars: true, tree_spacing_m: 2, ground_quality: "sd", auto_stitch: false, generate_ai_line: true});
+  const [options, setOptionsState] = useState<BuildOptions>({infer_sidewalks: true, terrain_cell_m: 2, parked_cars: true,
+    tree_spacing_m: 2, ground_quality: "sd", auto_stitch: false, generate_ai_line: true, pedestrian_roads: false, connect_raceways: false});
   const [points, setPoints] = useState<Point[]>([]);
   const [area, setArea] = useState<Box | null>(null);
   const [draft, setDraft] = useState<Box | null>(null);     // the box while drawn or resized
@@ -94,7 +101,7 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
   const circuit = mode === "circuit";
   const positions: LatLon[] = points.map(p => [p.lat, p.lon]);
   const pinBody = {points: positions, ...(circuit ? {kind: mode} : {})};
-  const routeKey = JSON.stringify({points: positions});
+  const routeKey = routeRequest(positions, options);
   const openRoute = mode !== "area" && answer?.key === routeKey ? answer.result : null;
   const activeClosure = circuit && closure?.key === routeKey ? closure : null;
   const lap = activeClosure?.result?.coords?.length ? activeClosure.result : null;
@@ -127,10 +134,10 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
 
   useEffect(() => {
     if (!openReady || !activeClosure || activeClosure.result) return;
-    const {points}: {points: LatLon[]} = JSON.parse(activeClosure.key);
+    const request: {points: LatLon[]} = JSON.parse(activeClosure.key);
     let alive = true;
-    post<RouteResult>("/api/route", {points, kind: "circuit"}).then(result => {
-      if (alive) closedCourseCame(activeClosure, points, result);
+    post<RouteResult>("/api/route", {...request, kind: "circuit"}).then(result => {
+      if (alive) closedCourseCame(activeClosure, request.points, result);
     });
     return () => { alive = false; };
   }, [activeClosure, openReady]);
@@ -244,6 +251,7 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
 
   const setMode = (m: Mode) => {
     setModeState(m);
+    if (m === "area") setOptionsState(old => ({...old, pedestrian_roads: false, connect_raceways: false}));
     clearSelection();
   };
 
@@ -263,7 +271,8 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
 
   const setOptions = (value: Partial<BuildOptions>) => {
     setOptionsState(old => ({...old, ...value}));
-    onTouch();
+    if ("pedestrian_roads" in value || "connect_raceways" in value) touch();
+    else onTouch();
   };
 
   /** The box goes from a to b; done: it is let go (a click without dragging draws none). */
@@ -289,7 +298,8 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
     clearSelection();
     setModeState(c.area ? "area" : c.kind === "circuit" ? "circuit" : "route");
     setOptionsState({infer_sidewalks: c.infer_sidewalks ?? true, terrain_cell_m: c.terrain_cell_m ?? 2, parked_cars: c.parked_cars ?? true, tree_spacing_m: c.tree_spacing_m ?? 0, ground_quality: c.ground_quality ?? "sd",
-                     auto_stitch: c.auto_stitch ?? false, generate_ai_line: c.generate_ai_line ?? true});
+                     auto_stitch: c.auto_stitch ?? false, generate_ai_line: c.generate_ai_line ?? true,
+                     pedestrian_roads: c.pedestrian_roads ?? false, connect_raceways: c.connect_raceways ?? false});
     if (c.title) {
       setTitleState(c.title);
       titleAuto.current = false;
@@ -307,7 +317,7 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
     const isCircuit = c.kind === "circuit";
     if (isCircuit && next.length > 1) {
       const pins = next.map((p): LatLon => [p.lat, p.lon]);
-      setClosure({key: JSON.stringify({points: pins}), fit: true});
+      setClosure({key: routeRequest(pins, c), fit: true});
     }
     const move = moveTo(next, isCircuit);
     if (move) onMove(move);

@@ -2,8 +2,28 @@
 import math
 import os
 
+ROUTING = {"pedestrian_roads": "Include pedestrian streets", "connect_raceways": "Connect raceways"}
 DEFAULTS = {"terrain_cell_m": 2, "parked_cars": True, "tree_spacing_m": 0.0, "ground_quality": "sd", "auto_stitch": False,
-            "generate_ai_line": True, "infer_sidewalks": True}
+            "generate_ai_line": True, "infer_sidewalks": True, **dict.fromkeys(ROUTING, False)}
+
+
+def routing(values):
+    """Enabled pin-routing options from a request, test track or saved build. Pure."""
+    for key, label in ROUTING.items():
+        if type(values.get(key, False)) is not bool:
+            raise ValueError(f"{label} must be on or off")
+    return {key: True for key in ROUTING if values.get(key) and not values.get("area")}
+
+
+def routing_environment(values):
+    """Set both choices explicitly so a previous route cannot affect the next build. Pure."""
+    enabled = routing(values)
+    return {"M2L_" + k.upper(): "1" if k in enabled else "0" for k in ROUTING}
+
+
+def stored(options):
+    """Keep the original anchor and track metadata for builds using default routing. Pure."""
+    return {k: v for k, v in options.items() if k not in ROUTING or v}
 
 
 def terrain_cell(value=2):
@@ -35,7 +55,8 @@ def checked(values):
     if type(generate_ai_line) is not bool:
         raise ValueError("AI line must be on or off")
     return {"infer_sidewalks": infer, "ground_quality": quality, "terrain_cell_m": grid, "parked_cars": cars, "tree_spacing_m": float(spacing),
-            "auto_stitch": stitch, "generate_ai_line": generate_ai_line or bool(values.get("area"))}
+            "auto_stitch": stitch, "generate_ai_line": generate_ai_line or bool(values.get("area")),
+            **dict.fromkeys(ROUTING, False), **routing(values)}
 
 
 def environment(values):
@@ -45,11 +66,19 @@ def environment(values):
             "BNE_AC_GRID_M": str(options["terrain_cell_m"]), "BNE_PARKED_CARS": "1" if options["parked_cars"] else "0",
             "BNE_TREE_SPACING_M": str(options["tree_spacing_m"]), "BNE_GROUND_QUALITY": options["ground_quality"],
             "BNE_AUTO_STITCH": "1" if options["auto_stitch"] else "0",
-            "M2L_GENERATE_AI_LINE": "1" if options["generate_ai_line"] else "0"}
+            "M2L_GENERATE_AI_LINE": "1" if options["generate_ai_line"] else "0",
+            **routing_environment(options)}
 
 
 def from_environment():
     """Build choices inherited by this build and its workers."""
+    routes = {}
+    for key in ROUTING:
+        name = "M2L_" + key.upper()
+        value = os.environ.get(name, "0")
+        if value not in ("0", "1"):
+            raise ValueError(f"{name} must be 0 or 1")
+        routes[key] = value == "1"
     cars, stitch = os.environ.get("BNE_PARKED_CARS", "1"), os.environ.get("BNE_AUTO_STITCH", "0")
     infer = os.environ.get("BNE_INFER_SIDEWALKS", "1")
     if infer not in ("0", "1"):
@@ -64,4 +93,4 @@ def from_environment():
     return checked({"infer_sidewalks": infer == "1", "terrain_cell_m": float(os.environ.get("BNE_AC_GRID_M", "2")), "parked_cars": cars == "1",
                     "tree_spacing_m": float(os.environ.get("BNE_TREE_SPACING_M", "0")),
                     "ground_quality": os.environ.get("BNE_GROUND_QUALITY", "sd"), "auto_stitch": stitch == "1",
-                    "generate_ai_line": line == "1"})
+                    "generate_ai_line": line == "1", **routes})
