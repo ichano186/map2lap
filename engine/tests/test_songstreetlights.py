@@ -64,7 +64,8 @@ class StreetRailsTest(unittest.TestCase):
                             offsets -= np.interp(d, pit.deck.distance, pit.width(pit.deck.distance))
                         self.assertGreater(offsets.min(), 1.14)
                         self.assertLess(offsets.max(), 1.8)
-                        self.assertLess((p@up).max(), 1.)
+                        # Grand Prix's guardrail has three beams, one above the other: 1.10 m. The others have one.
+                        self.assertLess((p@up).max(), 1.11 if world == "grandprix" else 1.)
                     # The 16-bit index buffer can split a run of timber beams into several batches.
                     p = np.concatenate([n.vertices["pos"] for n in group])
                     self.assertGreater((p@up).max(), .78)
@@ -86,7 +87,11 @@ class StreetRailsTest(unittest.TestCase):
             # The horizontal coping is visible from the on-board camera. A collapsed
             # UV would pull one row of texels over the entire width of the wall.
             a, b, c = v["uv"][f].transpose(1, 0, 2)
-            self.assertTrue((abs(np.linalg.det(np.stack((b-a, c-a), axis=-1))) > 0).all(), world)
+            if world == "grandprix":
+                # Its plain steel wears one colour field of the palette per face, never a blend of two fields.
+                self.assertLess(np.ptp(v["uv"][f, 0], axis=1).max(), 1e-6)
+            else:
+                self.assertTrue((abs(np.linalg.det(np.stack((b-a, c-a), axis=-1))) > 0).all(), world)
             counts.add(len(f))
         self.assertEqual(len(counts), len(panels))
 

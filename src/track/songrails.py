@@ -134,8 +134,8 @@ def _ease(distance, length):
     return t*t*(3-2*t)
 
 
-def _path(deck, sign, section, pit_width):
-    """Feet, lateral axes and vertical scales at the model's one-metre ribs. Pure."""
+def _path(deck, sign, section, pit_width, height):
+    """Feet, lateral axes and vertical scales at the one-metre ribs of a model of that height. Pure."""
     start, end, join_start, join_end = section
     # Fit whole four-metre modules between the exact endpoints, including portals between road rows.
     count = max(1, round((end-start)/4))
@@ -157,7 +157,9 @@ def _path(deck, sign, section, pit_width):
         rise *= _ease(end-at, ramp)
     # Sink the tips 2 cm. Keep 2% (17.5 mm) of the section there so the cap triangles
     # retain area beneath the shoulder without the model showing through the deck underside.
-    return foot-.02*up, right, (.02+.98*rise)[:, None]*up
+    # Of a rail over 93 cm keep less, 19 mm: 2% of Grand Prix's 1.10 m would stand 2.4 mm proud of the shoulder.
+    tip = min(.02, .019/(height+.02))
+    return foot-.02*up, right, (tip+(1-tip)*rise)[:, None]*up
 
 
 def _fit(vertices, path):
@@ -199,16 +201,16 @@ def divider(pit, material):
 
 def _rail(deck, sign, section, name, materials, pit_width=None, *, world=None):
     """Bend one run of local panels or twin beams onto the banked deck."""
-    path = _path(deck, sign, section, pit_width)
+    asset = "rail_twin" if pit_width is None else "rail_panel"
+    parts = {"rail": module(world)} if world else songstructures._parts(asset)
+    path = _path(deck, sign, section, pit_width, max(v["pos"][:, 1].max() for v, _ in parts.values()))
     if world:
         fitted = path
         if world in ("norway", "grandprix") and sign < 0:
             # Their beam stands in front of the posts, so on the left the module runs the other way round.
             fitted = path[0][::-1], -path[1][::-1], path[2][::-1]
         panels = _panels(world, name, materials["rail"], fitted)
-        return panels + _contact(name, materials["rail"], path, [module(world)])
-    asset = "rail_twin" if pit_width is None else "rail_panel"
-    parts = songstructures._parts(asset)
+        return panels + _contact(name, materials["rail"], path, parts.values())
     nodes = _contact(name, materials["housing"], path, parts.values())
     name = "nocol_music_"+name
     roles = {**materials, "accent": materials["magenta" if sign < 0 else "cyan"]}

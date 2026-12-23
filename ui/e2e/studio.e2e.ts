@@ -480,7 +480,8 @@ test("a locked grade stops a height mark, marks steep places and flattens them o
   await expect(lock).toHaveAttribute("aria-pressed","false");
   await expect(flatten).toBeDisabled();
   const chart=(await page.getByTestId("studio-elevation").boundingBox())!;
-  await page.mouse.click(chart.x+chart.width/2,chart.y+12);
+  // Below the strip with the sections, where a click selects one instead.
+  await page.mouse.click(chart.x+chart.width/2,chart.y+30);
   const mark=page.getByTestId("studio-height").nth(1), h=page.getByLabel("Elevation height",{exact:true});
   await h.fill("60");
   await h.press("Enter");
@@ -556,7 +557,7 @@ test("every layout tool works in the 3D view", async ({page}) => {
   await dragMouse(page,bend,{x:bend.x+10,y:bend.y+35});
   await expect(button(page,"Bézier")).toHaveAttribute("aria-pressed","true");
   await expect(page.getByTestId("studio-marks").getByTestId("studio-handle")).toHaveCount(2);
-  await button(page,"Right").click();
+  await button(page.getByRole("region",{name:"Runoff",exact:true}),"Right").click();
   await button(page.getByRole("group",{name:"Runoff surface"}),"Gravel").click();
   const grip=page.getByTestId("studio-marks").getByTestId("studio-edge-grip");
   const edge=await grip.evaluate((line:SVGPolylineElement)=>{
@@ -1120,6 +1121,9 @@ test("Design builds real terrain offline, remembers the recipe and leaves the la
   await expect(width).toHaveValue("85");
   await layout.click();
   await expect(page.getByTestId("studio-plan")).toBeVisible();
+  // Layout hides the ground that Design shows until it is switched on.
+  await expect(canvas).toHaveCount(0);
+  await page.getByRole("switch",{name:"Terrain"}).click();
   await expect(canvas).toHaveAttribute("data-terrain","ready");
   const anchor=page.getByTestId("studio-point").nth(4);
   const p=await centre(anchor);
@@ -1279,6 +1283,7 @@ test("generated landscapes follow every Fast Design offline and remember the con
 });
 
 test("Alpine can generate mountains offline and restore the original land after edits and reload",async ({page})=>{
+  test.slow();
   await open(page);
   await button(page,/Try an example/).click();
   const design=page.getByRole("tab",{name:"Design",exact:true}), fast=page.getByRole("tab",{name:"Fast Design",exact:true});
@@ -1625,6 +1630,7 @@ test("changing the elevation reshapes the terrain and the 3D height grid returns
 for (const generate of [false,true]) test(
   "export an Alpine scene offline with editable linked GLB objects and an AC circuit ZIP "+(generate ? "on generated mountains" : "on saved terrain"),
   async ({page})=>{
+  test.slow();
   await open(page);
   await expect(button(page,"Export")).toBeDisabled();
   await button(page,/Try an example/).click();

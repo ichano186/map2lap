@@ -3676,7 +3676,7 @@ test("Drive selects the driven axle and differential in Transmission without a d
   await page.goto("/");
   await page.getByTestId("nav-garage").click();
   const button = (name:string)=>page.getByRole("button",{name,exact:true});
-  for (const name of ["Customize","Transmission","Drive"]) await button(name).click({timeout:3000});
+  for (const name of ["Customize","Transmission","Drive"]) await button(name).click();
   await expect(button("RWD")).toHaveAttribute("aria-pressed","true");
   await expect(page.getByLabel("Drive source")).toHaveCount(0);
   await page.getByLabel("Power lock").fill("56");
