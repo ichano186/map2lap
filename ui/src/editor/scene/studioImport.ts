@@ -101,8 +101,8 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
     changed();
   }
 
-  function add(info:MeshInfo) {
-    const mesh=track.meshes[info.i], buffer=new THREE.InterleavedBuffer(mesh.vertices,11), geometry=new THREE.BufferGeometry();
+  function add(mesh:ImportedMesh,info:MeshInfo) {
+    const buffer=new THREE.InterleavedBuffer(mesh.vertices,11), geometry=new THREE.BufferGeometry();
     geometry.setAttribute("position",new THREE.InterleavedBufferAttribute(buffer,3,0));
     geometry.setAttribute("normal",new THREE.InterleavedBufferAttribute(buffer,3,3));
     geometry.setAttribute("uv",new THREE.InterleavedBufferAttribute(buffer,2,6));
@@ -110,17 +110,38 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
     fitSphere(geometry,info);
     const part=new THREE.Mesh<THREE.BufferGeometry,THREE.Material>(geometry,textures.material(name,data!,info.material));
     part.name=info.name;
-    part.userData={lodIn:info.lod_in,lodOut:info.lod_out,info};
+    part.userData={lodIn:info.lod_in,lodOut:info.lod_out,info,cuts:mesh.cuts};
     takeShadows(part);
     scene.add(part);
     parts.set(mesh,part);
     textures.attach(part);
   }
+  let covers:readonly ImportedMesh[]=[];
+  /** The land that lies in place of removed road. It is another list of meshes after every such edit. */
+  function layCovers() {
+    if (!data || covers===track.covers) return;
+    for (const mesh of covers) {
+      const part=parts.get(mesh);
+      if (!part) continue;
+      scene.remove(part);
+      part.geometry.dispose();
+      parts.delete(mesh);
+      used-=COPIES*(mesh.vertices.byteLength+mesh.indices.byteLength);
+    }
+    covers=track.covers;
+    for (const mesh of covers) {
+      const {name,material,at}=mesh.source, like=data.meshes.find(info=>track.meshes[info.i].source.at===at)!;
+      used+=COPIES*(mesh.vertices.byteLength+mesh.indices.byteLength);
+      add(mesh,{...like,name,material,vertices:mesh.source.vertices,indices:mesh.source.indices});
+    }
+    renderer.domElement.dataset.trackCovers=String(covers.length);
+  }
   async function load() {
     data=await fetchJson<TrackIndex>(url+"/index",signal);
     if (signal.aborted) return;
     shine(data.anchor);
-    for (const info of data.meshes) add(info);
+    for (const info of data.meshes) add(track.meshes[info.i],info);
+    layCovers();
     renderer.domElement.dataset.trackMeshes=String(parts.size);
     changed();
     const vegetation=async()=>{
@@ -161,11 +182,13 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
     },
     follow(course:Course) {
       const moved=track.follow(course);
-      if (!moved?.size) return;
+      if (!moved || !moved.size && covers===track.covers) return;
+      layCovers();
       for (const mesh of moved) {
         const part=parts.get(mesh);
         if (!part) continue;
         (part.geometry.getAttribute("position") as THREE.InterleavedBufferAttribute).data.needsUpdate=true;
+        if (part.userData.cuts!==mesh.cuts) { part.geometry.index!.needsUpdate=true; part.userData.cuts=mesh.cuts; }
         fitSphere(part.geometry,part.userData.info as MeshInfo);
         part.geometry.boundsTree?.refit();
       }

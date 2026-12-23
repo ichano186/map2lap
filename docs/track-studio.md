@@ -389,7 +389,14 @@ returns the installed KN5 byte for byte, and one with Auto-Stitch in the same pa
   distance it had along the opened track. A route has a point at either end, a lap has one. The author adds points with Cut.
   `import/line.ts` rounds the corners of the mapped line and keeps its straights.
 - **Rows keep their old distance.** `import/deform.ts` finds the new place of all ground through it. A bend that makes the road longer
-  therefore moves nothing behind it. Where road was taken out, the ground stays as it was.
+  therefore moves nothing behind it.
+- **Deleted road.** Delete works as on a drawn track, but one piece always stays, since it binds the track. What is gone follows from the
+  layout alone (`deform.missing`), so undo and Merge bring the road back. The asphalt is painted into the ground pictures. `import/removal.ts`
+  therefore cuts the ground along the road and lays new `1GRASS_` land there, with the picture beside the road mirrored into it. Ground pictures
+  lie at the world's phase, so this needs no new texture. Paint, pavements, guardrails, signs and bridge decks go too. Other mapped roads stay
+  where they cross, and so do tunnels, because the ground is open at their mouths. Triangles that go are emptied, not removed: the object list
+  names triangles by number.
+- **Not exported yet.** Export is greyed out while road is deleted: gates and starting slots do not move to the new ends yet.
 - **Local changes.** A pull or a moved point shifts the rows near it and fades out. A height mark on a band changes the heights the road
   has there and fades out as well. Heights without any mark are those of the band.
 - **No false alarms.** A band is a road that exists, so its hairpins, and junctions where bands meet, are not listed as problems.

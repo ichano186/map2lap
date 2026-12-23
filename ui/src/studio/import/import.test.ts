@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import {ribbon} from "../road";
 import {trace,split,patch,patchSection,type Layout} from "../layout";
 import {pull} from "../bends";
-import {cut} from "../cut";
+import {cut, drop} from "../cut";
 import {troubles} from "../joints";
 import {profile,setLevel} from "../profile";
 import {frameOf,locator,moved,shift,type Course} from "./deform";
@@ -218,4 +218,25 @@ test("the same first point number opens the same road again, so a kept draft fin
   const two=cut(layout,0,.5)!;
   expect(ownsPoint(layout.nodes[0].id,{...two,nodes:two.nodes.slice(1,2)})).toBe(true);
   expect(ownsPoint(layout.nodes[0].id,plan)).toBe(false);
+});
+
+test("deleted road leaves the opened track and comes back with undo, and is not exported half done",async()=>{
+  const track=await ImportedTrack.open(installed()), {layout}=track, [ground]=track.meshes, before=ground.indices.slice();
+  track.follow(course(layout));
+  const gap=drop(cut(cut(layout,0,.75)!,0,1/3)!,1), end=drop(cut(layout,0,.5)!,1);
+  for (const [plan,middle] of [[gap,100],[end,160]] as const) {
+    expect(track.shortened(course(plan))).toBe(true);
+    expect(track.follow(course(plan))!.has(ground)).toBe(true);
+    expect(ground.indices).not.toEqual(before);
+    const land=track.covers.filter(m=>m.source.name.startsWith("1GRASS_"));
+    expect(land.some(({vertices:v})=>Array.from({length:v.length/11},(_,i)=>v[i*11]).some(x=>Math.abs(x-middle)<10))).toBe(true);
+    // Whatever an earlier edit moved, the land lies at the height of the ground it takes the place of.
+    for (const {vertices:v} of track.covers) for (let i=1;i<v.length;i+=11) expect(v[i]).toBeCloseTo(50,2);
+    const {road,elevation}=course(plan);
+    expect(track.export(plan,ribbon(plan,road,elevation),elevation,()=>{})).rejects.toThrow("deleted road");
+  }
+  expect(track.follow(course(layout))!.has(ground)).toBe(true);
+  expect(track.covers).toEqual([]);
+  expect(ground.indices).toEqual(before);
+  expect(track.shortened(course(layout))).toBe(false);
 });

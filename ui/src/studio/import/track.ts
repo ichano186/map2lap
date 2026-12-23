@@ -1,19 +1,21 @@
-import {unzipSync} from "fflate";
 import type {ObjectList} from "../../editor/scene/inspect";
 import type {BandRow} from "../band";
 import {distance, unit, minus, type Vec} from "../curves";
 import {trace, type Layout} from "../layout";
-import {validate, WIDTH} from "../project";
+import {validate} from "../project";
 import {profile} from "../profile";
 import type {Ribbon} from "../road";
 import {acMap, routeText} from "../export/acMap";
 import {acFolder, archive} from "../export/archive";
 import {kn5Size, type Kn5Track} from "../export/kn5Pack";
 import {convertKn5} from "./convert";
-import {changedRows, frameOf, locator, moved, shift, type Course, type Frame} from "./deform";
+import {changedRows, frameOf, locator, missing, moved, shift, type Course, type Frame} from "./deform";
 import {readText, type TrackFile, type TrackSource} from "./files";
 import {calmHeights, distances, roundLine} from "./line";
 import {readKn5, STRIDE, type Kn5, type Kn5Mesh} from "./kn5Read";
+import {partsOf} from "./parts";
+import {removeRoad, type Part, type Placed} from "./removal";
+import {mappedRoads, widthOf, type MappedRoad} from "./roads";
 import {carryModels, carryObjects, carryRows, carryTrees, type Carry} from "./places";
 
 const FLOATS=STRIDE/4;
@@ -28,7 +30,8 @@ const ON_ROUTE_M=.02;
 
 /** The vertices of one mesh that can move. place: per vertex x, z, road row and distance its shift is read at. rows: the first and last of these rows. */
 interface Bound {ids:Uint32Array; place:Float32Array; base:Float32Array; rows:[number,number]}
-export interface ImportedMesh {source:Kn5Mesh; vertices:Float32Array; indices:Uint16Array; bound:Bound|null; shown:boolean}
+/** cuts: how often triangles were taken out of it or put back. Those taken out are empty in indices, so that all others keep their numbers. */
+export interface ImportedMesh {source:Kn5Mesh; vertices:Float32Array; indices:Uint16Array; bound:Bound|null; shown:boolean; cuts:number}
 /** Triangles from..end of a mesh belong to an object that moves whole, by the shift at its anchor x, z. */
 interface Piece {from:number; end:number; anchor:[number,number]}
 interface Building {box:[number,number,number,number]; anchor:[number,number]}
@@ -36,33 +39,6 @@ interface Building {box:[number,number,number,number]; anchor:[number,number]}
 function routeOf(text:string):Vec[] {
   return text.split("\n").filter(l=>l && !l.startsWith("anchor")).map(l=>l.trim().split(/\s+/).map(Number))
     .filter(([x,y])=>Number.isFinite(x) && Number.isFinite(y)).map(([x,y])=>({x,y}));
-}
-
-/** The mapped width of the road under the route: the median over the route of the nearest road's built width. */
-async function widthOf(files:Map<string,TrackFile>,route:Vec[]) {
-  const roads:{line:number[][]; width:number}[]=[], seen=new Set<string>();
-  for (const [path,file] of files) {
-    if (!/^data\/map2lap_editor\/.*\.zip$/.test(path)) continue;
-    const tile=unzipSync(new Uint8Array(await file.arrayBuffer()),{filter:f=>f.name==="tile.json"})["tile.json"];
-    for (const f of JSON.parse(new TextDecoder().decode(tile)).features) {
-      if (f.layer!=="roads" || !f.spec?.width || seen.has(f.id)) continue;
-      seen.add(f.id);
-      roads.push({line:f.geometry[0],width:f.spec.width});
-    }
-  }
-  const widths:number[]=[];
-  for (let i=1;i<route.length;i+=Math.max(1,Math.floor(route.length/200))) {
-    const x=(route[i-1].x+route[i].x)/2, y=(route[i-1].y+route[i].y)/2;
-    let best=4, width=0;
-    for (const road of roads) for (let k=1;k<road.line.length;k++) {
-      const [ax,ay]=road.line[k-1], bx=road.line[k][0]-ax, by=road.line[k][1]-ay;
-      const t=Math.min(1,Math.max(0,((x-ax)*bx+(y-ay)*by)/(bx*bx+by*by || 1))), d=Math.hypot(x-ax-t*bx,y-ay-t*by);
-      if (d<best) { best=d; width=road.width; }
-    }
-    if (width) widths.push(width);
-  }
-  widths.sort((a,b)=>a-b);
-  return Math.min(WIDTH[1],Math.max(WIDTH[0],widths[widths.length>>1] ?? 7));
 }
 
 /** Heights of the built road at plan points: per point the road surface nearest to the point before it, so a bridge over
@@ -94,20 +70,6 @@ export function roadHeights(meshes:ImportedMesh[],points:Vec[],first:number) {
     if (!levels.length) return NaN;
     return last=levels.reduce((a,b)=>Math.abs(b-last)<Math.abs(a-last) ? b : a);
   });
-}
-
-/** Connected parts of a mesh, joined where vertices share a place: per vertex the number of its part's first vertex. Pure. */
-function partsOf(v:Float32Array,indices:Uint16Array) {
-  const n=v.length/FLOATS, parent=Uint32Array.from({length:n},(_,i)=>i), same=new Map<string,number>();
-  const root=(i:number)=>{ while (parent[i]!==i) i=parent[i]=parent[parent[i]]; return i; };
-  const join=(a:number,b:number)=>{ a=root(a); b=root(b); if (a!==b) parent[Math.max(a,b)]=Math.min(a,b); };
-  for (let i=0;i<n;i++) {
-    const key=v[i*FLOATS].toFixed(2)+","+v[i*FLOATS+1].toFixed(2)+","+v[i*FLOATS+2].toFixed(2), other=same.get(key);
-    if (other===undefined) same.set(key,i);
-    else join(i,other);
-  }
-  for (let k=0;k<indices.length;k+=3) { join(indices[k],indices[k+1]); join(indices[k],indices[k+2]); }
-  return parent.map((_,i)=>root(i));
 }
 
 /** The objects that move whole, by mesh number. A door, sign or window belongs to its house and takes the house's anchor,
@@ -197,6 +159,12 @@ export const ownsPoint=(first:number,plan:Pick<Layout,"nodes">)=>plan.nodes.some
 /** A finished track from its installed files: the road as an editable layout, its geometry bound to that road. The installed files are only read. */
 export class ImportedTrack {
   readonly meshes:ImportedMesh[];
+  /** The land that closes over removed road. Another list whenever the removed stretches change. */
+  covers:readonly ImportedMesh[]=[];
+  /** The stretches that covers stands for, and the full triangles of the meshes that lost some to them. */
+  private removed="";
+  private readonly full=new Map<ImportedMesh,Uint16Array>();
+  private readonly objects:Placed[];
   readonly layout:Layout;
   private frame:Frame;
   private find:ReturnType<typeof locator>;
@@ -207,7 +175,7 @@ export class ImportedTrack {
   private readonly anchors:Record<string,([number,number]|null)[]>;
   private half:number;
 
-  private constructor(readonly source:TrackSource,private readonly kn5File:TrackFile,private readonly kn5:Kn5,layout:Layout,readonly road:string,meshes:Omit<ImportedMesh,"bound">[]) {
+  private constructor(readonly source:TrackSource,private readonly kn5File:TrackFile,private readonly kn5:Kn5,layout:Layout,readonly road:string,private readonly roads:MappedRoad[],meshes:Omit<ImportedMesh,"bound">[]) {
     this.layout=layout;
     this.half=layout.width/2;
     this.frame=frameOf(ImportedTrack.course(layout));
@@ -215,6 +183,7 @@ export class ImportedTrack {
     this.find=locator(this.frame);
     const {whole,buildings,anchors}=wholeObjects(meshes,source.objects);
     this.buildings=buildings;
+    this.objects=Object.values(source.objects).flatMap(({kinds,at,faces})=>kinds.map((kind,i)=>({kind,at:at[i],faces:faces[i]})));
     this.anchors=anchors;
     this.meshes=meshes.map((m,i)=>({...m,bound:bind(m,this.find,whole.get(i))}));
   }
@@ -228,17 +197,17 @@ export class ImportedTrack {
     if (!main) throw new Error("This track has no KN5 file.");
     if (!route) throw new Error("This track has no saved route. Track Studio can open Map2Lap routes and circuits.");
     const kn5=await readKn5(main), {body,bodyAt}=kn5, bytes=new Uint8Array(body);
-    const meshes=kn5.meshes.map(source=>({source,shown:bytes[source.radiusAt-bodyAt+4]===1,
+    const meshes=kn5.meshes.map(source=>({source,cuts:0,shown:bytes[source.radiusAt-bodyAt+4]===1,
       vertices:new Float32Array(body.slice(source.at-bodyAt,source.at-bodyAt+source.vertices*STRIDE)),
       indices:new Uint16Array(body.slice(source.indexAt-bodyAt,source.indexAt-bodyAt+source.indices*2))}));
     const saved=await readText(route), mapped=routeOf(saved), closed=mapped.length>3 && distance(mapped[0],mapped.at(-1)!)<1;
-    const info=JSON.parse(await readText(files.get("data/map2lap.json")) || "{}"), width=await widthOf(files,mapped);
+    const info=JSON.parse(await readText(files.get("data/map2lap.json")) || "{}"), roads=await mappedRoads(files), width=widthOf(roads,mapped);
     const line=roundLine(mapped,closed);
     if (line.length<2) throw new Error("The saved route of this track is empty.");
     const start=kn5.points.find(p=>p.name==="AC_START_0")?.matrix[13] ?? 0;
     const heights=calmHeights(roadHeights(meshes.map(m=>({...m,bound:null})),line,start),distances(line),closed) ?? line.map(()=>start);
     const layout=validate(bandLayout(String(info.title ?? name).slice(0,120),line,heights,closed,width,first));
-    return new ImportedTrack(source,main,kn5,layout,buildMark(main.size,saved),meshes);
+    return new ImportedTrack(source,main,kn5,layout,buildMark(main.size,saved),roads,meshes);
   }
 
   owns(plan:Pick<Layout,"nodes">) { return ownsPoint(this.layout.nodes[0].id,plan); }
@@ -255,25 +224,65 @@ export class ImportedTrack {
     return !!hit && !!this.rows && shift(this.frame.rows,this.rows,hit[0],hit[1],x,z,this.half,out);
   }
 
+  /** A mesh as it was installed, as far as a removal needs it: empty where it lies away from the removed stretches. */
+  private installed(mesh:ImportedMesh,stretches:[number,number][]):Part {
+    const {source:{name,material},bound}=mesh, {step}=this.frame, beside=30/step;
+    if (!bound || !stretches.some(([from,to])=>bound.rows[0]<=to/step+beside && bound.rows[1]>=from/step-beside)) {
+      return {name,material,vertices:new Float32Array(),indices:new Uint16Array()};
+    }
+    const vertices=mesh.vertices.slice();
+    bound.ids.forEach((id,k)=>vertices.set(bound.base.subarray(k*6,k*6+6),id*FLOATS));
+    return {name,material,vertices,indices:this.full.get(mesh) ?? mesh.indices};
+  }
+
+  /** Take the road out along these stretches and put back what an earlier edit took out elsewhere. Returns the meshes that changed. */
+  private remove(stretches:[number,number][]) {
+    const {hidden,covers}=removeRoad({frame:this.frame,parts:stretches.length ? this.meshes.map(m=>this.installed(m,stretches)) : [],
+      materials:this.kn5.materials.map(m=>m.name),roads:this.roads,objects:this.objects,find:this.find},stretches);
+    const changed=new Set<ImportedMesh>();
+    this.meshes.forEach((mesh,i)=>{
+      const gone=hidden.get(i), full=this.full.get(mesh);
+      if (!gone && !full) return;
+      if (full) mesh.indices.set(full);
+      else this.full.set(mesh,mesh.indices.slice());
+      if (!gone) this.full.delete(mesh);
+      for (const face of gone ?? []) mesh.indices.fill(0,face*3,face*3+3);
+      mesh.cuts++;
+      changed.add(mesh);
+    });
+    this.covers=covers.map(({name,material,like,vertices,indices}):ImportedMesh=>{
+      const mesh={source:{...this.meshes[like].source,name,material,vertices:vertices.length/FLOATS,indices:indices.length},vertices,indices,shown:true,cuts:0};
+      return {...mesh,bound:bind(mesh,this.find)};
+    });
+    return changed;
+  }
+
+  /** Whether road of the track was deleted. Its gates and starting slots do not move to the new ends yet, so it cannot be exported. */
+  shortened(course:Course) { return this.owns(course.plan) && missing(this.frame,course).length>0; }
+
   /** Bring the geometry to the edited road. Returns the meshes that changed, or null when the plan is another drawing. */
   follow(course:Course):Set<ImportedMesh>|null {
     this.rows=this.owns(course.plan) ? moved(this.frame,course) : null;
     if (!this.rows) return null;
-    const out=[0,0,0], changed=new Set<ImportedMesh>(), stretch=changedRows(this.shown,this.rows);
+    const gone=missing(this.frame,course), key=gone.map(ends=>ends.map(s=>s.toFixed(2)).join("-")).join(), fresh=key!==this.removed;
+    const changed=fresh ? this.remove(gone) : new Set<ImportedMesh>();
+    this.removed=key;
+    const out=[0,0,0], stretch=changedRows(this.shown,this.rows);
     this.shown=this.rows;
-    if (!stretch) return changed;
-    for (const mesh of this.meshes) {
+    const follows=(mesh:ImportedMesh,all:boolean)=>{
       const {bound,vertices:v}=mesh;
       // A drag only reaches the ground beside the road that it changes. The row after a place takes part in its shift.
-      if (!bound || bound.rows[0]>stretch[1]+1 || bound.rows[1]+1<stretch[0]) continue;
+      if (!bound || !all && (!stretch || bound.rows[0]>stretch[1]+1 || bound.rows[1]+1<stretch[0])) return;
       const {ids,place,base}=bound;
       for (let k=0;k<ids.length;k++) {
         const p=k*4, b=k*6, i=ids[k]*FLOATS;
-        if (!shift(this.frame.rows,this.rows,place[p+2],place[p+3],place[p],place[p+1],this.half,out)) out.fill(0);
+        if (!shift(this.frame.rows,this.rows!,place[p+2],place[p+3],place[p],place[p+1],this.half,out)) out.fill(0);
         const x=Math.fround(base[b]+out[0]), y=Math.fround(base[b+1]+out[1]), z=Math.fround(base[b+2]+out[2]);
         if (v[i]!==x || v[i+1]!==y || v[i+2]!==z) { v[i]=x; v[i+1]=y; v[i+2]=z; changed.add(mesh); }
       }
-    }
+    };
+    if (stretch) for (const mesh of this.meshes) follows(mesh,false);
+    for (const mesh of this.covers) follows(mesh,fresh);
     return changed;
   }
 
@@ -343,7 +352,9 @@ export class ImportedTrack {
    * surface: the road of the edited drawing. The installed folder is only read. */
   async export(plan:Layout,surface:Ribbon,elevation:Course["elevation"],progress:(share:number)=>void) {
     const {name:source,files,handedOn}=this.source, name=acFolder(plan.name);
-    this.follow({plan,road:surface.road,elevation});
+    const course={plan,road:surface.road,elevation};
+    if (this.shortened(course)) throw new Error("A track with deleted road cannot be exported yet. Undo the deletion to export it.");
+    this.follow(course);
     const kn5=this.converted(), route=await this.route(kn5.points), rows=surface.parts.flatMap(({rows},i)=>i ? rows.slice(1) : rows);
     const drawn=new Set([source+".kn5","data/map2lap.json","data/studio.m2l.json","data/map2lap_route.txt","data/map.ini","map.png",
       "ui/outline.png","ui/preview.png","ui/ui_track.json"]);

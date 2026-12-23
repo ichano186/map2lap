@@ -116,6 +116,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const design=designMode && !!road.length && !linked;
   const preview3D=design ? design3D : layoutView==="3d";
   const missing = useMemo(() => gaps(shape), [shape]);
+  const shortened = useMemo(() => !!linked?.shortened({plan:shape,road,elevation}), [linked,shape,road,elevation]);
   const setPreview3D=(on:boolean)=>design ? setDesign3D(on) : setLayoutView(on ? "3d" : "plan");
   const showTerrain=!!road.length && !linked && (design || terrainVisible);
   const terrain=terrainFor(plan);
@@ -241,10 +242,11 @@ export function useStudio(active: boolean,controls:Controls) {
   });
   useEffect(()=>{ void kept()?.then(track=>{ if (track) setImported(track); }); },[]);
   // Design only shows the selection. Nothing of the layout is deleted from there.
-  // An opened track has finished ground around every part of its road. There only points between two sections can go.
-  const removable = (i: number) => !linked || (plan.closed ? plan.nodes.length > 1 : i > 0 && i < road.sections.length);
-  const inner = !linked || selectedNode >= 0 && removable(selectedNode);
-  const erasable = !!level || brush.selected >= 0 || !design && inner && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
+  // An opened track is bound to its road, so a piece of it always stays. A point between two pieces only joins them.
+  const pieces = road.sections.length-missing.length;
+  const removable = (i: number) => !linked || pieces > 1 || (plan.closed ? plan.nodes.length > 1 : i > 0 && i < road.sections.length);
+  const erasable = !!level || brush.selected >= 0 || !design && (selectedNode >= 0 ? removable(selectedNode) :
+    section >= 0 && !plan.nodes[section].gap && (!linked || pieces > 1));
   const erase = () => {
     if (!erasable) return;
     if (brush.selected >= 0) brush.remove();
@@ -316,7 +318,7 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {imported:linked, openTrack, brush, plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {imported:linked, shortened, openTrack, brush, plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, erasable, removable, divide, join, canMerge, raise, show, closed:isLap(plan)};
