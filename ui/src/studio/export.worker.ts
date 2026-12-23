@@ -3,6 +3,7 @@ import {assetto, type AcFiles} from "./export/assetto";
 import {glb} from "./export/glb";
 import {board} from "./designSigns";
 import {dressScene, trackScene, type Dressing, type Kit, type Textures} from "./export/scene";
+import {compressed} from "./export/dds";
 import {finishes, textures} from "./export/textures";
 import {dressed, type Dress} from "./export/dress";
 import type {Layout} from "./layout";
@@ -10,8 +11,9 @@ import type {Mesh, Paint} from "./model";
 import {workerKit,type StudioPacks} from "./workerKit";
 
 const library=workerKit<Kit & AcFiles>();
-export interface ExportJob {plan:Layout; format:"ac"|"glb"; memoryGb:number}
-export type ExportMessage={label:string; value:number} | {error:string} | {file:Blob; name:string; count:number};
+/** painted: the textures of the brush, which lie in the Library and not in the packs. */
+export interface ExportJob {plan:Layout; format:"ac"|"glb"; memoryGb:number; painted?:Kit["paints"]}
+export type ExportMessage={label:string; value:number} | {error:string} | {file:Blob; name:string; count:number; packed:boolean};
 
 /** The pictures of a few materials: ready to draw, or as the files that a KN5 holds. */
 export interface PaintJob {paints:Paint[]; drawn:boolean}
@@ -39,24 +41,26 @@ async function blend({blend:{meshes,images,shells},dressing,signals,title,memory
 
 async function pictures({paints,drawn}:PaintJob) {
   const kit=await library();
-  if (!drawn) { self.postMessage({files:await finishes(paints.map(material=>({material})),kit,true)} satisfies PaintResult); return; }
+  if (!drawn) { self.postMessage({files:(await compressed(await finishes(paints.map(material=>({material})),kit,true))).images} satisfies PaintResult); return; }
   const keys=[...new Set(paints.flatMap(p=>[p.source ?? p.texture,p.normalMap]).filter(key=>key!==undefined))];
   const scans=Object.fromEntries(await Promise.all(keys.map(async key=>[key,await createImageBitmap(kit.sheets[key],{premultiplyAlpha:"none"})] as const)));
   self.postMessage({scans} satisfies PaintResult,{transfer:Object.values(scans)});
 }
 
 /** Export uses its own worker so it can be cancelled independently of the preview. */
-async function build({plan,format,memoryGb}:ExportJob) {
-  const kit=await library();
+async function build({plan,format,memoryGb,painted}:ExportJob) {
+  const kit={...await library(),paints:painted};
   const progress=(label:string,value:number)=>self.postMessage({label,value} satisfies ExportMessage);
   progress("Building road and landscape",.08);
   const scene=trackScene(plan,kit,memoryGb,format);
   progress("Preparing textures",.34);
-  const images=await textures(scene,kit,format==="ac");
+  const drawn=await textures(scene,kit,format==="ac");
+  if (format==="ac") progress("Compressing textures",.5);
+  const {images,packed}=format==="ac" ? await compressed(drawn) : {images:drawn,packed:true};
   progress(format==="ac" ? "Packing Assetto Corsa files" : "Writing Blender scene",.68);
   const name=format==="ac" ? acFolder(plan.name) : slug(plan.name);
   const file=format==="ac" ? await assetto(scene,images,kit,name) : glb(scene,images);
-  self.postMessage({file,name:name+(format==="ac" ? ".zip" : ".glb"),count:scene.count} satisfies ExportMessage);
+  self.postMessage({file,name:name+(format==="ac" ? ".zip" : ".glb"),count:scene.count,packed} satisfies ExportMessage);
 }
 
 self.onmessage=({data}:MessageEvent<ExportJob|PaintJob|DressJob|BlendJob|StudioPacks>)=>{

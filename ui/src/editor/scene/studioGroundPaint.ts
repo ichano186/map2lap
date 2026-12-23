@@ -1,0 +1,156 @@
+import * as THREE from "three";
+import {groundScan} from "../../studio/ground/library";
+import {groundMask, squares} from "../../studio/ground/mask";
+import {MAX_TEXTURES, paletteOf, type GroundStroke} from "../../studio/ground/strokes";
+
+/** What the ground shader needs for painted textures. All pictures share one sampler, since a graphics card only promises sixteen. */
+export const PAINT_SHADER = `
+  uniform sampler2D paintMask;
+  uniform sampler2DArray paintMaps,paintNormals;
+  uniform vec3 paintBox;
+  uniform ivec2 paintSquares;
+  uniform int paintCount;
+  uniform vec4 paintSlots[${MAX_TEXTURES}];
+  void paint(vec2 at,float light,inout vec3 colour,inout vec3 relief) {
+    if (paintCount==0) return;
+    // The rim of each square of the mask is empty, and beside it that rim goes on.
+    vec2 spot=clamp((at-paintBox.xy)/paintBox.z,0.,1.),dx=dFdx(at),dy=dFdy(at),size=paintBox.z*vec2(paintSquares);
+    vec3 paints=vec3(0.);
+    vec2 bumps=vec2(0.);
+    float all=0.;
+    for (int k=0;4*k<paintCount;k++) {
+      vec2 square=vec2(k%paintSquares.x,k/paintSquares.x);
+      vec4 shares=textureGrad(paintMask,(spot+square)/vec2(paintSquares),dx/size,dy/size);
+      for (int i=0;i<4 && 4*k+i<paintCount;i++) {
+        vec4 slot=paintSlots[4*k+i];
+        float share=shares[i]*slot.w;
+        if (share==0.) continue;
+        vec3 uv=vec3(at/slot.xy,slot.z);
+        paints+=share*textureGrad(paintMaps,uv,dx/slot.xy,dy/slot.xy).rgb;
+        bumps+=share*(textureGrad(paintNormals,uv,dx/slot.xy,dy/slot.xy).rg*2.-1.);
+        all+=share;
+      }
+    }
+    all=min(1.,all);
+    colour=colour*(1.-all)+light*paints;
+    relief*=1.-all;
+    // The Library's green points up in the picture, which is towards -Z.
+    relief.xz+=bumps*vec2(1.,-1.);
+  }`;
+
+/** The preview shows every texture at this size. The export takes the Library's own. */
+const SIDE = 1024, LAYER = 4*SIDE*SIDE;
+
+/** Pictures of the same size on top of each other, with room for more. */
+function stack() {
+  let map = new THREE.DataArrayTexture(new Uint8Array(4), 1, 1, 1), sent = false;
+  map.needsUpdate = true;
+  return {
+    get map() { return map; },
+    put(layer: number, pixels: Uint8ClampedArray) {
+      const data = map.image.data as Uint8Array<ArrayBuffer>;
+      if ((layer+1)*LAYER > data.length) {
+        let depth = 4;
+        while (depth <= layer) depth *= 2;
+        const more = new Uint8Array(depth*LAYER);
+        if (data.length >= LAYER) more.set(data);
+        map.dispose();
+        const next = map = new THREE.DataArrayTexture(more, SIDE, SIDE, depth);
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.magFilter = THREE.LinearFilter;
+        map.minFilter = THREE.LinearMipmapLinearFilter;
+        map.generateMipmaps = true;
+        map.anisotropy = 8;
+        sent = false;
+        map.onUpdate = () => { if (next === map) sent = true; };
+      }
+      (map.image.data as Uint8Array).set(pixels, layer*LAYER);
+      // Before the first upload all of it goes anyway.
+      if (sent) map.addLayerUpdate(layer);
+      map.needsUpdate = true;
+    },
+  };
+}
+
+async function pixelsOf(picture: Blob | undefined) {
+  const g = new OffscreenCanvas(SIDE, SIDE).getContext("2d", {willReadFrequently: true})!;
+  // Level ground for a texture without relief.
+  g.fillStyle = "rgb(128,128,255)";
+  g.fillRect(0, 0, SIDE, SIDE);
+  if (picture) {
+    const image = await createImageBitmap(picture, {resizeWidth: SIDE, resizeHeight: SIDE, resizeQuality: "high"});
+    g.drawImage(image, 0, 0);
+    image.close();
+  }
+  return g.getImageData(0, 0, SIDE, SIDE).data;
+}
+
+/** The strokes of the texture brush on the land of the preview. changed: called when a texture has arrived from the Library. */
+export function studioGroundPaint(changed: () => void) {
+  const empty = new THREE.DataTexture(new Uint8Array(4), 1, 1), mask = groundMask(), colours = stack(), reliefs = stack();
+  empty.needsUpdate = true;
+  const slots = Array.from({length: MAX_TEXTURES}, () => new THREE.Vector4(1, 1, 0, 0));
+  const uniforms = {paintMask: {value: empty}, paintMaps: {value: colours.map}, paintNormals: {value: reliefs.map}, paintBox: {value: new THREE.Vector3()},
+    paintSquares: {value: new THREE.Vector2(1, 1)}, paintCount: {value: 0}, paintSlots: {value: slots}};
+  /** The texture in each layer of the stacks and how many metres it covers. */
+  const layers: {id: string; repeat: [number, number]}[] = [], asked = new Set<string>();
+  let palette: string[] = [], sent = false, gone = false;
+  /** Land under a texture that has not arrived shows as it is. */
+  const arrange = () => {
+    uniforms.paintCount.value = palette.length;
+    palette.forEach((id, i) => {
+      const layer = layers.findIndex(l => l?.id === id), [across, along] = layers[layer]?.repeat ?? [1, 1];
+      slots[i].set(across, along, Math.max(0, layer), layer < 0 ? 0 : 1);
+    });
+  };
+  const load = async (id: string) => {
+    const {repeat, colour, normal} = await groundScan(id), [paints, bumps] = await Promise.all([pixelsOf(colour), pixelsOf(normal)]);
+    // Undone in the meantime. It is asked for again when it returns.
+    if (gone || !palette.includes(id)) { asked.delete(id); return; }
+    const free = layers.findIndex(l => !palette.includes(l.id)), layer = free < 0 ? layers.length : free;
+    if (free >= 0) asked.delete(layers[free].id);
+    layers[layer] = {id, repeat};
+    colours.put(layer, paints);
+    reliefs.put(layer, bumps);
+    uniforms.paintMaps.value = colours.map;
+    uniforms.paintNormals.value = reliefs.map;
+    arrange();
+    changed();
+  };
+  return {
+    uniforms,
+    /** Returns whether the picture changed. */
+    update(strokes: readonly GroundStroke[]) {
+      const window = mask.update(strokes), {now} = mask;
+      if (!window) return false;
+      palette = now?.palette ?? [];
+      // A failed texture is not asked for again with every move of the mouse. The panel tells which one is missing.
+      for (const id of paletteOf(strokes)) if (!asked.has(id)) { asked.add(id); load(id).catch(() => setTimeout(() => asked.delete(id), 5000)); }
+      arrange();
+      if (!now) return true;
+      if (window === "all") {
+        if (uniforms.paintMask.value !== empty) uniforms.paintMask.value.dispose();
+        const map = new THREE.DataTexture(now.data, now.box.px*now.across, now.box.px*now.down);
+        map.magFilter = THREE.LinearFilter;
+        map.minFilter = THREE.LinearMipmapLinearFilter;
+        map.generateMipmaps = map.needsUpdate = true;
+        sent = false;
+        map.onUpdate = () => { sent = true; };
+        uniforms.paintMask.value = map;
+        uniforms.paintBox.value.set(now.box.x, now.box.z, now.box.side);
+        uniforms.paintSquares.value.set(now.across, now.down);
+        return true;
+      }
+      // Send only the rows that changed. Before the first upload all of it goes anyway.
+      const map = uniforms.paintMask.value, {left, right, top, bottom} = window;
+      if (sent) for (const start of squares(now)) for (let j = top; j < bottom; j++) map.addUpdateRange(start+4*(j*now.planes.row+left), 4*(right-left));
+      map.needsUpdate = true;
+      return true;
+    },
+    dispose() {
+      gone = true;
+      empty.dispose();
+      for (const {value} of [uniforms.paintMask, uniforms.paintMaps, uniforms.paintNormals]) value.dispose();
+    },
+  };
+}

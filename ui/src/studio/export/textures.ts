@@ -3,6 +3,8 @@ import {colours,panorama,PLANET_DETAIL} from "../terrainPalette";
 import {shader,textureKey} from "./kn5";
 import {maskPng} from "./mask";
 import type {Kit, Part, Scene, Textures} from "./scene";
+import {bakePiece,groundGrid} from "../ground/pieces";
+import {sheetOf} from "../ground/strokes";
 
 export function canvas(width:number,height:number) {
   const g=new OffscreenCanvas(width,height).getContext("2d");
@@ -42,12 +44,10 @@ const clamp=(t:number)=>Math.max(0,Math.min(1,t));
 /** Bake the preview palette, slope, shoulders and contact shadows onto the top triangles.
  * The shorter axis follows the aspect ratio so a long route spends pixels along the road. */
 async function landscape(scene:Scene,result:Textures) {
-  const {bounds:{x0,x1,z0,z1},shadows,distances,plan}=scene;
-  const {position,uv,indices:t,normal,weights,material,tint}=scene.meshes[1].parts[0];
+  const {bounds,shadows,distances,plan,painted}=scene;
+  const {position,uv,indices:t,normal,weights,material,tint}=painted?.whole ?? scene.meshes[1].parts[0];
   const palette=colours[plan.fastDesign?.world ?? "plain"].map(rgb=>[rgb>>16,(rgb>>8)&255,rgb&255]);
-  // Resolve the shoulder at about half a metre on ordinary circuits, bounded at 4 megapixels.
-  const scale=Math.min(2,2048/Math.max(x1-x0,z1-z0));
-  const w=Math.ceil((x1-x0)*scale), h=Math.ceil((z1-z0)*scale);
+  const {w,h}=groundGrid(bounds);
   const g=canvas(w,h), image=g.createImageData(w,h), pixels=image.data;
   const mask=weights ? new Uint8Array(w*h*4) : null;
   let low=Infinity,high=-Infinity;
@@ -110,6 +110,13 @@ async function landscape(scene:Scene,result:Textures) {
   result.set("ground",await png(g));
   if (mask) result.set("ground_mask",maskPng(w,h,mask));
   else if (material.layers) result.set("ground_mask",maskPng(1,1,Uint8Array.of(255,0,0,0)));
+  if (!painted) return;
+  result.set("paint_white",maskPng(1,1,Uint8Array.of(255,255,255,255)));
+  painted.pieces.forEach((piece,i)=>{
+    const baked=bakePiece(piece,painted.strokes,painted.palette,painted.grid,pixels,mask);
+    result.set("paint_ground_"+i,maskPng(baked.w,baked.h,baked.light));
+    result.set("paint_mask_"+i,maskPng(baked.w,baked.h,baked.mask));
+  });
 }
 
 /** A scan's green channel points down in DirectX (AC) and up in glTF. Retain the original leaf alpha. */
@@ -136,6 +143,10 @@ export async function textures(scene:Scene,kit:Kit,ac:boolean) {
   const result:Textures=new Map();
   if (scene.meshes[0].parts[0].material.texture==="road") result.set("road",await asphalt());
   if (scene.meshes[1].parts[0].material.texture==="ground") await landscape(scene,result);
+  if (scene.painted) for (const [id,{colour,normal}] of Object.entries(kit.paints ?? {})) {
+    result.set(sheetOf(id),await sheet(colour,false));
+    if (normal) result.set(sheetOf(id)+"_nm",await sheet(normal,true));
+  }
   if (ac) {
     const sky=panorama(scene.plan.fastDesign?.world);
     if (sky && sky!=="alpine_sky") result.set(sky,await sheet(kit.sheets[sky],false));

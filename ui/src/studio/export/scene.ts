@@ -16,6 +16,7 @@ import {packScenery, shadowField} from "../sceneryBatches";
 import {railModel} from "../sceneryCatalog";
 import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
+import {paintedLand} from "../ground/pieces";
 
 export {decodeBytes,type Kit,type Mesh,type Part,type Paint} from "../model";
 export type Textures=Map<string,Uint8Array<ArrayBuffer>>;
@@ -107,9 +108,12 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const skin=design && kit.ground?.[design.world];
   const sites=terrainSites(surface,settings.width,design), land=shapeTerrain(sites,settings,skin);
   const {items,meshes:models,...rest}=placed(sites,land,design,kit,memoryGb,format);
+  const [top,...cliffs]=groundParts(land,sites.bounds,skin,format==="ac");
+  // Blender has no shader that mixes textures by a picture, so the paint only goes to AC.
+  const painted=format==="ac" ? paintedLand(top,plan.ground,sites.bounds,kit.paints ?? {},skin?.layers) : undefined;
   const meshes:Mesh[]=[
     {name:"Road",parts:streetParts(deck,tile,sites.streets)},
-    {name:"Terrain",parts:groundParts(land,sites.bounds,skin,format==="ac"),
+    {name:"Terrain",parts:[...painted?.parts ?? [top],...cliffs],
       surface:settings.form==="desert" ? "gravel" : "grass"},
   ];
   const course=sites.course;
@@ -125,6 +129,6 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
     }
   }
   meshes.push(...visible,...fitted(course,kit.shells),...models);
-  return {meshes,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
+  return {meshes,painted,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
     bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};
 }

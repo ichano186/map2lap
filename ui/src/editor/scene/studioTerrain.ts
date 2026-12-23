@@ -15,6 +15,8 @@ import {colours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
 import {studioShells} from "./studioShells";
 import {studioScenery} from "./studioScenery";
 import {studioRoadLights} from "./studioRoadLights";
+import {PAINT_SHADER,studioGroundPaint} from "./studioGroundPaint";
+import type {GroundStroke} from "../../studio/ground/strokes";
 import {dampness} from "../../studio/songRules.json";
 
 declare const STUDIO_TERRAIN_WORKER:string;
@@ -37,9 +39,9 @@ function grassDetail() {
 }
 
 /** Warm grass on sunlit slopes, exposed rock on steep cuts and a gravel strip at the shoulder. */
-function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
+function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:ReturnType<typeof studioGroundPaint>["uniforms"]) {
   return new THREE.ShaderMaterial({
-    uniforms:{detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},night:{value:false},
+    uniforms:{...paint,detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},night:{value:false},
       palette:{value:colours.plain.map(()=>new THREE.Color())},pattern:{value:0},
       tileCount:{value:0},metres:{value:new THREE.Vector4(1,1,1,1)},wallMetres:{value:0},
       soilR:{value:detail},soilG:{value:detail},soilB:{value:detail},soilA:{value:detail},wall:{value:detail},
@@ -79,6 +81,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
       varying vec3 p;
       varying vec3 n;
       varying float d;
+      ${PAINT_SHADER}
       void main() {
         vec3 up=normalize(n);
         float level=clamp((p.y-heights.x)/heights.y,0.,1.);
@@ -120,7 +123,9 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
           } else if (layers.a>0.) {
             soil=layers.rgb*mix(vec3(1.),soil,${PLANET_DETAIL});
           }
-          colour=soil*(.82+.14*level+.21*meadows+.12*(grain-.5));
+          float light=.82+.14*level+.21*meadows+.12*(grain-.5);
+          colour=soil*light;
+          paint(p.xz,light,colour,relief);
           if (wallMetres>0.) {
             vec2 uvX=vec2(p.x*sign(up.z),-p.y)/wallMetres;
             vec2 uvZ=vec2(-p.z*sign(up.x),-p.y)/wallMetres;
@@ -132,7 +137,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
             relief=mix(relief,bumps,steep);
             colour=mix(colour,face,steep);
           }
-        }
+        } else if (d>=0.) paint(p.xz,.82+.14*level+.21*meadows+.12*(grain-.5),colour,relief);
         vec3 lit=normalize(up+relief-up*dot(relief,up));
         float sun=dot(lit,normalize(vec3(-.72,.74,-.45)));
         colour*=vec3(.54,.60,.67)+vec3(.80,.76,.61)*max(0.,sun);
@@ -194,7 +199,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   group.add(glows.bulbs);
   let streets:Paving[]|undefined,painted:Shell[]=[];
   const {scans}=scenery.paints;
-  const top=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(detail,new THREE.DataTexture()));
+  const paint=studioGroundPaint(changed);
+  const top=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(detail,new THREE.DataTexture(),paint.uniforms));
   const soil=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
   const lane=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshPhongMaterial({side:THREE.DoubleSide}));
   const shells=studioShells(scenery.paints);
@@ -394,6 +400,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     },
     /** Place and colour of each lamp that the design shows. */
     get lamps() { return shining; },
+    /** Show the strokes of the texture brush. */
+    paint(strokes:readonly GroundStroke[]) { if (paint.update(strokes)) changed(); },
     plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=!value; },
     update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings) {
       const next={surface,opened,settings,memoryGb,design};
@@ -416,6 +424,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       delete canvas.dataset.trees;
       if (!last?.opened) delete canvas.dataset.roadLights;
       glows.dispose();
+      paint.dispose();
       group.removeFromParent();
       detail.dispose();
       top.material.uniforms.shade.value.dispose();

@@ -229,6 +229,29 @@ stroke covers an earlier one.
 - The strips and rails of a design end where painted ground lies beside the road, and scenery stays off it. Only the feet of a gate may stand there.
 - `useBrushGesture.ts` serves both views. In 3D it paints on the land under the pointer. A press beside the land moves the camera.
 
+## Ground textures
+
+**Ground textures** in Design paints textures of the Library on the land. They change the look only. Grip and shape stay with Runoff and the
+terrain.
+
+- Studio keeps no copies. `ground/library.ts` reads a texture from the server (`/api/library/materials/<id>/colour` and `/normal`) when it is
+  chosen, so imported ones work too. The project holds only the ids. A track can have 16 of them, about 11 MB each on the graphics card.
+- `ground/strokes.ts` keeps the strokes in the project as `ground`, in world metres. They stay where they are when the road moves.
+- `ground/mask.ts` holds the preview's picture of the shares. The stroke under the mouse is laid over the others afresh each time, so only its
+  own reach changes. Up to 512 m of painted land have 8 pixels per metre, more has fewer. The export does not use this picture.
+- `ground/pieces.ts` cuts the land for AC only on export. Its ground shader mixes four textures per material, those of the design included.
+  Painted faces go into squares of 64 m, which halve down to 8 m while more than four textures meet in them. If there are still more, the
+  weakest go. No face is cut, so the land stays closed and keeps its collision.
+- Each piece has a picture of its shares at about 16 pixels per metre. All pictures repeat from the corner of the land, so the scans lie in the
+  same phase in every piece and around it.
+- Upright cliffs, opened tracks and the Blender export do not take painted textures yet.
+
+## Pictures for AC
+
+The export worker draws PNGs and sends them to `/api/studio/textures` (`export/dds.ts`, `src/app/studiotextures.py`), which returns them as BC7
+DDS with all mip levels: a quarter of the graphics memory. Finished ones stay in `cache/studio-textures`, part of the build cache and its limit.
+A picture whose sides are not multiples of four stays a PNG, and so do all of them when Map2Lap cannot be reached, as in an offline export.
+
 ## Bridges and tunnels
 
 A section lies on the ground, on a bridge or in a tunnel (`structure` on its first point). **Ground**, **Bridge** and **Tunnel** under **Structure** switch

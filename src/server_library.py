@@ -86,6 +86,9 @@ class LibraryHandlers:
                 preview = re.fullmatch(r"/api/library/(materials|imports)/([a-f0-9]{64})/preview", path.path)
                 if preview:
                     return self._send(200, materiallibrary.preview(preview[2], preview[1] == "imports"), "image/png")
+                image = re.fullmatch(r"/api/library/materials/([a-f0-9]{64})/(colour|normal)", path.path)
+                if image:
+                    return self._send(200, materiallibrary.map_image(image[1], image[2]), "image/png")
                 material = re.fullmatch(r"/api/library/materials/([a-f0-9]{64})", path.path)
                 if material:
                     return self._send(200, materiallibrary.get(material[1]))

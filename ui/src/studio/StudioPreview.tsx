@@ -7,7 +7,7 @@ import type {DesignLayer} from "./fastDesign";
 import {EdgeGrips} from "./EdgeBands";
 import {PreviewHeights} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
-import {BrushMarks} from "./brush/BrushMarks";
+import {BrushMarks, BrushRing} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {useCameraKeys} from "./useCameraKeys";
 import {gripping, pixel, usePlanGesture} from "./usePlanGesture";
@@ -22,6 +22,7 @@ const hints: Partial<Record<Tool,string>> = {
   freehand:"Drag to sketch the road · "+camera,
   cut:"Click the road to cut it · "+camera,
   brush:"Drag to paint · "+camera,
+  texture:"Drag to paint · "+camera,
 };
 
 /** Screen position of a place at a height, or null behind the camera and far outside the view. Pure. */
@@ -87,6 +88,7 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
       <BankMark model={model} view={view}/>
     </svg>}
     {on && design && <svg className={styles.marks}>
+      {gestures.ring && <BrushRing at={gestures.ring} size={model.ground.look.size} land={p=>scene.current?.landHeight(p) ?? null} trail={points=>text(points.map(p=>shown(p,p.h)))}/>}
       <BrushMarks land={p=>scene.current?.landHeight(p) ?? null} surface={model.surface} brush={model.brush} ghost={gestures.ghost} trail={points=>text(points.map(p=>shown(p,p.h)))}
         pin={p=>{ const at = shown(p,p.h); return at ? "translate("+at.x.toFixed(1)+" "+at.y.toFixed(1)+")" : undefined; }}/>
     </svg>}
@@ -122,6 +124,8 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   const shaped=showTerrain && !model.land;
   useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design); },
     [track,surface,terrain,shaped,memoryGb,design]);
+  const painted=model.plan.ground;
+  useEffect(()=>{ scene.current?.paint(painted ?? []); },[track,painted]);
   useEffect(()=>{ scene.current?.landed(showTerrain); },[track,showTerrain]);
   useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);
   useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid,track]);

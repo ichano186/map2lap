@@ -12,6 +12,8 @@ import {paintShop} from "./import/paints";
 import {studioWorker} from "./offline";
 import {Icon} from "./StudioIcons";
 import {saveFile, type Studio} from "./useStudio";
+import {groundScan} from "./ground/library";
+import {paletteOf} from "./ground/strokes";
 import styles from "./ExportDialog.module.css";
 
 declare const STUDIO_EXPORT_WORKER:string;
@@ -47,12 +49,13 @@ function useExport(onInstalled:()=>void) {
   const fail=(message:string)=>{ stop(); toasts.post({id,tone:"error",title:"Could not export track",message}); };
   const progress=(message:string,value:number|null,cancel=true)=>toasts.post({id,tone:"info",title:"Exporting track",message,
     progress:{label:"Export track",value},...cancel && {action:{label:"Cancel",run:stop}},dismissible:false});
-  async function deliver(file:Blob,name:string,direct:boolean,count=0) {
+  async function deliver(file:Blob,name:string,direct:boolean,count=0,packed=true) {
     if (direct) await install(file,name,onInstalled);
     else {
       saveFile(file,name);
       const details=[(file.size/1024**2).toFixed(1)+" MB"];
       if (count) details.push(count.toLocaleString()+" scenery objects");
+      if (!packed) details.push("textures not compressed, Map2Lap could not be reached");
       toasts.post({id,tone:"success",title:"Track exported",message:name,detail:details.join(" · "),duration:BRIEF_TOAST_MS});
     }
     setBusy(false);
@@ -81,7 +84,7 @@ function useExport(onInstalled:()=>void) {
       fail(error instanceof Error && !(error instanceof TypeError) ? error.message : "The installed track changed or could not be read. Open it again from My tracks.");
     } finally { shop.close(); }
   }
-  function start(job:ExportJob,direct:boolean) {
+  async function start(job:ExportJob,direct:boolean) {
     setBusy(true);
     progress("Preparing "+(job.plan.name.trim() || "Untitled track"),null);
     try {
@@ -94,9 +97,17 @@ function useExport(onInstalled:()=>void) {
         if ("label" in data) return progress(data.label,data.value);
         worker.terminate();
         running.current=null;
-        await deliver(data.file,data.name,direct,data.count);
+        await deliver(data.file,data.name,direct,data.count,data.packed);
       };
-      worker.postMessage(job);
+      // Blender gets the land without paint.
+      const used=job.format==="ac" ? paletteOf(job.plan.ground ?? []) : [];
+      let painted:ExportJob["painted"];
+      try { painted=Object.fromEntries(await Promise.all(used.map(async id=>[id,await groundScan(id)] as const))); }
+      catch {
+        if (worker===running.current) fail("A painted texture could not be read. Check that Map2Lap is running and that the texture is still in the Library.");
+        return;
+      }
+      if (worker===running.current) worker.postMessage({...job,painted});
     } catch { fail("Could not start the export worker. Reload Track Studio and try again."); }
   }
   return {start,convert,busy};

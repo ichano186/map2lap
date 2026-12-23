@@ -50,10 +50,12 @@ function MaterialDetails({material, variation, look, settings, onSettings, onSet
 const STEPS: Record<string, string> = {masks: "Taking the selection", preview: "Preparing the preview", loading: "Loading the preview"};
 
 /** A modal material picker. Browsing changes no track; selection and filters survive closing it. */
-export const MaterialLibrary = memo(function MaterialLibrary({open, target, reason, limitedTiles, busy, progress, error, onApply, onClose, embedded = false, colourOnly = false}: {
+export const MaterialLibrary = memo(function MaterialLibrary({open, target, reason, limitedTiles, busy, progress, error, onApply, onClose, embedded = false, colourOnly = false, action}: {
   open: boolean; target: string | null; reason: string | null; busy: boolean; error: string | null;
   onApply: (id: string, variation?: boolean, look?: TextureLook) => Promise<boolean>; onClose: () => void; embedded?: boolean;
   limitedTiles?: number; progress?: PaintProgress | null; colourOnly?: boolean;
+  /** What choosing a texture does where that is not to apply it to a selection. It has no settings then. */
+  action?: string;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -121,7 +123,7 @@ export const MaterialLibrary = memo(function MaterialLibrary({open, target, reas
   const content = <>
       <input className={styles.file} ref={input} type="file" accept=".png,.jpg,.jpeg,.dds" aria-label="Texture file"
         onChange={e => { choose(e.target.files); e.target.value = ""; }} />
-      <LibraryBrowser title="Textures" titleId="material-picker-title" subtitle={target ? `Selected: ${target}` : "Texture library"}
+      <LibraryBrowser title="Textures" titleId="material-picker-title" subtitle={target && !action ? `Selected: ${target}` : "Texture library"}
         onImport={() => input.current?.click()} disabled={blocked} onFiles={choose}
         filters={<>
           <input type="search" aria-label="Search textures" placeholder="Search textures" value={query} autoFocus
@@ -135,13 +137,13 @@ export const MaterialLibrary = memo(function MaterialLibrary({open, target, reas
               : <LibraryCards>{result.items.map(material => <LibraryCard key={material.id} label={material.name}
                 selected={selected?.id === material.id} onClick={() => { if (selected?.id !== material.id) { setSelected(material); setVariation(null); setLook(LOOK); setSettings(false); } }} disabled={blocked}
                 thumbnail={<img src={materialPreview(material.id)} alt="" loading="lazy" decoding="async" />} />)}</LibraryCards>}
-        preview={selected ? <MaterialDetails key={selected.id} material={selected} variation={varied} look={look} settings={settings} colourOnly={colourOnly}
+        preview={selected ? <MaterialDetails key={selected.id} material={selected} variation={varied} look={look} settings={settings} colourOnly={colourOnly || !!action}
             onSettings={(chosen, varies) => { setLook(chosen); setVariation(varies); }} onSettingsClose={() => setSettings(false)} onDelete={() => void remove()} disabled={blocked} />
             : <p className="muted">Choose a texture to preview it. The track changes only when you apply it.</p>}
         pages={result && <LibraryPages page={page} offset={result.offset} total={result.total} limit={PAGE_SIZE} onPage={setPage} />}
         notices={<>{note && <LibraryNotice>{note}</LibraryNotice>}{error && <LibraryNotice error>{error}</LibraryNotice>}</>}
         footer={<>
-          <div><strong>{target ? `Apply to: ${target}` : "No editable surface selected"}</strong>
+          <div><strong>{action ? target : target ? `Apply to: ${target}` : "No editable surface selected"}</strong>
             <p>{applyProblem ?? "Appearance changes only. The driving surface stays unchanged."}</p>
             {!!limitedTiles && <p>Selection is incomplete. Only the highlighted areas in {limitedTiles} tiles will change; the rest stays unchanged.</p>}
             {busy && (progress?.total
@@ -150,10 +152,10 @@ export const MaterialLibrary = memo(function MaterialLibrary({open, target, reas
               : <progress aria-label="Applying material" />)}</div>
           <button type="button" disabled={blocked} onClick={onClose}>Cancel</button>
           {colourOnly && <p>Applies the colour image to the selection.</p>}
-          {!colourOnly && <button type="button" disabled={blocked || !selected} onClick={() => setSettings(true)}>Settings…</button>}
+          {!colourOnly && !action && <button type="button" disabled={blocked || !selected} onClick={() => setSettings(true)}>Settings…</button>}
           <LibraryPrimary disabled={!selected || !target || !!applyProblem || blocked}
             onClick={() => { if (selected) void onApply(selected.id, varied, look).then(applied => { if (applied) onClose(); }); }}>
-            {busy ? "Applying…" : limitedTiles ? `Apply to ${limitedTiles} tiles` : "Apply"}</LibraryPrimary>
+            {busy ? "Applying…" : limitedTiles ? `Apply to ${limitedTiles} tiles` : action ?? "Apply"}</LibraryPrimary>
         </>} />
     {file && createPortal(<ImportMaterial file={file} onCancel={cancel} onImported={imported} />, document.body)}
   </>;

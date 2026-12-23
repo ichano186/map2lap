@@ -1,3 +1,4 @@
+import type {GroundScan} from "./ground/library";
 import {unzlibSync} from "fflate";
 import {normals,type GroundKit,type RoadKit,type SurfaceTile} from "./terrainSkin";
 import type {ModelSize} from "./sceneryCatalog";
@@ -8,6 +9,8 @@ interface RoomStyle {grid:boolean;share:number}
 export interface Kit {
   models:Record<string,ModelSize & {parts:PackedPart[];windows?:PackedPart & {id:number;windows:RoomStyle}}>;
   sheets:Record<string,Blob>;
+  /** What the texture brush painted with, by its id in the Library. */
+  paints?:Record<string,GroundScan>;
   ground?:GroundKit;
   roads?:RoadKit;
   shells?:ShellKit;
@@ -22,7 +25,8 @@ export interface Paint {
   openSea?:boolean;
   sea?:boolean;
   windows?:RoomStyle;
-  layers?:{width:number;height:number;tiles:SurfaceTile[]};
+  /** mask: the picture of its shares, where it is not that of the whole land. */
+  layers?:{width:number;height:number;tiles:SurfaceTile[];mask?:string};
 }
 export interface Part {
   position:Float32Array; normal:Float32Array; uv:Float32Array; indices:Uint32Array; material:Paint;

@@ -6,6 +6,7 @@ import {mirrored, type Edges} from "./edges";
 import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
 import type {Stroke} from "./brush/strokes";
+import type {GroundStroke} from "./ground/strokes";
 import type {Grid, PitLane} from "./startPit";
 
 /** What the author has set of a bridge or a tunnel of the pit lane: the free height below or inside it in metres, its climb in driving
@@ -46,6 +47,7 @@ export interface Layout extends TrackShape {
   maxGrade?: number; // percent, while the grade is locked
   grid?: Grid; // starting places, chosen by the length of the road without it
   pit?: PitLane | "none"; // without it a design adds pits of its own where they fit
+  ground?: GroundStroke[]; // textures painted on the land, in the order they were painted
   terrain?: TerrainSettings;
   land?: OpenedLand; // takes the place of the terrain
   fastDesign?: FastDesign;

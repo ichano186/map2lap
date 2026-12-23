@@ -35,6 +35,8 @@
 .picker button:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .picker button:hover:enabled { color: var(--accent); border-color: var(--accent); }
 .picker button[aria-pressed=true] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+.picker img { flex: none; width: 26px; height: 26px; margin-left: -4px; border-radius: 5px; object-fit: cover; }
+.picker img + span { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--sidebar-note); line-height: 1.25; }
 .picker svg { flex: none; color: var(--muted); }
 .picker svg[viewBox="0 0 30 20"] { width: 22px; height: 15px; }
 .picker button[aria-pressed=true] svg { color: inherit; }

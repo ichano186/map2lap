@@ -7,6 +7,7 @@ import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
 import {facesOf} from "../../studio/brush/faces";
 import {colourOf} from "../../studio/brush/layers";
 import {edgeField, roadBoundary} from "../../studio/terrainField";
+import type {GroundStroke} from "../../studio/ground/strokes";
 import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, STRIPS} from "../../studio/pavement";
 import {DECK} from "../../studio/bridges";
 import {tickStep, type Camera} from "../../studio/drawing";
@@ -585,6 +586,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   const clothe=()=>{
     if (dress && opened?.track.guide.parts.length) built!.survey(dress.settings.width,around=>{ if (dress) terrain(opened.track.guide,dress.settings,dress.memoryGb,dress.design,around); });
   };
+  let coat:readonly GroundStroke[]=[];
   function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings) {
     if (!settings) {
       if (!land) return;
@@ -605,6 +607,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       land.night(dark);
       land.rename(title);
       land.plan(!!plan);
+      land.paint(coat);
       lay();
       // A slope-dependent offset pushes asphalt behind its bed at overview zoom.
       // Keep only the single depth unit needed for the white edge lines.
@@ -637,6 +640,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       else render();
     },
     terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign)=>terrain(surface,settings,memoryGb,design),
+    /** Textures painted on the land. */
+    paint(strokes:readonly GroundStroke[]) { coat=strokes; land?.paint(strokes); },
     /** Bring an opened track to the edited road, and what a design placed on its land with it. */
     follow(course:Course) { built?.follow(course,clothe); },
     /** Show the land of an opened track, or only the drawing and its grid. */

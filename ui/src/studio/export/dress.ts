@@ -2,6 +2,7 @@ import {board} from "../designSigns";
 import type {Shell} from "../designShells";
 import type {Part} from "../model";
 import {CONFIG,designWalls,placeModels,SCRIPT,type AcFiles} from "./assetto";
+import {compressed} from "./dds";
 import {textureKey,shader} from "./kn5";
 import {dressScene,type Dressing,type Kit,type Textures} from "./scene";
 import {finishes} from "./textures";
@@ -17,7 +18,7 @@ const LIGHTS="data/startinglights.ini";
 export async function dressed(dressing:Dressing,title:string,kit:Kit & AcFiles,memoryGb:number):Promise<Dress> {
   const scene=dressScene(dressing,kit,memoryGb), models=scene.meshes.filter(m=>m.matrices);
   const shells=scene.meshes.filter(m=>!m.matrices).map(({name,parts,...rest}):Shell=>name==="Pit lane" ? {name:"pit",parts,collision:false,surface:"road"} : {...rest,name,parts,collision:rest.collision ?? false} as Shell);
-  const all=await finishes(scene.meshes.flatMap(m=>m.parts),kit,true,new Map(),key=>board(key,dressing.design.world,title)), out:Dress["models"]=[];
+  const {images:all}=await compressed(await finishes(scene.meshes.flatMap(m=>m.parts),kit,true,new Map(),key=>board(key,dressing.design.world,title))), out:Dress["models"]=[];
   placeModels(models,all,kit.files[SCRIPT],(path,data)=>out.push([path,data]));
   const material=(shells[0] ?? models[0])?.parts[0].material, walls=material ? designWalls(scene,material) : [];
   const keys=new Set([...shells.flatMap(s=>s.parts),...walls].flatMap(p=>[textureKey(p.material),...Object.values(shader(p.material).maps)]));

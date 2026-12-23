@@ -4,6 +4,7 @@
 .rim:hover { stroke: color-mix(in srgb, var(--accent) 45%, transparent); }
 .ghost { fill-opacity: .7; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
 .ghost[data-erase] { fill: var(--error); fill-opacity: .3; stroke: var(--error); }
+.ring { fill: none; stroke: var(--accent); stroke-width: 2; pointer-events: none; }
 .end rect { fill: var(--panel); stroke: var(--accent); stroke-width: 2.5; }
 .end circle { fill: transparent; pointer-events: all; cursor: grab; }
 .end:hover rect { fill: var(--accent); }

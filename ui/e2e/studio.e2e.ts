@@ -4,6 +4,7 @@ import {worlds} from "../src/designCatalog";
 import {designKey,SONG_DESIGNS} from "../src/musicSettings";
 import type {Layout} from "../src/studio/layout";
 import {STORAGE_KEY} from "../src/studio/project";
+import {worldDefaults} from "../src/studio/landscape";
 
 /** The right panel, which holds everything about the selection. */
 const side = (page: Page) => page.getByRole("complementary",{name:"Selection",exact:true});
@@ -2192,3 +2193,47 @@ test("Fast Design lets you revisit a scenery variation without losing roadside s
   await button(page,"Shuffle scenery").click();
   expect((await saved(page)).fastDesign).toEqual({...base,seed:1});
 });
+
+for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",density:20,seed:1,roadside:true,generated:worldDefaults("alpine")}]] as const) {
+  test("textures painted on "+name+" land show while dragging, undo in one step and reach the AC file",async ({page})=>{
+    await page.addInitScript(([key,design])=>{
+      if (localStorage.getItem(key!)) return;
+      const node=(id:number,x:number,y:number)=>({id,x,y,curve:{kind:"auto"}});
+      localStorage.setItem(key!,JSON.stringify({version:1,name:"Painted",closed:false,width:8,nextId:3,levels:[],nodes:[node(1,-90,0),node(2,90,0)],...design ? {fastDesign:JSON.parse(design)} : {}}));
+    },[STORAGE_KEY,fastDesign ? JSON.stringify(fastDesign) : ""]);
+    await page.goto("/");
+    await page.getByTestId("nav-studio").click();
+    await page.getByRole("tab",{name:"Design",exact:true}).click();
+    const canvas=page.getByLabel("3D layout preview");
+    await expect(canvas).toHaveAttribute("data-terrain","ready",{timeout:40000});
+    const box=(await canvas.boundingBox())!,at=(x:number,y:number)=>({x:box.x+x*box.width,y:box.y+y*box.height});
+    await page.getByLabel("Texture brush size",{exact:true}).fill("20");
+    await page.getByLabel("Texture brush size",{exact:true}).press("Enter");
+    const strokes=async ()=>(await saved(page)).ground ?? [];
+    for (const [i,texture] of ["Grass - natural meadow","Soil - dry and stony","Gravel - grey crushed stone"].entries()) {
+      const tool=button(page.getByRole("region",{name:"Ground textures"}),texture);
+      if (await tool.getAttribute("aria-pressed")!=="true") await tool.click();
+      const from=at(.35,.62+.07*i),to=at(.62,.6+.07*i),before=await canvas.screenshot();
+      await page.mouse.move(from.x,from.y);
+      await expect(page.getByTestId("studio-brush-ring")).toBeVisible();
+      await page.mouse.down();
+      await page.mouse.move(to.x,to.y,{steps:8});
+      // In sight before the mouse is released, and not saved until then.
+      await expect.poll(async ()=>before.equals(await canvas.screenshot())).toBe(false);
+      expect(await strokes()).toHaveLength(i);
+      await page.mouse.up();
+      expect(await strokes()).toHaveLength(i+1);
+    }
+    await page.mouse.move(box.x+5,box.y+5);
+    await page.screenshot({path:"../out/e2e/painted-"+name+".png"});
+    await button(page,"Undo").click();
+    expect(await strokes()).toHaveLength(2);
+    await button(page,"Redo").click();
+    await button(page,"Export").click();
+    await button(page,/Assetto Corsa/).click();
+    await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
+    const download=page.waitForEvent("download",{timeout:50000});
+    await button(page,"Download ZIP").click();
+    await (await download).saveAs("../out/e2e/painted-"+name+".zip");
+  });
+}

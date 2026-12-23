@@ -1,3 +1,4 @@
+import {validGround, withIds} from "./ground/strokes";
 import {MAX_ROWS, validBand} from "./band";
 import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
 import {count, next, STRUCTURES, type Layout} from "./layout";
@@ -120,6 +121,7 @@ export function validate(value: unknown): Layout {
   if (plan.nodes.reduce((n,{curve})=>n+(curve.kind==="band" ? curve.rows.length : 0),0) > MAX_ROWS) throw invalid;
   if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
   if (plan.strokes !== undefined && !validStrokes(plan.strokes,ids)) throw invalid;
+  if (plan.ground !== undefined && !validGround(plan.ground)) throw invalid;
   if (plan.grid !== undefined && !validGrid(plan.grid,ids) || plan.pit !== undefined && !validPit(plan.pit,ids,validShape)) throw invalid;
   const seen = new Set<string>();
   for (const k of plan.levels) {
@@ -132,7 +134,8 @@ export function validate(value: unknown): Layout {
 }
 
 export function decode(text: string) {
-  return validate(JSON.parse(text));
+  const plan = JSON.parse(text) as Layout;
+  return validate(Array.isArray(plan?.ground) && plan.ground.every(s => s) ? {...plan, ground: withIds(plan.ground)} : plan);
 }
 
 export interface Timeline {past: Layout[]; saved: Layout; draft: Layout; future: Layout[]}

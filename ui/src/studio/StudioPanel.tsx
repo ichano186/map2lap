@@ -13,6 +13,7 @@ import {SceneryControls} from "./SceneryControls";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
 import {worlds} from "../designCatalog";
 import {BrushControls} from "./brush/BrushControls";
+import {GroundControls} from "./ground/GroundControls";
 import {BOXES, closeCircuit, columnsOf, GAP, fitStart, gridOf, newPit, SLOTS, type Grid} from "./startPit";
 import {useShortcuts} from "./useShortcuts";
 import {type Studio, type Tool} from "./useStudio";
@@ -270,7 +271,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+workspace}
       aria-labelledby={"studio-tab-"+workspace}>
     <TrackGenerator model={model}/>
-    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><BrushControls model={model}/><TerrainControls model={model}/></> : <>
+    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><BrushControls model={model}/><GroundControls model={model}/><TerrainControls model={model}/></> : <>
     <TrackGroup model={model}/>
     <StartGroup model={model}/>
     <Tools model={model}/>

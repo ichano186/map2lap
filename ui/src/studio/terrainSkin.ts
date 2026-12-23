@@ -5,7 +5,8 @@ import {isEarth,noise,smooth} from "./landscape";
 import {redwood} from "./songRules.json";
 import type {ShapedLand} from "./terrainCliffs";
 
-export interface SurfaceTile {texture:string; metres:number; normal?:string}
+/** metres: the width of one repeat. along: its height, where that differs. */
+export interface SurfaceTile {texture:string; metres:number; along?:number; normal?:string}
 export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:SurfaceTile[];pit?:string}
 export type RoadKit=Partial<Record<SongDesign,RoadTile>>;
 export interface TerrainSkin {layers:SurfaceTile[]; cliff?:SurfaceTile}

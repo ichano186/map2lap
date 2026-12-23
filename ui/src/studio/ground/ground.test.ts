@@ -1,0 +1,141 @@
+import {expect, test} from "bun:test";
+import {add, blank} from "../layout";
+import {decode, validate} from "../project";
+import {groundMask} from "./mask";
+import {groundCover, layStroke, MAX_TEXTURES, paletteOf, sheetOf, STARTERS, type GroundStroke} from "./strokes";
+import {shader} from "../export/kn5";
+import {trackScene} from "../export/scene";
+import {bakePiece, splitGround, type GroundGrid} from "./pieces";
+
+const [meadow, soil, stones] = STARTERS;
+const stroke = (value: Partial<GroundStroke>): GroundStroke => ({texture: meadow, size: 10, strength: 1, soft: .5, path: [[0, 0]], ...value});
+const three = STARTERS;
+/** Any other texture of the library. */
+const id = (i: number) => i.toString(16).padStart(64, "0");
+const spot = (strokes: GroundStroke[], x: number, z: number) => [...groundCover(strokes, three, {x: x-.05, z: z-.05, dx: .1, dz: .1, w: 1, h: 1}) ?? [0, 0, 0]];
+
+test("a stroke is full in its middle, soft at its rim and gone behind it", () => {
+  const line = [stroke({path: [[0, 0], [20, 0]]})];
+  expect(spot(line, 10, 0)).toEqual([255, 0, 0]);
+  expect(spot(line, 10, 3.75)[0]).toBeGreaterThan(100);
+  expect(spot(line, 10, 3.75)[0]).toBeLessThan(155);
+  expect(groundCover(line, three, {x: 9, z: 6, dx: .1, dz: .1, w: 4, h: 4})).toBeNull();
+});
+
+test("crossing itself makes a stroke no stronger, a second one lies over the first and the eraser takes both away", () => {
+  const loop = stroke({strength: .5, path: [[-5, 0], [5, 0], [0, 5], [0, -5]]});
+  expect(Math.abs(spot([loop], 0, 0)[0]-128)).toBeLessThan(2);
+  const over = spot([stroke({}), stroke({texture: stones, strength: .5})], 0, 0);
+  expect(Math.abs(over[0]-128)).toBeLessThan(2);
+  expect(Math.abs(over[2]-128)).toBeLessThan(2);
+  expect(spot([stroke({}), stroke({texture: stones}), stroke({texture: null})], 0, 0)).toEqual([0, 0, 0]);
+});
+
+/** Level ground of 200 m with a corner every five metres. */
+function land(weights?: (x: number, z: number) => number[]) {
+  const n = 41, position: number[] = [], indices: number[] = [], all: number[] = [];
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    position.push(5*i-100, 0, 5*j-100);
+    if (weights) all.push(...weights(5*i-100, 5*j-100));
+    if (i < n-1 && j < n-1) { const a = j*n+i; indices.push(a, a+n, a+1, a+1, a+n, a+n+1); }
+  }
+  return {position: Float32Array.from(position), normal: Float32Array.from(position.map((_, i) => i%3 === 1 ? 1 : 0)), indices: Uint32Array.from(indices),
+    ...weights && {weights: Float32Array.from(all)}};
+}
+const grid: GroundGrid = {x0: -100, z0: -100, dx: .5, dz: .5, w: 400, h: 400};
+const faces = (t: ArrayLike<number>) => { const out: string[] = []; for (let i = 0; i < t.length; i += 3) out.push([t[i], t[i+1], t[i+2]].join()); return out; };
+
+test("only painted ground is taken out, and every face stays exactly once", () => {
+  const top = land(), {rest, pieces} = splitGround(top, [stroke({path: [[-80, -80], [-60, -80]]})], grid);
+  expect(pieces.length).toBeGreaterThan(0);
+  expect(rest.length).toBeGreaterThan(top.indices.length/2);
+  expect([...faces(rest), ...pieces.flatMap(p => faces(p.indices))].sort()).toEqual(faces(top.indices).sort());
+  expect(splitGround(top, undefined, grid).pieces).toEqual([]);
+});
+
+test("ground with more than four textures falls into smaller pieces until each has four", () => {
+  // Four kinds of land in four strips, and all three paints far apart from each other.
+  const top = land(x => [0, 1, 2, 3].map(k => Number(k === Math.min(3, Math.floor((x+100)/50)))));
+  const paints = [stroke({size: 6, path: [[-60, 10]]}), stroke({texture: soil, size: 6, path: [[-20, 10]]}), stroke({texture: stones, size: 6, path: [[-60, 40]]}),
+    stroke({size: 6, path: [[-20, 40]]}), stroke({texture: stones, size: 6, path: [[-45, 25]]})];
+  const {pieces} = splitGround(top, paints, grid);
+  expect(pieces.every(p => p.slots.length <= 4 && !p.dropped)).toBe(true);
+  expect(new Set(pieces.flatMap(p => p.slots)).size).toBeGreaterThan(4);
+});
+
+test("a baked piece keeps the land beside the paint and lies in the same phase as its surroundings", () => {
+  const top = land(() => [1, 0, 0, 0]), {pieces: [piece], palette} = splitGround(top, [stroke({size: 12, soft: 0, path: [[10, 10]]})], grid);
+  const mask = new Uint8Array(400*400*4), pixels = new Uint8ClampedArray(400*400*4).fill(200);
+  for (let i = 0; i < mask.length; i += 4) mask[i] = 255;
+  const baked = bakePiece(piece, [stroke({size: 12, soft: 0, path: [[10, 10]]})], palette, grid, pixels, mask);
+  // What the shader reads at a place: the picture repeats with the size of the piece, counted from the corner of the land.
+  const read = (x: number, z: number) => {
+    const u = (x-grid.x0)/piece.width, v = (z-grid.z0)/piece.height, i = Math.floor((u-Math.floor(u))*baked.w), j = Math.floor((v-Math.floor(v))*baked.h);
+    return Object.fromEntries(piece.slots.map((slot, k) => [slot, baked.mask[4*(j*baked.w+i)+k]]));
+  };
+  expect(read(10, 10)).toEqual({0: 0, 4: 255});
+  expect(read(10, 17)).toEqual({0: 255, 4: 0});
+  for (let i = 0; i < baked.mask.length; i += 4) if (baked.mask[i]+baked.mask[i+1]+baked.mask[i+2]+baked.mask[i+3] !== 255) throw new Error("Weights do not add up");
+});
+
+test("a layout file keeps its painted ground and refuses a broken one", () => {
+  const plan = add(blank(), [{x: 0, y: 0}, {x: 50, y: 0}]);
+  expect(validate({...plan, ground: [stroke({}), stroke({texture: null})]}).ground).toHaveLength(2);
+  for (const bad of [stroke({size: 0}), stroke({path: []}), stroke({texture: "lava"}), stroke({path: [[NaN, 0]]}), stroke({strength: 2})]) {
+    expect(() => validate({...plan, ground: [bad]})).toThrow();
+  }
+  const every = Array.from({length: MAX_TEXTURES+1}, (_, i) => stroke({texture: id(i)}));
+  expect(validate({...plan, ground: every.slice(0, MAX_TEXTURES)}).ground).toHaveLength(MAX_TEXTURES);
+  expect(() => validate({...plan, ground: every})).toThrow();
+});
+
+test("the export gives every painted piece its own pictures and the library's scans, and Blender the land as it is", () => {
+  const plan = {...add(blank(), [{x: 0, y: 0}, {x: 300, y: 0}]), ground: [stroke({size: 12, path: [[100, 20], [140, 20]]}), stroke({texture: stones, size: 6, path: [[120, -20]]})]};
+  const scan = (across: number, along = across, normal?: Blob) => ({repeat: [across, along] as [number, number], colour: new Blob(), normal});
+  const kit = {models: {}, sheets: {}, paints: {[meadow]: scan(2, 1, new Blob()), [stones]: scan(1.6)}}, ac = trackScene(plan, kit, 2), bare = trackScene({...plan, ground: undefined}, kit, 2);
+  const [rest, ...parts] = ac.meshes[1].parts, triangles = (list: typeof parts) => list.reduce((n, p) => n+p.indices.length, 0);
+  expect(parts.length).toBeGreaterThan(0);
+  expect(triangles([rest, ...parts])).toBe(bare.meshes[1].parts[0].indices.length);
+  const maps = shader(parts[0].material).maps, names = parts.flatMap(p => Object.values(shader(p.material).maps));
+  expect(maps.txMask).toBe("paint_mask_0");
+  expect(maps.txDiffuse).toBe("paint_ground_0");
+  for (const name of ["paint_white", sheetOf(meadow), sheetOf(meadow)+"_nm", sheetOf(stones)]) expect(names).toContain(name);
+  expect(names).not.toContain(sheetOf(stones)+"_nm");
+  // One repeat of the meadow covers two metres by one.
+  const {layers} = parts[0].material, slot = layers!.tiles.findIndex(t => t.texture === sheetOf(meadow));
+  const mult = shader(parts[0].material).props["mult"+"RGBA"[slot]] as number[];
+  expect(mult[1]).toBeCloseTo(layers!.width/2);
+  expect(mult[2]).toBeCloseTo(layers!.height);
+  expect(trackScene(plan, kit, 2, "glb").meshes[1].parts).toHaveLength(bare.meshes[1].parts.length);
+});
+
+test("the live mask shows a growing stroke, a cancelled one and an undone one like a mask painted afresh", () => {
+  const mask = groundMask();
+  const check = (strokes: GroundStroke[]) => {
+    mask.update(strokes);
+    const {box, data, palette, planes} = mask.now!, fresh = new Uint8Array(data.length), raster = {x: box.x, z: box.z, dx: box.side/box.px, dz: box.side/box.px, w: box.px, h: box.px};
+    for (const s of strokes) layStroke(fresh, planes, palette, s, raster);
+    expect(Buffer.compare(data, fresh)).toBe(0);
+    for (const {texture} of strokes) if (texture) expect(palette).toContain(texture);
+  };
+  const a = stroke({path: [[0, 0], [10, 0]]}), grow = (n: number) => stroke({texture: soil, strength: .6, path: Array.from({length: n}, (_, i) => [i*3, i])});
+  check([a]);
+  for (const n of [1, 2, 5]) check([a, grow(n)]);
+  check([a]);
+  const b = grow(4);
+  check([a, b]);
+  check([a, b, stroke({texture: null, path: [[4, 0]]})]);
+  check([a]);
+  // Too far away for the first box.
+  check([a, stroke({path: [[900, 0]]})]);
+  // More textures than one picture holds, one after the other and undone again.
+  const many = Array.from({length: MAX_TEXTURES}, (_, i) => stroke({texture: id(i), strength: .7, path: [[2*i, 0]]}));
+  for (let i = 1; i <= many.length; i++) check(many.slice(0, i));
+  check(many.slice(0, 6));
+});
+
+test("a track names its textures once, and one from the first test brush opens with the library's own ids", () => {
+  expect(paletteOf([stroke({texture: soil}), stroke({texture: null}), stroke({}), stroke({texture: soil})])).toEqual([soil, meadow]);
+  const old = {...add(blank(), [{x: 0, y: 0}, {x: 50, y: 0}]), ground: [stroke({texture: "stones"}), stroke({texture: null}), stroke({})]};
+  expect(decode(JSON.stringify(old)).ground!.map(s => s.texture)).toEqual([stones, null, meadow]);
+});

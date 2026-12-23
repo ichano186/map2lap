@@ -95,6 +95,10 @@ class RequestsTest(unittest.TestCase):
                                  "maps": {role: uploads[role] for role in ("normal", "roughness")}}).encode())
         self.assertEqual(200, code)
         self.assertEqual({"colour", "normal", "roughness"}, set(json.loads(raw)["material"]["maps"]))
+        id = json.loads(raw)["material"]["id"]
+        for role in ("colour", "normal"):       # (Track Studio's texture brush paints with these)
+            code, raw = self.request(f"/api/library/materials/{id}/{role}")
+            self.assertEqual((200, self.library.map_image(id, role)), (code, raw))
         code, _raw = self.request("/api/library/imports?filename=map.png&role=unknown", image_bytes(), "application/x-map2lap-image")
         self.assertEqual(400, code)
 

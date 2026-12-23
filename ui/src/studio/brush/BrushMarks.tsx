@@ -18,6 +18,15 @@ export const PaintedAreas = memo(function PaintedAreas({areas}: {areas: Area[]})
     fill={"#"+layerOf(layer).fills.find(f => f.id === fill)!.colour.toString(16).padStart(6, "0")} fillRule="evenodd"/>)}</g>;
 });
 
+/** The rim of the texture brush on the land. trail: as for BrushMarks. */
+export function BrushRing({at, size, land, trail}: {at: Vec; size: number; land?: (p: Vec) => number | null; trail: (points: EdgePoint[]) => string}) {
+  const points = Array.from({length: 40}, (_, i): EdgePoint => {
+    const a = i*Math.PI/20, x = at.x+Math.cos(a)*size/2, y = at.y+Math.sin(a)*size/2;
+    return {x, y, h: land?.({x, y}) ?? 0};
+  }), line = trail(points);
+  return line && <path data-testid="studio-brush-ring" d={"M"+line+"Z"} className={styles.ring} vectorEffect="non-scaling-stroke"/>;
+}
+
 /** What the brush is laying, and the selected stroke with what can be pulled: both ends and the outside. */
 export function BrushMarks({surface, brush, ghost, trail, pin, land}: {surface: Ribbon; brush: Brush; ghost: Ghost | null;
   trail: (points: EdgePoint[]) => string; pin: (p: EdgePoint) => string | undefined; land?: (p: Vec) => number | null}) {
