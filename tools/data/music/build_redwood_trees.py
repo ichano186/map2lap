@@ -4,8 +4,8 @@ and the year rings of its sawn trunks, redwood_rings.jpg.
     python tools/data/music/build_redwood_trees.py [--fern SCAN]
 
 Run it with project Python. The crowns are short hanging limbs with crossed sprays of needles, which foliage paints; their
-bark is Poly Haven's metasequoia_bark. redwood_crown has no trunk below 20 m, for the giant
-that the road runs through. SCAN is the folder of Poly Haven's fern_02 (2K .blend with textures/): Blender thins it out
+bark is Poly Haven's metasequoia_bark. redwood_crown has a far thicker trunk and none below 34 m, for the
+giant that the road runs through. SCAN is the folder of Poly Haven's fern_02 (2K .blend with textures/): Blender thins it out
 and three plants make a clump. All CC0. Axes: y up, metres, the foot at the origin."""
 import io
 from math import tau
@@ -64,15 +64,15 @@ def sway(h, crooked):
     return np.stack((crooked[0]*np.sin(above/15.), np.asarray(h, float), crooked[1]*np.sin(above/18.)), axis=-1)
 
 
-def trunk(part, sides, rows, low, crooked):
-    """The tapering trunk from height low, its bark running on round and up."""
+def trunk(part, sides, rows, low, crooked, radius):
+    """The tapering trunk from height low, its bark running on round and up. radius: a function of the height."""
     h = np.r_[low, shape.HEIGHT*np.linspace(low/shape.HEIGHT+.012, 1., rows)**1.15]
     # The bark picture is mirrored every WRAP metres, so its rows need a vertex at each turn.
     h = np.unique(np.r_[h, np.arange(WRAP, shape.HEIGHT, WRAP)])
     turn = np.linspace(0., tau, sides+1)
     ring = np.stack((np.cos(turn), 0*turn, np.sin(turn)), axis=1)
     centre = sway(h, crooked)-1.2*UP*((h == low)*(low == 0.))[:, None]
-    points = centre[:, None]+shape.radius(h)[:, None, None]*ring
+    points = centre[:, None]+radius(h)[:, None, None]*ring
     v = abs((h/WRAP+1.) % 2.-1.)
     uv = np.stack(np.broadcast_arrays(BARK[0]+(BARK[1]-BARK[0])*turn/tau, .02+.96*v[:, None]), axis=2)
     part.grid(points, np.broadcast_to(ring, points.shape), uv)
@@ -122,14 +122,20 @@ def limb(part, a, b, thick):
     part.grid(points, np.broadcast_to(ring, points.shape), uv)
 
 
-def tree(seed, lod, low=0., start=.38, reach=5.0, limbs=235, spike=0.):
+def bored(h):
+    """redwood_crown's trunk in model metres: songredwood's placement scales it to shape.bored. Pure."""
+    grown = shape.ARCH_TREE/shape.HEIGHT
+    return np.maximum(shape.bored(np.asarray(h, float)*grown)/(grown*shape.ARCH_GIRTH), .04)
+
+
+def tree(seed, lod, low=0., start=.38, reach=5.0, limbs=235, spike=0., radius=shape.radius):
     """A redwood of the model height: a bare trunk, then a narrow crown of short limbs that hang under their sprays.
 
     start: share of the height where the crown begins. reach: its longest limbs in metres. spike: share of the height at
-    the top that died back to bare wood."""
+    the top that died back to bare wood. radius: its trunk's, a function of the height."""
     rng, part = np.random.default_rng(seed), Part()
     crooked = rng.uniform(-.25, .25, 2)
-    trunk(part, (18, 9)[lod], (12, 5)[lod], low, crooked)
+    trunk(part, (18, 9)[lod], (12, 5)[lod], low, crooked, radius)
     span = .985-start-spike
     heights = shape.HEIGHT*(start+span*np.linspace(0., 1., limbs)**.95)+rng.uniform(-.9, .9, limbs)
     # Storms leave gaps: whole sides of the crown reach less far over ten metres or so.
@@ -144,7 +150,7 @@ def tree(seed, lod, low=0., start=.38, reach=5.0, limbs=235, spike=0.):
         fall = rng.uniform(.18, .55)*(1.-.9*t)-.25*t
         out = np.array([np.cos(angle), -fall, np.sin(angle)])
         out /= np.linalg.norm(out)
-        foot = sway(h, crooked)+out*shape.radius(h)*.6
+        foot = sway(h, crooked)+out*max(.6*radius(h), radius(h)-.9)
         # Every random draw above happens on both levels, so the far tree keeps the near one's outline.
         own = np.random.default_rng(seed*1000+k)
         if lod == 0:
@@ -233,8 +239,9 @@ def atlas():
     for k, (x0, y0, x1, y1) in enumerate(SPRAYS):
         image[y0:y1, x0:x1] = foliage(31+k, x1-x0, y1-y0)
     bark = Image.open(ROOT/"assets/textures/metasequoia_bark/metasequoia_bark_2K-JPG_Color.jpg").convert("RGB")
-    strip = np.asarray(bark.resize((SIDE//2, SIDE//2), Image.Resampling.LANCZOS), float)
-    strip = np.tile(strip, (2, 1, 1))*(1.18, 1.10, 1.04)
+    # As large as on the sleeves (3.2 m a picture): four times round a trunk, eight times up in WRAP metres.
+    strip = np.asarray(bark.resize((SIDE//8, SIDE//8), Image.Resampling.LANCZOS), float)
+    strip = np.tile(strip, (8, 4, 1))*(1.18, 1.10, 1.04)
     image[:, SIDE//2:, :3], image[:, SIDE//2:, 3] = strip, 255.
     stream = io.BytesIO()
     Image.fromarray(image.clip(0, 255).astype("uint8")).save(stream, "PNG")
@@ -347,9 +354,9 @@ def main():
     forms = {"redwood_a": dict(seed=5), "redwood_b": dict(seed=8, start=.46, reach=5.8, limbs=205),
              # A slender young one with a deep crown and a veteran whose top died back.
              "redwood_c": dict(seed=21, start=.27, reach=4.0, limbs=265), "redwood_d": dict(seed=34, start=.42, reach=5.5, limbs=175, spike=.09),
-             "redwood_crown": dict(seed=13, low=20.)}
+             "redwood_crown": dict(seed=13, low=34., reach=6., limbs=430, radius=bored)}
     for name, form in forms.items():
-        package(name, [tree(lod=lod, **form) for lod in range(2)], sheet, "redwood_v2", (170, 480), STILL)
+        package(name, [tree(lod=lod, **form) for lod in range(2)], sheet, "redwood_v3", (170, 480), STILL)
     if "--fern" in sys.argv:
         scan = Path(sys.argv[sys.argv.index("--fern")+1]).resolve()
         with tempfile.TemporaryDirectory() as folder:

@@ -24,9 +24,6 @@ PHOTOS = {"bark": ("metasequoia_bark", 3.2), "char": ("metasequoia_bark", 2.2), 
           "moss": ("moss_wood", 2.4), "steel": None, "rings": None, "soil": ("forest_ground_04", 3.)}
 TINT = {"char": (.16, .13, .12), "steel": (.3, .2, .14), "moss": (.45, .55, .4), "rings": (.55, .33, .2)}
 HALF, TOP = 7.4, 10.5
-# Height of the tree over the road and its girth against the model tree's (songredwood.ARCH_TREE, .ARCH_GIRTH).
-ARCH_TREE, ARCH_GIRTH = 95., 1.34
-GROWN = ARCH_TREE/shape.HEIGHT*ARCH_GIRTH
 
 
 def waves(rng, count, low, high):
@@ -81,7 +78,7 @@ def trunk(seed, hollow=0., top=None):
     n = 144
     angle = np.linspace(0., tau, n, endpoint=False)
     direction = np.stack((np.cos(angle), 0*angle, -np.sin(angle)), axis=1)
-    heights = np.r_[-1.6, -.5, 0., .35, .8, 1.4, 2.2, 3.2, 4.4, 5.8, 7.4, 9.2, 11.2, 13.4, 15.8, 18.4, 21., 23.4, shape.SLEEVE]
+    heights = np.r_[-1.6, -.5, 0., .35, .8, 1.4, 2.2, 3.2, 4.4, 5.8, 7.4, 9.2, 11.2, 13.4, 15.8, 18.4, 21., 23.4, 26., 30., 34.5, 39., 43.5, shape.SLEEVE]
     if hollow:
         # Close rows keep the cave's edge from running in steps.
         heights = np.unique(np.r_[heights, np.arange(.2, 4.8, .3)].round(2))
@@ -93,7 +90,7 @@ def trunk(seed, hollow=0., top=None):
     for h in heights:
         root = np.exp(-max(h, 0.)/1.5)
         # The bark swells towards the ground and runs out into the tree's own trunk without a step.
-        rough = 1.-np.clip((h-11.)/13., 0., 1.)**2
+        rough = 1.-np.clip((h-26.)/20., 0., 1.)**2
         r = shape.radius(h)*(1.02+.12*np.exp(-max(h, 0.)/8.))
         r = r+root*(.62*np.maximum(0., lobes(angle)+.25)**1.3+.16*small(angle))+.10*np.exp(-max(h, 0.)/9.)*lobes(angle)
         r = r+rough*(.24-.22*cut(h))
@@ -177,7 +174,7 @@ def cap(mesh, material, ring, up):
         mesh.face(material, q, [(p[0], p[2]) for p in q], True)
 
 
-def arch(seed=71, top=TOP, deep_foot=4.3, point=.62):
+def arch(seed=71, top=TOP, deep_foot=7.2, point=.62):
     """A giant that the road runs through: two buttressed legs that close to one trunk above a burnt opening.
 
     top: height of the opening. deep_foot: half its depth along the road at the foot. point: below 1 the opening is round,
@@ -186,18 +183,17 @@ def arch(seed=71, top=TOP, deep_foot=4.3, point=.62):
     n = 224
     angle = np.linspace(0., tau, n, endpoint=False)
     lobes, small, cut = waves(rng, 5, 4, 9), waves(rng, 5, 9, 15), furrows(rng, n)
-    heights = np.r_[-4., -1., 0., .5, 1.2, 2.1, 3.2, 4.5, 6., 7.6, 9.2, 10.8, 12.4, 14.2, 16.4, 19., 22., 25., 28., 31., 34.]
+    heights = np.r_[-4., -1., 0., .5, 1.2, 2.1, 3.2, 4.5, 6., 7.6, 9.2, 10.8, 12.4, 14.2, 16.4, 19., 22., 25., 28., 31., 34., 38., 42., shape.ARCH_JOIN]
     rings = []
     for h in heights:
         t = max(h, 0.)
-        # Above the opening it narrows to the trunk of the crown that songredwood plants in it.
-        above = max(h-16., 0.)
-        crown = GROWN*shape.radius(max(h, 16.)*shape.HEIGHT/ARCH_TREE)*(1.005+.17*np.exp(-above/6.))
-        rough = 1.-np.clip((h-18.)/14., 0., 1.)**2
-        # Across the road the trunk spreads far beyond the opening, along it only as much as a giant would.
+        # Above the opening it runs on as the trunk of the crown that songredwood plants in it.
+        crown = float(shape.bored(t))*1.005
+        rough = 1.-np.clip((h-24.)/20., 0., 1.)**2
+        # Across the road the legs spread a little beyond the trunk, along it they are slimmer.
         blend = 1./(1.+np.exp((t-12.6)/2.3))
         wide = crown+(HALF+4.4-crown)*blend+1.5*np.exp(-t/1.7)
-        deep = crown+(deep_foot-crown)*blend+1.1*np.exp(-t/1.7)
+        deep = deep_foot+(crown-deep_foot)*min(1., t/34.)+1.1*np.exp(-t/1.7)
         c, s = np.cos(angle), np.sin(angle)
         r = (np.abs(c/deep)**2.4+np.abs(s/wide)**2.4)**(-1/2.4)
         root = np.exp(-t/2.2)
@@ -361,7 +357,7 @@ def barrier():
 
 
 MODELS = {"trunka": lambda: trunk(3), "trunkb": lambda: trunk(21, .62), "trunkc": lambda: trunk(35), "trunkd": lambda: trunk(52, .45),
-          "arch": arch, "archb": lambda: arch(88, 12.4, 3.4, .80), "sawna": lambda: sawn(12), "sawnb": lambda: sawn(15, 12., 1.7, 1.25), "fallen": fallen, "fallenb": lambda: fallen(23, 21., 1.25, .8, False), "fallenc": lambda: fallen(31, 26., 1.9, 1.3),
+          "arch": arch, "archb": lambda: arch(88, 12.4, 6.4, .80), "sawna": lambda: sawn(12), "sawnb": lambda: sawn(15, 12., 1.7, 1.25), "fallen": fallen, "fallenb": lambda: fallen(23, 21., 1.25, .8, False), "fallenc": lambda: fallen(31, 26., 1.9, 1.3),
           "stump": lambda: trunk(4, top=2.6), "stumpb": lambda: trunk(66, .75, 4.1), "stumpc": lambda: trunk(77, top=1.3),
           "rail": lambda: rail(4.), "raillong": lambda: rail(8.), "barrier": barrier}
 

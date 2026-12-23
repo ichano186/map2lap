@@ -17,6 +17,25 @@ from test_songalpine import mountain_pass  # noqa: E402
 from track import kn5, songlive, songmars, songscenery, songtrack  # noqa: E402
 
 
+def drawn(name):
+    """Vertex positions and atlas columns of a shipped tree's finest level in model metres."""
+    from scenery import treefx
+    part = treefx.read_bin(ROOT/"assets/music"/(name+".bin"))["lods"][0]["parts"][0]
+    return part["pos"], part["uv"][:, 0]
+
+
+def trunk(name):
+    """The corners of a shipped redwood's trunk: its rows run the bark from the atlas's column .53 to .97."""
+    pos, u = drawn(name)
+    return pos[(u >= .529) & (u <= .971) & ~((u > .59) & (u < .66))]
+
+
+def limbs(name):
+    """The height above which a shipped redwood is dense with needles, whose sprays lie left of the bark in the atlas."""
+    pos, u = drawn(name)
+    return np.percentile(pos[u < .5][:, 1], 3)
+
+
 class GiantsTest(unittest.TestCase):
     def test_a_short_round_circuit_can_have_no_straight_for_a_drive_through_tree(self):
         from track import songpit, songredwood
@@ -122,6 +141,31 @@ class RedwoodTest(unittest.TestCase):
                     across = (wood-f.foot) @ f.frame[2]/np.linalg.norm(f.frame[2])
                     self.assertGreater(abs(across).min(), abs((p-f.foot) @ f.frame[2]/np.linalg.norm(f.frame[2])))
 
+    def test_the_tree_over_the_road_stays_thick_and_its_crown_continues_it(self):
+        from track import songredwood, songredwoodside
+        scale = songredwood.ARCH_TREE/songredwood.HEIGHT
+        crown = trunk("redwood_crown")*[scale*songredwood.ARCH_GIRTH, scale, scale*songredwood.ARCH_GIRTH]
+        for role in songredwood.ARCHES:
+            wood = songredwoodside.parts()[role]["bark"][0]
+
+            def width(low, high):
+                ring = wood[(wood[:, 1] > low) & (wood[:, 1] < high)]
+                return np.ptp(ring[:, 2])
+            # Right above the opening it once shrank to a third, like a vase.
+            self.assertGreater(width(33., 35.), .7*width(8., 12.))
+            top = wood[wood[:, 1] > wood[:, 1].max()-.1]
+            around = crown[abs(crown[:, 1]-top[0, 1]) < 4.]
+            self.assertGreater(len(around), 8)
+            self.assertAlmostEqual(np.hypot(*around[:, ::2].T).mean()/np.hypot(*top[:, ::2].T).max(), 1., delta=.06)
+            self.assertLess(crown[:, 1].min(), top[0, 1]-1.)
+
+    def test_needles_hide_where_the_detailed_bark_ends(self):
+        from track import songredwoodside
+        for role in set(songredwoodside.TRUNKS):
+            end = songredwoodside.parts()[role]["bark"][0][:, 1].max()
+            for name in ("redwood_a", "redwood_b", "redwood_c", "redwood_d"):
+                self.assertGreater(end, limbs(name)+8., name)
+
     def test_what_lies_beside_the_road_changes(self):
         for kind in ("arch", "sawn", "fallen", "stump"):
             row = sorted((f for f in self.plan["features"] if f.role.startswith(kind)), key=lambda f: f.station)
@@ -162,6 +206,7 @@ class RedwoodTest(unittest.TestCase):
             songredwoodside.build(ext, self.pit, *self.sides, self.plan, "redwood")
             rows = json.loads((ext/"map2lap_redwood.json").read_bytes())
             names = [n.name for n in kn5.read(ext/"map2lap_redwood.kn5")["root"].children]
+            self.assertTrue((ext/"map2lap_places.lua").is_file())
         roles = {r[0] for r in rows}
         self.assertLessEqual({"trunka", "trunkb", "trunkc", "trunkd"}, roles)
         for role in roles:
@@ -198,7 +243,7 @@ class RedwoodTest(unittest.TestCase):
         self.assertGreater(self.off_road(p[::7][low][:, ::2]).min()+songscenery.SHOULDER_WIDTH, .3)
 
     def test_scripts_compile(self):
-        for name in ("map2lap_redwood.lua", "map2lap_redwoodair.lua"):
+        for name in ("map2lap_redwood.lua", "map2lap_places.lua", "map2lap_redwoodair.lua"):
             subprocess.run(["luajit", "-bl", str(ROOT/"src/track"/name)], check=True, stdout=subprocess.DEVNULL)
 
 
