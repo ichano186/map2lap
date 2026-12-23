@@ -129,7 +129,6 @@ export function App() {
   const [raceMode, setRaceMode] = useState<"auto" | "2d" | "3d">("auto");
   const [raceCamera, setRaceCamera] = useState<RaceCamera>("follow");
   const [cameraChoice, setCameraChoice] = useState<{target: FollowTarget; raceId?: string | null}>({target: "leader"});
-  const [sessionHost, setSessionHost] = useState<HTMLElement | null>(null);
   const [raceDetails, setRaceDetails] = useState<HTMLElement | null>(null);
   const [lobbyList, setLobbyList] = useState<HTMLElement | null>(null);
   const [multiplayerKind, setMultiplayerKind] = useStored<MultiplayerKind>("map2lap.multiplayer", "official",
@@ -405,7 +404,7 @@ export function App() {
           }} choice={shownEditTrack} status={editStatus} hidden={tab !== "edit"} fileRef={setFileHost} savedRef={setSavedHost} toolsRef={setToolsHost} onChoose={setEditTrack}
             importing={kunosImport.importing} onImport={() => void kunosImport.run(shownEditTrack, editorTrack?.title ?? shownEditTrack)} />
 
-          <Multiplayer visible={tab === "multiplayer"} quietWhenIdle={studio} sessionHost={sessionHost} acOk={acOk} settings={() => openInstallation("ac")}
+          <Multiplayer visible={tab === "multiplayer"} quietWhenIdle={studio} acOk={acOk} settings={() => openInstallation("ac")}
             previewInstall={officialMap && raceMode === "3d" && !sceneTrack ? raceCourse : undefined}
             dismissPreviewInstall={() => setRaceMode("auto")} details={raceDetails} onTrack={showRaceTrack} localTrack={raceTrack} live={live}
             kind={multiplayerKind} onKind={kind => { setMultiplayerKind(kind); setRaceMode("auto"); }} middle={lobbyList} />
@@ -495,7 +494,6 @@ export function App() {
       </aside>
 
       <main className={`${styles.main} ${tab !== "edit" && !studio ? styles.withDetails : ""}`} inert={settingsOpen}>
-        <div ref={setSessionHost} className={styles.sessionHost} />
         <div ref={mapSpace} className={styles.mapSpace}>
           {tab === "music" && <div ref={setMusicView} />}
           {tab === "garage" && <div ref={setGarageView} />}

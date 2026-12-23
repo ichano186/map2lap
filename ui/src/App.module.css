@@ -73,7 +73,6 @@ body:has(.workspaces[data-active=garage]) { --workspace-width: clamp(284px, 21vw
 .main.withDetails { grid-template-columns: minmax(0, 1fr) var(--workspace-width); }
 .main.withDetails:has(.details[data-music]:empty) { grid-template-columns: minmax(0, 1fr); }
 .details[data-music]:empty { display: none; }
-.sessionHost { display: contents; }
 .mapSpace { position: relative; min-width: 0; min-height: 0; }
 .mapLayer, .studio { position: absolute; inset: 0; }
 .studioHost { flex: 1; min-height: 0; }

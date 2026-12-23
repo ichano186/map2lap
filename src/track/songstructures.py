@@ -15,6 +15,11 @@ RUNOUT = 160.
 TUNNEL = songdesign.COURSE["tunnel"]
 
 
+def eased(metres, ease):
+    """Metres over which a cross slope still counts when it fades out over ease metres. Pure."""
+    return ease*-np.expm1(-np.asarray(metres)/ease)
+
+
 @lru_cache(maxsize=8)
 def _model(asset):
     """Load a shipped Blender export from the music assets."""

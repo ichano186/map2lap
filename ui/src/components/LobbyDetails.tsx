@@ -2,6 +2,7 @@ import {useState} from "react";
 import shell from "../App.module.css";
 import {fmtSize} from "../format";
 import card from "./StatusCard.module.css";
+import {BRIEF_TOAST_MS, toasts} from "./toastStore";
 import {LobbyMembers} from "./LobbyMembers";
 import type {LobbyView} from "./SelfHosted";
 import {lobbySession, SESSION_NAMES} from "./lobbySession";
@@ -19,7 +20,13 @@ export function LobbyDetails({view, act, onLeft}: {
   const [working, setWorking] = useState(false);
   const run = async (action: string, body: object = {}) => {
     setWorking(true);
-    try { return await act(`/api/lobby/${view.id}/${action}`, body); } finally { setWorking(false); }
+    try {
+      const answer = await act(`/api/lobby/${view.id}/${action}`, body);
+      if (!answer.error && action === "join") toasts.post({id: "lobby-registration", tone: "success",
+        title: "You joined the lobby", message: view.title, duration: BRIEF_TOAST_MS});
+      if (!answer.error && action === "leave") toasts.remove("lobby-registration");
+      return answer;
+    } finally { setWorking(false); }
   };
   const c = view.conditions;
   const state = view.member?.state ?? null;
@@ -46,7 +53,9 @@ export function LobbyDetails({view, act, onLeft}: {
           onClick={() => void run("join", view.password ? {password} : {})}>Join lobby</button></div>
       </div>}
       {view.you === "member" && <>
-        {state === "ready" ? <p className={styles.ready}>Ready. Assetto Corsa starts when the host starts.</p>
+        {state === "ready" ? <p className={styles.ready}>{lobbySession(view) === "race"
+            ? "Ready. Watch for the invitation when the host starts the race."
+            : "Ready. Assetto Corsa starts when the host starts."}</p>
           : state === "checking" ? <p className={styles.note}>Checking installed track…</p>
           : view.source ? <div className={styles.join}>
               <p className={styles.note}>{view.source === "kunos" ? "Install this track and layout in Steam, including its DLC if required."

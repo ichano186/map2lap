@@ -64,6 +64,17 @@ function Silhouette({world}:{world:SongDesign}) {
       <path fill="#a4acb8" d="M200 62Q120 66 128 78T60 96H104Q168 84 160 77T200 70Z"/>
       <path stroke={light} strokeWidth="2" fill="none" strokeDasharray="1 7" d="M200 59Q112 63 122 77T48 94"/>
     </>;
+    case "grandprix": return <>
+      <path fill={mid} d="M0 60Q24 44 52 56T110 50T160 54T200 44V96H0Z"/>
+      <path fill={ink} d="M0 52L40 46V50H36V64H4V52Z"/>
+      <path stroke={light} strokeWidth="1.5" strokeDasharray="2 2" d="M7 55H34M7 59H34"/>
+      <path fill="#d8bf8c" d="M118 96Q190 88 178 74T112 66Q150 70 146 78T84 96Z"/>
+      <path fill="#4a4d54" d="M40 96Q134 88 128 78T72 64H88Q152 68 146 80T84 96Z"/>
+      <path stroke="#e8e8e8" strokeWidth="2.5" fill="none" d="M88 64Q152 68 146 80T84 96"/>
+      <path stroke="#d2322d" strokeWidth="2.5" strokeDasharray="5 5" fill="none" d="M88 64Q152 68 146 80T84 96"/>
+      <path fill={ink} d="M58 70V40H61V44H107V40H110V70H107V52H61V70Z"/>
+      {[68,76,84,92,100].map(x=><circle key={x} cx={x} cy="48" r="2.4" fill="#ff4a3d"/>)}
+    </>;
     case "favelas": case "city": return <>
       {Array.from({length:15},(_,i)=>{
         const h=shape==="city" ? 24+i*29%45 : 17+i*7%14+12*Math.sin(i/2);

@@ -15,14 +15,16 @@ export function gateSites({start,finish,open,guide,gates,tunnel}:Course) {
 }
 
 /** A sign or lens in the driver's view, with +X right, +Y up, +Z back towards the grid. Pure. */
-function panel(f:Frame,name:string,xy:number[],depth:number,material:Paint):Shell {
+function panel(f:Frame,name:string,xy:number[],depth:number,material:Paint,rings=1):Shell {
   const count=xy.length/2,position=new Float32Array(count*3),normal=new Float32Array(count*3);
-  const uv=new Float32Array(count*2),indices=new Uint32Array((count-2)*3);
+  const ring=count/rings;
+  const uv=new Float32Array(count*2),indices=new Uint32Array((count-2*rings)*3);
   for (let i=0;i<count;i++) {
     const p=f.at(xy[2*i],xy[2*i+1]);
     position.set([p.x-depth*f.forward[0],p.h-depth*f.forward[1],p.z-depth*f.forward[2]],3*i);
     normal.set(f.forward.map(v=>-v),3*i);
-    if (i>=2) indices.set([0,i-1,i],3*(i-2));
+    const first=i-i%ring;
+    if (i-first>=2) indices.set([first,i-1,i],3*(i-2*(1+first/ring)));
   }
   if (count===4) uv.set([0,1,1,1,1,0,0,0]);
   return {name,collision:false,parts:[{position,normal,uv,indices,material}]};
@@ -45,6 +47,19 @@ export function signs(course:Course):Shell[] {
   const norway=gate==="norway",redwood=gate==="redwood";
   for (const {f,finish} of gateSites(course)) {
     const texture=finish ? "title_finish" : "title_start";
+    if (gate==="grandprix") {
+      // The title fits the original 7.8 m face. Both lenses in a pod share a single AC signal.
+      output.push(panel(f,"studio_"+texture,rectangle(3.9,6.14,7.70),.802,{name:texture,texture}));
+      if (!finish) for (let i=0;i<6;i++) {
+        const name="KS_START_LIGHT_"+i,points=[];
+        for (const height of [5.39,4.73]) for (let j=0;j<24;j++) {
+          const angle=j*Math.PI/12;
+          points.push((2.5-i)*.94+.215*Math.cos(angle),height+.215*Math.sin(angle));
+        }
+        output.push(panel(f,name,points,.67,{name,texture:"lens"},2));
+      }
+      continue;
+    }
     const scale=gate==="medina" ? Math.max(1,(f.half+1)/6) : streetSpan(f,gate)/10;
     const jet=(f.half+2)/8;
     const rect=redwood ? finish ? rectangle(3.86*(f.half+3.2)/10,5.44,6.92) : rectangle(4.3,4.44,6.1) :

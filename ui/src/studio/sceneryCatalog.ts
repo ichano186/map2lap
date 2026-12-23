@@ -42,7 +42,7 @@ export const SCENERY=Object.fromEntries(worldIds.map(id=>[id,scenery(id)])) as R
  * block the access roads, so Song fits a narrow beam around each taper. Pure. */
 export function accessRail(world:SongDesign) {
   const rail=worlds[world].rail;
-  return rail?.startsWith("streets:") ? rail : "rail_panel";
+  return rail && (rail.startsWith("streets:") || world==="grandprix") ? rail : "rail_panel";
 }
 
 /** The two broadleaf scans are already in the Alpine kit. All other species
@@ -58,7 +58,7 @@ export function forestModels(world:SongDesign) {
 }
 
 export function railModel(key:string,world:SongDesign) {
-  if (world==="touge" && worlds[world].structures.models?.includes(key)) return true;
+  if ((world==="touge" || world==="grandprix") && worlds[world].structures.models?.includes(key)) return true;
   return key===SCENERY[world].rail || key===accessRail(world) || key.startsWith("barriers:") || key===pits[worlds[world].pit].wall;
 }
 
@@ -67,7 +67,7 @@ export const stopModels=new Set(Object.values(redwood.stops).flat().map(([role])
 /** Collect the same dependencies for the offline packer, preview and exporter. Pure. */
 export function worldModels(world:SongDesign) {
   const {structures,gate,pit,stand,assemblies}=worlds[world];
-  const {garage,side,wall,work}=pits[pit];
+  const {garage,side,wall,work,teams}=pits[pit];
   const {lamp,layers}=SCENERY[world];
   const keys=new Set([...railOptions(world).flat(),accessRail(world),...gates[gate].models,garage,wall,
     ...structures.models ?? [],...structures.lamps ?? [],...Object.values(assemblies ?? {}).flat(),
@@ -75,6 +75,10 @@ export function worldModels(world:SongDesign) {
   for (const roles of [structures.crowns,structures.roofs,structures.equipment]) {
     if (roles) for (const role of roles) keys.add("wasteland:"+role);
   }
+  teams?.forEach((stand,i)=>{
+    keys.add(stand);
+    if (i) keys.add(garage+i);
+  });
   for (const key of [side,work,stand,lamp]) if (key) keys.add(key);
   if (world==="ocean") for (const {role} of ocean) keys.add("ocean:"+role);
   if (world==="morocco") keys.add("medina:boat");

@@ -621,7 +621,8 @@ def prepare_playback(folder, song_id=None, *, ac=None, preset="space", live=Fals
         if installed:
             names.append("map2lap_plasma.png")
     for library in ("map2lap_barriers", "map2lap_runoff", "map2lap_alpine", "map2lap_morocco", "map2lap_favelas",
-                    "map2lap_halong", "map2lap_amalfi", "map2lap_norway", "map2lap_redwood", "map2lap_touge"):
+                    "map2lap_halong", "map2lap_amalfi", "map2lap_norway", "map2lap_redwood", "map2lap_touge",
+                    "map2lap_grandprix"):
         if (ext / (library+".json")).is_file() and (ext / (library+".kn5")).is_file():
             names.append(library+".lua")
             if library in ("map2lap_halong", "map2lap_amalfi"):

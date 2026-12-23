@@ -2,6 +2,7 @@ import {dimensions} from "../designCatalog";
 import {clamp} from "./curves";
 import {roadAt,type Course,type Frame} from "./designCourse";
 import {occupied} from "./designStructures";
+import {braking} from "./grandprix";
 import {smooth} from "./landscape";
 import type {Landscape,Placement} from "./scenery";
 import {accessRail,railOptions,SCENERY} from "./sceneryCatalog";
@@ -149,9 +150,27 @@ function tougeSections(scene:Landscape,side:number,start:number,count:number,ste
   return cuts;
 }
 
+/** The boards stand between the shoulder and the guard, with their local -Z facing approaching cars. */
+function boards(scene:Landscape,marks:ReturnType<typeof braking>["boards"],put:(p:Placement)=>void) {
+  const {sites,ground}=scene,course=sites.course!;
+  for (const {key,s,side} of marks) {
+    const f=roadAt(course.guide,s);
+    const at=side && course.pit && s>=course.pit.start && s<=course.pit.end ? 0 : side;
+    const row=sites.sockets!.rows[2*f.row+at];
+    // Keep a metre free for the post and the barrier, even on a pinched inside verge.
+    if (row.bridge || row.tunnel || row.covered || row.rim-row.shoulder<2 || occupied(course,s,at,1)) continue;
+    const p=socket(scene,f,at,r=>Math.min(r.shoulder+rules.grandprix.out,r.rim-1));
+    const h=ground(p.x,p.z);
+    if (h===null) continue;
+    const yaw=Math.atan2(f.forward[0],f.forward[2]),c=Math.cos(yaw),v=Math.sin(yaw);
+    scene.reserve(p.x,p.z,.6,undefined,true);
+    put({...p,h,key,yaw,scale:1,pose:[c,0,-v,0,0,1,0,0,v,0,c,0,p.x,h,p.z,1]});
+  }
+}
+
 /** Reserve an uninterrupted row for each access arm. Regular modules run
  * along the outside of the runoff, never in the first metre of asphalt. */
-function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>void,standWidth:number) {
+function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>void,standWidth:number,speed?:number[]) {
   const {sites,bank,ground,design}=scene,course=sites.course!;
   const {guide,pit,world}=course;
   if (world==="city" && sites.verges?.auto) return; // the concrete parapet already has both faces
@@ -199,12 +218,19 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
         // An inner return can fold an offset line back on itself. Leave
         // a real gap instead of stretching a panel across the other lane.
         if (span>pitch*.42 && span<pitch*1.65 && mid.d>d/2+.4) {
+          if (speed && !access) {
+            const s=station-pitch/2,r=rowAt(s);
+            if (!side && pit && s>=pit.start && s<=pit.end) key="grandprix:wall";
+            else if (r.edge?.surface==="gravel" && r.rim-r.shoulder>rules.grandprix.bed) key="grandprix:tyres";
+            // As in songgpside, a close barrier above 50 m/s (180 km/h) gets a catch fence.
+            else if (speed[roadAt(guide,s).row]>50 && r.rim-r.shoulder<=rules.grandprix.near) key="grandprix:fence";
+          }
           const model=bank[key];
           const link=panel(key,a,b,side,model.size[0],model.origin?.[1] ?? 0);
-          if (world==="touge" && !access) {
+          if (world==="touge" && !access || speed) {
             // The broad back of a framed cut extends outward from Z=0.
             // Keep the collision line at its front even on a steep bank.
-            const m=link.pose!,out=model.origin?.[2] ?? 0;
+            const m=link.pose!,out=(model.origin?.[2] ?? 0)-(speed ? d/2 : 0);
             link.x=m[12]+=out*m[8];
             link.h=m[13]+=out*m[9];
             link.z=m[14]+=out*m[10];
@@ -254,13 +280,15 @@ export function streetEquipment(scene:Landscape,budget:number,standWidth:number)
     if (p.guard) {
       const {a,b}=p.guard;
       const w=Math.hypot(b.x-a.x,b.z-a.z)/2;
-      const d=p.key.startsWith("touge:") ? scene.bank[p.key].size[2]/2 : a.half;
+      const d=p.key.startsWith("touge:") || p.key.startsWith("grandprix:") ? scene.bank[p.key].size[2]/2 : a.half;
       scene.reserve(p.x,p.z,Math.hypot(w,d),{w,d,c:Math.cos(p.yaw),s:Math.sin(p.yaw)},true);
     }
     scene.add(p,fixed);
     budget--;
   }
   posts(scene,put,standWidth);
-  rails(scene,0,put,standWidth);
-  rails(scene,1,put,standWidth);
+  const race=scene.design.world==="grandprix" ? braking(scene.sites.course!) : undefined;
+  if (race) boards(scene,race.boards,put);
+  rails(scene,0,put,standWidth,race?.speed);
+  rails(scene,1,put,standWidth,race?.speed);
 }

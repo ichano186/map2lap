@@ -98,10 +98,12 @@ def runoff_edge(pit, sign):
     return deck.centre+sign*width[:, None]*deck.right
 
 
-def field_edges(centre, edge, pit_width=0., field=FIELD):
+def field_edges(centre, edge, pit_width=0., field=FIELD, ease=None):
     """Left and right perimeter lines in driving order, shared by collision and contact effects. Pure.
 
-    field: metres of gravel, constant or a (left, right) pair per row. None puts concrete at the shoulder."""
+    field: metres of gravel, constant or a (left, right) pair per row. None puts concrete at the shoulder.
+    ease: metres over which the road's bank fades out beyond the shoulder. Run-off 60 m wide would otherwise lift its
+    barrier by three metres at a bank of 5 %."""
     if field is None:
         # The City barrier follows the whole pit apron through both tapers. Cutting the usual
         # eleven metres off its width here would put the collider inside occupied garage stalls.
@@ -113,7 +115,17 @@ def field_edges(centre, edge, pit_width=0., field=FIELD):
     # Behind the occupied garages only one metre of gravel is needed. This keeps
     # the outer boundary inside the turn radius, including on the shortest circuits.
     expansion = np.asarray(pit_width)*(1-11./23.5)
-    return centre-left, centre+right+expansion[..., None]*edge/length
+    if ease is None:
+        return centre-left, centre+right+expansion[..., None]*edge/length
+    apron = np.broadcast_to(pit_width, len(edge))
+    lines = []
+    for sign, side, paved in zip((-1, 1), np.broadcast_to(field, (len(edge), 2)).T, (0*apron, apron)):
+        # Behind the garages the strip narrows as above, down to one metre.
+        beyond = side-paved*11./23.5
+        line = centre+sign*edge*(1+(SHOULDER_WIDTH+paved+beyond)[:, None]/length)
+        line[:, 1] -= sign*edge[:, 1]/length[:, 0]*(beyond-songstructures.eased(beyond, ease))
+        lines.append(line)
+    return tuple(lines)
 
 
 def _boundary(line, side, material, height=6.):
@@ -194,7 +206,7 @@ def _underside(left, right, up, distance, material):
 
 
 def _shoulders(centre, edge, material, circuit, pit_width, pit_material, underside_material, field=FIELD,
-               rim_materials=None, concrete=None, racing_shoulder=None, planet=False, round_wall=False):
+               rim_materials=None, concrete=None, racing_shoulder=None, planet=False, round_wall=False, ease=None):
     """Banked shoulders, optionally partitioned into ROAD and KERB, and invisible GRAVEL beyond. Pure.
 
     field: see field_edges. rim_materials: (left, right) for the glowing rims of a Space shoulder, or None."""
@@ -206,7 +218,7 @@ def _shoulders(centre, edge, material, circuit, pit_width, pit_material, undersi
     uv = np.column_stack((np.tile([0., 1.], len(centre)), np.repeat(distance/3.6, 2)))
     row = (np.arange(len(centre)-1)*2)[:, None, None]
     faces = (row + np.array([[0, 1, 2], [1, 3, 2]])).reshape(-1, 3)
-    left, right = field_edges(centre, edge, pit_width, field)
+    left, right = field_edges(centre, edge, pit_width, field, ease)
     if not planet:
         nodes.extend(_underside(centre - edge - SHOULDER_WIDTH*direction,
                                 centre + edge + (np.reshape(pit_width, (-1, 1))+SHOULDER_WIDTH)*direction, up, distance, underside_material))
@@ -387,10 +399,10 @@ def _vault_paint(world, first, materials, textures, roles, *, live=False):
 
 
 def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, preset=songpresets.SPACE,
-            field=FIELD, racing_shoulder=None, world=None, seed="", effects=None):
+            field=FIELD, racing_shoulder=None, world=None, seed="", effects=None, ease=None):
     """Light materials, textures and meshes from three road vertices per station.
 
-    base_lanes: usual lane count for the merge rails. field: see field_edges. Pure."""
+    base_lanes: usual lane count for the merge rails. field, ease: see field_edges. Pure."""
     shoulder = ("music_cassette_shoulder.png", songcassette.shoulder()) if preset.starfield else None
     glow = preset.space_structures and world in (None, "space")
     panel = None
@@ -427,8 +439,8 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         materials[8], asphalt = songasfalto.shoulder()
         textures.append(asphalt)
     elif daylight:
-        from track import songalpine, songnorwayroad, songredwoodroad
-        paving = {"norway": songnorwayroad, "redwood": songredwoodroad}.get(world, songalpine)
+        from track import songalpine, songgproad, songnorwayroad, songredwoodroad
+        paving = {"norway": songnorwayroad, "redwood": songredwoodroad, "grandprix": songgproad}.get(world, songalpine)
         if world in ("halong", "amalfi"):
             from track import songamalfiroad, songhalongroad
             paved, asphalt = (songhalongroad if world == "halong" else songamalfiroad).shoulder()
@@ -477,7 +489,7 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
         materials.append(_light_material("music_concrete", (.36, .38, .52), textures[-1][0], lit=True))
     nodes += _shoulders(centre, right-centre, first_material + 8, circuit, width, pit_material,
                         underside, field, (underside+1, underside+2) if glow else None, concrete, racing_shoulder,
-                        planet=world not in (None, "space"), round_wall=world == "favelas")
+                        planet=world not in (None, "space"), round_wall=world == "favelas", ease=ease)
     roles = {role: first_material+i for role, i in (("housing", 3), ("glass", 4), ("panel", 7),
              ("magenta", 5), ("cyan", 2), ("pearl", 6), ("rotor", 9))}
     # Local daylight furniture shares one atlas with the pit fittings and gate lights.
@@ -488,6 +500,9 @@ def scenery(vertices, first_material, circuit=False, base_lanes=None, pit=None, 
             from track import songnorwaykit
             materials.append(songalpine._material(world+"_rail", songnorwaykit.RAIL))
             textures.append((songnorwaykit.RAIL, songnorwaykit.palette()))
+        elif world == "grandprix":
+            materials.append(songalpine._material(world+"_rail", songrails.finish(world)[0]))
+            textures.append(songrails.finish(world))
         elif world == "redwood":
             materials.append(songalpine._material(world+"_rail", songrails.SHEET))
             textures.append(songrails.finish(world))

@@ -279,6 +279,7 @@ def write(extension, deck, uv, panels, pitch, ride_distance, analysis, kind, set
     deck: (rows, 3, 3) left, middle and right of each deck row; uv: the deck's UV before the kn5 negates v;
     enamel: False on a road of plain asphalt, which keeps the lettering only: no scratches, cassettes or stardust.
     pitch: metres per lane; tile: metres along the road per repeat; dampness: share of the wet reflections.
+    warning: the word before tight bends, None for a road without it.
     ride_distance: the song frames' distance, without grid approach and runout."""
     lines = Path(__file__).with_name("map2lap_markings.hlsl")
     (extension/lines.name).write_bytes(lines.read_bytes())
@@ -294,12 +295,13 @@ def write(extension, deck, uv, panels, pitch, ride_distance, analysis, kind, set
         quiet |= (seconds >= start) & (seconds < end)
     rng = songcourse.Pace(songroute.measured(analysis)).rng()
     lanes = visible_lanes(uv, panels)
-    patches = [p for p in plan(distance, signed, lanes, quiet, ride, rng) if enamel or p.kind == "slow"]
+    patches = [p for p in plan(distance, signed, lanes, quiet, ride, rng)
+               if (enamel or p.kind == "slow") and (warning or p.kind != "slow")]
     origin = float(np.floor(distance.min()/CASSETTE)*CASSETTE)
     length = float(distance.max() - origin)
     row = row_length(length)
     marks = kilometres((ride_distance[0], ride_distance[-1]), patches)
-    paint, columns = lettering(marks, warning)
+    paint, columns = lettering(marks, warning or "SLOW")
     paint.save(extension/"map2lap_roadwear_paint.png")
     spans = [_lanes_over(distance, lanes, m.centre - SLOW_LENGTH/2, m.centre + SLOW_LENGTH/2) for m in marks]
     mask = _mask(origin, length, panels, patches, row, marks, spans)

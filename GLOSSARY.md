@@ -107,9 +107,9 @@ build status own their errors separately.
 The 3D showroom for installed AC cars, with an exploded view and paint controls for individual surfaces.
 A build exports a separate local car with a selected skin, custom paint and, on the BMW M3 E30, optional parts and gearing.
 
-**Multiplayer session card**:
-The control at the top left of every workspace for Map2Lap qualifying, the queue countdown, race entry and lobby membership.
-It shows lobby occupancy and readiness, expands to list the drivers, and opens automatically when the Map2Lap grid closes.
+**Multiplayer race invitation**:
+A notification in any workspace that offers Join in Assetto Corsa or Cancel when the official grid opens for entry or a
+lobby host starts a race. Cancel dismisses that invitation and leaves the next race unaffected.
 
 **Inspector**:
 The fixed-width right panel with Selection, Properties and Details tabs. Selection stays pinned; separate Under pointer
