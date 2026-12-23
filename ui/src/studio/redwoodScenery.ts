@@ -1,6 +1,6 @@
 import {worlds} from "../designCatalog";
 import {ease,field} from "./alpine";
-import {roadAt} from "./designCourse";
+import {besidePit,roadAt} from "./designCourse";
 import {SCENERY,treeKey} from "./sceneryCatalog";
 import {band,house,pick,plant,quota,range,type Site,type WorldScene} from "./scenerySites";
 import {redwood as wood} from "./songRules.json";
@@ -105,7 +105,7 @@ function arch(scene:WorldScene,length:number) {
   if (length<300 || scene.left()<2) return;
   for (let i=0;i<32;i++) {
     const s=90+(length-180)*roll(),pit=sites.course?.pit;
-    if (pit && s>pit.start-30 && s<pit.end+30) continue;
+    if (besidePit(pit,s,30)) continue;
     const f=roadAt(sites.guide,s),a=roadAt(sites.guide,s-12),b=roadAt(sites.guide,s+12);
     if (Math.hypot(a.right[0]-b.right[0],a.right[2]-b.right[2])>24/260 || Math.abs(b.h-a.h)>2.6) continue;
     const scale=Math.max(1,(Math.max(a.half,f.half,b.half)+3)/wood.opening);

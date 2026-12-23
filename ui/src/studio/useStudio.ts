@@ -11,7 +11,7 @@ import {crossings, type Crossing} from "./bridges";
 import {buildStructure, carry, setDeck, setTube} from "./decks";
 import {problems} from "./joints";
 import {add, blank, cornerOf, count, isLap, trace, type Layout, type Level, type OpenedLand, type Structure} from "./layout";
-import {ribbon} from "./road";
+import {courseSurface} from "./courseSurface";
 import {drawingOf,installedTrack} from "./import/files";
 import {ImportedTrack} from "./import/track";
 import {reanchor} from "./brush/strokes";
@@ -107,10 +107,10 @@ export function useStudio(active: boolean,controls:Controls) {
   const road = useMemo(() => trace(shape), [shape]);
   const elevation = useMemo(() => profile(shape, road), [shape, road]);
   const heightScale = useMemo(()=>heightRange(elevation.extremes),[elevation]);
-  const surface = useMemo(() => ribbon(shape, road, elevation), [shape, road, elevation]);
   const {grid,pit}=plan, pits=pitOf(plan), pen=tool==="points" && penAt && pits && !pits[penAt].on ? penAt : null;
   // An opened track has its own grid and pits on its land.
   const start = useMemo(() => shape.nodes.length && (!plan.land || grid || pit) ? startShape({...blank(),...shape,grid,pit},road,elevation) : null, [shape, road, elevation, grid, pit, plan.land]);
+  const surface = useMemo(() => courseSurface({...blank(),...shape,grid,pit,land:plan.land}, road, elevation, start), [shape, road, elevation, start, grid, pit, plan.land]);
   const issues = useMemo(() => [...problems(shape, road, surface), ...start?.problems ?? []], [shape, road, surface, start]);
   const strips = useMemo(() => edgeStrips(surface, plan.fastDesign), [surface, plan.fastDesign]);
   // The finished land under the drawing, and the same as soon as it is read. A generated landscape takes its place.

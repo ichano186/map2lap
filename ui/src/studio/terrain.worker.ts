@@ -1,4 +1,3 @@
-import {apron} from "./designCourse";
 import {coastalWater} from "./harbour";
 import {fitted,type Shell} from "./designShells";
 import type {DesignLayer,FastDesign} from "./fastDesign";
@@ -10,7 +9,7 @@ import type {Surroundings} from "./import/surroundings";
 import {previewCapacity, scenery, type Ground} from "./scenery";
 import {previewLayers} from "./sceneryBatches";
 import {modelParts,type Kit,type ModelBank,type Part} from "./model";
-import {shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
+import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
 import {panorama} from "./terrainPalette";
 import type {RoadTile,TerrainSkin} from "./terrainSkin";
 import {workerKit,type StudioPacks} from "./workerKit";
@@ -23,7 +22,7 @@ export type TerrainMesh = Omit<Ground,"verges"|"opened"> & {verges?:Shell[]};
 export type TerrainResult = TerrainMesh & ReturnType<typeof previewLayers> & {
   sources:{layer?:DesignLayer;lights:number[][]}[];
   models:ModelBank; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Record<string,ImageBitmap>;
-  shells?:Shell[]; lane?:ReturnType<typeof apron>; streets?:TerrainSites["streets"]};
+  shells?:Shell[]; lane?:ReturnType<typeof pitSurface>; streets?:TerrainSites["streets"]};
 
 let sites:TerrainSites | undefined;
 let land:Surroundings | undefined;
@@ -46,7 +45,7 @@ async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob)
   if (surface) sites=terrainSites(surface,settings.width,design);
   const {course,streets}=sites!;
   const shells=surface ? fitted(course,sections) : undefined;
-  const lane=course?.pit ? apron(course.guide,course.pit) : undefined;
+  const lane=pitSurface(sites!);
   const road=design && roads?.[design.world];
   const skin=design && ground?.[design.world];
   // Shuffling the objects, density or roadside must not recarve a mountain pass.

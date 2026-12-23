@@ -145,7 +145,16 @@ that is there, a click puts the line at that place.
 - Everything is anchored to a section, as height marks are. `reanchorPit` keeps it in place when the sections change. An end whose road
   is gone becomes loose where it was.
 - Bends, crossings and a grid that is too long are reported and never corrected. A problem does not stop the export.
-- The export and the generated terrain still use the automatic grid and pits of `designCourse.ts`.
+- `courseSurface.ts` puts the line, the grid and the paved pits on the road (`RoadGuide.line`, `grid`, `pits`). Terrain, design and export read them
+  only from there. `pits` is missing for the automatic pits of a design and null for a track without any. An opened track keeps its own.
+- The ground of the boxes (`yard`) widens the outline of the road on its side with square ends. The ways are strips of their own
+  (`pitWays.ts`), cut where the road or the yard is paved already. `joinedField` joins the distances to all of them, so shoulders, rails and scenery
+  make room for the lane. Only a connected way is built, and the yard only where the boxes fit.
+- In a corner of the outline two edges are equally near. `edgeField` takes the side from the edge that the place lies further beside. Otherwise the ground
+  beside the square ends of the yard covers the road.
+- The garages stand at the boxes, on either side of the road. **Pits & stands** hides the buildings, never the asphalt that the author has laid.
+- `export/markers.ts` puts the cars on the drawn grid places and into the drawn boxes. Where the exit is loose, or on a lap the entry, they start on
+  the grid and the export dialog says so. A grid that is longer than its road gets only the places with road under them.
 
 ## Road edges
 

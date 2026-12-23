@@ -44,6 +44,12 @@ function hull(top:number[],faces:number[],rim:number[],sites:TerrainSites,depth:
   for (let i=sites.outerStart+2;i<sites.outerStart+sites.points.length;i+=2) {
     if (!sites.off?.[(i-sites.outerStart)/2-1]) indices.push(i-2,i,i-1,i-1,i,i+1);
   }
+  sites.placed.forEach((index,k)=>{
+    for (let i=2;i<index.length;i+=2) {
+      const [l,r,m,n]=index.slice(i-2,i+2);
+      if (!sites.lanes[k].off?.[i/2-1] && Math.min(l,r,m,n)>=0) indices.push(l,m,r,r,m,n);
+    }
+  });
   for (let j=0;j<rim.length;j+=2) {
     const a=3*rim[j],b=3*rim[j+1],k=points.length/3;
     points.push(top[a],top[a+1],top[a+2], top[b],top[b+1],top[b+2],

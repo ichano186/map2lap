@@ -6,6 +6,7 @@ import {useStored} from "../hooks/useStored";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import type {ExportJob, ExportMessage} from "./export.worker";
 import {slug} from "./export/archive";
+import {pitOf} from "./startPit";
 import {blenderFile} from "./import/blenderFile";
 import {paintShop} from "./import/paints";
 import {studioWorker} from "./offline";
@@ -104,7 +105,9 @@ function useExport(onInstalled:()=>void) {
 export interface Installation {acReady:boolean; onInstalled:()=>void}
 
 export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Installation) {
-  const {plan,road,surface,closed,controls,missing,imported,land}=model, waiting=!!land && !imported;
+  const {plan,road,surface,closed,controls,missing,imported,land,start:places}=model, waiting=!!land && !imported;
+  // Without a way out the cars could not leave their boxes, so the export puts them on the grid.
+  const shut=!land && !!pitOf(plan) && !places?.ground?.open;
   const dialog=useRef<HTMLDialogElement>(null), title=useId();
   const [format,setFormat]=useState<ExportJob["format"]>("ac");
   const [mode,setMode]=useStored("map2lap.studio.install","on",["on","off"] as const);
@@ -143,6 +146,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
           <p>{!acReady ? "Set the AC folder in Settings to enable direct installation." : direct
             ? "Existing tracks are kept. Close the game before installing." : "Open the ZIP in Content Manager to install the track."}
             {" "}Requires Custom Shaders Patch.</p>
+          {shut && <p className={styles.warning}>{places?.ground ? "The pit lane is not connected to the road" : "The pit boxes do not fit"}, so all cars start on the grid.</p>}
         </> : <p>Road and terrain are separate meshes in metres. {imported
           ? "Trees and parked cars are individually movable objects with shared mesh data. The ground shows its colours without the fine grain that the game adds."
           : world

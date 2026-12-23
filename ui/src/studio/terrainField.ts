@@ -1,6 +1,6 @@
 import {clamp} from "./curves";
 import {smooth, TERRAIN_LIMITS} from "./landscape";
-import {pitEdge,type Pit} from "./designCourse";
+import {pitEdge,pitSide,type Pit} from "./designCourse";
 import type {Edges} from "./edges";
 import type {RoadGuide, Row} from "./road";
 
@@ -30,7 +30,8 @@ export function roadBoundary(surface:RoadGuide,pit?:Pit) {
       bridge.push(deck);
       tunnel.push(tube);
       clear.push(free);
-      points.push({x:left.x,z:left.y,h:h+rise},pit ? pitEdge(pit,rows[j]) : {x:right.x,z:right.y,h:h-rise});
+      const edge=pit && pitEdge(pit,rows[j]),at=pit && pitSide(pit);
+      points.push(edge && at===0 ? edge : {x:left.x,z:left.y,h:h+rise},edge && at===1 ? edge : {x:right.x,z:right.y,h:h-rise});
     }
   }
   return {points,guide,beside:beside.some(Boolean) ? beside : undefined,
@@ -90,7 +91,7 @@ function boxDistance(b:Bounds,x:number,z:number) {
 export function edgeField(edges:Edge[]) {
   const root=tree(edges,0,edges.length);
   let best=Infinity, height=0, inside=false, nearX=0, nearZ=0;
-  let oppositeX=0, oppositeZ=0, closest=0;
+  let oppositeX=0, oppositeZ=0, closest=0, across=0;
   function visit(branch:Branch,x:number,z:number) {
     // On the second pass only a bank on the far side of the query can contribute.
     if (oppositeX || oppositeZ) {
@@ -101,17 +102,21 @@ export function edgeField(edges:Edge[]) {
     const {left,right,from,to}=branch;
     if (left && right) {
       const a=boxDistance(left,x,z), b=boxDistance(right,x,z);
-      if (Math.min(a,b)<best) visit(a<b ? left : right,x,z);
-      if (Math.max(a,b)<best) visit(a<b ? right : left,x,z);
+      if (Math.min(a,b)<=best) visit(a<b ? left : right,x,z);
+      if (Math.max(a,b)<=best) visit(a<b ? right : left,x,z);
       return;
     }
     for (let i=from;i<to;i++) {
       const {a,b,dx,dz,length2}=edges[i], px=x-a.x, pz=z-a.z;
       const t=clamp((px*dx+pz*dz)/length2,0,1);
       const ux=px-t*dx, uz=pz-t*dz, d=ux*ux+uz*uz;
-      if (d>=best) continue;
+      if (d>best*(1+1e-12)) continue;
+      // Two edges meet in the nearest corner. The one that the place lies further beside tells its side.
+      const beside=Math.abs(dx*pz-dz*px)/Math.sqrt(length2);
+      if (d>=best*(1-1e-12) && beside<=across) continue;
       if ((oppositeX || oppositeZ) && (ux*oppositeX+uz*oppositeZ>=0 || dx*pz>dz*px)) continue;
       best=d;
+      across=beside;
       closest=edges[i].row;
       nearX=ux;
       nearZ=uz;
@@ -121,6 +126,7 @@ export function edgeField(edges:Edge[]) {
   }
   return (x:number,z:number,blend=false,reach=Infinity)=>{
     best=reach*reach;
+    across=0;
     inside=false;
     oppositeX=oppositeZ=0;
     visit(root,x,z);
@@ -132,9 +138,28 @@ export function edgeField(edges:Edge[]) {
     oppositeX=nearX;
     oppositeZ=nearZ;
     best=(7*d)**2;
+    across=0;
     visit(root,x,z);
     const weight=smooth(clamp((d/(d+Math.sqrt(best))-.125)/.75,0,.5));
     return {d,h:h+(height-h)*weight,row};
+  };
+}
+
+export type Field=ReturnType<typeof edgeField>;
+/** The distance to the nearest of several outlines that lie beside each other. Across a narrow gap the heights of two of them blend as within
+ * one field. The row belongs to the first field, whose guide is the road. Pure. */
+export function joinedField(first:Field,others:Field[]):Field {
+  if (!others.length) return first;
+  return (x,z,blend=false,reach=Infinity)=>{
+    let at=first(x,z,blend,reach);
+    for (const field of others) {
+      const b=field(x,z,blend,reach),[near,far]=b.d<at.d ? [b,at] : [at,b];
+      let {h}=near;
+      if (blend && near.d>0 && near.d<=TERRAIN_LIMITS.blend[1]+2 && far.d<Infinity)
+        h+=(far.h-h)*smooth(clamp((near.d/(near.d+far.d)-.125)/.75,0,.5));
+      at={d:near.d,h,row:at.row};
+    }
+    return at;
   };
 }
 

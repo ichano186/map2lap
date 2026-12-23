@@ -1,27 +1,33 @@
 import {areaField} from "./brush/area";
 import {designCourse} from "./designCourse";
+import {edgesOf} from "./pitWays";
 import {edgeOf, EDGE_WIDTH, setEdge, SHOULDER_WIDTH, type Edge, type EdgeSurface, type Side, type Sides} from "./edges";
 import type {FastDesign} from "./fastDesign";
 import {clamp, type Vec} from "./curves";
 import type {Layout} from "./layout";
 import {generatedTerrain} from "./landscape";
 import type {RoadGuide} from "./road";
-import {boundary, edgeField, roadBoundary} from "./terrainField";
+import {boundary, edgeField, joinedField, roadBoundary} from "./terrainField";
 import {atRow, automaticWidths, paves, vergePlan, type VergeRow, type VergeSite} from "./vergePlan";
 
 /** The road and pit boundary with the structures that a design puts beside it. whole: the road with all its bridges and tunnels, where the
  * surface leaves out those that stand already. Pure. */
 export function edgeSite(surface: RoadGuide, design?: FastDesign, whole = surface) {
   const road = roadBoundary(surface), full = whole === surface ? road : roadBoundary(whole), generated = generatedTerrain(design);
-  const course = design?.roadside ? designCourse(road.guide, road.open, edgeField(road.edges), design.world, design.hidden, !!generated, blocked(full), full.tunnel, surface.line) : undefined;
-  const driving = course?.pit ? roadBoundary(surface, course.pit) : road;
+  // The ways of the pit lane lie beside the road like another road: whatever a design builds and every shoulder keeps clear of them.
+  const lanes = (surface.pits?.ways ?? []).map(({rows, bridge, tunnel}) => {
+    const points = edgesOf(rows), off = bridge.map((on, i) => on || tunnel[i]);
+    return {all: edgeField(boundary(points).edges), ground: edgeField(boundary(points, off).edges), above: edgeField(boundary(points, tunnel).edges)};
+  });
+  const course = design?.roadside ? designCourse(road.guide, road.open, joinedField(edgeField(road.edges), lanes.map(l => l.above)), design.world, design.hidden, !!generated, blocked(full), full.tunnel, surface) : undefined;
+  const pit = course ? course.pit : surface.pits?.yard, driving = pit ? roadBoundary(surface, pit) : road;
   const {guide, open} = driving;
-  const site: VergeSite = course ?? {guide, open, world: design?.world, pit: undefined, spans: [], start: 0, barriers: true};
-  const {bridge, tunnel, off} = driving, roadField = edgeField(driving.edges);
+  const site: VergeSite = course ?? {guide, open, world: design?.world, pit, spans: [], start: 0, barriers: true};
+  const {bridge, tunnel, off} = driving, ownField = edgeField(driving.edges);
   // Only the road on the ground shapes the terrain. Trees and houses also keep clear of a bridge.
-  const groundField = off ? edgeField(boundary(driving.points, off).edges) : roadField;
+  const paved = off ? edgeField(boundary(driving.points, off).edges) : ownField, groundField = joinedField(paved, lanes.map(l => l.ground));
   const alone = (rows?: boolean[]) => rows && edgeField(boundary(driving.points, rows.map(on => !on)).edges);
-  return {course, generated, driving, roadField, groundField, deckField: alone(bridge), tubeField: alone(tunnel), site};
+  return {course, pit, generated, driving, roadField: joinedField(ownField, lanes.map(l => l.above)), groundField, deckField: alone(bridge), tubeField: alone(tunnel), site};
 }
 
 /** Rows on a bridge, in a tunnel or close to one, where a design has no room for a pit, a tunnel of its own or anything over the

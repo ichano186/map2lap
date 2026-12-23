@@ -238,7 +238,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
-    const {parts,length,paint,line}=surface, guide=reuse ? undefined : {parts,length,paint,line};
+    const {parts,length,paint,line,pits}=surface, guide=reuse ? undefined : {parts,length,paint,line,pits};
     worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design} satisfies TerrainJob);
     top.visible=soil.visible=!opened;
     last=next;

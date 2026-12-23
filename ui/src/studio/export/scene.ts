@@ -2,19 +2,19 @@ import {fitted} from "../designShells";
 import {modelParts,type Kit,type Mesh,type Paint,type Part} from "../model";
 import {roadGroups,type Paving} from "../streetPaving";
 import type {RoadTile} from "../terrainSkin";
-import {apron} from "../designCourse";
 import {isLap, trace, type Layout} from "../layout";
 import {terrainFor} from "../landscape";
 import {roadMesh, STRIPS} from "../pavement";
 import {profile} from "../profile";
-import {ribbon, type RoadGuide} from "../road";
+import type {RoadGuide} from "../road";
+import {courseSurface} from "../courseSurface";
 import type {FastDesign} from "../fastDesign";
 import {openedGround} from "../import/placing";
 import type {Surroundings} from "../import/surroundings";
 import {previewCapacity, scenery, type Ground} from "../scenery";
 import {packScenery, shadowField} from "../sceneryBatches";
 import {railModel} from "../sceneryCatalog";
-import {shapeTerrain, terrainSites} from "../terrain";
+import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
 
 export {decodeBytes,type Kit,type Mesh,type Part,type Paint} from "../model";
@@ -52,10 +52,11 @@ type Format="ac"|"glb";
 type Sites=ReturnType<typeof terrainSites>;
 
 /** The extra asphalt of a pit lane beside the road. Pure. */
-function pitLane(course:Sites["course"],kit:Kit,tile?:RoadTile):Mesh[] {
-  if (!course?.pit) return [];
+function pitLane(sites:Sites,kit:Kit,tile?:RoadTile):Mesh[] {
+  const lane=pitSurface(sites);
+  if (!lane) return [];
   const pit=tile?.pit ?? "pit", material:Paint=kit.sheets[pit] ? {name:"Pit paving",texture:pit,normalMap:pit+"_nm"} : {name:"Pit paving",colour:[.24,.23,.22,1]};
-  return [{name:"Pit lane",parts:[{...apron(course.guide,course.pit),material}]}];
+  return [{name:"Pit lane",parts:[{...lane,material}]}];
 }
 
 /** Everything that a design places on the ground, one mesh per model with all its places. Pure. */
@@ -85,7 +86,7 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,kit:Kit,memo
 export function dressScene({design,guide,width,opened}:Dressing,kit:Kit,memoryGb:number,format:Format="ac") {
   const sites=terrainSites(guide,width,design), {course}=sites, tile=kit.roads?.[design.world];
   const {meshes,...rest}=placed(sites,openedGround(sites,opened),design,kit,memoryGb,format);
-  return {...rest,meshes:[...pitLane(course,kit,tile),...fitted(course,kit.shells),...meshes]};
+  return {...rest,meshes:[...pitLane(sites,kit,tile),...fitted(course,kit.shells),...meshes]};
 }
 export interface Dressing {design:FastDesign; guide:RoadGuide; width:number; opened:Surroundings}
 
@@ -93,7 +94,7 @@ export interface Dressing {design:FastDesign; guide:RoadGuide; width:number; ope
 export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac") {
   const road=trace(plan);
   if (!road.length) throw new Error("Draw a road before exporting.");
-  const surface=ribbon(plan,road,profile(plan,road));
+  const surface=courseSurface(plan,road,profile(plan,road));
   // Allow for 10 cm rows, vertex attributes, indices and a second copy while packing the file.
   const rowBytes=(STRIPS+1)*32+STRIPS*24;
   if (surface.length*10*rowBytes>Math.min(memoryGb*1024**3/3,2**31-1)) {
@@ -113,7 +114,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   ];
   const course=sites.course;
   if (land.hull) meshes.push({name:"Deck hull",parts:[land.hull],collision:false});
-  meshes.push(...pitLane(course,kit,tile));
+  meshes.push(...pitLane(sites,kit,tile));
   const visible=land.verges.filter(m=>!m.layer || !design?.hidden?.includes(m.layer));
   // The planet shader multiplies a pale detail map by the terrain colours.
   // The runoff has no vertex colours. Export its unmodified scan separately.

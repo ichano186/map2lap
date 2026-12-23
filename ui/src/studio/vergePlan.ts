@@ -1,6 +1,6 @@
 import {worlds,type SongDesign} from "../designCatalog";
 import {clamp} from "./curves";
-import {roadAt,type Course} from "./designCourse";
+import {besidePit,pitSide,roadAt,type Course} from "./designCourse";
 import {PLAIN_WIDTH,type Edge,type Edges} from "./edges";
 import {smooth} from "./landscape";
 import rules from "./songRules.json";
@@ -50,7 +50,7 @@ function racingKerbs(course:VergeSite) {
   const mask=new Uint8Array(n);
   if (open || world==="city" || world==="favelas" || world==="morocco" || world && world in rules.coasts || world==="redwood" || world==="touge" || world==="space") return mask;
   const bends=curvature(guide);
-  const clear=(s:number)=>s>course.start+12 && s<length-12 && !(pit && s>=pit.start && s<=pit.end) &&
+  const clear=(s:number)=>s>course.start+12 && s<length-12 && !besidePit(pit,s) &&
     !spans.some(({from,to})=>s>=from-20 && s<=to+20);
   // As in songmars.kerbs, clip short wiggles, paint the apex and the exit on
   // the other side. The last two car lengths remain clear after a bend.
@@ -163,7 +163,7 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
   // The timing line and the gate stay free of entered kerbs, and the pit lane has none along its outside.
   if (beside) for (let i=0;i<last;i++) for (const side of [0,1]) if (edgeAt(i,side)?.kerb) for (const j of [i,i+1]) {
     const {s}=guide[j];
-    if (s>course.start+12 && s<length-12 && !(side && pit && s>=pit.start && s<=pit.end)) kerbs[j]|=1<<side;
+    if (s>course.start+12 && s<length-12 && !(pit && side===pitSide(pit) && besidePit(pit,s))) kerbs[j]|=1<<side;
   }
   /** Two stretches meet at the narrower of their strips, so a wider one grows inside its own section.
    * The reach is the shoulder and the runoff together. An entered shoulder is `held`, see below. */

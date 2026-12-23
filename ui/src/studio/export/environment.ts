@@ -1,6 +1,6 @@
 import {worlds,type SongDesign} from "../../designCatalog";
 import {panorama} from "../terrainPalette";
-import {roadAt} from "../designCourse";
+import {besidePit,roadAt} from "../designCourse";
 import {modelLayers} from "../designLayers";
 import {generatedTerrain} from "../landscape";
 import {placementRandom} from "../scenerySites";
@@ -71,7 +71,7 @@ function sources({plan,meshes,surface,course,bounds}:Scene,add:Add) {
     // Match songjungle.fireflies. One swarm per side in a 60 m view, with room for 2 m drift.
     for (let s=0;plants && s<length;s+=fireflies.spacing) {
       const side=roll()<.5 ? -1 : 1;
-      if (pit && s>=pit.start && s<=pit.end) continue;
+      if (besidePit(pit,s)) continue;
       const f=roadAt(rows,s),p=f.at(side*f.half),[x,,z]=f.right;
       const step=side*fireflies.offset/(Math.hypot(x,z)||1);
       lines.push(csv(p.x+step*x,p.h,p.z+step*z));

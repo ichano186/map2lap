@@ -1,6 +1,6 @@
 import {dimensions} from "../designCatalog";
 import {clamp} from "./curves";
-import {roadAt,type Course,type Frame} from "./designCourse";
+import {besidePit,pitDistance,pitSide,roadAt,type Course,type Frame} from "./designCourse";
 import {occupied} from "./designStructures";
 import {braking} from "./grandprix";
 import {smooth} from "./landscape";
@@ -66,8 +66,8 @@ function posts(scene:Landscape,put:(p:Placement)=>void,standWidth:number) {
   if (world==="city") {
     const half=standWidth/2+1;
     cityLights(course).forEach((s,i)=>{
-      if (pit && Math.abs(s-pit.centre)<half) return;
-      const side=pit && s>=pit.start-2 && s<=pit.end+2 ? 0 : i%2;
+      if (pit && pitDistance(pit,s)<half) return;
+      const side=pit && besidePit(pit,s,2) ? 1-pitSide(pit) : i%2;
       post(s,side,.54);
     });
   } else if (world==="touge") {
@@ -76,7 +76,7 @@ function posts(scene:Landscape,put:(p:Placement)=>void,standWidth:number) {
     const village=course.open ? course.finish-20 : length/2;
     let last=-Infinity;
     for (let s=20;s<length-10;s+=7) {
-      const busy=s>village-305 && s<village+55 || pit && s>pit.start && s<pit.end;
+      const busy=s>village-305 && s<village+55 || besidePit(pit,s);
       if (s-last<=(busy ? 39 : 300)) continue;
       post(s,occupied(course,s,0,4) ? 1 : 0,.8);
       last=s;
@@ -155,7 +155,7 @@ function boards(scene:Landscape,marks:ReturnType<typeof braking>["boards"],put:(
   const {sites,ground}=scene,course=sites.course!;
   for (const {key,s,side} of marks) {
     const f=roadAt(course.guide,s);
-    const at=side && course.pit && s>=course.pit.start && s<=course.pit.end ? 0 : side;
+    const at=course.pit && side===pitSide(course.pit) && besidePit(course.pit,s) ? 1-side : side;
     const row=sites.sockets!.rows[2*f.row+at];
     // Keep a metre free for the post and the barrier, even on a pinched inside verge.
     if (row.bridge || row.tunnel || row.covered || row.rim-row.shoulder<2 || occupied(course,s,at,1)) continue;
@@ -196,10 +196,10 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
         if (own && !access) return Math.max(r.rim-Math.max(rules.inset,d/2)*r.cosine,d/2+.55);
         if (access || world==="ocean" || world==="space") return Math.max(0,r.shoulder-rules.inset*r.cosine);
         const outer=r.rim-Math.max(rules.inset,d/2)*r.cosine;
-        if (side || !standWidth || !pit) return outer;
+        if (!standWidth || !pit || side===pitSide(pit)) return outer;
         // The seating begins five metres off the road. Ease in over one
         // pit approach so a beam never passes through a grandstand column.
-        const gap=Math.abs(s-pit.centre)-standWidth/2-w;
+        const gap=pitDistance(pit,s)-standWidth/2-w;
         const inner=Math.min(outer,(4-d/2)*r.cosine);
         return inner+(outer-inner)*smooth(clamp(gap/dimensions.pitTaper,0,1));
       });
@@ -220,7 +220,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
         if (span>pitch*.42 && span<pitch*1.65 && mid.d>d/2+.4) {
           if (speed && !access) {
             const s=station-pitch/2,r=rowAt(s);
-            if (!side && pit && s>=pit.start && s<=pit.end) key="grandprix:wall";
+            if (pit && side!==pitSide(pit) && besidePit(pit,s)) key="grandprix:wall";
             else if (r.edge?.surface==="gravel" && r.rim-r.shoulder>rules.grandprix.bed) key="grandprix:tyres";
             // As in songgpside, a close barrier above 50 m/s (180 km/h) gets a catch fence.
             else if (speed[roadAt(guide,s).row]>50 && r.rim-r.shoulder<=rules.grandprix.near) key="grandprix:fence";
@@ -263,7 +263,8 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
     if (to<end) join(end,style[3],cap);
     return a;
   }
-  if (pit && side) {
+  // Square ground has a pit lane of its own that leaves the road elsewhere.
+  if (pit && !pit.square && side) {
     const beam=[accessRail(world)];
     run(pit.start,pit.start+dimensions.pitTaper,beam,true);
     run(pit.end-dimensions.pitTaper,pit.end,beam,true);
