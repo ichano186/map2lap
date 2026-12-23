@@ -11,7 +11,10 @@ if paths.ENGINE not in sys.path:
 import acgrid
 
 # A stitchcut is a remaining piece of the original road. Its internal border can meet more asphalt.
-BUILT = ("1ROAD_deck", "1ROAD_stitch_")
+# The asphalt drawn in Track Studio is numbered: 1ROAD_studio_0. No map tells its width, so its own edges do. The paved shoulders beside it,
+# 1ROAD_studio_edge_…, are no room for passing.
+DRAWN = tuple(f"1ROAD_studio_{digit}" for digit in range(10))
+BUILT = ("1ROAD_deck", "1ROAD_stitch_", *DRAWN)
 BLOCKERS = ("1KERB_walkcol_", "1WALL_")
 # Clearance for the body of a road car. A high van needs more; a tunnel ceiling above this stays passable.
 CAR_HEIGHT = 2.0

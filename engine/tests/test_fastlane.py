@@ -26,9 +26,9 @@ class LaneCodeVersionTest(unittest.TestCase):
             # Text mode makes the same source hash identical on CRLF and LF checkouts.
             digest.update((folder / f"{name}.py").read_text(encoding="utf-8").encode("utf-8"))
             digest.update(b"\0")
-        expected = (21, 3, "7be8dda2cf2e1a6a18bb241a350f5ba4fd6329554e4a7578bc0fc08c4463b103")
-        self.assertEqual(expected, (ailinestate.CODE_VERSION, ailinestate.SONG_CODE_VERSION, digest.hexdigest()),
-                         "Bump CODE_VERSION or, for song-only changes, SONG_CODE_VERSION. "
+        expected = (21, 3, 1, "4122e5cf6d8bc6eedfbdbfd042693ea5a53450066265643ff2f27f964a768a04")
+        self.assertEqual(expected, (ailinestate.CODE_VERSION, ailinestate.SONG_CODE_VERSION, ailinestate.DRAWN_CODE_VERSION, digest.hexdigest()),
+                         "Bump CODE_VERSION or, for changes to song or drawn Studio roads only, SONG_CODE_VERSION or DRAWN_CODE_VERSION. "
                          "For comments or refactors proven to preserve the generated line, update only the digest.")
 
 
@@ -118,6 +118,19 @@ class AILineTest(unittest.TestCase):
             moved = (xyz[i-1:i+1] != base[i-1:i+1]).any()
             width = fastlane.RACING_CLEARANCE if moved else fastlane.CAR_HALF_WIDTH
             self.assertTrue(fastlane._fits_chord(road, xyz[i-1], xyz[i], width, tracking=moved), i)
+
+    def test_drawn_studio_road_has_its_own_width_without_map_data(self):
+        # A road drawn in Track Studio has no map roads. Its asphalt is 10 m wide, off the route by 1 m, with a paved shoulder on both sides.
+        def strip(lo, hi):
+            return None, np.array([[-5, 0, lo], [-5, 0, hi], [95, 0, hi], [95, 0, lo]], float), None, np.array([[0, 1, 2], [0, 2, 3]])
+        meshes = {"1ROAD_studio_0/1": strip(-4., 6.), "1ROAD_studio_edge_shoulder_left_0/2": strip(-5.8, -4.),
+                  "1ROAD_studio_edge_shoulder_right_0/3": strip(6., 7.8)}
+        path = np.array([[0., 0.], [30., 0.], [60., 0.]])
+        (start, end, half), _ = fastlane._leg_bands(path, np.array([0., 30., 60.]), (np.array([0., 60.]), np.zeros(2)),
+                                                    fastlane._local_roads(meshes), [])
+        np.testing.assert_allclose(half, 5.)
+        np.testing.assert_allclose(start[:, 1], 1.)
+        np.testing.assert_allclose(end[:, 1], 1.)
 
     def test_pinned_crossing_keeps_its_original_failure(self):
         base, stations, road, ribbon = self.grafenstein_crossing()

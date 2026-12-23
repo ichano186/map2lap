@@ -397,6 +397,8 @@ starts enabled when the configured AC folder is available.
   pits use a separate `1PIT_studio` apron on the right with tapered entry and exit. Other layouts keep their
   pit markers on the road. Disabling the start arches preserves the AC timing markers.
   `M2_GRID_` guides follow the saved centreline so later AI calculations can ignore the stagger of the cars.
+- A drawn road has no map data, so the AI line measures its width on the asphalt itself (`DRAWN` in `src/track/aicorridor.py`), without the paved
+  shoulders. Without that width AC's AI takes the road for 2 m wide, and cars more than about 3 m beside the middle do not leave the grid.
   The scenery library has one copy of each placed model. The region index in `map2lap_studio.json` covers
   the draw distances of the 256 m cells in each 1024 m square. `src/track/map2lap_studio.lua` reads only
   nearby regions, instantiates the nearest cells first and releases distant objects and their transforms.

@@ -10,6 +10,7 @@ import {profile, setLevel} from "./profile";
 import {drawPit, layStart, pitOf, setWay, startShape} from "./startPit";
 import {boundary, edgeField} from "./terrainField";
 import {markers} from "./export/markers";
+import {terrainSampler} from "./scenery";
 import {pitSurface, shapeTerrain, terrainSites} from "./terrain";
 
 const draw = (plan: Layout, name: "entry" | "exit", ...points: Vec[]) => points.reduce((value, p) => drawPit(value, trace(value), name, p, 4), plan);
@@ -166,6 +167,15 @@ test("a grid longer than its road leaves out the places without road", () => {
   expect(made.slots).toBe(starts.length);
   expect(made.slots).toBeLessThan(length/20+1);
   expect(made.grid.every(({s}) => s > 0)).toBe(true);
+});
+
+test("a rail beside the road stands on the ground below a bridge of the pit lane", () => {
+  const {land} = build(over("bridge"), {world: "alpine", ...DEFAULT_DESIGN, generated: worldDefaults("alpine")}), at = terrainSampler(land);
+  const deck = land.verges.filter(m => /bridge/.test(m.name)).flatMap(m => m.parts.flatMap(p => Array.from({length: p.position.length/3}, (_, i) => p.position.subarray(3*i, 3*i+3))));
+  // The ramps are ground themselves. Between them the bridge crosses the road.
+  const above = deck.filter(p => p[1] > 4 && p[0] > 200 && p[0] < 235);
+  expect(above.length).toBeGreaterThan(20);
+  for (const [x, , z] of above) expect(at(x, z) ?? 0).toBeLessThan(1);
 });
 
 test("a ramp of the lane keeps the slope at its ends without swinging past them", () => {
