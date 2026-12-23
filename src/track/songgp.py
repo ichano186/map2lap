@@ -10,7 +10,7 @@ from PIL import Image
 
 from scenery import treefx
 from track import (kn5, obj_to_kn5, songalpine as mountain, songalpinefarm, songbuild, songcache, songdesign, songmasonry,
-                   songorbit, songpit, songpresets, songscenery, songstructures)
+                   songorbit, songpit, songpresets, songretaining, songscenery, songstructures)
 
 STEEPEST = .5           # Grass banks a mower and a spectator can still climb: about 27 degrees.
 LAYERS, GRADE = songdesign.mountain("grandprix")
@@ -163,21 +163,22 @@ def verge(pit, sides, plan, slots, extent):
                 nodes += _strip(f"1GRASS_gp_verge_{label}_{i}_", ground, a, b, lawn, sign)
             else:
                 nodes += _strip(f"1GRAVEL_gp_trap_{label}_{i}_", loose, a, b, lambda p: p[:, ::2]/GRAVEL_TILE, sign)
-        nodes += barrier(pit, sides[int(sign > 0)], sign, label, stone)
+        nodes += barrier(pit, sides[int(sign > 0)], sign, label, stone, plan["ground"])
     return nodes
 
 
-def barrier(pit, rim, sign, label, material):
-    """A plain wall whose front stands on the collision line, and its foot down to the ground behind it."""
+def barrier(pit, rim, sign, label, material, ground):
+    """A plain wall whose front stands on the collision line, on a retaining wall where the ground falls away."""
     out = sign*songstructures._unit(pit.deck.right*[1., 0., 1.])
     top, toe, u = [0., HEIGHT, 0.], [0., TOE, 0.], pit.deck.distance/songmasonry.REPEAT
     nodes = []
     for part, a, b, v in (("front", rim-toe, rim+top, (.3, 0.)), ("top", rim+top, rim+top+THICK*out, (0., .05)),
-                          ("back", rim+top+THICK*out, rim+THICK*out-toe, (0., .3))):
+                          ("back", rim+top+THICK*out, rim+THICK*out, (0., HEIGHT/songmasonry.REPEAT))):
         # Seen from the road, the front faces against the direction the strips run.
         uv = np.column_stack((u.repeat(2), np.tile(v, len(rim))))
         nodes += _strip(f"nocol_gp_barrier_{label}_{part}", material, a, b, lambda p, uv=uv: uv, sign)
-    return nodes
+    return nodes+songretaining.wall("nocol_gp_retaining_"+label, rim+THICK*out, sign, ground, material,
+                                    songmasonry.REPEAT)
 
 
 def behind(px, pz, pit, left, right):

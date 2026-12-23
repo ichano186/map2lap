@@ -76,6 +76,8 @@ class RunoffTest(unittest.TestCase):
         plan = runoff.plan(self.lap, np.full((len(self.d), 2), 5.), "song")
         self.assertLessEqual(plan.width[:, 0].max(), 5.+1e-9)
         self.assertTrue((plan.trap[..., 1] <= plan.width+1e-9).all())
+        # A ribbon of gravel stops nobody.
+        self.assertTrue((plan.trap[..., 0] == plan.trap[..., 1]).all())
 
     def test_the_pit_keeps_its_own_strip(self):
         garages = abs(self.lap.offset(self.d)) < songpit.GARAGE_END
@@ -93,6 +95,26 @@ class RunoffTest(unittest.TestCase):
         self.assertGreater(depth[first, 0], 15.)
         self.assertGreater(depth[second, 1], 15.)
         self.assertLess((abs(np.diff(plan.width, axis=0))/np.diff(s.deck.distance)[:, None]).max(), .55)
+
+    def test_a_leg_far_below_leaves_room_for_a_bank_in_between(self):
+        def hairpin(grade):
+            pit = road([(900, 0), (55*np.pi, np.pi), (900, 0)], False)
+            rows = np.stack((pit.deck.centre-pit.deck.width[:, None]*pit.deck.right, pit.deck.centre,
+                             pit.deck.centre+pit.deck.width[:, None]*pit.deck.right), axis=1)
+            rows[..., 1] += grade*pit.deck.distance[:, None]
+            return songpit.PitLane(rows, False)
+        level, steep = hairpin(0.), hairpin(.1)
+        d = level.deck.distance
+        # 270 m before the hairpin's middle the other leg runs 110 m away and 72 m higher.
+        row = np.searchsorted(d, 900+27.5*np.pi-360)
+        self.assertAlmostEqual(runoff.beside(level.deck)[row, 1], 55.-9.3-.5, delta=.6)
+        self.assertAlmostEqual(runoff.beside(steep.deck)[row, 1], .5*(110.-72.)-9.3-.5, delta=.6)
+        self.assertEqual(runoff.beside(steep.deck)[row, 0], runoff.WIDEST)
+        self.assertGreaterEqual(runoff.beside(steep.deck).min(), runoff.STRAIGHT[0])
+        free = np.full((len(d), 2), 200.)
+        # The apron keeps its own strip.
+        away = abs(steep.offset(d)) > songpit.ACCESS_END
+        self.assertTrue((runoff.plan(steep, free, "song").width <= runoff.beside(steep.deck)+1e-6)[away].all())
 
     def test_a_road_without_corners_has_grass_only(self):
         line = road([(2400, 0)], False)
@@ -200,6 +222,32 @@ class LandscapeTest(unittest.TestCase):
         feet = np.array([t["pos"] for t in self.plan["trees"]])
         self.assertGreater(len(feet), 500)
         self.assertGreater(self.gp.behind(feet[:, 0], feet[:, 2], self.pit, *self.sides).min(), 8.)
+
+
+class HairpinTest(unittest.TestCase):
+    """A Route up a mountain: its upper leg stands on a wall, never on air."""
+
+    def test_a_wall_carries_the_barrier_down_to_the_ground(self):
+        from test_songalpine import mountain_pass
+        from track import songalpinefarm, songgp
+        pit, _ = mountain_pass(22., -.08)
+        deck = pit.deck
+        edge = deck.width[:, None]*deck.right
+        run = runoff.plan(pit, songroute.fields(deck.centre, edge, runoff.WIDEST, runoff.SHARE), "gp")
+        sides = songscenery.field_edges(deck.centre, edge, pit.width(deck.distance), run.width, songgp.EASE)
+        plan = {"runoff": run}
+        _, _, nodes = songmars.scenery(pit, *sides, 0, "gp", "grandprix", plan=plan)
+        carried = 0
+        for label, rim in zip(("left", "right"), sides):
+            faces = np.concatenate([n.vertices["pos"] for n in nodes
+                                    if n.name.startswith("nocol_gp_retaining_"+label) and "buttress" not in n.name])
+            ground = songalpinefarm.height(*plan["ground"][:3], rim[:, 0], rim[:, 2])
+            for row in np.flatnonzero(rim[:, 1]-ground > 1.):
+                near = faces[np.hypot(*(faces-rim[row])[:, ::2].T) < 1.]
+                self.assertLess(near[:, 1].min(), ground[row]+.05)
+                self.assertGreater(near[:, 1].max(), rim[row, 1]-.05)
+                carried += 1
+        self.assertGreater(carried, 50)
 
 
 class BuildTest(unittest.TestCase):
