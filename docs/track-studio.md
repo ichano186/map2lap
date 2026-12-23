@@ -248,7 +248,9 @@ undo, draft storage, layout files and export. The centreline, profile, banking a
 Shuffling changes the scenery seed independently of the landscape.
 
 Scenery groups inherit `fastDesign.density`. An entry in `layerDensity` sets an absolute percentage from 0 to 200
-for that subject across designs. A hidden group keeps its value. Resetting the group removes the entry.
+for that subject across designs, even if it matches the overall value. Hiding a group keeps its override.
+Resetting the overall density leaves overrides intact. **Link all** removes the overrides of the current
+design's groups in one edit, including hidden groups. Overrides for other subjects stay in place.
 Roadside structures follow the road and have visibility switches only. When the overall density changes with an
 override active, `densityBase` preserves the original placement recipe. It survives the last group reset so that
 other groups stay in place until the next overall density edit. Older layouts use their saved overall density.

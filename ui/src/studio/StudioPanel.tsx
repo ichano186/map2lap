@@ -1,6 +1,5 @@
 import {useRef, type ReactNode} from "react";
 import {Seg} from "../components/Seg";
-import {OptionSwitch} from "../components/OptionSwitch";
 import {add, applyCurve, blank, closable, reverse, setClosed} from "./layout";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
@@ -9,8 +8,8 @@ import {LandscapePicker} from "./LandscapePicker";
 import {ExportDialog, type Installation} from "./ExportDialog";
 import {TrackGenerator} from "./TrackGenerator";
 import {DesignPicker} from "./DesignPicker";
-import {designLayers, layerLabel} from "./designLayers";
-import {DESIGN_LIMITS, setLayerDensity, setSceneryDensity, type DesignLayer, type FastDesign} from "./fastDesign";
+import type {FastDesign} from "./fastDesign";
+import {SceneryControls} from "./SceneryControls";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
 import {worlds} from "../designCatalog";
 import {BrushControls} from "./brush/BrushControls";
@@ -58,65 +57,11 @@ export const Reset = ({title,disabled,onClick}: {title:string; disabled:boolean;
 export const Shape = ({path}: {path:string}) =>
   <svg viewBox="0 0 30 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d={path}/></svg>;
 
-function LayerControls({design,apply}:{design:FastDesign;apply:(value:FastDesign,live?:boolean)=>void}) {
-  const {world,roadside,hidden=[],...rest}=design;
-  const [min,max]=DESIGN_LIMITS.density;
-  const layers=designLayers(world);
-  const showAll=layers.scenery.some(key=>hidden.includes(key));
-  function setVisible(keys:DesignLayer[],visible:boolean) {
-    const next=hidden.filter(key=>!keys.includes(key));
-    if (!visible) next.push(...keys);
-    const base={...rest,world,roadside};
-    apply(next.length ? {...base,hidden:next} : base);
-  }
-  function toggle(key:DesignLayer,disabled=false) {
-    const checked=!hidden.includes(key);
-    return <button key={key} type="button" className={styles.layer} role="switch" aria-checked={checked && !disabled}
-      disabled={disabled} onClick={()=>setVisible([key],!checked)}>
-      {layerLabel(world,key)}<span aria-hidden="true"/>
-    </button>;
-  }
-  const roadsideLayers:DesignLayer[]=generatedTerrain(design) ? ["edges",...layers.roadside] : layers.roadside;
-  return <>
-    <div className={styles.layerGroup} role="group" aria-label="Scenery">
-      <div className={styles.row}>
-        Scenery
-        <button className={styles.all} onClick={()=>setVisible(layers.scenery,showAll)}>
-          {showAll ? "Show all" : "Hide all"}</button>
-      </div>
-      {layers.scenery.map(key=>{
-        const label=layerLabel(world,key)+" density";
-        const custom=design.layerDensity?.[key],value=custom ?? design.density;
-        const set=(v:number,live=false)=>apply(setLayerDensity(design,key,v),live);
-        return <div className={styles.densityRow} key={key}>
-          {toggle(key)}
-          <fieldset className={styles.densityFields} disabled={hidden.includes(key)} data-custom={custom!==undefined}>
-            <Slider label={"Adjust "+label} min={min} max={max} value={value} set={set}/>
-            <NumberBox label={label} min={min} max={max} value={value} step={1} suffix="%" set={set}/>
-            <button className={styles.relink} type="button" aria-label={"Reset "+label}
-              title={"Use scenery density ("+design.density+"%)"} onClick={()=>apply(setLayerDensity(design,key))}>
-              <Icon name="cycle" size={15}/>
-            </button>
-          </fieldset>
-        </div>;
-      })}
-    </div>
-    <div className={styles.layerGroup} role="group" aria-label="Roadside objects">
-      <div className={styles.row}>
-        Roadside
-        <OptionSwitch label="Roadside" checked={roadside} onToggle={()=>apply({...design,roadside:!roadside})}/>
-      </div>
-      <div className={styles.layers}>{roadsideLayers.map(key=>toggle(key,!roadside))}</div>
-    </div>
-  </>;
-}
-
 function FastDesignControls({model}:{model:Studio}) {
   const {plan,change}=model;
   const active=plan.fastDesign;
   const generating=!!generatedTerrain(active);
   const apply=(fastDesign?:FastDesign,live=false)=>change({...plan,fastDesign},live);
-  const [min,max]=DESIGN_LIMITS.density;
   return <section className={styles.block} aria-label="Fast Design">
     <div className={styles.row}>
       <h3>Fast Design</h3>
@@ -138,20 +83,7 @@ function FastDesignControls({model}:{model:Studio}) {
         <p className={styles.note}>{LANDSCAPES[active.world].feature}.
           {!!model.road.length && (generating ? " Your original terrain is saved." : " Generate around your existing road.")}</p>
       </div>
-      <div className={styles.stack}>
-        <div className={styles.row}>Scenery density
-          <NumberBox label="Scenery density" value={active.density} min={min} max={max} step={1} suffix="%"
-            set={density=>apply(setSceneryDensity(active,density))}/>
-        </div>
-        <Slider label="Adjust scenery density" min={min} max={max} value={active.density}
-          set={(density,live)=>apply(setSceneryDensity(active,density),live)}/>
-      </div>
-      <LayerControls design={active} apply={apply}/>
-      <div className={styles.row}>
-        <button className={styles.small} onClick={()=>apply({...active,seed:active.seed%DESIGN_LIMITS.seed[1]+1})}>
-          <Icon name="cycle" size={14}/>Shuffle scenery</button>
-        <span className={styles.metrics}>Variation {active.seed}</span>
-      </div>
+      <SceneryControls design={active} apply={apply}/>
     </> : <p className={styles.note}>{model.road.length
       ? "Choose a design, then keep your terrain or generate a landscape around your road."
       : "Choose a design before or after generating your layout."}</p>}
