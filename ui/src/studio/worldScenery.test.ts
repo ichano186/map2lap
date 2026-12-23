@@ -544,3 +544,26 @@ for (const world of worldIds.filter(w=>w!=="alpine")) {
     expect(sample({density:200},64).length).toBeLessThanOrEqual(64);
   });
 }
+
+test("extra prop density in a Morocco bay leaves the original boats their moorings",()=>{
+  const {mesh,sites,design}=landscape("morocco");
+  const models:ModelSizes={...bank,"medina:boat":{size:[6.4,5.34,2.26],bottom:-.31}};
+  const radius=Math.hypot(6.4,2.26)/2;
+  for (const seed of [1,2,3,4,5]) {
+    const boats=(props:number)=>scenery(sites,mesh,{...design,seed,layerDensity:{props}},models)
+      .filter(p=>p.key==="medina:boat");
+    const regular=boats(100),more=boats(200);
+    expect(more.length).toBeGreaterThan(regular.length);
+    expect(more.slice(0,regular.length)).toEqual(regular);
+    expect(more.every((p,i)=>more.slice(0,i).every(q=>Math.hypot(p.x-q.x,p.z-q.z)>=radius*(p.scale+q.scale)))).toBe(true);
+  }
+});
+
+test("extra aircraft density keeps Space stations clear of the original landmarks",()=>{
+  const {sample}=landscape("space");
+  const size=(p:Placement)=>Math.max(...bank[p.key].size)*p.scale;
+  const stations=sample({layerDensity:{aircraft:200}}).filter(p=>/^orbit\/(station|monolith)$/.test(p.key));
+  expect(stations.length).toBeGreaterThan(2);
+  for (const [i,p] of stations.entries()) for (const other of stations.slice(0,i))
+    expect(Math.hypot(p.x-other.x,p.z-other.z)).toBeGreaterThanOrEqual(size(p)+size(other));
+});

@@ -211,7 +211,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   function samePlacement(next:Request) {
     return last && last.surface===next.surface && last.opened===next.opened && last.settings===next.settings && last.memoryGb===next.memoryGb &&
       last.design?.world===next.design?.world && last.design?.seed===next.design?.seed &&
-      last.design?.density===next.design?.density && layout(last.design)===layout(next.design);
+      last.design?.density===next.design?.density && last.design?.densityBase===next.design?.densityBase &&
+      last.design?.layerDensity===next.design?.layerDensity && layout(last.design)===layout(next.design);
   }
   function showLayers() {
     const hidden=last?.design?.hidden;
@@ -234,7 +235,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   }
   function send(next:Request) {
     const {surface,opened,settings,memoryGb,design}=next;
-    const reuse=last && surface===last.surface && last.settings.width===settings.width &&
+    // The design also selects soil masks and forest clearings with Roadside off.
+    const reuse=last && last.design?.world===design?.world && surface===last.surface && last.settings.width===settings.width &&
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);

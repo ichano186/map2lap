@@ -2,7 +2,6 @@ import {worlds,type SongDesign} from "../../designCatalog";
 import {panorama} from "../terrainPalette";
 import {besidePit,roadAt} from "../designCourse";
 import {modelLayers} from "../designLayers";
-import {generatedTerrain} from "../landscape";
 import {placementRandom} from "../scenerySites";
 import {coasts,dampness} from "../songRules.json";
 import {decodeBytes,type Mesh,type Scene} from "./scene";
@@ -28,7 +27,7 @@ export function backdrop({plan,bounds,meshes}:Scene):Mesh|undefined {
   let r=Math.hypot((x1-x0)/2+750,(z1-z0)/2+750,(high-low)/2+750);
   // The orbit can extend kilometres beyond the edge of the deck. Include the
   // outermost visibility sphere and leave room for the chords of the sky mesh.
-  if (generatedTerrain(plan.fastDesign)?.form==="space") {
+  if (plan.fastDesign?.world==="space") {
     for (const {cells} of meshes) for (const c of cells ?? []) {
       r=Math.max(r,1.01*(Math.hypot(c.x-cx,c.h-cy,c.z-cz)+c.radius));
     }

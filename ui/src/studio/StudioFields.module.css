@@ -1,5 +1,5 @@
 .number { display: flex; align-items: center; border-radius: 7px; border: 1px solid var(--line); color: var(--muted); background: var(--raised); padding-right: 7px; gap: 4px; font-size: 13px; }
 .number:focus-within { outline: 2px solid var(--accent); outline-offset: -1px; }
-.number input { border: 0; width: 64px; height: 29px; color: var(--text); font-weight: 550;
+.number input { border: 0; width: var(--studio-input-width,64px); height: var(--studio-input-height,29px); color: var(--text); font-weight: 550;
   padding: 0 0 0 4px; text-align: right; background: transparent; outline: none; appearance: textfield; }
 .number input::-webkit-inner-spin-button { appearance: none; }

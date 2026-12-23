@@ -1,10 +1,22 @@
+import type {Placement} from "./scenery";
 import {pick,placementRandom,type WorldScene} from "./scenerySites";
+
+/** The open deck can be seen from below. On an existing landscape lift
+ * low objects above the hillside by their full rotating radius. */
+function airborne({ground,add,bank}:WorldScene,p:Placement) {
+  const bed=ground(p.x,p.z);
+  if (bed!==null) {
+    const {size:[w,h,d],bottom}=bank[p.key];
+    const radius=p.scale*Math.hypot(w/2,Math.max(-bottom,h+bottom),d/2);
+    p.h=Math.max(p.h,bed+radius);
+  }
+  add(p);
+}
 
 /** One pair of silhouettes on short routes, then another sightline every 2.5 km.
  * Follow the deck's headings, checking the opposite bank even inside long circuits. */
-function landmarks({settings,design,lanes,sites,roll,bank,left,add}:WorldScene) {
+function landmarks({settings,design,lanes,sites,roll,bank,left,add,sky}:WorldScene) {
   const count=Math.ceil(Math.min(8,2+Math.floor(lanes[0].length/2500))*design.density/100);
-  const taken:{x:number;z:number;size:number}[]=[];
   for (let i=0;i<count && left()>0;i++) {
     const key=i%2 ? "orbit/monolith" : "orbit/station",lane=lanes[i%2];
     for (let n=0;n<32;n++) {
@@ -12,8 +24,7 @@ function landmarks({settings,design,lanes,sites,roll,bank,left,add}:WorldScene) 
       const yaw=p.yaw+(i%2 ? -1 : 1)*(Math.PI/2-.24-.37*roll());
       const distance=settings.scale*(1.8+1.9*roll()),size=distance*(.18+.1*roll());
       const x=p.x+distance*Math.sin(yaw),z=p.z+distance*Math.cos(yaw);
-      if (sites.nearest(x,z).d<1.6*size || taken.some(t=>Math.hypot(x-t.x,z-t.z)<size+t.size)) continue;
-      taken.push({x,z,size});
+      if (sites.nearest(x,z).d<1.6*size || !sky(x,z,size)) continue;
       const h=sites.nearest(p.x,p.z).h+distance*(.18+.11*roll());
       add({x,z,h,key,scale:size/Math.max(...bank[key].size),yaw,tilt:.62*(roll()-.5)});
       break;
@@ -24,13 +35,14 @@ function landmarks({settings,design,lanes,sites,roll,bank,left,add}:WorldScene) 
 /** Free space has no ground triangles to anchor objects. Use the local deck level
  * and the independent slope of each belt instead. Height zero leaves a flat band. */
 export function orbit(scene:WorldScene) {
-  const {settings,design,lanes,sites,bank,add,left}=scene;
+  const {settings,design,lanes,sites,bank,left}=scene;
+  const add=(p:Placement)=>airborne(scene,p);
   // Changing the number of landmarks or rocks must leave each belt's centre,
   // tilt and existing population in place. Split the streams before sampling.
   const groups=Math.min(5,1+Math.floor(lanes[0].length/3500));
   const split=()=>placementRandom(scene.roll()*2**32);
   const ships=split(),belts=Array.from({length:groups},split);
-  landmarks(scene);
+  landmarks({...scene,add});
   for (let i=0;i<groups && left()>0;i++) {
     const roll=belts[i];
     const lane=lanes[1],p=lane.at(lane.length*(i+roll())/groups,0);

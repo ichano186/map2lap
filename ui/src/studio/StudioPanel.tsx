@@ -1,15 +1,15 @@
 import {useRef, type ReactNode} from "react";
 import {Seg} from "../components/Seg";
-import {OptionSwitch} from "../components/OptionSwitch";
 import {add, applyCurve, blank, closable, reverse, setClosed} from "./layout";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
 import {NumberBox, Slider} from "./StudioFields";
 import {LandscapePicker} from "./LandscapePicker";
 import {ExportDialog, type Installation} from "./ExportDialog";
+import {TrackGenerator} from "./TrackGenerator";
 import {DesignPicker} from "./DesignPicker";
-import {designLayers, layerLabel} from "./designLayers";
-import {DESIGN_LIMITS, type DesignLayer, type FastDesign} from "./fastDesign";
+import type {FastDesign} from "./fastDesign";
+import {SceneryControls} from "./SceneryControls";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
 import {worlds} from "../designCatalog";
 import {BrushControls} from "./brush/BrushControls";
@@ -59,50 +59,11 @@ export const Reset = ({title,disabled,onClick}: {title:string; disabled:boolean;
 export const Shape = ({path}: {path:string}) =>
   <svg viewBox="0 0 30 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d={path}/></svg>;
 
-function LayerControls({design,apply}:{design:FastDesign;apply:(value:FastDesign)=>void}) {
-  const {world,roadside,hidden=[],...rest}=design;
-  const layers=designLayers(world);
-  const showAll=layers.scenery.some(key=>hidden.includes(key));
-  function setVisible(keys:DesignLayer[],visible:boolean) {
-    const next=hidden.filter(key=>!keys.includes(key));
-    if (!visible) next.push(...keys);
-    const base={...rest,world,roadside};
-    apply(next.length ? {...base,hidden:next} : base);
-  }
-  function switches(keys:DesignLayer[],disabled=false) {
-    return <div className={styles.layers}>{keys.map(key=>{
-      const checked=!hidden.includes(key);
-      return <button key={key} type="button" className={styles.layer} role="switch" aria-checked={checked && !disabled}
-        disabled={disabled} onClick={()=>setVisible([key],!checked)}>
-        {layerLabel(world,key)}<span aria-hidden="true"/>
-      </button>;
-    })}</div>;
-  }
-  return <>
-    <div className={styles.layerGroup} role="group" aria-label="Scenery">
-      <div className={styles.row}>
-        Scenery
-        <button className={styles.all} onClick={()=>setVisible(layers.scenery,showAll)}>
-          {showAll ? "Show all" : "Hide all"}</button>
-      </div>
-      {switches(layers.scenery)}
-    </div>
-    <div className={styles.layerGroup} role="group" aria-label="Roadside objects">
-      <div className={styles.row}>
-        Roadside
-        <OptionSwitch label="Roadside" checked={roadside} onToggle={()=>apply({...design,roadside:!roadside})}/>
-      </div>
-      {switches(generatedTerrain(design) ? ["edges",...layers.roadside] : layers.roadside,!roadside)}
-    </div>
-  </>;
-}
-
 function FastDesignControls({model}:{model:Studio}) {
   const {plan,change}=model;
   const active=plan.fastDesign;
   const generating=!!generatedTerrain(active);
   const apply=(fastDesign?:FastDesign,live=false)=>change({...plan,fastDesign},live);
-  const [min,max]=DESIGN_LIMITS.density;
   return <section className={styles.block} aria-label="Fast Design">
     <div className={styles.row}>
       <h3>Fast Design</h3>
@@ -110,7 +71,9 @@ function FastDesignControls({model}:{model:Studio}) {
         <Icon name="trash" size={14}/>Remove</button>}
     </div>
     <DesignPicker world={active?.world} choose={world=>{
-      if (world!==active?.world) apply(chooseWorld(active,world));
+      if (world===active?.world) return;
+      const next=chooseWorld(active,world);
+      apply(!active && !model.road.length && !plan.terrain && !plan.land ? setGeneration(next,true) : next);
     }}/>
     {active ? <>
       <div role="group" aria-label="Terrain source" className={styles.stack}>
@@ -120,23 +83,12 @@ function FastDesignControls({model}:{model:Studio}) {
             if (enabled!==generating) apply(setGeneration(active,enabled));
           }}/>
         <p className={styles.note}>{LANDSCAPES[active.world].feature}.
-          {generating ? " Your original terrain is saved." : " Generate around your existing road."}</p>
+          {!!model.road.length && (generating ? " Your original terrain is saved." : " Generate around your existing road.")}</p>
       </div>
-      <div className={styles.stack}>
-        <div className={styles.row}>Scenery density
-          <NumberBox label="Scenery density" value={active.density} min={min} max={max} step={1} suffix="%"
-            set={density=>apply({...active,density})}/>
-        </div>
-        <Slider label="Adjust scenery density" min={min} max={max} value={active.density}
-          set={(density,live)=>apply({...active,density},live)}/>
-      </div>
-      <LayerControls design={active} apply={apply}/>
-      <div className={styles.row}>
-        <button className={styles.small} onClick={()=>apply({...active,seed:active.seed%DESIGN_LIMITS.seed[1]+1})}>
-          <Icon name="cycle" size={14}/>Shuffle scenery</button>
-        <span className={styles.metrics}>Variation {active.seed}</span>
-      </div>
-    </> : <p className={styles.note}>Choose a design, then keep your terrain or generate a landscape around your road.</p>}
+      <SceneryControls design={active} apply={apply}/>
+    </> : <p className={styles.note}>{model.road.length
+      ? "Choose a design, then keep your terrain or generate a landscape around your road."
+      : "Choose a design before or after generating your layout."}</p>}
   </section>;
 }
 
@@ -312,11 +264,12 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div className={styles.row}>
       <Seg choices={workspaces} value={workspace} className={styles.steps}
         tabs={{label:"Track Studio tools",buttonPrefix:"studio-tab-",panelPrefix:"studio-tools-"}}
-        disabledChoice={model.road.length ? undefined : ["design","fast"]}
+        disabledChoice={model.road.length ? undefined : "design"}
         onChoose={model.switchMode}/>
     </div>
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+workspace}
       aria-labelledby={"studio-tab-"+workspace}>
+    <TrackGenerator model={model}/>
     {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><BrushControls model={model}/><TerrainControls model={model}/></> : <>
     <TrackGroup model={model}/>
     <StartGroup model={model}/>

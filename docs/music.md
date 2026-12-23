@@ -73,6 +73,11 @@ same file at build time. The browser never has to request a recipe for a world s
   select the hardware. `structures` at the catalogue root defines which types need spans and which shells they
   bend. Both generators use the same minimum radius, bay limits and clearances. Studio fits its own short pit
   apron and preserves the author's centreline, banking, profile and endpoints.
+- A world's `structures.crossings` lists Studio models that span a market street. Give each a
+  separate `key` outside `layers` and a `halfOpening` measured from its centre to the inside of a
+  pier in metres. A gate stands at each end of the market. For a repeated roof, `repeat.from`
+  sets the first offset, `repeat.every` the interval and `repeat.leave` the end clearance, all in
+  metres. These models follow the Gates & signs switch.
 - `effects` lists trusted scripts, with an optional Song override for different assemblies. Only layout-derived
   numeric data travels in the named effect source. `modelEffects` gives socket motion and lamps in the units
   defined by `ui/src/studio/designEffects.ts`. Studio shares those transforms between preview, GLB and AC.
@@ -88,8 +93,10 @@ the pit to the available garage bays. The Editor Library exposes the full-size a
 gantries with both legs. All three use `songgpkit.finish_uv` to preserve the shade baked into the colour palette.
 
 To add a design using existing kits, add a world entry, select matching terrain and structure builders and
-reference the original assets. Add its Studio defaults to `LANDSCAPES` and select the relief and placement
-rules for generated terrain. New kinds of geometry or motion need their own builder support. Run
+reference the original assets. Add its Studio defaults to `LANDSCAPES` and select the relief builder.
+Studio applies the standard rules for each layer kind on both retained and generated terrain. Add a
+profile in `placement.ts` only for arrangements that need their own planner. New kinds of geometry or
+motion need their own builder support. Run
 `tools/check.py test_songdesign test_studio_scenery test_studio_effects`, the Studio tests and the UI build.
 The offline asset pack, application and browser bundle must come from the same catalogue.
 

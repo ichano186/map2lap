@@ -11,6 +11,26 @@ commit. Pointer moves preview a change against the layout at gesture start. Rele
 local draft under `map2lap.studio.layout.v1`. Cancel restores the last commit. Opening another file or starting a new
 layout can also be undone in the current session. Only the current draft survives a page reload.
 
+## Generated layouts
+
+`generateLayout.ts` builds an editable road locally from a variation number, a length in plan, a width and a choice of bends.
+The variation chooses a bend count within the style's range unless the author fixes the count. It starts with a few long
+legs and inserts new bends along them, reserving the grid straight and any crossing diagonals. Each turn becomes a circular
+arc tangent to the adjoining straights. The sum of straight and arc lengths determines the final scale. The 3D distance also
+includes the climb.
+
+A crossing reserves two straight, level passes. `reachOver` sizes the span and `bridgeOver` cuts the bridge or tunnel into
+the road as ordinary editable sections. A ramp with level ends needs 1.5 times the run of a constant slope at the same
+maximum grade. The remaining road takes the other hills. With insufficient run or a zero grade, the generator makes a
+route without a crossing. The generator also skips crossings for Ocean because the glass tube would intersect itself.
+
+Hill positions and heights use a separate random sequence. Changing the grade can change the layout when the ramps
+no longer fit. The grade lock for subsequent edits is independent.
+`TrackGenerator.tsx` previews that drawing without touching the draft. Accepting it calls `replace` once, including any chosen
+Fast Design. The saved file contains the resulting points, curves, height marks and design, so it remains editable across versions.
+
+## Views
+
 The 3D view has the camera control of the Editor. `studioCamera.ts` runs the Editor's own `navigation.ts`: the held wheel turns around
 the place under the pointer, a right drag carries the ground along, the wheel zooms to the pointer and WASD flies. Change a control
 there, for both. In the plan `useCameraKeys.ts` pans with WASD along its axes. Camera movement leaves history unchanged.
@@ -271,7 +291,8 @@ landscape beneath the drawing with five-metre contours.
 
 ## Fast Design
 
-Its own tab beside Design holds the song world, the terrain source, the density and the switches of its groups. Design keeps the runoff
+Fast Design can start with an empty layout. Its generator uses the selected design and keeps Fast Design open after creation.
+The tab beside Design holds the song world, the terrain source, scenery densities and group switches. Design keeps the runoff
 brush and the terrain controls, also those of a generated landscape. Both tabs show the same view, and only Design paints on it
 (`workspace` in `useStudio.ts`).
 
@@ -280,6 +301,14 @@ the roadside switch and an optional `hidden` list. Older layouts show all groups
 undo, draft storage, layout files and export. The centreline, profile, banking and terrain controls stay editable.
 Shuffling changes the scenery seed independently of the landscape.
 
+Scenery groups inherit `fastDesign.density`. An entry in `layerDensity` sets an absolute percentage from 0 to 200
+for that subject across designs, even if it matches the overall value. Hiding a group keeps its override.
+Resetting the overall density leaves overrides intact. **Link all** removes the overrides of the current
+design's groups in one edit, including hidden groups. Overrides for other subjects stay in place.
+Roadside structures follow the road and have visibility switches only. When the overall density changes with an
+override active, `densityBase` preserves the original placement recipe. It survives the last group reset so that
+other groups stay in place until the next overall density edit. Older layouts use their saved overall density.
+
 **Keep terrain** uses the manual `terrain` recipe, including for projects saved before terrain generation.
 **Generate terrain** is available for every design. `fastDesign.generated` holds the active world's settings
 and an enabled flag. `chooseWorld` carries the mode across a switch and keeps the other recipes once each in
@@ -287,6 +316,15 @@ and an enabled flag. `chooseWorld` carries the mode across a switch and keeps th
 the manual terrain. Removing the design also leaves that recipe intact. The browser rebuilds the landscape
 from the road edges, including any pit apron, without changing the layout, elevation keys or banking.
 
+- `placement.ts` fits the selected design to the finished ground in both terrain modes. The default
+  rules give new catalogue layers street fronts and clustered houses, woodland and clearings,
+  grazing groups, embedded rocks, airborne objects and roadside props. A profile lists the layers
+  it shares with these rules and supplies a planner for its own arrangements. Each model belongs to one
+  planner. A special arrangement such as the souk owns its stalls and fountains.
+- `terrainSkin.ts` selects the soil by design even on manual hills. On an opened track, `scenery.ts`
+  samples the original triangles at each root and checks existing buildings and water. A design
+  can grow its forest on dry ground without adding a sea or boats. Generated terrain can also
+  supply a coast, bay, deck and automatic verges.
 - `alpine.ts` adapts the Song Route mountainside and Alpine relief to the Studio mesh. A coarse height field
   interpolates the authored road levels. Meadows extend to 120 m, then ridges, erosion channels and limestone
   steps rise beyond them. The default margin is 600 m. The seeded fields use world coordinates and the grid
@@ -346,7 +384,9 @@ from the road edges, including any pit apron, without changing the layout, eleva
   along the road and spruce groves up to the tree line.
   `planetScenery.ts` and `oceanScenery.ts` check distance bands against the nearest part of the layout.
   A fish school shares a heading and clears the highest terrain or road under it as a group.
-  Manual terrain retains its original placement rules.
+  `streetCrossings.ts` shares market entrances with the shop rows. A gate or shade follows the
+  centreline and bank, spanning the wider of the two verges. Both piers need ground clear of
+  other roads, structures and railings. A blind bend or missing footing leaves an open street.
 - [Shared designs](music.md#shared-designs) supply both choosers, kit roles, dimensions and spacing.
   The UI build and dev server run `tools/studio_rules.py` before bundling. It reads the Song construction
   dimensions, Jungle habitat predicates and Ocean planting order, and measures lamp and sign positions
@@ -367,6 +407,11 @@ from the road edges, including any pit apron, without changing the layout, eleva
   follow both banked edges. Buildings need a supported footprint, with deeper foundations for hillside houses
   and a concrete base for City. The Editor's 3D memory setting is shared with Studio.
   The placement budget reserves room for the pavement, terrain and each distinct full-size surface scan.
+  Groups use the original placements up to the base density. Higher settings draw from a second sequence
+  that shares the first set of reservations. Each anchor has a repeatable threshold, shared by all parts of an
+  assembly. Reducing one group leaves the other positions and quotas intact. The available ground and memory
+  bound the number of additions. The terrain worker caches the current plots for repeated slider edits.
+  AC and Blender regenerate the same selection from the saved recipe.
 - The UI build runs `tools/studio_scenery.py --export` once and keeps the result in `cache/studio-scenery` with a hash of every file that
   it read. It exports again only after one of them changed. The preview and export workers share a compressed
   model catalogue and a separate collection of original-size WebP sheets. Both use the Library's asset and paint
