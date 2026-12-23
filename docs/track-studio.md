@@ -254,6 +254,15 @@ and an enabled flag. `chooseWorld` carries the mode across a switch and keeps th
 the manual terrain. Removing the design also leaves that recipe intact. The browser rebuilds the landscape
 from the road edges, including any pit apron, without changing the layout, elevation keys or banking.
 
+- `placement.ts` fits the selected design to the finished ground in both terrain modes. The default
+  rules give new catalogue layers street fronts and clustered houses, woodland and clearings,
+  grazing groups, embedded rocks, airborne objects and roadside props. A profile lists the layers
+  it shares with these rules and supplies a planner for its own arrangements. Each model gets one
+  placement pass. A special arrangement such as the souk owns its stalls and fountains.
+- `terrainSkin.ts` selects the soil by design even on manual hills. On an opened track, `scenery.ts`
+  samples the original triangles at each root and checks existing buildings and water. A design
+  can grow its forest on dry ground without adding a sea or boats. Generated terrain can also
+  supply a coast, bay, deck and automatic verges.
 - `alpine.ts` adapts the Song Route mountainside and Alpine relief to the Studio mesh. A coarse height field
   interpolates the authored road levels. Meadows extend to 120 m, then ridges, erosion channels and limestone
   steps rise beyond them. The default margin is 600 m. The seeded fields use world coordinates and the grid
@@ -313,7 +322,9 @@ from the road edges, including any pit apron, without changing the layout, eleva
   along the road and spruce groves up to the tree line.
   `planetScenery.ts` and `oceanScenery.ts` check distance bands against the nearest part of the layout.
   A fish school shares a heading and clears the highest terrain or road under it as a group.
-  Manual terrain retains its original placement rules.
+  `streetCrossings.ts` shares market entrances with the shop rows. A gate or shade follows the
+  centreline and bank, spanning the wider of the two verges. Both piers need ground clear of
+  other roads, structures and railings. A blind bend or missing footing leaves an open street.
 - [Shared designs](music.md#shared-designs) supply both choosers, kit roles, dimensions and spacing.
   The UI build and dev server run `tools/studio_rules.py` before bundling. It reads the Song construction
   dimensions, Jungle habitat predicates and Ocean planting order, and measures lamp and sign positions

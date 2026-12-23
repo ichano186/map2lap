@@ -59,14 +59,14 @@ function pitLane(course:Sites["course"],kit:Kit,tile?:RoadTile):Mesh[] {
 }
 
 /** Everything that a design places on the ground, one mesh per model with all its places. Pure. */
-function placed(sites:Sites,land:Ground,design:FastDesign|undefined,kit:Kit,memoryGb:number,format:Format,space=false) {
+function placed(sites:Sites,land:Ground,design:FastDesign|undefined,kit:Kit,memoryGb:number,format:Format) {
   const skin=design && kit.ground?.[design.world], tile=design && kit.roads?.[design.world];
   const items=design ? scenery(sites,land,design,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [];
   const {batches,count}=packScenery(items,kit.models), guards=format==="ac" ? items.filter(p=>p.guard) : [];
   const meshes=batches.map(({key,matrices,cells}):Mesh=>{
     const parts=modelParts(kit,key,format);
-    if (format==="ac" && space && key.startsWith("orbit/")) {
-      // These landmarks live outside the deck. A small rock at the edge of a
+    if (format==="ac" && key.startsWith("orbit/")) {
+      // These landmarks can lie far beyond the terrain. A small rock at the edge of a
       // kilometre-wide belt would never load at its normal prop draw distance.
       for (const cell of cells) {
         const {d,h}=sites.nearest(cell.x,cell.z);
@@ -105,7 +105,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const deck=roadMesh(surface,Infinity,tile?.metres);
   const skin=design && kit.ground?.[design.world];
   const sites=terrainSites(surface,settings.width,design), land=shapeTerrain(sites,settings,skin);
-  const {items,meshes:models,...rest}=placed(sites,land,design,kit,memoryGb,format,settings.form==="space");
+  const {items,meshes:models,...rest}=placed(sites,land,design,kit,memoryGb,format);
   const meshes:Mesh[]=[
     {name:"Road",parts:streetParts(deck,tile,sites.streets)},
     {name:"Terrain",parts:groundParts(land,sites.bounds,skin,format==="ac"),

@@ -81,7 +81,8 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   const {course,generated,driving,roadField,groundField,deckField,tubeField,site}=edgeSite(surface,design,whole);
   const {open,guide,beside,bridge,tunnel,off}=driving;
   const space=generated?.form==="space";
-  const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
+  // These gaps also separate the houses and lamp posts on an existing hillside.
+  const forest=design?.world==="favelas" ? forestZones(guide,open,generated?.seed ?? 1,course?.pit) : [];
   const coast=generated && coastline(generated.form,guide,driving.points,open);
   const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit)
     : generated && (generated.form==="norway" || generated.form==="redwood" || generated.form==="grandprix") ? regionalPaving(guide,generated.seed,generated.form)
@@ -91,10 +92,13 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   const automatic=generated && course,hidden=design?.hidden?.includes("edges");
   const rails=!!automatic && (hidden || !walled(design!.world));
   const paint=surface.paint?.length ? areaField(surface.paint) : undefined,painted=paint && ((x:number,z:number)=>paint(x,z).d<0);
-  const sockets=automatic ? vergePlan(course,driving.points,groundField,forest,{beside,bridge,tunnel,deck:deckField,tube:tubeField,rails,painted,auto:true}) : undefined;
-  // Entered edges and the shoulders of bridges and tunnels are part of the road. They stay without a design and when its own edges are hidden.
-  const authored=()=>(beside || off) && vergePlan(site,driving.points,groundField,forest,{beside,bridge,tunnel,deck:deckField,tube:tubeField,rails,painted});
-  const verges=sockets && !hidden ? sockets : authored();
+  const options={beside,bridge,tunnel,deck:deckField,tube:tubeField,rails,painted};
+  const fitted=automatic && vergePlan(course,driving.points,groundField,forest,{...options,auto:true});
+  // Only actual strips move the triangulation boundary. On a bare road the
+  // same rows still locate lamps and rail panels just beyond the pavement.
+  const authored=()=>vergePlan(site,driving.points,groundField,forest,options);
+  const verges=fitted && !hidden ? fitted : (beside || off) && authored();
+  const sockets=fitted ?? (course ? verges ?? authored() : undefined);
   // Triangulate up to the outside of the runoff. Placement and clearance
   // still refer to the actual edge of the road or the pit apron.
   const points=verges?.outer ?? driving.points;
@@ -264,7 +268,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     (x:number,z:number,blend?:boolean)=>{ const at=field(x,z,blend); return {...at,d:Math.min(at.d,paint(x,z).d)}; } : field;
   const levelled=surface.paint?.filter(a=>!a.drape),level=levelled?.length ? areaField(levelled) : undefined;
   const banks=level && Float32Array.from(distances,(d,i)=>d>0 ? Math.max(0,Math.min(d,level(coords[2*i],coords[2*i+1]).d)) : d);
-  return {width,course,nearest:apart(clear),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,bridge,tunnel,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
+  return {width,world:design?.world,course,nearest:apart(clear),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,bridge,tunnel,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
     coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }
@@ -307,7 +311,7 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
     const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(sites.outerStart*3)) : [];
     verges.push(...bridgeShells(sites),...tunnelShells(sites));
     const ground=liftPaint(land,sites,skin);
-    return {...land,...ground.land,verges:[...verges,...ground.meshes],bay:undefined,sea:undefined};
+    return {...land,...ground.land,verges:[...verges,...ground.meshes],bay:undefined,sea:undefined,seed:settings.seed};
   }
   const bay=settings.relief>0 ? sites.bay : undefined;
   const {coords,edgeHeight,base,distances,triangles,rim,bedStart,outerStart,banks}=sites;
@@ -348,9 +352,9 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   const land=skin?.cliff ? carveCliffs(top,settings.seed) : top;
   // Sample the finished triangles once. Farms, trees, the renderer and both exporters
   // read the very same surface and meadow, rock, scree and forest proportions.
-  const normal=skin || sites.grid ? normals(land.positions,land.triangles.subarray(0,land.bedStart)) : undefined;
-  const weights=normal && (earth || skin?.layers.length===4) ? layerWeights(land,normal,settings.seed,crest,
-    earth) : undefined;
+  const biome=earth ?? (sites.world && isEarth(sites.world) ? sites.world : undefined);
+  const normal=skin || sites.grid || biome ? normals(land.positions,land.triangles.subarray(0,land.bedStart)) : undefined;
+  const weights=normal && (biome || skin?.layers.length===4) ? layerWeights(land,normal,settings.seed,crest,biome) : undefined;
   const tint=normal && "enabled" in settings && skin?.layers.length===1 ? planetColours(land,normal,settings) : undefined;
   const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(outerStart*3),skin) : [];
   verges.push(...bridgeShells(sites,land),...tunnelShells(sites));
@@ -360,5 +364,5 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   if (waves) verges.push(waves);
   const ground=liftPaint(land,sites,skin);
   verges.push(...ground.meshes);
-  return {...land,...ground.land,normal,weights,tint,hull:undefined,verges,bay,sea};
+  return {...land,...ground.land,normal,weights,tint,hull:undefined,verges,bay,sea,seed:settings.seed};
 }

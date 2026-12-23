@@ -1,6 +1,6 @@
 import {rainforest,tijuca} from "../designCatalog";
 import {field} from "./alpine";
-import {coastalBank} from "./coast";
+import {coastalBank,coastalPlants} from "./coast";
 import {clamp} from "./curves";
 import {jungle} from "./jungleScenery";
 import {medinaTowns} from "./medinaScenery";
@@ -84,9 +84,14 @@ function city(scene:WorldScene) {
       if (d<near || d>settings.width) return true;
       const yaw=Math.PI/2*Math.round(p.yaw*2/Math.PI);
       const power=towers ? activity(scene,x,z) : 1;
-      if (roll()<coverage*power) {
+      // Even the quietest district has occasional taller apartment blocks.
+      // A short road may never enter the city centre.
+      if (roll()<coverage*(.25+.75*power)) {
         const pool=!towers ? keys : roll()<.1+.8*power ? heights.slice(-2) : heights.slice(0,2);
-        house(scene,pick(roll,pool),{x,z,yaw},towers ? .84+.32*roll() : .87+.2*roll());
+        // An existing slope can lose a corner of a wide podium. Try the
+        // small end of the same model's scale range before leaving a gap.
+        const key=pick(roll,pool),scale=towers ? .84+.32*roll() : .87+.2*roll();
+        if (!house(scene,key,{x,z,yaw},scale) && towers) house(scene,key,{x,z,yaw},.84);
       }
       return true;
     });
@@ -98,7 +103,7 @@ function gardens(scene:WorldScene) {
   const {settings,lanes,design,roll}=scene;
   const city=settings.form==="city";
   const {keys,spacing,scale}=SCENERY[settings.form].layers.find(l=>l.kind===(city ? "grove" : "stone"))!;
-  const reach=city ? 240 : 280;
+  const reach=Math.min(city ? 240 : 280,settings.width);
   // Urban planting shares its footprint with buildings, so count only the
   // open third of the blocks. A shrub in open sand gets the full surface.
   const count=Math.ceil((lanes[0].length+lanes[1].length)*reach/spacing**2*design.density/100/(city ? 3 : 1));
@@ -176,7 +181,7 @@ function understory(scene:WorldScene) {
     // storefronts resume beyond the same 30 m transition as the gutter.
     for (let s=zone.start+4;s<zone.end-4 && scene.left()>0;s+=4+4*roll()) {
       if (roll()>design.density/100) continue;
-      const at=s*lane.length/scene.sites.guide.at(-1)!.s;
+      const at=lane.station(s);
       const [role,low,high]=pick(roll,tijuca.understory),key=treeKey(role);
       const {size,bottom}=bank[key];
       plant(scene,key,lane.at(at,8+5*roll()),(low+(high-low)*roll())/(size[1]+bottom),.85);
@@ -200,10 +205,11 @@ function atlasSpecies(wet:number,roll:()=>number):[string,number,number] {
 
 /** Draw the original Song canopy on the land side, using the finished triangle
  * under each trunk. The last row of buildings and the sea stay clear. */
-export function coastalForest(scene:WorldScene,sea:number) {
+export function coastalForest(scene:WorldScene,sea?:number) {
   const {sites,design,ground,roll,reserve,add,bank}=scene;
-  const {plants}=sites.coast!.profile;
-  const amalfi=design.world==="amalfi",seaward=coastalBank(sites.coast!,scene.settings.seed);
+  const plants=coastalPlants(design.world);
+  const amalfi=design.world==="amalfi";
+  const seaward=sites.coast && sea!==undefined ? coastalBank(sites.coast,scene.settings.seed) : undefined;
   const coastalWeight=plants.reduce((sum,p)=>sum+p.shore,0);
   const {x0,x1,z0,z1}=sites.bounds;
   // Spacing of the macchia and jungle in songcostiera.trees and songkarst.trees.
@@ -214,10 +220,10 @@ export function coastalForest(scene:WorldScene,sea:number) {
     const row=Math.floor(i/nx),j=row%2 ? nz-(row+1)/2 : row/2;
     const x=x0+(i%nx+roll())*pitch,z=z0+(j+roll())*pitch;
     const h=ground(x,z,soil);
-    if (h===null || h<=sea+(amalfi ? 3 : 1) || soil.rock>=(amalfi ? .75 : .45)) continue;
+    if (h===null || sea!==undefined && h<=sea+(amalfi ? 3 : 1) || soil.rock>=(amalfi ? .75 : .45)) continue;
     const {d,row:station}=sites.nearest(x,z);
     if (d<=(amalfi ? 14 : 24)+pitch) continue;
-    const shore=seaward(x,z,station);
+    const shore=seaward?.(x,z,station);
     if (amalfi) {
       const drift=.25+.95*smooth(clamp((field(x,z,46,scene.settings.seed+19)-.32)/.3,0,1));
       if (d>=520 || roll()>drift*(1-.55*soil.rock)*(1-.78*smooth(clamp((d-120)/200,0,1)))) continue;

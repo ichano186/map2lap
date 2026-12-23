@@ -132,7 +132,7 @@ function glacier(x:number,z:number,flow:ReturnType<typeof wind>,seed:number) {
 }
 
 /** Keep the same low frequencies for the basin shape and for vegetation and mineral zones. Pure. */
-export function planetField({form,seed,scale}:GeneratedTerrain) {
+export function planetField({form,seed,scale}:Pick<GeneratedTerrain,"form"|"seed"|"scale">) {
   const stretch=LANDSCAPES[form].scale/scale,flow=wind(seed+30),a=angle(seed+31),b=angle(seed+32);
   return (x:number,z:number)=>{
     x*=stretch; z*=stretch;

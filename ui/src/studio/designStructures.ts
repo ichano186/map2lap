@@ -15,7 +15,7 @@ type Put=(key:string,f:Frame,options?:Mount)=>void;
 
 /** Preserve each Blender socket relative to its original assembly. All three axes follow the bank.
  * The ground objects run lengthwise with X forward, overhead kits with -Z forward. Pure. */
-function mount(key:string,f:Frame,bank:ModelSizes,{out=0,height=0,advance=0,along=false,reverse=false,
+export function mount(key:string,f:Frame,bank:ModelSizes,{out=0,height=0,advance=0,along=false,reverse=false,
                width=1,depth=1,vertical=1,anchor=false,mirror=false}:Mount):Placement {
   const sign=reverse ? -1 : 1;
   const x=(along ? f.forward : f.right).map(v=>v*width*sign);

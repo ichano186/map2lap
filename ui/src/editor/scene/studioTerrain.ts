@@ -234,7 +234,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   }
   function send(next:Request) {
     const {surface,opened,settings,memoryGb,design}=next;
-    const reuse=last && surface===last.surface && last.settings.width===settings.width &&
+    // The design also selects soil masks and forest clearings with Roadside off.
+    const reuse=last && last.design?.world===design?.world && surface===last.surface && last.settings.width===settings.width &&
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);

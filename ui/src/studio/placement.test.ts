@@ -1,0 +1,246 @@
+import {expect,test} from "bun:test";
+import {worldIds,worlds,type SongDesign} from "../designCatalog";
+import {setStructure} from "./bridges";
+import {roadAt} from "./designCourse";
+import {setEdge} from "./edges";
+import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
+import {openedGround} from "./import/placing";
+import {add,blank,patch,trace,type Layout} from "./layout";
+import {DEFAULT_TERRAIN,worldDefaults,type TerrainOptions} from "./landscape";
+import {profile} from "./profile";
+import {ribbon} from "./road";
+import {scenery,terrainSampler,type Placement} from "./scenery";
+import {worldModels,type ModelSizes} from "./sceneryCatalog";
+import {shapeTerrain,terrainSites} from "./terrain";
+import {markets} from "./vergePlan";
+
+const bank:ModelSizes={};
+for (const world of worldIds) for (const key of worldModels(world))
+  bank[key]={size:key.startsWith("streets:") ? [4,1,.4] : [5,8,4],bottom:-2};
+// Use the original dimensions where the test measures room between a
+// rail and a doorway, or fits both sides of a crossing.
+bank["halong_rail:halong"]={size:[4,.86,.41],bottom:0};
+bank["redwood:barrier"]={size:[4,.98,.41],bottom:-.12};
+bank["grandprix:rail"]={size:[4,1.7,.2846],bottom:-.6};
+bank["rail_panel"]={size:[4,.875,.31],bottom:-.02};
+bank["streets:morocco"]={size:[4,.878,.45],bottom:0};
+bank["medina:lantern"]={size:[.69,4.84,1.445],bottom:-.2};
+bank["souk:fountain"]={size:[5.98,2.22,5.98],bottom:0};
+bank["souk:flowers"]={size:[2.16,1.93,1.21],bottom:0};
+bank["halong_karst:needle"]={size:[30.93,88.59,29.75],bottom:-14.05};
+bank["halong_karst:stack"]={size:[46,111.53,50.47],bottom:-14.25};
+bank["halong_karst:fin"]={size:[71.97,76.02,28.79],bottom:-14.47};
+bank["medina:bab"]={size:[32.45,24.76,7.32],bottom:-5};
+bank["medina:pergola"]={size:[20.4,10.52,3.935],bottom:-2,origin:[0,0,1.6325]};
+const route=add(blank(),[0,800,1200,1600,2400].map(x=>({x,y:0})));
+const flat={...DEFAULT_TERRAIN,form:"flat" as const,width:180};
+const morocco:FastDesign={...DEFAULT_DESIGN,world:"morocco"};
+const portals=(items:Placement[])=>items.filter(p=>/^medina:(bab|pergola)$/.test(p.key));
+
+function street(plan:Layout,design:FastDesign,settings:TerrainOptions=flat) {
+  const path=trace(plan),surface=ribbon(plan,path,profile(plan,path));
+  const sites=terrainSites(surface,settings.width,design),mesh=shapeTerrain(sites,settings);
+  const items=scenery(sites,mesh,design,bank);
+  return {sites,mesh,items};
+}
+
+test("the same finished terrain and road get the same design in either terrain mode",()=>{
+  const plan=add(blank(),[{x:0,y:0},{x:620,y:0}]);
+  const changed:SongDesign[]=[];
+  for (const world of worldIds) {
+    const design={...DEFAULT_DESIGN,world,roadside:false};
+    const {sites,mesh,items}=street(plan,design);
+    const generated={...worldDefaults(world),width:sites.width};
+    const again=scenery(sites,mesh,{...design,generated},bank);
+    if (JSON.stringify(items)!==JSON.stringify(again)) changed.push(world);
+  }
+  expect(changed).toEqual([]);
+});
+
+test("Morocco on kept hills has distinct villages, date groves and open land between them",()=>{
+  const {items,sites,mesh}=street(route,morocco,{...DEFAULT_TERRAIN,width:400});
+  const keeps=items.filter(p=>p.key==="medina:kasbah");
+  const huts=items.filter(p=>p.key.startsWith("medina:adobe"));
+  // The four individual corner towers are already part of each kasbah.
+  expect(items.some(p=>p.key.startsWith("medina:tower"))).toBe(false);
+  expect(keeps.length).toBeGreaterThan(0);
+  expect(huts.length).toBeGreaterThan(10);
+  expect(huts.every(p=>keeps.some(q=>Math.hypot(p.x-q.x,p.z-q.z)<100))).toBe(true);
+  const palms=items.filter(p=>p.key.startsWith("tree/atlas_date"));
+  expect(palms.length).toBeGreaterThan(40);
+  // A second grove between markets breaks up long stretches of open sand.
+  expect(palms.filter(p=>p.x>1550 && p.x<2100 && Math.abs(p.z)<45).length).toBeGreaterThan(10);
+  expect(palms.some(p=>sites.nearest(p.x,p.z).d>55)).toBe(true);
+  expect(items.some(p=>p.key==="tree/olive")).toBe(true);
+  expect(items.some(p=>p.key==="rainforest:palm" || p.key==="medina:boat")).toBe(false);
+  expect(mesh.bay).toBeUndefined();
+  expect(sites.verges).toBeUndefined();
+});
+
+test("market gates and shade span the banked road and its wider entered verge in either mode",()=>{
+  let plan=setEdge({...route,width:16},1,"left",{surface:"gravel",width:6});
+  for (let i=0;i<plan.nodes.length;i++) plan=patch(plan,i,{bank:4});
+  for (const generated of [undefined,{...worldDefaults("morocco"),width:300}]) {
+    const design={...morocco,generated};
+    const {sites,items}=street(plan,design,generated ?? flat);
+    const spans=portals(items),{start,end}=markets(2400)[0];
+    const gates=spans.filter(p=>p.key==="medina:bab");
+    expect(gates.map(p=>Math.round(p.x)).sort((a,b)=>a-b)).toEqual([start,end]);
+    expect(spans.length).toBeGreaterThan(3);
+    for (const p of spans) {
+      const f=roadAt(sites.guide,p.x),m=p.pose!;
+      expect(p.z).toBeCloseTo(f.z);
+      expect(p.h).toBeCloseTo(f.h);
+      expect(p.layer).toBe("gates");
+      const stretch=Math.hypot(m[0],m[1],m[2]);
+      expect(m[1]/stretch).toBeCloseTo(f.right[1]);
+      const opening=stretch*(p.key==="medina:bab" ? 8.8 : 9.5);
+      const rim=sites.verges!.rows[2*f.row].rim;
+      expect(opening).toBeGreaterThan(f.half+rim);
+    }
+    expect(portals(street(plan,{...design,hidden:["gates"]},generated ?? flat).items)).toEqual([]);
+    expect(portals(street(plan,{...design,roadside:false},generated ?? flat).items)).toEqual([]);
+  }
+});
+
+test("a bridge, tunnel or existing building leaves no room for a market crossing",()=>{
+  for (const kind of ["bridge","tunnel"] as const) {
+    const {items}=street(setStructure(route,1,kind),morocco);
+    const spans=portals(items);
+    expect(spans.some(p=>p.x>1220)).toBe(true);
+    expect(spans.some(p=>p.x>=800 && p.x<=1200)).toBe(false);
+  }
+  const {sites,mesh}=street(route,morocco);
+  const opened=openedGround(sites,{positions:mesh.positions,triangles:mesh.triangles,
+    taken:new Float32Array([840,10,30,6,1,0]),water:{positions:new Float32Array(),triangles:new Uint32Array()}});
+  const items=scenery(sites,opened,morocco,bank);
+  expect(portals(items).some(p=>Math.abs(p.x-840)<25)).toBe(false);
+  expect(portals(items).some(p=>p.x>1500)).toBe(true);
+  expect(items.some(p=>p.key.startsWith("tree/atlas_date") && sites.nearest(p.x,p.z).d>55)).toBe(true);
+});
+
+test("coastal forests and Rio clearings also follow a dry road with no generated relief",()=>{
+  const {items,mesh}=street(route,{...DEFAULT_DESIGN,world:"halong"});
+  expect(mesh.sea).toBeUndefined();
+  expect(items.some(p=>p.key.startsWith("halong:junk"))).toBe(false);
+  expect(items.some(p=>p.key==="tree/halong_bamboo")).toBe(true);
+  const rio=street(route,{...DEFAULT_DESIGN,world:"favelas"});
+  expect(rio.sites.forest.length).toBeGreaterThan(0);
+  for (const {start,end} of rio.sites.forest) {
+    const edge=rio.items.filter(p=>start<p.x && p.x<end && Math.abs(p.z)<20);
+    expect(edge.some(p=>p.layer==="buildings" || p.layer==="lights")).toBe(false);
+  }
+});
+
+test("the ordinary grove layer plants groups beyond the mown Grand Prix verge",()=>{
+  const {items,sites}=street(route,{...DEFAULT_DESIGN,world:"grandprix",roadside:false});
+  const trees=items.filter(p=>p.layer==="vegetation");
+  expect(trees.length).toBeGreaterThan(100);
+  expect(trees.every(p=>sites.nearest(p.x,p.z).d>=28)).toBe(true);
+  // One stretch is woodland while another is open at the same distance from the road.
+  const lots=Array.from({length:24},(_,i)=>trees.filter(p=>p.x>=100*i && p.x<100*(i+1) && p.z>55 && p.z<130).length);
+  expect(Math.min(...lots)).toBeLessThan(5);
+  expect(Math.max(...lots)).toBeGreaterThan(35);
+});
+
+test("roadside equipment follows the selected design on a kept route without adding its automatic edges",()=>{
+  const {items,sites,mesh}=street(route,{...DEFAULT_DESIGN,world:"city",density:0});
+  expect(sites.verges).toBeUndefined();
+  expect(mesh.verges).toEqual([]);
+  const rails=items.filter(p=>p.guard),lights=items.filter(p=>p.key==="sodium");
+  expect(rails.length).toBeGreaterThan(50);
+  expect(lights.length).toBeGreaterThan(10);
+  expect(lights.every(p=>p.layer==="lights" && Math.abs(Math.sin(p.yaw))>.99)).toBe(true);
+  expect(rails.every(p=>sites.road(p.x,p.z).d>.5)).toBe(true);
+});
+
+test("standard street fronts follow the outside of an entered strip and keep out of the gaps between towns",()=>{
+  let plan=route;
+  for (let i=0;i<plan.nodes.length-1;i++) plan=setEdge(plan,i,"both",{width:18,surface:"gravel"});
+  const {items,sites}=street(plan,{...DEFAULT_DESIGN,world:"halong"});
+  const shops=items.filter(p=>/^halong:(tube|merchant)/.test(p.key));
+  const {start,end}=markets(2400)[0];
+  expect(shops.length).toBeGreaterThan(20);
+  expect(shops.every(p=>p.x>=start && p.x<=end && sites.nearest(p.x,p.z).d>=20)).toBe(true);
+  expect(shops.every(p=>Math.sign(p.z)===Math.sign(Math.cos(p.yaw)))).toBe(true);
+});
+
+test("retained hills stay below the moving Space scenery",()=>{
+  const {items,mesh}=street(route,{...DEFAULT_DESIGN,world:"space",roadside:false},{...DEFAULT_TERRAIN,width:500});
+  const ground=terrainSampler(mesh),above=items.filter(p=>ground(p.x,p.z)!==null);
+  expect(above.length).toBeGreaterThan(10);
+  expect(above.every(p=>p.h+bank[p.key].bottom*p.scale>ground(p.x,p.z)!)).toBe(true);
+});
+
+test("a drive-through redwood can span a road with fitted rails and keeps its roots off bridges",()=>{
+  const {items,sites}=street(setStructure(route,1,"bridge"),{...DEFAULT_DESIGN,world:"redwood"});
+  const arch=items.find(p=>p.key.startsWith("redwood:arch"));
+  expect(arch).toBeDefined();
+  expect(sites.course!.blocked!(arch!.x,arch!.z)).toBe(false);
+  expect(items.some(p=>p.key==="tree/redwood_crown" && p.x===arch!.x && p.z===arch!.z)).toBe(true);
+});
+
+test("lanterns, flowers and fountains belong to the market instead of the open road",()=>{
+  const {start,end}=markets(2400)[0];
+  const {items}=street(route,morocco);
+  for (const key of ["medina:lantern","souk:flowers","souk:fountain"]) {
+    const group=items.filter(p=>p.key===key);
+    expect(group.length).toBeGreaterThan(0);
+    expect(group.every(p=>p.x>start && p.x<end)).toBe(true);
+  }
+  expect(items.some(p=>p.key==="medina:waystone" && p.x<start)).toBe(true);
+});
+
+test("on bare ground the opening also clears the outside of each fitted guard",()=>{
+  const {items}=street(route,morocco);
+  const gates=portals(items);
+  expect(gates.length).toBeGreaterThan(2);
+  for (const gate of gates) {
+    const guards=items.filter(p=>p.guard && Math.abs(p.x-gate.x)<3);
+    expect(guards.length).toBeGreaterThan(0);
+    const opening=Math.hypot(...gate.pose!.slice(0,3))*(gate.key==="medina:bab" ? 8.8 : 9.5);
+    for (const p of guards) expect(opening).toBeGreaterThan(Math.abs(p.z)+p.guard!.a.half);
+  }
+});
+
+test("limestone formations reach the low side of the slope on retained hills",()=>{
+  const {items,mesh}=street(route,{...DEFAULT_DESIGN,world:"halong"},{...DEFAULT_TERRAIN,width:230,relief:90});
+  const ground=terrainSampler(mesh),rocks=items.filter(p=>p.key.startsWith("halong_karst:"));
+  expect(rocks.length).toBeGreaterThan(5);
+  for (const {key,x,z,h,scale,yaw} of rocks) {
+    const {size:[w,,d],bottom}=bank[key],c=Math.cos(yaw),s=Math.sin(yaw);
+    for (const u of [-w/2,w/2]) for (const v of [-d/2,d/2]) {
+      const foot=ground(x+scale*(u*c+v*s),z+scale*(v*c-u*s));
+      expect(h+bottom*scale).toBeLessThanOrEqual(foot!+.001);
+    }
+  }
+});
+
+test("a grove in a new single-texture design still has stands of trees and open ground",()=>{
+  const world=worlds.grandprix,original=world.group;
+  // Exercise the default layer with a kit that has no four-channel ground mask.
+  try {
+    world.group="Space";
+    const {items,mesh}=street(route,{...DEFAULT_DESIGN,world:"grandprix",roadside:false});
+    expect(mesh.weights).toBeUndefined();
+    const trees=items.filter(p=>p.layer==="vegetation");
+    expect(trees.length).toBeGreaterThan(100);
+    const lots=Array.from({length:24},(_,i)=>trees.filter(p=>p.x>=100*i && p.x<100*(i+1) && p.z>55 && p.z<130).length);
+    expect(Math.max(...lots)-Math.min(...lots)).toBeGreaterThan(30);
+  } finally { world.group=original; }
+});
+
+test("standard street fronts use the foundation selected by the kit",()=>{
+  const terrain=worlds.halong.terrain;
+  const before=terrain.foundations;
+  try {
+    terrain.foundations="concrete";
+    const {items}=street(route,{...DEFAULT_DESIGN,world:"halong"},DEFAULT_TERRAIN);
+    const buildings=items.filter(p=>p.layer==="buildings" && p.foundation);
+    expect(buildings.length).toBeGreaterThan(0);
+    expect(buildings.every(p=>p.foundation!<=8.3)).toBe(true);
+  } finally {
+    if (before===undefined) delete terrain.foundations;
+    else terrain.foundations=before;
+  }
+});

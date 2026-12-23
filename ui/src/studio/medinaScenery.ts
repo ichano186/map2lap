@@ -5,6 +5,9 @@ import {frontage,house,pick,plant,quota,range,type Site,type WorldScene} from ".
 
 type Lane=WorldScene["lanes"][number];
 
+// These props occupy bays in the souk, including the gardens between shops.
+export const marketFittings=new Set([...medina.stalls.map(k=>"souk:"+k),"souk:flowers","souk:fountain","medina:lantern"]);
+
 /** A pair of narrow stalls shares one 11.6 m shop bay. Check the corners on the
  * actual path, especially on the inside of a tight bend or at an apron taper. */
 function stalls(scene:WorldScene,{x,z,yaw}:Site) {
@@ -38,16 +41,23 @@ function market(scene:WorldScene,lane:Lane,start:number,end:number,cool:boolean)
     const foot=frontage(lane,s,11.6,0);
     if (!foot) continue;
     const {x,z,yaw}=foot;
-    const at=(d:number)=>({x:x+Math.sin(yaw)*d,z:z+Math.cos(yaw)*d,yaw});
+    const c=Math.cos(yaw),sn=Math.sin(yaw);
+    const at=(d:number,along=0)=>({x:x+sn*d+c*along,z:z+c*d-sn*along,yaw});
+    if (i%3===0) house(scene,"medina:lantern",at(2.9,-4.1));
     if (i%13===6 || i%13===7) {
-      const key=i%13===6 ? "tree/atlas_date" : "tree/atlas_dateb";
-      plant(scene,key,at(10),.8+.28*roll(),.32);
+      // The 5.26 m basin takes a grade of at most 4.5% across its plinth.
+      // A sloping garden gets a date palm instead, as in songmorocco.
+      if (i%13!==6 || !house(scene,"souk:fountain",at(5.8),.88,.24)) {
+        const key=i%13===6 ? "tree/atlas_date" : "tree/atlas_dateb";
+        plant(scene,key,at(10),.8+.28*roll(),.32);
+      }
     } else {
       const key=pick(roll,keys.filter(k=>!recent.includes(k)));
       if (house(scene,key,at(7+bank[key].size[2]/2))) {
         recent.push(key);
         if (recent.length>5) recent.shift();
         if (i%11>=2 && i%11<=6 || i%11===9) stalls(scene,foot);
+        else house(scene,"souk:flowers",at(3.8),1,.16);
       }
     }
     const back=i%9===0 ? "medina:riad" : pick(roll,keys);
@@ -55,11 +65,17 @@ function market(scene:WorldScene,lane:Lane,start:number,end:number,cool:boolean)
   }
 }
 
-/** Leave views of the rock and sand between towns. The five rows of date
- * palms and olives are concentrated on the 170 m approach to the market. */
-function grove(scene:WorldScene,lane:Lane,start:number,end:number) {
-  const {roll,design}=scene;
-  for (let s=start+3;s<end-3 && scene.left()>0;s+=6) {
+/** Five staggered rows of date palms and olive trees near the approach
+ * and in a separate 320 m grove each 1.62 km, as in songmorocco._groves. */
+function groves(scene:WorldScene,lane:Lane,side:number,zones:ReturnType<typeof markets>) {
+  const {roll,design,sites}=scene,pit=sites.course?.pit;
+  let zone=0;
+  for (let s=3;s<lane.length-3 && scene.left()>0;s+=6) {
+    const {at}=lane.at(s,0);
+    if (side && pit && at>=pit.start && at<=pit.end) continue;
+    while (zone<zones.length && at>zones[zone].end+15) zone++;
+    const ahead=(zones[zone]?.start ?? Infinity)-at;
+    if (ahead<15 || ahead>170 && (at+(side ? 115 : -115)+1620)%1620>=320) continue;
     for (const d of [7,12,18,26,34]) {
       if (scene.left()<=0 || roll()>.79*design.density/100) continue;
       const p=lane.at(s+4*roll()-2,d+3*roll()-1.5);
@@ -69,8 +85,8 @@ function grove(scene:WorldScene,lane:Lane,start:number,end:number) {
   }
 }
 
-const towers=SCENERY.morocco.layers.find(l=>l.keys.includes("medina:adobe0"))!.keys
-  .filter(k=>/^medina:(adobe|tower)/.test(k));
+const homes=SCENERY.morocco.layers.find(l=>l.kind==="building" && l.keys.includes("medina:adobe0"))!.keys
+  .filter(k=>k.startsWith("medina:adobe"));
 
 /** Look for a high buildable kasbah, then step rows of adobe homes down its bench. */
 function village(scene:WorldScene,lane:Lane,s:number) {
@@ -86,49 +102,52 @@ function village(scene:WorldScene,lane:Lane,s:number) {
   const top=candidates.find(({p})=>house(scene,"medina:kasbah",p));
   if (!top) return;
   const {x,z,yaw}=top.p,c=Math.cos(yaw),sn=Math.sin(yaw);
+  // Stagger the 13 m house bays down the slope. Taper the outer rows
+  // around a common centre so each hillside keeps its own open corners.
+  const centre=2*roll()-1;
   for (let j=-6;j<=2;j++) for (let i=-4;i<=4;i++) {
-    if (roll()<.13+.07*Math.abs(i)) continue;
-    const a=i*13+6*(j%2),b=j*12+2*roll()-1;
-    const p={x:x+c*a+sn*b,z:z-sn*a+c*b,yaw};
+    const edge=Math.hypot(i-centre,(j+2)*.9)/5;
+    if (roll()<.1+.8*edge**3) continue;
+    const a=i*13+6*(j%2)+3*roll()-1.5,b=j*12+3*roll()-1.5;
+    const p={x:x+c*a+sn*b,z:z-sn*a+c*b,yaw:yaw+.24*(roll()-.5)};
     if (scene.sites.nearest(p.x,p.z).d<26) continue;
-    house(scene,pick(roll,towers),p,.78+.3*roll());
+    house(scene,pick(roll,homes),p,.78+.3*roll());
   }
 }
 
-/** Seat a mosque and gateway by each market. Above the valley a keep overlooks
- * each quarter, with an isolated village in the longer gaps between them. */
-function atlas(scene:WorldScene,count:number) {
+/** Seat a mosque on one bank of each market. Above the valley a keep
+ * overlooks each quarter, with isolated villages in the longer gaps. */
+function atlas(scene:WorldScene,zones:ReturnType<typeof markets>) {
   const {lanes,design,roll}=scene;
   for (const [side,lane] of lanes.entries()) {
-    const span=lane.length/count;
-    for (let i=0;i<count && scene.left()>0;i++) {
-      const centre=(i+.5)*span;
-      const key=(i+side)%2 ? "medina:bab" : "medina:mosque";
-      if (roll()<=design.density/100) {
+    for (const [i,{start,end}] of zones.entries()) {
+      if (scene.left()<=0) break;
+      const centre=lane.station((start+end)/2);
+      if ((i+side)%2===0 && roll()<=design.density/100) {
         for (const offset of [0,-65,65]) {
           const s=centre+offset;
-          if (s>=0 && s<=lane.length && house(scene,key,lane.at(s,52))) break;
+          if (s>=0 && s<=lane.length && house(scene,"medina:mosque",lane.at(s,52))) break;
         }
       }
       village(scene,lane,centre);
       // A desert settlement fits if each adjacent market leaves about 150 m open.
-      if ((i+side)%2===0 && span>1020 && i+1<count) village(scene,lane,(i+1)*span);
+      const next=zones[i+1];
+      if ((i+side)%2===0 && next && next.start-end>300) village(scene,lane,lane.station(next.approach));
     }
   }
 }
 
-/** Use the Song proportions on a hand-drawn layout. Place corresponding markets
- * on both banks, then grow isolated groves and the higher hillside villages. */
+/** Align stalls and palm groves with the same market entrances as the gates.
+ * The left and right sides of a curve have different lengths. */
 export function medinaTowns(scene:WorldScene) {
-  const {lanes}=scene,shops=quota(scene,.22);
-  const count=Math.max(1,Math.round((lanes[0].length+lanes[1].length)/2/1620));
+  const {lanes,sites}=scene,shops=quota(scene,.22);
+  const zones=markets(sites.guide.at(-1)!.s);
   for (const [side,lane] of lanes.entries()) {
-    const zones=markets(lane.length,count);
-    for (let i=0;i<count && shops.left()>0;i++) {
-      const {start,end,approach}=zones[i];
-      market(shops,lane,start,end,(i+side)%2===1);
-      grove(shops,lane,Math.max(approach,start-170),start-12);
+    for (const [i,{start,end}] of zones.entries()) {
+      if (shops.left()<=0) break;
+      market(shops,lane,lane.station(start),lane.station(end),(i+side)%2===1);
     }
+    groves(shops,lane,side,zones);
   }
-  atlas(quota(scene,.35),count);
+  atlas(quota(scene,.35),zones);
 }

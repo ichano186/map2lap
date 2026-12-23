@@ -42,6 +42,7 @@ export function modelLayers(world:SongDesign) {
   for (const key of railOptions(world).flat()) models.set(key,"barriers");
   if (world==="touge" || world==="grandprix") for (const key of worlds[world].structures.models!) models.set(key,"barriers");
   if (world==="grandprix") for (const key of gates[worlds[world].gate].models) models.set(key,"gates");
+  for (const {key} of worlds[world].structures.crossings ?? []) models.set(key,"gates");
   const lamp=SCENERY[world].lamp;
   if (lamp) models.set(lamp,"lights");
   return models;

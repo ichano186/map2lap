@@ -9,6 +9,11 @@ type Scatter={kind:Kind;spacing:number;scale?:number} & (
   {models:string[];runoff?:never} | {runoff:Record<string,[count:number,subject:DesignLayer]>;models?:never}
 );
 type Structure=keyof typeof catalog.structures;
+export interface StreetCrossing {
+  key:string;
+  halfOpening:number;
+  repeat?:{from:number;every:number;leave:number};
+}
 interface Recipe {
   name:string;
   group:string;
@@ -24,7 +29,7 @@ interface Recipe {
   gate:keyof typeof catalog.gates;
   pit:keyof typeof catalog.pits;
   stand?:string;
-  structures:{type:Structure;models?:string[];lamps?:string[];encounter?:number;
+  structures:{type:Structure;models?:string[];lamps?:string[];encounter?:number;crossings?:StreetCrossing[];
     crowns?:string[];roofs?:string[];equipment?:string[]};
   herd?:{min:number;max:number;maxSlope:number};
   assemblies?:Record<string,string[]>;

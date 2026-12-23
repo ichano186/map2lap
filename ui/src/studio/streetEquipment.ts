@@ -11,6 +11,9 @@ import rules from "./songRules.json";
 import type {GroundPoint} from "./terrainField";
 import {atRow,type VergeRow} from "./vergePlan";
 
+/** Grass between an authored outer edge and the inner face of a fitted rail. */
+export const RAIL_SETBACK=.72;
+
 interface Foot extends GroundPoint {up:number[];across:number[];rise:number;half:number;height:number}
 export interface GuardLink {a:Foot;b:Foot}
 
@@ -49,11 +52,13 @@ function posts(scene:Landscape,put:(p:Placement)=>void,standWidth:number) {
   function post(s:number,side:number,offset:number) {
     if (occupied(course,s,side,4)) return;
     if (sites.forest.some(z=>s>=z.start-6 && s<=z.end+6)) return;
-    const f=roadAt(guide,s),p=socket(scene,f,side,r=>r.rim+offset);
+    const f=roadAt(guide,s);
+    // On bare terrain a lamp stands behind the rail at the edge of the strip.
+    const p=socket(scene,f,side,r=>sites.sockets!.auto ? r.rim+offset : r.outer+2);
     // A lamp is taller than the road over it, and has no foundation on a deck.
     if (course.blocked?.(f.x,f.z)) return;
     const h=ground(p.x,p.z);
-    if (h===null || sites.nearest(p.x,p.z).d<rules.shoulder) return;
+    if (h===null || sites.nearest(p.x,p.z).d<rules.shoulder || !scene.reserve.free(p.x,p.z,.32)) return;
     const sign=side ? 1 : -1,angle=Math.atan2(sign*f.right[0],sign*f.right[2]);
     // The local X axis of the sodium arm projects into the road. Its pivot
     // is at the shoe, 1.76 m from the centre of the model's bounding box.
@@ -157,11 +162,13 @@ function boards(scene:Landscape,marks:ReturnType<typeof braking>["boards"],put:(
     const f=roadAt(course.guide,s);
     const at=side && course.pit && s>=course.pit.start && s<=course.pit.end ? 0 : side;
     const row=sites.sockets!.rows[2*f.row+at];
-    // Keep a metre free for the post and the barrier, even on a pinched inside verge.
-    if (row.bridge || row.tunnel || row.covered || row.rim-row.shoulder<2 || occupied(course,s,at,1)) continue;
-    const p=socket(scene,f,at,r=>Math.min(r.shoulder+rules.grandprix.out,r.rim-1));
+    // Without a built runoff the post stands on the grass behind the rail.
+    // On a generated strip leave a metre before the outside barrier.
+    const inset=sites.sockets!.auto;
+    if (row.bridge || row.tunnel || row.covered || inset && row.rim-row.shoulder<2 || occupied(course,s,at,1)) continue;
+    const p=socket(scene,f,at,r=>inset ? Math.min(r.shoulder+rules.grandprix.out,r.rim-1) : r.outer+rules.grandprix.out);
     const h=ground(p.x,p.z);
-    if (h===null) continue;
+    if (h===null || sites.nearest(p.x,p.z).d<1 || course.blocked?.(p.x,p.z)) continue;
     const yaw=Math.atan2(f.forward[0],f.forward[2]),c=Math.cos(yaw),v=Math.sin(yaw);
     scene.reserve(p.x,p.z,.6,undefined,true);
     put({...p,h,key,yaw,scale:1,pose:[c,0,-v,0,0,1,0,0,v,0,c,0,p.x,h,p.z,1]});
@@ -191,7 +198,12 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
       if (!access && occupied(course,s,side,w*.55)) return;
       const f=roadAt(guide,s),own=edgeAt(s);
       if (!access && (own?.barrier===false || rowAt(s).bridge || rowAt(s).tunnel || open(s))) return;
+      // A manually entered barrier has its own wall on retained ground.
+      if (!sites.sockets!.auto && own?.barrier!==undefined) return;
       const p=socket(scene,f,side,r=>{
+        // With no automatic shoulder leave the posts and 72 cm of grass
+        // beyond the entire entered strip, including along the pit taper.
+        if (!sites.sockets!.auto) return r.outer+RAIL_SETBACK+d/2;
         // An entered strip can end at the road. Its rail still needs room for the posts.
         if (own && !access) return Math.max(r.rim-Math.max(rules.inset,d/2)*r.cosine,d/2+.55);
         if (access || world==="ocean" || world==="space") return Math.max(0,r.shoulder-rules.inset*r.cosine);
@@ -217,7 +229,8 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
         const mid=sites.road((a.x+b.x)/2,(a.z+b.z)/2);
         // An inner return can fold an offset line back on itself. Leave
         // a real gap instead of stretching a panel across the other lane.
-        if (span>pitch*.42 && span<pitch*1.65 && mid.d>d/2+.4) {
+        if (span>pitch*.42 && span<pitch*1.65 && mid.d>d/2+.4 &&
+            ground((a.x+b.x)/2,(a.z+b.z)/2)!==null) {
           if (speed && !access) {
             const s=station-pitch/2,r=rowAt(s);
             if (!side && pit && s>=pit.start && s<=pit.end) key="grandprix:wall";
