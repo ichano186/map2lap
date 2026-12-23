@@ -32,7 +32,7 @@ function Chart({model}: {model: Studio}) {
   const scale = model.showHeights ? model.heightScale : null;
   const drag = useRef<Drag | null>(null);
   const [frozen,setFrozen] = useState<ReturnType<typeof range> | null>(null);
-  const {min,max,step} = frozen ?? range(keys,!!model.imported);
+  const {min,max,step} = frozen ?? range(elevation.extremes,!!model.imported);
   const left = width>380 ? 54 : 38, top = 10;
   const w = Math.max(1,width-left-25), h = Math.max(1,height-top-26);
   const x = (s:number) => left + w*s/(road.length||1);
@@ -159,6 +159,8 @@ export function ElevationView({model}: {model:Studio}) {
     if (model.change({...plan,levels}) && level) model.select({level:{...level,h:0}});
   };
   const heights = model.surface.parts.flatMap(part=>part.gap ? [] : part.rows.map(row=>row.h));
+  // Marks only change the heights of an opened road, which has its hills between them.
+  const banded = plan.nodes.some(p=>p.curve.kind==="band");
   const {maxGrade} = plan, locked = maxGrade!==undefined;
   // The number of an open lock is no part of the track.
   const [wanted,setWanted] = useState(GRADE_START);
@@ -194,12 +196,12 @@ export function ElevationView({model}: {model:Studio}) {
         <NumberBox label="Maximum grade" value={limit} min={GRADE[0]} max={GRADE[1]} step={.5} suffix="%"
           set={v=>locked ? void model.change({...plan,maxGrade:v}) : setWanted(v)}/>
       </div>
-      <button type="button" className={styles.reset} aria-label="Flatten" disabled={!locked || !isSteep(elevation,maxGrade)} onClick={smooth}
-        title="Lower peaks and raise dips until no place is steeper than the limit">
+      <button type="button" className={styles.reset} aria-label="Flatten" disabled={!locked || banded || !isSteep(elevation,maxGrade)} onClick={smooth}
+        title={banded ? "Not for a road with heights of its own" : "Lower peaks and raise dips until no place is steeper than the limit"}>
         <Icon name="flatten" size={14}/><span className={styles.wide}>Flatten</span>
       </button>
       <button type="button" className={styles.reset} aria-label="Reset elevation to 0 m"
-        title="Set all track heights to 0 m and keep the markers" onClick={reset} disabled={!!model.imported || !plan.levels.some(k=>k.h!==0)}>
+        title="Set all track heights to 0 m and keep the markers" onClick={reset} disabled={banded || !plan.levels.some(k=>k.h!==0)}>
         <Icon name="cycle" size={14}/><span className={styles.wide}>Reset to </span>0 m
       </button>
     </div>

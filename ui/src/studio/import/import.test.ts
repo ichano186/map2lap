@@ -1,15 +1,19 @@
 import {expect,test} from "bun:test";
-import {trace,split,patch,type Layout} from "../layout";
+import {trace,split,patch,patchSection,type Layout} from "../layout";
+import {pull} from "../bends";
+import {cut} from "../cut";
+import {troubles} from "../joints";
 import {profile,setLevel} from "../profile";
 import {frameOf,locator,moved,shift,type Course} from "./deform";
+import {calmHeights, roundLine} from "./line";
 import {readKn5} from "./kn5Read";
-import {ImportedTrack} from "./track";
+import {ImportedTrack, ownsPoint} from "./track";
 import type {TrackSource} from "./files";
 import {unzipSync} from "fflate";
 import {kn5} from "../export/kn5";
 
-const plan:Layout={version:1,name:"t",closed:false,width:8,nextId:104,levels:[{node:101,t:0,h:10},{node:102,t:0,h:12},{node:103,t:0,h:10}],
-  nodes:[{id:101,x:0,y:0,curve:{kind:"line"}},{id:102,x:200,y:0,curve:{kind:"line"}},{id:103,x:400,y:0,curve:{kind:"line"}}]};
+const plan:Layout={version:1,name:"t",closed:false,width:8,nextId:103,levels:[],nodes:[
+  {id:101,x:0,y:0,curve:{kind:"band",rows:Array.from({length:201},(_,i)=>[i*2,0,10+2*Math.sin(i/40),i*2] as const)}},{id:102,x:400,y:0,curve:{kind:"auto"}}]};
 const course=(plan:Layout):Course=>{ const road=trace(plan); return {plan,road,elevation:profile(plan,road)}; };
 const before=frameOf(course(plan)), find=locator(before);
 function at(edited:Layout,x:number,z:number) {
@@ -26,7 +30,7 @@ test("an unedited import and a split leave every point exactly in place",()=>{
 });
 
 test("raising a point lifts the full road width and verge, then the ground runs out",()=>{
-  const edited=setLevel(plan,1,0,17);
+  const edited=setLevel(plan,0,.5,profile(plan,trace(plan)).at(200).height+5);
   for (const z of [-5,0,4]) expect(at(edited,200,z)[1]).toBeCloseTo(5,1);
   const beside=at(edited,200,12)[1];
   expect(beside).toBeGreaterThan(0);
@@ -36,9 +40,58 @@ test("raising a point lifts the full road width and verge, then the ground runs 
 });
 
 test("moving a point carries its cross section sideways",()=>{
-  const [x,,z]=at(patch(plan,1,{y:6}),200,0);
+  const two=cut(plan,0,.5)!, [x,,z]=at(patch(two,1,{y:6}),200,0);
   expect(x).toBeCloseTo(0,1);
   expect(z).toBeCloseTo(6,1);
+});
+
+test("a bend makes the road longer, and still nothing moves beyond it",()=>{
+  const bent=pull(plan,0,.25,{x:0,y:8});
+  expect(trace(bent).length).toBeGreaterThan(400.4);
+  expect(at(bent,100,0)[2]).toBeCloseTo(at(bent,100,3)[2],1);
+  expect(at(bent,100,0)[2]).toBeGreaterThan(7.5);
+  for (const x of [230,300,399]) expect(at(bent,x,5)).toEqual([0,0,0]);
+  // Road that is gone leaves the ground as it was.
+  const cutOut=cut(cut(plan,0,.25)!,1,1/3)!, open={...cutOut,nodes:cutOut.nodes.map((p,i)=>i===1 ? {...p,gap:true as const,curve:{kind:"auto" as const}} : p)};
+  for (const x of [50,150,300]) expect(at(open,x,5)).toEqual([0,0,0]);
+});
+
+test("a wider or banked piece carries the edges and the verge of its asphalt",()=>{
+  const wide=patchSection(plan,0,{width:12}), banked=patchSection(plan,0,{bank:5});
+  expect(at(wide,200,0)).toEqual([0,0,0]);
+  expect(at(wide,200,4)[2]).toBeCloseTo(2,3);
+  expect(at(wide,200,-2)[2]).toBeCloseTo(-1,3);
+  expect(at(wide,200,5)[2]).toBeCloseTo(2,3);
+  // Positive banking raises the left edge, here the one at negative z.
+  expect(at(banked,200,-4)[1]).toBeCloseTo(4*Math.tan(Math.PI/36),2);
+  expect(at(banked,200,4)[1]).toBeCloseTo(-4*Math.tan(Math.PI/36),2);
+});
+
+test("a mapped line gets round corners, and its straights stay straight",()=>{
+  const line=roundLine([{x:0,y:0},{x:300,y:0},{x:310,y:3},{x:320,y:20}],false);
+  expect(line[0]).toEqual({x:0,y:0});
+  expect(line.at(-1)).toEqual({x:320,y:20});
+  for (const p of line) if (p.x<290) expect(Math.abs(p.y)).toBeLessThan(1e-9);
+  const turns=line.slice(2).map((c,i)=>{ const a=line[i], b=line[i+1]; return Math.abs(Math.atan2((b.x-a.x)*(c.y-b.y)-(b.y-a.y)*(c.x-b.x),(b.x-a.x)*(c.x-b.x)+(b.y-a.y)*(c.y-b.y))); });
+  expect(Math.max(...turns)).toBeLessThan(.2);
+  const ring=roundLine([{x:0,y:0},{x:100,y:0},{x:100,y:100},{x:0,y:100}],true);
+  expect(ring.at(-1)).toEqual(ring[0]);
+  expect(ring.length).toBeGreaterThan(190);
+});
+
+test("an even slope stays even where the rows of a mapped line lie close together",()=>{
+  for (const closed of [false,true]) {
+    // Map points at uneven distances, so that straights and corners end anywhere.
+    const line=roundLine(Array.from({length:60},(_,i)=>{ const a=(i+.37*Math.sin(i*5))*Math.PI/30; return {x:150*Math.cos(a),y:150*Math.sin(a)}; }),closed);
+    const s=line.reduce<number[]>((all,p,i)=>[...all,i ? all[i-1]+Math.hypot(p.x-line[i-1].x,p.y-line[i-1].y) : 0],[]), end=s.at(-1)!;
+    expect(Math.min(...s.slice(1).map((v,i)=>v-s[i]))).toBeGreaterThan(.45);
+    // Ten percent up, and on the lap down again.
+    const slope=s.map(v=>.1*(closed ? Math.min(v,end-v) : v)), calm=calmHeights(slope.map((h,i)=>i===40 ? NaN : h),s,closed)!;
+    calm.forEach((h,i)=>{ if (!closed || Math.min(s[i],end-s[i],Math.abs(s[i]-end/2))>12) expect(h).toBeCloseTo(slope[i],3); });
+    expect(Math.max(...calm.slice(1).map((h,i)=>Math.abs(h-calm[i])/(s[i+1]-s[i])))).toBeLessThan(.102);
+    if (closed) expect(calm.at(-1)).toBeCloseTo(calm[0],6);
+  }
+  expect(calmHeights([NaN,NaN],[0,2],false)).toBeNull();
 });
 
 test("a KN5 written by Studio reads back with its geometry in place",async()=>{
@@ -73,6 +126,10 @@ test("an installed track becomes an editable road, and an edit moves ground, who
   const source=installed(), original=new Uint8Array(await source.files.get("hill.kn5")!.arrayBuffer()), track=await ImportedTrack.open(source);
   const {layout}=track, road=trace(layout);
   expect(layout.closed).toBe(false);
+  // One band between start and finish, without a point or a mark of its own.
+  expect(layout.nodes.map(p=>p.curve.kind)).toEqual(["band","auto"]);
+  expect(layout.levels).toEqual([]);
+  expect(troubles(layout)).toEqual([]);
   expect(road.length).toBeCloseTo(200);
   expect(profile(layout,road).at(100).height).toBeCloseTo(50,2);
   expect(track.follow(course(layout))!.size).toBe(0);
@@ -101,10 +158,24 @@ test("an installed track becomes an editable road, and an edit moves ground, who
   expect(Number(tree[1])).toBeGreaterThan(54);
   expect(new TextDecoder().decode(out[root+"models.ini"])).toBe("FILE=hill_studio.kn5");
   expect(track.follow(course(layout))!.size).toBe(3);
+  // Undo past the opening and redo to another state: the ground still finds back from where it was left.
+  track.follow(course(raised));
   expect(track.follow({...course(plan)})).toBeNull();
+  expect(track.follow(course(layout))!.size).toBe(3);
 });
 
 test("the same first point number opens the same road again, so a kept draft finds its track",async()=>{
   const {layout}=await ImportedTrack.open(installed()), again=await ImportedTrack.open(installed(),layout.nodes[0].id);
   expect(again.layout).toEqual(layout);
+  // The mark of the build comes from its files. A computed length differs in its last digits between two browsers, and another road
+  // can be just as long.
+  const other=installed(), text="anchor 46.6 14.3\n0 0\n0 100\n0 200\n";
+  other.files.set("data/map2lap_route.txt",new Blob([text]) as never);
+  const rebuilt=await ImportedTrack.open(other);
+  expect(rebuilt.road).not.toBe(again.road);
+  expect(again.road).toBe((await ImportedTrack.open(installed())).road);
+  // The first point can go once the road is cut. The rest still belongs to the track.
+  const two=cut(layout,0,.5)!;
+  expect(ownsPoint(layout.nodes[0].id,{...two,nodes:two.nodes.slice(1,2)})).toBe(true);
+  expect(ownsPoint(layout.nodes[0].id,plan)).toBe(false);
 });

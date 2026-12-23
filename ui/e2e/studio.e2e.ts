@@ -530,14 +530,14 @@ test("every layout tool works in the 3D view", async ({page}) => {
   for (const [x,y] of [[-30,-60],[-120,-110],[-240,-90]]) await page.mouse.move(end.x+x,end.y+y,{steps:8});
   await page.mouse.up();
   expect((await saved(page)).nodes.length).toBeGreaterThan(count);
-  // A drag of the ground only turns the camera.
+  // A drag of the ground does nothing, as in the Editor.
   const drawn=await saved(page), place=await centre(points.first());
   await page.keyboard.press("v");
   await dragMouse(page,at(.1,.85),{x:at(.1,.85).x+80,y:at(.1,.85).y});
   expect(await saved(page)).toEqual(drawn);
   const turned=await centre(points.first());
-  expect(Math.abs(turned.x-place.x)).toBeGreaterThan(5);
-  // The wheel held turns it too, also while a tool owns the left button.
+  expect(turned).toEqual(place);
+  // The wheel held turns the camera, also while a tool owns the left button.
   await page.keyboard.press("h");
   const start=at(.5,.6);
   await page.mouse.move(start.x,start.y);

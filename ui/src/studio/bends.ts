@@ -17,7 +17,8 @@ export function pull(plan: Layout, i: number, t: number, delta: Vec, linked = tr
   const bend = (part: number) => plan.nodes[i].curve.kind === "arc" ? dragArc(plan, i, t, mul(delta, part), g) :
     dragCurve(plan, i, t, mul(delta, part), linked, g);
   const whole = bend(1);
-  if (plan.nodes[i].curve.kind === "corner") return whole;
+  // A band bends over as much road as the pull needs.
+  if (plan.nodes[i].curve.kind === "corner" || plan.nodes[i].curve.kind === "band") return whole;
   // A bend that is already too tight may not get any tighter.
   const least = Math.min(needed(plan, i), smallest(g))-1e-6;
   const fits = (value: Layout) => smallest(trace(settle(value)).sections[i]) >= least;
@@ -47,7 +48,7 @@ export function hairpin(plan: Layout, i: number): Layout {
 
 /** Sections whose bend is tighter than the road is wide. Pure. */
 export const folded = (plan: Layout) => trace(plan).sections.flatMap((part, i) =>
-  !plan.nodes[i].gap && smallest(part) < needed(plan, i)-INSIDE+.2 ? [i] : []);
+  !plan.nodes[i].gap && !("line" in part) && smallest(part) < needed(plan, i)-INSIDE+.2 ? [i] : []);
 /** Whether only automatic curves meet at this point, so that it may move or go. Pure. */
 function loose(plan: Layout, k: number) {
   const n = plan.nodes.length, lap = isLap(plan);

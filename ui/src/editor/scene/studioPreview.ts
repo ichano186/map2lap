@@ -1,6 +1,5 @@
 import * as THREE from "three";
 import {lighting} from "./studioAtlas";
-import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import type {Vec} from "../../studio/curves";
 import type {Ribbon} from "../../studio/road";
 import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
@@ -13,6 +12,8 @@ import {tickStep, type Camera} from "../../studio/drawing";
 import type {TerrainOptions} from "../../studio/landscape";
 import type {FastDesign} from "../../studio/fastDesign";
 import {studioTerrain} from "./studioTerrain";
+import type {GroundHit} from "./navigation";
+import {studioCamera} from "./studioCamera";
 import {studioImport} from "./studioImport";
 import type {ImportedTrack} from "../../studio/import/track";
 import type {Course} from "../../studio/import/deform";
@@ -275,7 +276,7 @@ export interface ProjectedHeights {
   low:Vec|null; high:Vec|null; readout:Vec|null;
 }
 
-/** On-demand orbit view. Only the camera and the projected annotation positions leave the scene. The tools ask it what lies
+/** On-demand 3D view with the Editor's camera. Only the camera and the projected annotation positions leave the scene. The tools ask it what lies
  * under the pointer. */
 export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:ProjectedHeights)=>void,
                               terrainFailed:()=>void, opened?:{track:ImportedTrack; memoryGb:number; failed:(message:string)=>void}) {
@@ -289,12 +290,6 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   let plan:Camera|null=null;
   let land:ReturnType<typeof studioTerrain>|null=null;
   let autoFit=true,title="";
-  const controls = new OrbitControls(camera,canvas);
-  controls.maxPolarAngle = Math.PI*.496;
-  controls.minDistance = 1;
-  controls.screenSpacePanning = true;
-  // Hold the wheel to turn and tilt, as in the Editor. It also works while a tool owns the left button.
-  controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
   const texture = roadPaint(), colours = roadPaint(true);
   const net = new THREE.Mesh(new THREE.BufferGeometry(),netMaterial());
   const heightPaint = new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,map:colours,
@@ -346,7 +341,31 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   let pending:number|undefined,animation:number|undefined;
   const render=()=>{ pending??=requestAnimationFrame(draw); };
   const finished=opened ? studioImport(opened.track,{scene,renderer,memoryGb:opened.memoryGb,failed:opened.failed,changed:render}) : null;
-  const eye=new THREE.Vector3();
+  const eye=new THREE.Vector3(), downward=new THREE.Raycaster();
+  const level=new THREE.Plane(new THREE.Vector3(0,1,0)), hit=new THREE.Vector3();
+  const along=(ray:THREE.Ray,point:THREE.Vector3|null):GroundHit|undefined=>point ? {point,distance:point.distanceTo(ray.origin)} : undefined;
+  /** The land under a ray: that of an opened track, the generated one, or the level of the grid. */
+  const landAlong=(ray:THREE.Ray)=>{
+    if (finished) return finished.ground(ray);
+    if (land?.group.visible) return along(ray,land.pick(ray));
+    level.constant=-ground.position.y;
+    return along(ray,ray.intersectPlane(level,hit)?.clone() ?? null);
+  };
+  const seenAlong=(ray:THREE.Ray)=>{
+    if (finished) return finished.ground(ray);
+    downward.ray.copy(ray);
+    const road=downward.intersectObject(guide,false)[0], below=landAlong(ray);
+    return road && (!below || road.distance<below.distance) ? road : below;
+  };
+  const pilot=studioCamera(canvas.parentElement!,camera,{seen:seenAlong,ground:landAlong,moved:()=>{ autoFit=false; render(); }});
+  /** Metres to what is near: the land below or the road, whichever is closer. */
+  const closeness=()=>{
+    let near=Math.max(1,pilot.height);
+    if (!finished) for (const {rows} of current?.surface.parts ?? []) for (let i=0;i<rows.length;i+=8) {
+      near=Math.min(near,Math.hypot(rows[i].x-camera.position.x,rows[i].h-camera.position.y,rows[i].y-camera.position.z));
+    }
+    return Math.max(1,near);
+  };
   function draw() {
     pending=undefined;
     if (animation!==undefined) { window.clearTimeout(animation); animation=undefined; }
@@ -369,11 +388,12 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       renderer.render(scene,overhead);
       return;
     }
+    pilot.glide(performance.now());
     // Keep enough depth precision between the asphalt and its bed at kilometre-wide views.
-    camera.near=Math.max(.02,controls.getDistance()*.006);
+    camera.near=Math.max(.02,closeness()*.012);
     camera.updateProjectionMatrix();
     // Cap idle animation at 24 fps. Camera input and layout edits still request their own frames.
-    finished?.frame(camera,camera.position,Math.max(0,camera.position.y-controls.target.y));
+    finished?.frame(camera,camera.position,Math.max(0,pilot.height));
     if (land?.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
     renderer.render(scene,camera);
     if (current) annotate({width:canvas.clientWidth,height:canvas.clientHeight,
@@ -382,15 +402,18 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   }
   let arrived=false;
   const first=({parts}:Ribbon):Pin|null=>parts[0]?.rows[0] ?? null;
+  const look=(x:number,y:number,z:number)=>{ camera.lookAt(x,y,z); pilot.adopt(); };
+  /** The camera may leave the road by a few kilometres, to draw on. */
+  const roam=({parts}:Ribbon)=>pilot.area(finished?.area ?? parts.flatMap(({rows})=>[rows[0],rows[rows.length>>1],rows.at(-1)!])
+    .map(({x,h,y})=>({name:"",center:[x,h,y],radius:5000})));
   const fit = () => {
     if (plan) return;
     const near=finished && (focus ?? (arrived ? null : current && first(current.surface)));
     if (near) {
       // One place of a kilometres-long track: close enough to see the road, the verge and what stands beside it.
       arrived=true;
-      controls.target.set(near.x,near.h,near.y);
       camera.position.set(near.x+45,near.h+45,near.y+60);
-      controls.update();
+      look(near.x,near.h,near.y);
       render();
       return;
     }
@@ -399,9 +422,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     const box = (terrain ?? course.geometry).boundingBox;
     if (!box || box.isEmpty()) {
       // An empty plan starts above a square of ground wide enough for the first corners.
-      controls.target.set(0,0,0);
       camera.position.set(170,340,390);
-      controls.update();
+      look(0,0,0);
       render();
       return;
     }
@@ -424,11 +446,10 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
         distance=Math.max(distance,delta.dot(direction)+1.24*below/radians);
       }
     }
-    controls.target.copy(target);
     camera.position.copy(target).addScaledVector(direction,distance);
     camera.far = Math.max(distance*24,50000);
     camera.updateProjectionMatrix();
-    controls.update();
+    look(target.x,target.y,target.z);
     render();
   };
   const resize = () => {
@@ -448,8 +469,6 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   const manual=()=>{ autoFit=false; };
-  controls.addEventListener("start",manual);
-  controls.addEventListener("change",render);
   resize();
   const update = (surface:Ribbon, selected:number, extrema:Extrema|null) => {
     const first = !current;
@@ -462,6 +481,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     net.material.uniforms.ink.value.set(css.getPropertyValue("--accent").trim());
     canvas.dataset.gaps=String(surface.parts.filter(p=>p.gap).length);
     if (changed) {
+      roam(surface);
       course.geometry.dispose();
       course.geometry=courseGeometry(surface,selected,paint);
     } else paintCourse(course.geometry,surface,selected,paint);
@@ -536,19 +556,11 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       render();
     },
     rename(name:string) { title=name; land?.rename(name); render(); },
-    move(right:number,back:number) {
-      if (plan) return;
-      manual();
-      // Move the orbit centre with the camera. Azimuth stays usable even looking straight down.
-      const span=2*controls.getDistance()*Math.tan(camera.fov*Math.PI/360);
-      const offset=new THREE.Vector3(right,0,back).applyAxisAngle(camera.up,controls.getAzimuthalAngle()).multiplyScalar(span);
-      controls.target.add(offset);
-      camera.position.add(offset);
-      controls.update();
-    },
+    controls:pilot.controls,
+    fly(held:ReadonlySet<string>,seconds:number) { if (!plan) pilot.fly(held,seconds); },
     plan(view:Camera|null) {
       plan=view;
-      controls.enabled=layout.visible=!view;
+      layout.visible=!view;
       land?.plan(!!view);
       if (!plan && autoFit && current) fit();
       else render();
@@ -598,7 +610,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     /** Where the pointer meets the level plane at a height. Null above the horizon and where a pixel spans too much ground. */
     place(e:{clientX:number;clientY:number},h:number):Vec|null {
       const hit = aim(e).ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-h),new THREE.Vector3());
-      return hit && hit.distanceTo(camera.position)<30*controls.getDistance() ? {x:hit.x,y:hit.z} : null;
+      return hit && hit.distanceTo(camera.position)<30*Math.max(10,pilot.height) ? {x:hit.x,y:hit.z} : null;
     },
     /** Pixels per metre at a place, across the line of sight. */
     scale:({x,y}:Vec,h:number)=>canvas.clientHeight/
@@ -631,9 +643,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       theme.disconnect();
       removeTerrain();
       finished?.dispose();
-      controls.removeEventListener("change",render);
-      controls.removeEventListener("start",manual);
-      controls.dispose();
+      pilot.dispose();
       ground.dispose();
       edges.geometry.dispose();
       edges.material.dispose();

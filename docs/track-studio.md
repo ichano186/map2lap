@@ -11,9 +11,9 @@ commit. Pointer moves preview a change against the layout at gesture start. Rele
 local draft under `map2lap.studio.layout.v1`. Cancel restores the last commit. Opening another file or starting a new
 layout can also be undone in the current session. Only the current draft survives a page reload.
 
-`useCameraKeys.ts` moves the active view with WASD in Layout and Design. The plan pans along its axes.
-In 3D the camera and its orbit centre travel together on the horizontal plane, relative to the view direction.
-Both use the Editor's movement speed and scale travel with the visible span. Camera movement leaves history unchanged.
+The 3D view has the camera control of the Editor. `studioCamera.ts` runs the Editor's own `navigation.ts`: the held wheel turns around
+the place under the pointer, a right drag carries the ground along, the wheel zooms to the pointer and WASD flies. Change a control
+there, for both. In the plan `useCameraKeys.ts` pans with WASD along its axes. Camera movement leaves history unchanged.
 
 Save downloads the same JSON recipe as a `.m2l.json` file. The draft belongs to this browser and origin.
 On the first Studio visit after a page load, `offline.ts` gets both asset packs from the local Map2Lap app
@@ -49,7 +49,7 @@ while Shift, Ctrl or Alt is held: length or radius, width and banking. Ctrl and 
 `usePlanGesture.ts` runs every tool in both views. A view supplies a `Space`, which turns pixels into metres. In the plan that is the
 SVG scale. In 3D `StudioPreview.tsx` moves the pointer on a level plane at the height of whatever it grabbed, finds the road by ray and
 draws points, handles and the edges of the selected section over the canvas (`PlanMarks.tsx`). New points lie at height zero. A tool
-takes its press before the camera controls see it. Clicks and every other drag stay with the camera, and the held wheel always turns it.
+takes its press before the camera controls see it. The left button never moves the 3D camera, and the held wheel always turns it.
 
 ## View bar and right panel
 
@@ -365,9 +365,19 @@ returns the installed KN5 byte for byte.
   light and shadows, from the installed files. Unsaved Editor drafts do not show. Change a look there, never in a copy for Studio.
 - **Whole objects.** The build's object list (`data/map2lap_objects.json`) names each house's triangles. Walls, roof, doors
   and windows read their shift at one anchor. Buildings and objects up to 30 m stay rigid; longer walls and wires follow the road.
+- **One band.** The road arrives as a single section of the kind `band` (`band.ts`): a row every two metres with place, height and the
+  distance it had along the opened track. A route has a point at either end, a lap has one. The author adds points with Cut.
+  `import/line.ts` rounds the corners of the mapped line and keeps its straights.
+- **Rows keep their old distance.** `import/deform.ts` finds the new place of all ground through it. A bend that makes the road longer
+  therefore moves nothing behind it. Where road was taken out, the ground stays as it was.
+- **Local changes.** A pull or a moved point shifts the rows near it and fades out. A height mark on a band changes the heights the road
+  has there and fades out as well. Heights without any mark are those of the band.
+- **No false alarms.** A band is a road that exists, so its hairpins, and junctions where bands meet, are not listed as problems.
 - **Reach.** Nothing farther than 120 m from the road moves. The asphalt and 1.5 m beside it follow fully, then the shift fades out.
-- **Own scenery.** Design, terrain, driving direction and whole-track width are greyed out while a track is open.
-- **Reload.** `map2lap.studio.track` keeps the track's name and point numbers, so the local draft finds it again.
+- **Own scenery.** Design, terrain, driving direction, whole-track width, road edges, bridges, tunnels and new road are greyed out while
+  a track is open. Its ground is finished, so they would have no effect on it. Width and banking of a section work.
+- **Reload.** `map2lap.studio.track` keeps the track's name and first point number, so the local draft finds it again, and a mark of
+  its road that tells whether the track was built again.
 
 The export does not update the map image, saved route, object list and parked cars yet. Kunos tracks and Song Tracks need
 importers of their own. A KN5 alone cannot reliably recover original control points, height keys or procedural settings.

@@ -58,6 +58,10 @@ source before height changes; children and attached wires follow it.
 The legacy linear road-height solver/API (`app/trackband.py`). Its **own road** is the driveable surface belonging to
 that line, excluding neighbouring roads at other levels; the Road region tool reuses its helpers.
 
+**Road band**:
+The road of an installed track as Track Studio opens it: one section that stores its own course and heights
+([import boundary](docs/track-studio.md#import-boundary)). Cut adds points to it.
+
 **Road region**:
 The mapped network selected by Smooth road’s terminal/branch points, clipped by actual road paint (`app/roadregion.py`).
 Green shows selected road, faint green the terrain transition; the driving route does not constrain it.

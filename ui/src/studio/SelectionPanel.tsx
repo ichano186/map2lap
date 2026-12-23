@@ -15,7 +15,7 @@ import {setLength, setRadius} from "./sizes";
 import {FIRST_BANK, Pick, Reset, Shape, shapes, switches} from "./StudioPanel";
 import {NumberBox} from "./StudioFields";
 import {Icon} from "./StudioIcons";
-import {reshape, toCorner, toCurve} from "./useShapeKeys";
+import {canReshape, reshape, toCorner, toCurve} from "./useShapeKeys";
 import {metres, type Studio} from "./useStudio";
 import styles from "./SelectionPanel.module.css";
 
@@ -36,6 +36,7 @@ const Field = ({name,off,title,children}: {name:string; off?:boolean; title?:str
   <fieldset className={styles.field} disabled={off} title={title}><span>{name}</span>{children}</fieldset>;
 
 function Road({model,on}: {model:Studio; on:boolean}) {
+  const built = !!model.imported;
   const {plan,section:i,selectedNode:point,change} = model, p = plan.nodes[point];
   const {width,bank} = !on ? {width:plan.width,bank:0} : p ? {width:p.width ?? plan.width,bank:p.bank ?? 0} : crossSection(plan,i,.5);
   const own = on && (p ? p.width!==undefined : [i,next(plan,i)].some(k=>plan.nodes[k].width!==undefined));
@@ -50,7 +51,7 @@ function Road({model,on}: {model:Studio; on:boolean}) {
         <Pick name="Left up" on={bank>0} title="The left side is higher. Click again for a level road" onClick={()=>raise(1)}/>
         <Pick name="Right up" on={bank<0} title="The right side is higher. Click again for a level road" onClick={()=>raise(-1)}/></div>
       <NumberBox label="Bank angle" value={Math.abs(bank)} min={0} max={BANK} suffix="°" set={v=>patch({bank:(Math.sign(bank) || 1)*v || 0})}/></div>
-    <fieldset className={styles.thirds} disabled={!!p} title={p ? "For a section" : undefined}>
+    <fieldset className={styles.thirds} disabled={!!p || built} title={p ? "For a section" : built ? "An opened track keeps its bridges and tunnels" : undefined}>
       {structures.map(([value,name,hint])=><Pick key={value} name={name} title={hint} on={on && !p && (plan.nodes[i].structure ?? "ground")===value}
         onClick={()=>change(setStructure(plan,i,value==="ground" ? undefined : value))}/>)}
     </fieldset>
@@ -73,8 +74,8 @@ function SectionShape({model,on}: {model:Studio; on:boolean}) {
   const golden = !!spiral && Math.abs(factor-PHI)<1e-6;
   const resize = (step:(plan:Layout,i:number,v:number)=>Layout | null) => (v:number) => { const done = step(plan,i,v); if (done) change(done); };
   return <Block title="Shape" off={!on} className={styles.shape}>
-    <div className={styles.shapes}>{shapes.map(([kind,name,path],k)=><Pick key={kind} name={name} icon={<Shape path={path}/>} title={name+" ("+(k+1)+")"}
-      on={shape?.kind===kind} onClick={()=>reshape(model,kind)}/>)}</div>
+    <fieldset disabled={!canReshape(plan,i)} title={!on || canReshape(plan,i) ? undefined : "Cut out the piece that should get another shape"} className={styles.shapes}>{shapes.map(([kind,name,path],k)=><Pick key={kind} name={name} icon={<Shape path={path}/>} title={name+" ("+(k+1)+")"}
+      on={shape?.kind===kind} onClick={()=>reshape(model,kind)}/>)}</fieldset>
     <div className={styles.two}>
       {straight ? <Field name="Length"><NumberBox label="Section length" value={part.length} min={1} max={1e5} step={1} suffix="m" set={resize(setLength)}/></Field> :
         <Field name={bent && twoRadii(bent,part) ? "Start radius" : bent || !on ? "Radius" : "Min radius"} off={!bent} title={bent ? undefined : "Can be set for Arc and Spiral"}>
@@ -117,7 +118,7 @@ function PointShape({model}: {model:Studio}) {
 
 function Edges({model}: {model:Studio}) {
   const {plan,section:i,selectedNode,edgeSide:side,change} = model, world = edgeWorld(plan.fastDesign);
-  const on = i>=0 && !!plan.nodes[i] && !plan.nodes[i].gap && (selectedNode<0 || plan.nodes[selectedNode].curve.kind==="corner");
+  const on = !model.imported && i>=0 && !!plan.nodes[i] && !plan.nodes[i].gap && (selectedNode<0 || plan.nodes[selectedNode].curve.kind==="corner");
   const {left={},right={}} = on ? plan.nodes[i].edges ?? {} : {}, edge = on ? edgeOf(plan,i,side) : {};
   const mixed = (key:keyof Edge) => side==="both" && left[key]!==right[key];
   const entered = (key:keyof Edge) => side!=="right" && left[key]!==undefined || side!=="left" && right[key]!==undefined;

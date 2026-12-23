@@ -220,9 +220,11 @@ function TrackGroup({model}: {model:Studio}) {
 /** What can be done with the road, whatever is selected. */
 function DrawGroup({model}: {model:Studio}) {
   const {plan,tool} = model;
-  const empty = !plan.nodes.length, short = plan.nodes.length<2;
+  // New road would need new ground around it, which an opened track does not have.
+  const empty = !plan.nodes.length, built = !!model.imported;
+  const off = (value:Tool) => value==="cut" ? !model.road.length : built && (value==="points" || value==="freehand");
   const take = (value:Tool) => {
-    if (value==="cut" && short) return;
+    if (off(value)) return;
     // The same key or button puts a tool down again.
     model.setTool(value===tool && !empty ? "select" : value);
     if (value==="cut") model.select(null);
@@ -230,18 +232,18 @@ function DrawGroup({model}: {model:Studio}) {
   useShortcuts(model.active,{...Object.fromEntries(tools.map(([value,,key])=>[key.toLowerCase(),()=>take(value)])),j:model.canMerge && model.join});
   return <Group title="Draw" label="Draw">
     <div className={styles.picker}>
-      {tools.map(([value,name,key,hint]) => <Pick key={value} name={name} icon={<Icon name={value} size={16}/>} shortcut={key} title={hint}
-        on={tool===value} disabled={value==="cut" && short} onClick={()=>take(value)}/>)}
+      {tools.map(([value,name,key,hint]) => <Pick key={value} name={name} icon={<Icon name={value} size={16}/>} shortcut={key} title={built && off(value) ? "New road cannot be added to an opened track" : hint}
+        on={tool===value} disabled={off(value)} onClick={()=>take(value)}/>)}
       <Pick name="Merge" icon={<Icon name="merge" size={16}/>} shortcut="J" disabled={!model.canMerge} onClick={model.join}
         title="Join the selected section with the next one, or close a gap"/>
       <Pick name="Delete" icon={<Icon name="trash" size={16}/>} shortcut="X" disabled={!model.erasable} onClick={model.erase}
         title="Delete the selected section or point"/>
     </div>
-    <div className={styles.stack} title="Simplifies the next Freehand line when you release the mouse">
+    <fieldset disabled={built} className={styles.stack} title="Simplifies the next Freehand line when you release the mouse">
       <div className={styles.row}>Freehand smoothing <span className={styles.metrics}>{model.smoothing}</span></div>
       <Slider label="Freehand smoothing" value={model.smoothing} min={1} max={16} set={model.setSmoothing}/>
       <div className={styles.ends}><span>Every wiggle</span><span>Fewer points</span></div>
-    </div>
+    </fieldset>
     <p className={styles.note}>{tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points." :
       tool === "cut" ? "Click the road to cut it into sections. Then delete a piece with X, or join pieces again with J." :
       tool === "points" ? "Click to place points. Press Esc when you are done." :

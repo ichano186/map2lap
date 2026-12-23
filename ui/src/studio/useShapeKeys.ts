@@ -1,7 +1,7 @@
 import {fitArc} from "./arcs";
 import {makeCorner} from "./corners";
 import {PHI, suggestedSweep, type Curve} from "./curves";
-import {applyCurve, dissolve, handles} from "./layout";
+import {applyCurve, count, dissolve, handles, type Layout} from "./layout";
 import {useShortcuts} from "./useShortcuts";
 import type {Studio} from "./useStudio";
 
@@ -9,10 +9,16 @@ import type {Studio} from "./useStudio";
 export const KINDS = ["auto","line","bezier","arc","spiral"] as const;
 export type Kind = typeof KINDS[number];
 
+/** Whether a section may get another shape. A band that is the whole road, or that alone keeps a lap closed, stays. Pure. */
+export function canReshape(plan: Layout, i: number) {
+  if (plan.nodes[i]?.curve.kind!=="band") return true;
+  return count(plan)>1 && (!plan.closed || plan.nodes.length>=3 || plan.nodes.some((p,k)=>k!==i && p.curve.kind==="band"));
+}
+
 /** Give the selected section another shape. An arc asked for once more fits its neighbours again. */
 export function reshape({plan,road,section:i,change}: Studio, kind: Kind) {
   const shape = plan.nodes[i].curve, part = road.sections[i];
-  if (kind===shape.kind && kind!=="arc") return;
+  if (kind===shape.kind && kind!=="arc" || !canReshape(plan,i)) return;
   const sweep = "sweep" in shape ? shape.sweep : suggestedSweep(part);
   const curve: Curve = kind==="bezier" ? handles(part) : kind==="spiral" ? {kind,sweep,ratio:1/PHI} :
     kind==="arc" ? {kind,sweep,fit:{ratio:1}} : {kind};

@@ -1,6 +1,7 @@
-import {angle, biarc, curveAt, distance, dot, minus, mul, norm, point, spiral, station, sweepOf, type Curve, type Route, type Section, type Vec} from "./curves";
+import {angle, biarc, curveAt, distance, dot, minus, mul, norm, point, sectionAt, spiral, station, sweepOf, type Curve, type Route, type Section, type Vec} from "./curves";
 import {settle} from "./arcs";
-import {count, handles, isLap, next, split, tidy, trace, without, type Knot, type Layout} from "./layout";
+import {bandLine, joinBands, type BandRow} from "./band";
+import {cornerOf, count, handles, isLap, next, remove, split, tidy, trace, without, type Knot, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 
 // A cut this close to a point in metres would leave a stub of road behind.
@@ -34,7 +35,7 @@ export function drop(plan: Layout, i: number): Layout {
   if (isLap(plan)) nodes = [...nodes.slice(j), ...nodes.slice(0, j)];
   let result: Layout = {...plan, closed: false, nodes, levels: plan.levels.filter(k => !(k.node === id && k.t))};
   // An open end without a height falls to zero. Pin the height the road had there.
-  if (plan.levels.length) for (const [node, s] of [[id, part.s], [end, part.s+part.length]] as const) {
+  if (plan.levels.length || "line" in part) for (const [node, s] of [[id, part.s], [end, part.s+part.length]] as const) {
     result = setLevel(result, result.nodes.findIndex(p => p.id === node), 0, heights.at(s).height);
   }
   return settle(tidy(result));
@@ -85,10 +86,23 @@ function joined(a: Section, b: Section, first: Curve, second: Curve): {curve: Cu
   return {curve: {kind: "bezier", out: mul(out.out, 1/t), in: mul(back.in, 1/(1-t))}, t};
 }
 
+/** A section as a band: one is it already, any other gets rows with the heights it has. Pure. */
+function banded(part: Section, base: (s: number) => number) {
+  if ("line" in part) return part.line;
+  const n = Math.max(1, Math.ceil(part.length/2));
+  const rows = Array.from({length: n+1}, (_, i): BandRow => {
+    const s = part.length*i/n, {position: {x, y}} = sectionAt({sections: [{...part, s: 0, samples: part.samples.map(p => ({...p, s: p.s-part.s}))}], length: part.length}, s);
+    return [x, y, base(part.s+s), null];
+  });
+  return bandLine({kind: "band", rows, ends: [curveAt(part, 0).direction, curveAt(part, 1).direction]}, part.a, part.b);
+}
+
 /** Join the two sections that meet at a point. Pure. */
 function fuse(plan: Layout, i: number): Layout {
-  const road = trace(plan), k = before(plan, i), first = plan.nodes[k], point = plan.nodes[i];
-  const {curve, t} = joined(road.sections[k], road.sections[i], first.curve, point.curve);
+  const road = trace(plan), k = before(plan, i), first = plan.nodes[k], point = plan.nodes[i], a = road.sections[k], b = road.sections[i];
+  const {base} = profile(plan, road);
+  const {curve, t} = "line" in a || "line" in b ? {curve: joinBands(banded(a, base), banded(b, base)), t: a.length/(a.length+b.length)} :
+    joined(a, b, first.curve, point.curve);
   const levels = plan.levels.map(key => key.node === point.id ? {...key, node: first.id, t: t+key.t*(1-t)} :
     key.node === first.id && key.t ? {...key, t: key.t*t} : key);
   const nodes = plan.nodes.map((node, n) => n === k ? {...node, curve} : node).filter((_, n) => n !== i);
@@ -103,9 +117,9 @@ export function mergeable(plan: Layout, at: {section: number} | {point: number})
   const near = ("section" in at ? [own, ahead, behind] : [own, behind]).filter(i => i >= 0 && i < n);
   const gap = near.find(i => plan.nodes[i].gap);
   if (gap !== undefined) return {gap};
-  if (isLap(plan) && plan.nodes.length < 4) return null;
   const joints = "section" in at ? [ahead, own] : [own];
-  const joint = joints.find(i => plain(i) && plain(before(plan, i)));
+  const band = (i: number) => plan.nodes[i].curve.kind === "band", few = isLap(plan) && plan.nodes.length < 4;
+  const joint = joints.find(i => i !== before(plan, i) && plain(i) && plain(before(plan, i)) && (!few || band(i) || band(before(plan, i))));
   return joint === undefined ? null : {joint};
 }
 
@@ -120,4 +134,10 @@ export function merge(plan: Layout, at: {section: number} | {point: number}): {p
   }
   const {id} = plan.nodes[before(plan, found.joint)], result = fuse(plan, found.joint);
   return {plan: result, section: result.nodes.findIndex(p => p.id === id)};
+}
+
+/** Take a point out. Beside a band the road stays as it is, elsewhere an automatic curve takes the place of both sections. Pure. */
+export function erasePoint(plan: Layout, i: number): Layout {
+  const k = before(plan, i), inside = k >= 0 && k !== i && i < count(plan) && !plan.nodes[k].gap && !plan.nodes[i].gap;
+  return inside && cornerOf(plan, i) < 0 && [k, i].some(n => plan.nodes[n].curve.kind === "band") ? fuse(plan, i) : remove(plan, i);
 }

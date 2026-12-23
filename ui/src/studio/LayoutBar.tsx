@@ -140,7 +140,7 @@ function SelectionBar({model}: {model:Studio}) {
   const host = useRef<HTMLDivElement>(null), draft = useRef<Layout | null>(null);
   const corner = point>=0 ? cornerInfo(plan,point) : null;
   // The road beside a plain point belongs to its two sections.
-  const edges = point<0 || corner ? model.edgeSide : null;
+  const edges = !model.imported && (point<0 || corner) ? model.edgeSide : null;
   useBarWheel(host,(keys,by)=>{
     // Notches can arrive faster than React draws. Continue from the last one.
     const next = turned(draft.current ?? plan,{point,section,edges},keys,by);

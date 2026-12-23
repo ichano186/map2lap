@@ -2,7 +2,8 @@ import {useEffect, useEffectEvent, useRef, useState, type MouseEvent, type Point
 import {curveAt, distance, dot, minus, mul, nearest, plus, point, right, sectionAt, station, type Section, type Vec} from "./curves";
 import {drawStroke, type Camera} from "./drawing";
 import {pull} from "./bends";
-import {add, dragHandle, movePoint, remove, translate, type Layout} from "./layout";
+import {erasePoint} from "./cut";
+import {add, dragHandle, movePoint, translate, type Layout} from "./layout";
 import type {Side} from "./edges";
 import {edgeShoulder, edgeWidth, setEdgeWidth, setShoulder} from "./roadEdges";
 import {useBrushGesture, type BrushPress} from "./brush/useBrushGesture";
@@ -225,7 +226,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     const {node} = (e.target as SVGElement).dataset;
     // In 3D a right drag beside the points moves the camera.
     if (node === undefined && !space.plan || design) return;
-    if (node !== undefined) change(remove(plan,+node));
+    if (node !== undefined && model.removable(+node)) change(erasePoint(plan,+node));
     select(null);
     setCursor(null);
   };

@@ -1,3 +1,5 @@
+import {onBand, type Band, type BandLine} from "./band";
+
 /** Layout coordinates are metres in plan, +x right, +y down (the AC XZ plane). */
 export interface Vec {x: number; y: number}
 export type Curve =
@@ -5,7 +7,8 @@ export type Curve =
   | {kind: "bezier"; out: Vec; in: Vec} // offsets from the two endpoints
   | {kind: "arc"; sweep: number; fit?: ArcFit} // with a fit it follows its neighbours
   | {kind: "corner"; at: Vec; radius: number} // where the two legs meet, radius of the inside road edge
-  | {kind: "spiral"; sweep: number; ratio: number}; // signed degrees, radius multiplier per 90 degrees
+  | {kind: "spiral"; sweep: number; ratio: number} // signed degrees, radius multiplier per 90 degrees
+  | Band; // a line of its own, as an opened track has
 /** How an arc meets its neighbours. With the directions at both ends it takes two radii, whose tangent lengths have this ratio.
  * The Studio looks for the best ratio itself until the author pulls the arc or cuts it. */
 export interface ArcFit {ratio: number; ends?: [Vec, Vec]; pulled?: true}
@@ -25,7 +28,9 @@ interface Cubic {a: Vec; b: Vec; c: Vec; d: Vec}
 interface Spiral {a: Vec; b: Vec; pole: Vec; arm: Vec; turn: number; growth: number}
 /** Two circles that share their direction at the join. The parameter runs evenly along the road, with the join at `at`. */
 export interface Biarc {a: Vec; b: Vec; join: Vec; first: Spiral; second: Spiral; at: number}
-export type Geometry = Cubic | Spiral | Biarc;
+/** Its parameter runs evenly along the road. */
+export interface Banded {a: Vec; b: Vec; line: BandLine}
+export type Geometry = Cubic | Spiral | Biarc | Banded;
 export interface Sample extends Vec {t: number; s: number}
 export type Section = Geometry & {s: number; length: number; samples: Sample[]};
 export interface Route {sections: Section[]; length: number}
@@ -76,6 +81,7 @@ export const sweepOf = (g: Spiral | Biarc) => ("join" in g ? g.first.turn+g.seco
 export function point(g: Geometry, t: number): Vec {
   if (t <= 0) return {x:g.a.x, y:g.a.y};
   if (t >= 1) return {x:g.b.x, y:g.b.y};
+  if ("line" in g) { const {x, y} = onBand(g.line, t); return {x, y}; }
   if ("join" in g) return point(...half(g, t));
   if ("pole" in g) {
     const angle = g.turn*t;
@@ -87,6 +93,7 @@ export function point(g: Geometry, t: number): Vec {
 
 /** Travel direction and local radius of curvature. Pure. */
 export function curveAt(g: Geometry, t: number): {direction: Vec; radius: number} {
+  if ("line" in g) { const {direction, turn} = onBand(g.line, t); return {direction, radius: turn ? 1/Math.abs(turn) : Infinity}; }
   if ("join" in g) return curveAt(...half(g, t));
   if ("pole" in g) {
     const arm = minus(point(g, t), g.pole);
@@ -114,6 +121,11 @@ function arcLength(g: Spiral | Biarc, t: number): number {
 
 /** Shared polyline for drawing, picking, the profile and 3D. Pure. */
 export function sample(g: Geometry, s: number, limit: number): Section {
+  if ("line" in g) {
+    const {rows, s: own, length} = g.line;
+    // Every row counts. Cuts and height marks lie between them as well.
+    return {...g, s, length, samples: rows.map(([x, y], i) => ({x, y, t: length ? own[i]/length : 0, s: s+own[i]}))};
+  }
   const round = "pole" in g || "join" in g;
   const bound = round ? arcLength(g, 1) : distance(g.a, g.c) + distance(g.c, g.d) + distance(g.d, g.b);
   // The maximum cubic chord error is bounded by max |p''| / (8 * steps²).
@@ -136,6 +148,7 @@ export function sample(g: Geometry, s: number, limit: number): Section {
 
 /** Distance from the start of the layout for parameter t on a section. Pure. */
 export function station(part: Section, t: number) {
+  if ("line" in part) return part.s + part.length*t;
   if ("pole" in part || "join" in part) return part.s + arcLength(part, t);
   const x = t * (part.samples.length-1), i = clamp(Math.floor(x), 0, part.samples.length-2);
   return part.samples[i].s + (part.samples[i+1].s - part.samples[i].s) * (x-i);

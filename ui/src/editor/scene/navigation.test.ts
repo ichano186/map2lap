@@ -117,3 +117,18 @@ test("zoom glides toward its target and stops at the maximum height", () => {
   expect(camera.position.y).toBe(nav.highest);
   expect(nav.zoomLeft).toBe(0);
 });
+
+test("a scene that places its camera itself keeps it there until it is moved, however high", () => {
+  const {nav, camera} = navigation(5);
+  camera.position.set(0, 9000, 40);
+  camera.lookAt(0, 5, 0);
+  nav.zoomLeft = 2;
+  nav.adopt();
+  expect(nav.zoomLeft).toBe(0);
+  expect(nav.height).toBe(8995);
+  nav.settle();
+  expect(camera.position.toArray()).toEqual([0, 9000, 40]);
+  nav.setArea([{name: "1ROAD_a", center: [500, 0, 0], radius: 10}]);
+  nav.settle();
+  expect(camera.position.y).toBe(1005);
+});

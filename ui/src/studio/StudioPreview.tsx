@@ -1,4 +1,4 @@
-import {useEffect, useEffectEvent, useRef, useState, type PointerEvent, type ReactNode, type RefObject, type WheelEvent} from "react";
+import {useEffect, useEffectEvent, useRef, useState, type PointerEvent, type ReactNode, type RefObject} from "react";
 import {studioPreview, type ProjectedHeights} from "../editor/scene/studioPreview";
 import {distance, sectionAt, type Vec} from "./curves";
 import type {Camera} from "./drawing";
@@ -30,7 +30,7 @@ export function project({matrix:m,width,height}: ProjectedHeights, {x,y}: Vec, h
 }
 
 /** The tools of the plan over the 3D view. Points, handles and road edges are drawn at their height, and the road is found under
- * the pointer. Whatever no tool takes turns or moves the camera. */
+ * the pointer. The held wheel, the right button and the plain wheel belong to the camera. */
 function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolean; scene:RefObject<View|null>; canvas:RefObject<HTMLCanvasElement|null>;
   screen:ProjectedHeights|null; children:ReactNode}) {
   const {plan,elevation,road,tool,design,section,strips} = model;
@@ -61,27 +61,22 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
       return h;
     },
   });
-  // The camera controls listen to the canvas. Take what belongs to a tool before it gets there.
+  // The camera listens around the canvas and the marks. Take what belongs to a tool before it gets there.
   const begin = (e: PointerEvent) => {
-    const onMark = e.target !== canvas.current;
-    if (onMark && e.button === 1) {
-      e.preventDefault();
-      canvas.current!.dispatchEvent(new window.PointerEvent("pointerdown",e.nativeEvent));
-    } else if (gestures.begin(e)) {
+    if (gestures.begin(e)) {
       scene.current?.hold();
       e.stopPropagation();
     } else if (gestures.current.current?.kind === "add") scene.current?.hold();
   };
-  const zoom = (e: WheelEvent) => canvas.current!.dispatchEvent(new window.WheelEvent("wheel",e.nativeEvent));
   return <div className={styles.tools} data-tool={tool} onPointerDownCapture={begin} {...gestures.events}>
     {children}
-    {on && !design && <svg className={styles.marks} data-testid="studio-marks" onWheel={zoom}>
+    {on && !design && <svg className={styles.marks} data-testid="studio-marks">
       {gripping(tool) && <EdgeGrips strips={own} width={12} trail={points=>text(points.map(p=>shown(p,p.h)))}/>}
       {gestures.ink && <Sketch plan={plan} ink={gestures.ink} smoothing={model.smoothing} view={view}/>}
       <Handles model={model} view={view}/>
       <Points model={model} view={view}/>
     </svg>}
-    {on && design && <svg className={styles.marks} onWheel={zoom}>
+    {on && design && <svg className={styles.marks}>
       <BrushMarks land={p=>scene.current?.landHeight(p) ?? null} surface={model.surface} brush={model.brush} ghost={gestures.ghost} trail={points=>text(points.map(p=>shown(p,p.h)))}
         pin={p=>{ const at = shown(p,p.h); return at ? "translate("+at.x.toFixed(1)+" "+at.y.toFixed(1)+")" : undefined; }}/>
     </svg>}
@@ -95,17 +90,20 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   const {surface,section,road,elevation,heightScale,showHeights,showGrid,terrain,showTerrain,strips,tool} = model;
   const design=model.plan.fastDesign,memoryGb=model.controls.memoryGb;
   const inPlan = !!planCamera;
-  useCameraKeys(model.active && !inPlan,model.controls.fly,(x,y)=>scene.current?.move(x,y));
+  useCameraKeys(model.active && !inPlan,(held,seconds)=>scene.current?.fly(held,seconds));
   const cursor = model.location ?? model.pointStation;
   // PlanView mounts a fresh view per opened track. The limit counts from when it opens.
   const track=model.imported, limit=useRef(memoryGb);
+  const speeds=useEffectEvent(()=>model.controls);
   useEffect(()=>{
     const view = studioPreview(ref.current!,setScreen,
       ()=>notice("Terrain unavailable","Reopen the terrain preview to try again."),
       track ? {track,memoryGb:limit.current,failed:message=>notice("Part of the track is not shown",message)} : undefined);
     scene.current = view;
+    view.controls(speeds());
     return () => { view.dispose(); scene.current=null; };
   },[track]);
+  useEffect(()=>{ scene.current?.controls(model.controls); },[model.controls]);
   useEffect(()=>{ scene.current?.rename(model.plan.name); },[model.plan.name]);
   useEffect(()=>{ scene.current?.plan(planCamera); },[planCamera]);
   useEffect(()=>{ scene.current?.terrain(surface,showTerrain ? terrain : null,memoryGb,design); },
@@ -136,7 +134,7 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
     {!inPlan && <>
     <PreviewHeights model={model} screen={screen}/>
     {(model.design || section<0 || hints[tool]) && <span>{hints[tool] ||
-      "Click to select · Drag to orbit · WASD or right-drag to move · Wheel to zoom"}</span>}
+      "Click to select · "+camera}</span>}
     <button aria-label="Fit 3D view" title="Fit 3D view (F)" onClick={()=>scene.current?.fit()}><Icon name="fit"/></button>
     </>}
   </div>;

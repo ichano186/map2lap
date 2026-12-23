@@ -32,7 +32,8 @@ export function problems(plan: TrackShape, road: Route, surface: Ribbon): Proble
   return [...road.sections.flatMap((_, section) => plan.nodes[section].gap ? [{kind: "gap" as const, section}] : []),
     ...kinks(plan, road).map(point => ({kind: "kink" as const, point})),
     ...surface.parts.flatMap(({folds}, section) => folds ? [{kind: "fold" as const, section}] : []),
-    ...crossings(surface).filter(c => !c.bridged || c.missing > SLACK).map(({upper, lower, missing, depth, bridged, buried}): Crossed =>
+    // Bands are roads that exist. Where one passes itself there is a junction, or a bridge whose heights are those of the ground.
+    ...crossings(surface).filter(c => [c.upper, c.lower].some(({section}) => plan.nodes[section].curve.kind !== "band") && (!c.bridged || c.missing > SLACK)).map(({upper, lower, missing, depth, bridged, buried}): Crossed =>
       ({kind: "crossing", section: upper.section, t: upper.t, other: lower.section, missing, depth, bridged, buried}))];
 }
 
@@ -52,7 +53,8 @@ export function smoothJoint(plan: Layout, i: number): Layout | null {
   const drafts: Layout[] = [];
   for (const section of [i, k]) if (plan.nodes[section].curve.kind === "arc") drafts.push(settle(fitArc(plan, section)));
   const bend = (section: number) => {
-    if (plan.nodes[section].curve.kind === "corner") return;
+    const {kind} = plan.nodes[section].curve;
+    if (kind === "corner" || kind === "band") return;
     const curve = handles(road.sections[section]);
     const shape: Curve = section === i ? {...curve, out: mul(incoming, norm(curve.out))} : {...curve, in: mul(outgoing, -norm(curve.in))};
     drafts.push(settle(applyCurve(plan, section, shape)));

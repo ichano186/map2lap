@@ -38,6 +38,9 @@ const RIDE_SETTLED = 1e-6, RIDE_SETTLED_M = 0.01;         // (its look, in the s
 const RIDE_TELL_EVERY_MS = 100;     // how often the page hears how far it is: a number to read, not to re-render with each frame
 const FOLLOW_GROUND_S = 0.3;        // moving, the camera's height follows the ground this slowly: hills pass under it, no bumps
 
+/** Where a ray meets the ground, and how far along it. */
+export type GroundHit = Pick<THREE.Intersection, "point" | "distance">;
+
 /** Wheel travel in notches, including fractions from touchpads. Page-mode devices scroll a page per notch. Pure. */
 export function wheelNotches(delta: number, mode: number) {
   const unit = mode === 1 ? NOTCH_LINES : mode === 2 ? 1 : NOTCH_PX;
@@ -65,7 +68,7 @@ export class Navigation {
   private onRideMetre: (metre: number | null) => void = () => {};
 
   constructor(readonly camera: THREE.PerspectiveCamera,
-    private readonly groundAlong: (origin: THREE.Vector3, direction: THREE.Vector3) => THREE.Intersection | undefined,
+    private readonly groundAlong: (origin: THREE.Vector3, direction: THREE.Vector3) => GroundHit | undefined,
     private readonly changed: () => void) {}
 
   /** The part of the notches left that falls into seconds, along the line to what they aim at: that stays under the mouse. */
@@ -322,9 +325,25 @@ export class Navigation {
     this.clearance = this.height = START_UP_M;
     this.lastGround = at.y;
     this.zoomLeft = 0;
-    this.area = trackArea(data.meshes.filter(m => !FAR.test(m.name)));
+    this.setArea(data.meshes);
+  }
+
+  /** Where the middle of the view can lie and how high the camera goes, from the meshes of the track. */
+  setArea(meshes: NavigationTrack["meshes"]) {
+    const near = meshes.filter(m => !FAR.test(m.name));
+    this.area = trackArea(near);
     const {minX, maxX, minZ, maxZ} = this.area;
-    this.highest = Math.min(HIGHEST_MAX_M, Math.max(HIGHEST_MIN_M, maxX - minX, maxZ - minZ));
+    this.highest = near.length ? Math.min(HIGHEST_MAX_M, Math.max(HIGHEST_MIN_M, maxX - minX, maxZ - minZ)) : HIGHEST_MIN_M;
+  }
+
+  /** Go on from where the scene has just put the camera, also above the highest place it could go to by itself. */
+  adopt() {
+    this.zoomLeft = 0;
+    this.camera.updateMatrixWorld();
+    const ground = this.groundBelow();
+    if (ground !== null) this.lastGround = ground;
+    this.height = this.clearance = this.camera.position.y - this.lastGround;
+    this.highest = Math.max(this.highest, this.height);
   }
 
   private moved() {
@@ -416,7 +435,7 @@ export class Navigation {
   }
 
   /** Aim one wheel event at the picked point or the ground below the look direction. */
-  zoomAt(e: WheelEvent, hit: THREE.Intersection | undefined, direction: THREE.Vector3) {
+  zoomAt(e: WheelEvent, hit: GroundHit | undefined, direction: THREE.Vector3) {
     const c = this.camera.position;
     const toward = hit || direction.y < 0 ? direction : this.camera.getWorldDirection(new THREE.Vector3());
     const way = Math.min(hit?.distance ?? this.wayDown(toward), Math.max(this.height, NEAREST_M) * ZOOM_REACH);

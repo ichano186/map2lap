@@ -1,11 +1,13 @@
 import {unzipSync, Zip, ZipPassThrough} from "fflate";
 import type {ObjectList} from "../../editor/scene/inspect";
-import {distance, sectionAt, type Vec} from "../curves";
-import {trace, type Layout, type Level} from "../layout";
-import {simplify, validate, WIDTH} from "../project";
+import type {BandRow} from "../band";
+import {distance, unit, minus, type Vec} from "../curves";
+import {trace, type Layout} from "../layout";
+import {validate, WIDTH} from "../project";
 import {profile} from "../profile";
-import {frameOf, locator, moved, shift, type Course, type Frame} from "./deform";
+import {changedRows, frameOf, locator, moved, shift, type Course, type Frame} from "./deform";
 import {pieces, readText, type TrackFile, type TrackSource} from "./files";
+import {calmHeights, distances, roundLine} from "./line";
 import {readKn5, STRIDE, type Kn5, type Kn5Mesh} from "./kn5Read";
 
 const FLOATS=STRIDE/4;
@@ -15,11 +17,9 @@ const GROUND=/^(\d*(ROAD|GRASS|GRAVEL|KERB|SAND|PIT)|nocol_(road|walk|water|foam
 const RIGID_M=30;
 /** Buildings stay straight at any length. */
 const BUILDING=/^(house|gas station)$/;
-/** Heights are read every five metres; what changes the profile by less than this needs no point of its own. */
-const LEVEL_M=5, LEVEL_ERROR=.05;
 
-/** The vertices of one mesh that can move. place: per vertex x, z, road row and distance its shift is read at. */
-interface Bound {ids:Uint32Array; place:Float32Array; base:Float32Array}
+/** The vertices of one mesh that can move. place: per vertex x, z, road row and distance its shift is read at. rows: the first and last of these rows. */
+interface Bound {ids:Uint32Array; place:Float32Array; base:Float32Array; rows:[number,number]}
 export interface ImportedMesh {source:Kn5Mesh; vertices:Float32Array; indices:Uint16Array; bound:Bound|null; shown:boolean}
 /** Triangles from..end of a mesh belong to an object that moves whole, by the shift at its anchor x, z. */
 interface Piece {from:number; end:number; anchor:[number,number]}
@@ -88,23 +88,6 @@ export function roadHeights(meshes:ImportedMesh[],points:Vec[],first:number) {
   });
 }
 
-/** An open height profile as few level keys as keep it within LEVEL_ERROR. */
-function levelsOf(plan:Layout,stations:number[],heights:number[]):Level[] {
-  const road=trace(plan), known=stations.map((s,i)=>({x:s,y:heights[i]})).filter(p=>Number.isFinite(p.y));
-  if (known.length<2) return [];
-  if (known[0].x>0) known.unshift({x:0,y:known[0].y});
-  if (known.at(-1)!.x<road.length) known.push({x:road.length,y:known.at(-1)!.y});
-  const kept=simplify(known,LEVEL_ERROR), levels=new Map<string,Level>();
-  for (const {x,y} of kept) {
-    const end=x>=road.length-1e-6, {i,t}=end ? {i:plan.nodes.length-1,t:0} : sectionAt(road,x);
-    if (end && plan.closed) continue;
-    const near=t<1e-3 ? 0 : t>.999 ? 1 : t;
-    const node=plan.nodes[near===1 ? (i+1)%plan.nodes.length : i].id, key={node,t:near===1 ? 0 : near,h:y};
-    levels.set(key.node+"/"+key.t,key);
-  }
-  return [...levels.values()];
-}
-
 /** Connected parts of a mesh, joined where vertices share a place: per vertex the number of its part's first vertex. Pure. */
 function partsOf(v:Float32Array,indices:Uint16Array) {
   const n=v.length/FLOATS, parent=Uint32Array.from({length:n},(_,i)=>i), same=new Map<string,number>();
@@ -150,6 +133,18 @@ export function wholeObjects(meshes:Omit<ImportedMesh,"bound">[],lists:Record<st
   return {whole,buildings};
 }
 
+const to=(digits:number)=>(v:number)=>Number(v.toFixed(digits)), millimetres=to(3);
+/** The road as a single band. A route has a point at either end and a lap one. Every row keeps its distance along the track. Pure. */
+export function bandLayout(name:string,line:Vec[],heights:number[],closed:boolean,width:number,first:number):Layout {
+  const places=line.map(({x,y})=>({x:millimetres(x),y:millimetres(y)})), n=places.length;
+  let s=0;
+  const rows=places.map(({x,y},i):BandRow=>[x,y,millimetres(heights[i]),to(5)(s+=i ? distance(places[i-1],places[i]) : 0)]);
+  const seam=closed ? unit(minus(places[1],places[n-2])) : null;
+  const start={...places[0],id:first,curve:{kind:"band" as const,rows,...seam && {ends:[seam,seam] as [Vec,Vec]}}};
+  return {version:1,name,closed,width,nextId:first+(closed ? 1 : 2),levels:[],
+    nodes:closed ? [start] : [start,{...places[n-1],id:first+1,curve:{kind:"auto"}}]};
+}
+
 function bind({source,vertices:v,indices}:Omit<ImportedMesh,"bound">,find:ReturnType<typeof locator>,whole:Piece[]=[]):Bound|null {
   const ids:number[]=[], place:number[]=[], n=v.length/FLOATS;
   let centre:Map<number,[number,number]>|null=null, part:Uint32Array|null=null;
@@ -172,8 +167,22 @@ function bind({source,vertices:v,indices}:Omit<ImportedMesh,"bound">,find:Return
   if (!ids.length) return null;
   const base=new Float32Array(ids.length*6);
   ids.forEach((i,k)=>base.set(v.subarray(i*FLOATS,i*FLOATS+6),k*6));
-  return {ids:Uint32Array.from(ids),place:Float32Array.from(place),base};
+  let low=Infinity, high=-Infinity;
+  for (let k=2;k<place.length;k+=4) { low=Math.min(low,place[k]); high=Math.max(high,place[k]); }
+  return {ids:Uint32Array.from(ids),place:Float32Array.from(place),base,rows:[low,high]};
 }
+
+/** Tells the road of one build from that of another by its files: the size of the KN5 and a checksum (FNV-1a) of the saved route. Pure. */
+function buildMark(size:number,route:string) {
+  let sum=0x811c9dc5;
+  for (let i=0;i<route.length;i++) sum=Math.imul(sum^route.charCodeAt(i),0x01000193);
+  return size+"/"+(sum>>>0).toString(16);
+}
+
+/** Point numbers that one opening can hand out. */
+const NUMBERS=1_000_000;
+/** Whether any point of a drawing comes from the opening that began at this number, cuts made since included. Pure. */
+export const ownsPoint=(first:number,plan:Pick<Layout,"nodes">)=>plan.nodes.some(p=>p.id>=first && p.id<first+NUMBERS);
 
 /** A finished track from its installed files: the road as an editable layout, its geometry bound to that road. The installed files are only read. */
 export class ImportedTrack {
@@ -182,13 +191,16 @@ export class ImportedTrack {
   private frame:Frame;
   private find:ReturnType<typeof locator>;
   private rows:Float64Array|null=null;
+  /** The road that the vertices lie at now, also while another drawing is open. */
+  private shown:Float64Array;
   private readonly buildings:Building[];
   private half:number;
 
-  private constructor(readonly source:TrackSource,private readonly kn5File:TrackFile,private readonly kn5:Kn5,layout:Layout,meshes:Omit<ImportedMesh,"bound">[]) {
+  private constructor(readonly source:TrackSource,private readonly kn5File:TrackFile,private readonly kn5:Kn5,layout:Layout,readonly road:string,meshes:Omit<ImportedMesh,"bound">[]) {
     this.layout=layout;
     this.half=layout.width/2;
     this.frame=frameOf(ImportedTrack.course(layout));
+    this.shown=this.frame.rows;
     this.find=locator(this.frame);
     const {whole,buildings}=wholeObjects(meshes,source.objects);
     this.buildings=buildings;
@@ -207,21 +219,17 @@ export class ImportedTrack {
     const meshes=kn5.meshes.map(source=>({source,shown:bytes[source.radiusAt-bodyAt+4]===1,
       vertices:new Float32Array(body.slice(source.at-bodyAt,source.at-bodyAt+source.vertices*STRIDE)),
       indices:new Uint16Array(body.slice(source.indexAt-bodyAt,source.indexAt-bodyAt+source.indices*2))}));
-    let line=routeOf(await readText(route));
-    const closed=line.length>3 && distance(line[0],line.at(-1)!)<1;
-    if (closed) line.pop();
-    line=simplify(line,.03);
-    // One layout holds 2,048 points. Leave room to add some.
-    for (let error=.06;line.length>1500;error*=2) line=simplify(line,error);
-    const info=JSON.parse(await readText(files.get("data/map2lap.json")) || "{}");
-    let layout:Layout={version:1,name:String(info.title ?? name).slice(0,120),closed,width:await widthOf(files,line),nextId:first+line.length,
-      nodes:line.map(({x,y},i)=>({x,y,id:first+i,curve:{kind:"line"}})),levels:[]};
-    const road=trace(layout), count=Math.ceil(road.length/LEVEL_M), stations=Array.from({length:count+1},(_,i)=>i*road.length/count);
+    const saved=await readText(route), mapped=routeOf(saved), closed=mapped.length>3 && distance(mapped[0],mapped.at(-1)!)<1;
+    const info=JSON.parse(await readText(files.get("data/map2lap.json")) || "{}"), width=await widthOf(files,mapped);
+    const line=roundLine(mapped,closed);
+    if (line.length<2) throw new Error("The saved route of this track is empty.");
     const start=kn5.points.find(p=>p.name==="AC_START_0")?.matrix[13] ?? 0;
-    const heights=roadHeights(meshes.map(m=>({...m,bound:null})),stations.map(s=>sectionAt(road,s).position),start);
-    layout=validate({...layout,levels:levelsOf(layout,stations,heights)});
-    return new ImportedTrack(source,main,kn5,layout,meshes);
+    const heights=calmHeights(roadHeights(meshes.map(m=>({...m,bound:null})),line,start),distances(line),closed) ?? line.map(()=>start);
+    const layout=validate(bandLayout(String(info.title ?? name).slice(0,120),line,heights,closed,width,first));
+    return new ImportedTrack(source,main,kn5,layout,buildMark(main.size,saved),meshes);
   }
+
+  owns(plan:Pick<Layout,"nodes">) { return ownsPoint(this.layout.nodes[0].id,plan); }
 
   /** Where something placed on its own (a window, a parked car) reads its shift: at its building's anchor, else at its own place. */
   anchorOf(x:number,z:number):[number,number] {
@@ -237,12 +245,15 @@ export class ImportedTrack {
 
   /** Bring the geometry to the edited road. Returns the meshes that changed, or null when the plan is another drawing. */
   follow(course:Course):Set<ImportedMesh>|null {
-    this.rows=moved(this.frame,course);
+    this.rows=this.owns(course.plan) ? moved(this.frame,course) : null;
     if (!this.rows) return null;
-    const out=[0,0,0], changed=new Set<ImportedMesh>();
+    const out=[0,0,0], changed=new Set<ImportedMesh>(), stretch=changedRows(this.shown,this.rows);
+    this.shown=this.rows;
+    if (!stretch) return changed;
     for (const mesh of this.meshes) {
       const {bound,vertices:v}=mesh;
-      if (!bound) continue;
+      // A drag only reaches the ground beside the road that it changes. The row after a place takes part in its shift.
+      if (!bound || bound.rows[0]>stretch[1]+1 || bound.rows[1]+1<stretch[0]) continue;
       const {ids,place,base}=bound;
       for (let k=0;k<ids.length;k++) {
         const p=k*4, b=k*6, i=ids[k]*FLOATS;

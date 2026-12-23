@@ -81,6 +81,8 @@ export function settleCorners(plan: Layout): Layout {
 export function makeCorner(plan: Layout, i: number, radius = CORNER_RADIUS): Layout | null {
   const point = plan.nodes[i];
   if (!point || cornerOf(plan, i) >= 0 || point.gap || plan.nodes.at(i-1)!.gap) return null;
+  // Its legs would have to shorten the road that a band stores.
+  if ([point, plan.nodes.at(i-1)!].some(p => p.curve.kind === "band")) return null;
   const second: Knot = {...point, id: plan.nextId};
   const nodes = plan.nodes.slice();
   nodes.splice(i, 1, {...point, curve: {kind: "corner", at: {x: point.x, y: point.y}, radius}}, second);

@@ -1,3 +1,4 @@
+import {MAX_ROWS, validBand} from "./band";
 import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
 import {count, next, STRUCTURES, type Layout} from "./layout";
 import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
@@ -64,6 +65,7 @@ function validShape(shape: Curve) {
   switch (shape?.kind) {
     case "auto": case "line": return true;
     case "bezier": return vec(shape.out) && vec(shape.in);
+    case "band": return validBand(shape);
     case "corner": return vec(shape.at) && valid(shape.radius, ...CORNER);
     case "arc": case "spiral":
       return valid(Math.abs(shape.sweep), 1e-8, 330) && Number.isFinite(shape.sweep)
@@ -103,8 +105,9 @@ export function validate(value: unknown): Layout {
     ids.add(p.id);
   }
   for (let i=0; i<count(plan); i++) {
-    if (!distance(plan.nodes[i],plan.nodes[next(plan,i)])) throw invalid;
+    if (plan.nodes[i].curve.kind !== "band" && !distance(plan.nodes[i],plan.nodes[next(plan,i)])) throw invalid;
   }
+  if (plan.nodes.reduce((n,{curve})=>n+(curve.kind==="band" ? curve.rows.length : 0),0) > MAX_ROWS) throw invalid;
   if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
   if (plan.strokes !== undefined && !validStrokes(plan.strokes,ids)) throw invalid;
   const seen = new Set<string>();

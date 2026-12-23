@@ -1,4 +1,5 @@
 import {INSIDE, makeRoom} from "./autoCurve";
+import {bandLine, cutBand, pullBand, reverseBand, shiftBand} from "./band";
 import {angle, biarc, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
   type Biarc, type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
 import {mirrored, type Edges} from "./edges";
@@ -37,7 +38,8 @@ export interface Layout extends TrackShape {
   fastDesign?: FastDesign;
 }
 export const blank = (): Layout => ({version: 1, name: "Untitled track", closed: false, width: 10, nextId: 1, nodes: [], levels: []});
-export const isLap = (plan: TrackShape) => plan.closed && plan.nodes.length >= 3;
+/** A band has a shape of its own, so one or two points are enough for a lap with one. */
+export const isLap = (plan: TrackShape) => plan.closed && (plan.nodes.length >= 3 || plan.nodes.some(p => p.curve.kind === "band"));
 export const next = (plan: TrackShape, i: number) => (i+1) % plan.nodes.length;
 export const count = (plan: TrackShape) => Math.max(0, plan.nodes.length - (isLap(plan) ? 0 : 1));
 
@@ -67,6 +69,7 @@ export function explicit(shape: Curve, a: Vec, b: Vec): Geometry | null {
     case "spiral": return spiral(a, b, shape.sweep, shape.ratio);
     case "bezier": return {a, b, c: plus(a, shape.out), d: plus(b, shape.in)};
     case "line": return straight(a, b);
+    case "band": return {a: {x: a.x, y: a.y}, b: {x: b.x, y: b.y}, line: bandLine(shape, a, b)};
     case "auto": return null;
   }
 }
@@ -175,7 +178,9 @@ export function handles(g: Geometry): Extract<Curve, {kind:"bezier"}> {
 export function translate(plan: Layout, i: number, delta: Vec, part?: Section) {
   const j = next(plan, i);
   if (plan.nodes[i].curve.kind === "corner") return movePoint(plan, i, plus(plan.nodes[i], delta));
-  const fixed = plan.nodes[i].curve.kind === "auto" ? applyCurve(plan, i, handles(part ?? trace(plan).sections[i])) : plan;
+  const {kind} = plan.nodes[i].curve, own = kind === "auto" || kind === "band" ? part ?? trace(plan).sections[i] : undefined;
+  const fixed = own ? applyCurve(plan, i, "line" in own ? shiftBand(own.line, delta) : handles(own)) : plan;
+  if (i === j) return movePoint(fixed, i, plus(plan.nodes[i], delta));
   return movePoint(movePoint(fixed, i, plus(plan.nodes[i], delta)), j, plus(plan.nodes[j], delta));
 }
 
@@ -185,6 +190,7 @@ export function dragCurve(plan: Layout, i: number, t: number, delta: Vec, linked
   if (!norm(delta)) return plan;
   const shape = plan.nodes[i].curve;
   if (shape.kind === "corner") return movePoint(plan, i, plus(plan.nodes[i], delta));
+  if ("line" in g) return applyCurve(plan, i, pullBand(g.line, t, delta));
   if (shape.kind === "spiral" || shape.kind === "arc") {
     const ratio = shape.kind==="arc" ? 1 : shape.ratio;
     const sweep = sweepThrough(g.a,g.b,plus(point(g,t),delta),ratio,t,shape.sweep);
@@ -243,7 +249,8 @@ export function split(plan: Layout, i: number, t: number): Layout {
   const a = plan.nodes[i], b = plan.nodes[next(plan, i)];
   const shape: Curve = a.curve.kind === "corner" ? {kind: "arc", sweep: cornerTurn(a, a.curve.at, b)} : a.curve;
   let left: Curve = shape, end: Curve = shape;
-  if ("join" in section && shape.kind === "arc" && shape.fit?.ends) {
+  if ("line" in section) [left, end] = cutBand(section.line, t);
+  else if ("join" in section && shape.kind === "arc" && shape.fit?.ends) {
     const parts = splitArc(section, t, shape.fit.ends);
     if (!parts) return split(plan, i, section.at);
     [left, end] = parts;
@@ -333,6 +340,7 @@ function reversed(curve: Curve): Curve {
         ...fit.ends && {ends: [mul(fit.ends[1], -1), mul(fit.ends[0], -1)] as [Vec, Vec]}}}};
     }
     case "spiral": return {...curve, sweep: -curve.sweep, ratio: 1/curve.ratio};
+    case "band": return reverseBand(curve);
     case "bezier": return {kind:"bezier", out: curve.in, in: curve.out};
   }
 }

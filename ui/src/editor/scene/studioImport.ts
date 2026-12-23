@@ -2,10 +2,11 @@ import * as THREE from "three";
 import type {ImportedMesh, ImportedTrack} from "../../studio/import/track";
 import type {Course} from "../../studio/import/deform";
 import type {HouseWindowsEntry, MeshInfo, TrackIndex, TreeFxTree} from "../types";
-import {fitSphere, inRange} from "./geometry";
+import {fitSphere, GROUND, inRange, speedUpRays} from "./geometry";
 import {HouseWindows} from "./houseWindows";
 import {COPIES, fits} from "./inspect";
 import {ModelDraw} from "./modelDraw";
+import type {GroundHit} from "./navigation";
 import {modelLight} from "./modelLighting";
 import {fetchBytes, fetchJson} from "./requests";
 import {lightAt, sunDirection, sunHeight, trackPlace} from "./sun";
@@ -55,6 +56,8 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
   }
   shine(null);
 
+  const picker=new THREE.Raycaster();
+  picker.firstHitOnly=true;
   const out=[0,0,0];
   /** A place on the edited track. at: where its shift is read, a building's anchor for what hangs on one. */
   const carried=([x,y,z]:number[],at=[x,z])=>track.at(at[0],at[1],out) ? [x+out[0],y+out[1],z+out[2]] : [x,y,z];
@@ -142,8 +145,20 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
   void load().catch(error=>{ if (!signal.aborted) failed(String(error.message ?? error)); });
 
   return {sky,
-    /** Where a car starts, for the first look at the track. */
-    get start() { return data?.start?.pos ?? null; },
+    /** The meshes the camera may roam over. */
+    get area() { return data?.meshes ?? []; },
+    /** Where a ray first meets the ground. Each tile is made quick to hit when a ray first comes near it. */
+    ground(ray:THREE.Ray):GroundHit|undefined {
+      picker.ray.copy(ray);
+      let nearest:GroundHit|undefined;
+      for (const part of parts.values()) {
+        if (!GROUND.test(part.name) || !ray.intersectsSphere(part.geometry.boundingSphere!)) continue;
+        if (!part.geometry.boundsTree) speedUpRays(part);
+        const hit=picker.intersectObject(part,false)[0];
+        if (hit && (!nearest || hit.distance<nearest.distance)) nearest=hit;
+      }
+      return nearest;
+    },
     follow(course:Course) {
       const moved=track.follow(course);
       if (!moved?.size) return;
@@ -152,6 +167,7 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
         if (!part) continue;
         (part.geometry.getAttribute("position") as THREE.InterleavedBufferAttribute).data.needsUpdate=true;
         fitSphere(part.geometry,part.userData.info as MeshInfo);
+        part.geometry.boundsTree?.refit();
       }
       carryTrees();
       carryModels();

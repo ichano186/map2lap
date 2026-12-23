@@ -1,16 +1,10 @@
 import {useEffect, useEffectEvent} from "react";
-import {FLY_KEYS, FLY_MAX_STEP_S, NORMAL_SPEED} from "../editor/scene/controls";
+import {FLY_KEYS, FLY_MAX_STEP_S} from "../editor/scene/controls";
 import {studioInputBlocked as blocked} from "./useShortcuts";
 
-/** Only the visible camera listens. Travel one viewport height per second at the default speed. */
-export function useCameraKeys(active:boolean, speed:number, move:(right:number,back:number)=>void) {
-  const advance=useEffectEvent((held:Set<string>,seconds:number)=>{
-    const x=Number(held.has("KeyD"))-Number(held.has("KeyA"));
-    const y=Number(held.has("KeyS"))-Number(held.has("KeyW"));
-    if (!x && !y) return;
-    const step=seconds*speed/NORMAL_SPEED/Math.hypot(x,y);
-    move(step*x,step*y);
-  });
+/** Only the visible camera listens. It gets the keys held and the seconds to move by, for every frame. */
+export function useCameraKeys(active:boolean, move:(held:ReadonlySet<string>,seconds:number)=>void) {
+  const advance=useEffectEvent(move);
   useEffect(()=>{
     if (!active) return;
     const held=new Set<string>();

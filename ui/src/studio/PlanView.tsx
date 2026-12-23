@@ -9,6 +9,7 @@ import {Handles, Points, Sketch, type Placing} from "./PlanMarks";
 import type {Ribbon} from "./road";
 import {BrushMarks, PaintedAreas} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
+import {NORMAL_SPEED} from "../editor/scene/controls";
 import {useCameraKeys} from "./useCameraKeys";
 import {gripping, pixel, usePlanGesture} from "./usePlanGesture";
 import {metres, useSize, type Studio} from "./useStudio";
@@ -53,9 +54,12 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
   const tx = cx-camera.x*zoom, ty = cy-camera.y*zoom;
   const gestures = usePlanGesture(model,{scale:()=>zoom,plan:{camera,move},
     world:e=>toWorld(camera,pixel(e,svg.current!),size)});
-  useCameraKeys(model.active && !model.preview3D,model.controls.fly,(x,y)=>{
-    if (gestures.current.current) return;
-    move(c=>({x:c.x+x*size.height/c.zoom,y:c.y+y*size.height/c.zoom,zoom:c.zoom}));
+  useCameraKeys(model.active && !model.preview3D,(held,seconds)=>{
+    const x=Number(held.has("KeyD"))-Number(held.has("KeyA")), y=Number(held.has("KeyS"))-Number(held.has("KeyW"));
+    if (gestures.current.current || !x && !y) return;
+    // One viewport height per second at the default speed.
+    const step=seconds*model.controls.fly/NORMAL_SPEED*size.height/Math.hypot(x,y);
+    move(c=>({x:c.x+x*step/c.zoom,y:c.y+y*step/c.zoom,zoom:c.zoom}));
   });
   const wheel = useEffectEvent((e: WheelEvent) => {
     e.preventDefault();

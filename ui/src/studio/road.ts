@@ -40,7 +40,8 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
     const rows = samples.map((p): Row => {
       const curve = curveAt(part,p.t), {width,bank} = crossSection(plan,i,p.t);
       radius = Math.min(radius,curve.radius);
-      if (curve.radius <= width/2) folds = tight = true;
+      // A band is a road that exists. A hairpin mapped with a sharp point is no mistake of the author.
+      if (curve.radius <= width/2 && !("line" in part)) folds = tight = true;
       let normal = right(curve.direction);
       if (p.t === 0 || p.t === 1) {
         const k = i + (p.t ? 1 : -1);
