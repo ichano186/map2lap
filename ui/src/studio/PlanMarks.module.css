@@ -21,3 +21,18 @@
 .hit { pointer-events: all; fill: transparent; cursor: grab; }
 .hit:active { cursor: grabbing; }
 [data-tool=cut] .hit, [data-tool=freehand] .hit { cursor: crosshair; }
+.start { pointer-events: none; }
+.grid polygon, .boxes polygon { fill: none; stroke: var(--text); stroke-width: 1.2; opacity: .75; }
+.grid[data-warning] polygon, .boxes[data-warning] polygon { stroke: var(--warn); opacity: 1; }
+.line { fill: none; stroke: var(--ok); stroke-width: 4; }
+.lane { fill: var(--accent); fill-opacity: .28; stroke: var(--accent); stroke-width: 1.4; }
+[data-warning] > .lane { fill: var(--warn); stroke: var(--warn); }
+.way { fill: none; stroke: transparent; stroke-width: 16; pointer-events: stroke; cursor: grab; }
+.boxes .catch { pointer-events: all; fill: transparent; stroke: none; cursor: grab; }
+.boxes:has(.way:hover, .catch:hover) polygon:not(.catch) { stroke: var(--accent); opacity: 1; }
+.node[data-loose] .anchor { stroke-dasharray: 3 2.5; }
+:is([data-tool=start], [data-tool=cut]) :is(.way, .catch, .start .hit) { pointer-events: none; }
+.piece polygon { fill: var(--accent); fill-opacity: .55; }
+.piece polyline { fill: none; stroke: var(--accent); stroke-width: 2; }
+.piece[data-structure] polyline { stroke: var(--text); stroke-width: 3.5; opacity: .85; }
+.piece[data-structure=tunnel] polyline { stroke-dasharray: 9 6; }

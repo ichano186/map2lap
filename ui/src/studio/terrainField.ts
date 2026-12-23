@@ -17,23 +17,24 @@ export function link(a:GroundPoint,b:GroundPoint,row=0):Edge {
 
 /** One pair per row. Walk both sides with the pavement to the right, and cap open routes.
  * `beside` holds the entered road edges of the stretch that starts at each row, `bridge` and `tunnel` whether that
- * stretch is one, and `off` whether it is either and leaves the ground alone. The edges are those of the whole road. Pure. */
+ * stretch is one, `clear` the free height of its tunnels, and `off` whether it is either and leaves the ground alone. The edges are those of the whole road. Pure. */
 export function roadBoundary(surface:RoadGuide,pit?:Pit) {
-  const points:GroundPoint[]=[], guide:Row[]=[], beside:(Edges|undefined)[]=[],bridge:boolean[]=[],tunnel:boolean[]=[];
-  for (const {rows,edges,bridge:deck,tunnel:tube} of surface.parts) {
+  const points:GroundPoint[]=[], guide:Row[]=[], beside:(Edges|undefined)[]=[],bridge:boolean[]=[],tunnel:boolean[]=[],clear:number[]=[];
+  for (const {rows,edges,bridge:deck,tunnel:tube,clear:free} of surface.parts) {
     // Two sections share the row at their joint. The stretch from there on belongs to the second.
-    if (guide.length) { beside[guide.length-1]=edges; bridge[guide.length-1]=deck; tunnel[guide.length-1]=tube; }
+    if (guide.length) { beside[guide.length-1]=edges; bridge[guide.length-1]=deck; tunnel[guide.length-1]=tube; clear[guide.length-1]=free; }
     for (let j=points.length ? 1 : 0;j<rows.length;j++) {
       const {left,right,h,rise}=rows[j];
       guide.push(rows[j]);
       beside.push(edges);
       bridge.push(deck);
       tunnel.push(tube);
+      clear.push(free);
       points.push({x:left.x,z:left.y,h:h+rise},pit ? pitEdge(pit,rows[j]) : {x:right.x,z:right.y,h:h-rise});
     }
   }
   return {points,guide,beside:beside.some(Boolean) ? beside : undefined,
-    bridge:bridge.some(Boolean) ? bridge : undefined,tunnel:tunnel.some(Boolean) ? tunnel : undefined,
+    bridge:bridge.some(Boolean) ? bridge : undefined,tunnel:tunnel.some(Boolean) ? tunnel : undefined,clear,
     off:bridge.some(Boolean) || tunnel.some(Boolean) ? bridge.map((on,i)=>on || tunnel[i]) : undefined,...boundary(points)};
 }
 

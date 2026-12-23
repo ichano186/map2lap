@@ -11,7 +11,7 @@ import {clamp} from "./curves";
 import {isEarth,reliefAt,smooth,type TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {bridgeShells} from "./bridgeDeck";
-import {BANK_RUN,COVER,DECK,HEADROOM,TUBE} from "./bridges";
+import {BANK_RUN,COVER,DECK,HEADROOM,ROOF,TUBE} from "./bridges";
 import {mouths,tunnelShells} from "./tunnelTube";
 import {carveCliffs} from "./terrainCliffs";
 import {boundary,edgeField, regionalHeight, type GroundPoint} from "./terrainField";
@@ -79,7 +79,7 @@ function landscapePoints(points:GroundPoint[],width:number,detailed:boolean,add:
 /** The road with its strips, pits, bridges and tunnels, and the outline that it leaves on the ground, whatever land lies around it. whole: as for edgeSite. Pure. */
 export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole=surface) {
   const {course,generated,driving,roadField,groundField,deckField,tubeField,site}=edgeSite(surface,design,whole);
-  const {open,guide,beside,bridge,tunnel,off}=driving;
+  const {open,guide,beside,bridge,tunnel,clear,off}=driving;
   const space=generated?.form==="space";
   const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
   const coast=generated && coastline(generated.form,guide,driving.points,open);
@@ -104,7 +104,7 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   const before=(i:number)=>i ? over(i-1) : open || over(end-1),after=(i:number)=>i<end ? over(i) : open || over(0);
   const floating=(i:number)=>!!off && before(i) && after(i);
   // Decks in space have no ground that a tunnel could open.
-  const mouth=tunnel && !space ? mouths(guide,points,tunnel,{open,before,after}) : undefined;
+  const mouth=tunnel && !space ? mouths(guide,points,tunnel,{open,before,after,clear}) : undefined;
   /** The outline of the road on the ground, open towards every tunnel. bare: rows that leave the ground alone. */
   const outline=(at:GroundPoint[],bare=off)=>{
     const {edges:own}=boundary(at,bare);
@@ -114,8 +114,10 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   };
   const edges=verges ? outline(points) : driving.edges;
   const nearest=verges ? edgeField(edges) : groundField;
-  const alone=(rows?:boolean[])=>rows && edgeField(boundary(points,rows.map(on=>!on)).edges);
-  const deck=alone(bridge),tube=space ? undefined : alone(tunnel);
+  const alone=(rows:boolean[]|undefined,at:GroundPoint[])=>rows && edgeField(boundary(at,rows.map(on=>!on)).edges);
+  // The field of the tunnels tells the height of their roofs. A row at the end of one belongs to the stretch before it.
+  const roof=(i:number)=>Math.max(...[i-1,i].map(k=>tunnel?.[k] ? clear[k]+ROOF : 0)) || TUBE;
+  const deck=alone(bridge,points),tube=space ? undefined : alone(tunnel,tunnel ? points.map((p,k)=>({...p,h:p.h+roof(k>>1)})) : points);
   return {course,generated,driving,roadField,groundField,site,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube};
 }
 export type Roadside=ReturnType<typeof roadside>;
@@ -124,7 +126,7 @@ export type Roadside=ReturnType<typeof roadside>;
  * subsequent hill, scale and slope edits, which only move vertices vertically. Pure. */
 export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) {
   const {course,generated,driving,roadField,groundField,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube}=roadside(surface,width,design);
-  const {open,guide,bridge,tunnel,off}=driving, end=guide.length-1;
+  const {open,guide,bridge,tunnel,clear,off}=driving, end=guide.length-1;
   // The roof of a banked tunnel is higher in the middle than over its lower edge.
   const lean=tunnel ? Math.max(...guide.map((r,i)=>tunnel[i] ? Math.abs(r.rise) : 0)) : 0;
   const coords:number[]=[], edgeHeight:number[]=[], distances:number[]=[];
@@ -258,13 +260,13 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     if (after(k) && !before(k)) indices.push(i,i+1,i+bed,i+1,i+bed+1,i+bed);
   }
   // Woods and houses may stand on top of a tunnel.
-  const clear=tunnel ? edgeField(boundary(driving.points,tunnel).edges.concat(mouth?.edges ?? [])) : roadField;
+  const treeless=tunnel ? edgeField(boundary(driving.points,tunnel).edges.concat(mouth?.edges ?? [])) : roadField;
   // Painted ground lies level with the road unless it is draped over the land. Trees and houses keep clear of it as they do of the road, and the slope begins behind it.
   const apart=<T extends {d:number}>(field:(x:number,z:number,blend?:boolean)=>T)=>paint ?
     (x:number,z:number,blend?:boolean)=>{ const at=field(x,z,blend); return {...at,d:Math.min(at.d,paint(x,z).d)}; } : field;
   const levelled=surface.paint?.filter(a=>!a.drape),level=levelled?.length ? areaField(levelled) : undefined;
   const banks=level && Float32Array.from(distances,(d,i)=>d>0 ? Math.max(0,Math.min(d,level(coords[2*i],coords[2*i+1]).d)) : d);
-  return {width,course,nearest:apart(clear),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,bridge,tunnel,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
+  return {width,course,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
     coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }
@@ -331,7 +333,7 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
         // Cover a tunnel where the hill is too low. The fill falls at 1:2 to both sides and rises no steeper than 1:1.5
         // from any road on the ground, which also shapes the slope around the portals.
         const under=sites.tube(x,z);
-        h=Math.max(h,Math.min(under.h+TUBE+COVER+sites.lean-Math.max(0,under.d)/2,edgeHeight[i]+d/BANK_RUN));
+        h=Math.max(h,Math.min(under.h+COVER+sites.lean-Math.max(0,under.d)/2,edgeHeight[i]+d/BANK_RUN));
       }
       if (sites.deck) {
         // Keep a truck's height free below a bridge and grade it into the surroundings at 1:2. Next to the road on the

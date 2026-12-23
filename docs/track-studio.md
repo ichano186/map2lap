@@ -31,7 +31,7 @@ Freehand, **Edit** the tools Select, Move and Cut beside the actions Merge and D
 `useShortcuts.ts` gives each control its key, which the button names. `useShapeKeys.ts` holds the number keys for the shapes, so they
 work with the right panel closed too. As in the Editor, the wheel turns the values of the bar
 while Shift, Ctrl or Alt is held: length or radius, width and banking. Ctrl and Alt together turn the runoff of the side chosen in
-**Road edges**. One turn is one undo step.
+**Runoff**. One turn is one undo step.
 **Select** is the resting tool as soon as a road exists: a click on empty ground clears the selection and a drag moves the plan. Only
 **Points** and **Freehand** draw, and with either a click on the start closes the circuit, as **Close circuit** does. A section's width and banking set both of its ends, so its neighbours taper to their own values.
 
@@ -56,7 +56,7 @@ takes its press before the camera controls see it. The left button never moves t
 The Studio starts in 3D. `StudioViewBar.tsx` above the view chooses 3D or 2D and switches heights, terrain, height grid and night
 preview. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
 The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Structure**,
-**Shape**, the side chosen in **Road edges**, and its **Shoulder** and **Runoff**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
+**Shape**, **Shoulder** and **Runoff**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
 whole track. In Design `StudioInfoPanel.tsx` reads values out and holds **Kerb & barrier** of the section clicked there. A click on its **Max grade** selects the steepest place.
 `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A selected height mark has its field above the elevation graph.
 
@@ -66,7 +66,13 @@ height over distance. A mark that is dragged, typed or added stops at the limit.
 but not steeper. Shortening the road is never blocked. Steep places show red in the graph, and **Flatten** lowers peaks and raises
 dips by the same amount until all of them fit. The start keeps its height.
 
-**Whole curve** above the graph turns a drag from one mark to the whole track. It rises as one, and the first or last point of a route
+A strip on top of the elevation graph names the sections, with bridges and tunnels in their own colour. A click there selects one, and the
+stretch under the pointer lights up. The wheel zooms around the pointer, and Shift with the wheel or the bar below moves along the road. The upper
+edge of the panel sets the height of the graph, which the browser keeps.
+
+**Point**, **Section** and **Whole curve** below the graph choose what a drag moves. A section rises with the hills on it, a bridge or tunnel
+as a whole, and the road beside it runs back to its own height (`liftSection`). The selected section takes the drag where it begins on it, otherwise
+the one under the pointer. The whole track rises as one, and the first or last point of a route
 gives all of it a steady climb while the other end stays. Its hills keep their shape, as the climb is added to them. An opened road
 gets the change in the heights of its rows (`moveHeights`), since a mark only changes the road near it. The locked grade holds here too.
 
@@ -117,10 +123,35 @@ gets the change in the heights of its rows (`moveHeights`), since a mark only ch
   the lowest banked edge, whichever is lower, rounded down to whole metres. The switches for elevation colours
   and the grid are browser preferences, independent of the layout file and undo history.
 
+## Start and pits
+
+`startPit.ts` owns the starting grid and the pit lane: their place on the road, their outline for both views, and what is wrong with them.
+An empty layout begins with the tool **Start line**. Two clicks lay a straight with the grid behind the line and the pits beside it. On a road
+that is there, a click puts the line at that place.
+
+- `grid` holds the number of places, the spacing of the rows, the columns (two without a value), and on a route the point with the line. A lap has its line at its first point, and closing
+  a route makes the line that point. A route moves the line on where its grid needs more room behind it.
+- `pit` holds the side, and the number of boxes and their place on the road where the author changed them. Until then there is a box for each
+  grid place, and they stand beside the start line and move with it. `"none"` stands for a track without pits. Without a value a design adds
+  pits of its own where they fit.
+- The entry and the exit are each on the road or loose. A loose exit is a problem, and on a lap a loose entry too. Nobody comes back to the pits of a
+  route. Each way is drawn like the road: a click on the loose end takes the pen there, clicks add points, and a click on the road connects it.
+  Freehand works from a loose end too. `wayPlan` hands a way to the tools of the road as a small road of its own, so bending, adding and
+  removing points are the same code. Its ends always keep the direction of the road and of the boxes.
+- A selected piece of a way has the fields of a section: `laneModel.ts` shows it to the right panel as a section of the small road. On a bridge or in a
+  tunnel, `wayHeights` gives it the height that the road it crosses needs, with even ramps on both sides.
+- `growStart` makes a route longer behind its line as soon as the grid or the boxes need more room there. The line and the road ahead stay. A
+  lap has other road there, so a grid that does not fit is reported.
+- Everything is anchored to a section, as height marks are. `reanchorPit` keeps it in place when the sections change. An end whose road
+  is gone becomes loose where it was.
+- Bends, crossings and a grid that is too long are reported and never corrected. A problem does not stop the export.
+- The export and the generated terrain still use the automatic grid and pits of `designCourse.ts`.
+
 ## Road edges
 
 A section can hold `edges` for its left and right side: a shoulder directly beside the road and the runoff behind it, each with a
 surface and a width, a kerb and a barrier. `edges.ts` owns these values. A missing one is automatic: a design with generated terrain supplies its own, any other track has none.
+**Shoulder**, **Runoff** and, in Design, **Kerb & barrier** each choose Left, Right or Both on their own.
 The layout tools carry the values with their stretch of road, and Reverse swaps the sides.
 
 - `roadBoundary` hands the entered edges to `vergePlan.ts` per stretch between two rows. An entered shoulder belongs
@@ -164,7 +195,7 @@ A section lies on the ground, on a bridge or in a tunnel (`structure` on its fir
 it, and Cut makes a shorter one.
 
 - `bridges.ts` finds the places where the centre line passes over itself. The upper road needs 5.7 m above the lower one: 1.2 m of
-  deck and 4.5 m of headroom, plus the tilt of both roads. A tunnel needs 6.5 m: 6 m of tube and half a metre of ground.
+  deck and 4.5 m of headroom, plus the tilt of both roads. A tunnel of the usual height needs 6.5 m: 6 m of tube and half a metre of ground.
 - `decks.ts` brings the height that is missing. **Bridge** leads the selected section over the road that it crosses, **Tunnel** below
   it. Only that road moves, by no more than it takes, and its ramps end before the other pass. A long section is cut to the stretch
   over the other road, its verges and bank. A piece already cut to about that size keeps its ends. **Make bridge** in the bar moves
@@ -172,7 +203,9 @@ it, and Cut makes a shorter one.
 - Ramps take 8 %, or the locked grade. They get steeper where the road between two crossings is short, and where the road climbs by itself:
   there a ramp adds up to 4 % to it. Without 15 m of room for
   them the section changes without its heights, and a notice says so.
-- **Height**, **Slope** and **Ramps** under **Structure** change the middle, the climb from end to end and the steepest place of both
+- **Height** is the free height inside a tunnel (`Knot.clear`, 5.5 m without one). It holds for the whole tunnel, whose tube, portals, lamps and
+  cover follow. Where it passes below a road it sinks by what is missing. A bridge is raised with **Section** below the elevation graph.
+- **Slope** and **Ramps** change the climb from end to end and the steepest place of both
   ramps. They replace the height marks on the bridge and its ramps. All other marks stay.
 - `terrainField.ts` gives two sets of edges. The whole road (`nearest`) keeps trees and houses away. The road on the ground
   (`road`, `outside`) shapes the terrain and is capped at both ends of a bridge as at the end of a route.
@@ -196,7 +229,8 @@ it, and Cut makes a shorter one.
 ## Terrain
 
 Design opens the 3D landscape. Returning to Layout keeps the ground visible while the road and profile change.
-The Terrain switch in Layout hides the ground and restores the height grid preference. The plan projects the same
+The Terrain switch in Layout hides the ground and restores the height grid preference. Coming back from Design or Fast Design, Layout
+starts with the grid and without the ground. The plan projects the same
 landscape beneath the drawing with five-metre contours.
 
 - `landscape.ts` defines the optional version 1 terrain settings. They include the margin around the road, the width
@@ -313,7 +347,8 @@ from the road edges, including any pit apron, without changing the layout, eleva
   follow both banked edges. Buildings need a supported footprint, with deeper foundations for hillside houses
   and a concrete base for City. The Editor's 3D memory setting is shared with Studio.
   The placement budget reserves room for the pavement, terrain and each distinct full-size surface scan.
-- The UI build runs `tools/studio_scenery.py --export` once. The preview and export workers share a compressed
+- The UI build runs `tools/studio_scenery.py --export` once and keeps the result in `cache/studio-scenery` with a hash of every file that
+  it read. It exports again only after one of them changed. The preview and export workers share a compressed
   model catalogue and a separate collection of original-size WebP sheets. Both use the Library's asset and paint
   lookup, indexed triangles, authored normals and UVs, and the highest authored tree detail. Rio and Atlas
   plants come from the Song TreeFX sources at their original trunk pivots. The two broadleaf scans share

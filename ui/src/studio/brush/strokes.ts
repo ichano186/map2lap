@@ -29,11 +29,13 @@ const FAR = 45;
 const LOST = 120;
 
 const indexOf = (plan: TrackShape, {node}: Anchor) => plan.nodes.findIndex(p => p.id === node);
-const anchorAt = (plan: TrackShape, road: Route, s: number): Anchor => {
+/** Pure. */
+export const anchorAt = (plan: TrackShape, road: Route, s: number): Anchor => {
   const {i, t} = sectionAt(road, Math.max(0, Math.min(s, road.length)));
   return {node: plan.nodes[i].id, t};
 };
-function stationOf(plan: TrackShape, road: Route, anchor: Anchor) {
+/** Distance of an anchor from the start of the road, or null where its road is gone. Pure. */
+export function stationOf(plan: TrackShape, road: Route, anchor: Anchor) {
   const part = road.sections[indexOf(plan, anchor)];
   return part ? station(part, anchor.t) : null;
 }
@@ -135,29 +137,37 @@ function withStrokes(plan: Layout, strokes: Stroke[]): Layout {
   return copy;
 }
 
+/** Follows anchors from one state of the road to the next. `stays` holds while both ends of a section are the same. `move` finds the
+ * place on the new road that is nearest to the old one and leads along it, `back` where it runs the other way. Pure. */
+export function tracker(before: Layout, after: Layout) {
+  const spans = (plan: Layout) => new Map(plan.nodes.slice(0, count(plan)).map((p, i) => [p.id, plan.nodes[next(plan, i)].id]));
+  const was = spans(before), is = spans(after), stays = ({node}: Anchor) => is.has(node) && was.get(node) === is.get(node);
+  const old = trace(before), road = trace(after);
+  const place = (anchor: Anchor) => { const part = old.sections[indexOf(before, anchor)]; return part ? point(part, anchor.t) : null; };
+  const move = (anchor: Anchor) => {
+    const p = place(anchor);
+    if (!p) return null;
+    const {direction} = curveAt(old.sections[indexOf(before, anchor)], anchor.t);
+    let best: {anchor: Anchor; back: boolean; off: number; at: Vec} | null = null;
+    road.sections.forEach((section, k) => {
+      const t = nearest(section, p), along = dot(direction, curveAt(section, t).direction), at = point(section, t);
+      // Another leg that crosses here is not the same road.
+      const off = distance(p, at)+(Math.abs(along) < .5 ? 1e6 : 0);
+      if (!best || off < best.off-1e-6) best = {anchor: {node: after.nodes[k].id, t}, back: along < 0, off, at};
+    });
+    return best as {anchor: Anchor; back: boolean; at: Vec} | null;
+  };
+  return {stays, move, place, old, road};
+}
+
 /** Keep every stroke at its place in the world after the road got other sections: cut, joined, deleted or reversed. While both ends of a
  * section stay, what is tied to it moves with it. Pure. */
 export function reanchor(before: Layout, after: Layout): Layout {
   const {strokes} = before;
   if (!strokes?.length || after.strokes !== strokes || after.nodes === before.nodes && after.closed === before.closed) return after;
-  const spans = (plan: Layout) => new Map(plan.nodes.slice(0, count(plan)).map((p, i) => [p.id, plan.nodes[next(plan, i)].id]));
-  const was = spans(before), is = spans(after), stays = ({node}: Anchor) => is.has(node) && was.get(node) === is.get(node);
+  const {stays, move, old, road} = tracker(before, after);
   const anchors = (s: Stroke) => s.kind === "along" ? [s.from, s.to] : s.spots;
   if (strokes.every(s => anchors(s).every(stays))) return after;
-  const old = trace(before), road = trace(after);
-  const move = (anchor: Anchor) => {
-    const part = old.sections[indexOf(before, anchor)];
-    if (!part) return null;
-    const p = point(part, anchor.t), {direction} = curveAt(part, anchor.t);
-    let best: {anchor: Anchor; back: boolean; off: number} | null = null;
-    road.sections.forEach((section, k) => {
-      const t = nearest(section, p), along = dot(direction, curveAt(section, t).direction);
-      // Another leg that crosses here is not the same road.
-      const off = distance(p, point(section, t))+(Math.abs(along) < .5 ? 1e6 : 0);
-      if (!best || off < best.off-1e-6) best = {anchor: {node: after.nodes[k].id, t}, back: along < 0, off};
-    });
-    return best as {anchor: Anchor; back: boolean} | null;
-  };
   return withStrokes(after, strokes.flatMap((stroke): Stroke[] => {
     if (anchors(stroke).every(stays)) return [stroke];
     if (stroke.kind === "free") {

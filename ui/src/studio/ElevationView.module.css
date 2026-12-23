@@ -1,4 +1,4 @@
-.panel { flex: none; container-type: inline-size; border-top: 1px solid var(--line); background: var(--panel);
+.panel { position: relative; flex: none; container-type: inline-size; border-top: 1px solid var(--line); background: var(--panel);
   font-variant-numeric: tabular-nums; user-select: none; }
 .head { display: flex; align-items: center; gap: 10px; white-space: nowrap; height: 42px; padding: 0 18px 0 12px; color: var(--muted); font-size: 13px; }
 .head button { display: flex; align-items: center; gap: 6px; border: 0; background: transparent; padding: 4px; cursor: pointer;
@@ -14,17 +14,45 @@
   background: var(--raised); font-size: 13px; font-weight: 550; }
 .reset:disabled { opacity: .43; cursor: default; }
 .live { color: var(--accent); font-weight: 600; }
-.chart { height: clamp(100px,18vh,230px); }
+.chart { height: clamp(100px,18vh,230px); max-height: 60vh; }
 .graph { width: 100%; height: 100%; display: block; touch-action: none; }
 .graph[data-enabled=true] { cursor: crosshair; }
 .graph[data-whole], .graph[data-whole] .mark { cursor: ns-resize; }
-.head .reset[aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.scope { flex: none; }
+.scope > div { grid-template-columns: repeat(3,auto); padding: 2px; }
+.scope button { padding: 3px 9px; font-size: 13px; }
+.scope button[aria-pressed=true] { color: var(--accent); background: var(--panel); }
+.scope span { display: none; }
 .tick, .end { font-size: 11px; fill: var(--muted); pointer-events: none; }
 .tick line { stroke: var(--line); }
 .profile { stroke: var(--accent); stroke-width: 2.4; fill: none; }
 .steep { stroke: var(--error); stroke-width: 3.4; fill: none; pointer-events: none; }
-.span { fill: var(--accent); opacity: .08; }
-.gap { fill: var(--warn); opacity: .14; }
+/* The sections of the road: a strip of tabs on top, and their stretch of the graph below. */
+.back { fill: transparent; pointer-events: none; }
+.section line { stroke: var(--muted); stroke-dasharray: 2 3; opacity: .45; pointer-events: none; }
+.tab { fill: var(--raised); stroke: var(--line); cursor: pointer; }
+.section text { font-size: 11px; font-weight: 600; fill: var(--muted); pointer-events: none; }
+.section[data-kind=odd] .back { fill: var(--muted); opacity: .06; }
+.section[data-kind=bridge] .tab, .section[data-kind=tunnel] .tab, .section[data-kind=gap] .tab { fill: var(--warn-soft); stroke: var(--warn); }
+.section:is([data-kind=bridge],[data-kind=tunnel],[data-kind=gap]) .back { fill: var(--warn); opacity: .1; }
+.section:is([data-kind=bridge],[data-kind=tunnel],[data-kind=gap]) text { fill: var(--warn); }
+.section[data-hovered] .back, .section:has(.tab:hover) .back { fill: var(--accent); opacity: .08; }
+.section[data-active] .back { fill: var(--accent); opacity: .14; }
+.tab:hover { stroke: var(--accent); }
+.section[data-active] .tab { fill: var(--accent); stroke: var(--accent); }
+.section[data-active] text { fill: var(--panel); }
+.fill { pointer-events: none; }
+.edge { position: absolute; inset: -4px 0 auto; height: 8px; z-index: 2; cursor: ns-resize; touch-action: none; }
+.edge:hover, .edge:focus-visible, .edge:active { outline: none; background: linear-gradient(transparent 3px, var(--accent) 3px 5px, transparent 5px); }
+.scroll { display: flex; align-items: center; gap: 4px; height: 36px; padding: 0 18px 4px 12px; }
+.bar { position: relative; flex: 1; height: 9px; margin: 0 6px 0 10px; border-radius: 5px; background: var(--raised); touch-action: none; }
+.thumb { position: absolute; inset-block: 0; min-width: 14px; border-radius: 5px; background: var(--muted); opacity: .25; }
+.bar[data-on=true] .thumb { opacity: .6; cursor: grab; }
+.bar[data-on=true]:hover .thumb { background: var(--accent); }
+.scroll > button { display: grid; place-items: center; width: 22px; height: 20px; padding: 0; border: 1px solid var(--line); border-radius: 6px;
+  background: var(--raised); color: var(--text); cursor: pointer; }
+.scroll > button:hover:enabled { color: var(--accent); border-color: var(--accent); }
+.scroll > button:disabled { opacity: .43; cursor: default; }
 .mark { cursor: grab; }
 .handle { stroke: var(--accent); stroke-width: 2.4; fill: var(--panel); pointer-events: none; }
 .handle[data-selected=true], .mark:hover .handle { fill: var(--accent); stroke: var(--panel); }

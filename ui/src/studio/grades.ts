@@ -126,16 +126,20 @@ export function moveHeights(plan: Layout, road: Route, start: number, end: numbe
   return {...plan, nodes, levels};
 }
 
-/** Height for one end of the road, as metres to raise it by, that keeps a locked grade. The other end rises by `other`. A road that is
- * too steep already may stay as steep as it is. Pure. */
-export function holdClimb(plan: Layout, road: Route, other: number, wanted: number, atStart = false): number {
+/** Height for one end of the road, as metres to raise it by, that keeps a locked grade. The other end rises by `other`. Pure. */
+export const holdClimb = (plan: Layout, road: Route, other: number, wanted: number, atStart = false) =>
+  holdMove(plan, road, other, wanted, by => atStart ? moveHeights(plan, road, by, other) : moveHeights(plan, road, other, by));
+
+/** The most of a wanted move in metres that keeps a locked grade, counted from one that changes no grade. A road that is too steep already
+ * may stay as steep as it is. `move` makes the layout, or null where it cannot. Pure. */
+export function holdMove(plan: Layout, road: Route, none: number, wanted: number, move: (by: number) => Layout | null): number {
   const {maxGrade} = plan;
   if (maxGrade === undefined) return wanted;
-  const worst = (by: number) => Math.max(0, ...profile(atStart ? moveHeights(plan, road, by, other) : moveHeights(plan, road, other, by), road).spans.map(steep));
+  const worst = (by: number) => { const moved = move(by); return moved ? Math.max(0, ...profile(moved, road).spans.map(steep)) : Infinity; };
   // Without a climb of its own the road is as it was.
-  const cap = Math.max(maxGrade/100+TOLERANCE/2, worst(other));
+  const cap = Math.max(maxGrade/100+TOLERANCE/2, worst(none));
   if (worst(wanted) <= cap) return wanted;
-  let good = other, bad = wanted;
+  let good = none, bad = wanted;
   for (let k = 0; k < 14; k++) {
     const middle = (good+bad)/2;
     if (worst(middle) <= cap) good = middle; else bad = middle;

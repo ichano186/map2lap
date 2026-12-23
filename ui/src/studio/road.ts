@@ -14,6 +14,9 @@ export interface Row extends Vec {
   crossSlope: number;
 }
 
+/** Free height inside a tunnel in metres where none is entered, with room for lamps over a truck. */
+export const CLEAR = 5.5;
+
 /** One shared strip for both views. Positive banking raises the left edge in driving direction.
  * Join different explicit curves on their bisector so neighbouring sections share the same end row. Pure. */
 export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
@@ -63,10 +66,14 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
       return row;
     });
     // The rows of a gap keep the course and its heights continuous. Nothing is drawn or reported there.
-    if (plan.nodes[i].gap) return {rows, radius, folds:false, tooTight:false, edges:undefined, gap:true, bridge:false, tunnel:false};
+    if (plan.nodes[i].gap) return {rows, radius, folds:false, tooTight:false, edges:undefined, gap:true, bridge:false, tunnel:false, clear:CLEAR};
     return {rows, radius, folds, tooTight:tight, edges:plan.nodes[i].edges, gap:false, bridge:plan.nodes[i].structure==="bridge",
-      tunnel:plan.nodes[i].structure==="tunnel"};
+      tunnel:plan.nodes[i].structure==="tunnel", clear:plan.nodes[i].clear ?? CLEAR};
   });
+  // A tunnel of several sections is one tube, as high as its highest.
+  const n = parts.length, lap = isLap(plan);
+  for (let k=1; k<(lap ? 2*n : n); k++) { const a = parts[(k-1)%n], b = parts[k%n]; if (a.tunnel && b.tunnel) b.clear = Math.max(a.clear,b.clear); }
+  for (let k=(lap ? 2*n : n)-1; k>0; k--) { const a = parts[(k-1)%n], b = parts[k%n]; if (a.tunnel && b.tunnel) a.clear = Math.max(a.clear,b.clear); }
   const paint: Area[] = plan.strokes?.length ? paintedAreas({parts,plan,road},plan.strokes) : [];
   return {parts,length,maxGrade,plan,road,paint};
 }

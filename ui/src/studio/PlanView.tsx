@@ -5,7 +5,7 @@ import {curveAt, point, sectionAt, type Section, type Vec} from "./curves";
 import {fitCamera, tickStep, toWorld, zoomAt, type Size} from "./drawing";
 import {EdgeBands, EdgeGrips} from "./EdgeBands";
 import {HeightBands, HeightLabels} from "./PlanHeights";
-import {BankMark, Handles, Points, Sketch, type Placing} from "./PlanMarks";
+import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
 import type {Ribbon} from "./road";
 import {BrushMarks, PaintedAreas} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
@@ -77,7 +77,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
   const {plan,road,surface,tool,section,location,heightScale,showHeights} = model;
   const ruler = tickStep(95/zoom), spacing = ruler*zoom/5;
   const marker = location !== null && road.sections.length ? sectionAt(road,location).position : null;
-  const marks: Placing = {place:p=>place(p,zoom),trail:points=>points.map(coords).join(" ")};
+  const marks: Placing = {place:p=>place(p,zoom),trail:points=>points.map(coords).join(" "),path:points=>points.map(coords).join(" "),pin:p=>place(p,zoom)};
   const zoomBy = (factor:number) => move(zoomAt(camera,{x:cx,y:cy},size,factor));
   return <>
     {(model.preview3D || model.showTerrain) && <ErrorBoundary message="Preview unavailable">
@@ -106,7 +106,8 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         {[-1,0,1].flatMap(level => road.sections.map((part,i) => Number(surface.parts[i].bridge)-Number(surface.parts[i].tunnel)===level &&
           <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]} index={i} active={i===section} zoom={zoom} width={plan.width}/>))}
         {!model.design && gripping(tool) && <EdgeGrips strips={model.strips} width={12/zoom}/>}
-        {gestures.ink && <Sketch plan={plan} ink={gestures.ink} smoothing={model.smoothing} view={marks}/>}
+        {gestures.ink && <Sketch plan={gestures.ink.plan ?? plan} ink={gestures.ink} smoothing={model.smoothing} view={marks}/>}
+        {!model.design && model.start && <StartMarks shape={model.start} pen={model.pen} lane={model.lane} view={marks}/>}
         <Handles model={model} view={marks}/>
         <Points model={model} view={marks}/>
         {!model.design && <BankMark model={model} view={marks}/>}
@@ -117,7 +118,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <HeightLabels model={model} camera={camera} size={size}/>
     </svg>
     {!plan.nodes.length && !gestures.ink && <div className={styles.empty}>
-      {tool === "freehand" ? "Drag to sketch your track" : tool === "points" ? "Click to place the start" : "Choose Points or Freehand to draw"}
+      {tool === "start" ? "Click where the start straight begins" : tool === "freehand" ? "Drag to sketch your track" : tool === "points" ? "Click to place the start" : "Choose Start line, Points or Freehand to draw"}
     </div>}
     <div className={styles.scale} style={{width:ruler*zoom}}>{metres(ruler)}</div>
     <div role="group" aria-label="Plan navigation" className={styles.controls}>

@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import {bridgeOver, crossings, setStructure} from "./bridges";
 import {cut, drop} from "./cut";
-import {buildStructure, carry, deckValues, setDeck} from "./decks";
+import {buildStructure, carry, deckValues, liftSection, setDeck, setTube} from "./decks";
 import {problems} from "./joints";
 import {add, blank, dissolve, reverse, split, trace, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
@@ -309,4 +309,53 @@ test("on a mountain road the ramps add to its own climb and stay short", () => {
   // Four percent on top of nine, and a little more where the ramp swings into the road.
   expect(done.grade).toBeLessThan(.145);
   for (let at = 0; at < first-350; at += 25) expect(after(at)).toBeCloseTo(before(at), 6);
+});
+
+test("a tunnel has a height of its own, for its tube, its hill and the road that it passes", () => {
+  const hill = {...DEFAULT_TERRAIN, width: 60, form: "flat"} as const, long = add(blank(), [0,100,250,350].map(x => ({x, y: 0})));
+  const plain = setStructure(long, 1, "tunnel"), high = setTube(plain, [], 1, 8)!;
+  const top = (plan: Layout, name: string) => Math.max(...build(plan).mesh.verges.find(m => m.name === name)!.parts.flatMap(p => [...p.position].filter((_, i) => i%3 === 1)));
+  for (const name of ["tunnel_lining", "tunnel_portals", "tunnel_lamps"]) expect(top(high.plan, name)-top(plain, name)).toBeCloseTo(2.5, 3);
+  const over = (plan: Layout) => terrainSampler(shapeTerrain(terrainSites(surfaceOf(plan), hill.width), hill))(175, 0)!;
+  expect(over(high.plan)-over(plain)).toBeCloseTo(2.5, 1);
+  expect(validate(high.plan)).toBe(high.plan);
+  // Cutting and reversing keep it, and on the ground nothing of it is left.
+  expect(surfaceOf(cut(high.plan, 1, .5)!).parts.map(p => p.clear)).toEqual([5.5, 8, 8, 5.5]);
+  expect(surfaceOf(reverse(high.plan)).parts.map(p => p.clear)).toEqual([5.5, 8, 5.5]);
+  expect(setStructure(high.plan, 1, undefined)).toEqual(long);
+  // At a crossing the tunnel sinks by what its roof rises.
+  const all = crossings(surfaceOf(lap)), below = carry(lap, all, all[0].lower, "tunnel")!, now = crossings(surfaceOf(below.plan));
+  const raised = setTube(below.plan, now, below.section, 9)!, [after] = crossings(surfaceOf(raised.plan));
+  expect(raised.tight).toBe(false);
+  expect(after.gap-now[0].gap).toBeCloseTo(3.5, 1);
+  expect(crossed(raised.plan)).toEqual([]);
+});
+
+test("a section rises alone, and only its neighbours become ramps", () => {
+  let plan = add(blank(), Array.from({length: 9}, (_, i) => ({x: 200*i, y: 0})));
+  for (const [i, h] of [[0,0],[1,3],[2,1],[3,4],[4,2],[5,5],[6,0],[7,2],[8,0]]) plan = setLevel(plan, i, 0, h);
+  plan = setLevel(plan, 4, .5, 6);
+  const before = heightOf(plan), up = liftSection(plan, [], 4, 4)!.plan, after = heightOf(up);
+  for (const s of [800, 900, 1000]) expect(after(s)-before(s)).toBeCloseTo(4, 6);
+  for (const s of [0, 200, 400, 600, 1200, 1400, 1600]) expect(after(s)).toBeCloseTo(before(s), 6);
+  expect(liftSection(plan, [], 4, 0)!.plan.levels.length).toBe(plan.levels.length);
+  expect(validate(up)).toBe(up);
+  // On a circuit across the timing line.
+  const round = heightOf(liftSection(lap, [], 0, 3)!.plan), {sections, length} = trace(lap);
+  expect(round(0)).toBeCloseTo(3, 6);
+  expect(round(sections[1].s)).toBeCloseTo(3, 6);
+  expect(round(length)).toBeCloseTo(3, 6);
+  expect(round(length/2)).toBeCloseTo(0, 6);
+  // A bridge keeps its slope and takes its ramps along.
+  const all = crossings(surfaceOf(lap)), done = carry(lap, all, all[0].upper, "bridge")!, found = crossings(surfaceOf(done.plan));
+  const higher = liftSection(done.plan, found, done.section, 3)!;
+  expect(crossings(surfaceOf(higher.plan))[0].gap-found[0].gap).toBeCloseTo(3, 1);
+});
+
+test("a piece of an opened road rises with all of its rows", () => {
+  const rows = Array.from({length: 401}, (_, i) => [i*2, 0, 100+5*Math.sin(i/15), i*2, 7, 0] as const);
+  const whole: Layout = {...blank(), nextId: 3, nodes: [{id:1,x:0,y:0,curve:{kind:"band",rows}}, {id:2,x:800,y:0,curve:{kind:"auto"}}]};
+  const plan = cut(cut(whole, 0, .4)!, 1, 1/3)!, before = heightOf(plan), after = heightOf(liftSection(plan, [], 1, 2)!.plan);
+  for (let s = 320; s <= 480; s += 10) expect(after(s)-before(s)).toBeCloseTo(2, 3);
+  for (const s of [0, 100, 200, 600, 700, 800]) expect(after(s)).toBeCloseTo(before(s), 6);
 });

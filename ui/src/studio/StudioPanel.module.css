@@ -59,3 +59,8 @@
 .example span { font-size: 13px; margin-right: auto; }
 .example b { display: block; color: var(--text); font-size: 14px; }
 .example svg:first-child { width: 60px; color: var(--accent); }
+/* Room for two lines, so a problem that comes or goes moves nothing. */
+.steady { min-height: calc(2*1.48em); }
+.steady[data-warning] { color: var(--warn); }
+.row .sides { flex: none; width: 236px; }
+.row .name { margin-right: auto; }

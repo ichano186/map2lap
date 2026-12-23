@@ -6,7 +6,7 @@ import {pitWidth} from "../designCourse";
 import {smooth} from "../landscape";
 import {roadMesh,STRIPS} from "../pavement";
 import type {Ribbon,Row} from "../road";
-import {BANK_RUN,COVER,DECK,HEADROOM,TUBE} from "../bridges";
+import {BANK_RUN,COVER,DECK,HEADROOM} from "../bridges";
 import {edgeField,link,type GroundPoint} from "../terrainField";
 import type {Beside} from "./roads";
 import {finish,type Slices} from "./slices";
@@ -208,7 +208,7 @@ export function* layingRoad(parts:readonly Part[],{side,bare,grounds}:Pick<Works
     const under=tube?.(x,z), over=deck?.(x,z), {d,h:road}=roads(x,z), bank=d/BANK_RUN, other=built!.at(x,z), side=other.d/BANK_RUN;
     // A road itself and what is painted on it stay where they are.
     if (d<=0 || other.d<=0 || held.has(x+","+z) && !beneath(x,z)) return up;
-    if (under && under.d<GIVES[1]) give(under.d,Math.max(at,Math.min(under.h+TUBE+COVER+lean-Math.max(0,under.d)/2,road+bank,other.h+side)));
+    if (under && under.d<GIVES[1]) give(under.d,Math.max(at,Math.min(under.h+COVER+lean-Math.max(0,under.d)/2,road+bank,other.h+side)));
     if (over && over.d<GIVES[1]) give(over.d,Math.min(at,Math.max(over.h-DECK-HEADROOM+Math.max(0,over.d)/2,road-bank,other.h-side)));
     return (plane ? smoothed(x,z,at) : at)-h;
   };

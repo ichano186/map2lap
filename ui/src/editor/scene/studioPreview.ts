@@ -8,7 +8,7 @@ import {facesOf} from "../../studio/brush/faces";
 import {colourOf} from "../../studio/brush/layers";
 import {edgeField, roadBoundary} from "../../studio/terrainField";
 import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, STRIPS} from "../../studio/pavement";
-import {CLEAR,DECK} from "../../studio/bridges";
+import {DECK} from "../../studio/bridges";
 import {tickStep, type Camera} from "../../studio/drawing";
 import type {TerrainOptions} from "../../studio/landscape";
 import type {FastDesign} from "../../studio/fastDesign";
@@ -239,21 +239,21 @@ export function edgeGeometry(strips:EdgeStrip[],surface?:Ribbon) {
     band(line,line,0x9aa3a6,-DECK);
     band(line,line,0xc9ced0,1);
   }
-  for (const {rows,tunnel} of surface?.parts ?? []) if (tunnel) {
+  for (const {rows,tunnel,clear} of surface?.parts ?? []) if (tunnel) {
     const [left,right]=tunnelSides(rows);
-    for (const line of [left,right]) band(line,line,0x9aa3a6,.4,CLEAR);
+    for (const line of [left,right]) band(line,line,0x9aa3a6,.4,clear);
     // An open frame about every twelve metres leaves the road in sight.
     let next=-Infinity;
     left.forEach((l,i)=>{
       const r=right[i],last=i===left.length-1;
       if (rows[i].s<next && !last) return;
       next=rows[i].s+12;
-      band([l,r],[l,r],0x9aa3a6,.4,CLEAR);
+      band([l,r],[l,r],0x9aa3a6,.4,clear);
       const j=last ? i-1 : i+1;
       for (const line of [left,right]) {
         const p=line[i],q=line[j],t=Math.min(1,.5/(Math.hypot(q.x-p.x,q.y-p.y)||1));
         const foot=[p,{x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,h:p.h+(q.h-p.h)*t}];
-        band(foot,foot,0x9aa3a6,CLEAR);
+        band(foot,foot,0x9aa3a6,clear);
       }
     });
   }

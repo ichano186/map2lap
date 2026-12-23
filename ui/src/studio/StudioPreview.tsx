@@ -5,7 +5,7 @@ import type {Camera} from "./drawing";
 import type {DesignLayer} from "./fastDesign";
 import {EdgeGrips} from "./EdgeBands";
 import {PreviewHeights} from "./PlanHeights";
-import {BankMark, Handles, Points, Sketch, type Placing} from "./PlanMarks";
+import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
 import {BrushMarks} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {useCameraKeys} from "./useCameraKeys";
@@ -16,6 +16,7 @@ import styles from "./StudioPreview.module.css";
 type View = ReturnType<typeof studioPreview>;
 const camera = "Hold the wheel to turn · Right-drag or WASD to move · Wheel to zoom";
 const hints: Partial<Record<Tool,string>> = {
+  start:"Click the ground to lay the start straight, or the road to move the start line · "+camera,
   points:"Click the ground to add a point · "+camera,
   freehand:"Drag to sketch the road · "+camera,
   cut:"Click the road to cut it · "+camera,
@@ -46,6 +47,8 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
       return at ? "translate("+at.x.toFixed(1)+" "+at.y.toFixed(1)+")" : undefined;
     },
     trail:(points,s) => { const h = s===undefined ? null : height(points[0],s); return text(points.map(p=>shown(p,h ?? height(p)))); },
+    path:points => text(points.map(p=>shown(p,p.h))),
+    pin:p => { const at = shown(p,p.h); return at ? "translate("+at.x.toFixed(1)+" "+at.y.toFixed(1)+")" : undefined; },
   };
   const own = strips.filter(strip=>strip.section===section);
   const gestures = usePlanGesture(model,{
@@ -70,13 +73,14 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
     if (gestures.begin(e)) {
       scene.current?.hold();
       e.stopPropagation();
-    } else if (gestures.current.current?.kind === "add") scene.current?.hold();
+    } else if (["add","start","lane"].includes(gestures.current.current?.kind ?? "")) scene.current?.hold();
   };
   return <div className={styles.tools} data-tool={tool} onPointerDownCapture={begin} {...gestures.events}>
     {children}
     {on && !design && <svg className={styles.marks} data-testid="studio-marks">
       {gripping(tool) && <EdgeGrips strips={own} width={12} trail={points=>text(points.map(p=>shown(p,p.h)))}/>}
-      {gestures.ink && <Sketch plan={plan} ink={gestures.ink} smoothing={model.smoothing} view={view}/>}
+      {gestures.ink && <Sketch plan={gestures.ink.plan ?? plan} ink={gestures.ink} smoothing={model.smoothing} view={view}/>}
+      {model.start && <StartMarks shape={model.start} pen={model.pen} lane={model.lane} view={view}/>}
       <Handles model={model} view={view}/>
       <Points model={model} view={view}/>
       <BankMark model={model} view={view}/>

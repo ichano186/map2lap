@@ -1,7 +1,7 @@
 import {clamp, curveAt, sectionAt, station, type Route} from "./curves";
 import {cut} from "./cut";
 import {isLap, trace, without, type Knot, type Layout, type Structure} from "./layout";
-import type {Ribbon, Row} from "./road";
+import {CLEAR, type Ribbon, type Row} from "./road";
 
 /** Metres from the road surface of a bridge to the underside of its girder. */
 export const DECK = 1.2;
@@ -9,10 +9,12 @@ export const DECK = 1.2;
 export const HEADROOM = 4.5;
 /** The ground beside a bridge falls one metre in this many, so an approach bank needs as much room. */
 export const BANK_RUN = 1.5;
-/** Free height inside a tunnel in metres, with room for lamps over the headroom. */
-export const CLEAR = 5.5;
-/** Metres from the road surface in a tunnel to the top of its roof. */
-export const TUBE = 6;
+/** Metres of roof over the free height of a tunnel. */
+export const ROOF = .5;
+/** Metres from the road surface in a tunnel of the usual height to the top of its roof. */
+export const TUBE = CLEAR+ROOF;
+/** Free heights that a tunnel can have in metres. Below the least a truck does not fit. */
+export const CLEARS = [HEADROOM, 15] as const;
 /** Least depth of the ground over a tunnel in metres. */
 export const COVER = .5;
 /** Verge in metres beside the lower road that the ends of a bridge keep free. */
@@ -25,7 +27,11 @@ export interface Crossing {upper: Pass; lower: Pass; gap: number; rise: number; 
 
 /** Lay a section on the ground (undefined) or on a structure. Pure. */
 export function setStructure(plan: Layout, i: number, structure: Structure | undefined): Layout {
-  return {...plan, nodes: plan.nodes.map((node, k): Knot => k !== i ? node : structure ? {...node, structure} : without(node, "structure"))};
+  return {...plan, nodes: plan.nodes.map((node, k): Knot => {
+    if (k !== i) return node;
+    const free = structure === "tunnel" ? node : without(node, "clear");
+    return structure ? {...free, structure} : without(free, "structure");
+  })};
 }
 
 const box = (rows: Row[]) => rows.reduce((b, {x, y}) => ({x0: Math.min(b.x0, x), x1: Math.max(b.x1, x), y0: Math.min(b.y0, y), y1: Math.max(b.y1, y)}),
@@ -64,10 +70,10 @@ export function crossings({parts, plan, road}: Pick<Ribbon, "parts" | "plan" | "
         // Neighbouring sections touch at their joint, and a lap at the timing line.
         if (Math.min(along, isLap(plan) ? road.length-along : Infinity) < 1) continue;
         const [upper, lower] = first.h > second.h ? [first, second] : [second, first];
-        const gap = upper.h-lower.h, rise = upper.rise+lower.rise, short = rise-gap, depth = TUBE+COVER+short;
+        const gap = upper.h-lower.h, rise = upper.rise+lower.rise, short = rise-gap, tube = parts[lower.section].clear+ROOF, depth = tube+COVER+short;
         const over = parts[upper.section].bridge, buried = parts[lower.section].tunnel;
         // A deck lies right on the roof of a tunnel. A road on the ground, or a second tunnel, needs earth in between.
-        const missing = !buried ? DECK+HEADROOM+short : over ? TUBE+DECK+short : depth;
+        const missing = !buried ? DECK+HEADROOM+short : over ? tube+DECK+short : depth;
         found.push({upper, lower, gap, rise, missing, depth, bridged: over || buried, buried});
       }
     }

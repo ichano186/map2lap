@@ -17,7 +17,7 @@ const placeOf=({x,y,left,right,h,rise}:Row)=>[x,y,h,rise,Math.hypot(right.x-left
 /** Whether every row of a road lies on another one, with the same strips, bridges, tunnels and gaps there, and was the same place of the opened track. */
 function liesOn(a:Built,b:Built,frame:Frame) {
   const under=b.surface.parts.flatMap(part=>part.rows.slice(1).map((to,j)=>({part,from:part.rows[j],to}))), edges=new Map<object,string>();
-  const text=(part:Ribbon["parts"][number])=>{ let t=edges.get(part); if (t===undefined) edges.set(part,t=JSON.stringify([part.gap,part.bridge,part.tunnel,part.edges])); return t; };
+  const text=(part:Ribbon["parts"][number])=>{ let t=edges.get(part); if (t===undefined) edges.set(part,t=JSON.stringify([part.gap,part.bridge,part.tunnel,part.clear,part.edges])); return t; };
   const was=origins(frame,a.course), then=origins(frame,b.course);
   let k=0;
   if (!under.length) return !a.surface.parts.length;

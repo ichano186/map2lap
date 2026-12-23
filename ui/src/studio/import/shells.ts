@@ -24,7 +24,7 @@ const SAMPLE=3;
 /** What Studio builds along an edited road in finished land: strips, kerbs and barriers beside it, bridges and tunnels. The same meshes as on
  * a drawn track. others: the other roads of the land, on which no pier stands. Pure. */
 export function roadShells({side,grounds}:Pick<Works,"side"|"grounds">,{level}:Pick<Bed,"level">,others:readonly Beside[]=[]):Shell[] {
-  const {driving,verges,points}=side, {guide,bridge,tunnel,open}=driving;
+  const {driving,verges,points}=side, {guide,bridge,tunnel,clear,open}=driving;
   if (!verges) return [];
   const shells=vergeMeshes(verges);
   if (bridge) {
@@ -49,7 +49,7 @@ export function roadShells({side,grounds}:Pick<Works,"side"|"grounds">,{level}:P
     };
     shells.push(...bridgeShells({guide,verges,bridge,open,contact:0,outside},positions.length ? {positions:Float32Array.from(positions),distances:Float32Array.from(distances)} : undefined));
   }
-  return [...shells,...tunnelShells({guide,verges,tunnel,open})];
+  return [...shells,...tunnelShells({guide,verges,tunnel,clear,open})];
 }
 
 /** Ground that the brush painted onto finished land. Pure. */

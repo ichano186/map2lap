@@ -4,8 +4,9 @@ import {angle, curveAt, minus, mul, norm, type Curve, type Route} from "./curves
 import {applyCurve, count, handles, isLap, next, trace, type Layout, type TrackShape} from "./layout";
 import {profile} from "./profile";
 import {ribbon, type Ribbon} from "./road";
+import type {StartProblem} from "./startPit";
 
-export type Problem = {kind: "gap"; section: number} | {kind: "kink"; point: number} | {kind: "fold"; section: number}
+export type Problem = StartProblem | {kind: "gap"; section: number} | {kind: "kink"; point: number} | {kind: "fold"; section: number}
   // A crossing in one level, or a bridge or tunnel without enough height between both roads. The section is the upper one.
   | {kind: "crossing"; section: number; t: number; other: number; missing: number; depth: number; bridged: boolean; buried: boolean};
 type Crossed = Extract<Problem, {kind: "crossing"}>;
