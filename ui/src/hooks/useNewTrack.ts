@@ -2,7 +2,7 @@ import L from "leaflet";
 import {useEffect, useEffectEvent, useRef, useState} from "react";
 import {post} from "../api";
 import {shortName, slug} from "../format";
-import type {Box, BuildOptions, CodeContent, LatLon, Mode, Place} from "../types";
+import type {Box, BuildOptions, CodeContent, LatLon, Mode, Place, RoutingOptions} from "../types";
 
 export const MAX_KM = 500;
 const TILE_M = 256;
@@ -14,6 +14,7 @@ export interface Point {
   lat: number;
   lon: number;
   label: string | null;         // the place picked in its field, or found for a pin; null: its coordinates
+  custom: boolean;              // either endpoint can select custom routing for a connection
 }
 
 export type Selection =
@@ -38,6 +39,13 @@ interface CircuitClosure {
   key: string;
   fit?: boolean;
   result?: RouteResult;
+}
+
+/** Pins and just the routing choices that affect their preview. Pure. */
+function routeRequest(points: LatLon[], options: Partial<RoutingOptions>) {
+  return JSON.stringify({points, ...(options.custom_pins?.length && {custom_pins: options.custom_pins}),
+                         ...(options.pedestrian_roads && {pedestrian_roads: true}),
+                         ...(options.connect_raceways && {connect_raceways: true})});
 }
 
 /** The box two corners span, on the real earth though drawn on a copy of it. Pure. */
@@ -69,8 +77,11 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
   const [mode, setModeState] = useState<Mode>("route");
   const [title, setTitleState] = useState("My Route");
   const [width, setWidthState] = useState(100);
-  const [options, setOptionsState] = useState<BuildOptions>({infer_sidewalks: true, terrain_cell_m: 2, parked_cars: true, tree_spacing_m: 2, ground_quality: "sd", auto_stitch: false, generate_ai_line: true});
+  const [settings, setOptionsState] = useState<BuildOptions>({infer_sidewalks: true, terrain_cell_m: 2, parked_cars: true,
+    tree_spacing_m: 2, ground_quality: "sd", auto_stitch: false, generate_ai_line: true});
   const [points, setPoints] = useState<Point[]>([]);
+  const [nextCustom, setNextCustom] = useState(false);
+  const [legacy, setLegacy] = useState<RoutingOptions | null>(null);
   const [area, setArea] = useState<Box | null>(null);
   const [draft, setDraft] = useState<Box | null>(null);     // the box while drawn or resized
   const [answer, setAnswer] = useState<{key: string; result: RouteResult} | null>(null);
@@ -81,7 +92,14 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
   const titleAuto = useRef(true);       // the name comes from the places until a name is typed; emptied it does again
   const nameAsk = useRef(0);
   const askedPlace = useRef(new Set<string>());
-  const touch = () => { setClosure(null); setMessage(null); onTouch(); };
+  const touch = () => { setClosure(null); setMessage(null); setNextCustom(false); setLegacy(null); onTouch(); };
+
+  useEffect(() => {
+    if (!nextCustom) return;
+    const cancel = (event: KeyboardEvent) => { if (event.key === "Escape") setNextCustom(false); };
+    window.addEventListener("keydown", cancel);
+    return () => window.removeEventListener("keydown", cancel);
+  }, [nextCustom]);
 
   async function askName(body: {points?: LatLon[]; area?: Box}) {
     if (!titleAuto.current) return;
@@ -93,8 +111,10 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
   // --- the route or lap through the points ---
   const circuit = mode === "circuit";
   const positions: LatLon[] = points.map(p => [p.lat, p.lon]);
+  const custom = points.flatMap((p, i) => p.custom && i > 0 ? [i + 1] : []);
+  const options = {...settings, ...legacy, ...(custom.length ? {custom_pins: custom} : {})};
   const pinBody = {points: positions, ...(circuit ? {kind: mode} : {})};
-  const routeKey = JSON.stringify({points: positions});
+  const routeKey = routeRequest(positions, options);
   const openRoute = mode !== "area" && answer?.key === routeKey ? answer.result : null;
   const activeClosure = circuit && closure?.key === routeKey ? closure : null;
   const lap = activeClosure?.result?.coords?.length ? activeClosure.result : null;
@@ -127,15 +147,16 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
 
   useEffect(() => {
     if (!openReady || !activeClosure || activeClosure.result) return;
-    const {points}: {points: LatLon[]} = JSON.parse(activeClosure.key);
+    const request: {points: LatLon[]} = JSON.parse(activeClosure.key);
     let alive = true;
-    post<RouteResult>("/api/route", {points, kind: "circuit"}).then(result => {
-      if (alive) closedCourseCame(activeClosure, points, result);
+    post<RouteResult>("/api/route", {...request, kind: "circuit"}).then(result => {
+      if (alive) closedCourseCame(activeClosure, request.points, result);
     });
     return () => { alive = false; };
   }, [activeClosure, openReady]);
 
   const closeCircuit = () => {
+    setNextCustom(false);
     setMessage(null);
     onTouch();
     setClosure({key: routeKey});
@@ -190,19 +211,20 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
   }
 
   // --- changes ---
-  const newPoint = (lat: number, lon: number, label: string | null): Point => {
-    const at = L.latLng(lat, lon).wrap();
-    return {id: nextId.current++, lat: at.lat, lon: at.lng, label};
+  const newPoint = (lat: number, lon: number, label: string | null, custom: boolean): Point => {
+    const lng = lon >= -180 && lon <= 180 ? lon : L.latLng(lat, lon).wrap().lng;
+    return {id: nextId.current++, lat, lon: lng, label, custom};
   };
 
   const addPoint = (lat: number, lon: number) => {
     touch();
-    setPoints(ps => [...ps, newPoint(lat, lon, null)]);
+    const point = newPoint(lat, lon, null, nextCustom);
+    setPoints(ps => [...ps, point]);
   };
 
   const addPlace = (p: Place) => {
     touch();
-    const next = [...points, newPoint(p.lat, p.lon, shortName(p.name))];
+    const next = [...points, newPoint(p.lat, p.lon, shortName(p.name), nextCustom)];
     setPoints(next);
     const move = moveTo(next, circuit);
     if (move) onMove(move);
@@ -224,7 +246,12 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
 
   const removePoint = (id: number) => {
     touch();
-    setPoints(ps => ps.filter(q => q.id !== id));
+    setPoints(ps => ps.filter(q => q.id !== id).map((p, i) => i === 0 && p.custom ? {...p, custom: false} : p));
+  };
+
+  const toggleCustom = (id: number) => {
+    touch();
+    setPoints(ps => ps.map((p, i) => i > 0 && p.id === id ? {...p, custom: !p.custom} : p));
   };
 
   const clearSelection = () => {
@@ -302,12 +329,16 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
     }
     const [low, high, step] = WIDTH_RANGE;
     setWidthState(Math.min(high, Math.max(low, Math.round((c.width ?? 100) / step) * step)));
-    const next = (c.points ?? []).map(([lat, lon]) => newPoint(lat, lon, null));
+    if (c.pedestrian_roads || c.connect_raceways) {
+      setLegacy({pedestrian_roads: c.pedestrian_roads, connect_raceways: c.connect_raceways});
+    }
+    const selected = new Set(c.custom_pins);
+    const next = (c.points ?? []).map(([lat, lon], i) => newPoint(lat, lon, null, selected.has(i + 1)));
     setPoints(next);
     const isCircuit = c.kind === "circuit";
     if (isCircuit && next.length > 1) {
       const pins = next.map((p): LatLon => [p.lat, p.lon]);
-      setClosure({key: JSON.stringify({points: pins}), fit: true});
+      setClosure({key: routeRequest(pins, c), fit: true});
     }
     const move = moveTo(next, isCircuit);
     if (move) onMove(move);
@@ -333,6 +364,7 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
   };
 
   return {mode, title, width, options, setOptions, points, area, shownBox, routeCoords: route?.coords ?? null, routeKm, selection,
+          nextCustom, setNextCustom, toggleCustom, legacy,
           closing, circuitClosed: lap !== null, canCloseCircuit: openReady && !closing && !lap, closeCircuit,
           code: makes ? code : "", setMode, setTitle, setWidth, addPoint, addPlace, movePlace, dragPoint, removePoint,
           clear, showBox, pasteCode, buildBody};

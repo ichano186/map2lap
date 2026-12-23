@@ -25,12 +25,16 @@ WORLDS = {asset: world["name"] for world in songdesign.WORLDS.values() for asset
 WORLDS["streets"] = "Track"
 # In these kits the node is named "<assembly> <paint>". The same paint
 # can cover windows, roofs or decking in dozens of different buildings.
-PAINTED = {"halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk", "touge"}
-SINGLE = {"halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
+PAINTED = {"halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk", "touge", "grandprix", "grandprix_pitwall", "grandprix_pitstand"}
+SINGLE = {"grandprix_pitlane": "pit lane", "halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
           "halong_buffalostand": "buffalo standing", "norway_pitlane": "pit lane",
           "norway_pitstand": "pit stand", "norway_pitwall": "pit wall",
           "redwood_pitlane": "pit lane", "redwood_pitstand": "pit stand", "redwood_pitwall": "pit wall"}
 KIT_LABELS = {
+    "grandprix": {"rail": "guardrail", "raillong": "long guardrail", "fence": "catch fence", "fencelong": "long catch fence",
+                  "b": "braking board", "c": "corner", "ad": "advertising board", "marshal": "marshal post",
+                  "wallad": "sponsor wall", "tyreslong": "long tyre barrier", "walllong": "long wall"},
+    "grandprix_pitstand": {"Stand": "pit stand"}, "grandprix_pitwall": {"Wall": "pit wall"},
     "touge": {"tofu": "tofu shop", "drinks": "vending machines", "gatepost": "gate post", "gatespan": "gate beam",
               "rail": "guardrail", "raillong": "long guardrail", "frame": "framed cutting", "framelong": "long framed cutting",
               "wall": "retaining wall", "walllong": "long retaining wall", "left": "left chevron", "right": "right chevron",
@@ -236,6 +240,9 @@ def _balcony(p, faces):
 
 def _gate_kit(asset):
     """Song workshop responsible for the nominal span and board of a complete gate. Pure."""
+    if asset == "grandprix_gate":
+        from track import songgppit
+        return songgppit
     if asset == "norway_gate":
         from track import songnorwaypit
         return songnorwaypit
@@ -247,7 +254,7 @@ def _gate_kit(asset):
 
 def _gate_node(node, key):
     """Keep the start lights on the start gantry and the finish posts on the other one. Pure."""
-    return node.lower().startswith(key+" ") or key == "start" and node.startswith(("Lens ", "Lamps"))
+    return node.lower().startswith(key+" ") or key == "start" and node.startswith(("Lens", "Lamps"))
 
 
 def _geometry(asset, key, group, model):
@@ -341,8 +348,47 @@ def _touge(role):
     return None, 1., kit.PAINT.get(role) or kit.GLOW[role]
 
 
+@lru_cache(maxsize=None)
+def _grandprix_sheet(role):
+    """The race kit's diffuse map in a GLB image format, shared across all its models."""
+    from track import songgpkit as kit, songkit
+    if role == "palette":
+        return songkit.png(np.asarray(kit.palette()))
+    if role == "lens":
+        return songkit.png(np.full((4, 4, 3), (64, 8, 8)))
+    if role in ("sign_start", "sign_finish"):
+        from track import songgppit
+        return songgppit._board([(songdesign.gate("grandprix")[role[5:]], .58)])
+    material, images = kit.finish(role)
+    raw = images[material.maps[0][2]]
+    if not raw.startswith(b"DDS "):
+        return raw
+    with Image.open(io.BytesIO(raw)) as image:
+        stream = io.BytesIO()
+        image.save(stream, "PNG", compress_level=1)
+        return stream.getvalue()
+
+
+def _grandprix(role, uv, images):
+    """Translate the Song finish into glTF UVs with V downwards. Keep the sky shade baked into each vertex."""
+    from track import songgpkit as kit
+    slot, coords = kit.finish_uv(role, uv*[1., -1.]+[0., 1.])
+    sheet = _grandprix_sheet("palette" if slot in ("paint", "metal") else slot)
+    texture = dict(index=images.setdefault(sheet, len(images)))
+    pbr = dict(baseColorTexture=texture, metallicFactor=float(slot == "metal"))
+    paint = dict(name=role, doubleSided=True, pbrMetallicRoughness=pbr)
+    if role in kit.CLEAR:
+        paint["alphaMode"] = "BLEND"
+    if role in kit.SHINE or role == "lamp":
+        # Core glTF limits the factor to one. The Studio exporter adds the Song lamp strength separately.
+        paint.update(emissiveFactor=[min(1., kit.SHINE.get(role, 1.))]*3, emissiveTexture=texture)
+    return paint, coords*[1., -1.]+[0., 1.]
+
+
 def _paint(asset, role, material, uv, images):
     """Resolve the same colour sheets as the track, including external Alpine photos and coats."""
+    if asset.startswith("grandprix"):
+        return _grandprix(role, uv, images)
     pbr = dict(material.get("pbrMetallicRoughness", {}))
     picture = None
     recipe = {"norway": _norway, "redwood": _redwood, "touge": _touge}.get(asset.partition("_")[0])
@@ -412,7 +458,7 @@ def _render(asset, key, roles):
         p, uv, faces, normal = _geometry(asset, key, group, model)
         material = model.materials[group[0][1].material]
         paint, uv = _paint(asset, role, material, uv, images)
-        if role == "sign" and (gate := _gate_kit(asset)):
+        if role == "sign" and asset != "grandprix_gate" and (gate := _gate_kit(asset)):
             word = songdesign.gate(asset.removesuffix("_gate"))[key]
             picture = gate._board([(word, .58)], (2048, 400 if asset == "redwood_gate" else 540))
             paint["pbrMetallicRoughness"] = {"baseColorTexture": {"index": images.setdefault(picture, len(images))}}

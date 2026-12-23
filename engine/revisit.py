@@ -28,6 +28,7 @@ import zipfile
 
 import buildtrace
 import overturebuild
+import routedstreets
 
 ON = os.environ.get("BNE_REVISIT", "on") != "off"
 SKIP = {k for k in os.environ.get("BNE_REVISIT_SKIP", "").split(",") if k}     # kinds left out (tests: "roads,far")
@@ -81,7 +82,7 @@ def runtime():
     return f"python {platform.python_version()} numpy {numpy.__version__}"
 
 
-def code_key():
+def code_key(streets=None):
     """A hash of the engine's source files and native module, the BNE_* switches and runtime() (once per process)."""
     with _lock:
         if not _code:
@@ -99,7 +100,8 @@ def code_key():
             h.update(runtime().encode())
             _code.append(h.hexdigest()[:16])
         # Geometry and grading from the previous month's map cannot serve this build.
-        return hashlib.sha1(f"{_code[0]}:{overturebuild.effective()}".encode()).hexdigest()[:16]
+        # Two builds in one process can select different pedestrian streets on the same map.
+        return hashlib.sha1(f"{_code[0]}:{overturebuild.effective()}{routedstreets.signature(streets)}".encode()).hexdigest()[:16]
 
 
 def key(kind, *parts):

@@ -29,4 +29,7 @@ Tools for a spot: the [tool catalogue](../tools/README.md).
 ## Sharing a track
 
 A track code holds the title, track version, pins or Area bounds, and the build options; importing it routes the pins
-on the current map. The code's prefix (`M2L1-` …) marks which options it carries: `app/trackcode.py`.
+on the current map. The prefix identifies the required options in `app/trackcode.py`. Codes with custom pins
+start with `M2L8-`. Each number in `r.custom_pins` identifies a pin, counting from 1. Both connections
+at that pin use custom routing. `M2L7-` stores whole-route options. A debug session with a saved line also retains the
+pedestrian street geometry in `map2lap.json`.

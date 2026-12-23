@@ -600,13 +600,13 @@ def stand_ins():
             return value
         return stand_in
 
-    def circuit_route(points):
+    def circuit_route(points, **routing):
         """A closed lap over the (lat, lon) pins with 1000 m per leg. Pure."""
         if len(points) < 2:
             raise circuitlap.NoLap("Set at least two pins")
         return circuitlap.Lap([*points, points[0]], 1000.0 * len(points), [], [1000.0 * i for i in range(len(points))])
 
-    generator.route = lambda points: ([list(p) for p in points], 1000.0 * (len(points) - 1))
+    generator.route = lambda points, **routing: ([list(p) for p in points], 1000.0 * (len(points) - 1))
     generator.circuit_draft = generator.route
     generator.circuit_route = circuit_route
     generator.place = lambda lat, lon: ("Testtown", f"Part {round(lat * 100) % 7}")
@@ -863,7 +863,8 @@ def stand_ins():
 
 
 def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, ground_quality="sd",
-                *, kind="route", circuit_source=None, ai_source=None, auto_stitch=False, generate_ai_line=True, infer_sidewalks=True):
+                *, kind="route", circuit_source=None, ai_source=None, auto_stitch=False, generate_ai_line=True, infer_sidewalks=True,
+                pedestrian_roads=False, connect_raceways=False, custom_pins=None):
     """As server.start_build, but the build is a few steps of waiting: its progress, its log, the track at the end."""
     if not settings.is_ac(settings.ac_path()):
         return 400, {"error": "Assetto Corsa folder not found: set it in Settings"}
@@ -879,19 +880,25 @@ def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=
     calls.append(["scenery", name, parked_cars, tree_spacing_m])
     calls.append(["corridor", name, width])
     calls.append(["auto_stitch", name, auto_stitch])
+    routing = {"pedestrian_roads": pedestrian_roads, "connect_raceways": connect_raceways}
+    if custom_pins:
+        routing = {"custom_pins": custom_pins}
+        calls.append(["routing", name, custom_pins])
+    elif any(routing.values()):
+        calls.append(["routing", name, pedestrian_roads, connect_raceways])
     stopped.clear()
     server.running["proc"] = SimpleNamespace(pid=0)
     server.job.update(server.new_job(title, area, width, dict(terrain_cell_m=terrain_cell_m, parked_cars=parked_cars,
-        tree_spacing_m=tree_spacing_m, ground_quality=ground_quality, auto_stitch=auto_stitch, infer_sidewalks=infer_sidewalks, generate_ai_line=generate_ai_line)))
+        tree_spacing_m=tree_spacing_m, ground_quality=ground_quality, auto_stitch=auto_stitch, infer_sidewalks=infer_sidewalks, generate_ai_line=generate_ai_line, **routing)))
     server.job["log"].append(f"Terrain grid: {terrain_cell_m} m")
     global build_thread
     build_thread = threading.Thread(target=_build, args=(name, title, terrain_cell_m, parked_cars, tree_spacing_m, width, ground_quality),
-                     kwargs={"kind": kind, "points": points, "area": bool(area), "infer_sidewalks": infer_sidewalks, "auto_stitch": auto_stitch, "generate_ai_line": generate_ai_line}, daemon=True)
+                     kwargs={"kind": kind, "points": points, "area": bool(area), "routing": routing, "infer_sidewalks": infer_sidewalks, "auto_stitch": auto_stitch, "generate_ai_line": generate_ai_line}, daemon=True)
     build_thread.start()
     return 200, {"ok": True, "plan": server.job["plan"]}
 
 
-def _build(name, title, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, width=100, ground_quality="sd", *, kind, points, area,
+def _build(name, title, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, width=100, ground_quality="sd", *, kind, points, area, routing,
            auto_stitch=False, generate_ai_line=True, infer_sidewalks=True):
     phases = generator.AREA_PHASES if area else generator.PHASES
     for k, phase in enumerate(phases):
@@ -911,7 +918,7 @@ def _build(name, title, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, wi
             lap = generator.circuit_route(points)
             circuit = {"kind": kind, "points": points, "line": lap.coords, "length_m": lap.length_m}
         make_track(name, title, terrain_cell_m=terrain_cell_m, parked_cars=parked_cars, tree_spacing_m=tree_spacing_m,
-                   corridor_width=width, ground_quality=ground_quality, circuit=circuit, auto_stitch=auto_stitch,
+                   corridor_width=width, ground_quality=ground_quality, circuit={**circuit, **routing}, auto_stitch=auto_stitch,
                    infer_sidewalks=infer_sidewalks, generate_ai_line=generate_ai_line, ai_moves=not area and kind == "route")
         server.job.update(state="done", ended=time.time(), result={
             "name": name, "kn5_bytes": 1500000, "seconds": 1.2, "tiles": 2, "area_m": None,

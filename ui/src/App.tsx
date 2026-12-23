@@ -128,7 +128,6 @@ export function App() {
   const [raceMode, setRaceMode] = useState<"auto" | "2d" | "3d">("auto");
   const [raceCamera, setRaceCamera] = useState<RaceCamera>("follow");
   const [cameraChoice, setCameraChoice] = useState<{target: FollowTarget; raceId?: string | null}>({target: "leader"});
-  const [sessionHost, setSessionHost] = useState<HTMLElement | null>(null);
   const [raceDetails, setRaceDetails] = useState<HTMLElement | null>(null);
   const [lobbyList, setLobbyList] = useState<HTMLElement | null>(null);
   const [multiplayerKind, setMultiplayerKind] = useStored<MultiplayerKind>("map2lap.multiplayer", "official",
@@ -203,6 +202,7 @@ export function App() {
   const pickedOfficial = picked?.official;
   const installingPicked = official.installing && official.installing.id === pickedOfficial?.id ? official.installing : null;
   const options: BuildOptions = mine ? {infer_sidewalks: picked?.infer_sidewalks ?? true, terrain_cell_m: picked?.terrain_cell_m ?? 2, parked_cars: picked?.parked_cars ?? true,
+    custom_pins: picked?.custom_pins, pedestrian_roads: picked?.pedestrian_roads, connect_raceways: picked?.connect_raceways,
     tree_spacing_m: picked?.tree_spacing_m ?? 0, ground_quality: picked?.ground_quality ?? "sd", auto_stitch: picked?.auto_stitch ?? false,
     generate_ai_line: picked?.generate_ai_line ?? true, ...(picked ? rebuildOptions[picked.name] : {})} : track.options;
   const setOptions = (value: Partial<BuildOptions>) => {
@@ -355,7 +355,8 @@ export function App() {
   const feedback = useFeedback();
   const unread = feedback.reports.some(feedback.unread);
   const openFeedback = () => { setFeedbackOpen(true); void feedback.reload(true); };
-  const hint = !kunos && !songs && HINTS[tab === "new" ? track.mode : tab];
+  const hint = !kunos && !songs && (tab === "new" && track.nextCustom
+    ? "Click to place one custom pin · Esc to cancel" : HINTS[tab === "new" ? track.mode : tab]);
 
   return (
     <>
@@ -409,7 +410,7 @@ export function App() {
           }} choice={shownEditTrack} status={editStatus} hidden={tab !== "edit"} fileRef={setFileHost} savedRef={setSavedHost} toolsRef={setToolsHost} onChoose={setEditTrack}
             importing={kunosImport.importing} onImport={() => void kunosImport.run(shownEditTrack, editorTrack?.title ?? shownEditTrack)} />
 
-          <Multiplayer visible={tab === "multiplayer"} quietWhenIdle={studio} sessionHost={sessionHost} acOk={acOk} settings={() => openInstallation("ac")}
+          <Multiplayer visible={tab === "multiplayer"} quietWhenIdle={studio} acOk={acOk} settings={() => openInstallation("ac")}
             previewInstall={officialMap && raceMode === "3d" && !sceneTrack ? raceCourse : undefined}
             dismissPreviewInstall={() => setRaceMode("auto")} details={raceDetails} onTrack={showRaceTrack} localTrack={raceTrack} live={live}
             kind={multiplayerKind} onKind={kind => { setMultiplayerKind(kind); setRaceMode("auto"); }} middle={lobbyList} />
@@ -497,7 +498,6 @@ export function App() {
       </aside>
 
       <main className={`${styles.main} ${tab !== "edit" && !studio ? styles.withDetails : ""}`} inert={settingsOpen}>
-        <div ref={setSessionHost} className={styles.sessionHost} />
         <div ref={mapSpace} className={styles.mapSpace}>
           {tab === "music" && <div ref={setMusicView} />}
           {tab === "garage" && <div ref={setGarageView} />}

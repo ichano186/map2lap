@@ -101,6 +101,8 @@ def _from_work(track_dir):
     info = {"title": ui.get("name") or name, "points": anc["points"] or [], "width": None if area else anc.get("width"),
             "area": area, "length_m": anc.get("length_m", 0.0), "area_m": area_m, "tiles": len(anc["tiles"]),
             "built": os.path.getmtime(kn5) if os.path.exists(kn5) else None, "line": line, **buildoptions.checked(anc)}
+    if anc.get("routed_streets"):
+        info["routed_streets"] = anc["routed_streets"]
     if _kind(anc) == "circuit":
         info.update(kind="circuit", route_end=len(anc["route"]) - 1, timing=circuit_timing(anc.get("timing")))
     return info
@@ -143,7 +145,9 @@ def _kind(info):
 
 def _same(info):
     """Key for "the same track" (kind plus build settings; copies and originals share it). Pure."""
-    options = tuple(buildoptions.checked(info).values())
+    settings = buildoptions.checked(info)
+    pins = tuple(settings.pop("custom_pins", ()))
+    options = (*settings.values(), pins)
     kind = _kind(info)
     if kind == "area":
         return ("area", *options) + tuple(round(float(v), 5) for v in info["area"])
@@ -171,6 +175,7 @@ def listing(ac_path):
             continue
         kn5 = os.path.join(d, name + ".kn5")
         recipe = info.pop("edits", None)
+        info.pop("routed_streets", None)  # Only the saved line needs the detailed road geometry.
         independent = bool(info.get("kunos") or info.get("studio"))
         if independent:
             # Studio layouts and imported Kunos tracks have no map settings to rebuild from.

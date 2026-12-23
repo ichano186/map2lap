@@ -7,7 +7,7 @@ export const BRIEF_TOAST_MS = 5000;
 
 const same = (a: Posted, b: Posted) => a.tone === b.tone && a.title === b.title && a.message === b.message && a.detail === b.detail
   && a.action?.label === b.action?.label && a.progress?.value === b.progress?.value && a.progress?.label === b.progress?.label
-  && a.dismissible === b.dismissible && a.duration === b.duration;
+  && a.dismissible === b.dismissible && a.dismissLabel === b.dismissLabel && a.duration === b.duration;
 
 /** The page's one list of toasts: each part posts its own by id, one stack at the top centre (ToastHost) shows them all. */
 export class ToastStore {

@@ -116,8 +116,25 @@
     "frame": 7.6,
     "wall": 4.3
   },
+  "grandprix": {
+    "top": 80.0,
+    "grip": 14.7,
+    "braking": 12.0,
+    "pull": 5.0,
+    "radius": 300.0,
+    "shortest": 20.0,
+    "approach": 300.0,
+    "hard": 22.22222222222222,
+    "bed": 12.0,
+    "near": 7.0,
+    "boards": [150, 100, 50],
+    "first": 200,
+    "view": 300.0,
+    "out": 2.6
+  },
   "roadRepeats": {
     "norway": 16.0,
-    "redwood": 16.0
+    "redwood": 16.0,
+    "grandprix": 16.0
   }
 }

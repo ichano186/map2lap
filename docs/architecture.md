@@ -22,7 +22,8 @@ Single steps run as modules from `src\`, e.g. `-m track.kn5 <file.kn5>`.
 
 | What | Where |
 |---|---|
-| Circuits: routing on raceways, lap checks | `app/raceway.py`, `app/circuitlap.py` |
+| Route and Circuit pins, raceways and lap checks | `generator.py`, `app/raceway.py`, `app/circuitlap.py` |
+| Joining pin routes and building selected pedestrian streets | `app/custompins.py`, `app/mixedrouting.py`, `engine/routedstreets.py` |
 | Country rules (left-hand traffic, mph, markings, lamps) | `generator.road_rules` |
 | Gondolas from the shipped OSM snapshot | `scenery/cableways.py`, `assets/cableways` |
 | Toll stations | `engine/buildings/toll.py`, `engine/tollsource.py` |
@@ -33,6 +34,37 @@ Single steps run as modules from `src\`, e.g. `-m track.kn5 <file.kn5>`.
 | HD ground | `track/groundquality.py` |
 | Terrain lattice spacing | `engine/acgrid.py` |
 | Overture release choice | recorded in `data/map2lap.json`, shown in the build log |
+
+## Routing pins
+
+OSRM supplies ordinary road routes. When all the pins are closer to a mapped raceway, `raceway.find` can
+follow that circuit on its own. Areas have no routing options.
+
+`custom_pins` lists one-based pin numbers after the start. The UI keeps the choice on the point and derives
+the numbers after edits. A connection uses custom routing if either endpoint is custom. Pin 3 selects both
+2 to 3 and 3 to 4. A custom last pin also selects the return to pin 1 when closing a circuit.
+
+`custompins` groups consecutive connections of the same kind. A custom run starts at the preceding route's
+actual snap and searches both directions of each mapped edge, including one-way roads and raceways. The edge
+the car just travelled remains excluded at each turn. Two ordinary pins use mapped driving directions again.
+If the first is still on a raceway or a pedestrian street, the approach to a road junction adds no timing pin.
+Closing a circuit preserves the outward line and `circuitlap` checks the joins, including the seam.
+Older M2L7 tracks keep their directed whole-route options for preview and rebuilding.
+
+`mixedrouting` reads the roads layer, adding cells as the search reaches them. Preview selects a compatible
+Overture release once per server session. A build uses its pinned release. Overture connector IDs join streets.
+OSM raceways can meet them at shared vertices on the same level. A bridge or tunnel can change level where its
+endpoint meets its approach.
+
+Only traversed sections of mapped pedestrian streets become service roads. A crosswalk
+can connect a pedestrian street to the road centre, as on South Lake Street in Elkhart Lake. It cannot provide
+a shortcut between ordinary roads. The approach and run-out may continue on a selected street.
+
+`routedstreets.using` passes the selected geometry to workers through a temporary file. `MapData` adds it to
+decoded cells before road planning and leaves the shared map layers unchanged. The geometry digest participates
+in `revisit.code_key`. The anchor and installed metadata keep the sections with the saved line. Mixed routes
+store the exact frame origin in `map2lap_route.txt` so a Circuit rebuild or debug replay projects the selected
+streets onto the same terrain grid.
 
 ## Generator page, server and Editor
 

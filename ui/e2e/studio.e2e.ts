@@ -1683,6 +1683,37 @@ for (const generate of [false,true]) test(
   expect(installed.ok()).toBe(true);
 });
 
+test("Grand Prix exports its own pit, gantries and racing asphalt offline",async ({page})=>{
+  test.slow();
+  await open(page);
+  await page.context().setOffline(true);
+  const plan:Layout={
+    version:1,width:14,name:"Start straight",closed:false,levels:[],nextId:3,
+    nodes:[{id:1,x:0,y:0,curve:{kind:"auto"}},{id:2,x:680,y:0,curve:{kind:"auto"}}],
+    fastDesign:{world:"grandprix",seed:1,density:0,roadside:true},
+  };
+  await page.getByTestId("studio-file").setInputFiles({
+    name:"straight.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan)),
+  });
+  await page.getByRole("tab",{name:"Design"}).click();
+  await button(page,"Generate terrain").click();
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-design","grandprix");
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  await button(page,"Export").click();
+  await button(page,/Blender/).click();
+  const glb=page.waitForEvent("download");
+  await button(page,"Download GLB").click();
+  const bytes=await Bun.file(await (await glb).path()).arrayBuffer();
+  const size=new DataView(bytes).getUint32(12,true);
+  const doc=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,size)));
+  const meshes=doc.meshes.map((m:{name:string})=>m.name);
+  for (const key of ["grandprix_gate:startsign","grandprix_gate:finishsign","grandprix_pitlane:pair",
+    "grandprix_pitstand:Stand2","grandprix_pitwall:Wall0","grandprix:rail","grandprix:wall"]) expect(meshes).toContain(key);
+  const images=doc.images.map((image:{name:string})=>image.name);
+  for (const key of ["grandprix_road","grandprix_road_joint","grandprix_pit","grandprix_shoulder"]) expect(images).toContain(key);
+});
+
 test("install a Studio route directly into AC, keeping the previous track on a second export", async ({page,backend})=>{
   await open(page);
   await page.getByLabel("Layout name").fill("Studio Ridge");

@@ -724,6 +724,38 @@
         "understory": [["jungle_bush", 1.2, 2.8], ["shrub_flowers", 0.9, 2.0], ["rio_banana", 2.8, 5.2]]
       }
     },
+    "grandprix": {
+      "name": "Grand Prix",
+      "library": ["grandprix", "grandprix_gate", "grandprix_pitlane", "grandprix_pitstand", "grandprix_pitwall"],
+      "group": "Earth",
+      "sky": null,
+      "illustration": {
+        "shape": "grandprix",
+        "colours": ["#4f8fc4", "#dcebf2", "#7fa08a", "#4d7f45", "#26343a", "#fff4d0"]
+      },
+      "road": {"material": "grandprix", "wet": false, "gravel": "trap"},
+      "terrain": {
+        "textureSlot": 14,
+        "builder": "grandprix",
+        "palette": ["#3f6b2f", "#8db04e", "#8f8a7c", "#c4b292"],
+        "layers": {
+          "R": ["Grass004", "grandprix_lawn", 3.0, [[78, 98, 44], 0.7, 0.8, 0.25]],
+          "G": ["marble_cliff_05", "grandprix_rock", 32.0, [[128, 122, 110], 0.25, 1.1, 0.3]],
+          "B": ["Ground112", "grandprix_earth", 6.0, [[122, 104, 78], 0.4, 0.8, 0.25]],
+          "A": ["Ground048", "grandprix_forest", 4.0, [[76, 70, 46], 0.7, 0.8, 0.25]]
+        },
+        "cliffStyle": "slabs"
+      },
+      "gate": "grandprix",
+      "pit": "grandprix",
+      "stand": "grandprix:grandstand",
+      "rail": "grandprix:rail",
+      "structures": {"type": "none", "models": ["grandprix:wall", "grandprix:tyres", "grandprix:fence"]},
+      "effects": {"studio": [], "song": ["grandprix"]},
+      "layers": [
+        {"kind": "grove", "spacing": 11, "models": ["tree/spruce", "tree/fir", "tree/maple", "tree/ash"]}
+      ]
+    },
     "halong": {
       "name": "Ha Long",
       "group": "Earth",
@@ -1005,7 +1037,12 @@
     "halong": {"models": ["halong:timing"], "start": "XUẤT PHÁT", "finish": "ĐÍCH", "colour": "#7a1814"},
     "amalfi": {"models": ["amalfi:timing"], "start": "PARTENZA", "finish": "TRAGUARDO", "colour": "#1c468a"},
     "redwood": {"models": ["redwood_gate:startleg", "redwood_gate:startbeam", "redwood_gate:startsign", "redwood_gate:finishleg", "redwood_gate:finishbeam"], "start": "START", "finish": "FINISH", "colour": "#4a2f1c"},
-    "touge": {"models": ["touge:gatepost", "touge:gatespan"], "start": "START", "finish": "GOAL", "colour": "#124296"}
+    "touge": {"models": ["touge:gatepost", "touge:gatespan"], "start": "START", "finish": "GOAL", "colour": "#124296"},
+    "grandprix": {
+      "models": ["grandprix_gate:startleg", "grandprix_gate:startbeam", "grandprix_gate:startsign",
+                 "grandprix_gate:finishleg", "grandprix_gate:finishbeam", "grandprix_gate:finishsign",
+                 "grandprix:b200", "grandprix:b150", "grandprix:b100", "grandprix:b50"],
+      "start": "START", "finish": "FINISH", "colour": "#1b1f24"}
   },
   "pits": {
     "norway": {"garage": "norway_pitlane:pair", "wall": "norway_pitwall", "slots": 2, "side": "norway_pitstand"},
@@ -1016,7 +1053,11 @@
     "halong": {"garage": "halong:garage1", "wall": "pitwall", "slots": 1},
     "amalfi": {"garage": "amalfi:garage1", "wall": "pitwall", "slots": 1},
     "redwood": {"garage": "redwood_pitlane:pair", "wall": "redwood_pitwall", "slots": 2, "side": "redwood_pitstand"},
-    "touge": {"garage": "touge:garage", "wall": "pitwall", "slots": 1}
+    "touge": {"garage": "touge:garage", "wall": "pitwall", "slots": 1},
+    "grandprix": {
+      "garage": "grandprix_pitlane:pair", "wall": "grandprix_pitwall:Wall0", "slots": 2,
+      "teams": ["grandprix_pitstand:Stand0", "grandprix_pitstand:Stand1", "grandprix_pitstand:Stand2"]
+    }
   },
   "cliffStyles": {
     "bands": ["marble_cliff_06", 34.0, [[143, 136, 124], 0.35, 1.3, 1.2], 0.13],

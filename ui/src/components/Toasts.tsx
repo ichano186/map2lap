@@ -10,6 +10,7 @@ export interface Toast {
   detail?: string;                                      // (a second, quieter line: why it is so)
   action?: {label: string; run: () => void};
   progress?: {value: number | null; label: string};     // (value null: running, how far not known)
+  dismissLabel?: string;                               // Show a named alternative beside the action in place of ×.
   dismissible?: boolean;                                // (false: no ×, it goes when its work ends)
 }
 
@@ -27,8 +28,10 @@ export function Toasts({messages, onDismiss}: {messages: readonly Toast[]; onDis
         {toast.detail && <p className={styles.detail}>{toast.detail}</p>}
         {toast.progress && <progress className={styles.bar} aria-label={toast.progress.label} max={1} value={toast.progress.value ?? undefined} />}
         {toast.action && <button data-testid="toast-action" className={styles.action} type="button" onClick={toast.action.run}>{toast.action.label}</button>}
+        {toast.dismissible !== false && toast.dismissLabel && <button type="button" className={styles.cancel}
+          onClick={() => onDismiss(toast.id)}>{toast.dismissLabel}</button>}
       </div>
-      {toast.dismissible !== false && <button className={styles.close} type="button" aria-label="Dismiss notification" onClick={() => onDismiss(toast.id)}>×</button>}
+      {toast.dismissible !== false && !toast.dismissLabel && <button className={styles.close} type="button" aria-label="Dismiss notification" onClick={() => onDismiss(toast.id)}>×</button>}
     </div>)}
   </div>;
 }

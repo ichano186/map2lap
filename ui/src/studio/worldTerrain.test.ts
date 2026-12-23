@@ -63,7 +63,8 @@ for (const world of worldIds.filter(w=>w!=="space" && w!=="alpine")) {
       expect(peak).toBeLessThanOrEqual(17);
       expect(Math.abs(terrainSampler(land)(200,21)!)).toBeLessThan(.2);
     } else {
-      expect(peak).toBeGreaterThan(110);
+      // Grand Prix lies among low hills.
+      expect(peak).toBeGreaterThan(world==="grandprix" ? 60 : 110);
       expect(far/count).toBeGreaterThan(25);
       // The Touge plain sits 95 m below a hillside that itself falls by up to 69 m.
       if (world==="touge") {

@@ -17,14 +17,14 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from concurrent.futures import as_completed
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
 
 from track import build_tiles     # (first: sets the asphalt mesh switches and the server path)
-from app import buildoptions, circuitlap, debugapp, mapcache, mytracks, raceway, settings, system, trackcode, version
+from app import buildoptions, circuitlap, custompins, debugapp, mapcache, mixedrouting, mytracks, raceway, settings, system, trackcode, version
 from app.paths import ROOT
 from scenery import dryness, farview, gates
 from track import aicorrections, aihints, ailinestate, aimargins, dnfparking, editorinfo, fastlane, make_obj, make_track_folder, obj_to_kn5, objectlist, parallel, route_race, routealignment
@@ -39,6 +39,7 @@ import overture             # noqa: E402
 import overturebuild        # noqa: E402
 import plancache            # noqa: E402
 import revisit              # noqa: E402
+import routedstreets        # noqa: E402
 import townsigns            # noqa: E402
 
 OSRM = "https://router.project-osrm.org/route/v1/driving/"
@@ -71,9 +72,10 @@ class SavedLine:
     xy: np.ndarray
     end: int
     stage_timing: dict | None = None
+    routed_streets: list | None = None
 
     @classmethod
-    def read(cls, path, end=None, stage_timing=None):
+    def read(cls, path, end=None, stage_timing=None, routed_streets=None):
         """Read the anchor and AC coordinates from map2lap_route.txt."""
         with Path(path).open(encoding="utf-8") as stream:
             header, lat, lon = stream.readline().split()
@@ -83,7 +85,7 @@ class SavedLine:
         if (header != "anchor" or not np.isfinite(anchor).all() or not np.isfinite(xz).all()
                 or xz.shape[1] != 2 or not 1 <= end < len(xz)):
             raise ValueError(f"Invalid saved route in {path}")
-        return cls(anchor, xz * [1.0, -1.0], end, stage_timing)
+        return cls(anchor, xz * [1.0, -1.0], end, stage_timing, routed_streets)
 
 
 def _saved_circuit(name):
@@ -99,7 +101,7 @@ def _saved_circuit(name):
         raise RuntimeError(f"Invalid saved Circuit line for {name}")
     info = mytracks.load(folder)
     timing = (info or {}).get("timing") or {}
-    return line, {"twice": timing.get("twice", [])}
+    return replace(line, routed_streets=(info or {}).get("routed_streets")), {"twice": timing.get("twice", [])}
 
 
 def data_versions():
@@ -142,15 +144,32 @@ def _route_geometry(answer):
     return [(lat, lon) for lon, lat in rt["geometry"]["coordinates"]], float(rt["distance"])
 
 
+def _map_pins(points):
+    """Wrap world copies without changing exact map vertices by a floating point round trip. Pure."""
+    return [(lat, lon if -180 <= lon < 180 else wrap_lon(lon)) for lat, lon in points]
+
+
 def _raceway_course(points, answer):
     """Look for mapped raceways beneath the (lat, lon) pins that OSRM snapped away from."""
-    pins = [(lat, lon if -180 <= lon < 180 else wrap_lon(lon)) for lat, lon in points]
+    pins = _map_pins(points)
     return raceway.find(pins, answer.get("waypoints", []), os.path.join(ROOT, "cache", "mapdata", "raw"))
 
 
-def _open_route(points):
+def _mixed_course(points, closed, routing):
+    """Find a path through the same map data as a build, wrapping pins on world copies."""
+    pins, cache = _map_pins(points), os.path.join(ROOT, "cache")
+    options = buildoptions.routing({**routing, "points": pins})
+    if "custom_pins" in options:
+        return custompins.solve(pins, cache, options["custom_pins"], closed, _ordinary_run, extend)
+    return mixedrouting.solve(pins, cache, closed=closed, **options)
+
+
+def _open_route(points, **routing):
     """Route coords, length and optional raceway graph and path used by the build."""
     points = tuple(points)
+    if any(routing.values()):
+        course, path = _mixed_course(points, False, routing)
+        return (*course.route(path), course, path)
     answer = _osrm_route(points)
     course = _raceway_course(points, answer)
     if course is None:
@@ -159,9 +178,9 @@ def _open_route(points):
     return (*course.route(path), course, path)
 
 
-def route(points):
+def route(points, **routing):
     """Route through (lat, lon) pins: coordinates [(lat, lon)] and length m."""
-    coords, metres, _, _ = _open_route(points)
+    coords, metres, _, _ = _open_route(points, **routing)
     return coords, metres
 
 
@@ -198,8 +217,10 @@ def _circuit_answer(points, extra_query=""):
 _circuit_outward = lru_cache(maxsize=16)(_circuit_answer)
 
 
-def circuit_draft(points):
+def circuit_draft(points, **routing):
     """Coordinates and length of the open Circuit preview through (lat, lon) points."""
+    if any(routing.values()):
+        return route(points, **routing)
     points = tuple(points)
     outward = _circuit_outward(points)
     course = _raceway_course(points, outward)
@@ -209,22 +230,36 @@ def circuit_draft(points):
     return course.route(path)
 
 
-def _arrival_bearing(answer):
-    """The compass bearing (degrees from north, clockwise) of an OSRM answer's last step into its last pin, or None
-    when its geometry has no length. Pure."""
-    coords = answer["routes"][0]["geometry"]["coordinates"]
+def _arrival_bearing(coords):
+    """Compass bearing of the last distinct step in (lon, lat) geometry, or None for a point. Pure."""
     lon1, lat1 = coords[-1]
     for lon0, lat0 in reversed(coords[:-1]):
-        east, north = (lon1 - lon0) * math.cos(math.radians(lat1)), lat1 - lat0
+        east, north = raceway._delta_lon(lon1, lon0) * math.cos(math.radians(lat1)), lat1 - lat0
         if east or north:
             return round(math.degrees(math.atan2(east, north))) % 360
     return None
 
 
-def circuit_route(points: list[tuple[float, float]]) -> circuitlap.Lap:
+def _ordinary_run(points, previous, closing):
+    """Keep ordinary turns, requesting a heading at the seam or when OSRM would double back."""
+    bearing = _arrival_bearing([p[::-1] for p in previous]) if previous else None
+    heading = f"&bearings={bearing},90" + ";" * (len(points) - 1) if bearing is not None else ""
+    answer = _circuit_outward(points, heading) if closing else _circuit_outward(points)
+    if not closing and heading:
+        # A standalone OSRM run has forgotten the road we arrived on. Only constrain it
+        # when its first edge runs straight back down that road, preserving sharp turns.
+        reverse = _arrival_bearing(answer["routes"][0]["geometry"]["coordinates"][::-1])
+        if reverse is not None and custompins.same_direction(bearing, reverse):
+            answer = _circuit_outward(points, heading)
+    return answer, _raceway_course(points, answer)
+
+
+def circuit_route(points: list[tuple[float, float]], **routing) -> circuitlap.Lap:
     """Keep the open route through the pins and append a return from the last pin to the first."""
     if len(points) < 2:
         raise circuitlap.NoLap("Set at least two pins")
+    if any(routing.values()):
+        return _mixed_course(points, True, routing)[1]
     outward = _circuit_outward(tuple(points))
     course = _raceway_course(points, outward)
     if course is not None:
@@ -235,7 +270,7 @@ def circuit_route(points: list[tuple[float, float]]) -> circuitlap.Lap:
     # The return is a request of its own and knows no heading: its shortest way back could begin with a U-turn at the
     # last pin (the Pischeldorfer test circuit's pin 4, reached from the north, the return heading north again). It
     # leaves the way the car arrives, within 90 degrees either side.
-    bearing = _arrival_bearing(outward)
+    bearing = _arrival_bearing(outward["routes"][0]["geometry"]["coordinates"])
     heading = f"&bearings={bearing},90;" if bearing is not None else ""
     return circuitlap.close(outward, _circuit_answer((points[-1], points[0]), heading))
 
@@ -550,7 +585,13 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
     """build, its processes sharing their plans."""
     progress = progress or (lambda phase, done, total, **_: None)
     t_start = time.perf_counter()
-    options = buildoptions.from_environment()
+    options = buildoptions.checked({**buildoptions.from_environment(), "area": area, "points": points})
+    routing = buildoptions.routing(options)
+    streets = []
+    if "custom_pins" in routing:
+        log("Custom pins " + ", ".join(map(str, routing["custom_pins"])))
+    elif routing:
+        log("Routing with " + ", ".join(buildoptions.ROUTING[k] for k in routing))
     log(f"Ground textures: {options['ground_quality'].upper()} ({make_obj.ground.TEX_PX} px terrain tiles)")
     log(f"Terrain grid: {make_obj.CELL:g} m")
     log(f"Infer missing sidewalks: {'on' if options['infer_sidewalks'] else 'off'}")
@@ -558,7 +599,7 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
     log(f"Tree minimum spacing: {options['tree_spacing_m']:g} m")
     log(f"Auto-Stitch: {'on' if options['auto_stitch'] else 'off'}")
     _log_blocked_sources(log)
-    points = [(lat, wrap_lon(lon)) for lat, lon in points or ()]
+    points = _map_pins(points) if routing else [(lat, wrap_lon(lon)) for lat, lon in points or ()]
     kind = "area" if area else kind
     circuit = kind == "circuit"
     if area:                # (both sides by the same whole turns: an area keeps its width)
@@ -589,6 +630,7 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
         saved = line if isinstance(line, SavedLine) else None
         if saved is not None:
             log(f"Using saved {kind.capitalize()} line")
+            streets = saved.routed_streets or []
             lat0, lon0 = saved.anchor
             xy = saved.xy
             lead = np.asarray((saved.stage_timing or {}).get("approach", []), float).reshape(-1, 2)
@@ -599,11 +641,15 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
         elif line is None:
             if circuit:
                 log("Calculating circuit ...")
-                lap = circuit_route(points)
+                if routing:
+                    course, lap = _mixed_course(points, True, routing)
+                    streets = course.streets
+                else:
+                    lap = circuit_route(points)
                 pts, length = lap.coords, lap.length_m
             else:
                 log("Calculating route ...")
-                pts, length, raceway_course, raceway_path = _open_route(points)
+                pts, length, raceway_course, raceway_path = _open_route(points, **routing)
         else:
             log("Circuit as given (no OSRM)" if circuit else "Route as given (no OSRM)")
             pts, given = [list(p) for p in line[0][:line[1] + 1]], [list(p) for p in line[0][line[1] + 1:]]
@@ -640,6 +686,8 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
                 incoming += extend([pts[0], *incoming], obj_to_kn5.MAX_GRID_M - obj_to_kn5.STAGE_GRID_M
                                    + fastlane.GRID_RUN_IN, incoming=True)
             approach = incoming[::-1]
+        if isinstance(raceway_course, (mixedrouting.MixedCourse, custompins.Course)):
+            streets = raceway_course.streets
         if saved is None:
             lats, lons = np.asarray(pts + ext + approach, float).T
             # A lap can cross the antimeridian on a single road. Its centre follows the continuous line.
@@ -688,25 +736,10 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
     rules = road_rules(lat0, lon0)
     log(f"Road rules: {rules['country'] or 'unknown country'}, traffic on the "
         f"{'left' if rules['left_hand'] else 'right'}, limits in {'mph' if rules['mph'] else 'km/h'}")
-    n = parallel.workers(len(tiles))
-    order = parallel.tile_order(tiles, os.environ.get(parallel.ORDER_ENV))
-    with parallel.pool(n, _init_worker, (os.path.join(ROOT, "cache"),)) as ex:
-        log(f"Downloading map data for {len(tiles)} tiles ...")
-        _download(ex, lat0, lon0, order, progress, log)
-        log(f"Building tiles with {n} processes ({os.cpu_count()} cores) ...")
-        progress("tiles", 0, len(tiles))
-        t0 = time.perf_counter()
-        futs = [ex.submit(_tile_job, lat0, lon0, tx, ty, tiles_dir, rules) for tx, ty in order]
-        for i, fut in enumerate(as_completed(futs), 1):
-            tx, ty, dt = fut.result()
-            progress("tiles", i, len(tiles))
-            if i == len(tiles) or i % max(1, len(tiles) // 50) == 0 or len(tiles) <= 50:
-                log(f"Tile {i}/{len(tiles)} ({tx},{ty}): {dt:.1f} s")
-    log(f"Tiles done in {time.perf_counter() - t0:.0f} s")
     anc = {"kind": kind, "lat": lat0, "lon": lon0, "aid": build_tiles.AID, "dem_zoom": build_tiles.DEM_ZOOM,
            "tiles": [list(t) for t in tiles], "width": width, "length_m": length, "points": points,
-           "rules": rules, "title": title, "code_key": revisit.code_key(), "overture": overturebuild.effective()}
-    anc.update(options)
+           "rules": rules, "title": title, "overture": overturebuild.effective()}
+    anc.update(buildoptions.stored(options))
     if ai_corrections:
         anc["aiCorrections"] = ai_corrections
     if ai_margins:
@@ -716,11 +749,16 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
     else:
         anc.update(route=[list(xy0) for xy0 in xy.round(2).tolist()], line=[list(p) for p in pts],
                    start={"x": float(xy[0, 0]), "y": float(xy[0, 1]), "heading": heading}, timing=timing)
-    with open(os.path.join(tiles_dir, "anchor.json"), "w", encoding="utf-8") as f:
-        json.dump(anc, f)
-
-    log("Terrain, water, trees, buildings ...")
-    n_obj, n_verts, tris, parts = make_obj.main(tiles_dir, obj_dir, log=log, progress=progress)
+    if streets:
+        anc["routed_streets"] = streets
+        log(f"Building {len(streets)} pedestrian street and crossing sections as roads")
+    with routedstreets.using(tiles_dir, streets):
+        _build_tiles(lat0, lon0, tiles, tiles_dir, rules, progress, log)
+        anc["code_key"] = revisit.code_key()
+        with open(os.path.join(tiles_dir, "anchor.json"), "w", encoding="utf-8") as f:
+            json.dump(anc, f)
+        log("Terrain, water, trees, buildings ...")
+        n_obj, n_verts, tris, parts = make_obj.main(tiles_dir, obj_dir, log=log, progress=progress)
     if kind == "route" and line is None and raceway_course is None and timing and "finish_m" in timing:
         # OSRM follows OpenStreetMap as it is now, the build a frozen Overture release: a road redrawn since lies apart.
         # Markers, the saved route and the AI all use the carriageway built from the tile facts.
@@ -745,6 +783,25 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
                    cache_gb)
 
 
+def _build_tiles(lat0, lon0, tiles, tiles_dir, rules, progress, log):
+    """Fetch map layers and build the selected tiles around the anchor with the country's road rules."""
+    n = parallel.workers(len(tiles))
+    order = parallel.tile_order(tiles, os.environ.get(parallel.ORDER_ENV))
+    with parallel.pool(n, _init_worker, (os.path.join(ROOT, "cache"),)) as ex:
+        log(f"Downloading map data for {len(tiles)} tiles ...")
+        _download(ex, lat0, lon0, order, progress, log)
+        log(f"Building tiles with {n} processes ({os.cpu_count()} cores) ...")
+        progress("tiles", 0, len(tiles))
+        t0 = time.perf_counter()
+        futs = [ex.submit(_tile_job, lat0, lon0, tx, ty, tiles_dir, rules) for tx, ty in order]
+        for i, fut in enumerate(as_completed(futs), 1):
+            tx, ty, dt = fut.result()
+            progress("tiles", i, len(tiles))
+            if i == len(tiles) or i % max(1, len(tiles) // 50) == 0 or len(tiles) <= 50:
+                log(f"Tile {i}/{len(tiles)} ({tx},{ty}): {dt:.1f} s")
+    log(f"Tiles done in {time.perf_counter() - t0:.0f} s")
+
+
 def finish_obj(name, title=None, log=print, progress=None):
     """A build that stopped at the OBJ parts (build(upto="obj"), tools/measure.py --kn5) on into AC, the tiles' parts as they
     are: distant view, gates, track folder, kn5. title: else the build's. Returns as build does. RuntimeError if it would
@@ -761,7 +818,8 @@ def finish_obj(name, title=None, log=print, progress=None):
     xy = None if area else np.asarray(anc["route"], np.float64)
     pts = None if area else anc["line"]
     parts = [os.path.join(work, "obj", "parts", f"t_{tx}_{ty}.obj") for tx, ty in anc["tiles"]]
-    with overturebuild.using(anc.get("overture") or overture.RELEASE):
+    with (overturebuild.using(anc.get("overture") or overture.RELEASE),
+          routedstreets.using(os.path.join(work, "tiles"), anc.get("routed_streets"))):
         if anc.get("code_key") != revisit.code_key():
             log(f"NOTE: the engine changed since {name}'s OBJ parts were built: they don't show it, only a build does")
         return _finish(name, title or anc.get("title") or name, work, anc, xy, pts, parts, (None, None, None),
@@ -828,8 +886,11 @@ def _finish(name, title, work, anc, xy, pts, parts, figures, t_start, log, progr
             if os.path.exists(old):
                 os.remove(old)
         if not area:
+            # Reproject selected streets in the exact frame that produced the tiles. Even the last
+            # digit of the origin can change which side of a triangulation edge a vertex lands on.
+            origin = f"{lat0} {lon0}" if buildoptions.routing(options) else f"{lat0:.8f} {lon0:.8f}"
             with open(route_txt, "w", encoding="utf-8") as f:
-                f.write(f"anchor {lat0:.8f} {lon0:.8f}\n" + "".join(f"{e_:.2f} {-n_:.2f}\n" for e_, n_ in xy))
+                f.write(f"anchor {origin}\n" + "".join(f"{e_:.2f} {-n_:.2f}\n" for e_, n_ in xy))
         if settings.load()["debug_app"]:        # (Settings; again on every build: the app of this release)
             debugapp.sync(make_track_folder.AC, True)
         model = os.path.join(root, name + ".kn5")
@@ -876,7 +937,9 @@ def _finish(name, title, work, anc, xy, pts, parts, figures, t_start, log, progr
         # The debug rebuild places gates on the rebuilt road using the original approach and finish target.
         info["stage_timing"] = {key: anc["timing"][key] for key in
                                 ("approach", "gate_approach_count", "start_m", "finish_m") if key in anc["timing"]}
-    info.update(options)
+    info.update(buildoptions.stored(options))
+    if anc.get("routed_streets"):
+        info["routed_streets"] = anc["routed_streets"]
     info["code"] = trackcode.encode(info)
     # The route anchors travel with the rebuilt copy, whose new meshes become its Editor source.
     ai = {key: anc[key] for key in ("aiCorrections", "aiMargins") if anc.get(key)}

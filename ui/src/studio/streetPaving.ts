@@ -16,10 +16,11 @@ export function regionalPaving(rows:Row[],seed:number,world:keyof typeof roadRep
   const result:Paving[]=[{at:0,finish:0}];
   let at=0,last=0;
   for (;;) {
-    at+=pitch*((winter ? 1 : 2)+Math.floor(roll()*3));
+    // As in songgproad.courses, six to fourteen plain repeats between paving joints.
+    at+=pitch*(world==="grandprix" ? 6+Math.floor(roll()*9) : (winter ? 1 : 2)+Math.floor(roll()*3));
     if (at>=length) break;
     const choices=finishes.filter(n=>n!==last);
-    last=choices[Math.floor(roll()*choices.length)];
+    last=world==="grandprix" ? 1 : choices[Math.floor(roll()*choices.length)];
     result.push({at,finish:last});
     at+=pitch;
     if (at<length) result.push({at,finish:0});

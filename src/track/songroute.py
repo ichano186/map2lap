@@ -359,10 +359,10 @@ def _lay(swings, target, half, rng):
             shares[i], tried[i] = tuple(rng.permutation(SHARES)), 0
 
 
-def _room(plan, heading, half):
+def _room(plan, heading, half, reach=FIELD):
     """Metres to the left and right of each row of a road that belong to no other part of it: see _inscribed.
-    half: half the road where it is widest. Pure."""
-    cells = _Cells(2*(half+SHOULDER_WIDTH+FIELD+AIR))
+    half: half the road where it is widest. reach: the widest run-off to look for. Pure."""
+    cells = _Cells(2*(half+SHOULDER_WIDTH+reach+AIR))
     for key, point in zip(cells.keys(plan), plan):
         cells.cells[key].append(point)
     return np.concatenate([_inscribed(plan[i:i+32], heading[i:i+32], cells.near(plan[i:i+32]))
@@ -517,16 +517,23 @@ def frames(analysis, length_percent=125, mixed_lanes=False, lanes=2, *, profile=
     return np.column_stack((distance, centre, songcourse.banked_axes(heading, grade, bank, half)))
 
 
-def fields(centre, edge):
+def fields(centre, edge, widest=FIELD, share=FIELD_SHARE, circuit=False):
     """Metres of gravel beyond the left and right shoulder of each deck row: as many as the room there allows,
-    which is less inside a tight bend and beside another part of the road. Pure."""
+    which is less inside a tight bend and beside another part of the road. Pure.
+
+    widest: the most to give a side. share: of the free room. circuit: the last row is the first one again."""
+    if circuit:
+        # Lay half a kilometre of the lap's other end on both sides, more than any bend or gap to be measured.
+        rows, extra = np.arange(len(centre)), min(len(centre)-1, 250)
+        around = np.r_[rows[-1-extra:-1], rows, rows[1:extra+1]]
+        return fields(centre[around], edge[around], widest, share)[extra:extra+len(centre)]
     plan = centre[:, [0, 2]]
     along = np.gradient(plan, axis=0)
     heading = np.unwrap(np.arctan2(along[:, 0], -along[:, 1]))
     distance = np.r_[0., np.cumsum(np.linalg.norm(np.diff(plan, axis=0), axis=1))]
     half = np.linalg.norm(edge, axis=1)
-    free = _room(plan, heading, half.max())-(half+SHOULDER_WIDTH+AIR)[:, None]
-    field = np.clip(FIELD_SHARE*free, MIN_FIELD, FIELD)
+    free = _room(plan, heading, half.max(), widest)-(half+SHOULDER_WIDTH+AIR)[:, None]
+    field = np.clip(share*free, MIN_FIELD, widest)
     return np.column_stack([_ease(distance, side) for side in field.T])
 
 

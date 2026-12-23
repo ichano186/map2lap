@@ -96,7 +96,7 @@ class StudioEffects(unittest.TestCase):
                 self.assertIn("SCRIPT="+path+"\n", config)
                 self.assertEqual(files[path], (ROOT / "src/track" / path).read_bytes())
             self.assertNotIn("map2lap_soundtrack", config)
-            if world in ("alpine", "amalfi", "favelas", "halong", "morocco", "norway", "redwood", "touge", "ocean"):
+            if world in ("alpine", "amalfi", "favelas", "grandprix", "halong", "morocco", "norway", "redwood", "touge", "ocean"):
                 self.assertNotIn("map2lap_planets.kn5", files)
             else:
                 self.assertEqual(files["map2lap_planets.kn5"][:6], b"sc6969")

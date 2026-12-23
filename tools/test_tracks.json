@@ -150,6 +150,133 @@
    }
   }
  },
+ "elkhart_lake_test": {
+  "title": "Elkhart Lake Test",
+  "about": "South Lake Street on the 1951–52 course, including the crossing from East Street and the pedestrian street to Osthoff Avenue.",
+  "points": [
+   [43.830693, -88.018070],
+   [43.829287, -88.016120],
+   [43.827428, -88.013858]
+  ],
+  "custom_pins": [2],
+  "spots": [[162, "From the crossing into the pedestrian part of South Lake Street"]],
+  "width": 100.0,
+  "reference": {
+   "road_obstructions": 11,
+   "clearance_partial_m": 27.0,
+   "clearance_missing_m": 0.0,
+   "off_road_m": 0,
+   "over_deck_spots": 0,
+   "max_over_deck": 0.0,
+   "length_m": 681,
+   "over_05g_m": 0,
+   "lanes_over_05g_m": 5,
+   "max_g": 0.38,
+   "max_g_at_m": 379.0,
+   "edges_m": 0,
+   "transitions": 0,
+   "max_g_transition": 0.0,
+   "warp_m": 0,
+   "max_warp": 0.0,
+   "max_warp_at_m": 0.0
+  }
+ },
+ "elkhart_lake_1951_52": {
+  "title": "Elkhart Lake 1951–52",
+  "about": "Historic Elkhart Lake street circuit via South Lake Street, closing in the village.",
+  "kind": "circuit",
+  "long": true,
+  "points": [
+   [43.834159, -88.019508],
+   [43.830208, -88.018071],
+   [43.829287, -88.016120],
+   [43.822512, -88.015783],
+   [43.815335, -88.021956],
+   [43.832156, -88.036601],
+   [43.844304, -88.032565]
+  ],
+  "custom_pins": [3],
+  "width": 100.0,
+  "reference": {
+   "road_obstructions": 11,
+   "clearance_partial_m": 408.0,
+   "clearance_missing_m": 0.0,
+   "off_road_m": 0,
+   "over_deck_spots": 0,
+   "max_over_deck": 0.0,
+   "length_m": 10460,
+   "over_05g_m": 14,
+   "lanes_over_05g_m": 36,
+   "max_g": 3.0,
+   "max_g_at_m": 5986.0,
+   "edges_m": 0,
+   "transitions": 0,
+   "max_g_transition": 0.0,
+   "warp_m": 0,
+   "max_warp": 0.0,
+   "max_warp_at_m": 0.0
+  }
+ },
+ "road_america_pit_test": {
+  "title": "Road America Pit Test",
+  "about": "A service road at False Grid joins the one-way Pit Lane, then leaves it for a service road.",
+  "points": [
+   [43.800343, -87.991169],
+   [43.798304, -87.989781],
+   [43.794867, -87.989970]
+  ],
+  "custom_pins": [2, 3],
+  "width": 100.0,
+  "reference": {
+   "road_obstructions": 0,
+   "clearance_partial_m": 14.0,
+   "clearance_missing_m": 0.0,
+   "off_road_m": 0,
+   "over_deck_spots": 0,
+   "max_over_deck": 0.0,
+   "length_m": 721,
+   "over_05g_m": 23,
+   "lanes_over_05g_m": 65,
+   "max_g": 2.81,
+   "max_g_at_m": 99.0,
+   "edges_m": 0,
+   "transitions": 0,
+   "max_g_transition": 0.0,
+   "warp_m": 0,
+   "max_warp": 0.0,
+   "max_warp_at_m": 0.0
+  }
+ },
+ "nordschleife_t13_test": {
+  "title": "Nordschleife T13 Test",
+  "about": "Hauptstraße via the T13 access road to the Sabine-Schmitz-Kurve, then an ordinary pin at Hatzenbogen before the next exit.",
+  "points": [
+   [50.338117, 6.951095],
+   [50.339332, 6.948219],
+   [50.338750, 6.947452]
+  ],
+  "custom_pins": [2],
+  "width": 100.0,
+  "reference": {
+   "road_obstructions": 10,
+   "clearance_partial_m": 48.0,
+   "clearance_missing_m": 0.0,
+   "off_road_m": 0,
+   "over_deck_spots": 0,
+   "max_over_deck": 0.0,
+   "length_m": 530,
+   "over_05g_m": 51,
+   "lanes_over_05g_m": 154,
+   "max_g": 13.13,
+   "max_g_at_m": 231.0,
+   "edges_m": 36,
+   "transitions": 2,
+   "max_g_transition": 13.13,
+   "warp_m": 31,
+   "max_warp": 1.0,
+   "max_warp_at_m": 228.0
+  }
+ },
  "paris_rue_du_cirque_test": {
   "title": "Paris Rue du Cirque Test",
   "about": "Paris: the Rue du Cirque between the Champs-Élysées gardens and Rue du Faubourg Saint-Honoré, with separately mapped sidewalks and park paths",

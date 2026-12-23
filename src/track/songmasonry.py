@@ -15,7 +15,7 @@ SIZE = 1024
 # Existing pit-village ashlar, rough rubble masonry and cast concrete. The last two scans are twice as wide as high.
 SCANS = {"alpine": ("Bricks113A", 1), "morocco": ("Bricks096", 2), "favelas": ("Concrete034", 2),
          "halong": ("Bricks113A", 1), "amalfi": ("Bricks096", 2), "norway": ("Bricks113A", 1), "redwood": ("Bricks096", 2),
-         "touge": ("Concrete034", 2)}
+         "touge": ("Concrete034", 2), "grandprix": ("Concrete034", 2)}
 
 
 def _concrete(photo, normal, rng):
@@ -80,7 +80,7 @@ def _maps(world):
         return np.tile(tile, (rows, 1, 1)) if rows > 1 else tile
 
     photo, normal = scan("Color"), scan("NormalDX") / 127.5 - 1.0
-    if world in ("favelas", "touge"):
+    if world in ("favelas", "touge", "grandprix"):
         colour = _concrete(photo, normal, np.random.default_rng(413))
     else:
         colour = _stone(photo, scan("AmbientOcclusion")[..., 0], world)

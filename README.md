@@ -68,6 +68,11 @@ These features describe the current source tree. For a downloaded build, see its
   stage time or lap. Race offers AI opponents up to the available grid capacity.
 - **Mapped raceways.** Place Route or Circuit pins on a mapped racing circuit to follow its course. Track widths,
   pit buildings, stepped grandstands, tyre stacks and catch fencing use the available map data.
+- **Custom pin.** Select it once, then place the next pin, or click a pin's badge in the list. Map2Lap finds
+  the shortest mapped route to and from that pin. It can use pedestrian streets and raceway entrances and
+  follow one-way roads in either direction. Two normal pins use ordinary routing. For the historic Elkhart
+  Lake circuit, put one custom pin on South Lake Street. The selected stretch and its short crossing become
+  drivable roads. Sidewalks, steps and trails stay excluded.
 - **Multiplayer (beta).** Enter a scheduled public race, install the course, choose an installed car and roll for a grid
   position. **Join in Assetto Corsa** launches the race with your assigned slot. Spectate the current official race on
   the live map or follow a car with an onboard camera in the installed track’s 3D view.

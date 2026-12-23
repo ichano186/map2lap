@@ -46,9 +46,9 @@ def rooms(world):
 
 def road_variants():
     """Song surfaces used for the Studio asphalt runs and their Grass FX masks. Pure."""
-    from track import songamalfiroad, songasfalto, songhalongroad, songnorwayroad, songredwoodroad
+    from track import songamalfiroad, songasfalto, songgproad, songhalongroad, songnorwayroad, songredwoodroad
     return dict(favelas=songasfalto, halong=songhalongroad, amalfi=songamalfiroad,
-                norway=songnorwayroad, redwood=songredwoodroad)
+                norway=songnorwayroad, redwood=songredwoodroad, grandprix=songgproad)
 
 
 def _occlusion(world):

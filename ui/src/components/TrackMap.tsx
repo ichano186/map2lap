@@ -92,16 +92,28 @@ function Corridor({coords, width}: {coords: LatLon[]; width: number}) {
 function PointMarker({track, point: p, label, lon}: {track: NewTrack; point: Point; label: string; lon: number}) {
   const position = useMemo<LatLon>(() => [p.lat, lon], [p.lat, lon]);
   const circuit = track.mode === "circuit";
-  const icon = useMemo(() => circuit ? L.divIcon({
-    ...pinGeometry, className: styles.circuitPin,
-    html: `<img src="${iconRetinaUrl}" width="25" height="41" alt=""><span>${label}</span>`,
-  }) : pin, [circuit, label]);
+  const icon = useMemo(() => {
+    if (p.custom) return L.divIcon({
+      ...pinGeometry, className: styles.customPin,
+      html: `<svg data-testid="custom-pin" width="25" height="41" viewBox="0 0 25 41" aria-hidden="true">
+        <path d="M12.5 40C10 33 1 21 1 13V8Q1 1 8 1H17Q24 1 24 8V13C24 21 15 33 12.5 40Z"/>
+        </svg><span>${label === "Finish" ? "F" : label}</span>`,
+    });
+    return circuit ? L.divIcon({
+      ...pinGeometry, className: styles.circuitPin,
+      html: `<img src="${iconRetinaUrl}" width="25" height="41" alt=""><span>${label}</span>`,
+    }) : pin;
+  }, [circuit, label, p.custom]);
   return (
     <Marker position={position} icon={icon} draggable eventHandlers={{
       dragend: e => { const at = (e.target as L.Marker).getLatLng(); track.dragPoint(p.id, at.lat, at.lng); },
       contextmenu: () => track.removePoint(p.id),
     }}>
-      <Tooltip key={label}>{label}</Tooltip>
+      <Tooltip key={label}>{p.custom ? <>
+        <strong>{label} · Custom pin</strong><br />
+        Shortest route to and from this pin.<br />
+        One-way roads work both ways.
+      </> : label}</Tooltip>
     </Marker>
   );
 }

@@ -271,6 +271,10 @@ from the road edges, including any pit apron, without changing the layout, eleva
   and keep the original road mesh. Norway's sky reads the bounds of the edited layout and the
   height of its fjord. The Studio water material draws the sea separately. The AC export uses Redwood's mist and sunbeams at the script's
   neutral energy when there is no music.
+- `grandprix.ts` uses the Song car's acceleration and grip to place braking boards ahead of tight bends.
+  `streetEquipment.ts` fits concrete opposite the pit and tyre stacks behind deep gravel chosen by the author.
+  The Studio pit takes up to three two-car teams from the Song pit. The gantry beam follows road width while
+  the board and both lenses of each signal stay aligned with the lamp housings.
 - `tougeScenery.ts` fits the Song shop, lookout and shrine groups to the existing ground before
   planting the forest. The pass shares Alpine's five tree models and shoulder texture. The gutter
   follows the bank down to its ten-centimetre channel. `streetEquipment.ts` checks the hillside

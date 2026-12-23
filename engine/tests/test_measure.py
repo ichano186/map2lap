@@ -20,6 +20,24 @@ def strip(x0, x1, z0, z1, h0, h1):
 
 
 class RegisteredRoutes(unittest.TestCase):
+    def test_registered_mixed_routes_route_the_same_in_tools_and_shared_codes(self):
+        routes = json.loads(Path(measure.TEST_TRACKS).read_text(encoding="utf-8"))
+        lap, pit = routes["elkhart_lake_1951_52"], routes["road_america_pit_test"]
+        self.assertEqual(check.build_inputs(lap)[2], {"kind": "circuit"})
+        self.assertEqual(measure.trackcode.decode(measure.code(lap))["custom_pins"], [3])
+        self.assertEqual(measure.trackcode.decode(measure.code(pit))["custom_pins"], [2, 3])
+
+    def test_elkhart_lake_uses_pedestrian_roads_even_before_the_first_build(self):
+        routes = json.loads(Path(measure.TEST_TRACKS).read_text(encoding="utf-8"))
+        entry = routes["elkhart_lake_test"]
+        self.assertEqual(measure.trackcode.decode(measure.code(entry))["custom_pins"], [2])
+
+    def test_nordschleife_enters_at_t13_and_keeps_the_finish_an_ordinary_pin(self):
+        routes = json.loads(Path(measure.TEST_TRACKS).read_text(encoding="utf-8"))
+        track = measure.trackcode.decode(measure.code(routes["nordschleife_t13_test"]))
+        self.assertEqual(len(track["points"]), 3)
+        self.assertEqual(track["custom_pins"], [2])
+
     def test_irohazaka_identifiers_follow_the_driving_direction(self):
         routes = json.loads(Path(measure.TEST_TRACKS).read_text(encoding="utf-8"))
         for direction in ("uphill", "downhill"):
@@ -32,6 +50,12 @@ class RegisteredRoutes(unittest.TestCase):
 
 
 class HeightProbe(unittest.TestCase):
+    def test_tile_order_does_not_depend_on_which_worker_finished_first(self):
+        names = ["t_1_0.obj", "t_0_0.obj", "t_9_0.obj"]
+        with patch.object(measure.glob, "glob", side_effect=[names, names[::-1], names]):
+            self.assertEqual(measure.tile_files("test"), measure.tile_files("test"))
+            self.assertEqual(measure.tile_files("test", (240, -100, 260, 0)), ["t_0_0.obj", "t_1_0.obj"])
+
     def test_collapsed_triangle_covers_no_area(self):
         tri = np.array([[[0., 8., 0.], [0., 8., 0.], [0., 8., 0.]]])
         hits = measure._heights(tri, np.array([True]), np.array([2.]), np.array([3.]))

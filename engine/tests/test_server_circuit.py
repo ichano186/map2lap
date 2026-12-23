@@ -16,6 +16,25 @@ import server
 class RoutePreviewTest(unittest.TestCase):
     points = [[1, 2], [3, 4]]
 
+    def test_only_selected_incoming_legs_reach_each_router(self):
+        for mode, name in (({}, "route"), ({"circuit_draft": True}, "circuit_draft"), ({"kind": "circuit"}, "circuit_route")):
+            with self.subTest(mode=mode), mock.patch.object(server.generator, name, side_effect=circuitlap.NoLap("No link")) as route:
+                self.assertEqual(self.post_route(**mode, custom_pins=[2])[0], 400)
+                route.assert_called_once_with([(1, 2), (3, 4)], custom_pins=[2])
+        with mock.patch.object(server.generator, "route", return_value=([], 0)) as route:
+            self.assertEqual(self.post_route(custom_pins=[3])[0], 400)
+            route.assert_not_called()
+
+    def test_routing_choices_reach_route_preview_draft_and_lap(self):
+        for mode, name in (({}, "route"), ({"circuit_draft": True}, "circuit_draft"), ({"kind": "circuit"}, "circuit_route")):
+            with self.subTest(mode=mode), mock.patch.object(server.generator, name, side_effect=circuitlap.NoLap("No link")) as route:
+                status, _ = self.post_route(**mode, pedestrian_roads=True, connect_raceways=True)
+                self.assertEqual(status, 400)
+                route.assert_called_once_with([(1, 2), (3, 4)], pedestrian_roads=True, connect_raceways=True)
+        with mock.patch.object(server.generator, "route", return_value=([], 0)) as route:
+            self.assertEqual(self.post_route(pedestrian_roads="false")[0], 400)
+            route.assert_not_called()
+
     def post_route(self, **fields):
         """Send JSON to the real POST handler and read its response without opening a socket."""
         request = json.dumps({"points": self.points, **fields}).encode("utf-8")

@@ -46,13 +46,15 @@ def _point(coord):
     return lat, -180.0 if lon == 180.0 else lon
 
 
-def _closest(ways, pin, road_distance):
-    """(way id, segment index, fraction) of the nearest raceway under a pin. Pure."""
+def _closest(ways, pin, road_distance, *, on_track=True):
+    """(way id, segment index, fraction) nearest to a pin, optionally within racing width. Pure."""
     best = None
     nearest = road_distance
     for way in ways.values():
-        mapped = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)", str(way.get("width", "")))
-        half = (float(mapped[1]) if mapped else STYLE["raceway"][0]) / 2
+        half = road_distance
+        if on_track:
+            mapped = re.match(r"^\s*([0-9]+(?:\.[0-9]+)?)", str(way.get("width", "")))
+            half = (float(mapped[1]) if mapped else STYLE["raceway"][0]) / 2
         for i, (a, b) in enumerate(pairwise(_xy(p, pin) for p in way["points"])):
             dx, dy = b[0] - a[0], b[1] - a[1]
             norm = dx * dx + dy * dy
@@ -138,6 +140,18 @@ def _level(way):
                                            for k in ("bridge", "tunnel")))
 
 
+def _endpoint_level(level, levels):
+    """A bridge or tunnel can change level where its end meets one ground approach. Pure."""
+    ground = [item for item in levels if not any(item[1:])]
+    return ground[0] if len(levels) == 2 and len(ground) == 1 else level
+
+
+def _direction(tag):
+    """Signed direction of an OSM oneway tag. Pure."""
+    tag = str(tag).lower()
+    return -1 if tag == "-1" else int(tag in ("yes", "1", "true"))
+
+
 def _delta_lon(lon, origin):
     """Signed longitude difference in degrees along the shorter arc. Pure."""
     dlon = lon - origin
@@ -157,6 +171,8 @@ def _interpolate(a, b, t):
 class Course:
     """A directed raceway graph with a node at each snapped pin."""
 
+    network = "raceway"
+
     def __init__(self, ways, matches):
         self.coords, self.edges, self.incoming = [], defaultdict(dict), defaultdict(dict)
         self.pins = [None] * len(matches)
@@ -171,10 +187,8 @@ class Course:
         def node(point, level, endpoint):
             # At the shared endpoint of a structure and its approach, the road changes layer.
             # Interior vertices and crossings stay on their own layer.
-            levels = endpoints[point] if endpoint else ()
-            ground = [item for item in levels if not any(item[1:])]
-            if len(levels) == 2 and len(ground) == 1:
-                level = ground[0]
+            if endpoint:
+                level = _endpoint_level(level, endpoints[point])
             key = point, level
             if key not in nodes:
                 nodes[key] = len(self.coords)
@@ -183,31 +197,45 @@ class Course:
 
         for way_id, way in ways.items():
             coords, level = way["points"], _level(way)
-            direction = str(way.get("oneway", "")).lower()
+            direction = _direction(way.get("oneway"))
             for i, (a, b) in enumerate(pairwise(coords)):
-                cuts = splits.get((way_id, i), {})
-                chain = []
-                for t in sorted({0., 1., *cuts}):
+                def at(t):
                     endpoint = (i == 0 and t == 0) or (i == len(coords) - 2 and t == 1)
-                    n = node(_interpolate(a, b, t), level, endpoint)
-                    chain.append(n)
-                    for j in cuts.get(t, ()):
-                        self.pins[j] = n
-                for u, v in pairwise(chain):
-                    length = geodesy.haversine_m(*self.coords[u], *self.coords[v])
-                    if not length:
-                        continue
-                    if direction != "-1":
-                        self.edges[u][v] = self.incoming[v][u] = length
-                    if direction not in ("yes", "1", "true"):
-                        self.edges[v][u] = self.incoming[u][v] = length
+                    return node(_interpolate(a, b, t), level, endpoint)
+                self._segment(splits.get((way_id, i), {}), at, direction)
+
+    def _segment(self, cuts, at, direction):
+        """Split a segment at pin fractions, assign its pin nodes and link the allowed directions."""
+        chain = []
+        for t in sorted({0., 1., *cuts}):
+            n = at(t)
+            chain.append(n)
+            for pin in cuts.get(t, ()):
+                self.pins[pin] = n
+        for u, v in pairwise(chain):
+            length = geodesy.haversine_m(*self.coords[u], *self.coords[v])
+            if not length:
+                continue
+            if direction >= 0:
+                self.edges[u][v] = self.incoming[v][u] = length
+            if direction <= 0:
+                self.edges[v][u] = self.incoming[u][v] = length
+        return chain
+
+    def _neighbours(self, here, incoming=False):
+        """Edges leaving or entering node here. The whole raceway is in memory."""
+        return (self.incoming if incoming else self.edges)[here]
+
+    def _estimate(self, here, end):
+        """Remaining distance lower bound. Keep Dijkstra's tie order on raceways. Pure."""
+        return 0.
 
     def _leg(self, start, end, previous, arrive_from_other_than):
         """Shortest directed leg, keeping the driving direction at the pins. Pure."""
         origin = previous, start
-        queue, distances, parents = [(0., origin)], {origin: 0.}, {}
+        queue, distances, parents = [(0., 0., origin)], {origin: 0.}, {}
         while queue:
-            length, state = heapq.heappop(queue)
+            _, length, state = heapq.heappop(queue)
             back, here = state
             if length != distances[state]:
                 continue
@@ -217,12 +245,12 @@ class Course:
                     state = parents[state]
                     path.append(state[1])
                 return path[::-1]
-            for there, metres in self.edges[here].items():
+            for there, metres in self._neighbours(here).items():
                 dest = here, there
                 if there != back and length + metres < distances.get(dest, math.inf):
                     distances[dest] = length + metres
                     parents[dest] = state
-                    heapq.heappush(queue, (length + metres, dest))
+                    heapq.heappush(queue, (length + metres + self._estimate(there, end), length + metres, dest))
         return None
 
     def path(self, closed=False):
@@ -236,11 +264,11 @@ class Course:
             leg = self._leg(nodes[-1], end, previous, seam)
             if leg is None:
                 pin = 1 if i == len(self.pins) - 1 else i + 2
-                raise circuitlap.NoLap(f"No raceway connection to pin {pin} in driving direction")
+                raise circuitlap.NoLap(f"No {self.network} connection to pin {pin} in driving direction")
             nodes.extend(leg[1:])
             legs.append(leg)
         if len(nodes) < 2:
-            raise circuitlap.NoLap("Set pins at different points on the raceway")
+            raise circuitlap.NoLap(f"Set pins at different points on the {self.network}")
         return nodes, legs
 
     def route(self, path):
@@ -262,22 +290,26 @@ class Course:
                         "geometry": {"coordinates": [p[::-1] for p in coords]}}],
         })
 
-    def extend(self, path, metres, *, incoming=False):
-        """Follow the unambiguous continuation beyond a Route pin. Pure."""
+    def _extensions(self, path, metres, incoming):
+        """Edges and fractions of the unambiguous continuation beyond a Route pin."""
         previous, here = path[1::-1] if incoming else path[-2:]
-        graph = self.incoming if incoming else self.edges
-        result, visited = [], set(path)
+        visited = set(path)
         while metres > 0:
-            options = [n for n in graph[here] if n != previous]
+            edges = self._neighbours(here, incoming)
+            options = [n for n in edges if n != previous]
             if len(options) != 1 or options[0] in visited:
                 break
             there = options[0]
-            length = graph[here][there]
-            result.append(_interpolate(self.coords[here], self.coords[there], min(1., metres / length)))
+            length = edges[there]
+            yield here, there, min(1., metres / length)
             visited.add(there)
             previous, here = here, there
             metres -= length
-        return result
+
+    def extend(self, path, metres, *, incoming=False):
+        """Follow the unambiguous continuation beyond a Route pin."""
+        return [_interpolate(self.coords[u], self.coords[v], t)
+                for u, v, t in self._extensions(path, metres, incoming)]
 
     def approach(self, path, short_m, long_m):
         """Short gate approach and extra grid room before it, both ordered from the start pin out. Pure."""

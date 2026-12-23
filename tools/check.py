@@ -152,20 +152,22 @@ def build_kn5(track):
 
 
 def build_inputs(entry):
-    """Route points, corridor width and optional area of a test entry. Pure."""
+    """Points, corridor width and optional area or circuit mode of a test entry. Pure."""
     return (entry.get("points", []), entry.get("width", 100.0),
-            {"area": entry["area"]} if "area" in entry else {})
+            {k: entry[k] for k in ("area", "kind") if k in entry})
 
 
 def build_child(track, ac):
     """Build test track `track` as "check_<track>" with AC at `ac` (a child process)."""
     sys.path.insert(0, os.path.join(HERE, "src"))
     import generator
+    from app import buildoptions
     from track import make_track_folder
     make_track_folder.AC = ac
     with open(os.path.join(HERE, "tools", "test_tracks.json"), encoding="utf-8") as f:
         t = json.load(f)[track]
     points, width, options = build_inputs(t)
+    os.environ.update(buildoptions.routing_environment(t))
     generator.build(points, width, "check_" + track, t["title"], **options)
 
 

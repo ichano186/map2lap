@@ -12,6 +12,7 @@ OUTPUT = ROOT / "ui/src/studio/songRules.json"
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 from track import songasfalto, songbairros, songjungle, songmars, songmasonry, songocean, songpit, songrails, songscenery
 from track import songbarriers, songcostiera, songkarst, songnorway, songnorwaycoast, songnorwayroad, songnorwayside
+from track import songgproad, songgprunoff as gp, songgpside
 from track import songredwood, songredwoodlife, songredwoodroad, songredwoodside, songtouge, songtougeside, songtougesites
 
 
@@ -142,7 +143,11 @@ def rules():
                 touge=dict(sites=_touge_sites(), run=songtougeside.RUN, cedars=list(map(list, songtouge.CEDARS)), gutter=songtouge.GUTTER, channel=songtouge.CHANNEL.tolist(),
                            shelf=songtouge.SHELF, steepest=songtouge.STEEPEST, pitch=songtouge.PITCH, trunk=songtouge.TRUNK,
                            dense=songtouge.DENSE, far=songtouge.FAR, frame=songtougeside.FRAME, wall=songtougeside.WALL),
-                roadRepeats={"norway": songnorwayroad.LENGTH, "redwood": songredwoodroad.LENGTH})
+                grandprix=dict(top=gp.TOP, grip=gp.GRIP, braking=gp.BRAKING, pull=gp.PULL, radius=gp.RADIUS,
+                               shortest=gp.SHORTEST, approach=gp.APPROACH, hard=songgpside.HARD, bed=songgpside.BED,
+                               near=songgpside.NEAR, boards=list(songgpside.BOARDS), first=songgpside.FIRST,
+                               view=songgpside.VIEW, out=songgpside.BOARD_OUT),
+                roadRepeats={"norway": songnorwayroad.LENGTH, "redwood": songredwoodroad.LENGTH, "grandprix": songgproad.LENGTH})
 
 
 def main():

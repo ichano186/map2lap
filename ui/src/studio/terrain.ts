@@ -84,7 +84,7 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
   const coast=generated && coastline(generated.form,guide,driving.points,open);
   const streets=generated?.form==="favelas" ? paving(guide,open,forest,generated.seed,course?.pit)
-    : generated && (generated.form==="norway" || generated.form==="redwood") ? regionalPaving(guide,generated.seed,generated.form)
+    : generated && (generated.form==="norway" || generated.form==="redwood" || generated.form==="grandprix") ? regionalPaving(guide,generated.seed,generated.form)
     : generated && coast ? coastPaving(guide,open,markets(guide.at(-1)!.s),generated.seed,course?.pit) : undefined;
   // The posts belong to their own layer. Keep their longitudinal stations
   // and lateral offsets even when the terrain reaches all the way to the road.

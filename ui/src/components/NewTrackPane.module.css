@@ -1,22 +1,43 @@
 /* Scrolls in a low window. Its scrollbar has its place in the sidebar's padding, always: the form's width never changes */
-.pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 16px; overflow-y: auto;
+.pane { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; overflow-y: auto;
         scrollbar-gutter: stable; margin-right: -14px; padding-right: 4px; }
-.pane > * { flex: none; }
+.pane > *, .block > * { flex: none; }
 .off { visibility: hidden; }     /* (keeps its height: nothing below moves) */
 
-.block { display: flex; flex-direction: column; gap: 16px; }
+.header { display: flex; flex-direction: column; gap: 16px; margin-bottom: 10px; }
+.block { display: contents; }
+.pinHeading { align-items: center; }
+.pinControl { display: inline-flex; anchor-scope: --custom-pin; }
+.custom { display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--line); cursor: pointer;
+          anchor-name: --custom-pin; border-radius: 8px; background: var(--raised); padding: 5px 10px;
+          font-size: var(--sidebar-label); font-weight: 600; }
+.custom:disabled { opacity: .6; cursor: help; }
+.custom:is(:hover, :focus-visible), .custom[aria-pressed=true] { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.custom[aria-pressed=true] { box-shadow: inset 0 0 0 1px var(--warn); }
+.pinTip:popover-open {
+  position: fixed; inset: auto; margin: 10px; position-anchor: --custom-pin; position-area: right;
+  position-visibility: anchor-visible; position-try-fallbacks: bottom span-left, top span-left;
+  width: 280px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px;
+  box-shadow: var(--shadow); background: var(--panel); color: var(--text); pointer-events: none;
+  font: 400 13px/1.45 system-ui, sans-serif; text-align: left; text-wrap: pretty;
+}
+.pinTip strong { display: flex; align-items: center; gap: 9px; margin-bottom: 7px; font-size: 14px; }
+.pinTip > span { display: block; color: var(--muted); margin-top: 7px; }
 
-/* The first five pin rows fit without scrolling; the lap's return row sits below them. */
-.stopList { display: flex; flex-direction: column; gap: 6px; }
-.stops { --stop-height: 38px; --stop-gap: 6px; min-height: 0; overflow-y: auto; display: flex;
-         flex-direction: column; gap: var(--stop-gap); max-height: calc(5 * var(--stop-height) + 4 * var(--stop-gap)); }
+/* Leave a pixel beyond the first and last rows for Chrome's rounded scroll offsets. */
+.stops { --stop-height: 38px; --stop-gap: 6px; flex-shrink: 1; overflow-y: auto; display: flex;
+         flex-direction: column; gap: var(--stop-gap); padding-block: 1px;
+         min-height: calc(2 * var(--stop-height) + var(--stop-gap) + 2px);
+         max-height: calc(5 * var(--stop-height) + 4 * var(--stop-gap) + 2px); }
 .stop { flex: none; display: flex; gap: 6px; }
 .stop input { flex: 1; min-width: 0; height: var(--stop-height); }
 .stop .tag { flex: none; align-self: center; width: 22px; height: 22px; border-radius: 50%; display: grid;
              place-items: center; font-size: 11px; font-weight: 700; background: var(--line); color: var(--muted); }
 .stop .tag.start { background: #26a654; color: #fff; }       /* (the colours of the START / FINISH banners) */
 .stop .tag.finish { background: #e0243a; color: #fff; }
-.stop .tag svg { display: block; }
+.stop .badge { padding: 0; border: none; cursor: pointer; }
+.stop .badge[aria-pressed=true] { background: var(--map-custom); color: var(--map-custom-ink); border-radius: 6px; }
+.stop .badge:not(:disabled):hover { outline: 1px solid var(--warn); outline-offset: 1px; }
 .lap { align-items: center; min-height: 22px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .stopActions { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; margin-top: 5px; }
 .closeCircuit:not(:disabled) { background: var(--accent); color: var(--accent-ink); }

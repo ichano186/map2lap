@@ -41,6 +41,7 @@ export const LANDSCAPES={
   norway:{relief:435,scale:980,height:"Mountain height",spacing:"Ridge spacing",feature:"Snow mountains, spruce slopes and red cabins"},
   redwood:{relief:280,scale:480,height:"Hill height",spacing:"Hill spacing",feature:"Coast hills under tall forest"},
   touge:{relief:380,scale:420,height:"Mountain height",spacing:"Ridge spacing",feature:"Steep forested slopes and cedar woods"},
+  grandprix:{relief:130,scale:700,height:"Hill height",spacing:"Hill spacing",feature:"Mown meadows and wooded hills"},
   desert:{relief:210,scale:330,height:"Mesa height",spacing:"Mesa spacing",feature:"Sandstone mesas, dunes and salt flats"},
   lava:{relief:240,scale:330,height:"Basalt height",spacing:"Ridge spacing",feature:"Basalt ridges and lava channels"},
   ice:{relief:320,scale:330,height:"Glacier height",spacing:"Shelf spacing",feature:"Ice shelves and fractured glaciers"},

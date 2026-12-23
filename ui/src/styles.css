@@ -6,6 +6,7 @@
   color-scheme: light;
   --bg: #cfd8d1; --panel: #e2e8e3; --raised: #d6ded8; --text: #18221e; --muted: #3f4c45; --line: #b6c3ba;
   --accent: #006b60; --accent-ink: #ffffff; --accent-soft: #c4ded6; --map-route: #1b716a;
+  --map-custom: #ffb137; --map-custom-ink: #472607;
   --ok: #1d7a43; --ok-ink: #ffffff; --ok-soft: #cce5d2;
   --error: #b02035; --error-ink: #ffffff; --error-soft: #efd0d5;
   --warn: #844c05; --warn-soft: #ead9bc; --scroll: #a6b4aa; --shadow: 0 10px 30px rgba(24, 38, 30, .18);

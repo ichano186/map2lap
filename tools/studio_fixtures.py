@@ -12,10 +12,12 @@ VAULT = {
 
 def roles(asset, module, groups):
     """Material groups that belong together at one socket. Pure."""
+    if asset == "grandprix_pitlane" and module.startswith("pair"):
+        return groups
     if asset == "alpine_gate" and module in ("tower", "beam", "board") or (
             asset in ("alpine_pitlane", "norway_pitlane", "redwood_pitlane", "pitlane") and module == "pair"):
         return groups
-    if asset in ("norway", "norway_gate", "redwood_gate"):
+    if asset in ("norway", "norway_gate", "redwood_gate", "grandprix_gate"):
         # Objects there are named "<model> <paint>", and many models share a paint.
         return groups
     if asset == "glacier":
@@ -47,6 +49,11 @@ def keep(asset, module, node):
         return node.startswith("Tower" if module == "tower" else "Span")
     if asset == "norway":
         return node.rsplit(" ", 1)[0] == module
+    if asset == "grandprix_gate":
+        # The Studio layout supplies its title and all six independently switched lens pairs.
+        part, finish = node.rsplit(" ", 1)
+        return (part.lower().replace(" ", "") == module and not finish.startswith("sign_")
+                or module == "startsign" and part == "Lamps")
     if asset in ("norway_gate", "redwood_gate"):
         # The painted name and the six active lenses have per-layout finishes.
         part = "".join(node.lower().split()[:2])
@@ -86,9 +93,13 @@ def _clip(vertices, faces, side, limit):
     return vertices, kept
 
 
-def bays(asset, p, uv, faces, normals):
+def bays(asset, p, uv, faces, normals, module="pair"):
     """Two garages about the origin. Local X runs along the race and Z out from the right edge. Pure."""
-    from track.songpit import BAY
+    from track.songpit import BAY, GARAGE_END
+    if asset == "grandprix_pitlane":
+        # Each team owns two consecutive garages, numbered from the entry end of the pit.
+        team = int(module[4:] or 0)
+        p[:, 0] -= (2*team+1)*BAY-GARAGE_END
     if asset == "pitlane":
         # The neon garage was built on the left. Reflect it and leave the painted apron to Studio.
         p[:, 2] = 10.-p[:, 2]
@@ -129,6 +140,9 @@ def emission(asset, role, material):
             return [1., .7, .42]
         if role.endswith("_glass") and asset == "streets":
             return [1.4, .83, .4]
+        if asset.startswith("grandprix"):
+            from track import songgpkit as kit
+            return [kit.SHINE.get(role, 1.5)]*3 if role in kit.SHINE or role == "lamp" else None
         if asset == "touge":
             from track import songtougeside as kit
             if role.startswith("light_"):

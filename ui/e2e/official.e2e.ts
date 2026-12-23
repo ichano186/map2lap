@@ -14,6 +14,7 @@ const actions = (page: Page) => page.locator("#actions");
 test("an official track installs from the list and then plays, without build or Editor controls", async ({page, backend}) => {
   await openOfficial(page);
   await expect(list(page)).toHaveText([/Delta Official.*Not installed/]);
+  await expect(list(page).getByText("Map2Lap", {exact: true})).toBeVisible();
   await expect(card(page)).toContainText("A short climb for the tests.");
   await expect(card(page)).toContainText("Not installed");
   await expect(actions(page).getByRole("button", {name: /▶ Play/})).toHaveCount(0);

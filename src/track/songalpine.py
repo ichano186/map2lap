@@ -18,7 +18,7 @@ from PIL import Image
 
 from app.paths import ROOT
 from scenery import treefx
-from track import groundmaterial, kn5, obj_to_kn5, songalpinefarm, songbuild, songcache, songdesign, songlandscape, songorbit, textures
+from track import groundmaterial, kn5, obj_to_kn5, songalpinefarm, songbuild, songcache, songdesign, songlandscape, songorbit, songstructures, textures
 
 # Photo layers by mask channel and their repeat in metres. Grass004: a mixed meadow sward, about 3 m across.
 # marble_cliff_05: a drone scan of smooth, cracked limestone.
@@ -571,6 +571,9 @@ def meshes(xf, zf, yf, ground, cliffs, rock, clearance, seed, *, world="alpine",
     nodes = tiled(basin or f"nocol_{world}_terrain", ground, tile[~steep], points, uv, normal, t[~steep])
     block = row//FACE_BLOCK*(len(xf)//FACE_BLOCK+1)+col//FACE_BLOCK
     faces = _pack(points, t[steep], face[steep], block[steep])
+    if not steep.any():
+        # Gentle hills have no cliff to carve.
+        return nodes, faces
     songbuild.checkpoint()
     edge = songalpinecliffs.NEAR
     if budget is not None:
@@ -974,7 +977,7 @@ def photo(source, name, size="2K"):
     return tuple(result)
 
 
-def raised_verge(xf, zf, yf, pit, left, right, walks=None, *, lawn=LAWN):
+def raised_verge(xf, zf, yf, pit, left, right, walks=None, *, lawn=LAWN, ease=None):
     """The ground yf with the meadow beside the road lifted to the height the car drives on there. Pure.
 
     The grass strip between the shoulder and the fence (songmars._runoff; left, right: songscenery.field_edges) carries on
@@ -983,7 +986,8 @@ def raised_verge(xf, zf, yf, pit, left, right, walks=None, *, lawn=LAWN):
     lifted ground stays LAWN metres under that plane, deeper below the paving, and falls back to yf behind the fence. A
     triangle whose corners all lie under a plane stays under it, so no grass comes through the asphalt. Where
     two legs of the road pass each other, the lower one limits the ground. walks gives each
-    side's extra horizontal pavement beyond the collision line in metres. lawn replaces LAWN under a deeper verge."""
+    side's extra horizontal pavement beyond the collision line in metres. lawn replaces LAWN under a deeper verge.
+    ease: see songscenery.field_edges."""
     deck, distance = pit.deck, pit.deck.distance
     pitch = max(xf[1]-xf[0], zf[1]-zf[0])
     rise = np.gradient(deck.centre, axis=0)
@@ -1017,6 +1021,9 @@ def raised_verge(xf, zf, yf, pit, left, right, walks=None, *, lawn=LAWN):
         ok &= (np.abs(s) <= np.maximum(span[row], pitch*.75)) & (beyond < diagonal+VERGE_FALL)
         # A raised footpath is level across its width, even on a banked corner.
         cross = np.clip(t, -rims[0, row], rims[1, row])
+        if ease is not None:
+            firm = np.minimum(abs(cross), paved[side, row])
+            cross = np.sign(cross)*(firm+songstructures.eased(abs(cross)-firm, ease))
         plane = cy+s*grade[row]+cross*bank[row]-np.clip(lawn+.17*inside, lawn, .5)
         index = (iz*len(xf)+ix)[ok]
         score = (10.*np.maximum(beyond, 0.)+np.abs(s))[ok]
