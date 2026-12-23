@@ -107,7 +107,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
           <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]} index={i} active={i===section} zoom={zoom} width={plan.width}/>))}
         {!model.design && gripping(tool) && <EdgeGrips strips={model.strips} width={12/zoom}/>}
         {gestures.ink && <Sketch plan={gestures.ink.plan ?? plan} ink={gestures.ink} smoothing={model.smoothing} view={marks}/>}
-        {!model.design && model.start && <StartMarks shape={model.start} pen={model.pen} lane={model.lane} view={marks}/>}
+        {!model.design && model.start && <StartMarks shape={model.start} pen={model.pen} lane={model.lane} view={marks} named={!model.closed}/>}
         <Handles model={model} view={marks}/>
         <Points model={model} view={marks}/>
         {!model.design && <BankMark model={model} view={marks}/>}
@@ -118,7 +118,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <HeightLabels model={model} camera={camera} size={size}/>
     </svg>
     {!plan.nodes.length && !gestures.ink && <div className={styles.empty}>
-      {tool === "start" ? "Click where the start straight begins" : tool === "freehand" ? "Drag to sketch your track" : tool === "points" ? "Click to place the start" : "Choose Start line, Points or Freehand to draw"}
+      {tool === "start" ? "Click where the start line should be" : tool === "freehand" ? "Drag to sketch your track" : tool === "points" ? "Click to place the start" : "Choose Start line, Points or Freehand to draw"}
     </div>}
     <div className={styles.scale} style={{width:ruler*zoom}}>{metres(ruler)}</div>
     <div role="group" aria-label="Plan navigation" className={styles.controls}>

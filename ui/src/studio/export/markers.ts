@@ -1,6 +1,7 @@
-import {BAY,gridSlots,pitAt,pitSide} from "../designCourse";
+import {BAY,besidePit,gridSlots,pitAt,pitSide,pitWidth,roadAt,type Pit} from "../designCourse";
 import {BOX} from "../startPit";
 import {STRIPS} from "../pavement";
+import type {PitWay} from "../pitWays";
 import type {RoadGuide,Row} from "../road";
 import type {Scene} from "./scene";
 
@@ -58,6 +59,24 @@ function centreGuide(guide:Marker,rows:Row[],s:number) {
   return guide;
 }
 
+/** A timing gate catches every car on its line, so it does not reach out to a pit lane that runs further away than this in metres. */
+const NEAR=60;
+/** Metres from the middle of the road to the two ends of a timing gate. Beside the pits it reaches over the boxes and the lane, or a lap through
+ * the pits would not count. Pure. */
+function gateReach(rows:Row[],s:number,yard?:Pit,ways:PitWay[]=[]) {
+  const {x,z,half,right:[rx,,rz],forward:[fx,,fz]}=roadAt(rows,s), reach=[half,half];
+  if (yard && besidePit(yard,s)) reach[pitSide(yard)]+=pitWidth(yard,s);
+  for (const way of ways) way.rows.forEach((b,i)=>{
+    const a=way.rows[i-1], along=(p:{x:number;y:number})=>(p.x-x)*fx+(p.y-z)*fz;
+    if (!a || along(a)>0 || along(b)<=0) return;
+    for (const p of [b.left,b.right]) {
+      const out=(p.x-x)*rx+(p.y-z)*rz;
+      if (Math.abs(out)<NEAR) reach[out>0 ? 1 : 0]=Math.max(reach[out>0 ? 1 : 0],Math.abs(out));
+    }
+  });
+  return reach;
+}
+
 /** Allow a five-metre car and three metres of space per slot. On stages keep the grid
  * and a short run-out inside the authored pavement, reducing the grid for short routes. A grid of the author
  * stands as it was set. In pits of the author every car has its box, but only where it also gets out. Pure. */
@@ -88,8 +107,8 @@ export function markers({deck,closed,surface,course}:Scene) {
   }
   nodes.push(frame(deck,start-4).node("AC_HOTLAP_START_0",0));
   function gate(name:string,s:number) {
-    const {node}=frame(deck,s);
-    nodes.push(node(name+"_L",-.5),node(name+"_R",.5));
+    const {node,width}=frame(deck,s), [left,right]=gateReach(rows,s,pits===undefined ? course?.pit : pits?.yard,pits?.ways);
+    nodes.push(node(name+"_L",-left/width),node(name+"_R",right/width));
   }
   if (closed) {
     for (let i=0;i<3;i++) gate("AC_TIME_"+i,length*i/3);

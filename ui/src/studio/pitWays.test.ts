@@ -3,11 +3,11 @@ import type {Vec} from "./curves";
 import {courseSurface} from "./courseSurface";
 import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
 import {generatedTerrain, worldDefaults, type TerrainOptions} from "./landscape";
-import {add, blank, setClosed, trace, type Layout} from "./layout";
+import {add, blank, trace, type Layout} from "./layout";
 import {roadMesh} from "./pavement";
 import {ramp} from "./pitWays";
 import {profile, setLevel} from "./profile";
-import {drawPit, layStart, pitOf, setWay, startShape} from "./startPit";
+import {closeCircuit, drawPit, layStart, pitOf, setWay, startShape} from "./startPit";
 import {boundary, edgeField} from "./terrainField";
 import {markers} from "./export/markers";
 import {terrainSampler} from "./scenery";
@@ -17,7 +17,7 @@ const draw = (plan: Layout, name: "entry" | "exit", ...points: Vec[]) => points.
 const begun = () => layStart(add(blank(), [{x: 0, y: 0}]), {x: 400, y: 0})!;
 const route = () => draw(begun(), "exit", {x: 140, y: 20}, {x: 220, y: 5});
 const lap = () => {
-  const plan = setClosed(add(begun(), [{x: 520, y: 150}, {x: 400, y: 300}, {x: -200, y: 300}, {x: -320, y: 150}, {x: -200, y: 0}]), true);
+  const plan = closeCircuit(add(begun(), [{x: 520, y: 150}, {x: 400, y: 300}, {x: -200, y: 300}, {x: -320, y: 150}, {x: -200, y: 0}]));
   // The road back to the start is a curve, so the entry looks for it further away.
   const out = draw(plan, "exit", {x: 200, y: 5});
   return drawPit(out, trace(out), "entry", {x: -80, y: 5}, 40);
@@ -155,6 +155,23 @@ test("the exported cars stand on the drawn grid places and in the drawn boxes", 
     expect(pits).toHaveLength(starts.length);
     pits.forEach((p, i) => near(p, boxes[boxes.length-1-i]));
     if (!plan.closed) expect(made.start).toBeCloseTo(shape.line);
+  }
+});
+
+test("the start line reaches over the pits beside it and over a lane that passes it", () => {
+  const ends = (plan: Layout, name: string) => cars(plan).made.nodes.filter(n => n.name.startsWith(name)).map(n => n.matrix[14]);
+  const away = (plan: Layout) => ({...plan, pit: {...pitOf(plan)!, count: 2, place: {node: plan.nodes[0].id, t: .2}}});
+  for (const [plan, name] of [[route(), "AC_AB_START"], [lap(), "AC_TIME_0"]] as const) {
+    const [l, r] = ends(plan, name);
+    expect(l).toBeCloseTo(-5);
+    expect(r).toBeGreaterThan(5+17);
+  }
+  expect(ends(left(), "AC_AB_START")[0]).toBeLessThan(-5-17);
+  const [, lane] = ends(away(lap()), "AC_TIME_0");
+  expect(lane).toBeGreaterThan(5+2);
+  for (const name of ["AC_TIME_1", "AC_AB_FINISH"]) for (const plan of [lap(), route()]) {
+    const nodes = cars(plan).made.nodes.filter(n => n.name.startsWith(name)).map(n => n.matrix);
+    if (nodes.length) expect(Math.hypot(nodes[0][12]-nodes[1][12], nodes[0][14]-nodes[1][14])).toBeCloseTo(10, 0);
   }
 });
 

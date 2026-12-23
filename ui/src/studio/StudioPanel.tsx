@@ -13,7 +13,7 @@ import {DESIGN_LIMITS, type DesignLayer, type FastDesign} from "./fastDesign";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
 import {worlds} from "../designCatalog";
 import {BrushControls} from "./brush/BrushControls";
-import {BOXES, closeCircuit, columnsOf, GAP, gridOf, growStart, newPit, SLOTS, type Grid} from "./startPit";
+import {BOXES, closeCircuit, columnsOf, GAP, fitStart, gridOf, newPit, SLOTS, type Grid} from "./startPit";
 import {useShortcuts} from "./useShortcuts";
 import {type Studio, type Tool} from "./useStudio";
 import styles from "./StudioPanel.module.css";
@@ -23,7 +23,7 @@ const terrainModes = [["keep","Keep terrain"],["generate","Generate terrain"]] a
 const tools = [
   ["select","Select","V","Click a point or the road to change it. Drag the road to bend it"],
   ["move","Move","M","Drag a whole section without bending it (also Shift-drag)"],
-  ["start","Start line","","Click twice to lay the start straight of a new track. On a road that is there, click where the start line should be"],
+  ["start","Start line","","Click to lay the start of a new track: line, grid and pits. On a road that is there, click where the start line should be"],
   ["points","Points","P","Click to place points"],
   ["freehand","Freehand","H","Drag to sketch the road"],
   ["cut","Cut","C","Click the road to cut it into sections"],
@@ -200,7 +200,7 @@ function TrackGroup({model}: {model:Studio}) {
   return <Group title="Track" label="Track">
     <div className={styles.picker}>
       <Pick name={plan.closed ? "Open circuit" : "Close circuit"} icon={<Icon name={plan.closed ? "cut" : "cycle"} size={16}/>} disabled={!plan.closed && !closable(plan)}
-        title={plan.closed ? "Make it a road from start to finish" : "Lead the road back to its start. While drawing, a click on Start does the same"} onClick={close}/>
+        title={plan.closed ? "Make it a road from start to finish" : "Lead the road back to its start. While drawing, a click on the first point does the same"} onClick={close}/>
       <Pick name="Reverse" icon={<Icon name="reverse" size={16}/>} title="Reverse driving direction" disabled={!model.road.length}
         onClick={()=>{change(reverse(plan));select(null);}}/>
     </div>
@@ -213,11 +213,11 @@ const pitSides = [["auto","Auto"],["left","Left"],["right","Right"],["none","Non
 /** The start line, the starting places and the pits. The last line says what is missing, in the order it is best solved. */
 function StartGroup({model}: {model:Studio}) {
   const {plan,road,tool,start,pit,change} = model, on = !!road.length, grid = gridOf(plan,road);
-  const setGrid = (value:Partial<Grid>) => change(growStart({...plan,grid:{...grid,...value}}));
+  const setGrid = (value:Partial<Grid>) => change(fitStart(plan,{...plan,grid:{...grid,...value}}));
   const choose = (side:typeof pitSides[number][0]) => {
-    change(growStart(side==="auto" ? {...plan,pit:undefined} : side==="none" ? {...plan,pit:"none"} : {...plan,pit:pit ? {...pit,side} : newPit(side)}));
+    change(fitStart(plan,side==="auto" ? {...plan,pit:undefined} : side==="none" ? {...plan,pit:"none"} : {...plan,pit:pit ? {...pit,side} : newPit(side)}));
   };
-  const problem = start?.problems[0], step = plan.nodes.length ? "Click where it ends. Grid and pits are laid beside it." : "Click where the start straight begins.";
+  const problem = start?.problems[0], step = "Click where the start line should be. Grid and pits come with it.";
   const note = model.pen ? "Click to draw the pit "+model.pen+" point by point. Click the road to connect it." : tool==="start" ? on ? "Click the road where the start line should be." : step : problem?.text ??
     (pit ? "Click a piece of the lane for its shape, a bridge or a tunnel. Drag it to bend it." : plan.pit==="none" ? "This track has no pits." : "Auto: a design adds pits where they fit.");
   return <Group title="Start & pit" label="Start & pit">
@@ -234,10 +234,10 @@ function StartGroup({model}: {model:Studio}) {
     </fieldset>
     <fieldset className={styles.stack} disabled={!on || !pit} title={pit ? undefined : "For a pit lane on the left or right"}>
       <div className={styles.row}><span className={styles.name}>Pit boxes</span>
-        <Reset title="As many as there are grid places" disabled={pit?.count===undefined} onClick={()=>pit && change(growStart({...plan,pit:{...pit,count:undefined}}))}/>
-        <NumberBox label="Pit boxes" value={pit?.count ?? grid.slots} min={BOXES[0]} max={BOXES[1]} step={1} suffix="" set={v=>pit && change(growStart({...plan,pit:{...pit,count:Math.round(v)}}))}/></div>
+        <Reset title="As many as there are grid places" disabled={pit?.count===undefined} onClick={()=>pit && change(fitStart(plan,{...plan,pit:{...pit,count:undefined}}))}/>
+        <NumberBox label="Pit boxes" value={pit?.count ?? grid.slots} min={BOXES[0]} max={BOXES[1]} step={1} suffix="" set={v=>pit && change(fitStart(plan,{...plan,pit:{...pit,count:Math.round(v)}}))}/></div>
       <div className={styles.row}><span className={styles.name}>Box position</span>
-        <Reset title="Back beside the start line" disabled={!pit?.place} onClick={()=>pit && change(growStart({...plan,pit:{...pit,place:undefined}}))}/>
+        <Reset title="Back beside the start line" disabled={!pit?.place} onClick={()=>pit && change(fitStart(plan,{...plan,pit:{...pit,place:undefined}}))}/>
         <span className={styles.metrics}>{pit?.place ? "Moved" : "At the start line"}</span></div>
     </fieldset>
     <p className={styles.note+" "+styles.steady} data-warning={tool!=="start" && !model.pen && !!problem || undefined}>{note}</p>
@@ -259,8 +259,8 @@ function Tools({model}: {model:Studio}) {
   const pick = (...names:Tool[]) => tools.filter(([value]) => names.includes(value)).map(([value,name,key,hint]) =>
     <Pick key={value} name={name} icon={<Icon name={value} size={16}/>} shortcut={key} title={hint}
       on={tool===value} disabled={off(value)} onClick={()=>take(value)}/>);
-  const note = tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points. Click Start to close the circuit." :
-    tool === "points" ? "Click to place points. Click Start to close the circuit, or press Esc when you are done." :
+  const note = tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points. Click the first point to close the circuit." :
+    tool === "points" ? "Click to place points. Click the first one to close the circuit, or press Esc when you are done." :
     tool === "cut" ? "Click the road to cut it into sections. Then delete a piece with X, or join pieces again with J." :
     tool === "move" ? "Drag a section to move it with both its points." : empty && "Choose Start line, Points or Freehand to draw.";
   return <><Group title="Draw" label="Draw">

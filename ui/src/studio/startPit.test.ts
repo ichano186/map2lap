@@ -4,7 +4,7 @@ import {cut} from "./cut";
 import {add, blank, patch, reverse, setClosed, trace, type Layout} from "./layout";
 import {profile} from "./profile";
 import {validate} from "./project";
-import {addVia, bendWay, closeCircuit, drawPit, dropVia, growStart, layStart, lineAt, movePit, newPit, pitOf, reanchorPit, setLine, setWay, startShape, type PitLane} from "./startPit";
+import {addVia, bendWay, closeCircuit, drawPit, dropVia, fitStart, growStart, layStart, lineAt, movePit, newPit, pitOf, reanchorPit, setLine, setWay, startShape, type PitLane} from "./startPit";
 
 const shapeOf = (plan: Layout) => { const road = trace(plan); return startShape(plan, road, profile(plan, road))!; };
 const kinds = (plan: Layout) => shapeOf(plan).problems.map(p => p.kind);
@@ -13,12 +13,48 @@ const drag = (plan: Layout, part: Parameters<typeof movePit>[2], p: Vec) => move
 const draw = (plan: Layout, name: "entry" | "exit", ...points: Vec[]) => points.reduce((value, p) => drawPit(value, trace(value), name, p, 4), plan);
 /** A straight of 300 m along x with the line behind its grid, as the first two clicks lay it. */
 const begun = () => layStart(add(blank(), [{x: 0, y: 0}]), {x: 300, y: 0})!;
-const lap = () => setClosed(add(begun(), [{x: 420, y: 150}, {x: 300, y: 300}, {x: 0, y: 300}, {x: -120, y: 150}]), true);
+const lap = () => closeCircuit(add(begun(), [{x: 420, y: 150}, {x: 300, y: 300}, {x: 0, y: 300}, {x: -120, y: 150}]));
 const joined = (plan: Layout) => drag(drag(plan, "entry", {x: -20, y: 5}), "exit", {x: 200, y: 5});
 
-test("two clicks lay the start straight with its grid behind the line and loose pits beside it", () => {
+test("one click lays the start area with its line there, in one piece", () => {
+  const plan = layStart(blank(), {x: 500, y: 40})!, shape = shapeOf(plan);
+  expect(plan.nodes).toHaveLength(2);
+  expect(plan.nodes.map(p => p.y)).toEqual([40, 40]);
+  shape.across.forEach(p => expect(p.x).toBeCloseTo(500));
+  expect(shape.slots).toHaveLength(6);
+  expect(kinds(plan)).toEqual(["exit"]);
+  expect(validate(plan)).toBe(plan);
+  // A road that is there keeps its start.
+  expect(layStart(plan, {x: 0, y: 0})).toBeNull();
+});
+
+test("the start area grows and shrinks with its grid and boxes, and its line stays", () => {
+  const plan = layStart(blank(), {x: 500, y: 0})!, on = (value: Layout) => shapeOf(value).across[0].x, more = fitStart(plan, {...plan, grid: {...plan.grid!, slots: 20}});
+  const boxes = fitStart(plan, {...plan, pit: {...pit(plan), count: 32}});
+  for (const value of [more, boxes]) {
+    expect(value.nodes).toHaveLength(2);
+    expect(on(value)).toBeCloseTo(500);
+    expect(value.nodes[0].x).toBeLessThan(plan.nodes[0].x);
+    expect(value.nodes[1].x).toBeGreaterThan(plan.nodes[1].x);
+    expect(kinds(value).filter(kind => kind !== "exit")).toEqual([]);
+  }
+  const back = fitStart(more, {...more, grid: {...more.grid!, slots: 6}});
+  back.nodes.forEach((p, i) => expect(p.x).toBeCloseTo(plan.nodes[i].x));
+  // A road that was drawn on from the area stays where it is.
+  const drawn = add(plan, [{x: 700, y: 200}]), longer = fitStart(drawn, {...drawn, grid: {...drawn.grid!, slots: 20}});
+  expect(on(longer)).toBeCloseTo(500);
+  expect(longer.nodes.slice(1)).toEqual(drawn.nodes.slice(1));
+});
+
+test("a track with a start area keeps its line where it closes", () => {
+  const drawn = add(layStart(blank(), {x: 500, y: 0})!, [{x: 800, y: 200}, {x: 500, y: 400}, {x: 300, y: 200}]), closed = closeCircuit(drawn);
+  expect(closed.nodes[0].x).toBeCloseTo(500);
+  expect(closed.grid!.laid).toBeUndefined();
+});
+
+test("a first point that is there begins the start area, and the click gives its direction", () => {
   const plan = begun(), shape = shapeOf(plan);
-  expect(plan.nodes.map(p => p.x)).toEqual([0, 48, 300]);
+  expect(plan.nodes.map(p => p.x)).toEqual([0, 300]);
   expect(shape.line).toBe(48);
   expect(shape.slots).toHaveLength(6);
   expect(shape.slots.flat().every(p => p.x > 0 && p.x < 48 && Math.abs(p.y) < 5)).toBe(true);
@@ -26,7 +62,6 @@ test("two clicks lay the start straight with its grid behind the line and loose 
   // Right of the road in driving direction, which is down on the screen.
   expect(shape.pit!.row.every(p => p.y > 5)).toBe(true);
   expect(validate(plan)).toBe(plan);
-  expect(layStart(add(blank(), [{x: 0, y: 0}]), {x: 0, y: 0})).toBeNull();
 });
 
 test("a route only needs the way out of the pits, a lap the way in as well", () => {
@@ -37,7 +72,7 @@ test("a route only needs the way out of the pits, a lap the way in as well", () 
 
 test("closing a route keeps the start line at its place", () => {
   const plan = lap();
-  expect(plan.nodes[0]).toMatchObject({x: 48, y: 0});
+  expect(distance(plan.nodes[0], {x: 48, y: 0})).toBeLessThan(.01);
   expect(lineAt(plan, trace(plan))).toBe(0);
   expect(shapeOf(plan).slots.flat().every(p => p.x < 48)).toBe(true);
   // Opened again the road starts at the line, so the line moves on by the length of the grid.
@@ -145,15 +180,18 @@ test("a track without settings of its own has no problems with the start", () =>
 });
 
 test("the road behind the line grows with the grid and the boxes, and the line stays", () => {
-  const start = draw(begun(), "exit", {x: 250, y: 4}), base = growStart(start), {across, pit: before} = shapeOf(base);
-  const more = growStart({...base, grid: {...base.grid!, slots: 30, columns: 4}}), shape = shapeOf(more);
-  expect(distance(mix(...shape.across, .5), mix(...across, .5))).toBeLessThan(.01);
-  expect(distance(shape.pit!.ends.exit.p, before!.ends.exit.p)).toBeLessThan(.01);
-  const [first] = more.nodes;
-  expect(more.nodes).toHaveLength(3);
-  expect(first.x).toBeLessThan(-50);
-  expect([...shape.slots.flat(), ...shape.pit!.boxes.flat()].every(p => p.x >= first.x)).toBe(true);
-  expect(growStart(more)).toBe(more);
+  // Also behind a line that was put on a road and has a point of its own.
+  for (const from of [begun(), setLine(begun(), 0, .2)!]) {
+    const start = draw(from, "exit", {x: 250, y: 4}), base = growStart(start), {across, pit: before} = shapeOf(base);
+    const more = fitStart(base, {...base, grid: {...base.grid!, slots: 30, columns: 4}}), shape = shapeOf(more);
+    expect(distance(mix(...shape.across, .5), mix(...across, .5))).toBeLessThan(.01);
+    expect(distance(shape.pit!.ends.exit.p, before!.ends.exit.p)).toBeLessThan(.01);
+    const [first] = more.nodes;
+    expect(more.nodes).toHaveLength(from.nodes.length);
+    expect(first.x).toBeLessThan(-50);
+    expect([...shape.slots.flat(), ...shape.pit!.boxes.flat()].every(p => p.x >= first.x)).toBe(true);
+    expect(growStart(more)).toBe(more);
+  }
   // Every place lies on the road, also close together.
   const tight = {...begun(), grid: {...begun().grid!, slots: 20, gap: 6, columns: 4}};
   expect(shapeOf(tight).slots.flat().every(p => p.x >= 0)).toBe(true);
@@ -208,10 +246,10 @@ test("the boxes go along with the grid until the author changes them", () => {
   // They follow the start line along the road, on a route as well.
   const middle = (p: Layout) => { const {row} = shapeOf(p).pit!; return mix(row[0], row.at(-1)!, .5); };
   for (const start of [lap(), {...begun(), pit: newPit("left")}]) {
-    const i = start.closed ? 0 : 1, moved = reanchorPit(start, setLine(start, i, .5)!);
+    const t = start.closed ? .5 : .58, moved = reanchorPit(start, setLine(start, 0, t)!);
     expect(middle(moved).x-middle(start).x).toBeCloseTo(126, 0);
     // Dragged away they stay.
-    const own = drag(start, "boxes", {x: 100, y: 12}), later = reanchorPit(own, setLine(own, i, .5)!);
+    const own = drag(start, "boxes", {x: 100, y: 12}), later = reanchorPit(own, setLine(own, 0, t)!);
     expect(distance(middle(later), middle(own))).toBeLessThan(.5);
   }
 });

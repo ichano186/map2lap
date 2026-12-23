@@ -432,5 +432,5 @@ export function reverse(plan: Layout): Layout {
     return {...k, node:plan.nodes[next(plan,i)].id, t:1-k.t};
   });
   // The line of a route now lies at the other end.
-  return {...plan, nodes, levels, ...plan.grid && !isLap(plan) && {grid: {...plan.grid, line: undefined}}};
+  return {...plan, nodes, levels, ...plan.grid && !isLap(plan) && {grid: {...plan.grid, line: undefined, laid: undefined}}};
 }

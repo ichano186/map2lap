@@ -7,7 +7,7 @@
 .arms rect { stroke: var(--warn); stroke-width: 2; fill: var(--warn-soft); }
 .node { color: var(--accent); }
 .node[data-warning] { color: var(--warn); }
-.node[data-end=Start] { color: var(--ok); }
+.node:is([data-end=Start], [data-end=Close]) { color: var(--ok); }
 .node[data-end=Finish] { color: var(--error); }
 .node text { font-size: 12px; font-weight: 650; paint-order: stroke; stroke-width: 5; stroke-linejoin: round;
   stroke: var(--bg); fill: currentColor; }

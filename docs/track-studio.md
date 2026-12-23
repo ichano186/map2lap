@@ -126,7 +126,8 @@ gets the change in the heights of its rows (`moveHeights`), since a mark only ch
 ## Start and pits
 
 `startPit.ts` owns the starting grid and the pit lane: their place on the road, their outline for both views, and what is wrong with them.
-An empty layout begins with the tool **Start line**. Two clicks lay a straight with the grid behind the line and the pits beside it. On a road
+An empty layout begins with the tool **Start line**. One click lays the start area with its line there: a straight to the right with the grid behind
+the line and the pits beside it. Its end turns it, and the next points go on from there. On a road
 that is there, a click puts the line at that place.
 
 - `grid` holds the number of places, the spacing of the rows, the columns (two without a value), and on a route the point with the line. A lap has its line at its first point, and closing
@@ -140,7 +141,10 @@ that is there, a click puts the line at that place.
   removing points are the same code. Its ends always keep the direction of the road and of the boxes.
 - A selected piece of a way has the fields of a section: `laneModel.ts` shows it to the right panel as a section of the small road. On a bridge or in a
   tunnel, `wayHeights` gives it the height that the road it crosses needs, with even ramps on both sides.
-- `growStart` makes a route longer behind its line as soon as the grid or the boxes need more room there. The line and the road ahead stay. A
+- `grid.laid` marks such a start area. Its line has no point of its own, so the road is in one piece: it lies as far from the first point as the grid
+  and the boxes need. `fitStart` grows and shrinks the area with them, and the line and the road drawn on from it stay. Closing the route gives the
+  line its point.
+- `growStart` makes a route with a point for its line longer behind its line as soon as the grid or the boxes need more room there. The line and the road ahead stay. A
   lap has other road there, so a grid that does not fit is reported.
 - Everything is anchored to a section, as height marks are. `reanchorPit` keeps it in place when the sections change. An end whose road
   is gone becomes loose where it was.
@@ -153,6 +157,7 @@ that is there, a click puts the line at that place.
 - In a corner of the outline two edges are equally near. `edgeField` takes the side from the edge that the place lies further beside. Otherwise the ground
   beside the square ends of the yard covers the road.
 - The garages stand at the boxes, on either side of the road. **Pits & stands** hides the buildings, never the asphalt that the author has laid.
+- The start line of the export reaches over the boxes and the lane beside it. AC only counts a lap that crosses it between its two ends.
 - `export/markers.ts` puts the cars on the drawn grid places and into the drawn boxes. Where the exit is loose, or on a lap the entry, they start on
   the grid and the export dialog says so. A grid that is longer than its road gets only the places with road under them.
 

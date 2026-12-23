@@ -4,7 +4,7 @@ import {anchorAt, besideRoad, stationOf, tracker, type Anchor} from "./brush/str
 import {settle} from "./arcs";
 import {pull} from "./bends";
 import {COVER, DECK, HEADROOM, TUBE} from "./bridges";
-import {angle, clamp, curveAt, distance, dot, minus, mix, mul, nearest, norm, plus, point, right, sectionAt, unit, type Curve, type Route, type Vec} from "./curves";
+import {angle, clamp, curveAt, distance, dot, minus, mul, nearest, norm, plus, point, right, sectionAt, unit, type Curve, type Route, type Vec} from "./curves";
 import {cut} from "./cut";
 import type {Side} from "./edges";
 import {add, crossSection, isLap, movePoint, remove, reversed, setClosed, setStart, split, STRUCTURES, trace, type Layout, type Structure, type TrackShape} from "./layout";
@@ -12,8 +12,8 @@ import type {Elevation} from "./profile";
 import type {GridGuide} from "./road";
 
 /** Starting places: how many, metres from one row to the next, how many side by side, and on a route the point with the start line. A lap has
- * its line at its first point. */
-export interface Grid {slots: number; gap: number; columns?: number; line?: number}
+ * its line at its first point. laid: the route begins with a start area, which is as long as the grid and the boxes need and ends its grid at the line. */
+export interface Grid {slots: number; gap: number; columns?: number; line?: number; laid?: true}
 /** Where the pit lane leaves or joins the road. Without a place on the road its end is loose, at `at` or straight ahead of the boxes.
  * via: points of the way between the road and the boxes, in driving direction. curves and structures: of the pieces between them, automatic
  * and on the ground without. */
@@ -73,11 +73,17 @@ export interface StartShape {line: number; across: [P3, P3]; slots: P3[][]; pit:
 export const gridOf = (plan: Pick<Layout, "grid" | "closed" | "nodes">, road: Route): Grid =>
   plan.grid ?? {slots: gridSlots(road.length, isLap(plan as TrackShape)), gap: GRID.gap};
 
+/** Metres that a route needs behind its line, for the grid and for the boxes beside the line. Pure. */
+function roomOf(plan: Layout, road: Route) {
+  const grid = gridOf(plan, road), pit = pitOf(plan);
+  return Math.max(lengthOf(grid), pit && !pit.place ? (pit.count ?? grid.slots)*BAY/2 : 0);
+}
+
 /** Distance of the start line from the first point. A route keeps the room for its grid behind the line. Pure. */
 export function lineAt(plan: Layout, road: Route) {
   if (isLap(plan)) return 0;
   const grid = gridOf(plan, road), {line} = grid, at = line === undefined ? null : stationOf(plan, road, {node: line, t: 0});
-  return Math.min(road.length, Math.max(at ?? 0, lengthOf(grid)));
+  return Math.min(road.length, grid.laid ? roomOf(plan, road) : Math.max(at ?? 0, lengthOf(grid)));
 }
 
 /** How many boxes the pits have, and the distance of their middle from the start. Beside the line a route may have too little road, so
@@ -308,14 +314,40 @@ function wayHeights(plan: Layout, road: Route, frame: (s: number) => Frame, sect
 /** Pits that go along with the grid. Pure. */
 export const newPit = (side: Side): PitLane => ({side, entry: {}, exit: {}});
 
-/** The first two clicks of a new track: a straight with the grid behind the start line and the pits beside it. Null without a direction. Pure. */
-export function layStart(plan: Layout, end: Vec): Layout | null {
-  const [a] = plan.nodes, length = a ? distance(a, end) : 0;
-  if (plan.nodes.length !== 1 || length < 1) return null;
-  const grid = plan.grid ?? GRID, line = mix(a, end, Math.min(lengthOf(grid), length*.6)/length);
-  const drawn = add(plan, [line, end]), nodes = drawn.nodes.map((p, i) => i < 2 ? {...p, curve: {kind: "line" as const}} : p);
-  const laid: Layout = {...drawn, nodes, grid: {...grid, line: nodes[1].id}};
-  return {...laid, pit: plan.pit ?? newPit("right")};
+/** Metres of road that a start area has ahead of its line: past the boxes, and on to where their exit can join. Pure. */
+function aheadOf({pit, grid}: Layout) {
+  const own = pitOf({pit});
+  return (own && !own.place ? (own.count ?? grid!.slots)*BAY/2 : 0)+2*LOOSE;
+}
+
+/** The start area of a new track with its line at a place: a straight with the grid behind the line and the pits beside it. It points to the
+ * right. A layout that has a first point already begins there and points at the place. Null on a road that is there. Pure. */
+export function layStart(plan: Layout, p: Vec): Layout | null {
+  if (plan.nodes.length > 1) return null;
+  const [a] = plan.nodes, far = a ? distance(a, p) : 0, direction = far < 1 ? {x: 1, y: 0} : unit(minus(p, a));
+  const start: Layout = {...plan, grid: {...plan.grid ?? GRID, line: undefined, laid: true}, pit: plan.pit ?? newPit("right")}, room = roomOf(start, trace(start));
+  const from = a ?? minus(p, mul(direction, room)), end = plus(from, mul(direction, Math.max(far, room+aheadOf(start)))), drawn = add(start, a ? [end] : [from, end]);
+  return {...drawn, nodes: drawn.nodes.map((node, i) => i ? node : {...node, curve: straight})};
+}
+
+/** Change the grid or the pits of a layout and give them the road they need. A start area grows and shrinks with them: its line and the road that
+ * was drawn on from it stay. Pure. */
+export function fitStart(before: Layout, after: Layout): Layout {
+  if (!after.grid?.laid || after.closed || after.land) return growStart(after);
+  const old = trace(before), alone = after.nodes.length === 2, was = lineAt(before, old), untouched = Math.abs(old.length-was-(before.grid ? aheadOf(before) : 0)) < .01;
+  const plan = lengthen(after, roomOf(after, old)-was), road = trace(plan), more = aheadOf(after)-(road.length-lineAt(plan, road));
+  if (!alone || !road.length || !(untouched || more > 0)) return plan;
+  const [first, last] = plan.nodes, {direction} = curveAt(road.sections[0], 1);
+  return shifted({...plan, nodes: [first, {...last, ...plus(last, mul(direction, more))}]}, first.id, t => t*road.length/(road.length+more));
+}
+
+/** Carry everything that is anchored to a section along when the section gets longer or shorter. Marks on the piece that went are gone. Pure. */
+function shifted(plan: Layout, id: number, to: (t: number) => number): Layout {
+  const pit = pitOf(plan), move = <A extends Anchor>(a: A): A => a.node === id ? {...a, t: clamp(to(a.t), 0, 1)} : a;
+  const access = (a: Access): Access => a.on ? {...a, on: move(a.on)} : a;
+  return {...plan, levels: plan.levels.filter(k => k.node !== id || !k.t || to(k.t) > 0 && to(k.t) < 1).map(k => k.t ? move(k) : k),
+    ...plan.strokes && {strokes: plan.strokes.map(k => k.kind === "along" ? {...k, from: move(k.from), to: move(k.to)} : {...k, spots: k.spots.map(move)})},
+    ...pit && {pit: {...pit, ...pit.place && {place: move(pit.place)}, entry: access(pit.entry), exit: access(pit.exit)}}};
 }
 
 /** Put the start line at a place on a road that is there already. A track without a grid and pits of its own gets them. Null in a gap. Pure. */
@@ -324,33 +356,34 @@ export function setLine(plan: Layout, i: number, t: number): Layout | null {
   const road = trace(plan), divided = cut(plan, i, t, road), base = divided ?? plan;
   // Beside a point no stub is cut off. The line goes to the point then.
   const index = divided ? i+1 : t < .5 ? i : (i+1)%plan.nodes.length, {id} = base.nodes[index];
-  const next: Layout = {...setStart(base, index), grid: {...gridOf(plan, road), line: id}};
+  const next: Layout = {...setStart(base, index), grid: {...gridOf(plan, road), line: id, laid: undefined}};
   return {...next, pit: next.pit ?? newPit("right")};
 }
 
 /** Give a route enough road behind its start line for the grid and the boxes beside it. The line and all the road ahead stay. Finished road
  * of an opened track is not made longer. Pure. */
 export function growStart(plan: Layout): Layout {
-  const {line} = plan.grid ?? {}, road = trace(plan), pit = pitOf(plan);
+  const {line} = plan.grid ?? {}, road = trace(plan);
   if (line === undefined || plan.closed || plan.land || !road.length) return plan;
-  const s = stationOf(plan, road, {node: line, t: 0}), half = pit && !pit.place ? (pit.count ?? gridOf(plan, road).slots)*BAY/2 : 0;
-  const more = s === null ? 0 : Math.max(lengthOf(gridOf(plan, road)), half)-s;
-  if (more < .01) return plan;
-  const [first, ...rest] = plan.nodes, {direction} = curveAt(road.sections[0], 0), back = minus(first, mul(direction, more)), {length} = road.sections[0];
+  const s = stationOf(plan, road, {node: line, t: 0});
+  return s === null ? plan : lengthen(plan, Math.max(0, roomOf(plan, road)-s));
+}
+
+/** Move the beginning of a route back along its direction, or ahead on a straight that is long enough. Pure. */
+function lengthen(plan: Layout, more: number): Layout {
+  const road = trace(plan), [first, ...rest] = plan.nodes;
+  if (Math.abs(more) < .01 || !road.length) return plan;
+  const {direction} = curveAt(road.sections[0], 0), back = minus(first, mul(direction, more)), {length} = road.sections[0];
   // A straight gets longer. Any other road gets a straight in front of it.
-  if (first.curve.kind !== "line" || first.id === line) {
-    return {...plan, nextId: plan.nextId+1, nodes: [{...first, ...back, id: plan.nextId, curve: {kind: "line"}}, first, ...rest]};
+  if (first.curve.kind !== "line" || first.id === plan.grid?.line) {
+    return more < 0 ? plan : {...plan, nextId: plan.nextId+1, nodes: [{...first, ...back, id: plan.nextId, curve: straight}, first, ...rest]};
   }
-  const move = <A extends Anchor>(a: A): A => a.node === first.id ? {...a, t: (a.t*length+more)/(length+more)} : a;
-  const access = (a: Access): Access => a.on ? {...a, on: move(a.on)} : a;
-  return {...plan, nodes: [{...first, ...back}, ...rest], levels: plan.levels.map(k => k.t ? move(k) : k),
-    ...plan.strokes && {strokes: plan.strokes.map(k => k.kind === "along" ? {...k, from: move(k.from), to: move(k.to)} : {...k, spots: k.spots.map(move)})},
-    ...pit && {pit: {...pit, ...pit.place && {place: move(pit.place)}, entry: access(pit.entry), exit: access(pit.exit)}}};
+  return length+more < 1 ? plan : shifted({...plan, nodes: [{...first, ...back}, ...rest]}, first.id, t => (t*length+more)/(length+more));
 }
 
 /** Lead a route back to its start. The start line stays where the route shows it, also where it made room for its grid. Pure. */
 export function closeCircuit(plan: Layout): Layout {
-  const {line} = plan.grid ?? {}, road = trace(plan), own = line === undefined ? null : stationOf(plan, road, {node: line, t: 0}), at = road.length ? lineAt(plan, road) : 0;
+  const {line, laid} = plan.grid ?? {}, road = trace(plan), own = laid ? 0 : line === undefined ? null : stationOf(plan, road, {node: line, t: 0}), at = road.length ? lineAt(plan, road) : 0;
   if (own === null || at-own < 1) return setClosed(plan, true);
   const {i, t} = sectionAt(road, at);
   return setClosed(setLine(plan, i, t) ?? plan, true);
@@ -451,7 +484,7 @@ export function reanchorPit(before: Layout, after: Layout): Layout {
 const within = (v: number, [low, high]: readonly [number, number]) => Number.isFinite(v) && v >= low && v <= high;
 /** Pure. */
 export const validGrid = (grid: Grid, ids: Set<number>) =>
-  !!grid && Number.isInteger(grid.slots) && within(grid.slots, SLOTS) && within(grid.gap, GAP) && (grid.columns === undefined || Number.isInteger(grid.columns) && within(grid.columns, COLUMNS)) && (grid.line === undefined || ids.has(grid.line));
+  !!grid && Number.isInteger(grid.slots) && within(grid.slots, SLOTS) && within(grid.gap, GAP) && (grid.columns === undefined || Number.isInteger(grid.columns) && within(grid.columns, COLUMNS)) && (grid.line === undefined || ids.has(grid.line)) && (grid.laid === undefined || grid.laid === true);
 /** Pure. */
 export function validPit(pit: Layout["pit"], ids: Set<number>, shape: (curve: Curve) => boolean) {
   if (pit === "none") return true;

@@ -445,15 +445,18 @@ test("the Studio starts in 3D, keeps the chosen view, and the right panel reads 
   expect((await edges.boundingBox())!.y).toBe(place);
 });
 
-test("the first clicks lay the start straight, and the pits report loose ends until they are on the road", async ({page}) => {
+test("the first click lays the start area, and the pits report loose ends until they are on the road", async ({page}) => {
   await page.goto("/");
   await page.getByTestId("nav-studio").click();
   await button(page,"2D").click();
   const start=page.getByRole("region",{name:"Start & pit"});
   await expect(button(page,"Start line")).toHaveAttribute("aria-pressed","true");
-  await click(page,.2,.7);
-  await click(page,.7,.7);
+  await click(page,.3,.7);
+  await expect(page.getByTestId("studio-point")).toHaveCount(2);
   await expect(button(page,"Points")).toHaveAttribute("aria-pressed","true");
+  // The next click draws on from the end of the start area.
+  await click(page,.8,.7);
+  await expect(page.getByTestId("studio-point")).toHaveCount(3);
   // On a route only the way out has to lead somewhere.
   await expect(start).toContainText("Pit exit is not connected");
   await expect(button(page,/problem/)).toHaveText("1 problem");

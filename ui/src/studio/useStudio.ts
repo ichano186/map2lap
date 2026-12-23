@@ -10,7 +10,7 @@ import {holdLevel, over} from "./grades";
 import {crossings, type Crossing} from "./bridges";
 import {buildStructure, carry, setDeck, setTube} from "./decks";
 import {problems} from "./joints";
-import {add, blank, cornerOf, count, isLap, trace, type Layout, type Level, type OpenedLand, type Structure} from "./layout";
+import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type OpenedLand, type Structure} from "./layout";
 import {courseSurface} from "./courseSurface";
 import {drawingOf,installedTrack} from "./import/files";
 import {ImportedTrack} from "./import/track";
@@ -335,11 +335,10 @@ export function useStudio(active: boolean,controls:Controls) {
   };
   /** Take the pen to a loose end of the pit lane. */
   const penTo = (end:PitEnd) => { takeTool("points"); setPenAt(end); select(null); };
-  /** A click with the start tool on the ground: the beginning of the start straight, and then its end. The points go on from there. */
+  /** A click with the start tool on the ground lays the whole start area with its line there. The points go on from its end. */
   const placeStart = (p:Vec) => {
-    if (!plan.nodes.length) { change(onLand(add(plan,[p]),0)); return; }
     const laid = layStart(plan,p);
-    if (!laid || !change(onLand(laid,1))) return;
+    if (!laid || !change(onLand(laid,plan.nodes.length))) return;
     setTool("points");
     select({point:laid.nodes.length-1});
   };
