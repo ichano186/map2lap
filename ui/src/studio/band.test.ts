@@ -1,10 +1,10 @@
 import {expect, test} from "bun:test";
 import {pull} from "./bends";
-import {bandRows, type BandRow} from "./band";
+import {bandLine, bandRows, pullBand, type BandRow} from "./band";
 import {distance, point, sectionAt} from "./curves";
 import {cut, drop, erasePoint, merge, mergeable} from "./cut";
 import {troubles} from "./joints";
-import {applyCurve, count, isLap, movePoint, reverse, trace, translate, type Layout} from "./layout";
+import {applyCurve, count, crossSection, isLap, movePoint, patch, patchPoint, patchSection, reverse, setRoadWidth, trace, translate, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 import {validate} from "./project";
 import {ribbon} from "./road";
@@ -136,4 +136,122 @@ test("an opened road may pass the same junction twice, a drawn one may not cross
 test("a broken band in a file is refused",()=>{
   for (const rows of [[],[wave[0]],[[0,0,NaN,0],[1,1,1,1]],[[0,0,0],[1,1,1]]]) expect(()=>validate(route(rows.length ? rows as never : wave) && {...route(),
     nodes:[{id:1,x:0,y:0,curve:{kind:"band",rows}},{id:2,x:9,y:0,curve:{kind:"auto"}}]})).toThrow();
+});
+
+test("a band keeps the width and cross slope of the road it came from, and an entered width only changes it near that point",()=>{
+  // Nine metres wide at first and five at the end, leaning to the right by three percent.
+  const rows=Array.from({length:101},(_,i)=>[i*2,0,10,i*2,i<50 ? 9 : 5,.03] as const);
+  const plan:Layout={version:1,name:"t",closed:false,width:7,nextId:3,levels:[],nodes:[{id:1,x:0,y:0,curve:{kind:"band",rows}},{id:2,x:200,y:0,curve:{kind:"auto"}}]};
+  expect(crossSection(plan,0,.2).width).toBeCloseTo(9,6);
+  expect(crossSection(plan,0,.8).width).toBeCloseTo(5,6);
+  expect(Math.tan(crossSection(plan,0,.2).bank*Math.PI/180)).toBeCloseTo(.03,6);
+  const two=cut(plan,0,.3)!;
+  expect(crossSection(two,0,1).width).toBeCloseTo(9,6);
+  expect(crossSection(two,1,1).width).toBeCloseTo(5,6);
+  const wide=patch(two,1,{width:12});
+  expect(crossSection(wide,0,1).width).toBeCloseTo(12,6);
+  expect(crossSection(wide,0,0).width).toBeCloseTo(9,6);
+  expect(crossSection(wide,1,1).width).toBeCloseTo(5,6);
+  // Turned round, the same edge is still the higher one.
+  expect(Math.tan(crossSection(reverse(plan),0,.8).bank*Math.PI/180)).toBeCloseTo(-.03,6);
+  expect(crossSection(reverse(plan),0,.8).width).toBeCloseTo(9,6);
+  const bent=pullBand(bandLine({kind:"band",rows},{x:0,y:0},{x:200,y:0}),.5,{x:0,y:3});
+  expect(bent.rows[50].slice(4)).toEqual([5,.03]);
+});
+
+test("new road takes the width and slope of the opened road it joins",()=>{
+  const rows=(x:number,width:number,slope:number)=>Array.from({length:51},(_,i)=>[x+i*2,0,10,x+i*2,width,slope] as const);
+  const plan:Layout={version:1,name:"t",closed:false,width:7,nextId:5,levels:[],nodes:[{id:1,x:0,y:0,curve:{kind:"band",rows:rows(0,9,.03)}},
+    {id:2,x:100,y:0,curve:{kind:"line"}},{id:3,x:200,y:0,curve:{kind:"band",rows:rows(200,5,0)}},{id:4,x:300,y:0,curve:{kind:"auto"}}]};
+  expect(crossSection(plan,1,0).width).toBeCloseTo(9,6);
+  expect(Math.tan(crossSection(plan,1,0).bank*Math.PI/180)).toBeCloseTo(.03,6);
+  expect(crossSection(plan,1,1).width).toBeCloseTo(5,6);
+  // An entered width counts on both sides of the point.
+  for (const [i,t] of [[0,1],[1,0]] as const) expect(crossSection(patch(plan,1,{width:12}),i,t).width).toBeCloseTo(12,6);
+  // Road that joins no opened one keeps the track's own width.
+  expect(crossSection({...plan,nodes:plan.nodes.map(p=>p.curve.kind==="band" ? {...p,curve:{kind:"line" as const}} : p)},1,0).width).toBe(7);
+});
+
+test("the width of the whole track holds for an opened road as well, but not where one was entered",()=>{
+  const rows=Array.from({length:101},(_,i)=>[i*2,0,10,i*2,i<50 ? 9 : 5,.03] as const);
+  const plan:Layout={version:1,name:"t",closed:false,width:7,nextId:3,levels:[],nodes:[{id:1,x:0,y:0,curve:{kind:"band",rows}},{id:2,x:200,y:0,width:6,curve:{kind:"auto"}}]};
+  const wide=setRoadWidth(plan,11);
+  expect(wide.width).toBe(11);
+  expect(crossSection(wide,0,0).width).toBeCloseTo(11,6);
+  expect(crossSection(wide,0,1).width).toBeCloseTo(6,6);
+  expect(Math.tan(crossSection(wide,0,.5).bank*Math.PI/180)).toBeCloseTo(.03,6);
+});
+
+test("height marks on road drawn beyond a band leave the band's own heights alone",()=>{
+  const rows=Array.from({length:101},(_,i)=>[i*2,0,600+i*.1,i*2] as const);
+  const plan:Layout={version:1,name:"t",closed:false,width:8,nextId:5,levels:[{node:3,t:0,h:604},{node:4,t:0,h:596}],nodes:[
+    {id:1,x:0,y:0,curve:{kind:"band",rows}},{id:2,x:200,y:0,curve:{kind:"line"}},{id:3,x:400,y:0,curve:{kind:"line"}},{id:4,x:600,y:0,curve:{kind:"auto"}}]};
+  const heights=profile(plan,trace(plan));
+  for (const s of [0,50,150,200]) expect(heights.at(s).height).toBeCloseTo(600+s*.05,6);
+  expect(heights.at(400).height).toBeCloseTo(604,6);
+  expect(heights.at(600).height).toBeCloseTo(596,6);
+  // One hill down from the mark in the middle, not a flat step at each of them.
+  const steady:Layout={...plan,levels:[{node:3,t:0,h:600},{node:4,t:0,h:590}]};
+  expect(profile(steady,trace(steady)).at(400).grade).toBeLessThan(-.01);
+  // The mark on the road between two bands does not reach into either of them.
+  const both:Layout={...plan,nextId:6,levels:[{node:3,t:0,h:590}],nodes:[...plan.nodes.slice(0,3),{id:4,x:600,y:0,curve:{kind:"band",rows:rows.map(([x,y,h,o])=>[x+600,y,h,o+600] as const)}},{id:5,x:800,y:0,curve:{kind:"auto"}}]};
+  const between=profile(both,trace(both));
+  expect(between.at(400).height).toBeCloseTo(590,6);
+  for (const s of [0,150,200]) { expect(between.at(s).height).toBeCloseTo(600+s*.05,6); expect(between.at(600+s).height).toBeCloseTo(600+s*.05,6); }
+});
+
+/** Width and cross slope of a road every ten metres. */
+const across=(plan:Layout)=>{ const road=trace(plan); return Array.from({length:Math.floor(road.length/10)+1},(_,k)=>{ const {i,t}=sectionAt(road,k*10); return {s:k*10,...crossSection(plan,i,t)}; }); };
+/** Two straight kilometres, 6 to 8 m wide, cut at 900 and 1100 m. */
+const long=()=>{
+  const rows=Array.from({length:1001},(_,i)=>[i*2,0,10,i*2,7+Math.sin(i/50),.02] as const);
+  const whole:Layout={version:1,name:"t",closed:false,width:7,nextId:3,levels:[],nodes:[{id:1,x:0,y:0,curve:{kind:"band",rows}},{id:2,x:2000,y:0,curve:{kind:"auto"}}]};
+  return {whole,parts:cut(cut(whole,0,.45)!,1,200/1100)!};
+};
+
+test("a wider or banked piece of an opened road leaves the rest of it alone",()=>{
+  const {whole,parts}=long(), before=across(whole);
+  for (const [change,key,value] of [[{width:12},"width",12],[{bank:4},"bank",4]] as const) {
+    const plan=validate(patchSection(parts,1,change));
+    across(plan).forEach((now,k)=>{
+      const old=before[k];
+      if (now.s>=900 && now.s<=1100) expect(now[key]).toBeCloseTo(value,6);
+      else if (now.s<=840 || now.s>=1160) { expect(now.width).toBeCloseTo(old.width,6); expect(now.bank).toBeCloseTo(old.bank,6); }
+      else expect(Math.abs(now[key]-old[key])).toBeLessThan(Math.abs(value-old[key]));
+    });
+    // Reset brings the road's own back.
+    across(patchSection(plan,1,{[key]:undefined})).forEach((now,k)=>expect(now[key]).toBeCloseTo(before[k][key],6));
+  }
+  // The same at a single point, and a large change takes longer to run out.
+  across(patchPoint(parts,1,{width:12})).forEach((now,k)=>{ if (Math.abs(now.s-900)>=60) expect(now.width).toBeCloseTo(before[k].width,6); });
+  const wide=across(patchSection(parts,1,{width:40}));
+  expect(wide.find(p=>p.s===840)!.width).toBeGreaterThan(15);
+  expect(wide.find(p=>p.s===600)!.width).toBeCloseTo(before[60].width,6);
+});
+
+test("a wide piece keeps its width beside another one, and two of them do not widen the road between",()=>{
+  const {whole,parts}=long(), before=across(whole), one=patchSection(parts,1,{width:12}), both=across(patchSection(one,2,{width:9}));
+  expect(both.find(p=>p.s===1000)!.width).toBeCloseTo(12,6);
+  for (const s of [1100,1500,2000]) expect(both.find(p=>p.s===s)!.width).toBeCloseTo(9,6);
+  const four=cut(cut(parts,2,.4)!,3,.3)!, apart=across(patchSection(patchSection(four,1,{width:12}),3,{width:12}));
+  expect(apart.find(p=>p.s===1300)!.width).toBeCloseTo(before[130].width,6);
+  // Where only one of two wide neighbours is reset, the other keeps its width up to the point between them.
+  const reset=across(patchSection(patchSection(one,2,{width:9}),2,{width:undefined}));
+  expect(reset.find(p=>p.s===1090)!.width).toBeCloseTo(12,6);
+  expect(reset.find(p=>p.s===1300)!.width).toBeCloseTo(before[130].width,6);
+});
+
+test("cutting, merging and reversing a road with a wide piece changes no width",()=>{
+  const wide=patchSection(patchSection(long().parts,1,{width:12}),1,{bank:4}), before=across(wide);
+  const same=(plan:Layout)=>across(plan).forEach((now,k)=>{ expect(now.width).toBeCloseTo(before[k].width,2); expect(now.bank).toBeCloseTo(before[k].bank,2); });
+  // In the wide piece, where it runs out, and far away.
+  for (const [i,t] of [[1,.5],[0,.97],[0,.3],[2,.03],[2,.8]] as const) {
+    const parted=validate(cut(wide,i,t)!);
+    same(parted);
+    same(merge(parted,{point:i+1})!.plan);
+  }
+  same(merge(wide,{point:1})!.plan);
+  same(merge(merge(wide,{point:1})!.plan,{point:1})!.plan);
+  same(reverse(reverse(wide)));
+  across(reverse(wide)).forEach((now,k)=>{ const old=before.at(-1-k)!; expect(now.width).toBeCloseTo(old.width,6); expect(now.bank).toBeCloseTo(-old.bank,6); });
 });

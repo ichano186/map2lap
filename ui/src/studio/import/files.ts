@@ -1,5 +1,7 @@
 import {fetchBytes, fetchJson} from "../../editor/scene/requests";
 import type {ObjectList} from "../../editor/scene/inspect";
+import type {Layout} from "../layout";
+import {validate} from "../project";
 
 /** One file of a track, read in pieces. A Blob is one too. */
 export interface TrackFile {
@@ -11,6 +13,16 @@ export interface TrackFile {
 export interface TrackSource {name:string; files:Map<string,TrackFile>; handedOn:Set<string>; objects:Record<string,ObjectList>}
 
 export const readText=async(file:TrackFile|undefined)=>file ? new TextDecoder().decode(await file.arrayBuffer()) : "";
+
+/** The drawing that Studio made a track from, or null: a track from the map has none, and that of an opened one does not hold its land. Neither
+ * does a drawing know what the Editor saved later. */
+export async function drawingOf({files}:TrackSource):Promise<Layout|null> {
+  if ([...files.keys()].some(path=>path.startsWith("data/map2lap_editor/"))) return null;
+  try {
+    const project=JSON.parse(await readText(files.get("data/studio.m2l.json"))) as {source?:string};
+    return project.source===undefined ? validate(project) : null;
+  } catch { return null; }
+}
 
 /** A file of an installed track on this computer's server. The revision refuses bytes of a track rebuilt in the meantime. */
 class InstalledFile implements TrackFile {

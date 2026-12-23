@@ -19,11 +19,13 @@ import type {DesignLayer,FastDesign} from "./fastDesign";
 import {COPIES} from "../editor/scene/inspect";
 import {EXTRA_PREVIEW_ROWS, STRIPS} from "./pavement";
 import {railOptions, SCENERY, type Layer, type ModelSizes} from "./sceneryCatalog";
+import {PLACE,type Surroundings} from "./import/surroundings";
 import type {shapeTerrain, TerrainSites} from "./terrain";
 import type {GroundPoint} from "./terrainField";
 import type {RoadTile,TerrainSkin} from "./terrainSkin";
 
-type Ground=ReturnType<typeof shapeTerrain>;
+/** opened: the finished land of an installed track, on which the design stands beside what is there. */
+export type Ground=ReturnType<typeof shapeTerrain> & {opened?:Surroundings};
 
 /** Leave space for the ground, asphalt and shared model bank, including the graphics card's copies.
  * The estimate includes a second set of matrices while a worker result replaces the current one. Pure. */
@@ -181,7 +183,7 @@ function overlaps(a:Parcel,b:Parcel) {
 function footprints() {
   const size=20;
   const cells=new Map<string,Parcel[]>();
-  return (x:number,z:number,r:number,box?:Rectangle,fixed=false)=>{
+  const reserve=(x:number,z:number,r:number,box?:Rectangle,fixed=false)=>{
     const p={x,z,r,box};
     const keys:string[]=[];
     for (let i=Math.floor((x-r)/size);i<=Math.floor((x+r)/size);i++) {
@@ -197,6 +199,32 @@ function footprints() {
       cells.get(key)!.push(p);
     }
     return true;
+  };
+  /** Whether nothing is reserved at a place yet. */
+  const free=(x:number,z:number,r:number)=>{
+    for (let i=Math.floor((x-r)/size);i<=Math.floor((x+r)/size);i++) for (let j=Math.floor((z-r)/size);j<=Math.floor((z+r)/size);j++) {
+      if (cells.get(i+"/"+j)?.some(q=>overlaps({x,z,r},q))) return false;
+    }
+    return true;
+  };
+  return Object.assign(reserve,{free});
+}
+
+/** The houses, trees, walls and roads that an opened track already has. Nothing new is placed on them. */
+function standing({taken}:Surroundings,...lists:ReturnType<typeof footprints>[]) {
+  for (let i=0;i<taken.length;i+=PLACE) {
+    const [x,z,w,d,c,s]=taken.subarray(i,i+PLACE);
+    for (const reserve of lists) reserve(x,z,w ? Math.hypot(w,d) : d,w ? {w,d,c,s} : undefined,true);
+  }
+}
+
+/** The ground without the lakes and rivers that lie over it. Pure. */
+function dry(ground:Sample,{water}:Surroundings):Sample {
+  if (!water.triangles.length) return ground;
+  const surface=sampleFaces(water);
+  return (x,z,soil)=>{
+    const y=ground(x,z,soil), level=y===null ? null : surface(x,z);
+    return level!==null && level>=y! ? null : y;
   };
 }
 
@@ -219,6 +247,8 @@ function overpasses({guide,spans}:Course,reserve:ReturnType<typeof footprints>) 
   }
 }
 
+/** A rail or lamp needs this much free ground around its foot, in metres. */
+const RAIL_ROOM=.4, STAND_ROOM=3;
 type Sample=ReturnType<typeof terrainSampler>;
 type Lane=ReturnType<typeof roadside>;
 type Add=(p:Placement,fixture?:boolean)=>void;
@@ -252,7 +282,7 @@ function beside({verges,guide}:TerrainSites,s:number,side:number) {
 /** Pitch each rail from its own two contact points. Gaps along the verges leave
  * stretches of the road open to the scenery, even on a closed loop. */
 function equipment(lane:Lane,ground:Sample,sites:TerrainSites,bank:ModelSizes,
-                   {world,seed}:FastDesign,side:number,room:number,add:Add) {
+                   {world,seed}:FastDesign,side:number,room:number,add:Add,clear:(x:number,z:number)=>boolean=()=>true) {
   const {rail,lamp}=SCENERY[world];
   const [length]=bank[rail].size,styles=railOptions(world);
   const contact=(s:number,offset:number,guard=false)=>{
@@ -262,7 +292,7 @@ function equipment(lane:Lane,ground:Sample,sites:TerrainSites,bank:ModelSizes,
     if (guard && strip?.edge?.barrier!==undefined) return null;
     const p=lane.at(s,d),h=ground(p.x,p.z);
     if (sites.course && occupied(sites.course,p.at,side,length)) return null;
-    if (h===null || sites.road(p.x,p.z).d<d*.65) return null;
+    if (h===null || sites.road(p.x,p.z).d<d*.65 || !clear(p.x,p.z)) return null;
     return {...p,h};
   };
   // Sample whole runs on long routes. A sparse preview still uses true module widths.
@@ -396,7 +426,9 @@ function assembly(base:Placement,bank:ModelSizes,parts:string[]) {
 export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:ModelSizes,capacity=Infinity) {
   const {world,density}=design, items:Placement[]=[];
   if ((!density && !design.roadside) || !capacity) return items;
-  const floor=terrainSampler(mesh),reserve=footprints(),{bay,sea}=mesh;
+  const {bay,sea,opened}=mesh,sampled=terrainSampler(mesh),floor=opened ? dry(sampled,opened) : sampled;
+  const reserve=footprints(),built=footprints();
+  if (opened) standing(opened,reserve,built);
   const ground:Sample=bay ? (x,z,soil)=>radius(bay,x,z)<(soil ? 1.14 : 1) ? null : floor(x,z,soil)
     : sea===undefined ? floor : (x,z,soil)=>{
       const y=floor(x,z,soil);
@@ -422,7 +454,9 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
   };
   if (design.roadside) {
     let standWidth=0;
-    for (const p of structures(sites,design,bank,ground)) {
+    // A grandstand looks at its ground in steps of a few metres, so the free room round each has to reach halfway to the next.
+    const site:Sample=opened ? (x,z,soil)=>built.free(x,z,STAND_ROOM) ? ground(x,z,soil) : null : ground;
+    for (const p of structures(sites,design,bank,site)) {
       add(p,true);
       const [width,,depth]=bank[p.key].size;
       if (p.key===worlds[world].stand) standWidth=width;
@@ -435,7 +469,7 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
       streetEquipment({sites,design,bank,ground,lanes,reserve,add},room*2,standWidth);
     } else lanes.forEach((lane,i)=>{
       const end=used+room;
-      equipment(lane,ground,sites,bank,design,i,room,p=>{if (used<end) add(p);});
+      equipment(lane,ground,sites,bank,design,i,room,p=>{if (used<end) add(p);},(x,z)=>built.free(x,z,RAIL_ROOM));
     });
   }
   else runoffs(sites,reserve);

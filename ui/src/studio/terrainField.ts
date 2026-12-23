@@ -84,7 +84,8 @@ function boxDistance(b:Bounds,x:number,z:number) {
   return dx*dx+dz*dz;
 }
 
-/** Exact distance and interpolated height on the closest banked edge. Negative is under the asphalt. Pure. */
+/** Exact distance and interpolated height on the closest banked edge. Negative is under the asphalt. reach: farther edges are not looked
+ * for, and the distance is infinite then. Pure. */
 export function edgeField(edges:Edge[]) {
   const root=tree(edges,0,edges.length);
   let best=Infinity, height=0, inside=false, nearX=0, nearZ=0;
@@ -117,10 +118,12 @@ export function edgeField(edges:Edge[]) {
       inside=dx*pz>dz*px;
     }
   }
-  return (x:number,z:number,blend=false)=>{
-    best=Infinity;
+  return (x:number,z:number,blend=false,reach=Infinity)=>{
+    best=reach*reach;
+    inside=false;
     oppositeX=oppositeZ=0;
     visit(root,x,z);
+    if (reach<Infinity && best===reach*reach) return {d:Infinity,h:0,row:0};
     const d=Math.sqrt(best)*(inside ? -1 : 1), h=height,row=closest;
     if (!blend || d<=0 || d>TERRAIN_LIMITS.blend[1]+2) return {d,h,row};
     // Interpolate across the middle three quarters of a narrow gap. At its centre the

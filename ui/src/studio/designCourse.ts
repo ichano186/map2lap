@@ -2,7 +2,7 @@ import type {DesignLayer} from "./fastDesign";
 import {dimensions,hasSpans,worlds,type SongDesign} from "../designCatalog";
 import {clamp} from "./curves";
 import {smooth} from "./landscape";
-import type {Row} from "./road";
+import type {RoadGuide,Row} from "./road";
 import type {GroundPoint} from "./terrainField";
 import {normals} from "./terrainSkin";
 import rules from "./songRules.json";
@@ -129,15 +129,15 @@ export function gridSlots(length:number,closed:boolean) {
 }
 
 /** Determine eligible infrastructure before cutting the terrain. Independent of plant density. Pure. */
-export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false,blocked?:Blocked,tunnel?:boolean[]) {
-  const length=guide.at(-1)!.s,slots=gridSlots(length,!open),start=open ? slots*8 : 0;
+export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false,blocked?:Blocked,tunnel?:boolean[],line?:RoadGuide["line"]) {
+  const length=guide.at(-1)!.s,slots=gridSlots(length,!open),start=line?.start ?? (open ? slots*8 : 0);
   const pit=pitSite(guide,nearest,slots,start,blocked);
   // Space uses these stations for open shipyards. Ocean has a continuous pressure hull.
   const intervals=hasSpans(worlds[world].structures.type);
   // Keep the pit reservation when choosing tunnel stations so hiding a pit never moves a tunnel.
   const covered=!hidden.includes("tunnels"),gates=!hidden.includes("gates");
   const spans=covered && intervals ? tunnels(guide,nearest,pit,detailed,blocked) : [];
-  return {guide,open,world,start,finish:open ? length-4 : length,pit:hidden.includes("pits") ? undefined : pit,
+  return {guide,open,world,start,finish:line?.finish ?? (open ? length-4 : length),pit:hidden.includes("pits") ? undefined : pit,
     spans,covered,gates,detailed,blocked,tunnel,barriers:!hidden.includes("barriers")};
 }
 

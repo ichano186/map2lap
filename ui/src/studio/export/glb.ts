@@ -1,5 +1,5 @@
 import {effect,motionAt,type Effect,type Light,type Motion} from "../designEffects";
-import type {Paint, Part, Scene, Textures} from "./scene";
+import type {Mesh, Paint, Part, Scene, Textures} from "./scene";
 
 /** Float bounds for a glTF POSITION accessor. Pure. */
 function bounds(position:Float32Array) {
@@ -87,7 +87,7 @@ function linear(tint:Uint8Array) {
 }
 
 /** Self-contained glTF 2.0. Standard mesh references keep Blender objects individually editable. Pure. */
-export function glb(scene:Scene,textures:Textures) {
+export function glb(scene:{plan:Pick<Scene["plan"],"name">; meshes:Mesh[]},textures:Textures) {
   const chunks:BlobPart[]=[], bufferViews:object[]=[], accessors:object[]=[], nodes:object[]=[];
   let size=0;
   function view(data:Uint8Array|Float32Array|Uint32Array,target?:number) {
@@ -103,7 +103,7 @@ export function glb(scene:Scene,textures:Textures) {
     return accessors.push({bufferView:view(data,indices ? 34963 : 34962),componentType:indices ? 5125 : 5126,
       count:data.length/n,type:indices ? "SCALAR" : "VEC"+n,...(position ? bounds(data as Float32Array) : {})})-1;
   }
-  const images=[...textures].map(([name,data])=>({name,mimeType:"image/png",bufferView:view(data)}));
+  const images=[...textures].map(([name,data])=>({name,mimeType:data[0]===0xff ? "image/jpeg" : "image/png",bufferView:view(data)}));
   const materials:object[]=[], ids=new Map<string,number>();
   let highEmission=false;
   function paint({name,texture,colour,cutout,transparent,normalMap,wet,emissive}:Paint) {

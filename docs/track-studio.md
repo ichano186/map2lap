@@ -55,10 +55,10 @@ takes its press before the camera controls see it. The left button never moves t
 
 The Studio starts in 3D. `StudioViewBar.tsx` above the view chooses 3D or 2D and switches heights, terrain, height grid and night
 preview. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
-The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Shape**,
-**Road edges** and the whole track, each at the same place for a section, a point and no selection. Without a selection the values at the top are those of the whole track. In Design `StudioInfoPanel.tsx` only
-reads values out. `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A click on **Max grade**
-selects the steepest place. A selected height mark has its field above the elevation graph.
+The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Shape** and
+**Road edges**, each at the same place for a section, a point and no selection. Without a selection the values at the top are those of the
+whole track. In Design `StudioInfoPanel.tsx` only reads values out, and a click on its **Max grade** selects the steepest place.
+`selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A selected height mark has its field above the elevation graph.
 
 **Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
 `grades.ts` measures the drawn profile, since a climb between two level marks is up to one and a half times as steep in its middle as
@@ -367,12 +367,18 @@ replaces what moved and adds the files that every Studio track has: map, outline
 - **Places move along.** `import/places.ts` carries TreeFX trees, parked cars, windows, the object list with the corners of its houses and
   the Editor's placed models. The route also passes through the middle of each starting slot, because the AI line looks for them there.
 - **The original vouches.** `app/studioconvert.py` compares the upload with the installed original: scripts, settings and models have to be the
-  same bytes, and in the lists above only places may differ. The original has to be installed for a direct installation.
+  same bytes. In the lists above only places may differ, and entries may be missing where road was built. The original has to be installed for a
+  direct installation.
 - **Left behind.** `studioconvert.handed_on` is the one rule for which files come along. The AI line belongs to the old road and
   Map2Lap makes a new one before a race. The Editor's recipe of a saved copy stays behind too, its result lies in the KN5.
 - **Bound anew.** The installer writes the stamps of the object list, model list and Editor facts for the new KN5.
 
-Blender export is greyed out for an opened track.
+- **What a design adds.** `export/dress.ts` lists its models, pit lane, gates, tunnels and signs. `import/design.ts` puts the model library beside the
+  files of the original, or behind the library of a track that has one. The installer accepts its fixed script, the known block at the end of
+  `ext_config.ini` and complete region lists, nothing else.
+- **Blender.** `import/blender.ts` reads the converted KN5, the placement scripts with the libraries they name, and the TreeFX list. Cars, trees and
+  scenery stay single objects with shared meshes. `pictureFile.ts` unpacks DDS on the graphics card. The ground keeps its colours but not
+  the detail scans that AC blends in, and windows keep the paint of their library.
 
 ## Import boundary
 
@@ -385,26 +391,44 @@ returns the installed KN5 byte for byte, and one with Auto-Stitch in the same pa
   light and shadows, from the installed files. Unsaved Editor drafts do not show. Change a look there, never in a copy for Studio.
 - **Whole objects.** The build's object list (`data/map2lap_objects.json`) names each house's triangles. Walls, roof, doors
   and windows read their shift at one anchor. Buildings and objects up to 30 m stay rigid; longer walls and wires follow the road.
-- **One band.** The road arrives as a single section of the kind `band` (`band.ts`): a row every two metres with place, height and the
-  distance it had along the opened track. A route has a point at either end, a lap has one. The author adds points with Cut.
-  `import/line.ts` rounds the corners of the mapped line and keeps its straights.
+- **One road for all tools.** The road arrives as sections of the kind `band` (`band.ts`): a row every two metres with place, height, width,
+  cross slope and the distance it had along the opened track. Mapped bridges and tunnels are sections with that `structure`. No tool asks
+  whether a track was opened. `import/line.ts` rounds the corners of the mapped line and keeps its straights.
 - **Rows keep their old distance.** `import/deform.ts` finds the new place of all ground through it. A bend that makes the road longer
-  therefore moves nothing behind it.
-- **Deleted road.** Delete works as on a drawn track, but one piece always stays, since it binds the track. What is gone follows from the
-  layout alone (`deform.missing`), so undo and Merge bring the road back. The asphalt is painted into the ground pictures. `import/removal.ts`
-  therefore cuts the ground along the road and lays new `1GRASS_` land there, with the picture beside the road mirrored into it. Ground pictures
-  lie at the world's phase, so this needs no new texture. Paint, pavements, guardrails, signs and bridge decks go too. Other mapped roads stay
-  where they cross, and so do tunnels, because the ground is open at their mouths. Triangles that go are emptied, not removed: the object list
-  names triangles by number.
-- **Not exported yet.** Export is greyed out while road is deleted: gates and starting slots do not move to the new ends yet.
-- **Local changes.** A pull or a moved point shifts the rows near it and fades out. A height mark on a band changes the heights the road
-  has there and fades out as well. Heights without any mark are those of the band.
-- **No false alarms.** A band is a road that exists, so its hairpins, and junctions where bands meet, are not listed as problems.
-- **Reach.** Nothing farther than 120 m from the road moves. The asphalt and 1.5 m beside it follow fully, then the shift fades out.
-- **Own scenery.** Design, terrain, driving direction, whole-track width, road edges, bridges, tunnels and new road are greyed out while
-  a track is open. Its ground is finished, so they would have no effect on it. Width and banking of a section work.
-- **Reload.** `map2lap.studio.track` keeps the track's name and first point number, so the local draft finds it again, and a mark of
-  its road that tells whether the track was built again.
+  therefore moves nothing behind it. New road has rows without such a distance.
+- **What is edited is built by Studio, the rest stays the build's.** `import/works.ts` decides that for each piece from its place, width, slope,
+  edges and structure. Edges, bridges and tunnels come from the same code as on a drawn track (`vergeMeshes`, `bridgeShells`, `tunnelShells`).
+  Back at the old recipe the built meshes come back unchanged.
+- **Land.** `import/roadbed.ts` cuts the ground exactly at the outside of road and strips, meets them at their height and lets the change run
+  out beside them. At bridges and tunnels it follows the rules of `shapeTerrain`, but only near them, and other mapped roads stay level.
+  The land's triangles reach across a road's edge, so the corners of those on asphalt that stays are held (`cornersOn`): it would bend.
+  The asphalt takes its picture from the ground under the old road, and `import/lines.ts` lays the painted lines again.
+- **Deleted road.** The asphalt is painted into the ground pictures. `import/removal.ts` therefore cuts the ground along the road and lays
+  `1GRASS_` land there, with the picture beside the road mirrored into it. Triangles that go are emptied, not removed: the object list names
+  triangles by number.
+- **Making room.** `import/clearing.ts` takes out houses, poles, trees and cars where road or a strip was built. Fences and walls lose only the
+  pieces in the way.
+- **Start and finish.** They stay while the road begins and ends as before. Otherwise `import/gates.ts` sets grid, timing lines and gates as on
+  a drawn track, with the looks of the opened one.
+- **Widths.** Width and bank entered for a piece of an opened road are kept with that piece (`Knot.span`). Its neighbours, which can be
+  kilometres long, run back to their own within 60 m, or 12 m for every metre that the edge moves. A cut where a change runs out gives both
+  pieces the road's present width as their own.
+- **Edits never block the view.** `ImportedTrack.following` brings the land to an edit in slices (`slices.ts`), which `studioImport.ts` runs between
+  pictures. Edits that come meanwhile wait, and only the last one counts. `follow` does all at once, for an export. A step that takes the
+  place of an unfinished one starts from the installed geometry, so every stage that writes checks first whether it was overtaken.
+- **An edit costs what it changes.** A cut or a joined piece leaves the road as it is, and nothing is built (`same.ts`). Vertices are kept in short
+  runs, and only those near an edit are looked at. The drawn asphalt is built only while it is seen (`pave` in `studioPreview.ts`).
+- **Design.** Generate terrain takes the place of the opened land. With Keep terrain `scenery.ts` runs as on a drawn track, but on the
+  finished triangles (`import/placing.ts`). `import/surroundings.ts` hands it the water and the places of houses, trees, cars, rails and other
+  roads, where nothing new may stand. The design puts its gates at the track's own timing lines and hides the original ones. Ground,
+  asphalt, sky and weather stay the track's.
+- **Landform and painted ground.** `roadbed.ts` lays them into the finished land with the road. A landform starts flat, as built, and
+  `import/hills.ts` raises the land only away from the road and from everything that needs level ground.
+- **View.** Terrain hides the finished land and leaves the drawing with its grid. Night lights it as the Editor does after dusk, a little brighter.
+  The light of lamps in tunnels and designs lies over the finished asphalt as a layer of its own (`studioPreview.ts`).
+- **Tracks drawn in Studio** open as their own drawing (`drawingOf`), unless the Editor saved them since.
+- **Reload.** `land` in the layout keeps the track's name and a mark of its build. The draft, a layout file and undo find the land again with it,
+  and a track that was built again is refused.
 
 Kunos tracks and Song Tracks need
 importers of their own. A KN5 alone cannot reliably recover original control points, height keys or procedural settings.

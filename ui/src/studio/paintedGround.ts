@@ -1,4 +1,4 @@
-import {worlds} from "../designCatalog";
+import {worlds,type SongDesign} from "../designCatalog";
 import type {Shell} from "./designShells";
 import type {EdgeSurface} from "./edges";
 import rules from "./songRules.json";
@@ -6,6 +6,15 @@ import type {TerrainSites} from "./terrain";
 import type {ShapedLand} from "./terrainCliffs";
 import {normals,type TerrainSkin} from "./terrainSkin";
 import {asphalt,ground} from "./verges";
+
+/** The finish of ground that the brush painted, and how many metres its picture covers along x and z. Pure. */
+export function brushFinish(type:EdgeSurface,world?:SongDesign,skin?:TerrainSkin) {
+  const look=world && worlds[world].road;
+  const {paint:material,repeat}=type==="asphalt" ? {paint:asphalt(look ? look.shoulder ?? look.material : "alpine"),repeat:0} : ground(type,{world},skin);
+  return {material,metres:repeat ? [repeat,repeat] as const : [rules.shoulder,3.6] as const};
+}
+/** Its mesh. The name decides the grip in Assetto Corsa. Pure. */
+export const brushShell=(type:EdgeSurface,part:Shell["parts"][number]):Shell=>({name:"painted_"+type,collision:false,surface:type==="asphalt" ? "road" : type,parts:[part]});
 
 /** Take the painted triangles out of the land and give them the surface that the brush chose. The land already has the outlines as edges, so
  * both sides share their vertices. Every surface is a mesh of its own, since its name decides the grip in Assetto Corsa. Pure. */
@@ -19,7 +28,7 @@ export function liftPaint(land:ShapedLand,{paint,course}:TerrainSites,skin?:Terr
     const [a,b,c]=[t[i],t[i+1],t[i+2]],{on}=i<bedStart ? paint.at((p[3*a]+p[3*b]+p[3*c])/3,(p[3*a+2]+p[3*b+2]+p[3*c+2])/3) : {on:-1};
     (on<0 ? rest : own[types.indexOf(paint.areas[on].fill)]).push(a,b,c);
   }
-  const taken=own.reduce((sum,list)=>sum+list.length,0),world=course?.world,look=world && worlds[world].road;
+  const taken=own.reduce((sum,list)=>sum+list.length,0);
   const meshes=types.flatMap((fill,k):Shell[]=>{
     if (!own[k].length) return [];
     const type=fill as EdgeSurface,map=new Map<number,number>(),used:number[]=[];
@@ -29,10 +38,8 @@ export function liftPaint(land:ShapedLand,{paint,course}:TerrainSites,skin?:Terr
       return j;
     });
     const position=Float32Array.from(used.flatMap(i=>[p[3*i],p[3*i+1],p[3*i+2]]));
-    const {paint:material,repeat}=type==="asphalt" ? {paint:asphalt(look ? look.shoulder ?? look.material : "alpine"),repeat:0} : ground(type,{world},skin);
-    const [u,v]=repeat ? [repeat,repeat] : [rules.shoulder,3.6];
-    return [{name:"painted_"+type,collision:false,surface:type==="asphalt" ? "road" : type,
-      parts:[{position,indices,normal:normals(position,indices),uv:Float32Array.from(used.flatMap(i=>[p[3*i]/u,p[3*i+2]/v])),material}]}];
+    const {material,metres:[u,v]}=brushFinish(type,course?.world,skin);
+    return [brushShell(type,{position,indices,normal:normals(position,indices),uv:Float32Array.from(used.flatMap(i=>[p[3*i]/u,p[3*i+2]/v])),material})];
   });
   return {land:{triangles:Uint32Array.from(rest),cliffStart:cliffStart===t.length ? rest.length : cliffs,bedStart:bedStart-taken},meshes};
 }

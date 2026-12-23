@@ -1,5 +1,6 @@
 import {worlds,type SongDesign} from "../designCatalog";
 import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
+import type {OpenedLand} from "./layout";
 
 /** Dimensions in metres. Only this recipe goes into a layout file. */
 export interface TerrainSettings {
@@ -101,9 +102,15 @@ export function generatedTerrain(design?:FastDesign) {
   return land?.enabled && land.form===design?.world ? land : undefined;
 }
 
+/** The land of an installed track that lies under the drawing, unless its design generates one. Pure. */
+export const openedLand=({land,fastDesign}:{land?:OpenedLand;fastDesign?:FastDesign})=>generatedTerrain(fastDesign) ? undefined : land;
+
+/** The land of an opened track as it was built. A landform is laid over it. */
+export const BUILT_TERRAIN:TerrainSettings={...DEFAULT_TERRAIN,form:"flat"};
+
 /** Use the same saved variation in preview, GLB and AC, even with roadside objects hidden. Pure. */
-export function terrainFor({terrain,fastDesign}:{terrain?:TerrainSettings;fastDesign?:FastDesign}):TerrainOptions {
-  return generatedTerrain(fastDesign) ?? terrain ?? DEFAULT_TERRAIN;
+export function terrainFor({terrain,fastDesign,land}:{terrain?:TerrainSettings;fastDesign?:FastDesign;land?:OpenedLand}):TerrainOptions {
+  return generatedTerrain(fastDesign) ?? terrain ?? (land ? BUILT_TERRAIN : DEFAULT_TERRAIN);
 }
 
 /** Repeatable lattice samples anchored in world metres, independent of the order of the road points. Pure. */

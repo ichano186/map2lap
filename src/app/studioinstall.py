@@ -24,6 +24,8 @@ FILES = {"data/map2lap.json", "data/studio.m2l.json", "data/map2lap_route.txt", 
          "data/map.ini", "map.png", "ui/outline.png", "ui/preview.png", "ui/ui_track.json"}
 SCENERY = {"extension/ext_config.ini", "extension/map2lap_studio.lua", "extension/map2lap_studio.json",
            "extension/map2lap_studio.kn5"}
+CONFIG, SCRIPT = "extension/ext_config.ini", "extension/map2lap_studio.lua"
+LIBRARY, INDEX = "extension/map2lap_studio.kn5", "extension/map2lap_studio.json"
 REGION = re.compile(r"extension/map2lap_studio_([1-9][0-9]{0,5})\.json")
 SIGNALS = {f"KS_START_LIGHT_{i}" for i in range(6)}
 LIGHTS = "data/startinglights.ini"
@@ -79,17 +81,27 @@ def _bundle(archive, project):
     return fixed, visuals
 
 
+def _dressing(root, known):
+    """The fixed files that a design may bring to an opened track, by path. Its own settings stay in front. root, known: of the original."""
+    fixed = {path: data.encode("utf-8") for path, data in static_files().items()}
+    own = (root / CONFIG).read_bytes() if CONFIG in known else b""
+    allowed = {path: fixed[path] for path in (SCRIPT, LIGHTS) if path not in known}
+    # A track that was drawn in Studio loads its models already.
+    return allowed if INDEX in known else {**allowed, CONFIG: own + b"\n" + fixed[CONFIG] if own else fixed[CONFIG]}
+
+
 def _converted(archive, stage, project, ac):
-    """Copy the files of an opened track: what Studio draws of every track, and what the installed original vouches for."""
+    """Copy the files of an opened track: what Studio draws of every track, what the installed original vouches for, and what a design adds."""
     drawn = FILES - {"data/surfaces.ini"}
     root, known = studioconvert.original(ac, project, drawn)
+    fixed, placed = _dressing(root, known), False
     name, seen, size = None, set(), 0
     for entry in archive.infolist():
         match = ROOT.fullmatch(entry.filename)
         if not match or name and name != match[1]:
             raise ValueError("Unexpected Studio archive path.")
         name, path = match.groups()
-        if path in seen or path not in known | drawn | {name+".kn5"}:
+        if path in seen or path not in known | drawn | SCENERY | {name+".kn5", LIGHTS} and not REGION.fullmatch(path):
             raise ValueError("Unexpected Studio archive file.")
         seen.add(path)
         size += entry.file_size
@@ -97,12 +109,20 @@ def _converted(archive, stage, project, ac):
             raise ValueError("Unsupported Studio archive size or compression.")
         dest = stage / path
         dest.parent.mkdir(parents=True, exist_ok=True)
-        if path in known:
+        added = path in fixed and entry.file_size == len(fixed[path]) and archive.read(entry) == fixed[path]
+        placed |= path not in known and (path in SCENERY or bool(REGION.fullmatch(path))) or added and path == CONFIG
+        if added:
+            dest.write_bytes(fixed[path])
+        elif path in fixed and path not in known:
+            raise ValueError("A bundled Studio file was modified. Refresh Map2Lap and export again.")
+        elif path in known and path not in (LIBRARY, INDEX):
             studioconvert.take(root, path, lambda: archive.open(entry), dest)
         else:
             with archive.open(entry) as source, dest.open("xb") as target:
                 shutil.copyfileobj(source, target, 1024*1024)
-    if not name or seen != known | drawn | {name+".kn5"}:
+    # Models without the script, or the script without models, would stay invisible.
+    scripted = INDEX in known or CONFIG in seen and (stage / CONFIG).read_bytes() == fixed[CONFIG]
+    if not name or not seen >= known | drawn | {name+".kn5"} | (SCENERY if placed else set()) or placed and not scripted:
         raise ValueError("The Studio track is incomplete.")
     return name, root
 
@@ -181,10 +201,11 @@ def _check_glints(ext):
         raise ValueError("Invalid Studio reflection offsets.")
 
 
-def _check_meshes(path, scenery=False, known=()):
-    """Check the static KN5 subset, each material reference and each 16-bit triangle index. known: more names, those of an opened track."""
+def _check_meshes(path, scenery=False, known=None):
+    """Check the static KN5 subset, each material reference and each 16-bit triangle index. known: the meshes of an opened
+    track, by name with their most indices. One of them stays however large it was."""
     data = kn5.scan(path)
-    names = set()
+    names, known = set(), known or {}
     for mesh in data["meshes"]:
         name = mesh["name"]
         allowed = name in SIGNALS or name in known or name.startswith(("1ROAD_", "1PIT_", "1GRASS_", "1GRAVEL_", "1KERB_", "1WALL_", "nocol_"))
@@ -193,7 +214,7 @@ def _check_meshes(path, scenery=False, known=()):
         if not (0 < mesh["vertices"] <= 65535 and mesh["indices"] > 0 and mesh["indices"] % 3 == 0
                 and 0 <= mesh["material"] < len(data["materials"])):
             raise ValueError("Invalid Studio mesh.")
-        if not name.startswith("nocol_") and mesh["indices"] > 3*kn5.MAX_COLLISION_FACES:
+        if not name.startswith("nocol_") and mesh["indices"] > max(3*kn5.MAX_COLLISION_FACES, known.get(name, 0)):
             raise ValueError("Oversized Studio collision mesh. Refresh Map2Lap and export again.")
         names.add(name)
     if not scenery and (names & SIGNALS) != (SIGNALS if (path.parent / LIGHTS).exists() else set()):
@@ -310,9 +331,9 @@ def _check_map(stage, anchored=False):
             raise ValueError("Invalid Studio map image.") from exc
 
 
-def _check_grid(points, lap, slots):
-    """A complete matching pair of starts and pits per slot and both ends of each timing line. Pure."""
-    if not 1 <= slots <= 6:
+def _check_grid(points, lap, slots, most=6):
+    """A complete matching pair of starts and pits per slot and both ends of each timing line. most: slots. Pure."""
+    if not 1 <= slots <= most:
         raise ValueError("Invalid Studio grid size.")
     gates = ("TIME_0", "TIME_1", "TIME_2") if lap else ("AB_START", "AB_FINISH")
     required = {f"AC_{key}_{i}" for i in range(slots) for key in ("START", "PIT")}
@@ -325,8 +346,11 @@ def _check_grid(points, lap, slots):
 def _finish(ac, stage, source, original=None):
     """Resolve the free name after validation, including the matching KN5 filename and display title. original: the folder of the opened track."""
     own = kn5.scan(original / (original.name+".kn5")) if original else None
-    points = _check_meshes(stage / (source+".kn5"), known={mesh["name"] for mesh in own["meshes"]} if own else ())["points"]
-    if not original and (stage / "extension/map2lap_studio.json").exists():
+    known = {}
+    for mesh in own["meshes"] if own else ():
+        known[mesh["name"]] = max(known.get(mesh["name"], 0), mesh["indices"])
+    points = _check_meshes(stage / (source+".kn5"), known=known)["points"]
+    if (stage / INDEX).exists():
         _check_scenery(stage / "extension")
     layout = _json(stage / "data/studio.m2l.json")
     meta = _json(stage / "data/map2lap.json")
@@ -337,12 +361,16 @@ def _finish(ac, stage, source, original=None):
             and isinstance(layout["name"], str) and len(layout["name"]) <= 120 and 0 < length < 1e7
             and isinstance(layout["closed"], bool) and 3 <= layout["width"] <= 40):
         raise ValueError("Invalid Studio layout.")
-    lap = layout["closed"] and (bool(original) or len(layout["nodes"]) >= 3)
+    # An opened road is a band, which has a shape of its own, so one point is enough for a lap with one.
+    lap = layout["closed"] and (len(layout["nodes"]) >= 3 or bool(original) and any((n.get("curve") or {}).get("kind") == "band" for n in layout["nodes"]))
     slots = int(ui["pitboxes"])
+    if not all(math.isfinite(x) for point in points.values() for x in point):
+        raise ValueError("Invalid grid or timing markers.")
     if not original:
         _check_grid(points, lap, slots)
-    elif points.keys() != own["points"].keys() or not all(math.isfinite(x) for point in points.values() for x in point):
-        raise ValueError("Invalid grid or timing markers.")
+    elif points.keys() != own["points"].keys():
+        # The road begins or ends elsewhere now. A start that stayed still has all slots of the track.
+        _check_grid(points, lap, slots, most=max(6, sum(key.startswith("AC_START_") for key in own["points"])))
     name = mytracks.free_name(ac, source)
     title = layout["name"].strip() or "Untitled track"
     if name != source:

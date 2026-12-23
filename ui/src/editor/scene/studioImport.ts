@@ -9,13 +9,20 @@ import {ModelDraw} from "./modelDraw";
 import type {GroundHit} from "./navigation";
 import {modelLight} from "./modelLighting";
 import {fetchBytes, fetchJson} from "./requests";
-import {lightAt, sunDirection, sunHeight, trackPlace} from "./sun";
+import {lightAt, MOON_COLOUR, moonDirection, sunDirection, sunHeight, trackPlace} from "./sun";
 import {SunShadows, sunLight, takeShadows} from "./sunShadows";
+import {paintShop} from "../../studio/import/paints";
+import {paintsOf} from "../../studio/import/shells";
+import {studioMaterials} from "./studioMaterials";
+import {proceed,type Slices} from "../../studio/import/slices";
+import type {Surroundings} from "../../studio/import/surroundings";
+import {studioShells} from "./studioShells";
 import {makeTexture} from "./texture";
 import {TrackTextures} from "./trackTextures";
 import {TreeFxDraw, type TreeFxModel, type TreeFxTrees} from "./treeFx";
 
-const HOUR=10;              // the hour the Editor opens a track at
+const HOUR=10, NIGHT=22;    // the hour the Editor opens a track at, and one long after dusk
+const NIGHT_LIGHT=.35;
 const MODELS_M=1000;        // parked cars are drawn this far, as in the Editor
 const NONE:ReadonlySet<string>=new Set();
 
@@ -47,12 +54,15 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
   const sun=sunLight(), ambient=new THREE.AmbientLight(), sky=new THREE.Color();
   scene.add(sun,ambient);
   const shadows=new SunShadows(renderer,scene,sun);
+  let dark=false;
   function shine(anchor:TrackIndex["anchor"]) {
-    const place=trackPlace(anchor), day=lightAt(sunHeight(place,HOUR));
+    const place=trackPlace(anchor), hour=dark ? NIGHT : HOUR, day=lightAt(sunHeight(place,hour));
     sky.set(day.sky);
     ambient.color.set(day.ambientColour); ambient.intensity=day.ambient;
-    sun.color.set(day.sunColour); sun.intensity=day.sun;
-    sun.position.fromArray(sunDirection(place,HOUR));
+    // The one light is the moon after dark, as bright as over a drawn track, so that the road stays in sight.
+    if (dark) ambient.intensity=NIGHT_LIGHT;
+    sun.color.set(dark ? MOON_COLOUR : day.sunColour); sun.intensity=dark ? NIGHT_LIGHT : day.sun;
+    sun.position.fromArray((dark ? moonDirection : sunDirection)(place,hour));
   }
   shine(null);
 
@@ -60,19 +70,20 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
   picker.firstHitOnly=true;
   const out=[0,0,0];
   /** A place on the edited track. at: where its shift is read, a building's anchor for what hangs on one. */
-  const carried=([x,y,z]:number[],at=[x,z])=>track.at(at[0],at[1],out) ? [x+out[0],y+out[1],z+out[2]] : [x,y,z];
-  const planted=new Map<string,number[]>(), standing=new Map<string,number[]>();
-  const same=(a:number[],b:number[])=>a[0]===b[0] && a[1]===b[1] && a[2]===b[2];
+  const carried=([x,y,z]:number[],at=[x,z])=>track.at(at[0],y,at[1],out) ? [x+out[0],y+out[1],z+out[2]] : [x,y,z];
+  /** The trees as the build planted them, and where each one stands now. Null where road was built. */
+  const seeds=new Map<string,TreeFxTree>(), planted=new Map<string,number[]|null>(), standing=new Map<string,number[]>();
+  const same=(a:number[]|null,b:number[]|null)=>a===b || !!a && !!b && a[0]===b[0] && a[1]===b[1] && a[2]===b[2];
 
   function carryTrees() {
-    const moved:Record<string,TreeFxTree>={};
+    const moved:Record<string,TreeFxTree>={}, gone:string[]=[];
     for (const [id,was] of planted) {
-      const tree=trees.tree(id)!, pos=carried(tree.base);
+      const tree=seeds.get(id)!, {base}=tree, pos=track.gone(base[0],base[2]) ? null : carried(base);
       if (same(pos,was)) continue;
       planted.set(id,pos);
-      moved[id]={...tree,pos};
+      if (pos) moved[id]={...tree,pos}; else gone.push(id);
     }
-    if (Object.keys(moved).length) void trees.apply({trees:moved,gone:[]}).then(changed,error=>failed(String(error.message ?? error)));
+    if (Object.keys(moved).length || gone.length) void trees.apply({trees:moved,gone}).then(changed,error=>failed(String(error.message ?? error)));
   }
   /** The matrices that moved, each at its new place. */
   function carryPlaced(key:string,matrix:number[]) {
@@ -80,21 +91,28 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
     standing.set(key,pos);
     return {moved:!!was && !same(pos,was),matrix:[...matrix.slice(0,12),...pos,1]};
   }
+  /** Parked cars that made room for road, as the view names what it leaves out. */
+  let towed:ReadonlySet<string>=NONE;
   function carryModels() {
-    const moved:Record<string,number[]>={};
+    const moved:Record<string,number[]>={}, away=new Set<string>();
     for (const [id,base] of Object.entries(data?.model_matrices ?? {})) {
+      if (track.gone(base[12],base[14],track.anchorOf(base[12],base[14]))) away.add(id+"#0");
       const next=carryPlaced(id,base);
       if (next.moved) moved[id]=next.matrix;
     }
+    towed=away;
     models.transforms(moved);
   }
+  const shut=new Set<string>();
   async function carryWindows(first=false) {
     let moved=first;
     const entries=Object.fromEntries(Object.entries(data?.house_windows ?? {}).map(([id,row]):[string,HouseWindowsEntry]=>
       [id,{...row,matrices:row.matrices.map((base,i)=>{
-        const next=carryPlaced(id+"/"+i,base);
-        moved||=next.moved;
-        return next.matrix;
+        const next=carryPlaced(id+"/"+i,base), off=track.gone(base[12],base[14],track.anchorOf(base[12],base[14])), key=id+"/"+i;
+        moved||=next.moved || off!==shut.has(key);
+        if (off) shut.add(key); else shut.delete(key);
+        // A window of a house that is gone shrinks to a point.
+        return off ? next.matrix.map((v,k)=>k<12 ? 0 : v) : next.matrix;
       })}]));
     if (!moved) return;
     await windows.sync(entries);
@@ -136,6 +154,27 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
     }
     renderer.domElement.dataset.trackCovers=String(covers.length);
   }
+  const shop=paintShop(), paints=studioMaterials(), built=studioShells(paints), drawn=new Set<string>();
+  scene.add(built.group);
+  let shells=track.shells;
+  /** What Studio builds along the edited road, with its own materials. New ones show as soon as their pictures are there. */
+  async function layShells() {
+    if (shells===track.shells) return;
+    shells=track.shells;
+    const wanted=paintsOf(shells), keys=(p:typeof wanted[number])=>[p.texture,p.normalMap].filter(key=>key!==undefined);
+    const missing=wanted.filter(p=>keys(p).some(key=>!drawn.has(key)));
+    if (missing.length) {
+      const now=shells, scans=await shop.scans(missing);
+      if (signal.aborted) { for (const scan of Object.values(scans)) scan.close(); return; }
+      for (const key of Object.keys(scans)) if (drawn.has(key)) { scans[key].close(); delete scans[key]; } else drawn.add(key);
+      paints.load(scans);
+      if (now!==shells) { shells=now; return layShells(); }
+    }
+    built.update([...shells]);
+    for (const part of built.group.children) takeShadows(part as THREE.Mesh);
+    renderer.domElement.dataset.trackShells=String(shells.length);
+    changed();
+  }
   async function load() {
     data=await fetchJson<TrackIndex>(url+"/index",signal);
     if (signal.aborted) return;
@@ -147,7 +186,7 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
     const vegetation=async()=>{
       if (!data!.treefx) return;
       await trees.load();
-      for (const id of trees.ids) planted.set(id,trees.tree(id)!.base);
+      for (const id of trees.ids) { const tree=trees.tree(id)!; seeds.set(id,tree); planted.set(id,tree.base); }
       renderer.domElement.dataset.trackTrees=String(planted.size);
       carryTrees();
       changed();
@@ -165,6 +204,60 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
   }
   void load().catch(error=>{ if (!signal.aborted) failed(String(error.message ?? error)); });
 
+  /** Milliseconds of work between two pictures. */
+  const SLICE_MS=8;
+  let work:Slices<unknown>|null=null, waiting:{course:Course; then:()=>void}|null=null, pause:number|undefined;
+  /** What a design asks about the land. Its answer waits for the last edit. */
+  let asked:{width:number; then:(land:Surroundings)=>void}|null=null;
+  /** Do some work in slices, then the next that waits. */
+  function run<T>(slices:Slices<T>,then:(value:T)=>void) {
+    work=slices;
+    const go=()=>{
+      try {
+        const done=proceed(slices,SLICE_MS);
+        if (!done) { pause=window.setTimeout(go); return; }
+        then(done.value);
+      } catch (error) { failed(String((error as Error).message ?? error)); }
+      work=null;
+      begin();
+    };
+    go();
+  }
+  /** Bring the land to the latest edit, in slices, so that the hand never waits for it. Edits that come meanwhile wait, and only the last one counts. */
+  function begin() {
+    if (waiting) {
+      const {course,then}=waiting;
+      waiting=null;
+      run(track.following(course),moved=>{
+        // An export brought the track to its road in between, so nobody told what changed.
+        if (!moved && track.owns(course.plan)) { track.follow(course); moved=new Set(track.meshes.filter(m=>m.bound)); }
+        show(moved);
+        then();
+      });
+    } else if (asked) {
+      const {width,then}=asked;
+      asked=null;
+      run(track.surveying(width),then);
+    }
+  }
+  function show(moved:Set<ImportedMesh>|null) {
+    void layShells().catch(error=>{ if (!signal.aborted) failed(String(error.message ?? error)); });
+    if (!moved || !moved.size && covers===track.covers) return;
+    layCovers();
+    for (const mesh of moved) {
+      const part=parts.get(mesh);
+      if (!part) continue;
+      (part.geometry.getAttribute("position") as THREE.InterleavedBufferAttribute).data.needsUpdate=true;
+      if (part.userData.cuts!==mesh.cuts) { part.geometry.index!.needsUpdate=true; part.userData.cuts=mesh.cuts; }
+      fitSphere(part.geometry,part.userData.info as MeshInfo);
+      part.geometry.boundsTree?.refit();
+    }
+    carryTrees();
+    carryModels();
+    void carryWindows().catch(error=>{ if (!signal.aborted) failed(String(error.message ?? error)); });
+    changed();
+  }
+
   return {sky,
     /** The meshes the camera may roam over. */
     get area() { return data?.meshes ?? []; },
@@ -180,28 +273,20 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
       }
       return nearest;
     },
-    follow(course:Course) {
-      const moved=track.follow(course);
-      if (!moved || !moved.size && covers===track.covers) return;
-      layCovers();
-      for (const mesh of moved) {
-        const part=parts.get(mesh);
-        if (!part) continue;
-        (part.geometry.getAttribute("position") as THREE.InterleavedBufferAttribute).data.needsUpdate=true;
-        if (part.userData.cuts!==mesh.cuts) { part.geometry.index!.needsUpdate=true; part.userData.cuts=mesh.cuts; }
-        fitSphere(part.geometry,part.userData.info as MeshInfo);
-        part.geometry.boundsTree?.refit();
-      }
-      carryTrees();
-      carryModels();
-      void carryWindows().catch(error=>{ if (!signal.aborted) failed(String(error.message ?? error)); });
-      changed();
+    night(value:boolean) { dark=value; shine(data?.anchor ?? null); },
+    follow(course:Course,then:()=>void) {
+      waiting={course,then};
+      if (!work) begin();
+    },
+    survey(width:number,then:(land:Surroundings)=>void) {
+      asked={width,then};
+      if (!work) begin();
     },
     /** Before each picture: what is drawn from eye, and the shadows for camera at a height over the ground in metres. */
     frame(camera:THREE.Camera,eye:THREE.Vector3,height:number) {
       for (const part of parts.values()) part.visible=inRange(part,eye);
       trees.follow(eye);
-      models.cull(eye,NONE,MODELS_M);
+      models.cull(eye,towed,MODELS_M);
       models.flush();
       windows.follow(()=>undefined,NONE);
       shadows.draw(camera,height);
@@ -209,8 +294,12 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
     },
     dispose() {
       loading.abort();
+      window.clearTimeout(pause);
       for (const part of parts.values()) part.geometry.dispose();
       textures.clear();
+      built.clear();
+      paints.reset();
+      shop.close();
       trees.dispose();
       models.dispose();
       windows.dispose();

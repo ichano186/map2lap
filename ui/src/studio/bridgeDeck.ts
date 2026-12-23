@@ -54,9 +54,12 @@ export function bridgeRuns(bridge: boolean[] | undefined, count: number) {
   return runs;
 }
 
+/** What the slab and its piers need to know about the road and the ground. */
+export type BridgeSites = Pick<TerrainSites, "guide" | "verges" | "bridge" | "open" | "outside" | "contact">;
+
 /** Slab, abutments and piers under every bridge. The road and its shoulders are the top of the slab. `positions` holds the shaped
  * ground, or nothing where a deck floats in space and has no piers. Pure. */
-export function bridgeShells(sites: TerrainSites, land?: {positions: Float32Array; distances: Float32Array}): Shell[] {
+export function bridgeShells(sites: BridgeSites, land?: {positions: Float32Array; distances: Float32Array}): Shell[] {
   const {guide, verges, bridge, open} = sites;
   if (!bridge || !verges) return [];
   const slab = facets(), ends = facets(), piers = facets();
@@ -93,7 +96,7 @@ export function bridgeShells(sites: TerrainSites, land?: {positions: Float32Arra
 }
 
 /** Piers at even distances. One that would stand on a road moves aside, or is left out. */
-function stand(sites: TerrainSites, [from, to]: [number, number], {positions, distances}: {positions: Float32Array; distances: Float32Array}, out: Facets) {
+function stand(sites: BridgeSites, [from, to]: [number, number], {positions, distances}: {positions: Float32Array; distances: Float32Array}, out: Facets) {
   const {guide, verges, outside, contact, bridge} = sites, start = guide[from].s, length = guide[to].s-start;
   const n = Math.ceil(length/SPAN), pitch = length/n, bed = distances.indexOf(-1);
   /** Another bridge below this one also needs its road free. */

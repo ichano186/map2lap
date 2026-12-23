@@ -13,13 +13,8 @@
 .icon[aria-pressed=true] { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
 .title .icon:disabled { opacity: .43; }
 .tiles { margin: 0; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px 10px; min-height: 84px; align-content: start; }
-.track .tiles { min-height: 0; }
 .tiles dt { color: var(--muted); font-size: 12px; }
 .tiles dd { margin: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
-.jump { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 31px; background: var(--raised); color: var(--text);
-  border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; }
-.jump:hover:enabled { color: var(--accent); border-color: var(--accent); }
-.jump:disabled { opacity: .43; }
 .hint { margin: 0; min-height: 84px; color: var(--muted); line-height: 1.48; }
 .block { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 9px; }
 .panel fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }

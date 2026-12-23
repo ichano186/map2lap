@@ -77,14 +77,22 @@ export function studioRoadLights() {
   }));
   bulbs.frustumCulled=false;
   bulbs.visible=false;
-  function bind(road:THREE.MeshPhongMaterial) {
-    road.customProgramCacheKey=()=>"studioLamps";
+  /** pool: the material shows only the light of the lamps, to lie over a road that is drawn already. */
+  function bind(road:THREE.MeshPhongMaterial,pool=false) {
+    road.customProgramCacheKey=()=>pool ? "studioLampPools" : "studioLamps";
     road.onBeforeCompile=shader=>{
       Object.assign(shader.uniforms,uniforms);
       shader.vertexShader="varying vec3 streetPoint;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
         #include <begin_vertex>
         streetPoint=position;`);
+      // The finished asphalt can stand a few centimetres above the drawn road. The pool counts as that much nearer to the eye.
+      if (pool) shader.vertexShader=shader.vertexShader.replace("#include <logdepthbuf_vertex>",`
+        #include <logdepthbuf_vertex>
+        #ifdef USE_LOGARITHMIC_DEPTH_BUFFER
+          vFragDepth=max(1.,vFragDepth-1.);
+        #endif`);
       shader.fragmentShader=reflections+"\n"+shader.fragmentShader.replace("#include <opaque_fragment>",`
+        ${pool ? "outgoingLight=vec3(0.);" : ""}
         if (lampGrid.z>0. && (afterDark || wetness>0.))
           outgoingLight+=lamps(streetPoint,transformDirectionByInverseViewMatrix(normal,viewMatrix),diffuseColor.rgb);
         #include <opaque_fragment>`);

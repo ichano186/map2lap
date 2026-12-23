@@ -1,12 +1,9 @@
-import type {Vec} from "../curves";
 import {locator,ROW,type Frame} from "./deform";
-import {STRIDE} from "./kn5Read";
+import {boxOf,facesNear,carve,FLOATS,GROUND,readingGround,groundPictures,inside,PICTURE,Pieces,Raster,tileAt,upright,type Corner,type Cover,type Part,type Quad} from "./cutting";
 import {partsOf} from "./parts";
 import type {MappedRoad} from "./roads";
+import {finish,type Slices} from "./slices";
 
-const FLOATS=STRIDE/4;
-/** The picture of a ground tile lies at the world's phase: this much of it per metre (UV_SCALE of track/groundmaterial.py), a tile is 256 m wide. */
-const TILE=256, PICTURE=.96875/TILE;
 /** The land closes over the road in pieces of at most this length in metres. Longer ones would leave the bends of a hairpin. */
 const PIECE=4;
 /** The painted edge of the asphalt fades out within this distance. */
@@ -18,87 +15,25 @@ const LEVEL=2;
 /** A mapped road runs along the opened one if it lies this close to its middle and within 25 degrees of its direction. */
 const ALONG_M=2.5, ALONG=Math.cos(25*Math.PI/180);
 
-const GROUND=/^\d*(ROAD|GRASS|GRAVEL)_ground/;
 /** What only lies there for the road, and how far beside its asphalt. */
 const LAID:[RegExp,number][]=[[/^nocol_road_/,3],[/^(nocol_walk|\d*KERB_walk)/,2.5],[/^(nocol_guardrail|\d*WALL_guardrail)/,2]];
 const DECK=/^(\d*(ROAD|WALL)_deck|nocol_deck)/, DECK_M=2.5;
-const FURNITURE=/^(road sign|parapet|street furniture)$/, FURNITURE_M=3;
+/** Kinds of objects that stand there for the road. */
+export const FURNITURE=/^(road sign|parapet|street furniture)$/;
+const FURNITURE_M=3;
 
-/** A mesh as far as a removal looks at it. */
-export interface Part {name:string; material:number; vertices:Float32Array; indices:Uint16Array}
-/** New ground. like: the mesh that it takes its other settings from. */
-export interface Cover extends Part {like:number}
+/** Walls, portals and paint of a tunnel stand this far beside its asphalt and over it, in metres. */
+const BORE=/^(nocol|\d*WALL)_tunnel/, BORE_M=3, BORE_UP=14;
+
 /** A single object of the build. faces: mesh number, first triangle and how many. */
 export interface Placed {kind:string; at:readonly number[]; faces:readonly (readonly number[])[]}
-export interface Finished {frame:Frame; parts:readonly Part[]; materials:readonly string[]; roads:readonly MappedRoad[]; objects:readonly Placed[]; find?:ReturnType<typeof locator>}
+/** opened: stretches whose tunnel goes too. Elsewhere one stays when its road is taken out. */
+export interface Finished {frame:Frame; parts:readonly Part[]; materials:readonly string[]; roads:readonly MappedRoad[]; objects:readonly Placed[]; opened?:readonly (readonly [number,number])[]; find?:ReturnType<typeof locator>}
 /** hidden: by mesh number, the triangles that are no longer there. */
 export interface Removal {hidden:Map<number,Set<number>>; covers:Cover[]}
 
-type Corner=number[];
-type Quad=[Vec,Vec,Vec,Vec];
-
-/** Buckets of a square raster over the plan. */
-class Raster<T> {
-  private readonly cells=new Map<number,T[]>();
-  constructor(private readonly size:number) {}
-  private *keys(x0:number,x1:number,z0:number,z1:number) {
-    const c=this.size;
-    for (let i=Math.floor(x0/c);i<=Math.floor(x1/c);i++) for (let j=Math.floor(z0/c);j<=Math.floor(z1/c);j++) yield (i+32768)*65536+j+32768;
-  }
-  add(item:T,x0:number,x1:number,z0:number,z1:number) {
-    for (const key of this.keys(x0,x1,z0,z1)) { const has=this.cells.get(key); if (has) has.push(item); else this.cells.set(key,[item]); }
-  }
-  at(x0:number,x1=x0,z0=0,z1=z0):Set<T> {
-    const out=new Set<T>();
-    for (const key of this.keys(x0,x1,z0,z1)) for (const item of this.cells.get(key) ?? []) out.add(item);
-    return out;
-  }
-  touches(x0:number,x1:number,z0:number,z1:number) {
-    for (const key of this.keys(x0,x1,z0,z1)) if (this.cells.has(key)) return true;
-    return false;
-  }
-}
-
-const boxOf=(points:readonly {x:number; y:number}[]):[number,number,number,number]=>
-  [Math.min(...points.map(p=>p.x)),Math.max(...points.map(p=>p.x)),Math.min(...points.map(p=>p.y)),Math.max(...points.map(p=>p.y))];
-const cross=(a:Vec,b:Vec,x:number,y:number)=>(b.x-a.x)*(y-a.y)-(b.y-a.y)*(x-a.x);
-/** The quad running round so that its inside is left of every side, or null where it is folded or empty. */
-function upright(q:Quad):Quad|null {
-  const turns=q.map((p,i)=>cross(p,q[(i+1)%4],q[(i+2)%4].x,q[(i+2)%4].y));
-  if (turns.every(t=>t>=-1e-9) && turns.some(t=>t>1e-6)) return q;
-  if (turns.every(t=>t<=1e-9) && turns.some(t=>t<-1e-6)) return [q[3],q[2],q[1],q[0]];
-  return null;
-}
-const inside=(q:Quad,x:number,y:number)=>q.every((p,i)=>cross(p,q[(i+1)%4],x,y)>=0);
-
-/** Divide a polygon at the line a to b: what lies left of it, and the rest. Every value of a corner is carried along the edge. */
-function split(polygon:Corner[],a:Vec,b:Vec):[Corner[],Corner[]] {
-  const d=Math.hypot(b.x-a.x,b.y-a.y) || 1, side=polygon.map(p=>{ const v=cross(a,b,p[0],p[2])/d; return Math.abs(v)<1e-4 ? 0 : v; });
-  if (side.every(v=>v>=0)) return [polygon,[]];
-  if (side.every(v=>v<=0)) return [[],polygon];
-  const left:Corner[]=[], right:Corner[]=[];
-  polygon.forEach((p,i)=>{
-    const j=(i+1)%polygon.length, q=polygon[j], v=side[i], w=side[j];
-    if (v>=0) left.push(p);
-    if (v<=0) right.push(p);
-    if (v*w<0) { const t=v/(v-w), m=p.map((n,k)=>n+(q[k]-n)*t); left.push(m); right.push(m); }
-  });
-  return [left,right];
-}
-/** The part of a polygon inside a quad, and the pieces around it. */
-function carve(polygon:Corner[],quad:Quad):[Corner[],Corner[][]] {
-  const rest:Corner[][]=[];
-  let now=polygon;
-  for (let i=0;i<4 && now.length;i++) {
-    const [left,right]=split(now,quad[i],quad[(i+1)%4]);
-    if (right.length>2) rest.push(right);
-    now=left;
-  }
-  return now.length>2 ? [now,rest] : [[],[polygon]];
-}
-
 /** The mapped roads other than the opened one that lie on the ground near it, as quads, and the stretches of the opened one inside a tunnel. */
-function otherRoads({frame,roads}:Finished,find:ReturnType<typeof locator>,near:Raster<true>) {
+function otherRoads({frame,roads,opened=[]}:Finished,find:ReturnType<typeof locator>,near:Raster<true>) {
   const others=new Raster<Quad>(8), tunnels:[number,number][]=[];
   for (const {line,width,levels} of roads) {
     const lengths=line.slice(1).map((p,i)=>Math.hypot(p.x-line[i].x,p.y-line[i].y)), whole=lengths.reduce((a,b)=>a+b,0) || 1;
@@ -120,7 +55,7 @@ function otherRoads({frame,roads}:Finished,find:ReturnType<typeof locator>,near:
     });
   }
   const at=(x:number,z:number)=>{ for (const q of others.at(x,x,z,z)) if (inside(q,x,z)) return true; return false; };
-  return {others,at,tunnel:(s:number)=>tunnels.some(([from,to])=>s>=from && s<=to)};
+  return {others,at,tunnel:(s:number)=>tunnels.some(([from,to])=>s>=from && s<=to) && !opened.some(([from,to])=>s>=from && s<=to)};
 }
 
 /** A place across the opened road at a station: its middle, height and the normal to the right. */
@@ -135,7 +70,9 @@ const SIDES=[-1,1] as const;
 /** Take the road out of the finished ground along stretches of the opened track. The land closes over it: grass to drive on, with the
  * picture of the land beside the road mirrored into it, so that both meet without a seam. Roads that cross it, tunnels and whatever
  * lies on another level stay. Pure. */
-export function removeRoad(track:Finished,stretches:readonly [number,number][]):Removal {
+export const removeRoad=(track:Finished,stretches:readonly [number,number][]):Removal=>finish(removingRoad(track,stretches));
+/** The same in slices. */
+export function* removingRoad(track:Finished,stretches:readonly [number,number][]):Slices<Removal> {
   const {frame,parts,materials,objects}=track, hidden=new Map<number,Set<number>>(), find=track.find ?? locator(frame);
   if (!stretches.length) return {hidden,covers:[]};
   const hide=(mesh:number,face:number)=>{ let has=hidden.get(mesh); if (!has) hidden.set(mesh,has=new Set()); has.add(face); };
@@ -146,28 +83,10 @@ export function removeRoad(track:Finished,stretches:readonly [number,number][]):
   for (const p of runs.flat()) near.add(true,p.x-reach(p),p.x+reach(p),p.z-reach(p),p.z+reach(p));
   const roads=otherRoads(track,find,near);
 
-  // The triangles of the ground there, to ask what a place is made of.
-  const land=new Raster<{mesh:number; face:number; corners:[number,number,number]}>(8), v=(mesh:number,corner:number,c:number)=>parts[mesh].vertices[corner*FLOATS+c];
-  parts.forEach(({name,indices},mesh)=>{
-    if (!GROUND.test(name)) return;
-    for (let k=0;k<indices.length;k+=3) {
-      const corners:[number,number,number]=[indices[k],indices[k+1],indices[k+2]], box=boxOf(corners.map(i=>({x:v(mesh,i,0),y:v(mesh,i,2)})));
-      if (near.touches(...box)) land.add({mesh,face:k/3,corners},...box);
-    }
-  });
+  yield;
+  const land=yield* readingGround(parts,near);
   /** Whether the ground at a place is asphalt. Null where there is none. */
-  const paved=(x:number,z:number,h:number):boolean|null=>{
-    let best=Infinity, asphalt:boolean|null=null;
-    for (const {mesh,corners:[a,b,c]} of land.at(x,x,z,z)) {
-      const ax=v(mesh,a,0), az=v(mesh,a,2), bx=v(mesh,b,0)-ax, bz=v(mesh,b,2)-az, cx=v(mesh,c,0)-ax, cz=v(mesh,c,2)-az, area=bx*cz-cx*bz;
-      if (Math.abs(area)<1e-9) continue;
-      const s=((x-ax)*cz-cx*(z-az))/area, t=(bx*(z-az)-(x-ax)*bz)/area;
-      if (s<-1e-4 || t<-1e-4 || s+t>1.0002) continue;
-      const y=v(mesh,a,1)+s*(v(mesh,b,1)-v(mesh,a,1))+t*(v(mesh,c,1)-v(mesh,a,1)), gap=Math.abs(y-h);
-      if (gap<best) { best=gap; asphalt=/^\d*ROAD/.test(parts[mesh].name); }
-    }
-    return asphalt;
-  };
+  const paved=(x:number,z:number,h:number)=>{ const hit=land(x,z,h); return hit && /^\d*ROAD/.test(parts[hit.mesh].name); };
   const place=(p:Station,o:number)=>({x:p.x+p.nx*o,z:p.z+p.nz*o});
 
   // How far the asphalt reaches to either side of every station, its painted edge included.
@@ -187,6 +106,7 @@ export function removeRoad(track:Finished,stretches:readonly [number,number][]):
     }));
   });
 
+  yield;
   interface Cell {run:number; i:number; side:0|1; quad:Quad; from:readonly [run:number,i:number,side:0|1]}
   /** Whether the land beside a piece of road is bare as far from its edge as the picture has to come. */
   const bare=(run:number,i:number,side:0|1,far:number)=>[i,i+1].every(j=>[.5,far/2,far].every(d=>{
@@ -231,20 +151,14 @@ export function removeRoad(track:Finished,stretches:readonly [number,number][]):
     return {x:mix(p.x,q.x)+nx/d*off,z:mix(p.z,q.z)+nz/d*off};
   };
 
-  const grounds=new Map<string,number>();
-  materials.forEach((name,i)=>{ if (/^ground_-?\d+_-?\d+$/.test(name)) grounds.set(name,i); });
-  const pieces=new Map<string,{name:string; material:number; like:number; polygons:Corner[][]}>();
-  const lay=(prefix:string,material:number,like:number,polygon:Corner[])=>{
-    const key=prefix+"/"+material;
-    if (!pieces.has(key)) pieces.set(key,{name:prefix,material,like,polygons:[]});
-    pieces.get(key)!.polygons.push(polygon);
-  };
-  const seen=new Set<string>();
+  yield;
+  const grounds=groundPictures(materials);
+  const pieces=new Pieces();
   for (const part of parts.keys()) if (GROUND.test(parts[part].name)) {
     const {name,indices,material,vertices}=parts[part];
-    for (let k=0;k<indices.length;k+=3) {
-      const triangle=[0,1,2].map(j=>[...vertices.subarray(indices[k+j]*FLOATS,indices[k+j]*FLOATS+FLOATS)]), box=boxOf(triangle.map(p=>({x:p[0],y:p[2]})));
-      if (!cells.touches(...box)) continue;
+    for (const face of facesNear(parts[part],cells)) {
+      yield;
+      const k=face*3, triangle=[0,1,2].map(j=>[...vertices.subarray(indices[k+j]*FLOATS,indices[k+j]*FLOATS+FLOATS)]), box=boxOf(triangle.map(p=>({x:p[0],y:p[2]})));
       const [x,y,z]=[0,1,2].map(c=>(triangle[0][c]+triangle[1][c]+triangle[2][c])/3);
       let rest=[triangle], changed=false;
       for (const cell of cells.at(...box)) {
@@ -263,8 +177,8 @@ export function removeRoad(track:Finished,stretches:readonly [number,number][]):
           next.push(...around);
           for (const p of open) {
             const middle=source(cell,p.reduce((n,c)=>n+c[0],0)/p.length,p.reduce((n,c)=>n+c[2],0)/p.length);
-            const tile="ground_"+Math.floor(middle.x/TILE)+"_"+Math.floor(-middle.z/TILE), painted=grounds.get(tile);
-            lay("1GRASS_"+(painted===undefined ? name.replace(/^\d*[A-Z]+_/,"") : tile),painted ?? material,part,p.map(c=>{
+            const tile=tileAt(middle.x,middle.z), painted=grounds.get(tile);
+            pieces.lay("1GRASS_"+(painted===undefined ? name.replace(/^\d*[A-Z]+_/,"") : tile),painted ?? material,part,p.map(c=>{
               const from=source(cell,c[0],c[2]), corner=c.slice();
               corner[6]=from.x*PICTURE; corner[7]=from.z*PICTURE;
               return corner;
@@ -275,8 +189,8 @@ export function removeRoad(track:Finished,stretches:readonly [number,number][]):
         rest=next;
       }
       if (!changed) continue;
-      hide(part,k/3);
-      for (const polygon of rest) lay(name,material,part,polygon);
+      hide(part,face);
+      for (const polygon of rest) pieces.lay(name,material,part,polygon);
     }
   }
 
@@ -290,6 +204,7 @@ export function removeRoad(track:Finished,stretches:readonly [number,number][]):
     const side=(x-p.x)*p.nx+(z-p.z)*p.nz<0 ? 0 : 1;
     return hit[1]<=edges[r][i][side]-FADE+beside ? p.h : null;
   };
+  yield;
   const walls=new Set<string>();
   for (const {kind,at:[x,y,z],faces} of objects) {
     if (kind==="retaining wall") for (const [mesh,from,count] of faces) for (let k=from;k<from+count;k++) walls.add(mesh+"/"+k);
@@ -297,9 +212,10 @@ export function removeRoad(track:Finished,stretches:readonly [number,number][]):
     const h=gone(x,z,FURNITURE_M);
     if (h!==null && Math.abs(y-h)<2*LEVEL && !roads.at(x,z)) for (const [mesh,from,count] of faces) for (let k=from;k<from+count;k++) hide(mesh,k);
   }
-  parts.forEach(({name,vertices,indices},mesh)=>{
-    const deck=DECK.test(name), beside=deck ? DECK_M : LAID.find(([pattern])=>pattern.test(name))?.[1];
-    if (beside===undefined) return;
+  for (const [mesh,{name,vertices,indices}] of parts.entries()) {
+    const deck=DECK.test(name), bore=!!track.opened?.length && BORE.test(name), beside=deck ? DECK_M : bore ? BORE_M : LAID.find(([pattern])=>pattern.test(name))?.[1];
+    if (beside===undefined) continue;
+    yield;
     // A pier reaches far below the road and still goes, because all of it stands under the bridge.
     const own=deck ? partsOf(vertices,indices) : null, stays=new Set<number>();
     if (own) for (let i=0;i<own.length;i++) if (!stays.has(own[i]) && gone(vertices[i*FLOATS],vertices[i*FLOATS+2],beside)===null) stays.add(own[i]);
@@ -307,34 +223,9 @@ export function removeRoad(track:Finished,stretches:readonly [number,number][]):
       if (walls.has(mesh+"/"+k/3)) continue;
       if (own && !stays.has(own[indices[k]])) { hide(mesh,k/3); continue; }
       const [x,y,z]=[0,1,2].map(c=>(vertices[indices[k]*FLOATS+c]+vertices[indices[k+1]*FLOATS+c]+vertices[indices[k+2]*FLOATS+c])/3), h=gone(x,z,beside);
-      if (h!==null && Math.abs(y-h)<=(deck ? 3 : LEVEL) && !roads.at(x,z)) hide(mesh,k/3);
+      if (h!==null && (bore ? y>h-2*LEVEL && y<h+BORE_UP : Math.abs(y-h)<=(deck ? 3 : LEVEL) && !roads.at(x,z))) hide(mesh,k/3);
     }
-  });
-
-  const covers:Cover[]=[];
-  for (const {name,material,like,polygons} of pieces.values()) {
-    let corners:number[]=[], indices:number[]=[], known=new Map<string,number>();
-    const close=()=>{
-      if (!indices.length) return;
-      let k=0, title=name+"_land";
-      while (seen.has(title)) title=name+"_land"+ ++k;
-      seen.add(title);
-      covers.push({name:title,material,like,vertices:new Float32Array(corners),indices:new Uint16Array(indices)});
-      corners=[]; indices=[]; known=new Map();
-    };
-    for (const polygon of polygons) {
-      if (corners.length/FLOATS+polygon.length>65535) close();
-      const ids=polygon.map(c=>{
-        const key=c.map(n=>n.toFixed(4)).join(), has=known.get(key);
-        if (has!==undefined) return has;
-        const id=corners.length/FLOATS;
-        corners.push(...c);
-        known.set(key,id);
-        return id;
-      });
-      for (let i=2;i<ids.length;i++) if (ids[0]!==ids[i-1] && ids[i-1]!==ids[i] && ids[0]!==ids[i]) indices.push(ids[0],ids[i-1],ids[i]);
-    }
-    close();
   }
-  return {hidden,covers};
+
+  return {hidden,covers:yield* pieces.joining("_land")};
 }

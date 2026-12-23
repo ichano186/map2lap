@@ -1,7 +1,7 @@
 import {angle, biarc, curveAt, distance, dot, minus, mul, norm, point, sectionAt, spiral, station, sweepOf, type Curve, type Route, type Section, type Vec} from "./curves";
 import {settle} from "./arcs";
 import {bandLine, joinBands, type BandRow} from "./band";
-import {cornerOf, count, handles, isLap, next, remove, split, tidy, trace, without, type Knot, type Layout} from "./layout";
+import {cornerOf, count, crossSection, dressed, handles, isLap, next, remove, split, tidy, trace, without, type Knot, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 
 // A cut this close to a point in metres would leave a stub of road behind.
@@ -28,7 +28,7 @@ export function drop(plan: Layout, i: number): Layout {
   const {id} = plan.nodes[i], end = plan.nodes[j].id;
   const beside = [before(plan, i), j];
   let nodes = plan.nodes.map((node, k): Knot => {
-    if (k === i) return {...without(without(node, "edges"), "structure"), curve: {kind: "auto"}, gap: true};
+    if (k === i) return {...without(without(without(node, "edges"), "structure"), "span"), curve: {kind: "auto"}, gap: true};
     // An automatic neighbour would bend towards its new neighbour.
     return beside.includes(k) && node.curve.kind === "auto" && road.sections[k] ? {...node, curve: handles(road.sections[k])} : node;
   });
@@ -86,13 +86,14 @@ function joined(a: Section, b: Section, first: Curve, second: Curve): {curve: Cu
   return {curve: {kind: "bezier", out: mul(out.out, 1/t), in: mul(back.in, 1/(1-t))}, t};
 }
 
-/** A section as a band: one is it already, any other gets rows with the heights it has. Pure. */
-function banded(part: Section, base: (s: number) => number) {
-  if ("line" in part) return part.line;
+/** A section as a band with the width and bank it has: one is a band already, any other gets rows with its heights. Pure. */
+function banded(plan: Layout, i: number, part: Section, base: (s: number) => number) {
+  if ("line" in part) return dressed(plan, i, part.line);
   const n = Math.max(1, Math.ceil(part.length/2));
-  const rows = Array.from({length: n+1}, (_, i): BandRow => {
-    const s = part.length*i/n, {position: {x, y}} = sectionAt({sections: [{...part, s: 0, samples: part.samples.map(p => ({...p, s: p.s-part.s}))}], length: part.length}, s);
-    return [x, y, base(part.s+s), null];
+  const rows = Array.from({length: n+1}, (_, k): BandRow => {
+    const s = part.length*k/n, {t, position: {x, y}} = sectionAt({sections: [{...part, s: 0, samples: part.samples.map(p => ({...p, s: p.s-part.s}))}], length: part.length}, s);
+    const {width, bank} = crossSection(plan, i, t);
+    return [x, y, base(part.s+s), null, width, Math.tan(bank*Math.PI/180)];
   });
   return bandLine({kind: "band", rows, ends: [curveAt(part, 0).direction, curveAt(part, 1).direction]}, part.a, part.b);
 }
@@ -101,11 +102,14 @@ function banded(part: Section, base: (s: number) => number) {
 function fuse(plan: Layout, i: number): Layout {
   const road = trace(plan), k = before(plan, i), first = plan.nodes[k], point = plan.nodes[i], a = road.sections[k], b = road.sections[i];
   const {base} = profile(plan, road);
-  const {curve, t} = "line" in a || "line" in b ? {curve: joinBands(banded(a, base), banded(b, base)), t: a.length/(a.length+b.length)} :
+  // Two pieces of the same road stay as they are. Anything else would lose what was entered at the point or for one of them.
+  const alike = "line" in a && "line" in b && JSON.stringify(first.span) === JSON.stringify(point.span) &&
+    [point.width, point.bank].every(v => v === undefined);
+  const {curve, t} = "line" in a || "line" in b ? {curve: alike ? joinBands(a.line, b.line) : joinBands(banded(plan, k, a, base), banded(plan, i, b, base)), t: a.length/(a.length+b.length)} :
     joined(a, b, first.curve, point.curve);
   const levels = plan.levels.map(key => key.node === point.id ? {...key, node: first.id, t: t+key.t*(1-t)} :
     key.node === first.id && key.t ? {...key, t: key.t*t} : key);
-  const nodes = plan.nodes.map((node, n) => n === k ? {...node, curve} : node).filter((_, n) => n !== i);
+  const nodes = plan.nodes.map((node, n) => n === k ? {...alike ? node : without(node, "span"), curve} : node).filter((_, n) => n !== i);
   return settle({...plan, nodes, levels, datum: plan.datum === point.id ? undefined : plan.datum});
 }
 

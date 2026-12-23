@@ -7,7 +7,7 @@ import {EDGE_WIDTH, type Sides} from "./edges";
 import {edgeWidth, setEdgeWidth} from "./roadEdges";
 import {fixBend} from "./bends";
 import {jointAngle, smoothJoint} from "./joints";
-import {crossSection, patchPoint, patchSection, pointNumber, setStart, trace, type Layout, type Structure} from "./layout";
+import {crossSection, sectionAtPoint, patchPoint, patchSection, pointNumber, setStart, trace, type Layout, type Structure} from "./layout";
 import {BANK, CORNER, WIDTH} from "./project";
 import type {WheelKeys} from "../editor/types";
 import {lean} from "./selectionInfo";
@@ -32,8 +32,8 @@ export function turned(plan:Layout, at:{point:number; section:number; edges?:Sid
   if (keys==="ctrlAlt") return edges ? setEdgeWidth(plan,i,edges,stepped(edgeWidth(plan,i,edges),by,.5,EDGE_WIDTH)) : null;
   if (point>=0) {
     const p = plan.nodes[point];
-    if (keys==="ctrl") return patchPoint(plan,point,{width:stepped(p.width ?? plan.width,by,.5,WIDTH)});
-    if (keys==="alt") return patchPoint(plan,point,{bank:stepped(p.bank ?? 0,by,.5,TILT)});
+    if (keys==="ctrl") return patchPoint(plan,point,{width:stepped(sectionAtPoint(plan,point).width,by,.5,WIDTH)});
+    if (keys==="alt") return patchPoint(plan,point,{bank:stepped(sectionAtPoint(plan,point).bank,by,.5,TILT)});
     return p.curve.kind==="corner" ? setCornerRadius(plan,point,stepped(p.curve.radius,by,.5,CORNER)) : null;
   }
   const {width,bank} = crossSection(plan,i,.5), {kind} = plan.nodes[i].curve;
@@ -140,7 +140,7 @@ function SelectionBar({model}: {model:Studio}) {
   const host = useRef<HTMLDivElement>(null), draft = useRef<Layout | null>(null);
   const corner = point>=0 ? cornerInfo(plan,point) : null;
   // The road beside a plain point belongs to its two sections.
-  const edges = !model.imported && (point<0 || corner) ? model.edgeSide : null;
+  const edges = point<0 || corner ? model.edgeSide : null;
   useBarWheel(host,(keys,by)=>{
     // Notches can arrive faster than React draws. Continue from the last one.
     const next = turned(draft.current ?? plan,{point,section,edges},keys,by);
@@ -150,8 +150,7 @@ function SelectionBar({model}: {model:Studio}) {
     if (draft.current) change(draft.current);
     draft.current = null;
   });
-  const p = plan.nodes[point];
-  const {width,bank} = point>=0 ? {width:p.width ?? plan.width,bank:p.bank ?? 0} : crossSection(plan,section,.5);
+  const {width,bank} = point>=0 ? sectionAtPoint(plan,point) : crossSection(plan,section,.5);
   const title = point<0 ? (surface.parts[section].bridge ? "Bridge " : surface.parts[section].tunnel ? "Tunnel " : "Section ")+(section+1) : (corner ? "Corner " : "Point ")+pointNumber(plan,point);
   return <div ref={host} data-studio-controls="" role="toolbar" aria-label="Selection">
     <ToolOptions wheel title={title} options={{

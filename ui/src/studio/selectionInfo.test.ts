@@ -60,9 +60,9 @@ test("without a selection the panel reads out the whole track",()=>{
   plan=setLevel(setLevel(plan,1,0,-2),3,0,4);
   expect(read(plan)).toMatchObject({Width:"8 – 10 m",Height:"-2 – 4 m"});
   // The end has no height of its own and returns to zero.
-  expect(read(plan)["Max climb"]).toMatch(/^\+\d+\.\d%$/);
-  expect(read(plan)["Max descent"]).toMatch(/^-\d+\.\d%$/);
+  expect(read(plan)["Climb / descent"]).toMatch(/^\+\d+\.\d \/ -\d+\.\d%$/);
+  expect(read(plan).Sections).toBe(String(trace(plan).sections.length));
   expect(read(plan)["Tightest bend"]).toMatch(/^\d+ m$/);
-  expect(read(blank())).toEqual({Length:"–","Tightest bend":"–",Width:"–",Height:"–","Max climb":"–","Max descent":"–"});
+  expect(read(blank())).toEqual({Length:"–",Sections:"–","Tightest bend":"–",Width:"–",Height:"–","Climb / descent":"–"});
   expect(read(applyCurve(add(blank(),[{x:0,y:0},{x:100,y:0}]),0,{kind:"line"}))).toMatchObject({Length:"100 m","Tightest bend":"Straight",Width:"10 m",Height:"0 m"});
 });

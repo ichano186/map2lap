@@ -2,7 +2,7 @@ import {board} from "../designSigns";
 import {colours,panorama,PLANET_DETAIL} from "../terrainPalette";
 import {shader,textureKey} from "./kn5";
 import {maskPng} from "./mask";
-import type {Kit, Scene, Textures} from "./scene";
+import type {Kit, Part, Scene, Textures} from "./scene";
 
 export function canvas(width:number,height:number) {
   const g=new OffscreenCanvas(width,height).getContext("2d");
@@ -148,7 +148,12 @@ export async function textures(scene:Scene,kit:Kit,ac:boolean) {
     g.fillRect(32,32,32,32);
     result.set("timing",await png(g));
   }
-  for (const mesh of scene.meshes) for (const {material,tint} of mesh.parts) {
+  return finishes(scene.meshes.flatMap(m=>m.parts),kit,ac,result,key=>board(key,scene.plan.fastDesign!.world,scene.plan.name));
+}
+
+/** The pictures of these parts' materials that are not in result yet. title: draws a sign that carries the name of the track. */
+export async function finishes(parts:readonly Pick<Part,"material"|"tint">[],kit:Pick<Kit,"sheets">,ac:boolean,result:Textures=new Map(),title?:(key:string)=>OffscreenCanvasRenderingContext2D) {
+  for (const {material,tint} of parts) {
     if (material.layers || material.normalMap) {
       for (const key of Object.values(shader(material).maps)) {
         if (result.has(key)) continue;
@@ -160,8 +165,8 @@ export async function textures(scene:Scene,kit:Kit,ac:boolean) {
     }
     const key=textureKey(material);
     if (result.has(key)) continue;
-    if (key.startsWith("title_")) {
-      result.set(key,await png(board(key,scene.plan.fastDesign!.world,scene.plan.name)));
+    if (title && key.startsWith("title_")) {
+      result.set(key,await png(title(key)));
     } else if (key==="lens") {
       result.set(key,maskPng(1,1,Uint8Array.of(70,8,8,255)));
     } else if (material.texture) {

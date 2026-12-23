@@ -5,6 +5,9 @@ import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import {useStored} from "../hooks/useStored";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import type {ExportJob, ExportMessage} from "./export.worker";
+import {slug} from "./export/archive";
+import {blenderFile} from "./import/blenderFile";
+import {paintShop} from "./import/paints";
 import {studioWorker} from "./offline";
 import {Icon} from "./StudioIcons";
 import {saveFile, type Studio} from "./useStudio";
@@ -54,19 +57,28 @@ function useExport(onInstalled:()=>void) {
     setBusy(false);
   }
   /** An opened track is packed here, where its ground already lies. */
-  async function convert({imported,plan,surface,elevation}:Studio,direct:boolean) {
+  async function convert({imported,plan,surface,elevation,controls}:Studio,format:ExportJob["format"],direct:boolean) {
     setBusy(true);
     progress("Writing the track",0,false);
-    let shown=0;
+    let shown=0, placed=0;
+    const shop=paintShop();
     try {
+      if (format==="glb") {
+        const {file,count}=await blenderFile(imported!,{plan,road:surface.road,elevation},controls.memoryGb,share=>{
+          if (share<shown+.01 && share<1) return;
+          progress(share<1 ? "Preparing textures" : "Writing Blender scene",shown=share,false);
+        });
+        await deliver(file,slug(plan.name)+".glb",false,count);
+        return;
+      }
       const {file,name}=await imported!.export(plan,surface,elevation,share=>{
         if (share<shown+.01) return;
         progress("Writing the track",shown=share,false);
-      });
-      await deliver(file,name,direct);
+      },shop.files,(dressing,title)=>shop.dress(dressing,title,controls.memoryGb).then(made=>{ placed=made.count; return made; }));
+      await deliver(file,name,direct,placed);
     } catch (error) {
       fail(error instanceof Error && !(error instanceof TypeError) ? error.message : "The installed track changed or could not be read. Open it again from My tracks.");
-    }
+    } finally { shop.close(); }
   }
   function start(job:ExportJob,direct:boolean) {
     setBusy(true);
@@ -92,18 +104,18 @@ function useExport(onInstalled:()=>void) {
 export interface Installation {acReady:boolean; onInstalled:()=>void}
 
 export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Installation) {
-  const {plan,road,surface,closed,controls,missing,imported,shortened}=model;
+  const {plan,road,surface,closed,controls,missing,imported,land}=model, waiting=!!land && !imported;
   const dialog=useRef<HTMLDialogElement>(null), title=useId();
   const [format,setFormat]=useState<ExportJob["format"]>("ac");
   const [mode,setMode]=useStored("map2lap.studio.install","on",["on","off"] as const);
   const {start,convert,busy}=useExport(onInstalled);
-  const ac=format==="ac" || !!imported,direct=ac && acReady && mode==="on";
+  const ac=format==="ac",direct=ac && acReady && mode==="on";
   const world=SONG_DESIGNS.find(name=>designKey(name)===plan.fastDesign?.world);
   const action=direct ? "Install track" : ac ? "Download ZIP" : "Download GLB";
   return <>
-    <button className={styles.trigger} type="button" aria-haspopup="dialog" disabled={!road.length || !!missing.length || shortened || busy}
+    <button className={styles.trigger} type="button" aria-haspopup="dialog" disabled={!road.length || !!missing.length || waiting || busy}
       title={!road.length ? "Draw a road to enable export" : missing.length ? "Close the gap in the road with Merge to enable export" :
-        shortened ? "A track with deleted road cannot be exported yet" : "Export track"} onClick={()=>dialog.current?.showModal()}>
+        waiting ? "The landscape of the opened track is not loaded" : "Export track"} onClick={()=>dialog.current?.showModal()}>
       <Icon name="export"/>Export
     </button>
     {createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={title} closedby="any">
@@ -119,7 +131,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
         <button type="button" aria-pressed={ac} onClick={()=>setFormat("ac")}>
           <Icon name="wheel" size={27}/><span>Assetto Corsa<small>KN5 track</small></span>
         </button>
-        <button type="button" aria-pressed={!ac} disabled={!!imported} title={imported ? "Blender export is for tracks drawn in Studio" : undefined} onClick={()=>setFormat("glb")}>
+        <button type="button" aria-pressed={!ac} onClick={()=>setFormat("glb")}>
           <Icon name="cube" size={27}/><span>Blender<small>GLB scene</small></span>
         </button>
       </div>
@@ -131,7 +143,9 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
           <p>{!acReady ? "Set the AC folder in Settings to enable direct installation." : direct
             ? "Existing tracks are kept. Close the game before installing." : "Open the ZIP in Content Manager to install the track."}
             {" "}Requires Custom Shaders Patch.</p>
-        </> : <p>Road and terrain are separate meshes in metres. {world
+        </> : <p>Road and terrain are separate meshes in metres. {imported
+          ? "Trees and parked cars are individually movable objects with shared mesh data. The ground shows its colours without the fine grain that the game adds."
+          : world
           ? "Fast Design models include textures and individually movable objects with shared mesh data."
           : "Add a Fast Design to include its scenery and textures."}</p>}
       </div>
@@ -139,7 +153,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
         <button type="button" className={styles.cancel} onClick={()=>dialog.current?.close()}>Cancel</button>
         <button type="button" className={styles.action} disabled={!road.length || busy} onClick={()=>{
           dialog.current?.close();
-          if (imported) void convert(model,direct);
+          if (imported) void convert(model,format,direct);
           else start({plan,format,memoryGb:controls.memoryGb},direct);
         }}><Icon name={direct ? "export" : "save"}/>{action}</button>
       </div>

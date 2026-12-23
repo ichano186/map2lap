@@ -76,10 +76,9 @@ function landscapePoints(points:GroundPoint[],width:number,detailed:boolean,add:
   return bounds;
 }
 
-/** Triangulate the shared land once for a road footprint and margin. Keep the samples for
- * subsequent hill, scale and slope edits, which only move vertices vertically. Pure. */
-export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) {
-  const {course,generated,driving,roadField,groundField,deckField,tubeField,site}=edgeSite(surface,design);
+/** The road with its strips, pits, bridges and tunnels, and the outline that it leaves on the ground, whatever land lies around it. whole: as for edgeSite. Pure. */
+export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole=surface) {
+  const {course,generated,driving,roadField,groundField,deckField,tubeField,site}=edgeSite(surface,design,whole);
   const {open,guide,beside,bridge,tunnel,off}=driving;
   const space=generated?.form==="space";
   const forest=generated?.form==="favelas" ? forestZones(guide,open,generated.seed,course?.pit) : [];
@@ -106,9 +105,9 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   const floating=(i:number)=>!!off && before(i) && after(i);
   // Decks in space have no ground that a tunnel could open.
   const mouth=tunnel && !space ? mouths(guide,points,tunnel,{open,before,after}) : undefined;
-  /** The outline of the road on the ground, open towards every tunnel. */
-  const outline=(at:GroundPoint[])=>{
-    const {edges:own}=boundary(at,off);
+  /** The outline of the road on the ground, open towards every tunnel. bare: rows that leave the ground alone. */
+  const outline=(at:GroundPoint[],bare=off)=>{
+    const {edges:own}=boundary(at,bare);
     if (!mouth) return own;
     const caps=mouth.rows.map(i=>[at[2*i],at[2*i+1]]);
     return own.filter(({a,b})=>!caps.some(([l,r])=>a===l && b===r || a===r && b===l)).concat(mouth.edges);
@@ -117,6 +116,15 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
   const nearest=verges ? edgeField(edges) : groundField;
   const alone=(rows?:boolean[])=>rows && edgeField(boundary(points,rows.map(on=>!on)).edges);
   const deck=alone(bridge),tube=space ? undefined : alone(tunnel);
+  return {course,generated,driving,roadField,groundField,site,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube};
+}
+export type Roadside=ReturnType<typeof roadside>;
+
+/** Triangulate the shared land once for a road footprint and margin. Keep the samples for
+ * subsequent hill, scale and slope edits, which only move vertices vertically. Pure. */
+export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) {
+  const {course,generated,driving,roadField,groundField,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube}=roadside(surface,width,design);
+  const {open,guide,bridge,tunnel,off}=driving, end=guide.length-1;
   // The roof of a banked tunnel is higher in the middle than over its lower edge.
   const lean=tunnel ? Math.max(...guide.map((r,i)=>tunnel[i] ? Math.abs(r.rise) : 0)) : 0;
   const coords:number[]=[], edgeHeight:number[]=[], distances:number[]=[];

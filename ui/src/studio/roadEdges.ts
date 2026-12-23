@@ -9,10 +9,11 @@ import type {RoadGuide} from "./road";
 import {boundary, edgeField, roadBoundary} from "./terrainField";
 import {atRow, automaticWidths, paves, vergePlan, type VergeRow, type VergeSite} from "./vergePlan";
 
-/** The road and pit boundary with the structures that a design puts beside it. Pure. */
-export function edgeSite(surface: RoadGuide, design?: FastDesign) {
-  const road = roadBoundary(surface), generated = generatedTerrain(design);
-  const course = design?.roadside ? designCourse(road.guide, road.open, edgeField(road.edges), design.world, design.hidden, !!generated, blocked(road), road.tunnel) : undefined;
+/** The road and pit boundary with the structures that a design puts beside it. whole: the road with all its bridges and tunnels, where the
+ * surface leaves out those that stand already. Pure. */
+export function edgeSite(surface: RoadGuide, design?: FastDesign, whole = surface) {
+  const road = roadBoundary(surface), full = whole === surface ? road : roadBoundary(whole), generated = generatedTerrain(design);
+  const course = design?.roadside ? designCourse(road.guide, road.open, edgeField(road.edges), design.world, design.hidden, !!generated, blocked(full), full.tunnel, surface.line) : undefined;
   const driving = course?.pit ? roadBoundary(surface, course.pit) : road;
   const {guide, open} = driving;
   const site: VergeSite = course ?? {guide, open, world: design?.world, pit: undefined, spans: [], start: 0, barriers: true};

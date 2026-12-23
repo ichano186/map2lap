@@ -16,9 +16,9 @@ export function StudioInfoPanel(props: {model:Studio; collapse:()=>void}) {
 function Statistics({model,collapse}: {model:Studio; collapse:()=>void}) {
   const {plan,road,surface,elevation,showHeights,heightScale} = model;
   const {title,rows} = selectionInfo(model), top = steepest(surface);
-  const widths = plan.nodes.map(p=>p.width ?? plan.width);
-  const narrow = widths.length ? Math.min(...widths) : plan.width;
-  const wide = widths.length ? Math.max(...widths) : plan.width;
+  const widths = surface.parts.flatMap(p=>p.gap ? [] : p.rows.map(({left,right})=>Math.hypot(right.x-left.x,right.y-left.y)));
+  const narrow = widths.reduce((a,b)=>Math.min(a,b),widths[0] ?? plan.width);
+  const wide = widths.reduce((a,b)=>Math.max(a,b),widths[0] ?? plan.width);
   const format = (n:number)=>Number(n.toFixed(2));
   const flat = elevation.keys[0]?.h ?? plan.levels[0]?.h ?? 0;
   const low = heightScale?.low.h ?? flat, high = heightScale?.high.h ?? flat;

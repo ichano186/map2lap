@@ -50,6 +50,10 @@ export function shellWalls(meshes:Mesh[],material:Paint):Part[] {
   }));
 }
 
+/** Everything along the road that is fitted to it, by the name that tells AC what a car feels there. Pure. */
+export const fittedMeshes=(meshes:readonly Mesh[]):Mesh[]=>meshes.filter(m=>m.collision!==undefined).map(({name,surface,parts})=>
+  ({name:name.startsWith("KS_START_LIGHT_") ? name : (surface ? "1"+surface.toUpperCase()+"_studio_edge_" : "nocol_")+name,parts}));
+
 interface Group {id:number; cell:InstanceCell; range:number}
 interface Region {x:number; z:number; range:number; groups:Group[]}
 
@@ -100,6 +104,23 @@ export function writeRegions(models:Mesh[],add:(path:string,data:string)=>void) 
   add("extension/map2lap_studio.json",JSON.stringify(index));
 }
 
+/** The invisible walls along the rails and shells of a design. material: any, nobody sees them. Pure. */
+export function designWalls({meshes,guardKeys,guardLinks}:Pick<Scene,"meshes"|"guardKeys"|"guardLinks">,material:Paint):Part[] {
+  const walls=meshes.filter(m=>m.matrices && m.barrier && !guardKeys.has(m.name) && !(guardLinks.length && m.name.endsWith("_cap")))
+    .flatMap(model=>barriers(model,material).parts);
+  if (guardLinks.length) walls.push(guardWalls(guardLinks,material));
+  return [...walls,...shellWalls(meshes,material)];
+}
+
+/** The models of a design in a library of their own, and the lists that place them while driving. Pure except for add. */
+export function placeModels(models:Mesh[],textures:Textures,script:string,add:(path:string,data:string|Uint8Array<ArrayBuffer>)=>void) {
+  if (!models.length) return;
+  add("extension/map2lap_studio.kn5",kn5(models.map(({parts},i)=>({name:"nocol_studio_"+i,parts})),textures));
+  writeRegions(models,add);
+  add(SCRIPT,script);
+}
+export const SCRIPT="extension/map2lap_studio.lua", CONFIG="extension/ext_config.ini";
+
 /** A complete Content Manager ZIP. Its single track folder can also be installed locally by Map2Lap. */
 export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:string) {
   const {plan,meshes,closed,surface}=scene;
@@ -113,27 +134,14 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   const models=meshes.filter(m=>m.matrices);
   const lane=meshes.find(m=>m.name==="Pit lane");
   if (lane) main.push({name:"1PIT_studio",parts:lane.parts});
-  for (const mesh of meshes) if (mesh.collision!==undefined) {
-    const prefix=mesh.surface ? "1"+mesh.surface.toUpperCase()+"_studio_edge_" : "nocol_";
-    main.push({name:mesh.name.startsWith("KS_START_LIGHT_") ? mesh.name : prefix+mesh.name,parts:mesh.parts});
-  }
+  main.push(...fittedMeshes(meshes));
   if (main.some(m=>m.name==="KS_START_LIGHT_0")) {
     add("data/startinglights.ini",kit.files["data/startinglights.ini"]);
   }
-  const material=main[0].parts[0].material;
-  const walls=models.filter(m=>m.barrier && !scene.guardKeys.has(m.name) &&
-    !(scene.guardLinks.length && m.name.endsWith("_cap"))).flatMap(model=>barriers(model,material).parts);
-  if (scene.guardLinks.length) walls.push(guardWalls(scene.guardLinks,material));
-  walls.push(...shellWalls(meshes,material));
+  const walls=designWalls(scene,main[0].parts[0].material);
   if (walls.length) main.push({name:"1WALL_studio",parts:walls});
   add(name+".kn5",kn5(main,textures,nodes));
-  if (models.length) {
-    const library=models.map(({parts},i)=>({name:"nocol_studio_"+i,parts}));
-    add("extension/map2lap_studio.kn5",kn5(library,textures));
-    writeRegions(models,add);
-    const path="extension/map2lap_studio.lua";
-    add(path,kit.files[path]);
-  }
+  placeModels(models,textures,kit.files[SCRIPT],add);
   worldFiles(scene,kit.effects,models.length ? kit.files["extension/ext_config.ini"] : "",add,kit.files["data/surfaces.ini"]);
   const title=plan.name.trim() || "Untitled track";
   const length=Math.round(surface.length);

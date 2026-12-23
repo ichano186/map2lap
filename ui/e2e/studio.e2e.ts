@@ -333,7 +333,7 @@ test("a folded bend is repaired with one key, also while the right panel is clos
 
 test("deleting a section of a lap opens it, and every group of the panel stays in its place", async ({page}) => {
   await open(page);
-  const groups=["Track","Draw","Road","Shape","Road edges","Track statistics"];
+  const groups=["Track","Draw","Road","Shape","Road edges"];
   for (const name of groups) await expect(page.getByRole("region",{name,exact:true})).toBeVisible();
   await expect(button(page,"Straight")).toBeDisabled();
   await button(page,/Try an example/).click();
@@ -411,19 +411,17 @@ test("the Studio starts in 3D, keeps the chosen view, and the right panel reads 
   await button(page,"2D").click();
   await page.reload();
   await expect(button(page,"2D")).toHaveAttribute("aria-pressed","true");
-  const data=side(page), track=page.getByRole("region",{name:"Track statistics"});
+  const data=side(page), edges=page.getByRole("region",{name:"Road edges"});
   await expect(data).toContainText("Whole track");
   await button(page,/Try an example/).click();
-  const place=(await track.boundingBox())!.y;
+  const place=(await edges.boundingBox())!.y;
   await nextOne(page);
   await expect(data).toContainText("Section 1 / 9");
   await page.getByTestId("studio-point").nth(2).click();
   await expect(data).toContainText("Point 3");
   await page.getByTestId("studio-height").nth(1).click();
   await expect(data).toContainText("Height mark");
-  expect((await track.boundingBox())!.y).toBe(place);
-  await page.getByTitle("Show the steepest place").click();
-  await expect(data).toContainText(/Max (climb|descent)[+-]8.0%/);
+  expect((await edges.boundingBox())!.y).toBe(place);
 });
 
 test("a locked grade stops a height mark, marks steep places and flattens them on request", async ({page}) => {
@@ -431,7 +429,7 @@ test("a locked grade stops a height mark, marks steep places and flattens them o
   await click(page,.2,.4);
   await click(page,.8,.4);
   const lock=button(page,"Lock the grade"), limit=page.getByLabel("Maximum grade",{exact:true}), flatten=button(page,"Flatten");
-  const steep=page.getByTestId("studio-steep"), grade=page.getByTitle("Show the steepest place");
+  const steep=page.getByTestId("studio-steep");
   await expect(lock).toHaveAttribute("aria-pressed","false");
   await expect(flatten).toBeDisabled();
   const chart=(await page.getByTestId("studio-elevation").boundingBox())!;
@@ -439,7 +437,6 @@ test("a locked grade stops a height mark, marks steep places and flattens them o
   const mark=page.getByTestId("studio-height").nth(1), h=page.getByLabel("Elevation height",{exact:true});
   await h.fill("60");
   await h.press("Enter");
-  expect(parseFloat((await grade.textContent())!.replace("Max grade",""))).toBeGreaterThan(10);
   // Nothing changes by itself: the steep place only shows.
   await lock.click();
   await expect(limit).toHaveValue("10");
@@ -448,7 +445,6 @@ test("a locked grade stops a height mark, marks steep places and flattens them o
   await flatten.click();
   await expect(steep).toHaveCount(0);
   await expect(flatten).toBeDisabled();
-  expect(parseFloat((await grade.textContent())!.replace("Max grade",""))).toBeLessThanOrEqual(10);
   // Pulled far up, the mark stops at the limit.
   const from=await centre(mark);
   await dragMouse(page,from,{x:from.x,y:from.y-70});

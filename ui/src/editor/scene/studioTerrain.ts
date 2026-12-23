@@ -7,7 +7,8 @@ import type {FastDesign} from "../../studio/fastDesign";
 import type {TerrainOptions} from "../../studio/landscape";
 import {roadFinish} from "./studioMaterials";
 import {roadGroups,type Paving} from "../../studio/streetPaving";
-import type {Ribbon} from "../../studio/road";
+import type {RoadGuide} from "../../studio/road";
+import type {Surroundings} from "../../studio/import/surroundings";
 import type {TerrainJob,TerrainMesh,TerrainResult} from "../../studio/terrain.worker";
 import {worlds} from "../../designCatalog";
 import {colours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
@@ -189,7 +190,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const finishes=[road];
   const glows=studioRoadLights();
   glows.bind(road);
-  let sources:TerrainResult["sources"]=[];
+  let sources:TerrainResult["sources"]=[], shining:number[][]=[];
   group.add(glows.bulbs);
   let streets:Paving[]|undefined,painted:Shell[]=[];
   const {scans}=scenery.paints;
@@ -200,7 +201,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const verges=studioShells(scenery.paints);
   group.add(top,soil,lane,scenery.group,shells.group,verges.group);
   group.visible=false;
-  type Request={surface:Ribbon;settings:TerrainOptions;memoryGb:number;design?:FastDesign};
+  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
@@ -208,7 +209,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     [d.world,!!d.hidden?.includes("pits"),!!d.hidden?.includes("tunnels"),!!d.hidden?.includes("gates"),
       !!d.hidden?.includes("edges")].join() : undefined;
   function samePlacement(next:Request) {
-    return last && last.surface===next.surface && last.settings===next.settings && last.memoryGb===next.memoryGb &&
+    return last && last.surface===next.surface && last.opened===next.opened && last.settings===next.settings && last.memoryGb===next.memoryGb &&
       last.design?.world===next.design?.world && last.design?.seed===next.design?.seed &&
       last.design?.density===next.design?.density && layout(last.design)===layout(next.design);
   }
@@ -221,20 +222,25 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const lights=sources.filter(s=>!s.layer || !hidden?.includes(s.layer)).flatMap(s=>s.lights);
     const design=last?.design;
     const wet=design && worlds[design.world].road.wet;
-    glows.update(lights,wet ? design?.world==="favelas" ? dampness : 1 : 0);
-    canvas.dataset.roadLights=String(lights.length);
+    shining=lights;
+    // On an opened track they shine together with the lamps of its own tunnels.
+    if (!last?.opened) {
+      glows.update(lights,wet ? design?.world==="favelas" ? dampness : 1 : 0);
+      canvas.dataset.roadLights=String(lights.length);
+    }
     canvas.dataset.instances=String(count);
     canvas.dataset.trees=String(trees);
     changed();
   }
   function send(next:Request) {
-    const {surface,settings,memoryGb,design}=next;
+    const {surface,opened,settings,memoryGb,design}=next;
     const reuse=last && surface===last.surface && last.settings.width===settings.width &&
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
-    const guide=reuse ? undefined : {parts:surface.parts,length:surface.length,paint:surface.paint};
-    worker.postMessage({surface:guide,settings,memoryGb,design} satisfies TerrainJob);
+    const {parts,length,paint,line}=surface, guide=reuse ? undefined : {parts,length,paint,line};
+    worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design} satisfies TerrainJob);
+    top.visible=soil.visible=!opened;
     last=next;
     busy=true;
   }
@@ -316,11 +322,11 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     uniforms.normalWall.value=scans.get(data.skin?.cliff?.normal ?? "") ?? detail;
     uniforms.wallMetres.value=data.skin?.cliff?.metres ?? 0;
     uniforms.wall.value=data.skin?.cliff ? scans.get(data.skin.cliff.texture)! : detail;
-    uniforms.heights.value.set(min.y,Math.max(15,max.y-min.y));
+    if (!last?.opened) uniforms.heights.value.set(min.y,Math.max(15,max.y-min.y));
     colours[world].forEach((colour,i)=>uniforms.palette.value[i].setHex(colour,THREE.LinearSRGBColorSpace));
     const pattern=world==="plain" ? undefined : worlds[world].terrain.pattern;
     uniforms.pattern.value=pattern ? {lava:1,ocean:2,city:3,desert:4}[pattern] : 0;
-    uniforms.bounds.value.set(min.x,min.z,max.x-min.x,max.z-min.z);
+    if (!last?.opened) uniforms.bounds.value.set(min.x,min.z,max.x-min.x,max.z-min.z);
     const {pixels,width,height}=data.shadows;
     uniforms.shade.value.dispose();
     const shade=new THREE.DataTexture(pixels,width,height,THREE.RedFormat);
@@ -333,7 +339,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     top.geometry.dispose();
     top.geometry=geometry;
     soil.geometry.dispose();
-    soil.geometry=soilGeometry(data,min.y-6);
+    // Finished land has no cut edge.
+    soil.geometry=last?.opened ? new THREE.BufferGeometry() : soilGeometry(data,min.y-6);
     group.visible=true;
     busy=false;
     canvas.dataset.terrain="ready";
@@ -383,9 +390,11 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       canvas.dataset.paving=String(new Set(geometry.groups.map(g=>g.materialIndex)).size || 1);
       return streets ? finishes : road.map ? road : null;
     },
+    /** Place and colour of each lamp that the design shows. */
+    get lamps() { return shining; },
     plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=!value; },
-    update(surface:Ribbon,settings:TerrainOptions,memoryGb:number,design?:FastDesign) {
-      const next={surface,settings,memoryGb,design};
+    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings) {
+      const next={surface,opened,settings,memoryGb,design};
       if (!busy && samePlacement(next)) { last=next; showLayers(); return; }
       canvas.dataset.terrain="pending";
       if (busy) waiting=next;
@@ -403,7 +412,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       delete canvas.dataset.memoryGb;
       delete canvas.dataset.instances;
       delete canvas.dataset.trees;
-      delete canvas.dataset.roadLights;
+      if (!last?.opened) delete canvas.dataset.roadLights;
       glows.dispose();
       group.removeFromParent();
       detail.dispose();

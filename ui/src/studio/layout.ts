@@ -1,5 +1,5 @@
 import {INSIDE, makeRoom} from "./autoCurve";
-import {bandLine, cutBand, pullBand, reverseBand, shiftBand} from "./band";
+import {bandLine, cutBand, dressBand, fade, ownSection, pullBand, reach, reverseBand, shiftBand, type BandLine} from "./band";
 import {angle, biarc, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
   type Biarc, type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
 import {mirrored, type Edges} from "./edges";
@@ -10,11 +10,13 @@ import type {Stroke} from "./brush/strokes";
 /** What carries a section that does not lie on the ground. */
 export const STRUCTURES = ["bridge", "tunnel"] as const;
 export type Structure = typeof STRUCTURES[number];
+export interface Span {width?: number; bank?: number}
 export interface Knot extends Vec {
   id: number;
   curve: Curve; // outgoing segment
   width?: number;
   bank?: number;
+  span?: Span; // of the whole outgoing segment where that is a band, in place of the road's own
   edges?: Edges; // beside the outgoing segment
   structure?: Structure; // under the outgoing segment, which lies on the ground without one
   gap?: true;    // the outgoing segment is missing. Its curve shows where Merge would lay the road
@@ -29,12 +31,15 @@ export interface TrackShape {
   strokes?: Stroke[]; // painted ground beside the road, in the order it was painted
   datum?: number; // original default height landmark when the lap start moves
 }
+/** The finished land of an installed track, by the name of its folder. road: the mark of its build, so another build is never taken for it. */
+export interface OpenedLand {track: string; road: string}
 export interface Layout extends TrackShape {
   version: 1;
   name: string;
   nextId: number;
   maxGrade?: number; // percent, while the grade is locked
   terrain?: TerrainSettings;
+  land?: OpenedLand; // takes the place of the terrain
   fastDesign?: FastDesign;
 }
 export const blank = (): Layout => ({version: 1, name: "Untitled track", closed: false, width: 10, nextId: 1, nodes: [], levels: []});
@@ -136,9 +141,17 @@ export function patchPoint(plan: Layout, i: number, change: Pick<Partial<Knot>, 
   return from < 0 ? patch(plan, i, change) : patch(patch(plan, from, change), next(plan, from), change);
 }
 
-/** Give a whole section one width or banking. Its neighbours taper to their own values. Pure. */
-export function patchSection(plan: Layout, i: number, change: Pick<Partial<Knot>, "width" | "bank">): Layout {
-  return patchPoint(patchPoint(plan, i, change), next(plan, i), change);
+/** Give a whole section one width or banking. Its neighbours taper to their own values, bands over a short stretch. An undefined
+ * value takes back what was entered. Pure. */
+export function patchSection(plan: Layout, i: number, change: Span): Layout {
+  const j = next(plan, i), all = patchPoint(patchPoint(plan, i, change), j, change);
+  if (plan.nodes[i].curve.kind !== "band") return all;
+  // Where nothing is entered any more, a neighbour goes on up to the point with what was entered for it.
+  const given = (k: number): Span => Object.fromEntries((Object.keys(change) as (keyof Span)[]).filter(key => change[key] === undefined)
+    .map(key => [key, k >= 0 && k !== i && plan.nodes[k].curve.kind === "band" ? plan.nodes[k].span?.[key] : undefined]));
+  const before = i ? i-1 : isLap(plan) ? plan.nodes.length-1 : -1, {width, bank} = {...plan.nodes[i].span, ...change};
+  const span = width === undefined && bank === undefined ? undefined : {...width !== undefined && {width}, ...bank !== undefined && {bank}};
+  return patch(patch(all, j, given(j < count(plan) ? j : -1)), i, {...given(before), span});
 }
 
 /** The number shown to the author, who sees a corner as one point. Pure. */
@@ -221,12 +234,42 @@ export function dragHandle(plan: Layout, i: number, side: "out" | "in", to: Vec,
   return linked ? align(edited,i,side,offset) : edited;
 }
 
-/** Smooth change of road width and bank between authored cross sections. Pure. */
-export function crossSection(plan: TrackShape, i: number, t: number) {
-  const a = plan.nodes[i], b = plan.nodes[next(plan, i)], u = t*t*(3-2*t);
-  return {width: (a.width ?? plan.width)*(1-u) + (b.width ?? plan.width)*u,
-    bank: (a.bank ?? 0)*(1-u) + (b.bank ?? 0)*u};
+/** Width and bank of a band at a share of its length, before its points change them: entered for the whole of it, else its own, else the track's. */
+function ownAt(plan: TrackShape, i: number, line: BandLine, t: number) {
+  const own = ownSection(line, t), {span} = plan.nodes[i];
+  return {width: span?.width ?? own?.width ?? plan.width, bank: span?.bank ?? own?.bank ?? 0};
 }
+
+/** Width and bank of the road at a point: what the author entered, else those of the opened road that starts or ends there, so that new
+ * road joins it without a step, else the track's own. Pure. */
+export function sectionAtPoint(plan: TrackShape, i: number) {
+  const {nodes} = plan, {width, bank, curve} = nodes[i], before = i ? i-1 : isLap(plan) ? nodes.length-1 : -1, last = nodes[before]?.curve;
+  const own = i < count(plan) && curve.kind === "band" ? ownAt(plan, i, bandLine(curve, nodes[i], nodes[next(plan, i)]), 0)
+    : last?.kind === "band" ? ownAt(plan, before, bandLine(last, nodes[before], nodes[i]), 1) : {width: plan.width, bank: 0};
+  return {width: width ?? own.width, bank: bank ?? own.bank};
+}
+
+/** The width of the whole track. An opened road takes it in place of its own widths, a width entered at a point stays. Pure. */
+export function setRoadWidth(plan: Layout, width: number): Layout {
+  return {...plan, width, nodes: plan.nodes.map(p => p.curve.kind !== "band" || p.curve.rows[0][4] === undefined ? p :
+    {...p, curve: {...p.curve, rows: p.curve.rows.map(r => [r[0], r[1], r[2], r[3], width, r[5]] as const)}})};
+}
+
+/** Smooth change of road width and bank between authored cross sections. An opened road has its own along the way. What was entered at
+ * either end runs out beside it, over a stretch that grows with the change of the edge, since its sections can be kilometres long. Pure. */
+export function crossSection(plan: TrackShape, i: number, t: number) {
+  const j = next(plan, i), a = plan.nodes[i], b = plan.nodes[j], u = t*t*(3-2*t), start = sectionAtPoint(plan, i), end = sectionAtPoint(plan, j);
+  if (a.curve.kind === "band") {
+    const line = bandLine(a.curve, a, b), own = ownAt(plan, i, line, t), from = ownAt(plan, i, line, 0), to = ownAt(plan, i, line, 1);
+    const part = (change: number, share: number, edge = 0) => change ? change*fade(share*line.length/Math.min(line.length, reach(Math.abs(edge)))) : 0;
+    const w0 = start.width-from.width, w1 = end.width-to.width;
+    return {width: own.width + part(w0, t, w0/2) + part(w1, 1-t, w1/2), bank: own.bank + part(start.bank-from.bank, t) + part(end.bank-to.bank, 1-t)};
+  }
+  return {width: start.width*(1-u) + end.width*u, bank: start.bank*(1-u) + end.bank*u};
+}
+
+/** A band with the width and bank that the road has on it as its own. Pure. */
+export const dressed = (plan: TrackShape, i: number, line: BandLine) => dressBand(line, t => crossSection(plan, i, t));
 
 /** Curves of the two pieces of a two-radius arc. The piece with the join keeps two radii. Null where a remaining piece turns too
  * little for the ratio of its tangents, which is only possible in a loop of two large circles. Pure. */
@@ -249,8 +292,15 @@ export function split(plan: Layout, i: number, t: number): Layout {
   const a = plan.nodes[i], b = plan.nodes[next(plan, i)];
   const shape: Curve = a.curve.kind === "corner" ? {kind: "arc", sweep: cornerTurn(a, a.curve.at, b)} : a.curve;
   let left: Curve = shape, end: Curve = shape;
-  if ("line" in section) [left, end] = cutBand(section.line, t);
-  else if ("join" in section && shape.kind === "arc" && shape.fit?.ends) {
+  const {width, bank} = crossSection(plan,i,t), id = plan.nextId;
+  let across: Partial<Knot> = {width: a.width || b.width ? width : undefined, bank}, span: Span | undefined;
+  if ("line" in section) {
+    const own = ownAt(plan, i, section.line, t), plain = Math.abs(own.width-width) < 1e-9 && Math.abs(own.bank-bank) < 1e-9;
+    // Where a change runs out the pieces keep what the road has there as their own.
+    [left, end] = cutBand(plain ? section.line : dressed(plan, i, section.line), t);
+    across = {};
+    span = plain ? a.span : undefined;
+  } else if ("join" in section && shape.kind === "arc" && shape.fit?.ends) {
     const parts = splitArc(section, t, shape.fit.ends);
     if (!parts) return split(plan, i, section.at);
     [left, end] = parts;
@@ -263,9 +313,8 @@ export function split(plan: Layout, i: number, t: number): Layout {
     left = {kind:"bezier", out: minus(ac,a), in: minus(mix(ac,cd,t),p)};
     end = {kind:"bezier", out: minus(mix(cd,db,t),p), in: minus(db,b)};
   }
-  const nodes = plan.nodes.slice(), id = plan.nextId;
-  const {width, bank} = crossSection(plan,i,t);
-  nodes.splice(i, 1, {...a, curve:left}, {...p, id, curve:end, width: a.width || b.width ? width : undefined, bank, edges: a.edges, ...a.structure && {structure: a.structure}});
+  const nodes = plan.nodes.slice(), given = span && {span};
+  nodes.splice(i, 1, {...without(a, "span"), curve:left, ...given}, {...p, id, curve:end, ...across, ...given, edges: a.edges, ...a.structure && {structure: a.structure}});
   const levels = plan.levels.map(k => k.node !== a.id ? k : k.t < t ?
     {...k, t: k.t/t} : {...k, node:id, t:(k.t-t)/(1-t)});
   return {...plan, nextId:id+1, nodes, levels};
@@ -299,7 +348,7 @@ export function remove(plan: Layout, i: number): Layout {
 }
 
 /** A copy of the point without one of its optional values. Pure. */
-export function without(node: Knot, key: "edges" | "gap" | "structure"): Knot {
+export function without(node: Knot, key: "edges" | "gap" | "span" | "structure"): Knot {
   const copy = {...node};
   delete copy[key];
   return copy;
@@ -322,6 +371,20 @@ export function tidy(plan: Layout): Layout {
   }
   const ids = new Set(nodes.map(p => p.id));
   return {...plan, nodes, levels: plan.levels.filter(k => ids.has(k.node)), datum: ids.has(plan.datum!) ? plan.datum : undefined};
+}
+
+/** Make a circuit of a route or the other way round. The last section of a circuit leads back to its start. As a band it is finished road,
+ * so the route keeps it and ends where it begins. Closed again, that is one point. Pure. */
+export function setClosed(plan: Layout, closed: boolean): Layout {
+  const {nodes} = plan, [first] = nodes, last = nodes.at(-1);
+  if (closed === plan.closed || !last) return {...plan, closed};
+  if (!closed) {
+    if (last.curve.kind !== "band" || last.gap) return tidy({...plan, closed});
+    const {x, y, width, bank} = first, id = plan.nextId, end: Knot = {id, x, y, ...width !== undefined && {width}, ...bank !== undefined && {bank}, curve: {kind: "auto"}};
+    return tidy({...plan, closed, nextId: id+1, nodes: [...nodes, end], levels: [...plan.levels, ...plan.levels.filter(k => k.node === first.id && !k.t).map(k => ({...k, node: id}))]});
+  }
+  const met = nodes.length > 1 && distance(first, last) < .01 && nodes.at(-2)!.curve.kind === "band";
+  return met ? {...plan, closed, nodes: nodes.slice(0, -1), levels: plan.levels.filter(k => k.node !== last.id)} : {...plan, closed};
 }
 
 /** Rotate the lap ordering, leaving all section IDs in place. Pure. */
@@ -349,7 +412,8 @@ function reversed(curve: Curve): Curve {
 export function reverse(plan: Layout): Layout {
   const nodes = plan.nodes.map((p, i) => {
     const before = plan.nodes[(i+plan.nodes.length-1)%plan.nodes.length];
-    return {...p, bank: p.bank && -p.bank, curve: reversed(before.curve), edges: mirrored(before.edges), structure: before.structure, gap: before.gap};
+    const span = before.span && {...before.span, ...before.span.bank !== undefined && {bank: -before.span.bank}};
+    return {...p, bank: p.bank && -p.bank, span, curve: reversed(before.curve), edges: mirrored(before.edges), structure: before.structure, gap: before.gap};
   }).reverse();
   if (isLap(plan)) nodes.unshift(nodes.pop()!);
   const levels = plan.levels.map(k => {

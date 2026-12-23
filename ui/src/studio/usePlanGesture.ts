@@ -33,6 +33,7 @@ export interface Space {
   scale: (p: Vec, h: number) => number; // pixels per metre there
   plan?: {camera: Camera; move: (v: Camera) => void}; // a drag of the ground moves the drawing
   land?: (e: Place) => Vec & {h: number} | null | undefined; // the terrain under the pointer, null beside it and undefined without one
+  ground?: (e: Place) => Vec | null; // finished land under the pointer, where new road is drawn onto it
   station?: (e: Place) => number | null; // the road under the pointer, where it is no SVG of its own
   rim?: (e: Place, index: number, side: Side) => number; // height of the strip under the pointer
 }
@@ -89,6 +90,8 @@ export function usePlanGesture(model: Studio, space: Space) {
     const s = space.station?.(e);
     return s == null ? null : sectionAt(road,Math.min(s,road.length));
   };
+  /** Where a new point goes: on finished land, or else on the level plane. */
+  const spot = (e: Place) => space.ground ? space.ground(e) : space.world(e,0);
   const nodeHeight = (i: number) => road.length ? elevation.at(road.sections[i]?.s ?? road.length).height : 0;
   /** What a press starts, and the height it happens at. */
   const intent = (e: PlanEvent): {action: Action; h: number} | null => {
@@ -110,8 +113,8 @@ export function usePlanGesture(model: Studio, space: Space) {
       return {action:{kind:"cut",...("point" in at ? {section:last ? at.point-1 : at.point,t:last ? 1 : 0} : at)},h};
     }
     if (tool === "freehand" && (node === undefined || +node === plan.nodes.length-1)) {
-      const p = space.world(e,0);
-      return p && {action:{kind:"sketch",stroke:[p],zoom:space.scale(p,0)},h:0};
+      const p = spot(e), h = p && model.onLand(add(plan,[p]),plan.nodes.length).levels.at(-1)?.h;
+      return p && {action:{kind:"sketch",stroke:[p],zoom:space.scale(p,space.ground && h || 0)},h:0};
     }
     if (handle === "out" || handle === "in") {
       const i = model.section, part = road.sections[i];
@@ -137,7 +140,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     if (current.current) return false;
     const wanted = intent(e);
     if (!wanted) return false;
-    const {action,h} = wanted, start = space.world(e,h);
+    const {action,h} = wanted, drawn = action.kind === "add" || action.kind === "sketch", start = drawn ? spot(e) : space.world(e,h);
     // Above the horizon there is only the camera to move.
     if (!start && action.kind !== "tap") return false;
     if (e.button === 1) e.preventDefault();
@@ -169,7 +172,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     }
     if (g.id !== e.pointerId) return;
     if (finish) current.current = null;
-    const screen = pixel(e,e.currentTarget), p = space.world(e,g.h);
+    const screen = pixel(e,e.currentTarget), p = g.kind === "sketch" ? spot(e) : space.world(e,g.h);
     if (distance(g.screen,screen) >= 3) g.moved = true;
     if (g.kind === "pan") {
       if (finish && !g.moved && (tool === "select" || tool === "move" || tool === "brush")) select(null);
@@ -178,13 +181,13 @@ export function usePlanGesture(model: Studio, space: Space) {
       if (p && distance(g.stroke.at(-1)!,p)*g.zoom >= (finish ? .01 : 2)) g.stroke.push(p);
       if (finish) {
         const draft = drawStroke(g.plan,g.stroke,g.zoom,model.smoothing);
-        if (draft !== g.plan && change(draft)) select({point:draft.nodes.length-1});
+        if (draft !== g.plan && change(model.onLand(draft,g.plan.nodes.length))) select({point:draft.nodes.length-1});
         setInk(null);
       } else setInk({stroke:[...g.stroke],zoom:g.zoom});
     } else if (g.kind === "brush") painter.move(e,g.press,g.moved,finish);
     else if (CLICKS.has(g.kind)) {
       if (!finish || g.moved) return;
-      if (g.kind === "add" && change(add(g.plan,[g.start]))) select({point:g.plan.nodes.length});
+      if (g.kind === "add" && change(model.onLand(add(g.plan,[g.start]),g.plan.nodes.length))) select({point:g.plan.nodes.length});
       if (g.kind === "cut") model.divide(g.section,g.t);
       if (g.kind === "tap") pick(g.at);
     } else if (g.moved) {
@@ -226,7 +229,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     const {node} = (e.target as SVGElement).dataset;
     // In 3D a right drag beside the points moves the camera.
     if (node === undefined && !space.plan || design) return;
-    if (node !== undefined && model.removable(+node)) change(erasePoint(plan,+node));
+    if (node !== undefined) change(erasePoint(plan,+node));
     select(null);
     setCursor(null);
   };

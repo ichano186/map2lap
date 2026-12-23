@@ -80,7 +80,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
   const marks: Placing = {place:p=>place(p,zoom),trail:points=>points.map(coords).join(" ")};
   const zoomBy = (factor:number) => move(zoomAt(camera,{x:cx,y:cy},size,factor));
   return <>
-    {(model.preview3D || model.showTerrain || model.imported) && <ErrorBoundary message="Preview unavailable">
+    {(model.preview3D || model.showTerrain) && <ErrorBoundary message="Preview unavailable">
       <StudioPreview model={model} planCamera={model.preview3D ? null : camera}/>
     </ErrorBoundary>}
     <div className={styles.overlay} hidden={model.preview3D}>
@@ -134,6 +134,6 @@ export function PlanView({model}: {model:Studio}) {
   const host = useRef<HTMLDivElement>(null);
   const size = useSize(host);
   return <div ref={host} className={styles.view}>
-    {size.width>0 && <Canvas key={model.imported ? "track-"+model.imported.layout.nodes[0].id : model.fit} model={model} size={size}/>}
+    {size.width>0 && <Canvas key={model.imported ? "track-"+model.imported.source.name+"/"+model.imported.road : model.fit} model={model} size={size}/>}
   </div>;
 }

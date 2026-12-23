@@ -18,7 +18,7 @@ export function dropLevel(plan: Layout, key: Level): Layout {
 const REACH = 60, SPREAD = 30;
 
 /** Heights and grades that the bands of a road bring along. Between two bands the road leads from one height to the other. */
-interface Base {s: number[]; h: number[]; inside: boolean[]; length: number; lap: boolean}
+interface Base {s: number[]; h: number[]; inside: boolean[]; length: number; lap: boolean; drawn?: Set<number>}
 const NO_BASE = {height: 0, grade: 0};
 const bases = new WeakMap<Route, Base | null>();
 function baseOf(road: Route, lap: boolean) {
@@ -35,20 +35,40 @@ function baseOf(road: Route, lap: boolean) {
   }
   return base;
 }
+/** The same road with the height marks beside its bands. There they do not change a given height but are the only ones. Pure. */
+function withMarks(base: Base, marks: {s: number; h: number}[]): Base {
+  const {s, h, inside, length, lap} = base, n = s.length;
+  const free = marks.filter(m => m.s >= 0 && m.s <= length && !(lap && m.s === length)).filter(m => {
+    let i = n-1;
+    while (i >= 0 && s[i] > m.s+1e-6) i--;
+    return !(i >= 0 && (inside[i] || m.s-s[i] < 1e-6)) && !(i+1 < n && s[i+1]-m.s < 1e-6);
+  });
+  if (!free.length) return base;
+  const all = [...s.map((at, i) => ({s: at, h: h[i], inside: inside[i], drawn: false})), ...free.map(m => ({s: m.s, h: m.h, inside: false, drawn: true}))]
+    .sort((a, b) => a.s-b.s);
+  return {s: all.map(p => p.s), h: all.map(p => p.h), inside: all.map(p => p.inside), length, lap,
+    drawn: new Set(all.flatMap((p, i) => p.drawn ? [i] : []))};
+}
 function baseAt(base: Base | null, at: number): {height: number; grade: number} {
   if (!base) return NO_BASE;
-  const {s, h, inside, length, lap} = base, n = s.length, rise = (i: number) => (h[i+1]-h[i])/(s[i+1]-s[i] || 1);
+  const {s, h, inside, length, lap, drawn} = base, n = s.length, rise = (i: number) => (h[i+1]-h[i])/(s[i+1]-s[i] || 1);
   let i = -1, hi = n;
   while (hi > i+1) { const mid = (i+hi) >> 1; if (s[mid] <= at) i = mid; else hi = mid; }
   if (i >= 0 && i < n-1 && inside[i]) return {height: h[i]+rise(i)*(at-s[i]), grade: rise(i)};
-  if (i === n-1 && at-s[i] < 1e-9) return {height: h[i], grade: inside[i-1] ? rise(i-1) : 0};
+  if (i === n-1 && !drawn?.has(i) && at-s[i] < 1e-9) return {height: h[i], grade: inside[i-1] ? rise(i-1) : 0};
   // Outside the bands: the end of the one before, and the start of the one behind.
   const a = i < 0 ? lap ? n-1 : -1 : i, b = i+1 < n ? i+1 : lap ? 0 : -1;
   if (a < 0 || b < 0) return {height: h[Math.max(a, b)], grade: 0};
   const from = i < 0 ? s[a]-length : s[a], to = i+1 < n ? s[b] : s[b]+length, span = to-from || 1, secant = (h[b]-h[a])/span;
   // No steeper at its ends than keeps the way in between free of further hills.
   const calm = (grade: number) => grade*secant <= 0 ? 0 : Math.sign(secant)*Math.min(Math.abs(grade), 3*Math.abs(secant));
-  const m = calm(a && inside[a-1] ? rise(a-1) : 0), k = calm(inside[b] ? rise(b) : 0), t = (at-from)/span;
+  // At a mark the road goes on in the same direction, and is level at a summit or dip.
+  const beside = (k: number, way: number) => {
+    const j = k+way, to = lap ? (j+n)%n : j;
+    return to < 0 || to >= n ? secant : (h[to]-h[k])/((s[to]-s[k]+(j < 0 ? -length : j >= n ? length : 0)) || 1);
+  };
+  const m = drawn?.has(a) ? slope(beside(a, -1), secant) : calm(a && inside[a-1] ? rise(a-1) : 0);
+  const k = drawn?.has(b) ? slope(secant, beside(b, 1)) : calm(inside[b] ? rise(b) : 0), t = (at-from)/span;
   const c = m+k-2*secant, d = 3*secant-2*m-k;
   return {height: h[a]+span*t*((c*t+d)*t+m), grade: (3*c*t+2*d)*t+m};
 }
@@ -94,7 +114,12 @@ function slope(a: number, b: number) {
 /** Elevation and instantaneous grade over horizontal travel, with a continuous seam for laps. On bands the marks change the heights
  * that the road has there. Pure. */
 export function profile(plan: TrackShape, road: Route) {
-  const own = baseOf(road, isLap(plan)), base = (s: number) => baseAt(own, s).height, wrapped = (s: number) => s > road.length ? s-road.length : s;
+  const given = baseOf(road, isLap(plan)), indices = new Map(plan.nodes.map((node, i) => [node.id, i]));
+  const own = given && withMarks(given, plan.levels.flatMap(mark => {
+    const part = road.sections[indices.get(mark.node)!];
+    return !part && mark.t ? [] : [{s: part ? station(part, mark.t) : road.length, h: mark.h}];
+  }));
+  const base = (s: number) => baseAt(own, s).height, wrapped = (s: number) => s > road.length ? s-road.length : s;
   const marks = heightKeys(plan, road, own);
   const keys = own ? fading(marks.map(k => ({...k, h:k.h-base(wrapped(k.s))}))) : marks;
   const secants = keys.slice(1).map((b, i) => (b.h - keys[i].h) / (b.s - keys[i].s || 1));

@@ -1,7 +1,7 @@
 import {useRef, type ReactNode} from "react";
 import {Seg} from "../components/Seg";
 import {OptionSwitch} from "../components/OptionSwitch";
-import {add, applyCurve, blank, reverse} from "./layout";
+import {add, applyCurve, blank, reverse, setClosed, setRoadWidth} from "./layout";
 import {WIDTH} from "./project";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
@@ -193,36 +193,33 @@ function TerrainControls({model}:{model:Studio}) {
 
 function TrackGroup({model}: {model:Studio}) {
   const {plan,change,select} = model;
-  // The track's built geometry has a direction, an end and a width of its own.
-  const built = !!model.imported;
   const close = (closed:boolean) => {
     if (closed===plan.closed) return;
-    if (change({...plan,closed}) && closed) model.setTool("select");
+    if (change(setClosed(plan,closed)) && closed) model.setTool("select");
     select(null);
   };
   return <Group title="Track" label="Track">
     <div className={styles.picker}>
-      <Pick name="Route" on={!plan.closed} title="A road from start to finish" disabled={built} onClick={()=>close(false)}/>
-      <Pick name="Circuit" on={plan.closed} title="A closed lap" disabled={built} onClick={()=>close(true)}/>
-      <Pick name="Reverse" icon={<Icon name="reverse" size={16}/>} title="Reverse driving direction" disabled={built || plan.nodes.length<2}
+      <Pick name="Route" on={!plan.closed} title="A road from start to finish" onClick={()=>close(false)}/>
+      <Pick name="Circuit" on={plan.closed} title="A closed lap" onClick={()=>close(true)}/>
+      <Pick name="Reverse" icon={<Icon name="reverse" size={16}/>} title="Reverse driving direction" disabled={!model.road.length}
         onClick={()=>{change(reverse(plan));select(null);}}/>
     </div>
-    <fieldset disabled={built} className={styles.fields}>
+    <div className={styles.fields}>
       <div className={styles.row}>Road width <span className={styles.metrics}>Whole track</span>
-        <NumberBox label="Road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m" set={width => change({...plan,width})}/>
+        <NumberBox label="Road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m" set={width => change(setRoadWidth(plan,width))}/>
       </div>
       <Slider label="Adjust road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5}
-        set={(width,live) => change({...plan,width},live)}/>
-    </fieldset>
+        set={(width,live) => change(setRoadWidth(plan,width),live)}/>
+    </div>
   </Group>;
 }
 
 /** What can be done with the road, whatever is selected. */
 function DrawGroup({model}: {model:Studio}) {
   const {plan,tool} = model;
-  // New road would need new ground around it, which an opened track does not have.
-  const empty = !plan.nodes.length, built = !!model.imported;
-  const off = (value:Tool) => value==="cut" ? !model.road.length : built && (value==="points" || value==="freehand");
+  const empty = !plan.nodes.length;
+  const off = (value:Tool) => value==="cut" ? !model.road.length : model.reading && (value==="points" || value==="freehand");
   const take = (value:Tool) => {
     if (off(value)) return;
     // The same key or button puts a tool down again.
@@ -232,18 +229,18 @@ function DrawGroup({model}: {model:Studio}) {
   useShortcuts(model.active,{...Object.fromEntries(tools.map(([value,,key])=>[key.toLowerCase(),()=>take(value)])),j:model.canMerge && model.join});
   return <Group title="Draw" label="Draw">
     <div className={styles.picker}>
-      {tools.map(([value,name,key,hint]) => <Pick key={value} name={name} icon={<Icon name={value} size={16}/>} shortcut={key} title={built && off(value) ? "New road cannot be added to an opened track" : hint}
+      {tools.map(([value,name,key,hint]) => <Pick key={value} name={name} icon={<Icon name={value} size={16}/>} shortcut={key} title={hint}
         on={tool===value} disabled={off(value)} onClick={()=>take(value)}/>)}
       <Pick name="Merge" icon={<Icon name="merge" size={16}/>} shortcut="J" disabled={!model.canMerge} onClick={model.join}
         title="Join the selected section with the next one, or close a gap"/>
       <Pick name="Delete" icon={<Icon name="trash" size={16}/>} shortcut="X" disabled={!model.erasable} onClick={model.erase}
         title="Delete the selected section or point"/>
     </div>
-    <fieldset disabled={built} className={styles.stack} title="Simplifies the next Freehand line when you release the mouse">
+    <div className={styles.stack} title="Simplifies the next Freehand line when you release the mouse">
       <div className={styles.row}>Freehand smoothing <span className={styles.metrics}>{model.smoothing}</span></div>
       <Slider label="Freehand smoothing" value={model.smoothing} min={1} max={16} set={model.setSmoothing}/>
       <div className={styles.ends}><span>Every wiggle</span><span>Fewer points</span></div>
-    </fieldset>
+    </div>
     <p className={styles.note}>{tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points." :
       tool === "cut" ? "Click the road to cut it into sections. Then delete a piece with X, or join pieces again with J." :
       tool === "points" ? "Click to place points. Press Esc when you are done." :
@@ -267,7 +264,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div className={styles.row}>
       <Seg choices={workspaces} value={model.design ? "design" : "layout"} className={styles.steps}
         tabs={{label:"Track Studio tools",buttonPrefix:"studio-tab-",panelPrefix:"studio-tools-"}}
-        disabledChoice={model.road.length && !model.imported ? undefined : "design"}
+        disabledChoice={model.road.length ? undefined : "design"}
         onChoose={step=>model.switchMode(step==="design")}/>
       <button className={styles.icon} aria-label="New layout" title="New layout" onClick={() => replace(blank())}><Icon name="new"/></button>
       <button className={styles.icon} aria-label="Open layout" title="Open layout" onClick={() => file.current?.click()}><Icon name="open"/></button>

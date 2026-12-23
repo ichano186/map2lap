@@ -23,12 +23,13 @@ function steps(a:Row,b:Row) {
   return Math.max(1,Math.ceil(Math.hypot(ds,b.h-a.h)/(fine ? FINE_PITCH : PITCH)-1e-8));
 }
 
-/** A compact grid only for the asphalt. Retain every guide row, even on an oversized import. Pure. */
-export function pavement(surface:Ribbon,extraBudget=Infinity) {
+/** A compact grid only for the asphalt. Retain every guide row, even on an oversized import. coarse: pieces between two rows that need no more
+ * than these. Pure. */
+export function pavement(surface:Ribbon,extraBudget=Infinity,coarse?:(a:Row,b:Row)=>boolean) {
   const {plan,road,parts}=surface, elevation=profile(plan,road);
   let extra=0;
   const counts=parts.map(({rows})=>rows.map((row,j)=>{
-    const n=j ? steps(rows[j-1],row) : 1;
+    const n=j && !coarse?.(rows[j-1],row) ? steps(rows[j-1],row) : 1;
     extra+=n-1;
     return n;
   }));
@@ -115,8 +116,8 @@ function courseNormals(position:Float32Array, ends:number[], closed:boolean) {
 }
 
 /** The shared road surface in metres. Only the interactive view may limit its extra rows. Pure. */
-export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT) {
-  const {position,stations,ends}=pavement(surface,extraBudget);
+export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT,coarse?:(a:Row,b:Row)=>boolean) {
+  const {position,stations,ends}=pavement(surface,extraBudget,coarse);
   const columns=STRIPS+1, size=stations.length;
   const uv=new Float32Array(size*columns*2);
   const indices=new Uint32Array((size-ends.length)*STRIPS*6);

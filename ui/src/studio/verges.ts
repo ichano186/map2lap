@@ -182,8 +182,9 @@ function deckWall(draw:Draw,barriers:boolean) {
 }
 
 /** Reuse the terrain's original sand, ice or meadow scan. The working apron
- * and every runoff have their own physical material, with no grass beneath. Pure. */
-export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) {
+ * and every runoff have their own physical material, with no grass beneath. land: the shaped ground at the outer edge, for the foot of a wall. Finished
+ * land meets the edge itself. Pure. */
+export function vergeMeshes(plan:VergePlan,land?:Float32Array,skin?:TerrainSkin) {
   const {world,auto}=plan,meshes:Shell[]=[];
   for (const side of [0,1]) {
     const rows=plan.rows.filter(r=>r.side===side),built=rows.some(r=>r.bridge || r.tunnel);
@@ -233,7 +234,7 @@ export function vergeMeshes(plan:VergePlan,land:Float32Array,skin?:TerrainSkin) 
       const level=!auto ? 0 : world==="morocco" ? .26 : world==="favelas" ? rules.kerb : 0;
       const wall=world+"_masonry";
       const top:Vertex=r=>atRow(r,r.outer,level*r.lift);
-      const foot:Vertex=(r,i)=>({...top(r,i),h:land[3*(2*i+side)+1]});
+      const foot:Vertex=(r,i)=>({...top(r,i),h:land ? land[3*(2*i+side)+1] : atRow(r,r.outer).h});
       draw("retaining",{name:wall,texture:wall,normalMap:wall+"_nm"},top,foot,
         (r,p)=>[r.s/rules.masonry,-p.h/rules.masonry],undefined,a=>!a.bridge && !a.tunnel);
     }

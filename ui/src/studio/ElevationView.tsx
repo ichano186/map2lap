@@ -32,7 +32,7 @@ function Chart({model}: {model: Studio}) {
   const scale = model.showHeights ? model.heightScale : null;
   const drag = useRef<Drag | null>(null);
   const [frozen,setFrozen] = useState<ReturnType<typeof range> | null>(null);
-  const {min,max,step} = frozen ?? range(elevation.extremes,!!model.imported);
+  const {min,max,step} = frozen ?? range(elevation.extremes,!!model.land);
   const left = width>380 ? 54 : 38, top = 10;
   const w = Math.max(1,width-left-25), h = Math.max(1,height-top-26);
   const x = (s:number) => left + w*s/(road.length||1);

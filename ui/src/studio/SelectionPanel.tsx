@@ -4,8 +4,7 @@ import {setStructure} from "./bridges";
 import {cornerInfo, CORNER_RADIUS, makeCorner, setCornerRadius} from "./corners";
 import {fitArc, twoRadii} from "./arcs";
 import {curveAt, PHI} from "./curves";
-import {applyCurve, crossSection, movePoint, next, patchPoint, patchSection, pointNumber, type Layout} from "./layout";
-import {steepest} from "./grades";
+import {applyCurve, crossSection,sectionAtPoint, movePoint, next, patchPoint, patchSection, type Layout} from "./layout";
 import {edgeOf, EDGE_WIDTH, setEdge, SHOULDER_WIDTH, type Edge} from "./edges";
 import {BANK, CORNER, WIDTH} from "./project";
 import {edgeShoulder, edgeWidth, edgeWorld} from "./roadEdges";
@@ -16,7 +15,7 @@ import {FIRST_BANK, Pick, Reset, Shape, shapes, switches} from "./StudioPanel";
 import {NumberBox} from "./StudioFields";
 import {Icon} from "./StudioIcons";
 import {canReshape, reshape, toCorner, toCurve} from "./useShapeKeys";
-import {metres, type Studio} from "./useStudio";
+import {type Studio} from "./useStudio";
 import styles from "./SelectionPanel.module.css";
 
 const sides = [["left","Left"],["right","Right"],["both","Both"]] as const;
@@ -36,10 +35,9 @@ const Field = ({name,off,title,children}: {name:string; off?:boolean; title?:str
   <fieldset className={styles.field} disabled={off} title={title}><span>{name}</span>{children}</fieldset>;
 
 function Road({model,on}: {model:Studio; on:boolean}) {
-  const built = !!model.imported;
   const {plan,section:i,selectedNode:point,change} = model, p = plan.nodes[point];
-  const {width,bank} = !on ? {width:plan.width,bank:0} : p ? {width:p.width ?? plan.width,bank:p.bank ?? 0} : crossSection(plan,i,.5);
-  const own = on && (p ? p.width!==undefined : [i,next(plan,i)].some(k=>plan.nodes[k].width!==undefined));
+  const {width,bank} = !on ? {width:plan.width,bank:0} : p ? sectionAtPoint(plan,point) : crossSection(plan,i,.5);
+  const own = on && (p ? p.width!==undefined : plan.nodes[i].span?.width!==undefined || [i,next(plan,i)].some(k=>plan.nodes[k].width!==undefined));
   const patch = (value:{width?:number; bank?:number}) => change(p ? patchPoint(plan,point,value) : patchSection(plan,i,value));
   const raise = (way:number) => patch({bank:Math.sign(bank)===way ? 0 : way*(Math.abs(bank) || FIRST_BANK)});
   return <Block title="Road" off={!on}>
@@ -51,7 +49,7 @@ function Road({model,on}: {model:Studio; on:boolean}) {
         <Pick name="Left up" on={bank>0} title="The left side is higher. Click again for a level road" onClick={()=>raise(1)}/>
         <Pick name="Right up" on={bank<0} title="The right side is higher. Click again for a level road" onClick={()=>raise(-1)}/></div>
       <NumberBox label="Bank angle" value={Math.abs(bank)} min={0} max={BANK} suffix="°" set={v=>patch({bank:(Math.sign(bank) || 1)*v || 0})}/></div>
-    <fieldset className={styles.thirds} disabled={!!p || built} title={p ? "For a section" : built ? "An opened track keeps its bridges and tunnels" : undefined}>
+    <fieldset className={styles.thirds} disabled={!!p} title={p ? "For a section" : undefined}>
       {structures.map(([value,name,hint])=><Pick key={value} name={name} title={hint} on={on && !p && (plan.nodes[i].structure ?? "ground")===value}
         onClick={()=>change(setStructure(plan,i,value==="ground" ? undefined : value))}/>)}
     </fieldset>
@@ -118,7 +116,7 @@ function PointShape({model}: {model:Studio}) {
 
 function Edges({model}: {model:Studio}) {
   const {plan,section:i,selectedNode,edgeSide:side,change} = model, world = edgeWorld(plan.fastDesign);
-  const on = !model.imported && i>=0 && !!plan.nodes[i] && !plan.nodes[i].gap && (selectedNode<0 || plan.nodes[selectedNode].curve.kind==="corner");
+  const on = i>=0 && !!plan.nodes[i] && !plan.nodes[i].gap && (selectedNode<0 || plan.nodes[selectedNode].curve.kind==="corner");
   const {left={},right={}} = on ? plan.nodes[i].edges ?? {} : {}, edge = on ? edgeOf(plan,i,side) : {};
   const mixed = (key:keyof Edge) => side==="both" && left[key]!==right[key];
   const entered = (key:keyof Edge) => side!=="right" && left[key]!==undefined || side!=="left" && right[key]!==undefined;
@@ -151,7 +149,7 @@ function Edges({model}: {model:Studio}) {
 /** Everything about the selected section or point: its values and the fields that change them. Without a selection the values are those of
  * the whole track, and the fields of a section stay, off. */
 export function SelectionPanel({model,collapse}: {model:Studio; collapse:()=>void}) {
-  const {plan,road,surface,section,selectedNode:point,level,select} = model, n = road.sections.length;
+  const {plan,road,section,selectedNode:point,level,select} = model, n = road.sections.length;
   const onPoint = !level && point>=0, on = onPoint || !level && section>=0 && !plan.nodes[section].gap;
   const {title,rows} = selectionInfo(model), value = (name:string) => rows.find(([label])=>label===name)?.[1] ?? "–";
   const step = (delta:number) => {
@@ -162,8 +160,7 @@ export function SelectionPanel({model,collapse}: {model:Studio; collapse:()=>voi
     select({section:k,t:.5});
   };
   const facts = onPoint ? ["Position","Grade",value("Turn")==="–" ? "Kink" : "Turn"] : ["Length","Turn","Position","Height","Max climb","Max descent"];
-  const free = !level && point<0 && section<0, top = steepest(surface);
-  const length = surface.parts.reduce((sum,{gap,rows})=>gap ? sum : sum+rows.at(-1)!.s-rows[0].s,0);
+  const free = !level && point<0 && section<0;
   return <aside aria-label="Selection" className={styles.panel}>
     <div className={styles.title}><h2>{level ? "Height mark" : free ? "Whole track" : title}</h2>
       <button type="button" className={styles.icon} title="Previous" aria-label="Previous" disabled={!n} onClick={()=>step(-1)}><Icon name="left"/></button>
@@ -174,9 +171,5 @@ export function SelectionPanel({model,collapse}: {model:Studio; collapse:()=>voi
     <Road model={model} on={on}/>
     {onPoint ? <PointShape key="point" model={model}/> : <SectionShape key="section" model={model} on={on}/>}
     <Edges model={model}/>
-    <section className={styles.block+" "+styles.track} aria-label="Track statistics"><h3>Whole track</h3>
-      <Tiles rows={[["Length",metres(length)],["Sections",String(n-model.missing.length)],["Points",String(pointNumber(plan,plan.nodes.length)-1)]]}/>
-      <button type="button" className={styles.jump} title="Show the steepest place" disabled={!top} onClick={()=>model.show(top!.s)}>
-        Max grade {(Math.abs(top?.grade ?? 0)*100).toFixed(1)}%<Icon name="location" size={14}/></button></section>
   </aside>;
 }

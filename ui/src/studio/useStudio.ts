@@ -8,15 +8,15 @@ import type {Sides} from "./edges";
 import {edgeStrips} from "./roadEdges";
 import {holdLevel} from "./grades";
 import {problems} from "./joints";
-import {blank, cornerOf, count, isLap, trace, type Layout, type Level} from "./layout";
+import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type OpenedLand} from "./layout";
 import {ribbon} from "./road";
-import {installedTrack} from "./import/files";
-import {ImportedTrack, ownsPoint} from "./import/track";
+import {drawingOf,installedTrack} from "./import/files";
+import {ImportedTrack} from "./import/track";
 import {reanchor} from "./brush/strokes";
 import {useBrush} from "./brush/useBrush";
 import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
-import {terrainFor} from "./landscape";
+import {openedLand, terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
 
@@ -27,17 +27,6 @@ const restingTool = (plan: Layout): Tool => plan.nodes.length ? "select" : "poin
 export const metres = (length: number) => length < 1000 ? Math.round(length)+" m" : (length/1000).toFixed(2)+" km";
 export function notice(title: string, message: string) {
   toasts.post({id:"studio", title, message, tone:"warning", duration:BRIEF_TOAST_MS});
-}
-
-/** The installed track that the local draft was opened from. first: its first point number, which finds that track's points again.
- * road: tells whether the track was built again since. */
-const OPENED_KEY="map2lap.studio.track";
-interface Opened {name:string; first:number; road:string}
-function openedBefore():Opened|null {
-  try {
-    const {name,first,road}=JSON.parse(localStorage.getItem(OPENED_KEY) ?? "null") ?? {};
-    return typeof name==="string" && Number.isSafeInteger(first) && typeof road==="string" ? {name,first,road} : null;
-  } catch { return null; }
 }
 
 /** Read the last local draft. Leave an unreadable draft intact until the first intentional edit. */
@@ -96,7 +85,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const [design3D,setDesign3D]=useState(true);
   const [night,setNight]=useState(false);
   const [designHeights,setDesignHeights]=useState(false);
-  const [terrainVisible,setTerrainVisible]=useState(!!(initial.plan.terrain || initial.plan.fastDesign));
+  const [terrainVisible,setTerrainVisible]=useState(!!(initial.plan.terrain || initial.plan.fastDesign || initial.plan.land));
   const [imported,setImported]=useState<ImportedTrack|null>(null);
   const [fit, fitView] = useReducer((n: number) => n+1, 0);
   const lastSaved = useRef(initial.plan);
@@ -110,15 +99,13 @@ export function useStudio(active: boolean,controls:Controls) {
   const surface = useMemo(() => ribbon(shape, road, elevation), [shape, road, elevation]);
   const issues = useMemo(() => problems(shape, road, surface), [shape, road, surface]);
   const strips = useMemo(() => edgeStrips(surface, plan.fastDesign), [surface, plan.fastDesign]);
-  // Undoing past the import, or starting another drawing, leaves none of its points.
-  const linked=imported?.owns(plan) ? imported : null;
-  // An opened track keeps its own ground and scenery.
-  const design=designMode && !!road.length && !linked;
+  // The finished land under the drawing, and the same as soon as it is read. A generated landscape takes its place.
+  const land=openedLand(plan), linked=land && imported?.owns(plan) ? imported : null;
+  const design=designMode && !!road.length;
   const preview3D=design ? design3D : layoutView==="3d";
   const missing = useMemo(() => gaps(shape), [shape]);
-  const shortened = useMemo(() => !!linked?.shortened({plan:shape,road,elevation}), [linked,shape,road,elevation]);
   const setPreview3D=(on:boolean)=>design ? setDesign3D(on) : setLayoutView(on ? "3d" : "plan");
-  const showTerrain=!!road.length && !linked && (design || terrainVisible);
+  const showTerrain=!!road.length && (design || terrainVisible);
   const terrain=terrainFor(plan);
   const showHeights=design ? designHeights : heightMode==="on";
   const showGrid=gridMode==="on" && !showTerrain;
@@ -206,47 +193,52 @@ export function useStudio(active: boolean,controls:Controls) {
     }
   };
   /** Read an installed track, or null when it failed or another one was asked for since.
-   * before: the draft already holds the points of that earlier opening. */
-  const asked=useRef(0);
-  const readTrack = async (name:string,before?:Opened) => {
+   * before: the land that a drawing already has. */
+  const asked=useRef(0), [reading,setReading]=useState(false);
+  const readTrack = async (name:string,before?:OpenedLand):Promise<{track:ImportedTrack|null;layout:Layout}|null> => {
     const id="studio-import", mine=++asked.current;
     toasts.post({id,tone:"info",title:"Opening track",message:"Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
+    setReading(true);
     try {
-      const track=await ImportedTrack.open(await installedTrack(name),before?.first);
+      const source=await installedTrack(name), drawn=before ? null : await drawingOf(source), track=drawn ? null : await ImportedTrack.open(source);
       if (mine!==asked.current) return null;
-      if (before && before.road!==track.road) {
+      if (before && before.road!==track?.road) {
         throw new Error("It was built again since this layout was opened. Open it from My tracks to start from the new road.");
       }
       toasts.remove(id);
-      return track;
+      return {track,layout:drawn ?? track!.layout};
     } catch (error) {
-      if (mine===asked.current) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read."});
+      if (mine===asked.current) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
+        action:{label:"Try again",run:()=>void (before ? bring(before) : openTrack(name))}});
       return null;
+    } finally {
+      if (mine===asked.current) setReading(false);
     }
   };
-  /** The track's road becomes the layout; undo returns to the drawing before it. */
+  /** The track becomes the layout; undo returns to the drawing before it. */
   const openTrack = async (name:string) => {
-    const track=await readTrack(name);
-    if (!track) return;
-    const opened:Opened={name,first:track.layout.nodes[0].id,road:track.road};
-    setImported(track);
-    replace(track.layout);
+    const opened=await readTrack(name);
+    if (!opened) return;
+    setImported(opened.track);
+    replace(opened.layout);
+    setTerrainVisible(true);
     setLayoutView("3d");
-    try { localStorage.setItem(OPENED_KEY,JSON.stringify(opened)); }
-    catch { /* The storage notice of the draft says so. */ }
   };
-  // After a reload the draft still has the track's points. Bring the track itself back too.
-  const kept=useEffectEvent(()=>{
-    const before=openedBefore();
-    return before && ownsPoint(before.first,plan) ? readTrack(before.name,before) : null;
-  });
-  useEffect(()=>{ void kept()?.then(track=>{ if (track) setImported(track); }); },[]);
+  // A draft after a reload, a layout file and an undone drawing name their land. Bring it back too.
+  const bring=async (own:OpenedLand)=>{ const opened=await readTrack(own.track,own); if (opened) setImported(opened.track); };
+  const fetchLand=useEffectEvent((track:string,road:string)=>{ if (!imported?.owns({land:{track,road}})) void bring({track,road}); });
+  const {track:landTrack,road:landRoad}=land ?? {};
+  useEffect(()=>{
+    if (landTrack && landRoad) fetchLand(landTrack,landRoad);
+  },[landTrack,landRoad]);
+  /** New points on finished land take its height, as a road through a real place does. from: the first new one. */
+  const onLand = (draft:Layout,from:number) => {
+    if (!linked || draft.nodes.length<=from) return draft;
+    const heights=linked.heightsAt(draft.nodes.slice(from),road.length ? elevation.at(road.length).height : 1e4);
+    return heights.reduce((next:Layout,h,k)=>h===null ? next : setLevel(next,from+k,0,h),draft);
+  };
   // Design only shows the selection. Nothing of the layout is deleted from there.
-  // An opened track is bound to its road, so a piece of it always stays. A point between two pieces only joins them.
-  const pieces = road.sections.length-missing.length;
-  const removable = (i: number) => !linked || pieces > 1 || (plan.closed ? plan.nodes.length > 1 : i > 0 && i < road.sections.length);
-  const erasable = !!level || brush.selected >= 0 || !design && (selectedNode >= 0 ? removable(selectedNode) :
-    section >= 0 && !plan.nodes[section].gap && (!linked || pieces > 1));
+  const erasable = !!level || brush.selected >= 0 || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
   const erase = () => {
     if (!erasable) return;
     if (brush.selected >= 0) brush.remove();
@@ -318,9 +310,9 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {imported:linked, shortened, openTrack, brush, plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {imported:linked, land, reading, onLand, openTrack, brush, plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
-    canRedo:!!timeline.future.length, replace, save, open, erase, erasable, removable, divide, join, canMerge, raise, show, closed:isLap(plan)};
+    canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, show, closed:isLap(plan)};
 }
 export type Studio = ReturnType<typeof useStudio>;

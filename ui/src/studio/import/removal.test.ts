@@ -1,9 +1,10 @@
 import {expect,test} from "bun:test";
-import {trace,type Layout} from "../layout";
+import {setClosed,trace,type Layout} from "../layout";
 import {profile} from "../profile";
 import {cut,drop} from "../cut";
 import {frameOf,missing,moved,type Course} from "./deform";
-import {removeRoad,type Part} from "./removal";
+import {removeRoad} from "./removal";
+import type {Part} from "./cutting";
 import type {MappedRoad} from "./roads";
 
 const UV=.96875/256;
@@ -108,6 +109,10 @@ test("a circuit opened by a removed piece keeps all of its other road, wherever 
   const n=200, r=100, step=2*r*Math.sin(Math.PI/n);
   const rows=Array.from({length:n+1},(_,i)=>[r*Math.cos(i*2*Math.PI/n),r*Math.sin(i*2*Math.PI/n),50,i*step] as const);
   const lap:Layout={version:1,name:"lap",closed:true,width:8,nextId:2,levels:[],nodes:[{id:1,x:r,y:0,curve:{kind:"band",rows,ends:[{x:0,y:1},{x:0,y:1}]}}]};
+  // As a route it keeps all of its road, and it closes to the same lap again.
+  const route=setClosed(lap,false);
+  expect(trace(route).length).toBeCloseTo(trace(lap).length,3);
+  expect(setClosed(route,true)).toEqual({...lap,nextId:route.nextId});
   const ring=frameOf(course(lap)), three=cut(cut(lap,0,.25)!,1,1/3)!, open=drop(three,1);
   expect(open.closed).toBe(false);
   expect(missing(ring,course(lap))).toEqual([]);

@@ -30,9 +30,9 @@ function carriesOn(tunnel: boolean[], [from, to]: [number, number], count: numbe
 
 /** The openings in the ground at the ends of every tunnel. A height field has no upright faces, so the tube stands in the open until
  * the bank beside it reaches its roof. A tunnel too short for that has no ground on top. `rows` names the caps of the road that a
- * mouth replaces. Pure. */
+ * mouth replaces, and `openings` holds the left and right corners of each one in turn along the road. Pure. */
 export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {open, before, after}: Ends) {
-  const edges: ReturnType<typeof link>[] = [], corners: GroundPoint[] = [], rows: number[] = [], last = guide.length-1;
+  const edges: ReturnType<typeof link>[] = [], corners: GroundPoint[] = [], openings: GroundPoint[][] = [], rows: number[] = [], last = guide.length-1;
   for (const run of bridgeRuns(tunnel, guide.length)) {
     const [from, to] = run, a = guide[from].s, b = guide[to].s, on = carriesOn(tunnel, run, guide.length, open);
     const rise = (s: number) => Math.min(TUBE-LIP, on.first ? Infinity : (s-a)/BANK_RUN, on.last ? Infinity : (b-s)/BANK_RUN);
@@ -51,6 +51,7 @@ export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {
     const cut = (s0: number, s1: number) => {
       const stations = [s0, ...guide.slice(from, to+1).map(r => r.s).filter(s => s > s0 && s < s1), s1], pairs = stations.map(pair);
       corners.push(...pairs.flat());
+      openings.push(pairs.flat());
       // Walk both sides like the road, with the opening to the right.
       for (let i = 1; i < pairs.length; i++) edges.push(link(pairs[i-1][0], pairs[i][0]), link(pairs[i][1], pairs[i-1][1]));
       const [l, r] = pairs[0], [m, n] = pairs.at(-1)!;
@@ -65,11 +66,11 @@ export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {
       if (!on.last) cut(Math.max(a, b-MOUTH), b);
     }
   }
-  return {edges: edges.filter(e => e.length2 > 0), corners, rows};
+  return {edges: edges.filter(e => e.length2 > 0), corners, rows, openings};
 }
 
 /** Lining, portals and lamps of every tunnel. The road and its shoulders are the floor. Pure. */
-export function tunnelShells({guide, verges, tunnel, open}: TerrainSites): Shell[] {
+export function tunnelShells({guide, verges, tunnel, open}: Pick<TerrainSites, "guide" | "verges" | "tunnel" | "open">): Shell[] {
   if (!tunnel || !verges) return [];
   const lining = facets(), portals = facets(), lamps = facets({name: "Tunnel lamp", colour: [1, .96, .86, 1], emissive: [1.7, 1.6, 1.35]});
   const lights: number[][] = [];

@@ -3,7 +3,7 @@ import {cornerInfo} from "./corners";
 import {angle, curveAt, station, type Section} from "./curves";
 import {heightText} from "./heightMap";
 import {jointAngle} from "./joints";
-import {cornerTurn, crossSection, pointNumber} from "./layout";
+import {cornerTurn, crossSection, sectionAtPoint, pointNumber} from "./layout";
 import {metres, type Studio} from "./useStudio";
 
 type Rows = [label: string, value: string][];
@@ -50,13 +50,13 @@ export function selectionInfo({plan, road, surface, elevation, selectedNode: poi
       ["Steepest before", k < 0 ? NONE : steep(k-1)], ["Steepest after", k < 0 ? NONE : steep(k)]]};
   }
   if (point >= 0) {
-    const node = plan.nodes[point], corner = cornerInfo(plan, point), s = road.sections[point]?.s ?? road.length;
+    const corner = cornerInfo(plan, point), s = road.sections[point]?.s ?? road.length;
     const here = road.length ? elevation.at(s) : {height: 0, grade: 0}, kink = Math.abs(jointAngle(plan, point, road));
     const {curve} = plan.nodes[corner?.index ?? point];
     const bend: Rows = corner && curve.kind === "corner" ? [["Inside radius", Number(corner.radius.toFixed(1))+" m"],
       ["Turn", turnText(cornerTurn(corner.a, curve.at, corner.b))]] : [["Kink", kink > 1 ? Math.round(kink)+"°" : NONE]];
     return {title: (corner ? "Corner " : "Point ")+pointNumber(plan, point), rows: [["Position", metres(s)], ...bend,
-      ["Height", heightText(here.height)], ["Grade", gradeText(here.grade)], ["Width", width(node.width ?? plan.width)], ["Bank", lean(node.bank ?? 0)]]};
+      ["Height", heightText(here.height)], ["Grade", gradeText(here.grade)], ["Width", width(sectionAtPoint(plan, point).width)], ["Bank", lean(sectionAtPoint(plan, point).bank)]]};
   }
   const part = road.sections[section], strip = surface.parts[section];
   const rows = (values: string[]): Rows =>
@@ -80,11 +80,12 @@ export function trackInfo({surface}: Pick<Studio, "plan" | "surface">): Rows {
     const [low, high] = [Math.min(...values), Math.max(...values)].map(v => Number(v.toFixed(digits)));
     return (low === high ? "" : low+" – ")+high+" m";
   };
-  const labels = ["Length", "Tightest bend", "Width", "Height", "Max climb", "Max descent"];
+  const labels = ["Length", "Sections", "Tightest bend", "Width", "Height", "Climb / descent"];
   if (!rows.length) return labels.map(label => [label, NONE]);
   const radius = Math.min(...parts.map(part => part.radius)), grades = rows.map(row => row.grade);
   const widths = rows.map(({left, right}) => Math.hypot(left.x-right.x, left.y-right.y));
-  const values = [metres(parts.reduce((sum, part) => sum+part.rows.at(-1)!.s-part.rows[0].s, 0)), radius > 1e5 ? "Straight" : metres(radius),
-    range(widths, 1), range(rows.map(row => row.h), 1), gradeText(Math.max(0, ...grades)), gradeText(Math.min(0, ...grades))];
+  const values = [metres(parts.reduce((sum, part) => sum+part.rows.at(-1)!.s-part.rows[0].s, 0)), String(parts.length), radius > 1e5 ? "Straight" : metres(radius),
+    range(widths, 1), range(rows.map(row => row.h), 1),
+    gradeText(Math.max(0, ...grades)).replace("%", "")+" / "+gradeText(Math.min(0, ...grades))];
   return labels.map((label, i) => [label, values[i]]);
 }

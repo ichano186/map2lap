@@ -1,7 +1,7 @@
 """The files that an installed track hands on when Track Studio exports it as a new track.
 
 The installed original vouches for every script and setting: the browser may only send back the same bytes. In the lists that
-place things, only the places may differ."""
+place things, only the places may differ, and what stood where road was built may be missing."""
 import json
 import math
 from pathlib import Path
@@ -45,12 +45,18 @@ def original(ac, project, replaced):
 
 
 def _rows(script):
-    """A placement script without its places, and these. Pure."""
+    """A placement script without what it places, that without its places, and these. Pure."""
     head, separator, loader = script.removeprefix(ROWS).partition("\n]]\n")
     if not script.startswith(ROWS) or not separator:
-        return script, []
+        return script, [], []
     rows = [line.split() for line in head.splitlines()]
-    return ([row[:PLACE.start] + row[PLACE.stop:] for row in rows], loader), [row[PLACE] for row in rows]
+    return loader, [row[:PLACE.start] + row[PLACE.stop:] for row in rows], [row[PLACE] for row in rows]
+
+
+def _trees(text):
+    """The same of a TreeFX list. Pure."""
+    lines = text.splitlines()
+    return [line for line in lines if not POS.search(line)], [POS.sub("pos", line) for line in lines if POS.search(line)], POS.findall(text)
 
 
 def _taken(entries, key):
@@ -59,22 +65,26 @@ def _taken(entries, key):
 
 
 def _objects(text):
-    """An object list without its places, and these. Pure."""
+    """The same of an object list. Only its trees can be missing, its objects count triangles that stay as empty ones. Pure."""
     listed = json.loads(text)
     listed.pop("kn5", None)
     tiles = listed.get("objects", {}).values()
     places = [at for tile in tiles for at in tile.pop("at")]
     # A house is drawn again from its corners, so they move with it.
     corners = _taken([detail for tile in tiles for detail in tile.get("details", [])], "footprint")
-    return (listed, [len(c) for c in corners]), places + [p for c in corners for p in c] + _taken((listed.get("treefx") or {}).get("trees", {}).values(), "pos")
+    trees = (listed.get("treefx") or {}).pop("trees", {})
+    grown = _taken(trees.values(), "pos")
+    return (listed, [len(p) for p in places], [len(c) for c in corners]), list(trees.items()), places + [p for c in corners for p in c] + grown
 
 
 def _models(text):
-    """A list of placed models without its places, and these. Pure."""
+    """The same of a list of placed models. Pure."""
     record = json.loads(text)
     for key in ("kn5", "digest"):
         record.pop(key, None)
-    return record, _taken(record.get("models", []), "at")
+    models = record.pop("models", [])
+    places = _taken(models, "at")
+    return record, models, places
 
 
 def _reader(path):
@@ -82,15 +92,18 @@ def _reader(path):
     if PLACED.fullmatch(path):
         return _rows
     if TREES.fullmatch(path):
-        return lambda text: (POS.sub("pos", text), POS.findall(text))
+        return _trees
     return {OBJECTS: _objects, MODELS: _models}.get(path)
 
 
 def _only_moved(path, before, after):
-    """Whether after is before with other finite places. Pure."""
-    rest, old = _reader(path)(before)
-    kept, new = _reader(path)(after)
-    return rest == kept and [len(p) for p in old] == [len(p) for p in new] and all(math.isfinite(float(v)) for p in new for v in p)
+    """Whether after is before with other finite places, or without some of what it places. Pure."""
+    rest, items, old = _reader(path)(before)
+    kept, left, new = _reader(path)(after)
+    ahead = iter(items)
+    # Each one left has to be the original's, in the same order. A place has as many numbers as there.
+    return (rest == kept and all(any(item == own for own in ahead) for item in left) and len(items) - len(left) == len(old) - len(new)
+            and {len(p) for p in new} <= {len(p) for p in old} and all(math.isfinite(float(v)) for p in new for v in p))
 
 
 def _same(first, second):

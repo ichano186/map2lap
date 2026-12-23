@@ -2,6 +2,7 @@ import {useEffect, useEffectEvent, useRef, useState, type PointerEvent, type Rea
 import {studioPreview, type ProjectedHeights} from "../editor/scene/studioPreview";
 import {distance, sectionAt, type Vec} from "./curves";
 import type {Camera} from "./drawing";
+import type {DesignLayer} from "./fastDesign";
 import {EdgeGrips} from "./EdgeBands";
 import {PreviewHeights} from "./PlanHeights";
 import {Handles, Points, Sketch, type Placing} from "./PlanMarks";
@@ -36,18 +37,21 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
   const {plan,elevation,road,tool,design,section,strips} = model;
   const shown = (p:Vec,h:number) => screen && project(screen,p,h);
   const text = (points:(Vec|null)[]) => points.flatMap(p=>p ? [p.x.toFixed(1)+","+p.y.toFixed(1)] : []).join(" ");
-  const height = (s?:number) => s===undefined || !road.length ? 0 : elevation.at(s).height;
+  const finished = !!model.imported && model.showTerrain;
+  /** A place that is no road yet lies on the finished land, or else on the level plane. */
+  const height = (p:Vec,s?:number) => s===undefined || !road.length ? finished ? scene.current?.landHeight(p) ?? 0 : 0 : elevation.at(s).height;
   const view: Placing = {
     place:(p,s) => {
-      const at = shown(p,height(s));
+      const at = shown(p,height(p,s));
       return at ? "translate("+at.x.toFixed(1)+" "+at.y.toFixed(1)+")" : undefined;
     },
-    trail:(points,s) => { const h = height(s); return text(points.map(p=>shown(p,h))); },
+    trail:(points,s) => { const h = s===undefined ? null : height(points[0],s); return text(points.map(p=>shown(p,h ?? height(p)))); },
   };
   const own = strips.filter(strip=>strip.section===section);
   const gestures = usePlanGesture(model,{
     world:(e,h)=>scene.current?.place(e,h) ?? null,
     scale:(p,h)=>scene.current?.scale(p,h) ?? 1,
+    ground:finished ? e=>scene.current?.land(e) ?? null : undefined,
     station:e=>scene.current?.station(e) ?? null,
     land:e=>design ? scene.current?.land(e) : undefined,
     rim:(e,i,side)=>{
@@ -106,15 +110,20 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   useEffect(()=>{ scene.current?.controls(model.controls); },[model.controls]);
   useEffect(()=>{ scene.current?.rename(model.plan.name); },[model.plan.name]);
   useEffect(()=>{ scene.current?.plan(planCamera); },[planCamera]);
-  useEffect(()=>{ scene.current?.terrain(surface,showTerrain ? terrain : null,memoryGb,design); },
-    [surface,terrain,showTerrain,memoryGb,design]);
+  // Opened land that is still being read leaves its place empty.
+  const shaped=showTerrain && !model.land;
+  useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design); },
+    [track,surface,terrain,shaped,memoryGb,design]);
+  useEffect(()=>{ scene.current?.landed(showTerrain); },[track,showTerrain]);
   useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);
-  useEffect(()=>{ scene.current?.grid(showGrid && !track); },[showGrid,track]);
-  const {plan}=model, {nodes,levels,closed}=plan;
-  // Only the road's own shape moves finished geometry; its name or design does not.
+  useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid,track]);
+  const {plan}=model, {nodes,levels,closed,fastDesign}=plan;
+  // Finished geometry moves with the road's own shape, a landform, and what a design cuts into the land. Its density or variation does not.
+  const cuts=!!fastDesign?.roadside && [fastDesign.world,...["pits","gates","tunnels"].filter(l=>fastDesign.hidden?.includes(l as DesignLayer))].join();
   const follow=useEffectEvent(()=>{ if (track) scene.current?.follow({plan,road,elevation}); });
-  useEffect(()=>{ follow(); },[track,nodes,levels,closed,surface]);
-  const night=model.night && !inPlan && showTerrain && !!design;
+  useEffect(()=>{ follow(); },[track,nodes,levels,closed,surface,plan.terrain,cuts]);
+  useEffect(()=>{ if (track) scene.current?.dress(design ? {settings:terrain,memoryGb,design} : null); },[track,terrain,memoryGb,design]);
+  const night=model.night && !inPlan && showTerrain && !!(design || model.land);
   useEffect(()=>{ scene.current?.night(night); },[night]);
   useEffect(()=>{
     if (inPlan) return;

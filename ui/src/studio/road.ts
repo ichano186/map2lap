@@ -72,4 +72,5 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
 }
 
 export type Ribbon = ReturnType<typeof ribbon>;
-export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]};
+/** line: where an opened track has its timing lines. A drawn road has them where its grid puts them. */
+export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]; line?: {start: number; finish: number}};
