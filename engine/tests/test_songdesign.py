@@ -116,7 +116,7 @@ class SongDesign(unittest.TestCase):
 
     def test_song_scripts_share_weather_and_keep_their_own_animated_models(self):
         for key, names in {
-            "ice": ("frost", "flurry"), "lava": ("magma", "embers"), "jungle": ("fireflies",),
+            "grandprix": ("grandprix",), "ice": ("frost", "flurry"), "lava": ("magma", "embers"), "jungle": ("fireflies",),
             "alpine": ("alpine", "alpineair", "alpinesky"), "halong": ("halong",), "amalfi": ("amalfi",), "space": ("forcefield",),
             "ocean": ("drips", "swim", "ocean", "flurry"), "city": ("neoncity",),
         }.items():

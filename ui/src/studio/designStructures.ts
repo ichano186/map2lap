@@ -1,6 +1,7 @@
 import {dimensions,pits,worlds} from "../designCatalog";
 import {BAY,roadAt,type Course,type Frame,type Span} from "./designCourse";
 import {gateSites,streetSpan} from "./designSigns";
+import rules from "./songRules.json";
 import type {FastDesign} from "./fastDesign";
 import type {Placement,terrainSampler} from "./scenery";
 import type {ModelSizes} from "./sceneryCatalog";
@@ -40,7 +41,9 @@ function garages({guide,pit,world}:Course,put:Put) {
       put(kit.garage,f,{along:true,out:f.half+18.95});
       if (kit.work) put(kit.work,f,{along:true,out:f.half+15.2,height:4});
     } else {
-      put(kit.garage,f,{along:true,out:f.half,anchor:true});
+      const team=kit.teams && i%kit.teams.length;
+      put(team ? kit.garage+team : kit.garage,f,{along:true,out:f.half,anchor:true});
+      if (kit.teams && team!==undefined) put(kit.teams[team],f,{along:true,out:f.half+1.75,anchor:true});
     }
   }
   // An 8 m divider module stops at the working apron. Both 63.6 m mouths stay open.
@@ -91,6 +94,12 @@ function gates(course:Course,put:Put) {
       for (let i=0;i<n;i++) put("alpine_gate:beam",f,{out:-out+(i+.5)*2*out/n,
         width:out/n,height:5.45});
       put("alpine_gate:board",f,{anchor:true,reverse:true});
+    } else if (gate==="grandprix") {
+      // The 20 m beam runs from post to post. The lights and title stay centred at their original size.
+      const out=f.half+rules.shoulder+1.4,kit="grandprix_gate:"+(finish ? "finish" : "start");
+      for (const side of [-1,1]) put(kit+"leg",f,{anchor:true,reverse:true,out:out*side});
+      put(kit+"beam",f,{anchor:true,reverse:true,width:out/10});
+      put(kit+"sign",f,{anchor:true,reverse:true});
     } else if (gate==="norway" || gate==="redwood") {
       const out=f.half+(gate==="redwood" ? 3.2 : 2.4),kit=gate+"_gate:"+(finish ? "finish" : "start");
       for (const side of [-1,1]) put(kit+"leg",f,{out:out*side});

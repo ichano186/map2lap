@@ -44,7 +44,7 @@ def _check_world(catalog, key, w):
     _check(re.fullmatch("[a-z][a-z0-9_]*", key) and w["name"].lower().replace(" ", "") == key, "invalid world key")
     _check(w["gate"] in catalog["gates"] and w["pit"] in catalog["pits"], "unknown gate or pit")
     _check(w["structures"]["type"] in catalog["structures"], "unknown structure")
-    _check(w["road"]["material"] in ("alpine", "favelas", "halong", "amalfi", "norway", "redwood", "touge", "cassette")
+    _check(w["road"]["material"] in ("alpine", "favelas", "halong", "amalfi", "norway", "redwood", "touge", "grandprix", "cassette")
            and w["road"]["gravel"] in ("sand", "gravel", "silent", "trap") and type(w["road"]["wet"]) is bool,
            "invalid road")
     _check(bool(w.get("rail")) != bool(w.get("barriers")), "expected a rail or barrier styles")

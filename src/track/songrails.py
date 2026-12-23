@@ -18,6 +18,9 @@ def module(world):
     if world == "norway":
         from track import songnorwaykit
         return songnorwaykit.guardrail()
+    if world == "grandprix":
+        from track import songgpkit
+        return songgpkit.bent_rail()
     asset, name = songdesign.WORLDS[world]["rail"].split(":")
     return songstructures._parts(asset)[name]
 
@@ -27,6 +30,9 @@ def finish(world):
     if world == "redwood":
         from track import songredwoodside
         return SHEET, songredwoodside.finish("timber")[1]["redwood_timber.jpg"]
+    if world == "grandprix":
+        from track import songgpkit
+        return songgpkit.bent_rail_picture("grandprix_rails.dds")
     asset, name = songdesign.WORLDS[world]["rail"].split(":")
     return songstructures.diffuse_texture(asset, name, SHEET)
 
@@ -196,8 +202,8 @@ def _rail(deck, sign, section, name, materials, pit_width=None, *, world=None):
     path = _path(deck, sign, section, pit_width)
     if world:
         fitted = path
-        if world == "norway" and sign < 0:
-            # Its beam stands in front of the posts, so on the left the module runs the other way round.
+        if world in ("norway", "grandprix") and sign < 0:
+            # Their beam stands in front of the posts, so on the left the module runs the other way round.
             fitted = path[0][::-1], -path[1][::-1], path[2][::-1]
         panels = _panels(world, name, materials["rail"], fitted)
         return panels + _contact(name, materials["rail"], path, [module(world)])

@@ -193,6 +193,10 @@ class LandscapeTest(unittest.TestCase):
         rows = dict(line.split(" = ", 1) for line in self.gp.CONFIG.splitlines() if " = " in line)
         gravel = next(self.materials[n.material].name for n in self.nodes if n.name.startswith("1GRAVEL_gp_"))
         self.assertIn(gravel, rows["OCCLUDING_MATERIALS"].split(", "))
+        from track import songgproad
+        paved = {songgproad.material(k, 3)[0].name for k in range(len(songgproad.NAMES))}
+        paved |= {songgproad.shoulder_material()[0].name, songgproad.paint_material()[0].name}
+        self.assertLessEqual(paved, set(rows["OCCLUDING_MATERIALS"].split(", ")))
         self.assertNotIn(gravel, rows["GRASS_MATERIALS"].split(", "))
 
     def test_the_bands_face_up_and_reach_from_the_shoulder_to_the_barrier(self):
@@ -260,8 +264,13 @@ class BuildTest(unittest.TestCase):
                 archive.extractall(temp)
             folder = Path(temp, "content/tracks", path.stem)
             names = [n.name for n in kn5.read(folder/(path.stem+".kn5"))["root"].children]
-            for start in ("1GRAVEL_gp_trap_", "1GRASS_gp_verge_", "1WALL_music_boundary_", "nocol_gp_barrier_"):
+            for start in ("1GRAVEL_gp_trap_", "1GRASS_gp_verge_", "1WALL_music_boundary_", "nocol_grandprix_pit_", "nocol_grandprix_gate_",
+                          "nocol_grandprix_rubber", "KS_START_LIGHT_"):
                 self.assertTrue(any(n.startswith(start) for n in names), start)
+            self.assertIn("SCRIPT=map2lap_grandprix.lua", (folder/"extension/ext_config.ini").read_text())
+            self.assertTrue((folder/"extension/map2lap_grandprix.lua").is_file())
+            placed = {row[0] for row in json.loads((folder/"extension/map2lap_grandprix.json").read_text())}
+            self.assertLessEqual({"raillong", "walllong", "grandstand"}, placed)
             self.assertIn("DAMPING=0.1", (folder/"data/surfaces.ini").read_text().partition("KEY=GRAVEL")[2][:80])
             self.assertTrue(list((folder/"extension/trees").glob("*.bin")))
             self.assertEqual(json.loads((folder/"ui/ui_track.json").read_text())["map2lap_music_world"], "grandprix")

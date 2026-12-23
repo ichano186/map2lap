@@ -651,7 +651,7 @@ test("the details panel shows the chosen song, its build steps and the build log
   await expect(card).toContainText("120 BPM");
   await expect(steps).toHaveCount(7);
   const design = page.getByRole("combobox", {name: "Design", exact: true});
-  for (const world of ["desert", "lava", "ice", "alien", "alpine", "morocco", "favelas", "halong", "amalfi", "redwood", "touge"]) {
+  for (const world of ["desert", "lava", "ice", "alien", "alpine", "morocco", "favelas", "halong", "amalfi", "redwood", "touge", "grandprix"]) {
     await design.selectOption(world);
     await expect(steps).toHaveCount(8);
   }

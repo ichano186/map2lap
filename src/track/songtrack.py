@@ -16,7 +16,7 @@ from app import version
 from scenery import gates
 from track import (kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefarm, songalpinepaving, songalpinepit, songamalfi, songamalfiroad,
                    songahead, songaquarium, songasfalto, songbarriers, songbuild, songcassette, songcity, songcourse,
-                   songdeck, songdesert, songdesign, songfavelas, songfrontages, songgp, songgprunoff, songhalong, songhalongroad, songjet, songjungle, songline, songmars, songmasonry, songmorocco,
+                   songdeck, songdesert, songdesign, songfavelas, songfrontages, songgp, songgppit, songgproad, songgprunoff, songgpside, songhalong, songhalongroad, songjet, songjungle, songline, songmars, songmasonry, songmorocco,
                    songnorway, songnorwaycoast, songnorwaypit, songnorwayroad, songnorwayside,
                    songorbit, songpit, songpresets, songrace, songredwood, songredwoodlife, songredwoodpit,
                    songredwoodroad, songredwoodside, songroute, songrunoff, songscenery, songstructures,
@@ -359,7 +359,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
         if daylight:
             # Reserve the deck slots before terrain or pit materials are numbered. None of the
             # road atlases depends on the path taken by the song.
-            paving_source = {"norway": songnorwayroad, "redwood": songredwoodroad}.get(terrain)
+            paving_source = {"norway": songnorwayroad, "redwood": songredwoodroad, "grandprix": songgproad}.get(terrain)
             if street or coast:
                 source = coast or songasfalto
                 painted = [(source.material, (k, panels, pitch)) for k in range(len(source.NAMES))]
@@ -412,6 +412,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                              else coast.deck(surface, pit, zones, seed) if coast
                              else songnorwayroad.deck(surface, seed) if terrain == "norway"
                              else songredwoodroad.deck(surface, seed) if terrain == "redwood"
+                             else songgproad.deck(surface, seed) if terrain == "grandprix"
                              else songdeck.mesh_nodes(surface))
             coastline = songnorwaycoast.survey(pit, seed, analysis) if terrain == "norway" else {}
             if coastline:
@@ -493,7 +494,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
             if daylight:
                 builder = {"alpine": songalpinepit, "medina": songmorocco, "beco": songfavelas,
                            "halong": songhalong, "amalfi": songamalfi, "norway": songnorwaypit, "redwood": songredwoodpit,
-                           "touge": songtougeside, "grandprix": songgp}[recipe["pit"]]
+                           "touge": songtougeside, "grandprix": songgppit}[recipe["pit"]]
                 fixtures, swatches, garages = builder.fittings(pit, len(materials), by_name["music_pit_paint"])
                 songalpinepaving.lay(root.children, pit)
                 songalpine.lay_flat(root.children)
@@ -566,7 +567,17 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 config += songnorwayside.lights(pit, plan)
             if terrain == "grandprix":
                 say(songgp.write(folder/"extension", plan))
-                config += songgp.CONFIG
+                config += songgp.CONFIG+songscenery.STANDALONE_BOX_LIGHTING
+                say(songgpside.build(folder/"extension", pit, left, right, plan, seed))
+                dark, sheets = songgproad.rubber_material()
+                materials.append(dark)
+                textures.extend(sheets)
+                root.children.extend(songgproad.rubber(pit, perimeter, len(materials)-1))
+                fixtures, swatches, buildings = songgppit.gates(pit, title, folder/"data", len(materials))
+                materials.extend(fixtures)
+                known = {name for name, _ in textures}
+                textures.extend(item for item in swatches if item[0] not in known)
+                root.children.extend(buildings)
                 bends = [c for c in run.corners if (c.approach-c.slowest)*3.6 > 80.]
                 say(f"Run-off: {len(run.corners)} corners, {len(bends)} hard stops, up to {run.width.max():.0f} m wide")
             if terrain == "redwood":

@@ -29,6 +29,7 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Amalfi | `track/songcostiera.py` (cliff, sea on one side, beaches, macchia), `songamalfi.py` (stacked villages, lemon terraces, wayside, fleet, pit and timing), `songamalfifar.py` (distant house façades), `songamalfiroad.py` (asphalt and basalt cobbles), `songamalfipaint.py`, `map2lap_amalfi.lua` (sea, haze) |
 | Both coasts | `track/songkit.py` (a village's model library with three levels of detail), `map2lap_coast.lua` (instances, rocking hulls, lamps after dark, wind) |
 | Norway | `track/songnorway.py` (sea, lakes, mountains, water's bed), `songnorwaycoast.py` (which side the water lies on, where bridges, tunnels and villages stand), `songnorwaybridge.py` (bridges and tunnels), `songnorwayside.py` (rails, snowbanks, villages, boats, lamps), `songnorwaykit.py` (models and paints), `songnorwaypit.py` (pit, start and finish gates), `songnorwayroad.py` (asphalt), `songnorwaytrees.py`, `map2lap_norway.lua` (instances, swell, windows, lighthouse), `map2lap_norwaysky.lua` (dusk, northern lights, haze, water) |
+| Grand Prix | `track/songgp.py` (meadows, woodland and gravel traps), `songgprunoff.py` (corner speeds and widths), `songgproad.py` (paving and rubber), `songgppit.py` (pit and gantries), `songgpkit.py` (finishes), `songgpside.py` and `map2lap_grandprix.lua` (roadside models) |
 | Touge | `track/songtouge.py` (hillside, cedar forest, yellow centre line, gutter), `songtougesites.py` (level places for buildings and lookouts), `songtougeside.py` (rails, walls, signs, village, lamps and timing), `map2lap_touge.lua` (instances), `map2lap_tougesky.lua` (town lights on the plain) |
 | Daylight streets | `track/songtown.py` (model libraries, timing signs and lights), `songretaining.py` and `songmasonry.py` (retaining walls) |
 | City | `track/songfrontages.py`, `songcity.py`, `songskyline.py`, `songoverhead.py`, `songunderpass.py`, `map2lap_neoncity.lua`, `map2lap_shops.hlsl` |
@@ -80,6 +81,12 @@ same file at build time. The browser never has to request a recipe for a world s
   school sizes from the same catalogue. The two generators keep their own geometry, sampling and random
   sequences. Studio derives sites from the authored road and finished terrain without a music analysis.
 
+Grand Prix stores its roadside models in `extension/map2lap_grandprix.kn5` and their placements in
+`map2lap_grandprix.json`. The Song script in the catalogue loads the near and far versions. The pit building,
+timing gantries and six start signals belong to the main KN5. Studio uses its own instance loader and adapts
+the pit to the available garage bays. The Editor Library exposes the full-size assemblies, including the two
+gantries with both legs. All three use `songgpkit.finish_uv` to preserve the shade baked into the colour palette.
+
 To add a design using existing kits, add a world entry, select matching terrain and structure builders and
 reference the original assets. Add its Studio defaults to `LANDSCAPES` and select the relief and placement
 rules for generated terrain. New kinds of geometry or motion need their own builder support. Run
@@ -90,7 +97,7 @@ The offline asset pack, application and browser bundle must come from the same c
 
 - `songmars.CLIFF_WORLDS` supplies both the song catalogue and the phase list in `songtrack.build_steps`.
   The resolved design determines the steps, including on an automatically assigned Circuit. Alpine, Morocco,
-  Favelas, Ha Long, Amalfi, Norway, Redwood, Touge, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
+  Favelas, Ha Long, Amalfi, Norway, Redwood, Touge, Grand Prix, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in
   `songalpine`. Place scenery on the finished height field. `bake_faces` carves the steep faces while preserving
   their border vertices, normals, diffuse colour and material weights. The planets provide their own relief,
   colours and rock scans in `songcliffs` and spend fewer subdivisions on distant cliffs.

@@ -1,7 +1,7 @@
-"""Grand Prix: the hills around a race track, its grass verges, gravel traps and barriers.
+"""Grand Prix: the hills around a race track, its grass verges and gravel traps.
 
-songgprunoff decides how wide the run-off is and where gravel lies in it. This first version carries plain walls where
-guardrails, fences and tyre stacks will stand. All dimensions in metres."""
+songgprunoff decides how wide the run-off is and where gravel lies in it, songgpside what stands along it, songgppit the
+garages and songgproad the paving. All dimensions in metres."""
 from functools import lru_cache
 import io
 
@@ -9,24 +9,25 @@ import numpy as np
 from PIL import Image
 
 from scenery import treefx
-from track import (kn5, obj_to_kn5, songalpine as mountain, songalpinefarm, songbuild, songcache, songdesign, songmasonry,
-                   songorbit, songpit, songpresets, songretaining, songscenery, songstructures)
+from track import (obj_to_kn5, songalpine as mountain, songalpinefarm, songbuild, songcache, songdesign, songgpside, songmasonry,
+                   songorbit, songretaining, songscenery, songstructures, songtougesites)
 
 STEEPEST = .5           # Grass banks a mower and a spectator can still climb: about 27 degrees.
 LAYERS, GRADE = songdesign.mountain("grandprix")
 CLIFFS = {source: (metres, (GRADE["G"][0], .25, *grade[2:]), contrast)
           for source, (metres, grade, contrast) in mountain.CLIFFS.items()}
-# The ground runs on below the gravel. Without the gravel among the occluders its grass blades would grow through.
+# The ground runs on below road and gravel. Without them among the occluders its grass blades would grow through.
 CONFIG = (mountain.CONFIG.replace("alpine_terrain", "grandprix_terrain").replace("alpine_cliff_?", "grandprix_cliff_?")
-          .replace("OCCLUDING_MATERIALS = ", "OCCLUDING_MATERIALS = grandprix_gravel, "))
+          .replace("OCCLUDING_MATERIALS = song_road, alpine_shoulder, alpine_line",
+                   "OCCLUDING_MATERIALS = grandprix_gravel, grandprix_road, grandprix_road_joint, grandprix_shoulder, grandprix_line"))
 
 # The bank of the road fades out within a car's length behind the shoulder.
 EASE = 6.
 # How far the ground lies under road and run-off. Between two grid points ten metres apart a fading bank of 10 % sags
 # up to ten centimetres below their chord.
 LAWN = .25
-# The barrier of this first version: as high as a three-rail guardrail, as thick as a concrete block.
-HEIGHT, THICK, TOE = 1.05, .3, .6
+# A retaining wall starts behind the posts of the guardrail on it.
+POSTS = .45
 # Behind the barrier a service road stays open before the first tree.
 CLEAR = 9.
 TREES = (("alpine_fir", 15., 25., .30), ("alpine_spruce", 13., 22., .28), ("alpine_maple", 9., 16., .24),
@@ -68,13 +69,17 @@ def landscape(x, z, y, clearance, seed, material, plan=None, verge=None):
     # The Alpine carver cuts ledges. These hills are meadow and soil.
     original = mountain._linear(x, z, y, xf, zf)
     yf = original+.08*(yf-original)
+    sites = []
     if verge is not None:
         yf = mountain.raised_verge(xf, zf, yf, *verge, lawn=LAWN, ease=EASE)
+        if plan is not None and "runoff" in plan:
+            sites, yf = stands(xf, zf, yf, verge[:3], plan["runoff"], seed)
     forest = woods(xf, zf, cf, seed)
     weights = layers(xf, zf, yf, cf, seed, forest)
     if plan is not None:
         plan["ground"] = xf, zf, yf, cf
-        plan["trees"] = trees(xf, zf, yf, cf, forest, seed, verge)
+        plan["sites"] = sites
+        plan["trees"] = trees(xf, zf, yf, cf, forest, seed, verge, sites)
         if "step" in plan:
             plan["step"]("song_cliffs")
     rng = songorbit._random(seed, "grandprix/bake")
@@ -82,6 +87,18 @@ def landscape(x, z, y, clearance, seed, material, plan=None, verge=None):
     macro, mask = mountain._macro(xf, zf, tones["colour"], weights), mountain._mask(weights, rng)
     return mountain.bake(xf, zf, yf, cf, seed, material, tones, macro, mask, rng, world="grandprix", layers=LAYERS,
                          cliffs=CLIFFS)
+
+
+def stands(x, z, y, road, runoff, seed):
+    """Places of the grandstands and marshals' cabins, and the ground levelled under them: (sites, heights). Pure.
+
+    road: the PitLane and both collision lines."""
+    pit, *sides = road
+
+    def free(px, pz):
+        return behind(px, pz, *road)
+    sites = songgpside.choose(pit, sides, runoff, lambda px, pz: songalpinefarm.height(x, z, y, px, pz), free, seed)
+    return sites, songtougesites.level(x, z, y, sites, free, LAWN)
 
 
 def finish(base, dx, dz):
@@ -147,7 +164,7 @@ def bands(pit, sides, runoff, sign):
 
 
 def verge(pit, sides, plan, slots, extent):
-    """Grass and gravel between shoulder and barrier, and the barrier itself: KN5 meshes.
+    """Grass and gravel between shoulder and barrier, and the walls that carry both above lower ground: KN5 meshes.
 
     slots: materials of the ground, the gravel and the concrete. extent: the ground's x and z axes, for its map."""
     ground, loose, stone = slots
@@ -163,22 +180,10 @@ def verge(pit, sides, plan, slots, extent):
                 nodes += _strip(f"1GRASS_gp_verge_{label}_{i}_", ground, a, b, lawn, sign)
             else:
                 nodes += _strip(f"1GRAVEL_gp_trap_{label}_{i}_", loose, a, b, lambda p: p[:, ::2]/GRAVEL_TILE, sign)
-        nodes += barrier(pit, sides[int(sign > 0)], sign, label, stone, plan["ground"])
+        lip = sides[int(sign > 0)]+POSTS*sign*songstructures._unit(pit.deck.right*[1., 0., 1.])
+        nodes += _strip(f"1GRASS_gp_lip_{label}_", ground, sides[int(sign > 0)], lip, lawn, sign)
+        nodes += songretaining.wall("nocol_gp_retaining_"+label, lip, sign, plan["ground"], stone, songmasonry.REPEAT)
     return nodes
-
-
-def barrier(pit, rim, sign, label, material, ground):
-    """A plain wall whose front stands on the collision line, on a retaining wall where the ground falls away."""
-    out = sign*songstructures._unit(pit.deck.right*[1., 0., 1.])
-    top, toe, u = [0., HEIGHT, 0.], [0., TOE, 0.], pit.deck.distance/songmasonry.REPEAT
-    nodes = []
-    for part, a, b, v in (("front", rim-toe, rim+top, (.3, 0.)), ("top", rim+top, rim+top+THICK*out, (0., .05)),
-                          ("back", rim+top+THICK*out, rim+THICK*out, (0., HEIGHT/songmasonry.REPEAT))):
-        # Seen from the road, the front faces against the direction the strips run.
-        uv = np.column_stack((u.repeat(2), np.tile(v, len(rim))))
-        nodes += _strip(f"nocol_gp_barrier_{label}_{part}", material, a, b, lambda p, uv=uv: uv, sign)
-    return nodes+songretaining.wall("nocol_gp_retaining_"+label, rim+THICK*out, sign, ground, material,
-                                    songmasonry.REPEAT)
 
 
 def behind(px, pz, pit, left, right):
@@ -196,7 +201,7 @@ def behind(px, pz, pit, left, right):
     return result
 
 
-def trees(x, z, y, clearance, forest, seed, verge=None):
+def trees(x, z, y, clearance, forest, seed, verge=None, sites=()):
     """TreeFX placements of the woods. Pure."""
     rng = songorbit._random(seed, "grandprix/trees")
     u, v = np.arange(x[0]+5., x[-1]-10., PITCH), np.arange(z[0]+5., z[-1]-10., PITCH)
@@ -210,6 +215,8 @@ def trees(x, z, y, clearance, forest, seed, verge=None):
     if verge is not None:
         free = behind(px, pz, *verge[:3]) > CLEAR
         px, pz = px[free], pz[free]
+    free = songtougesites.clear(px, pz, 0., sites)
+    px, pz = px[free], pz[free]
     foot = songalpinefarm.height(x, z, y, px, pz)-.25
     own = {name: np.divide(*treefx.size(name)[::-1]) for name, *_ in TREES}
     odds = np.array([t[3] for t in TREES])
@@ -222,17 +229,6 @@ def trees(x, z, y, clearance, forest, seed, verge=None):
         result.append(treefx.placement(name, (px[k], foot[k], pz[k]), rng.uniform(0., 360.), rng.uniform(low, high),
                                        own[name]*rng.uniform(.85, 1.1)))
     return result
-
-
-def fittings(pit, first_material, line_material):
-    """The pit lane's painted lines and its physical divider as a plain concrete wall: (materials, images, nodes)."""
-    plain = songpresets.Preset("grandprix", "Grand Prix", False, False, None, None, False)
-    _, _, nodes = songpit.fittings(pit, first_material, plain, base_material=first_material, line_material=line_material)
-    grey = io.BytesIO()
-    Image.new("RGB", (4, 4), (150, 148, 142)).save(grey, "PNG")
-    paint = kn5.Material("grandprix_pitwall", "ksPerPixel", 0, 0, 0, mountain._material("x", "x").props,
-                         [("txDiffuse", 0, "grandprix_pitwall.png")])
-    return [paint], [("grandprix_pitwall.png", grey.getvalue())], nodes+songpit._mouth_lines(pit, line_material)
 
 
 def write(ext, plan):

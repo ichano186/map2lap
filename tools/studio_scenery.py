@@ -103,8 +103,8 @@ def _primitives(key):
                  and studio_fixtures.keep(asset, module, model.document["nodes"][i.node]["name"])]
         if group:
             p, uv, faces, normals = songobjects._geometry(asset, module or "", group, model)
-            if module == "pair" and asset in ("alpine_pitlane", "norway_pitlane", "redwood_pitlane", "pitlane"):
-                pair = studio_fixtures.bays(asset, p, uv, faces, normals)
+            if module and module.startswith("pair") and (asset == "pitlane" or asset.endswith("_pitlane")):
+                pair = studio_fixtures.bays(asset, p, uv, faces, normals, module)
                 if pair is None:
                     continue
                 p, uv, faces, normals = pair
@@ -297,7 +297,7 @@ def _webp(image, full):
 
 def road_kit(sheets, full):
     """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
-    from track import songalpine, songalpinepaving, songasfalto, songamalfiroad, songcassette, songhalongroad, songnorwayroad, songredwoodroad, songtouge
+    from track import songalpine, songalpinepaving, songasfalto, songamalfiroad, songcassette, songgproad, songhalongroad, songnorwayroad, songredwoodroad, songtouge
 
     def store(name, raw, edges=()):
         tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
@@ -319,7 +319,7 @@ def road_kit(sheets, full):
             tile = Image.open(io.BytesIO(image))
             tile.thumbnail((1024, 2048) if full else (256, 512), Image.Resampling.LANCZOS)
             sheets[name] = _webp(tile, full)
-    park_roads = {"norway": songnorwayroad, "redwood": songredwoodroad}
+    park_roads = {"norway": songnorwayroad, "redwood": songredwoodroad, "grandprix": songgproad}
     for family, source in park_roads.items():
         for suffix, image in zip(("", "_nm"), source.pit_floor(), strict=True):
             if full or not suffix:
@@ -357,7 +357,7 @@ def road_kit(sheets, full):
 
 def verge_kit(sheets, full):
     """Keep the original Song repeats for shoulders, grates, kerbs and masonry."""
-    from track import songalpine, songamalfiroad, songasfalto, songcassette, songhalongroad, songmars, songmasonry, songnorwayroad, songredwoodroad, songscenery
+    from track import songalpine, songamalfiroad, songasfalto, songcassette, songgproad, songhalongroad, songmars, songmasonry, songnorwayroad, songredwoodroad, songscenery
 
     def store(name, raw):
         tile = Image.open(io.BytesIO(raw)).convert("RGB")
@@ -370,7 +370,8 @@ def verge_kit(sheets, full):
     store("city_concrete", songscenery._concrete_texture()[1])
     store("mars_kerb", songmars.race_finish()[1][1])
     for build in (songasfalto.drain, songasfalto.shoulder, songasfalto.walkway, songhalongroad.shoulder,
-                  songamalfiroad.shoulder, songnorwayroad.shoulder_material, songredwoodroad.shoulder_material):
+                  songamalfiroad.shoulder, songnorwayroad.shoulder_material, songredwoodroad.shoulder_material,
+                  songgproad.shoulder_material):
         _, (name, raw) = build()
         store(Path(name).stem, raw)
     for world in songmasonry.SCANS:

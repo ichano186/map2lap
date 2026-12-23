@@ -71,6 +71,19 @@ class SongObjects(Base):
         self.assertEqual({placed.materials[p.material]["name"]: len(p.indices) for p in placed.primitives},
                          {k: v for k, v in expected.items() if v})
 
+    def test_grand_prix_keeps_the_stands_boards_and_gantry_paints(self):
+        from track import songgppit
+        self.check_kit("grandprix", "Grand Prix", "grandstand")
+        self.check_gates("grandprix", songgppit.NOMINAL)
+        stand = next(a for a in songobjects.entries() if a["builtin"]["name"] == "song_grandprix_grandstand")
+        model = modeldata.load(objectlibrary.original(stand["id"]))
+        lamp = next(m for m in model.materials if m["name"] == "cold")
+        self.assertLessEqual(max(lamp["emissiveFactor"]), 1.)
+        self.assertIn("emissiveTexture", lamp)
+        self.assertEqual(lamp["pbrMetallicRoughness"]["metallicFactor"], 0.)
+        for query in ("Grand Prix braking board 150", "Grand Prix pit lane", "Grand Prix start gate"):
+            self.assertGreater(objectlibrary.listing(query)["total"], 0, query)
+
     def test_ha_long_keeps_paints_inside_their_own_buildings(self):
         self.check_kit("halong", "Ha Long", "tube1")
         self.assertGreater(objectlibrary.listing("Ha Long Häuser", "building")["total"], 0)

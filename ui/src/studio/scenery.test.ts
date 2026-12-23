@@ -1,5 +1,5 @@
 import {expect, test} from "bun:test";
-import {pits,worlds} from "../designCatalog";
+import {dimensions,pits,worlds} from "../designCatalog";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
 import {setEdge, type Edge, type Sides} from "./edges";
@@ -21,7 +21,7 @@ const alpine:FastDesign={...DEFAULT_DESIGN,world:"alpine"};
 const bank:ModelSizes={};
 for (const name of SONG_DESIGNS) for (const key of worldModels(designKey(name))) {
   bank[key]={size:key.startsWith("streets:") ? [4,1,.4] : [5,8,4],bottom:-2,
-    origin:key.endsWith(":pair") ? [0,0,17] : key.startsWith("glacier:") ? [5.45,6.8,-7.45] : [0,0,0]};
+    origin:/:pair\d*$/.test(key) ? [0,0,17] : key.startsWith("glacier:") ? [5.45,6.8,-7.45] : [0,0,0]};
 }
 
 function build(plan:Layout,settings:TerrainSettings) {
@@ -201,7 +201,7 @@ test("every world uses its detailed song scenery including secondary landmarks, 
     morocco:"medina:azure medina:tower3 medina:pergola souk:produce souk:ceramics souk:fountain",
     norway:"norway:church norway:cottagea norway:boulders1 norway:rack tree/norway_spruceb tree/norway_birch",
     redwood:"tree/redwood_a tree/redwood_fern redwood:trunka redwood_life:diner redwood_elk:elkstand",
-    grandprix:"tree/spruce tree/fir",
+    grandprix:"tree/spruce tree/fir grandprix:wall grandprix:tyres grandprix:fence grandprix:b100 grandprix:grandstand",
     touge:"tree/fir tree/maple touge:tofu touge:shrine touge:torii touge:coupea touge:mirror touge:drinks",
     city:"tenements#4 shophouses#4 towers#3",
     space:"orbit/station orbit/monolith orbital:geode orbital:wheel orbit/rock3",
@@ -339,6 +339,50 @@ test("a Rio clearing keeps its lines of sight with no shop or light pole, even a
   expect(inGrove.some(p=>p.layer==="vegetation")).toBe(true);
 });
 
+test("Grand Prix boards count down outside a hard right bend and respect the signs switch",()=>{
+  const arc=Array.from({length:5},(_,i)=>({x:700+42*Math.sin(i*Math.PI/8),y:42*(1-Math.cos(i*Math.PI/8))}));
+  const route=add(blank(),[{x:0,y:0},{x:650,y:0},...arc,{x:742,y:92},{x:742,y:370}]);
+  const path=trace(route),surface=ribbon(route,path,profile(route,path));
+  const generated={...worldDefaults("grandprix"),relief:0},design={...alpine,world:"grandprix" as const,generated,density:0};
+  const sites=terrainSites(surface,120,design),mesh=shapeTerrain(sites,generated);
+  const items=scenery(sites,mesh,design,bank);
+  const boards=items.filter(p=>p.key.startsWith("grandprix:b"));
+  expect(boards.map(b=>b.key)).toEqual([200,150,100,50].map(n=>"grandprix:b"+n));
+  for (const [i,b] of boards.entries()) {
+    expect(b.z).toBeLessThan(0);
+    expect(b.pose![8]).toBeGreaterThan(.9);
+    expect(b.guard).toBeUndefined();
+    if (i) expect(b.x-boards[i-1].x).toBeCloseTo(50);
+  }
+  expect(scenery(sites,mesh,{...design,hidden:["gates"]},bank).some(p=>p.key.startsWith("grandprix:b"))).toBe(false);
+  expect(items.some(p=>p.key==="grandprix:wall" && p.layer==="barriers" && p.z<0)).toBe(true);
+});
+
+test("Grand Prix tyre stacks stay behind deep gravel and a close, fast straight has catch fencing",()=>{
+  const straight=add(blank(),[0,400,700,1100].map(x=>({x,y:0})));
+  const route=setEdge(setEdge(straight,1,"right",{width:20,surface:"gravel"}),2,"left",{width:5});
+  const path=trace(route),surface=ribbon(route,path,profile(route,path));
+  const generated={...worldDefaults("grandprix"),relief:0},design={...alpine,world:"grandprix" as const,generated,density:0};
+  const sites=terrainSites(surface,120,design),mesh=shapeTerrain(sites,generated);
+  const items=scenery(sites,mesh,design,bank);
+  const tyres=items.filter(p=>p.key==="grandprix:tyres");
+  expect(tyres.length).toBeGreaterThan(10);
+  expect(tyres.every(p=>p.layer==="barriers" && p.guard && p.x>=400 && p.x<=700 && p.z>0)).toBe(true);
+  expect(items.some(p=>p.key==="grandprix:fence")).toBe(true);
+});
+
+test("Grand Prix paving joints use a single repeat between plain asphalt runs",()=>{
+  const plan=add(blank(),[{x:0,y:0},{x:1200,y:0}]),path=trace(plan);
+  const design={...alpine,world:"grandprix" as const,generated:worldDefaults("grandprix")};
+  const {streets}=terrainSites(ribbon(plan,path,profile(plan,path)),120,design);
+  expect(streets!.length).toBeGreaterThan(4);
+  for (let i=1;i<streets!.length-1;i+=2) {
+    expect(streets![i].finish).toBe(1);
+    expect(streets![i+1].at-streets![i].at).toBe(16);
+    expect(streets![i+1].finish).toBe(0);
+  }
+});
+
 test("fitted song fixtures follow the road instead of scattering through the two pit mouths",()=>{
   const plan=add(blank(),[{x:0,y:0},{x:2400,y:0}]),path=trace(plan);
   const surface=ribbon(plan,path,profile(plan,path));
@@ -350,7 +394,8 @@ test("fitted song fixtures follow the road instead of scattering through the two
     norway:["norway_pitlane:pair","norway_pitwall","norway_pitstand","norway_gate:startleg","norway_gate:startbeam","norway_gate:finishsign"],
     morocco:["medina:garage","medina:racegate","streets:sconce"],
     redwood:["redwood_pitlane:pair","redwood_pitwall","redwood_pitstand","redwood_gate:startleg","redwood_gate:finishbeam"],
-    grandprix:["pitlane:pair","jet:case","jet:rotor"],
+    grandprix:["grandprix_pitlane:pair","grandprix_pitwall:Wall0","grandprix_pitstand:Stand0","grandprix:grandstand",
+      "grandprix_gate:startleg","grandprix_gate:startbeam","grandprix_gate:startsign","grandprix_gate:finishsign"],
     touge:["touge:garage","touge:gatepost","touge:gatespan"],
     ice:["glacier:mount","glacier:rotor","jet:rotor"],
     alien:["jet:case","jet:rotor"],
@@ -384,13 +429,24 @@ test("fitted song fixtures follow the road instead of scattering through the two
       expect(jets[0].z).toBeCloseTo(-jets[1].z);
       expect(Math.abs(jets[0].z)).toBeCloseTo(4+plan.width/8);
     }
+    if (world==="grandprix") {
+      expect([...keys].every(k=>k.startsWith("grandprix"))).toBe(true);
+      for (const i of [1,2]) {
+        expect(keys.has("grandprix_pitlane:pair"+i)).toBe(true);
+        expect(keys.has("grandprix_pitstand:Stand"+i)).toBe(true);
+      }
+      expect(items.filter(p=>p.key==="grandprix_gate:startleg")).toHaveLength(2);
+      expect(items.filter(p=>p.key==="grandprix_gate:finishleg")).toHaveLength(2);
+    }
     const rails=items.filter(p=>p.key===SCENERY[world].rail);
     expect(rails.length).toBeGreaterThan(0);
-    expect(rails.filter(p=>p.z>0 && p.x>=pit!.start && p.x<=pit!.end)).toEqual([]);
+    // GP uses the same rail on both access tapers. The working apron stays open beside the garages.
+    const inset=world==="grandprix" ? dimensions.pitTaper : 0;
+    expect(rails.filter(p=>p.z>0 && p.x>=pit!.start+inset && p.x<=pit!.end-inset)).toEqual([]);
     if (world!=="space") for (const {from,to} of sites.course!.spans) {
       expect(rails.filter(p=>p.x>from && p.x<to)).toEqual([]);
     }
-    const bays=items.filter(i=>/:(pair|garage1?)$/.test(i.key));
+    const bays=items.filter(i=>/:(pair\d*|garage1?)$/.test(i.key));
     expect(bays.length).toBe(Math.ceil(pit!.slots/pits[worlds[world].pit].slots));
     expect(bays.every(p=>p.x>pit!.start && p.x<pit!.end && p.z>14)).toBe(true);
     const {batches}=packScenery(items,bank);

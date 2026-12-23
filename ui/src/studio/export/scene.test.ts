@@ -351,7 +351,7 @@ test("swept glass stays transparent in Blender and generates a separate two-side
 });
 
 test("start lamps are independent AC signals, start boards sit in front of the grid and only routes get finish boards",()=>{
-  for (const world of ["alpine","favelas","morocco","space"] as const) {
+  for (const world of ["alpine","favelas","morocco","grandprix","space"] as const) {
     const models:Kit["models"]={};
     for (const key of worldModels(world)) models[key]={size:[4,3,2],bottom:0,parts:[]};
     const plan=add(blank(),[{x:0,y:0},{x:500,y:0},{x:500,y:300},{x:0,y:300}]);
@@ -367,6 +367,14 @@ test("start lamps are independent AC signals, start boards sit in front of the g
       const lamps=scene.meshes.filter(m=>m.name.startsWith("KS_START_LIGHT_"));
       expect(lamps.map(m=>m.name)).toEqual(Array.from({length:6},(_,i)=>"KS_START_LIGHT_"+i));
       expect(new Set(lamps.map(m=>m.parts[0].material)).size).toBe(6);
+      if (world==="grandprix") {
+        for (const lamp of lamps) {
+          expect(lamp.parts).toHaveLength(1);
+          // Both lenses share one AC node. Each ring has 24 vertices.
+          expect(lamp.parts[0].position).toHaveLength(2*24*3);
+          expect(lamp.parts[0].indices).toHaveLength(2*22*3);
+        }
+      }
       const bytes=Buffer.from(kn5(lamps,new Map([["lens",png]])));
       expect(bytes.includes("KS_START_LIGHT_0_")).toBe(false);
       for (const lamp of lamps) expect(bytes.includes(lamp.name)).toBe(true);

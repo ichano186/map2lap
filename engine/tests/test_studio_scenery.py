@@ -111,6 +111,9 @@ class StudioScenery(unittest.TestCase):
                          ["norway_road_sealed", "norway_road_patched", "norway_road_drift"])
         self.assertIn("norway_pit", sheets)
         self.assertIn("norway_pit_nm", sheets)
+        self.assertEqual(roads["grandprix"]["texture"], "grandprix_road")
+        self.assertEqual([m["texture"] for m in roads["grandprix"]["variants"]], ["grandprix_road_joint"])
+        self.assertIn(roads["grandprix"]["pit"]+"_nm", sheets)
         self.assertEqual(roads["touge"]["texture"], "touge_road")
         self.assertNotEqual(sheets["touge_road"], sheets["alpine_road"])
         self.assertEqual(roads["redwood"]["texture"], "redwood_road")
@@ -135,6 +138,20 @@ class StudioScenery(unittest.TestCase):
             with Image.open(io.BytesIO(b64decode(sheets[road["texture"]]))) as image:
                 self.assertGreaterEqual(image.height, 1024)
                 self.assertGreater(np.asarray(image).std(), 4)
+
+    def test_grand_prix_fixtures_keep_their_own_paints_and_sockets(self):
+        keys = ["grandprix:rail", "grandprix:grandstand", "grandprix_gate:startsign", "grandprix_gate:finishsign",
+                "grandprix_pitlane:pair", "grandprix_pitwall:Wall0", "grandprix_pitstand:Stand0"]
+        models = studio_scenery.export_pack(keys)["models"]
+        self.assertAlmostEqual(models[keys[0]]["size"][0], 4.)
+        self.assertAlmostEqual(models[keys[4]]["size"][0], 19.2)
+        self.assertGreater(models[keys[4]]["origin"][2], 14.)
+        self.assertGreater(models[keys[2]]["size"][1], models[keys[3]]["size"][1])  # start lamp pods
+        for key in keys:
+            self.assertTrue(all(p.get("texture") for p in models[key]["parts"]), key)
+            self.assertEqual(studio_scenery.preview(key)["origin"], models[key]["origin"])
+        self.assertTrue(any(p.get("transparent") for p in models[keys[5]]["parts"]))
+        self.assertTrue(any(p.get("emissive") for p in models[keys[6]]["parts"]))
 
     def test_paved_shoulders_drains_and_retaining_walls_use_the_original_tiles(self):
         from track import songdesign

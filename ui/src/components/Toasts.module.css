@@ -15,8 +15,10 @@
 .message { margin: 4px 0 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
 .detail { margin: 6px 0 0; font-size: 12px; color: var(--muted); }
 .bar { display: block; width: 100%; height: 6px; margin-top: 10px; accent-color: var(--accent); }
-.action { margin-top: 10px; padding: 6px 12px; border: 1px solid var(--toast-colour); border-radius: 7px;
+.action, .cancel { margin-top: 10px; padding: 6px 12px; border: 1px solid var(--toast-colour); border-radius: 7px;
           background: var(--toast-tint); color: var(--toast-colour); font-size: 13px; font-weight: 600; cursor: pointer; }
+.cancel { margin-left: 8px; border-color: var(--line); background: transparent; color: var(--text); }
+.cancel:hover { background: var(--raised); }
 .action:hover { filter: brightness(.95); }
 .close { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0;
          border-radius: 6px; background: transparent; color: var(--muted); font-size: 22px; cursor: pointer; }

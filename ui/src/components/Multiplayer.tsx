@@ -9,10 +9,9 @@ import {LiveRacePanel, RaceGridPanel, RaceResultsPanel, RaceTrackPanel, type Rac
 import {feedOffline, type Feed} from "./feedState";
 import type {Qualified} from "./QualifyingDialog";
 import {Seg} from "./Seg";
-import {SessionCard} from "./SessionCard";
+import {useStored} from "../hooks/useStored";
 import {multiplayerNotice, useMultiplayerNotice} from "./multiplayerNotices";
 import {SelfHosted, type Member} from "./SelfHosted";
-import {LobbyMembers} from "./LobbyMembers";
 import {BRIEF_TOAST_MS, toasts, useToasts} from "./toastStore";
 import {lobbyActivity, lobbyCount, lobbySession, type LobbySession} from "./lobbySession";
 import styles from "./Multiplayer.module.css";
@@ -112,7 +111,7 @@ export const MULTIPLAYER_KINDS: readonly (readonly [MultiplayerKind, string])[] 
 type Props = {
   acOk: boolean; settings: () => void; details: HTMLElement | null; onTrack: (courses: RaceMapCourses) => void; localTrack?: InstalledTrack;
   previewInstall?: MapCourse; dismissPreviewInstall: () => void;
-  live: LiveRace | null; visible: boolean; sessionHost: HTMLElement | null; quietWhenIdle?: boolean;
+  live: LiveRace | null; visible: boolean; quietWhenIdle?: boolean;
 };
 
 /** The Multiplayer tab: the official races on our server, or lobbies players host on their own PC (the lobby list
@@ -128,13 +127,21 @@ export function Multiplayer({kind, onKind, middle, ...props}: Props & {
   </section>;
 }
 
-/** One official grid subscription owns the global card and the Official tab's race panels. */
-function OfficialRaces({acOk, settings, details, onTrack, localTrack, live, visible, sessionHost, previewInstall, dismissPreviewInstall, quietWhenIdle}: Props) {
+async function driveLobby(id: string) {
+  const answer = await post(`/api/lobby/${id}/drive`, {});
+  if (answer.error) multiplayerNotice("lobby-drive", "Could not start Assetto Corsa", answer.error);
+  return !answer.error;
+}
+
+/** Keep the grid subscription alive across workspaces so drivers can join from the notification. */
+function OfficialRaces({acOk, settings, details, onTrack, localTrack, live, visible, previewInstall, dismissPreviewInstall, quietWhenIdle}: Props) {
   const [grid, setGrid] = useState<Grid | null>(null);
   const [car, setCar] = useState("");
   const [lobbies, setLobbies] = useState<SessionLobby[]>([]);
   const lastLobbies = useRef<SessionLobby[] | null>(null);
   const driven = useRef(new Map<string, number>());
+  const [invited, setInvited] = useState<{id: string; starts: number} | null>(null);
+  const [answeredRace, answerRace] = useStored<string>("map2lap.answeredRace", "");
   const [hostError, setHostError] = useState("");
   const [offline, setOffline] = useState("");
   const [working, setWorking] = useState(false);
@@ -176,9 +183,10 @@ function OfficialRaces({acOk, settings, details, onTrack, localTrack, live, visi
             driven.current.set(lobby.id, last);
             if (lobby.can_drive && lobby.starts > last) {
               driven.current.set(lobby.id, lobby.starts);
-              void post(`/api/lobby/${lobby.id}/drive`, {}).then(answer => {
-                if (answer.error) multiplayerNotice("lobby-drive", "Could not start Assetto Corsa", answer.error);
-              });
+              // A host has already pressed Start. Guests choose whether to enter each race.
+              if (lobby.you === "member" && lobbySession(lobby) === "race")
+                setInvited({id: lobby.id, starts: lobby.starts});
+              else void driveLobby(lobby.id);
             }
           }
         }
@@ -215,7 +223,10 @@ function OfficialRaces({acOk, settings, details, onTrack, localTrack, live, visi
       const titles = {join: "Could not join the race", leave: "Could not leave the queue", install: "Track installation failed", car: "Could not change car"};
       if (answer.error) multiplayerNotice("race-action", titles[kind], answer.error);
       else if (answer.cars) setGrid(answer as Grid);
-      else if (kind === "join") setLaunched(grid?.join?.race_id ?? "");
+      else if (kind === "join" && grid?.join) {
+        setLaunched(grid.join.race_id);
+        answerRace(grid.join.race_id);
+      }
       setRefresh(v => v + 1);
     } finally { setWorking(false); }
   };
@@ -268,29 +279,45 @@ function OfficialRaces({acOk, settings, details, onTrack, localTrack, live, visi
   const frozen = ticket ?? grid?.preparing;
   const queued = !!grid?.entry;
   const untilClose = grid?.registration === "closing" && signUp?.signUp ? signUp.value : undefined;
-  const place = frozen?.slot ?? startingPlace(grid?.starting_grid, grid?.entry);
   const closed = grid?.registration === "closed" || (grid?.registration === "closing" && !untilClose);
   const ready = !!frozen || (queued && closed);
-  const title = lobbies.length ? (lobbies[0].you === "host" ? "Hosting" : "In lobby") + " · " + lobbies[0].title
-    : ticket ? "Join open" : ready ? "Preparing grid" : queued ? "Queued" : "Multiplayer";
-  const summary = place ? `${title} · P${place}` : title;
   const carName = (id: string) => grid?.car_names?.[id] ?? id;
   const queueStatus = grid?.preparing || (queued && closed && !ticket) ? "Waiting for the join ticket."
     : queued && untilClose ? <>Registration closes in <span style={{color: signUp?.color}}>{untilClose}</span></>
     : queued && grid?.registration === "paused" ? "Registration paused." : null;
-  const cardClock = lobbies.length ? lobbyCount(lobbies[0]) : ticket ? "Green in " + remaining(ticket.start_at_ms - now)
-    : queued ? untilClose : undefined;
-  const cardClockColor = lobbies.length ? undefined : ticket
-    ? countdownColor((ticket.start_at_ms - now) / (current?.countdown_ms || DEFAULT_GRID_MS)) : signUp?.color;
+  // Wait for the modal dice to settle before starting the brief confirmation timer.
+  const registered = !qualifying && queued && !frozen && grid ? grid.round_id : null;
+  const courseName = grid?.track_info?.title || grid?.track;
+  useEffect(() => {
+    if (!registered) return;
+    const id = "race-registration";
+    toasts.post({id, tone: "success", title: "You're registered for the race", message: courseName, duration: BRIEF_TOAST_MS});
+    return () => toasts.remove(id);
+  }, [registered, courseName]);
+
+  const launchedRace = grid?.launch_pending || launched === ticket?.race_id;
+  const join = ticket && !working && !installing && ticket.car_installed && !launchedRace
+    ? () => void action("join", {race_id: ticket.race_id}) : undefined;
+  const install = track && !blocked ? () => void action("install", {
+    track: track.track, track_version: track.track_version, race_id: ticket?.race_id,
+  }) : undefined;
+  useToasts(ticket && !launchedRace && answeredRace !== ticket.race_id ? [{
+    id: "race-join", tone: "info", title: "Your race is ready",
+    message: `${ticket.track_info?.title || ticket.track} · P${ticket.slot} · ${carName(ticket.car)}`,
+    detail: `Green in ${remaining(ticket.start_at_ms - now)}` + (ticket.car_installed ? "" : " · Install the assigned car"),
+    action: !acOk ? {label: "Set Assetto Corsa folder", run: settings}
+      : !ticket.installed ? install && {label: "Install race track", run: install}
+      : join && {label: "Join in Assetto Corsa", run: join},
+    dismissLabel: "Cancel", dismissible: !working, onDismiss: () => answerRace(ticket.race_id),
+  }] : []);
+  const guest = lobbies.find(lobby => lobby.id === invited?.id && lobby.starts === invited.starts && lobby.can_drive);
   const participation = grid && track && <>
     <div className={shell.actions}>
       {!acOk ? <button onClick={settings}>Set Assetto Corsa folder</button>
-        : !track.installed && !grid.preparing ? <button className={shell.primary} disabled={blocked} onClick={() =>
-          void action("install", {track: track.track, track_version: track.track_version, race_id: ticket?.race_id})}>
+        : !track.installed && !grid.preparing ? <button className={shell.primary} disabled={!install} onClick={install}>
           {installing ? `Installing ${progress?.total ? Math.floor(100 * progress.done / progress.total) + "%" : "…"}` : "Install race track"}</button>
-        : ticket ? <button className={shell.playAct} disabled={working || installing || !ticket.car_installed || grid.launch_pending || launched === ticket.race_id}
-          onClick={() => void action("join", {race_id: ticket.race_id})}>
-          {grid.launch_pending || launched === ticket.race_id ? "Assetto Corsa launched" : working ? "Starting…" : ticket.car_installed ? "Join in Assetto Corsa" : "Install the assigned car"}</button>
+        : ticket ? <button className={shell.playAct} disabled={!join} onClick={join}>
+          {launchedRace ? "Assetto Corsa launched" : working ? "Starting…" : ticket.car_installed ? "Join in Assetto Corsa" : "Install the assigned car"}</button>
         : ready ? <button className={shell.playAct} disabled>Join in Assetto Corsa</button>
         : queued ? <button disabled={working || !!offline || !signUp?.signUp} onClick={() => void action("leave", {round_id: grid.round_id})}>Leave queue</button>
         : <button className={shell.primary} disabled={grid.removed || blocked || !selected || !signUp?.signUp || grid.entries.length >= grid.grid_size}
@@ -320,20 +347,26 @@ function OfficialRaces({acOk, settings, details, onTrack, localTrack, live, visi
       <RaceGridPanel rows={grid.starting_grid ?? []} />
       <div className={styles.entry}>{participation}</div>
     </>)}
-    {sessionHost && createPortal(<SessionCard title={summary} ready={ready} clock={cardClock} clockColor={cardClockColor}>
-      {lobbies.map(lobby => <div key={lobby.id}>
-        <p><strong>{lobby.you === "host" ? "Hosting" : "Joined"}</strong> · {lobby.title} · {lobby.car}</p>
-        {lobbies.length > 1 && <p>{lobbyCount(lobby)}</p>}
-        <LobbyMembers members={lobby.members} />
-      </div>)}
-      {!grid || !track ? <p>{offline || "Reading the next race…"}</p> : <>
-        <p><strong>Next race</strong> · {frozen?.track_info?.title ?? track.track_info?.title ?? track.track}</p>
-        {place != null && <p>Starting place <strong>{place}</strong>{grid.entry && <> · Roll {grid.entry.roll}</>}</p>}
-        {participation}
-      </>}
-    </SessionCard>, sessionHost)}
-    {qualifying && sessionHost && createPortal(<Suspense fallback={null}>
+    {guest && <GuestInvitation key={guest.id + "/" + guest.starts} lobby={guest}
+      onClose={() => setInvited(current => current === invited ? null : current)} />}
+    {qualifying && <Suspense fallback={null}>
       <QualifyingDialog car={carName(qualifying.car)} onRoll={() => qualify(qualifying.round, qualifying.car)}
-        onClose={() => setQualifying(null)} /></Suspense>, sessionHost)}
+        onClose={() => setQualifying(null)} /></Suspense>}
   </>;
+}
+
+/** A failed launch leaves the invitation available for another try. */
+function GuestInvitation({lobby, onClose}: {lobby: SessionLobby; onClose: () => void}) {
+  const [starting, setStarting] = useState(false);
+  const join = async () => {
+    setStarting(true);
+    if (await driveLobby(lobby.id)) onClose();
+    else setStarting(false);
+  };
+  useToasts(starting ? [] : [{
+    id: "lobby-race", tone: "info", title: "Your race is ready", message: lobby.title + " · " + lobby.car,
+    action: {label: "Join in Assetto Corsa", run: () => void join()},
+    dismissLabel: "Cancel", onDismiss: onClose,
+  }]);
+  return null;
 }
