@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 
 from app.paths import ROOT
-from track import kn5, songalpine, songalpinepit, songbuild, songcache, songstructures
+from track import kn5, songalpine, songalpinepit, songbuild, songcache, songplaces, songstructures
 
 SWATCHES = (16, 8)  # columns, rows
 # Pixels of a photo. A repeat spans about two metres, so this is two millimetres each: finer than a driver sees.
@@ -215,5 +215,6 @@ class Kit:
                     root.children += nodes
         kn5.write(ext/f"map2lap_{self.world}.kn5", list(shop.images.items()), shop.materials, root)
         data = [r+self.distances(r[0], float(np.linalg.norm(r[4:7]))) for r in rows]
+        songplaces.install(ext)
         (ext/"map2lap_coast.lua").write_bytes(Path(__file__).with_name("map2lap_coast.lua").read_bytes())
         (ext/f"map2lap_{self.world}.json").write_text(json.dumps({"rows": data, **scene}, allow_nan=False, separators=(",", ":")))

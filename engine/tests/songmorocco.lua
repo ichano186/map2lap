@@ -30,6 +30,8 @@ function root:createNode()
     end}
 end
 ac = {findNodes=function() return root end,getSim=function() return sim end}
+package.relative = function(name) return name end
+package.preload.map2lap_places = function() return dofile(arg[2]) end
 dofile(arg[1])
 script.update()
 assert(shown.rugs and shown.kasbah and not shown.mosque)

@@ -13,7 +13,7 @@ import numpy as np
 
 from app import modeldata
 from app.paths import ROOT
-from track import kn5, obj_to_kn5, songdesign, songorbit, songscenery, songwear
+from track import kn5, obj_to_kn5, songdesign, songorbit, songplaces, songscenery, songwear
 
 
 class Site(NamedTuple):
@@ -400,5 +400,4 @@ def write(ext, rows, air=None):
     materials, images = list(shop.materials), dict(shop.images)
     for model in LIBRARY:
         _marker(model, root, materials, images)
-    kn5.write(ext/"map2lap_alpine.kn5", list(images.items()), materials, root)
-    (ext/"map2lap_alpine.json").write_text(json.dumps(rows, separators=(",", ":"), allow_nan=False))
+    songplaces.write(ext, "alpine", list(images.items()), materials, root, rows)

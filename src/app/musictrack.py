@@ -15,6 +15,7 @@ from app.paths import SRC
 from track import songalpine, songpresets, songscenery, songsky
 
 MARKER = Path(mytracks.MUSIC_FILE)
+MODULES = ("map2lap_coast.lua", "map2lap_places.lua")     # (a design's own script reads them: no scripts by themselves)
 STEADY_LIGHT = "map2lap_steadylight.lua"    # (in a published song track: tools/publish_track.py)
 STATIONS = {
     "sunshine": ("Sunshine Live", "https://stream.sunshine-live.de/live/mp3-128/stream.sunshine-live.de/"),
@@ -627,6 +628,8 @@ def prepare_playback(folder, song_id=None, *, ac=None, preset="space", live=Fals
             names.append(library+".lua")
             if library in ("map2lap_halong", "map2lap_amalfi"):
                 names.append("map2lap_coast.lua")
+            if library not in ("map2lap_barriers", "map2lap_runoff"):
+                names.append("map2lap_places.lua")
     if (ext / "map2lap_alpineair.json").is_file():
         names.append("map2lap_alpineair.lua")
     if (ext / songalpine.SKY).is_file():
@@ -649,7 +652,7 @@ def prepare_playback(folder, song_id=None, *, ac=None, preset="space", live=Fals
         dest = ext / name
         if not dest.is_file() or dest.read_bytes() != source:
             changed[dest] = source
-        if dest.suffix != ".lua":
+        if dest.suffix != ".lua" or name in MODULES:
             continue
         block = f"[SCRIPT_...]\nSCRIPT={name}\n".encode()
         if block not in original.replace(b"\r\n", b"\n"):

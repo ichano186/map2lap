@@ -102,10 +102,12 @@ class TougeTest(unittest.TestCase):
             songtougeside.build(ext, self.pit, *self.sides, self.plan, "touge", 0)
             rows = json.loads((ext/"map2lap_touge.json").read_bytes())
             names = [n.name for n in kn5.read(ext/"map2lap_touge.kn5")["root"].children]
+            self.assertTrue((ext/"map2lap_places.lua").is_file())
         for model in {r[0] for r in rows}:
             self.assertTrue(any(n.startswith(f"nocol_touge_{model}_") for n in names), model)
         for row in rows:
-            self.assertEqual(len(row), 13)
+            # A model with a simple copy names the metres to which its full one shows.
+            self.assertEqual(len(row), 13+any(n.startswith(f"nocol_touge_{row[0]}lod_") for n in names), row[0])
 
     def test_no_two_places_overlap_and_all_lie_on_this_leg_of_the_road(self):
         sites = self.plan["sites"]
@@ -116,7 +118,7 @@ class TougeTest(unittest.TestCase):
                     self.assertGreaterEqual(abs(a.station-b.station), a.half+b.half)
 
     def test_scripts_compile(self):
-        for name in ("map2lap_touge.lua", "map2lap_tougesky.lua"):
+        for name in ("map2lap_touge.lua", "map2lap_places.lua", "map2lap_tougesky.lua"):
             subprocess.run(["luajit", "-bl", str(ROOT/"src/track"/name)], check=True, stdout=subprocess.DEVNULL)
 
 

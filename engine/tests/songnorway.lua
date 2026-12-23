@@ -40,6 +40,8 @@ render = {DepthMode={ReadOnlyLessEqual=1,Off=2}, BlendMode={AlphaBlend=1,BlendPr
 ac = {findNodes=function() return {createNode=spawn} end, getSim=function() return sim end, connect=function() return clock end,
   StructItem=setmetatable({},{__index=function() return function() return 0 end end}), SharedNamespace={TrackScript=1},
   findMeshes=function() return {1} end, SkyFeature={Sun=1}, getSkyFeatureDirection=function() return sun end}
+package.path = arg[1]:match('^(.*)[/\\]')..'/?.lua;'..package.path
+package.relative = function(name) return name end
 dofile(arg[1])
 
 local function run(n) for _ = 1,n do script.frameBegin(.05,.05) script.update(.05) end end

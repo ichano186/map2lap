@@ -118,7 +118,7 @@ class FavelasTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("luajit"), "Needs LuaJIT for CSP streaming")
     def test_streaming_prioritises_the_current_block_and_retires_far_away_holders(self):
         subprocess.run(["luajit", Path(__file__).with_name("songfavelas.lua"),
-                        ROOT / "src/track/map2lap_favelas.lua"], check=True)
+                        ROOT / "src/track/map2lap_favelas.lua", ROOT / "src/track/map2lap_places.lua"], check=True)
 
     def test_timing_towers_follow_bank_and_clear_the_race_and_pit(self):
         from track import songfavelas as fav

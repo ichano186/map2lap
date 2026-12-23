@@ -184,6 +184,7 @@ class MoroccoTest(unittest.TestCase):
             self.assertIn(songmorocco.SHEET, dict(sheets))
             rows = json.loads((ext / "map2lap_morocco.json").read_text())
             self.assertTrue((ext / "map2lap_morocco.kn5").is_file())
+            self.assertTrue((ext / "map2lap_places.lua").is_file())
             roles = {r[0] for r in rows}
             self.assertFalse({"mosque", "kasbah", "rugs", "spices", "indigo", "rose", "aloe", "shingle", "waystone"} - roles)
             for role, u, v, w, *_ in rows:
@@ -247,6 +248,7 @@ class MoroccoTest(unittest.TestCase):
                     "lua",
                     Path(__file__).with_name("songmorocco.lua"),
                     Path(songmorocco.__file__).with_name("map2lap_morocco.lua"),
+                    Path(songmorocco.__file__).with_name("map2lap_places.lua"),
                 ],
                 check=True,
             )

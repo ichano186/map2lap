@@ -1,12 +1,11 @@
 """Street scenery common to daylight songs. Model fronts face local -Z, heights are in metres."""
 
 import io
-import json
 
 import numpy as np
 from PIL import Image
 
-from track import kn5, obj_to_kn5, songalpine, songalpinepit, songstructures
+from track import kn5, obj_to_kn5, songalpine, songalpinepit, songplaces, songstructures
 
 UP = np.array([0.0, 1.0, 0.0])
 
@@ -55,9 +54,8 @@ def library(ext, world, rows, sheets, *, groups=None, distances=None):
         needed.difference_update(roles)
     if needed:
         raise ValueError(f"Unknown {world} models {sorted(needed)}")
-    kn5.write(ext / f"map2lap_{world}.kn5", images, paint, root)
     data = [r + [lod[r[0]]] if r[0] in lod else r for r in rows]
-    (ext / f"map2lap_{world}.json").write_text(json.dumps(data, allow_nan=False, separators=(",", ":")))
+    songplaces.write(ext, world, images, paint, root, data)
 
 
 def sign(world, role, caption, title, centre, axes, width, ground, materials, textures):

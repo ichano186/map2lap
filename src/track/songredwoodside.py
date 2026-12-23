@@ -12,7 +12,7 @@ import numpy as np
 from PIL import Image
 
 from app import paths
-from track import (kn5, songalpine, songalpinefarm, songalpinepit, songbuild, songorbit, songredwood, songredwoodlife, songscenery,
+from track import (kn5, songalpine, songalpinefarm, songalpinepit, songbuild, songorbit, songplaces, songredwood, songredwoodlife, songscenery,
                    songstructures, songtown, songwear)
 
 UP = songtown.UP
@@ -123,8 +123,7 @@ def library(ext, rows):
                 materials.append(paint)
                 images.update(pictures)
             root.children += songalpinepit._mesh(f"nocol_redwood_{name}_{key}", slots[key], points, uv, faces, normals)
-    kn5.write(ext/"map2lap_redwood.kn5", list(images.items()), materials, root)
-    (ext/"map2lap_redwood.json").write_text(json.dumps(rows, allow_nan=False, separators=(",", ":")))
+    songplaces.write(ext, "redwood", list(images.items()), materials, root, rows)
 
 
 def _piece(role, a, b, sign, right):

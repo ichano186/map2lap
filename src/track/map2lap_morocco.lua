@@ -1,56 +1,17 @@
--- Load each building from one shared library. Keep the high skyline visible before the souk comes into view.
+-- Morocco's houses, markets and plants (songmorocco.py), placed by map2lap_places.lua, its lit windows and its sea.
 local rows = JSON.parse(io.load(io.relative('map2lap_morocco.json')))
-local root = ac.findNodes('luaRoot:yes')
 local sim = ac.getSim()
-local visible, pending = {}, {}
-local windows = io.fileExists and io.fileExists(io.relative('map2lap_rooms.json'))
-  and require(package.relative('map2lap_rooms'))(rows,visible,false)
--- At 300 km/h even the smallest stones have six seconds of lead time.
--- Spread the larger crowns and roadside signs over the approach to a bend.
-local ranges = {mosque=2300, kasbah=2000, boat=680, rugs=270, spices=270, produce=270, ceramics=270,
+-- Metres at which each appears. The high skyline is visible before the souk comes into view, and at 300 km/h even the
+-- smallest stones have three seconds of lead time. Larger crowns and roadside signs spread over the approach to a bend.
+local places = require(package.relative('map2lap_places'))('morocco', rows,
+  {default=920, range={mosque=2300, kasbah=2000, boat=680, rugs=270, spices=270, produce=270, ceramics=270,
   flowers=320, agave=320, fountain=380, waystone=820, turnleft=1000, turnright=1000,
-  aloe=580, shingle=520, oleander=750, broom=750}
-local function show(id)
-  local row = rows[id]
-  local holder = root:createNode('M2L_MOROCCO_'..id,false)
-  local frame = holder:getTransformationRaw()
-  frame.position:set(row[2],row[3],row[4])
-  frame.side:set(row[5],row[6],row[7])
-  frame.up:set(row[8],row[9],row[10])
-  frame.look:set(row[11],row[12],row[13])
-  local model = holder:loadKN5({filename='map2lap_morocco.kn5', filter='nocol_morocco_'..row[1]..'_?'})
-  visible[id] = {node=holder, frame=frame, model=assert(model)}
-end
-
-local x,y,z
+  aloe=580, shingle=520, oleander=750, broom=750}})
+local windows = io.fileExists and io.fileExists(io.relative('map2lap_rooms.json'))
+  and require(package.relative('map2lap_rooms'))(rows, places.visible, false)
 function script.update()
-  local p = sim.cameraPosition
-  if not x or (x-p.x)^2+(y-p.y)^2+(z-p.z)^2 > 4^2 then
-    x,y,z = p.x,p.y,p.z
-    pending = {}
-    for id,row in ipairs(rows) do
-      local distance = (x-row[2])^2+(y-row[3])^2+(z-row[4])^2
-      local range = ranges[row[1]] or 920
-      local item = visible[id]
-      if item then
-        if distance > (range+75)^2 then
-          item.model:dispose()
-          item.node:dispose()
-          visible[id] = nil
-        end
-      elseif distance < range^2 then
-        pending[#pending+1] = {id=id, d=distance}
-      end
-    end
-    table.sort(pending, function(a,b) return a.d>b.d end)
-  end
-  -- Fill the foreground immediately after a teleport, then spread distant quarters over several frames.
-  local loading = #pending>0
-  for i=1,#pending do
-    if i>10 and pending[#pending].d>100^2 then break end
-    show(table.remove(pending).id)
-  end
-  if windows then windows.update(p,loading and #pending==0) end
+  local filled = places.update()
+  if windows then windows.update(sim.cameraPosition, filled) end
 end
 
 -- Keep CSP's sea material as a base. Add the changing surface and surf in the same local

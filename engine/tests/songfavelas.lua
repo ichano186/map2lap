@@ -31,6 +31,8 @@ local function spawn()
     end}
 end
 ac = {findNodes=function()return {createNode=spawn}end,getSim=function()return sim end}
+package.relative = function(name) return name end
+package.preload.map2lap_places = function() return dofile(arg[2]) end
 dofile(arg[1])
 script.update()
 assert(live>=70)
@@ -40,7 +42,7 @@ local frame = seen['motolod/-430']
 sim.cameraPosition.z=-310
 script.update()
 assert(live==73 and seen['moto/-430']==frame and not seen['motolod/-430'])
-sim.cameraPosition.z=-280 -- no jumping back and forth at the threshold
+sim.cameraPosition.z=-290 -- no jumping back and forth at the threshold
 script.update()
 assert(seen['moto/-430']==frame)
 sim.cameraPosition.z=-185
@@ -64,10 +66,12 @@ for i=1,28 do
   put('casa3',7,-226-i/4)
   rows[i][14]=225
 end
+package.relative = function(name) return name end
+package.preload.map2lap_places = function() return dofile(arg[2]) end
 dofile(arg[1])
 for i=1,4 do script.update() end
 assert(live==28)
-sim.cameraPosition.z=-14
+sim.cameraPosition.z=-32
 for frame=1,5 do
   script.update()
   local near=0
@@ -76,12 +80,12 @@ for frame=1,5 do
     assert(seen['casa3'..suffix] or seen['casa3lod'..suffix])
     if seen['casa3'..suffix] then near=near+1 end
   end
-  assert(near>0 and near<=frame*7, 'synchronous detail swaps overload a frame')
+  assert(near>0 and near<=frame*8, 'synchronous detail swaps overload a frame')
   if frame==5 then assert(near==#rows) end
 end
 
 -- A long row can leave the streaming radius together. Spread removal over multiple frames.
-for z=0,710,10 do
+for z=0,680,10 do
   sim.cameraPosition.z=z
   script.update()
 end
@@ -91,6 +95,6 @@ sim.cameraPosition.z=730
 for i=1,5 do
   local last=live
   script.update()
-  assert(last-live<=7, 'all street nodes unloaded at once')
+  assert(last-live<=8, 'all street nodes unloaded at once')
 end
 assert(live==0)

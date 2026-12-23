@@ -13,7 +13,7 @@ import numpy as np
 from PIL import Image
 
 from app.paths import ROOT
-from track import kn5, songalpine, songalpinepit, songbuild, songcache, songstructures
+from track import kn5, songalpine, songalpinepit, songbuild, songcache, songplaces, songstructures
 
 # Photo, metres per repeat, the colour its mean is brought to and how much of its own colour variation stays.
 SURFACES = {"red": ("WoodSiding012", 2.4, (122, 30, 25), .35), "ochre": ("WoodSiding012", 2.4, (158, 104, 42), .35),
@@ -198,15 +198,19 @@ def library(ext, rows, **scene):
     """Write the models that rows use to ext/map2lap_norway.kn5, and rows with scene's values for the Lua script.
 
     rows: [role, x, y, z, side, up, look], as songtown.put makes them."""
-    shop, root = Shop(), kn5.Node(1, "norway", 1, matrix=tuple(np.eye(4).ravel()))
+    shop, root, distant = Shop(), kn5.Node(1, "norway", 1, matrix=tuple(np.eye(4).ravel())), []
     for role in sorted({row[0] for row in rows}):
         songbuild.checkpoint()
         for suffix in ("", "far") if far(role) else ("",):
             for key, (p, n, uv, t) in pieces(models()[role], plain=bool(suffix)).items():
                 part = f"glow_{key}" if key in GLOW else key
-                root.children += songalpinepit._mesh(f"nocol_norway_{role}{suffix}_{part}", shop.get(key), p, uv, t, n)
+                nodes = songalpinepit._mesh(f"nocol_norway_{role}{suffix}_{part}", shop.get(key), p, uv, t, n)
+                root.children += nodes
+                distant += nodes if suffix else []
+    songplaces.simplify(distant)
     kn5.write(ext/"map2lap_norway.kn5", list(shop.images.items()), shop.materials, root)
     limits = {role: far(role) for role in {row[0] for row in rows} if far(role)}
     glow = {key: light for key, (_, light) in GLOW.items()}
     (ext/"map2lap_norway.json").write_text(json.dumps({"rows": rows, "far": limits, "glow": glow, **scene}, allow_nan=False,
                                                       separators=(",", ":")))
+    songplaces.install(ext)

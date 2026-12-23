@@ -157,6 +157,7 @@ class AlpineFarmTest(unittest.TestCase):
     def test_library_holds_each_model_once_and_lua_streams_it(self):
         with tempfile.TemporaryDirectory() as folder:
             songalpinefarm.write(Path(folder), self.rows, self.plan["air"])
+            self.assertTrue((Path(folder)/"map2lap_places.lua").is_file())
             bank = kn5.read(Path(folder)/"map2lap_alpine.kn5")
             names = [n.name for n in bank["root"].children]
             # Every track's ropes are its own: the one model that no file holds.
@@ -165,12 +166,15 @@ class AlpineFarmTest(unittest.TestCase):
                 self.assertTrue(any(n.startswith(f"nocol_alpine_{model}_") for n in names), model)
             plan = json.loads((Path(folder)/"map2lap_alpine.json").read_bytes())
             self.assertEqual(len(plan), len(self.rows))
-            self.assertTrue(all(len(r) == 10 for r in plan))
+            # A model with a simple copy names the metres to which its full one shows.
+            for r in plan:
+                self.assertEqual(len(r), 10+any(n.startswith(f"nocol_alpine_{r[0]}lod_") for n in names), r[0])
+            self.assertIn(11, {len(r) for r in plan})
 
     @unittest.skipUnless(shutil.which("luajit"), "Needs LuaJIT")
     def test_lua_shows_near_models_and_retires_far_ones(self):
         subprocess.run(["luajit", str(Path(__file__).with_name("songalpinefarm.lua")),
-                        str(ROOT/"src/track/map2lap_alpine.lua")], check=True)
+                        str(ROOT/"src/track/map2lap_alpine.lua"), str(ROOT/"src/track/map2lap_places.lua")], check=True)
 
     @unittest.skipUnless(shutil.which("luajit"), "Needs LuaJIT")
     def test_sky_turns_to_the_sun_and_lets_the_night_through(self):

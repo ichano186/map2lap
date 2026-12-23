@@ -8,7 +8,7 @@ import json
 
 import numpy as np
 
-from track import kn5, songbuild, songgpkit, songgprunoff, songorbit, songpit, songscenery, songstructures, songtougesites, songtown
+from track import kn5, songbuild, songgpkit, songgprunoff, songorbit, songpit, songplaces, songscenery, songstructures, songtougesites, songtown
 
 UP = songtown.UP
 SHORT, LONG = 4., 8.
@@ -283,6 +283,7 @@ def library(ext, rows):
                 root.children += songgpkit.mesh(f"nocol_gp_{name}_{key}", shop.get(key), key, points, uv, faces, normals)
     kn5.write(ext/"map2lap_grandprix.kn5", list(shop.images.items()), shop.materials, root)
     (ext/"map2lap_grandprix.json").write_text(json.dumps(rows, allow_nan=False, separators=(",", ":")))
+    songplaces.install(ext)
 
 
 def build(ext, pit, left, right, plan, seed):

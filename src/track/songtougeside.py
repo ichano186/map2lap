@@ -6,7 +6,6 @@ map2lap_touge.kn5 and map2lap_touge.lua places it. Only lamp glass and the timin
 where CSP finds the lamps by material. Fronts face local -Z, heights are in metres."""
 from functools import lru_cache
 import io
-import json
 from pathlib import Path
 
 import numpy as np
@@ -15,7 +14,7 @@ from PIL import Image
 from app import paths
 from scenery import lamps
 from track import (kn5, obj_to_kn5, songalpine, songalpinefarm, songalpinepit, songasfalto, songbuild, songjet, songlamps,
-                   songorbit, songpit, songpresets, songscenery, songstructures, songtouge, songtougesites, songtown)
+                   songorbit, songpit, songplaces, songpresets, songscenery, songstructures, songtouge, songtougesites, songtown)
 
 UP = songtown.UP
 ASSET, SHEET = "touge", "touge_signs.jpg"
@@ -140,8 +139,7 @@ def library(ext, rows):
                 materials.append(paint)
                 images.update(pictures)
             root.children += songalpinepit._mesh(f"nocol_touge_{name}_{key}", slots[key], points, uv, faces, normals)
-    kn5.write(ext/"map2lap_touge.kn5", list(images.items()), materials, root)
-    (ext/"map2lap_touge.json").write_text(json.dumps(rows, allow_nan=False, separators=(",", ":")))
+    songplaces.write(ext, "touge", list(images.items()), materials, root, rows)
 
 
 # ---------------------------------------------------------------- the road's edges
