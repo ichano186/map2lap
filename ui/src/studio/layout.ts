@@ -7,6 +7,7 @@ import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
 import type {Stroke} from "./brush/strokes";
 import type {GroundStroke} from "./ground/strokes";
+import type {Relief} from "./sculpt/relief";
 import type {Grid, PitLane} from "./startPit";
 
 /** What the author has set of a bridge or a tunnel of the pit lane: the free height below or inside it in metres, its climb in driving
@@ -49,6 +50,7 @@ export interface Layout extends TrackShape {
   pit?: PitLane | "none"; // without it a design adds pits of its own where they fit
   ground?: GroundStroke[]; // textures painted on the land, in the order they were painted
   terrain?: TerrainSettings;
+  sculpt?: Relief; // the land shaped by hand
   land?: OpenedLand; // takes the place of the terrain
   fastDesign?: FastDesign;
 }

@@ -13,7 +13,7 @@ import type {RoadGuide} from "./road";
 import {bridgeShells} from "./bridgeDeck";
 import {BANK_RUN,COVER,DECK,HEADROOM,ROOF,TUBE} from "./bridges";
 import {mouths,tunnelShells} from "./tunnelTube";
-import {carveCliffs} from "./terrainCliffs";
+import {carveCliffs,type ShapedLand} from "./terrainCliffs";
 import {boundary,edgeField, joinedField, regionalHeight, type Field, type GroundPoint, type roadBoundary} from "./terrainField";
 import {apron} from "./designCourse";
 import {beside,edgesOf,laneLines,pitMesh,stripMesh,type PitWay} from "./pitWays";
@@ -24,6 +24,8 @@ import {liftPaint} from "./paintedGround";
 import {coastPaving,forestZones,paving,regionalPaving} from "./streetPaving";
 import {beach,harbour,water} from "./harbour";
 import {layerWeights,normals,type TerrainSkin} from "./terrainSkin";
+import {liftOf,type Sculpted} from "./sculpt/painter";
+import {finePoints,reader,type Relief} from "./sculpt/relief";
 
 /** Offset the convex footprint, including circuit interiors. Supporting lines keep the width
  * measured from the road edges. A 64-sided circle adds at most 0.13% at a rounded corner. Pure. */
@@ -40,7 +42,7 @@ function footprint(points:GroundPoint[],width:number) {
     return {x:(a.d*b.z-b.d*a.z)/det,z:(a.x*b.d-b.x*a.d)/det};
   });
   const bounds={x0:-planes[sides/2].d,z0:-planes[sides*3/4].d,x1:planes[0].d,z1:planes[sides/4].d};
-  return {corners,bounds};
+  return {corners,bounds,inside:(x:number,z:number)=>planes.every(p=>p.x*x+p.z*z<p.d-1)};
 }
 
 /** Distribute a staggered lattice inside the outer ring. Keep density bounded for imported tracks. Pure. */
@@ -150,8 +152,8 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
 export type Roadside=ReturnType<typeof roadside>;
 
 /** Triangulate the shared land once for a road footprint and margin. Keep the samples for
- * subsequent hill, scale and slope edits, which only move vertices vertically. Pure. */
-export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) {
+ * subsequent hill, scale and slope edits, which only move vertices vertically. sculpt: the land shaped by hand. Pure. */
+export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,sculpt?:Relief) {
   const {course,generated,driving,roadField,groundField,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube,lanes,pit}=roadside(surface,width,design);
   const {open,guide,bridge,tunnel,clear,off}=driving, end=guide.length-1;
   // The roof of a banked tunnel is higher in the middle than over its lower edge.
@@ -261,6 +263,13 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     if (outer) rim.push(distances.length);
     if (outer || d>2.5 && !crowded(x,z)) push(x,z,h,d);
   });
+  if (sculpt && !space) {
+    const {inside}=footprint(points,width);
+    for (const [x,z] of finePoints(sculpt)) if (inside(x,z)) {
+      const {d,h}=nearest(x,z,true);
+      if (d>2.5 && !crowded(x,z)) push(x,z,h,d);
+    }
+  }
   const grid=generated && !space ? terrainGrid(bounds,off?.slice(0,end).every(Boolean) ? roadField : groundField,driving.points,!!coast) : undefined;
   const datum=generated ? undefined : regionalHeight(bounds,nearest);
   const base=datum ? Float32Array.from(distances,(_,i)=>datum(coords[i*2],coords[i*2+1])) : new Float32Array();
@@ -331,7 +340,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     (x:number,z:number,blend?:boolean)=>{ const at=field(x,z,blend); return {...at,d:Math.min(at.d,paint(x,z).d)}; } : field;
   const levelled=surface.paint?.filter(a=>!a.drape),level=levelled?.length ? areaField(levelled) : undefined;
   const banks=level && Float32Array.from(distances,(d,i)=>d>0 ? Math.max(0,Math.min(d,level(coords[2*i],coords[2*i+1]).d)) : d);
-  return {width,world:design?.world,course,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
+  return {width,sculpt,world:design?.world,course,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
     coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }
@@ -367,6 +376,18 @@ function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:n
   return lowered ? joinedField(edgeField(sites.outline(feet)),sites.lanes.map(l=>edgeField(l.edges))) : undefined;
 }
 
+/** What a brush needs once cliffs are carved into the land: the land before, and the height of each vertex without what was shaped by hand. Pure. */
+function onCliffs(state:Sculpted,top:ShapedLand,land:ShapedLand,read:ReturnType<typeof reader>):Sculpted {
+  if (land===top) return state;
+  const bed=top.distances.indexOf(-1),limit=(list:Float32Array|undefined,none:number)=>list && land.distances.map((_,i)=>i<bed ? list[i] : none);
+  const base=land.distances.map((_,i)=>{
+    if (i<bed) return state.base[i];
+    const h=land.positions[3*i+1],[d,w]=read(land.positions[3*i],land.positions[3*i+2]);
+    return w<.99 ? (h-d)/(1-w) : h;
+  });
+  return {banks:land.distances.map((d,i)=>i<bed ? state.banks[i] : d),base,floor:limit(state.floor,-Infinity),roof:limit(state.roof,Infinity),
+    cut:{positions:top.positions,triangles:top.triangles.subarray(0,top.bedStart),banks:state.banks,base:state.base}};
+}
 /** The painted lines of the pit lane, and the strips, slabs, piers and tubes of the bridges and tunnels of the pit lane. land: the shaped ground, or nothing in space. Pure. */
 function laneShells(sites:TerrainSites,land?:Parameters<typeof bridgeShells>[1]) {
   return sites.lanes.flatMap((lane,i)=>{
@@ -387,7 +408,7 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
     const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(sites.outerStart*3)) : [];
     verges.push(...bridgeShells(sites),...tunnelShells(sites),...laneShells(sites));
     const ground=liftPaint(land,sites,skin);
-    return {...land,...ground.land,verges:[...verges,...ground.meshes],bay:undefined,sea:undefined,seed:settings.seed};
+    return {...land,...ground.land,verges:[...verges,...ground.meshes],bay:undefined,sea:undefined,seed:settings.seed,sculpted:undefined};
   }
   const bay=settings.relief>0 ? sites.bay : undefined;
   const {coords,edgeHeight,base,distances,triangles,rim,bedStart,outerStart,banks}=sites;
@@ -406,23 +427,39 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
       h-=Math.min(2,bank)*.025;
       const reach=sites.grid ? settings.blend : Math.max(settings.blend,Math.abs(natural-h)*1.25);
       h+=(natural-h)*smooth(clamp((bank-2)/reach,0,1));
+    }
+    positions[3*i]=x;
+    positions[3*i+1]=h;
+    positions[3*i+2]=z;
+  }
+  const landform=Float32Array.from(distances,(_,i)=>positions[3*i+1]),beside=banks ?? distances,read=reader(sites.sculpt ?? {tiles:{}});
+  if (sites.sculpt) for (let i=0;i<distances.length;i++) if (beside[i]>0) {
+    const [d,w]=read(coords[i*2],coords[i*2+1]);
+    positions[3*i+1]=landform[i]+liftOf(landform[i],beside[i],d,w);
+  }
+  const floor=sites.tube && new Float32Array(distances.length).fill(-Infinity),roof=sites.deck && new Float32Array(distances.length).fill(Infinity);
+  // What the water, the tunnels and the bridges need holds for shaped land as well.
+  if (bay || sites.tube || sites.deck) for (let i=0;i<distances.length;i++) {
+    const x=coords[i*2], z=coords[i*2+1], d=distances[i];
+    if (d>0) {
+      let h=positions[3*i+1];
       if (bay) h=beach(bay,x,z,h,d);
       if (sites.tube) {
         // Cover a tunnel where the hill is too low. The fill falls at 1:2 to both sides and rises no steeper than 1:1.5
         // from any road on the ground, which also shapes the slope around the portals.
         const under=sites.tube(x,z);
-        h=Math.max(h,Math.min(under.h+COVER+sites.lean-Math.max(0,under.d)/2,edgeHeight[i]+d/BANK_RUN));
+        floor![i]=Math.min(under.h+COVER+sites.lean-Math.max(0,under.d)/2,edgeHeight[i]+d/BANK_RUN);
+        h=Math.max(h,floor![i]);
       }
       if (sites.deck) {
         // Keep a truck's height free below a bridge and grade it into the surroundings at 1:2. Next to the road on the
         // ground the bank falls no faster than 1:1.5, which also carries the ends of the bridge.
         const over=sites.deck(x,z);
-        h=Math.min(h,Math.max(over.h-DECK-HEADROOM+Math.max(0,over.d)/2,edgeHeight[i]-d/BANK_RUN));
+        roof![i]=Math.max(over.h-DECK-HEADROOM+Math.max(0,over.d)/2,edgeHeight[i]-d/BANK_RUN);
+        h=Math.min(h,roof![i]);
       }
+      positions[3*i+1]=h;
     }
-    positions[3*i]=x;
-    positions[3*i+1]=h;
-    positions[3*i+2]=z;
   }
   const top={positions,triangles,distances,rim,bedStart,cliffStart:bedStart};
   const land=skin?.cliff ? carveCliffs(top,settings.seed) : top;
@@ -440,5 +477,5 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   if (waves) verges.push(waves);
   const ground=liftPaint(land,sites,skin);
   verges.push(...ground.meshes);
-  return {...land,...ground.land,normal,weights,tint,hull:undefined,verges,bay,sea,seed:settings.seed};
+  return {...land,...ground.land,normal,weights,tint,hull:undefined,verges,bay,sea,seed:settings.seed,sculpted:onCliffs({banks:beside,base:landform,floor,roof},top,land,read) as Sculpted|undefined};
 }

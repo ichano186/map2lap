@@ -1,4 +1,4 @@
-import {useEffect, useEffectEvent, useRef, useState, type PointerEvent, type ReactNode, type RefObject} from "react";
+import {useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type PointerEvent, type ReactNode, type Ref, type RefObject} from "react";
 import {flushSync} from "react-dom";
 import {studioPreview, type ProjectedHeights} from "../editor/scene/studioPreview";
 import {distance, sectionAt, type Vec} from "./curves";
@@ -88,19 +88,22 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
       <BankMark model={model} view={view}/>
     </svg>}
     {on && design && <svg className={styles.marks}>
-      {gestures.ring && <BrushRing at={gestures.ring} size={model.ground.look.size} land={p=>scene.current?.landHeight(p) ?? null} trail={points=>text(points.map(p=>shown(p,p.h)))}/>}
+      {gestures.ring && <BrushRing {...gestures.ring} land={p=>scene.current?.landHeight(p) ?? null} trail={points=>text(points.map(p=>shown(p,p.h)))}/>}
       <BrushMarks land={p=>scene.current?.landHeight(p) ?? null} surface={model.surface} brush={model.brush} ghost={gestures.ghost} trail={points=>text(points.map(p=>shown(p,p.h)))}
         pin={p=>{ const at = shown(p,p.h); return at ? "translate("+at.x.toFixed(1)+" "+at.y.toFixed(1)+")" : undefined; }}/>
     </svg>}
   </div>;
 }
 
-export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Camera|null}) {
+/** Height of the land in sight at a place in the plan, null beside it. */
+export type LandHeight=(p:Vec)=>number|null;
+export function StudioPreview({model,planCamera,heights}: {model:Studio; planCamera:Camera|null; heights:Ref<LandHeight>}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof studioPreview> | null>(null);
   const [screen,setScreen] = useState<ProjectedHeights|null>(null);
   const {surface,section,road,elevation,heightScale,showHeights,showGrid,terrain,showTerrain,strips,tool} = model;
-  const design=model.plan.fastDesign,memoryGb=model.controls.memoryGb;
+  useImperativeHandle(heights,()=>p=>scene.current?.landHeight(p) ?? null,[]);
+  const {fastDesign:design,sculpt}=model.plan,memoryGb=model.controls.memoryGb;
   const inPlan = !!planCamera;
   useCameraKeys(model.active && !inPlan,(held,seconds)=>scene.current?.fly(held,seconds));
   const cursor = model.location ?? model.pointStation;
@@ -122,8 +125,12 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   useEffect(()=>{ scene.current?.plan(planCamera); },[planCamera]);
   // Opened land that is still being read leaves its place empty.
   const shaped=showTerrain && !model.land;
-  useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design); },
-    [track,surface,terrain,shaped,memoryGb,design]);
+  useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design,sculpt); },
+    [track,surface,terrain,shaped,memoryGb,design,sculpt]);
+  // After the terrain, so that the land keeps its shape under a finished stroke until the new one arrives.
+  useEffect(()=>{ scene.current?.sculpt(null); },[sculpt]);
+  const watch=useEffectEvent(model.sculpt.watch);
+  useEffect(()=>{ watch({show:stroke=>scene.current?.sculpt(stroke),shaped:()=>scene.current?.shaped() ?? null}); return ()=>watch(null); },[]);
   const painted=model.plan.ground;
   useEffect(()=>{ scene.current?.paint(painted ?? []); },[track,painted]);
   useEffect(()=>{ scene.current?.landed(showTerrain); },[track,showTerrain]);

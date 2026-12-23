@@ -1,10 +1,12 @@
 import * as THREE from "three";
+import {stackedVariationShader} from "./colourBlend";
 import {groundScan} from "../../studio/ground/library";
 import {groundMask, squares} from "../../studio/ground/mask";
 import {MAX_TEXTURES, paletteOf, type GroundStroke} from "../../studio/ground/strokes";
 
 /** What the ground shader needs for painted textures. All pictures share one sampler, since a graphics card only promises sixteen. */
 export const PAINT_SHADER = `
+  ${stackedVariationShader}
   uniform sampler2D paintMask;
   uniform sampler2DArray paintMaps,paintNormals;
   uniform vec3 paintBox;
@@ -26,8 +28,12 @@ export const PAINT_SHADER = `
         float share=shares[i]*slot.w;
         if (share==0.) continue;
         vec3 uv=vec3(at/slot.xy,slot.z);
-        paints+=share*textureGrad(paintMaps,uv,dx/slot.xy,dy/slot.xy).rgb;
-        bumps+=share*(textureGrad(paintNormals,uv,dx/slot.xy,dy/slot.xy).rg*2.-1.);
+        // Shifted from place to place as CSP does it in AC (kn5.ts, tilingFix), so the repeats do not show.
+        vec3 photo;
+        vec2 bump;
+        m2lVaryStacked(paintMaps,paintNormals,at,uv,dx/slot.xy,dy/slot.xy,photo,bump);
+        paints+=share*photo;
+        bumps+=share*(bump*2.-1.);
         all+=share;
       }
     }

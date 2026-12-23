@@ -23,12 +23,12 @@ function useNames(ids: string[]) {
 
 /** The texture brush. It changes how the land looks and leaves its shape and grip alone. */
 export function GroundControls({model}: {model: Studio}) {
-  const {ground: {look, setLook, choices, pick}, tool} = model, on = tool === "texture", names = useNames(choices);
+  const {ground: {look, setLook, setMix, choices, pick}, tool} = model, on = tool === "texture", names = useNames(choices);
   // The window keeps its search and page while it is closed.
   const [library, setLibrary] = useState<boolean | null>(null);
   const hold = () => { model.setTool("texture"); model.select(null); };
-  const take = (id: string) => {
-    pick(id);
+  const take = (id: string, leave = false) => {
+    pick(id, leave);
     hold();
     // Read it now, so it is there with the first stroke.
     groundScan(id).catch(() => notice("Could not read this texture", "Check that Map2Lap is running and choose it again."));
@@ -49,10 +49,12 @@ export function GroundControls({model}: {model: Studio}) {
     <div className={styles.picker}>
       <Pick name="Library…" icon={<Icon name="open" size={16}/>} title="Choose another texture of the Library" onClick={() => setLibrary(true)}/>
       <Pick name="Erase" icon={<Icon name="cut" size={16}/>} on={on && look.erase} title="Take painted textures away" onClick={() => toggle(on && look.erase, () => { setLook({erase: true}); hold(); })}/>
+      <Pick name="Mix" icon={<Icon name="shuffle" size={16}/>} on={look.mix} title="Paint with two or three textures in natural patches"
+        onClick={() => { setMix(!look.mix); hold(); }}/>
       {choices.map(id => {
-        const name = names[id], same = on && !look.erase && look.texture === id;
-        return <Pick key={id} name={name ?? (name === null ? "Not in the Library" : "…")} disabled={name === null} on={same} title={name ? "Paint with "+name : undefined}
-          icon={<img src={materialPreview(id)} alt="" decoding="async"/>} onClick={() => toggle(same, () => take(id))}/>;
+        const name = names[id], same = on && !look.erase && look.textures.includes(id), mixing = look.mix && on;
+        return <Pick key={id} name={name ?? (name === null ? "Not in the Library" : "…")} disabled={name === null} on={same} title={!name ? undefined : mixing ? (same ? "Take "+name+" out of the mix" : "Add "+name+" to the mix") : "Paint with "+name}
+          icon={<img src={materialPreview(id)} alt="" decoding="async"/>} onClick={() => toggle(same && !mixing, () => take(id, same))}/>;
       })}
     </div>
     {library !== null && <MaterialLibrary open={library} target="Texture brush" action="Paint with it" reason={null} busy={false} error={null}
@@ -63,8 +65,14 @@ export function GroundControls({model}: {model: Studio}) {
       </div>
       <Slider label="Adjust texture brush size" value={look.size} min={GROUND_LIMITS.size[0]} max={GROUND_LIMITS.size[1]} step={.5} set={size => setLook({size})}/>
     </div>
+    <fieldset className={styles.stack} disabled={!look.mix}>
+      <div className={styles.row}>Patch size
+        <NumberBox label="Texture patch size" value={look.patch} min={GROUND_LIMITS.patch[0]} max={GROUND_LIMITS.patch[1]} step={.5} suffix="m" set={patch => setLook({patch})}/>
+      </div>
+      <Slider label="Adjust texture patch size" value={look.patch} min={GROUND_LIMITS.patch[0]} max={GROUND_LIMITS.patch[1]} step={.5} set={patch => setLook({patch})}/>
+    </fieldset>
     {share("strength", "Strength")}
     {share("soft", "Soft edge")}
-    <p className={styles.note}>{model.land ? "Not on opened tracks yet." : on ? "Drag over the land. Press Esc when you are done." : "Only changes the look. Runoff changes the grip."}</p>
+    <p className={styles.note}>{model.land ? "Not on opened tracks yet." : on && look.mix && !look.erase && look.textures.length < 2 ? "Choose one or two more textures for the mix." : on ? "Drag over the land. Press Esc when you are done." : "Only changes the look. Runoff changes the grip."}</p>
   </Group>;
 }

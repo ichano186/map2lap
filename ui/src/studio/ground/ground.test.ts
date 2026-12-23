@@ -31,6 +31,43 @@ test("crossing itself makes a stroke no stronger, a second one lies over the fir
   expect(spot([stroke({}), stroke({texture: stones}), stroke({texture: null})], 0, 0)).toEqual([0, 0, 0]);
 });
 
+const mixed = (patch: number, mix = [meadow, soil, stones]): GroundStroke => stroke({texture: mix[0], mix, patch, size: 60, soft: 0});
+test("a mix lays its textures in natural patches of about the wanted size, each with a fair part of the ground", () => {
+  const side = 400, raster = {x: -20, z: -20, dx: .1, dz: .1, w: side, h: side}, sharesOf = (s: GroundStroke) => groundCover([s], three, raster)!;
+  for (const patch of [2, 6]) {
+    const cover = sharesOf(mixed(patch)), all = [0, 0, 0];
+    let clear = 0, changes = 0;
+    const best = (i: number) => [0, 1, 2].reduce((a, c) => cover[3*i+c] > cover[3*i+a] ? c : a, 0);
+    for (let i = 0; i < side*side; i++) {
+      const sum = cover[3*i]+cover[3*i+1]+cover[3*i+2];
+      expect(Math.abs(sum-255)).toBeLessThan(3);
+      all[best(i)]++;
+      if (cover[3*i+best(i)] > 200) clear++;
+      if (i%side && best(i) !== best(i-1)) changes++;
+    }
+    for (const n of all) expect(n/(side*side)).toBeGreaterThan(.18);
+    // Patches, not a mush of everything.
+    expect(clear/(side*side)).toBeGreaterThan(.6);
+    const metres = side*side*.1/changes;
+    expect(metres).toBeGreaterThan(patch*.4);
+    expect(metres).toBeLessThan(patch*2);
+  }
+  // The same place shows the same patch, whatever the stroke, the order of its textures and the picture's own pixels.
+  const other = groundCover([{...mixed(6, [stones, meadow, soil]), path: [[5, 3], [8, -4]]}], three, {...raster, x: -2, z: -2, w: 40, h: 40})!, first = sharesOf(mixed(6));
+  for (let j = 0; j < 40; j++) for (let i = 0; i < 40; i++) for (let c = 0; c < 3; c++) expect(Math.abs(other[3*(j*40+i)+c]-first[3*((j+180)*side+i+180)+c])).toBeLessThan(3);
+});
+
+test("a mix fades like any stroke, counts all of its textures and is refused when it is broken", () => {
+  const half = groundCover([{...mixed(4), strength: .5}], three, {x: 0, z: 0, dx: 1, dz: 1, w: 9, h: 9})!;
+  for (let i = 0; i < 81; i++) expect(Math.abs(half[3*i]+half[3*i+1]+half[3*i+2]-127.5)).toBeLessThan(3);
+  expect(paletteOf([mixed(4)])).toEqual([meadow, soil, stones]);
+  const plan = {...add(blank(), [{x: 0, y: 0}, {x: 100, y: 0}]), ground: [mixed(4)]};
+  expect(decode(JSON.stringify(plan)).ground).toEqual(plan.ground);
+  for (const bad of [{mix: [meadow]}, {mix: [meadow, meadow]}, {mix: [soil, stones]}, {mix: [meadow, soil, stones, id(1)]}, {mix: [meadow, "x"]}, {patch: 0}, {patch: undefined}, {texture: null}]) {
+    expect(() => validate({...plan, ground: [{...mixed(4), ...bad}]})).toThrow();
+  }
+});
+
 /** Level ground of 200 m with a corner every five metres. */
 function land(weights?: (x: number, z: number) => number[]) {
   const n = 41, position: number[] = [], indices: number[] = [], all: number[] = [];
@@ -61,6 +98,13 @@ test("ground with more than four textures falls into smaller pieces until each h
   const {pieces} = splitGround(top, paints, grid);
   expect(pieces.every(p => p.slots.length <= 4 && !p.dropped)).toBe(true);
   expect(new Set(pieces.flatMap(p => p.slots)).size).toBeGreaterThan(4);
+});
+
+test("a mix on plain land always fits into the four textures of a piece", () => {
+  const {pieces, palette} = splitGround(land(), [mixed(3)], grid);
+  expect(palette).toHaveLength(3);
+  expect(pieces.length).toBeGreaterThan(0);
+  for (const {slots, dropped} of pieces) { expect(slots.length).toBeLessThanOrEqual(4); expect(dropped).toBe(false); }
 });
 
 test("a baked piece keeps the land beside the paint and lies in the same phase as its surroundings", () => {
@@ -132,6 +176,23 @@ test("the live mask shows a growing stroke, a cancelled one and an undone one li
   const many = Array.from({length: MAX_TEXTURES}, (_, i) => stroke({texture: id(i), strength: .7, path: [[2*i, 0]]}));
   for (let i = 1; i <= many.length; i++) check(many.slice(0, i));
   check(many.slice(0, 6));
+});
+
+test("a long stroke that grows ends up as one laid at once, plain and mixed, over other paint", () => {
+  for (const kind of [{strength: .6}, {mix: [meadow, soil, stones], patch: 3}]) {
+    const under = stroke({texture: stones, size: 20, path: [[-10, 0], [30, 5]]}), path = Array.from({length: 40}, (_, i): [number, number] => [25*Math.sin(i/6), 12*Math.sin(i/3)]);
+    const live = groundMask(), whole = groundMask(), at = (n: number) => [under, stroke({...kind, path: path.slice(0, n)})];
+    for (let n = 1; n <= path.length; n++) live.update(at(n));
+    whole.update(at(path.length));
+    expect(new Set(live.now!.palette)).toEqual(new Set(whole.now!.palette));
+    for (let i = 0; i < 2000; i++) {
+      const share = ({now}: typeof live, id: string) => {
+        const {box, data, planes, palette} = now!, a = Math.floor((((i*37)%700)/10-35-box.x)*box.px/box.side), b = Math.floor((((i*91)%500)/10-25-box.z)*box.px/box.side);
+        return data[planes.first[palette.indexOf(id)]+4*(b*planes.row+a)];
+      };
+      for (const id of whole.now!.palette) expect(share(live, id)).toBe(share(whole, id));
+    }
+  }
 });
 
 test("a track names its textures once, and one from the first test brush opens with the library's own ids", () => {

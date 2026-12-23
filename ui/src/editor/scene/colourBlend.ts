@@ -48,9 +48,8 @@ export function bindSplat(material: GroundMaterial, keep: THREE.Texture, images:
   const original = layers.base_scale ? `${sampleBase}(map, (m2lTile + m2lMaskOrigin) * m2lBaseScale)` : "texture2D(map, vMapUv)";
   material.onBeforeCompile = shader => {
     if (varied) {
-      // CSP's nm4 procedural reference converts its noise multiplier to cells using a factor of 32.
-      // Omitting it leaves 20 m cells: a 2 m photo then repeats ten times before the field changes cell.
-      shader.uniforms.m2lNoiseFrequency = {value: 32 * 0.05};
+      // Without the reference's factor there would be 20 m cells: a 2 m photo then repeats ten times before the field changes cell.
+      shader.uniforms.m2lNoiseFrequency = {value: NOISE_FREQUENCY};
       shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 m2lWorldXZ;")
         .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\nm2lWorldXZ = (modelMatrix * vec4(transformed, 1.0)).xz;");
     }
@@ -129,15 +128,20 @@ export const tangentFrame = `
 // CSP's nm4 shaders blend two translated samples using a spatial noise field. The browser uses its own deterministic
 // value-noise field at the nm4 procedural reference frequency; CSP supplies its internal txNoise.
 // Masks and the original A layer never pass through it.
-export const variationShader = `
-  varying vec2 m2lWorldXZ;
-  uniform float m2lNoiseFrequency;
+const variationNoise = `
   float m2lHash(vec2 p) { return fract(sin(dot(p, vec2(0.317, 0.819))) * 43758.5453); }
   float m2lNoise(vec2 p) {
     vec2 cell = floor(p), f = fract(p);
     return mix(mix(m2lHash(cell), m2lHash(cell + vec2(1.0, 0.0)), f.x),
                mix(m2lHash(cell + vec2(0.0, 1.0)), m2lHash(cell + vec2(1.0)), f.x), f.y);
   }
+`;
+// Cells per metre: CSP's nm4 procedural reference converts its noise multiplier, one per 20 m, with a factor of 32.
+const NOISE_FREQUENCY = 32 * 0.05;
+export const variationShader = `
+  varying vec2 m2lWorldXZ;
+  uniform float m2lNoiseFrequency;
+  ${variationNoise}
   vec4 m2lVary(sampler2D photo, vec2 uv) {
     float l = m2lNoise(m2lWorldXZ * m2lNoiseFrequency) * 8.0;
     float i = floor(l), f = fract(l);
@@ -154,6 +158,20 @@ export const variationShader = `
     vec4 ca = textureGrad(photo, a, dx, dy), cb = textureGrad(photo, b, dx, dy);
     float weight = smoothstep(0.2, 0.8, f - 0.1 * dot(ca - cb, vec4(1.0)));
     return mix(textureGrad(dataMap, a, dx, dy), textureGrad(dataMap, b, dx, dy), weight);
+  }
+`;
+
+/** The same for textures in a stack, with their normals. at: the place in metres, uv: the same in repeats and then the layer. */
+export const stackedVariationShader = `
+  ${variationNoise}
+  void m2lVaryStacked(sampler2DArray photos, sampler2DArray normals, vec2 at, vec3 uv, vec2 dx, vec2 dy, out vec3 colour, out vec2 normal) {
+    float l = m2lNoise(at * ${NOISE_FREQUENCY.toFixed(4)}) * 8.0;
+    float i = floor(l), f = fract(l);
+    vec3 a = uv + vec3(sin(vec2(3.0, 7.0) * i), 0.0), b = uv + vec3(sin(vec2(3.0, 7.0) * (i + 1.0)), 0.0);
+    vec4 ca = textureGrad(photos, a, dx, dy), cb = textureGrad(photos, b, dx, dy);
+    float weight = smoothstep(0.2, 0.8, f - 0.1 * dot(ca - cb, vec4(1.0)));
+    colour = mix(ca, cb, weight).rgb;
+    normal = mix(textureGrad(normals, a, dx, dy).rg, textureGrad(normals, b, dx, dy).rg, weight);
   }
 `;
 

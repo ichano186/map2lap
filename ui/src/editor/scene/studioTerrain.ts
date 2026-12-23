@@ -17,6 +17,9 @@ import {studioScenery} from "./studioScenery";
 import {studioRoadLights} from "./studioRoadLights";
 import {PAINT_SHADER,studioGroundPaint} from "./studioGroundPaint";
 import type {GroundStroke} from "../../studio/ground/strokes";
+import {painter,relight,type Sculpted} from "../../studio/sculpt/painter";
+import type {Relief} from "../../studio/sculpt/relief";
+import {since,type SculptStroke} from "../../studio/sculpt/sculpt";
 import {dampness} from "../../studio/songRules.json";
 
 declare const STUDIO_TERRAIN_WORKER:string;
@@ -207,7 +210,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const verges=studioShells(scenery.paints);
   group.add(top,soil,lane,scenery.group,shells.group,verges.group);
   group.visible=false;
-  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign};
+  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
@@ -215,7 +218,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     [d.world,!!d.hidden?.includes("pits"),!!d.hidden?.includes("tunnels"),!!d.hidden?.includes("gates"),
       !!d.hidden?.includes("edges")].join() : undefined;
   function samePlacement(next:Request) {
-    return last && last.surface===next.surface && last.opened===next.opened && last.settings===next.settings && last.memoryGb===next.memoryGb &&
+    return last && last.surface===next.surface && last.opened===next.opened && last.settings===next.settings && last.memoryGb===next.memoryGb && last.sculpt===next.sculpt &&
       last.design?.world===next.design?.world && last.design?.seed===next.design?.seed &&
       last.design?.density===next.design?.density && last.design?.densityBase===next.design?.densityBase &&
       last.design?.layerDensity===next.design?.layerDensity && layout(last.design)===layout(next.design);
@@ -240,14 +243,14 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     changed();
   }
   function send(next:Request) {
-    const {surface,opened,settings,memoryGb,design}=next;
+    const {surface,opened,settings,memoryGb,design,sculpt}=next;
     // The design also selects soil masks and forest clearings with Roadside off.
-    const reuse=last && last.design?.world===design?.world && surface===last.surface && last.settings.width===settings.width &&
+    const reuse=last && last.design?.world===design?.world && surface===last.surface && sculpt===last.sculpt && last.settings.width===settings.width &&
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
     const {parts,length,paint,line,pits}=surface, guide=reuse ? undefined : {parts,length,paint,line,pits};
-    worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design} satisfies TerrainJob);
+    worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design,sculpt} satisfies TerrainJob);
     top.visible=soil.visible=!opened;
     last=next;
     busy=true;
@@ -346,6 +349,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     scenery.place(data.packet);
     top.geometry.dispose();
     top.geometry=geometry;
+    // A stroke that is still under the mouse goes on over the new land.
+    const under=live && hand?.relief();
+    hand=undefined;
+    ({sculpted}=data);
+    drawn=last?.sculpt ?? untouched;
+    if (under) redraw(brush()?.show(under));
     soil.geometry.dispose();
     // Finished land has no cut edge.
     soil.geometry=last?.opened ? new THREE.BufferGeometry() : soilGeometry(data,min.y-6);
@@ -357,26 +366,68 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     showLayers();
   };
   worker.onerror=failed;
-  /** The land with the painted ground in it, indexed for rays. Built when the brush first asks for it. */
-  let picked:{geometry:THREE.BufferGeometry;tree:MeshBVH}|undefined;
+  /** The brush works on the land in sight. The worker returns the same land with more vertices where it needs them, and sets the trees on it. drawn: the
+   * map that this land came with. laid: how much of the growing stroke is in it. */
+  const untouched:Relief={tiles:{}};
+  let sculpted:Sculpted|undefined, drawn=untouched, live:SculptStroke["path"]|null=null, laid={dabs:0,seconds:0};
+  let hand:ReturnType<typeof painter>|undefined, light:ReturnType<typeof relight>;
+  function brush() {
+    const {position,normal}=top.geometry.attributes;
+    if (!hand && position && sculpted) {
+      const index=top.geometry.getIndex()!.array;
+      hand=painter(sculpted,position.array as Float32Array,index,drawn);
+      light=relight(position.array as Float32Array,normal.array as Float32Array,index);
+    }
+    return hand;
+  }
+  /** Take over the finer land under the brush. What a vertex holds besides its place is the mean of both ends of the edge that it halves. */
+  function refine(finer?:ReturnType<NonNullable<typeof hand>["refine"]>) {
+    if (!finer) return;
+    const old=top.geometry,geometry=new THREE.BufferGeometry(),{positions,triangles,parents}=finer,total=positions.length/3,start=total-parents.length/2;
+    geometry.setAttribute("position",new THREE.BufferAttribute(positions,3));
+    geometry.setIndex(new THREE.BufferAttribute(triangles,1));
+    for (const [name,{array,itemSize:n,normalized}] of Object.entries(old.attributes as Record<string,THREE.BufferAttribute>)) if (name!=="position") {
+      const next=new (array.constructor as new(length:number)=>typeof array)(total*n);
+      next.set(array);
+      for (let i=start;i<total;i++) for (let c=0;c<n;c++) next[n*i+c]=(next[n*parents[2*(i-start)]+c]+next[n*parents[2*(i-start)+1]+c])/2;
+      geometry.setAttribute(name,new THREE.BufferAttribute(next,n,normalized));
+    }
+    geometry.boundingBox=old.boundingBox;
+    old.dispose();
+    top.geometry=geometry;
+    light=relight(positions,geometry.attributes.normal.array as Float32Array,triangles);
+    redraw(new Set([...parents,...Array.from({length:total-start},(_,i)=>start+i)]));
+  }
+  function redraw(moved?:Iterable<number>) {
+    if (!moved) return;
+    light(moved);
+    const {position,normal}=top.geometry.attributes;
+    position.needsUpdate=true;
+    normal.needsUpdate=true;
+    top.geometry.computeBoundingSphere();
+  }
+  /** What rays meet besides the land that a brush can shape: the painted ground, and in space the deck. Built when it is first asked for. */
+  let picked:{key:unknown;tree:MeshBVH|null}|undefined;
   function pick(ray:THREE.Ray) {
     if (!group.visible) return null;
-    if (picked?.geometry!==top.geometry) {
-      const land=top.geometry.getAttribute("position").array as Float32Array,index=top.geometry.getIndex()!.array;
-      const parts=painted.flatMap(shell=>shell.parts),position=new Float32Array(parts.reduce((n,p)=>n+p.position.length,land.length));
-      const triangles=new Uint32Array(parts.reduce((n,p)=>n+p.indices.length,index.length));
-      position.set(land); triangles.set(index);
-      let vertex=land.length,corner=index.length;
+    const under=brush(), key=under ? painted : top.geometry;
+    if (picked?.key!==key) {
+      const parts:{position:ArrayLike<number>;indices:ArrayLike<number>}[]=painted.flatMap(shell=>shell.parts);
+      if (!under) parts.push({position:top.geometry.getAttribute("position").array,indices:top.geometry.getIndex()!.array});
+      const position=new Float32Array(parts.reduce((n,p)=>n+p.position.length,0)),triangles=new Uint32Array(parts.reduce((n,p)=>n+p.indices.length,0));
+      let vertex=0,corner=0;
       for (const part of parts) {
         position.set(part.position,vertex);
-        for (const i of part.indices) triangles[corner++]=i+vertex/3;
+        for (let i=0;i<part.indices.length;i++) triangles[corner++]=part.indices[i]+vertex/3;
         vertex+=part.position.length;
       }
       const geometry=new THREE.BufferGeometry().setAttribute("position",new THREE.BufferAttribute(position,3));
       geometry.setIndex(new THREE.BufferAttribute(triangles,1));
-      picked={geometry:top.geometry,tree:new MeshBVH(geometry)};
+      picked={key,tree:corner ? new MeshBVH(geometry) : null};
     }
-    return picked!.tree.raycastFirst(ray,THREE.DoubleSide)?.point ?? null;
+    const far=under?.cast(ray.origin.toArray(),ray.direction.toArray()) ?? Infinity, other=picked!.tree?.raycastFirst(ray,THREE.DoubleSide);
+    if (other && other.distance<far) return other.point;
+    return far<Infinity ? ray.at(far,new THREE.Vector3()) : null;
   }
   return {
     group,top,pick,follow:scenery.follow,rename:scenery.paints.rename,
@@ -402,9 +453,24 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     get lamps() { return shining; },
     /** Show the strokes of the texture brush. */
     paint(strokes:readonly GroundStroke[]) { if (paint.update(strokes)) changed(); },
+    /** Lay what is new of a growing stroke. With null the land goes back to the map of the layout, which also shows an undo at once. The caller draws. */
+    sculpt(stroke:SculptStroke|null) {
+      if (stroke) {
+        if (live!==stroke.path) { live=stroke.path; laid={dabs:0,seconds:0}; }
+        const next={...stroke,path:since(stroke.path,laid)},under=brush();
+        refine(under?.refine(next));
+        redraw(under?.lay(next));
+        return;
+      }
+      live=null;
+      const map=(waiting ?? last)?.sculpt ?? untouched;
+      if (sculpted && (hand?.relief() ?? drawn)!==map) redraw(brush()?.show(map));
+    },
+    /** The map with all that was laid. */
+    shaped:()=>sculpted ? hand?.relief() ?? drawn : null,
     plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=!value; },
-    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings) {
-      const next={surface,opened,settings,memoryGb,design};
+    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief) {
+      const next={surface,opened,settings,memoryGb,design,sculpt};
       if (!busy && samePlacement(next)) { last=next; showLayers(); return; }
       canvas.dataset.terrain="pending";
       if (busy) waiting=next;

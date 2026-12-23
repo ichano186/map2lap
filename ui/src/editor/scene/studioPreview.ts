@@ -8,6 +8,8 @@ import {facesOf} from "../../studio/brush/faces";
 import {colourOf} from "../../studio/brush/layers";
 import {edgeField, roadBoundary} from "../../studio/terrainField";
 import type {GroundStroke} from "../../studio/ground/strokes";
+import type {Relief} from "../../studio/sculpt/relief";
+import type {SculptStroke} from "../../studio/sculpt/sculpt";
 import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, STRIPS} from "../../studio/pavement";
 import {DECK} from "../../studio/bridges";
 import {tickStep, type Camera} from "../../studio/drawing";
@@ -391,6 +393,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     }
     return Math.max(1,near);
   };
+  let shaping=false;
+  const seen=new THREE.Matrix4();
   function draw() {
     pending=undefined;
     if (animation!==undefined) { window.clearTimeout(animation); animation=undefined; }
@@ -424,8 +428,11 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     real?.frame(camera,camera.position,Math.max(0,pilot.height));
     if (design?.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
     renderer.render(view,camera);
-    if (current) annotate({width:canvas.clientWidth,height:canvas.clientHeight,
-      matrix:new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).toArray(),
+    const matrix=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    // While the land is shaped the ring draws the marks anew by itself. Twice per frame would take time from the land.
+    const still=shaping && seen.equals(matrix);
+    seen.copy(matrix);
+    if (current && !still) annotate({width:canvas.clientWidth,height:canvas.clientHeight,matrix:matrix.toArray(),
       low:screen(current.extrema?.low),high:screen(current.extrema?.high),readout:screen(focus)});
   }
   /** Bring the drawn asphalt up to date once it is seen. It takes most of the time of an edit, and finished land has its own in its place. */
@@ -587,7 +594,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     if (dress && opened?.track.guide.parts.length) built!.survey(dress.settings.width,around=>{ if (dress) terrain(opened.track.guide,dress.settings,dress.memoryGb,dress.design,around); });
   };
   let coat:readonly GroundStroke[]=[];
-  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings) {
+  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief) {
     if (!settings) {
       if (!land) return;
       removeTerrain();
@@ -613,7 +620,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       // Keep only the single depth unit needed for the white edge lines.
       if (!opened) asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=0;
     }
-    land.update(surface,settings,memoryGb,design,around);
+    land.update(surface,settings,memoryGb,design,around,sculpt);
   }
   return {
     update,
@@ -639,7 +646,17 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (!plan && autoFit && current) fit();
       else render();
     },
-    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign)=>terrain(surface,settings,memoryGb,design),
+    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief)=>terrain(surface,settings,memoryGb,design,undefined,sculpt),
+    /** The stroke under the mouse that shapes the land. */
+    shaped:()=>land?.shaped() ?? null,
+    sculpt(stroke:SculptStroke|null) {
+      land?.sculpt(stroke);
+      shaping=!!stroke;
+      if (!stroke) { render(); return; }
+      // The brush asks once per frame, so its land belongs into this one. The next would let the ring run ahead.
+      if (pending!==undefined) window.cancelAnimationFrame(pending);
+      draw();
+    },
     /** Textures painted on the land. */
     paint(strokes:readonly GroundStroke[]) { coat=strokes; land?.paint(strokes); },
     /** Bring an opened track to the edited road, and what a design placed on its land with it. */

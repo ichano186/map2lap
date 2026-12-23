@@ -1,6 +1,6 @@
 import {memo, useEffect, useEffectEvent, useRef, useState} from "react";
 import {ErrorBoundary} from "../components/ErrorBoundary";
-import {StudioPreview} from "./StudioPreview";
+import {StudioPreview,type LandHeight} from "./StudioPreview";
 import {curveAt, point, sectionAt, type Section, type Vec} from "./curves";
 import {fitCamera, tickStep, toWorld, zoomAt, type Size} from "./drawing";
 import {EdgeBands, EdgeGrips} from "./EdgeBands";
@@ -52,7 +52,9 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
   const svg = useRef<SVGSVGElement>(null);
   const {zoom} = camera, cx = size.width/2, cy = size.height/2;
   const tx = cx-camera.x*zoom, ty = cy-camera.y*zoom;
+  const heights = useRef<LandHeight>(null);
   const gestures = usePlanGesture(model,{scale:()=>zoom,plan:{camera,move},
+    height:p=>heights.current?.(p) ?? null,
     world:e=>toWorld(camera,pixel(e,svg.current!),size)});
   useCameraKeys(model.active && !model.preview3D,(held,seconds)=>{
     const x=Number(held.has("KeyD"))-Number(held.has("KeyA")), y=Number(held.has("KeyS"))-Number(held.has("KeyW"));
@@ -81,7 +83,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
   const zoomBy = (factor:number) => move(zoomAt(camera,{x:cx,y:cy},size,factor));
   return <>
     {(model.preview3D || model.showTerrain) && <ErrorBoundary message="Preview unavailable">
-      <StudioPreview model={model} planCamera={model.preview3D ? null : camera}/>
+      <StudioPreview model={model} heights={heights} planCamera={model.preview3D ? null : camera}/>
     </ErrorBoundary>}
     <div className={styles.overlay} hidden={model.preview3D}>
     <svg ref={svg} className={styles.canvas} data-testid="studio-plan" data-tool={tool}
@@ -111,7 +113,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         <Handles model={model} view={marks}/>
         <Points model={model} view={marks}/>
         {!model.design && <BankMark model={model} view={marks}/>}
-        {gestures.ring && <BrushRing at={gestures.ring} size={model.ground.look.size} trail={points=>points.map(coords).join(" ")}/>}
+        {gestures.ring && <BrushRing {...gestures.ring} trail={points=>points.map(coords).join(" ")}/>}
         {model.design && <BrushMarks surface={surface} brush={model.brush} ghost={gestures.ghost}
           trail={points=>points.map(coords).join(" ")} pin={p=>place(p,zoom)}/>}
         {marker && <circle data-testid="studio-location" transform={place(marker,zoom)} className={styles.cursor} r={5}/>}

@@ -106,7 +106,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const tile=design && kit.roads?.[design.world];
   const deck=roadMesh(surface,Infinity,tile?.metres);
   const skin=design && kit.ground?.[design.world];
-  const sites=terrainSites(surface,settings.width,design), land=shapeTerrain(sites,settings,skin);
+  const sites=terrainSites(surface,settings.width,design,plan.sculpt), land=shapeTerrain(sites,settings,skin);
   const {items,meshes:models,...rest}=placed(sites,land,design,kit,memoryGb,format);
   const [top,...cliffs]=groundParts(land,sites.bounds,skin,format==="ac");
   // Blender has no shader that mixes textures by a picture, so the paint only goes to AC.

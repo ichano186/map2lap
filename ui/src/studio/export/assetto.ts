@@ -1,3 +1,4 @@
+import {encode} from "../project";
 import {effect} from "../designEffects";
 import {CELL_M} from "../../editor/scene/instanceCells";
 import type {InstanceCell} from "../sceneryBatches";
@@ -145,7 +146,7 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   worldFiles(scene,kit.effects,models.length ? kit.files["extension/ext_config.ini"] : "",add,kit.files["data/surfaces.ini"]);
   const title=plan.name.trim() || "Untitled track";
   const length=Math.round(surface.length);
-  add("data/studio.m2l.json",JSON.stringify(plan));
+  add("data/studio.m2l.json",encode(plan));
   add("data/map2lap.json",JSON.stringify({studio:true,title,version:kit.version,track_version:kit.trackVersion,
     built:Date.now()/1000,kind:closed ? "circuit" : "route",length_m:length,width:plan.width,
     points:[],line:null,area:null,area_m:null,tiles:1}));

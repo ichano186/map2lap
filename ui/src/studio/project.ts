@@ -1,4 +1,7 @@
 import {validGround, withIds} from "./ground/strokes";
+import {fromStrokes} from "./sculpt/convert";
+import {packRelief, unpackRelief, validRelief} from "./sculpt/relief";
+import type {SculptStroke} from "./sculpt/sculpt";
 import {MAX_ROWS, validBand} from "./band";
 import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
 import {count, next, STRUCTURES, type Layout} from "./layout";
@@ -122,6 +125,7 @@ export function validate(value: unknown): Layout {
   if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
   if (plan.strokes !== undefined && !validStrokes(plan.strokes,ids)) throw invalid;
   if (plan.ground !== undefined && !validGround(plan.ground)) throw invalid;
+  if (plan.sculpt !== undefined && !validRelief(plan.sculpt)) throw invalid;
   if (plan.grid !== undefined && !validGrid(plan.grid,ids) || plan.pit !== undefined && !validPit(plan.pit,ids,validShape)) throw invalid;
   const seen = new Set<string>();
   for (const k of plan.levels) {
@@ -133,9 +137,13 @@ export function validate(value: unknown): Layout {
   return plan;
 }
 
+/** A layout as the text of its file. Undone by decode. Pure. */
+export const encode = <T extends Layout>(plan: T) => JSON.stringify(plan.sculpt ? {...plan, sculpt: packRelief(plan.sculpt)} : plan);
 export function decode(text: string) {
-  const plan = JSON.parse(text) as Layout;
-  return validate(Array.isArray(plan?.ground) && plan.ground.every(s => s) ? {...plan, ground: withIds(plan.ground)} : plan);
+  const {sculpt, ...plan} = JSON.parse(text) as Omit<Layout, "sculpt"> & {sculpt?: {tiles: Record<string, string>} | SculptStroke[]};
+  const ground = Array.isArray(plan.ground) && plan.ground.every(s => s) ? {ground: withIds(plan.ground)} : {};
+  const layout = validate({...plan, ...ground}), shaped = Array.isArray(sculpt) ? sculpt.length ? fromStrokes(layout, sculpt) : undefined : sculpt && unpackRelief(sculpt);
+  return shaped ? validate({...layout, sculpt: shaped}) : layout;
 }
 
 export interface Timeline {past: Layout[]; saved: Layout; draft: Layout; future: Layout[]}

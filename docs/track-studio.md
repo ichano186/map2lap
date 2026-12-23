@@ -237,14 +237,38 @@ terrain.
 - Studio keeps no copies. `ground/library.ts` reads a texture from the server (`/api/library/materials/<id>/colour` and `/normal`) when it is
   chosen, so imported ones work too. The project holds only the ids. A track can have 16 of them, about 11 MB each on the graphics card.
 - `ground/strokes.ts` keeps the strokes in the project as `ground`, in world metres. They stay where they are when the road moves.
-- `ground/mask.ts` holds the preview's picture of the shares. The stroke under the mouse is laid over the others afresh each time, so only its
-  own reach changes. Up to 512 m of painted land have 8 pixels per metre, more has fewer. The export does not use this picture.
+- With **Mix** a stroke spreads two or three textures (`mix`) in patches of about `patch` metres. `ground/patches.ts` works them out from the place in
+  the world alone, so preview and export agree and strokes beside each other fit together. More than three would leave no room for the land in AC.
+- Repeats do not show. AC shifts every texture from place to place by CSP's tiling fix (`tilingFix*` in `export/kn5.ts`), and the preview does the
+  same with `stackedVariationShader`. CSP has a noise of its own, so the shifts lie elsewhere in AC.
+- `ground/mask.ts` holds the preview's picture of the shares. While a stroke grows, only the ground beside its newest bit is laid afresh. Up to 512 m of painted land have 8 pixels per metre, more has fewer. The export does not use this picture.
 - `ground/pieces.ts` cuts the land for AC only on export. Its ground shader mixes four textures per material, those of the design included.
   Painted faces go into squares of 64 m, which halve down to 8 m while more than four textures meet in them. If there are still more, the
   weakest go. No face is cut, so the land stays closed and keeps its collision.
 - Each piece has a picture of its shares at about 16 pixels per metre. All pictures repeat from the corner of the land, so the scans lie in the
   same phase in every piece and around it.
 - Upright cliffs, opened tracks and the Blender export do not take painted textures yet.
+
+## Shaped terrain
+
+**Shape terrain** in Design raises, lowers, smooths and flattens the land for as long as the mouse is held. The project holds the result as a height map
+(`sculpt`, see `sculpt/relief.ts`), not the strokes, so an edit costs the same after five minutes of shaping as after five hours.
+
+- The map has a node at every metre a brush has touched, in tiles of 64 m. A node holds how much of the land is shaped there and the height that belongs
+  to this share. The rest follows the landform. Shaped land stays as it is when the road or the landform changes, and runs out into the rest at its rim.
+- Tiles are never changed in place, so undo steps share them. In the file a tile is compressed text, about 2 to 3 KB.
+- `painter` lays a stroke straight into the map and shows it at the vertices in sight. Release puts the same map into the layout, so nothing is worked
+  out again. `shapeTerrain` only reads the map, before the water, tunnels and bridges take what they need.
+- Under the mouse the page first cuts the shown land finer around the brush (`finer.ts`). On its own triangles of ten metres a brush would drag the land
+  beside it along, and that would jump back on release.
+  The mouse finds this land by its squares of 16 m (`cast`), since a search tree would have to be built anew after each cut.
+- `finePoints` gives the mesh more vertices where the shaped land bends, 60,000 at most. The worker returns this finer land with the trees on it.
+- Raise and Lower move the land by metres per second. Smooth and Flatten bring it closer to their aim by time and by the way of the brush, so one fast
+  pass leaves an even strip.
+- The road and its first two metres never move. From there shaped land differs from the landform by at most 3 m per metre (`liftOf`). A road that is
+  moved into a hill cuts through it. A road in a tunnel is no limit, so a hill can go over it.
+- Layouts from the first brushes hold strokes. `convert.ts` lays them once on opening.
+- Space has no land to shape, and an opened track keeps its own.
 
 ## Pictures for AC
 

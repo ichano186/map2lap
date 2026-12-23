@@ -1,7 +1,7 @@
 import {fetchBytes, fetchJson} from "../../editor/scene/requests";
 import type {ObjectList} from "../../editor/scene/inspect";
 import type {Layout} from "../layout";
-import {validate} from "../project";
+import {decode} from "../project";
 
 /** One file of a track, read in pieces. A Blob is one too. */
 export interface TrackFile {
@@ -19,8 +19,8 @@ export const readText=async(file:TrackFile|undefined)=>file ? new TextDecoder().
 export async function drawingOf({files}:TrackSource):Promise<Layout|null> {
   if ([...files.keys()].some(path=>path.startsWith("data/map2lap_editor/"))) return null;
   try {
-    const project=JSON.parse(await readText(files.get("data/studio.m2l.json"))) as {source?:string};
-    return project.source===undefined ? validate(project) : null;
+    const text=await readText(files.get("data/studio.m2l.json"));
+    return (JSON.parse(text) as {source?:string}).source===undefined ? decode(text) : null;
   } catch { return null; }
 }
 

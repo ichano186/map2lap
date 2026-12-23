@@ -9,6 +9,7 @@ import type {Surroundings} from "./import/surroundings";
 import {previewCapacity, sceneryPreview, type Ground} from "./scenery";
 import {previewLayers} from "./sceneryBatches";
 import {modelParts,type Kit,type ModelBank,type Part} from "./model";
+import type {Relief} from "./sculpt/relief";
 import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
 import {panorama} from "./terrainPalette";
 import type {RoadTile,TerrainSkin} from "./terrainSkin";
@@ -16,8 +17,8 @@ import {workerKit,type StudioPacks} from "./workerKit";
 
 const library=workerKit<Kit>();
 
-/** opened: the land of an installed track, when it changed. on: whether the drawing lies on one. */
-export interface TerrainJob {on?:boolean; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign}
+/** surface and sculpt: only together, when one of them changed. opened: the land of an installed track, when it changed. on: whether the drawing lies on one. */
+export interface TerrainJob {on?:boolean; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief}
 export type TerrainMesh = Omit<Ground,"verges"|"opened"> & {verges?:Shell[]};
 export type TerrainResult = TerrainMesh & ReturnType<typeof previewLayers> & {
   sources:{layer?:DesignLayer;lights:number[][]}[];
@@ -31,7 +32,7 @@ const sentModels=new Set<string>(),sentSheets=new Set<string>();
 let world:FastDesign["world"]|undefined;
 let fixedLights:number[][]=[];
 
-async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob) {
+async function generate({on,opened,surface,settings,memoryGb,design,sculpt}:TerrainJob) {
   const kit=await library();
   const {models:bank,ground,roads,shells:sections}=kit;
   // A new design can release all textures and GPU buffers of the previous one.
@@ -42,7 +43,7 @@ async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob)
     world=design?.world;
   }
   if (opened || !on) land=opened;
-  if (surface) sites=terrainSites(surface,settings.width,design);
+  if (surface) sites=terrainSites(surface,settings.width,design,sculpt);
   const {course,streets}=sites!;
   const shells=surface ? fitted(course,sections) : undefined;
   const lane=pitSurface(sites!);
