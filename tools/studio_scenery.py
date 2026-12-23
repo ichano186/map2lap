@@ -5,6 +5,7 @@ from functools import lru_cache
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import re
 import sys
@@ -15,6 +16,18 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
+_opened = set()
+
+
+def _watch(event, args):
+    """Note every file that the export opens for reading. An audit hook also sees those of the modules it calls."""
+    if event == "open" and isinstance(args[0], (str, os.PathLike)) and not (args[2] or 0) & (os.O_WRONLY | os.O_RDWR):
+        _opened.add(os.path.abspath(args[0]))
+
+
+# The modules below read some of their files as they are imported.
+if __name__ == "__main__" and "--record" in sys.argv:
+    sys.addaudithook(_watch)
 from app import songobjects, studiodesign
 from scenery import treefx
 from track import songdesign
@@ -465,10 +478,24 @@ def panoramas(sheets, full):
         sheets["alpine_sky"] = _webp(sky, full)
 
 
+def inputs():
+    """What the export was made from: the hash of each source and asset, and the names beside the assets, where a new file can be a
+    new choice. ui/tools/studioWorker.ts exports again once one of them differs. The two libraries stand for the environment."""
+    code = {os.path.abspath(m.__file__) for m in list(sys.modules.values()) if getattr(m, "__file__", None)}
+    skip = [str(ROOT / name) + os.sep for name in (".venv", "cache", "out")]
+    own = lambda path: path.startswith(str(ROOT) + os.sep) and not path.startswith(tuple(skip)) and "__pycache__" not in path
+    assets = {p for p in _opened if own(p) and not p.endswith((".py", ".pyc")) and os.path.isfile(p)}
+    files = assets | {p for p in code if own(p)} | {np.version.__file__, sys.modules["PIL._version"].__file__}
+    folders = {os.path.dirname(p) for p in assets}
+    digest = lambda path: hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    return dict(files={p: digest(p) for p in sorted(files)}, folders={p: sorted(os.listdir(p)) for p in sorted(folders)})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("models", nargs="+", help="Kit, kit:role or kit#instance from the Studio presets")
     parser.add_argument("--export", action="store_true", help="Keep the full indexed meshes for export")
+    parser.add_argument("--record", type=Path, help="Write the files that the result depends on to this JSON file")
     args = parser.parse_args()
     result = (export_pack if args.export else pack)(args.models)
     result["shells"] = shell_kit(result["sheets"], args.export)
@@ -481,6 +508,8 @@ def main():
         result.update(files=studioinstall.static_files(), effects=studiodesign.bundle(), version=version.VERSION,
                       trackVersion=version.TRACK_VERSION)
     print(json.dumps(result, separators=(",", ":")))
+    if args.record:
+        args.record.write_text(json.dumps(inputs()), encoding="utf-8")
 
 
 if __name__ == "__main__":

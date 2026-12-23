@@ -15,6 +15,7 @@ SOURCES = {"fireflies": "map2lap_fireflies.csv", "drips": "map2lap_drips.json",
            "desert": "map2lap_desert.csv", "forcefield": "map2lap_boundary.csv", "norwaysky": "map2lap_norwaysky.json"}
 SUBJECTS = {"vegetation", "buildings", "animals", "rocks", "props", "aircraft"}
 KINDS = {"front", "building", "grove", "stone", "pasture", "air", "verge"}
+MODEL = re.compile(r"[\w-]+(?:/[\w-]+)?(?::[\w-]+|#\d+)?")
 
 
 def _positive(value):
@@ -33,7 +34,7 @@ def _check_layer(layer):
            "invalid placement kind, spacing or scale")
     _check(bool(layer.get("models")) != bool(layer.get("runoff")), "expected models or runoff")
     for key in layer.get("models", ()):
-        _check(re.fullmatch(r"[\w-]+(?:/[\w-]+)?(?::[\w-]+|#\d+)?", key), f"invalid model {key}")
+        _check(MODEL.fullmatch(key), f"invalid model {key}")
     for role, (count, subject) in layer.get("runoff", {}).items():
         _check(re.fullmatch(r"[a-z0-9_]+", role) and type(count) is int and count > 0 and subject in SUBJECTS,
                f"invalid runoff variants for {role}")
@@ -79,6 +80,13 @@ def _check_world(catalog, key, w):
         _check(set(models) <= keys, f"unknown {group} model")
     _check(set(w.get("assemblies", {})) <= keys, "unknown assembly base")
     structures = w["structures"]
+    for crossing in structures.get("crossings", ()):
+        model = crossing["key"]
+        _check(MODEL.fullmatch(model) and model not in keys, "crossing needs a separate model")
+        _check(_positive(crossing["halfOpening"]), "invalid crossing clearance")
+        if "repeat" in crossing:
+            _check(all(_positive(crossing["repeat"][field]) for field in ("from", "every", "leave")),
+                   "invalid crossing interval")
     if structures["type"] == "refinery":
         _check(len(structures["crowns"]) == len(structures["roofs"]) == 3 and len(structures["equipment"]) == 4,
                "expected three refinery styles and a flare")
@@ -139,6 +147,8 @@ def models(world):
     for layer in recipe["layers"]:
         yield from layer.get("models", ())
     yield from recipe["structures"].get("models", ())
+    for crossing in recipe["structures"].get("crossings", ()):
+        yield crossing["key"]
 
 
 def roles(world, asset, prefix=""):

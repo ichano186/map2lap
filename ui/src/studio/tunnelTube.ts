@@ -1,5 +1,5 @@
 import {block, bridgeRuns, facets, type P} from "./bridgeDeck";
-import {BANK_RUN, CLEAR, TUBE} from "./bridges";
+import {BANK_RUN, ROOF} from "./bridges";
 import {roadAt} from "./designCourse";
 import type {Shell} from "./designShells";
 import type {Row} from "./road";
@@ -14,13 +14,12 @@ const LAMPS = 14;    // distance of the ceiling lamps in metres
 const LIP = .1;      // the ground meets the tube this far below its roof
 /** The portal frame stands out beside, above and in front of the tube. */
 const FRAME = {side: 1, top: .6, front: .4, back: .6};
-/** The sides of a mouth follow the bank up from the road until the ground reaches the roof. */
-const MOUTH = BANK_RUN*(TUBE-LIP);
 
 interface Ends {
   open: boolean;
   before: (i: number) => boolean; // no road on the ground reaches this row, or none leaves it
   after: (i: number) => boolean;
+  clear: number[]; // free height inside per row
 }
 
 /** Whether a tunnel carries on over the timing line of a lap at its first and last row. */
@@ -31,11 +30,13 @@ function carriesOn(tunnel: boolean[], [from, to]: [number, number], count: numbe
 /** The openings in the ground at the ends of every tunnel. A height field has no upright faces, so the tube stands in the open until
  * the bank beside it reaches its roof. A tunnel too short for that has no ground on top. `rows` names the caps of the road that a
  * mouth replaces, and `openings` holds the left and right corners of each one in turn along the road. Pure. */
-export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {open, before, after}: Ends) {
+export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {open, before, after, clear}: Ends) {
   const edges: ReturnType<typeof link>[] = [], corners: GroundPoint[] = [], openings: GroundPoint[][] = [], rows: number[] = [], last = guide.length-1;
   for (const run of bridgeRuns(tunnel, guide.length)) {
     const [from, to] = run, a = guide[from].s, b = guide[to].s, on = carriesOn(tunnel, run, guide.length, open);
-    const rise = (s: number) => Math.min(TUBE-LIP, on.first ? Infinity : (s-a)/BANK_RUN, on.last ? Infinity : (b-s)/BANK_RUN);
+    // The sides of a mouth follow the bank up from the road until the ground reaches the roof.
+    const full = clear[from]+ROOF-LIP, mouth = BANK_RUN*full;
+    const rise = (s: number) => Math.min(full, on.first ? Infinity : (s-a)/BANK_RUN, on.last ? Infinity : (b-s)/BANK_RUN);
     /** Both sides of the opening at one station. The ends of the tunnel share the corners of the road. */
     const pair = (s: number): GroundPoint[] => {
       if (s === a) return [points[2*from], points[2*from+1]];
@@ -60,17 +61,17 @@ export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {
     };
     if (!on.first && !before(from)) rows.push(from);
     if (!on.last && !after(to)) rows.push(!open && to === last ? 0 : to);
-    if (!on.first && !on.last && b-a < 2*MOUTH+1) cut(a, b);
+    if (!on.first && !on.last && b-a < 2*mouth+1) cut(a, b);
     else {
-      if (!on.first) cut(a, Math.min(b, a+MOUTH));
-      if (!on.last) cut(Math.max(a, b-MOUTH), b);
+      if (!on.first) cut(a, Math.min(b, a+mouth));
+      if (!on.last) cut(Math.max(a, b-mouth), b);
     }
   }
   return {edges: edges.filter(e => e.length2 > 0), corners, rows, openings};
 }
 
 /** Lining, portals and lamps of every tunnel. The road and its shoulders are the floor. Pure. */
-export function tunnelShells({guide, verges, tunnel, open}: Pick<TerrainSites, "guide" | "verges" | "tunnel" | "open">): Shell[] {
+export function tunnelShells({guide, verges, tunnel, clear, open}: Pick<TerrainSites, "guide" | "verges" | "tunnel" | "clear" | "open">): Shell[] {
   if (!tunnel || !verges) return [];
   const lining = facets(), portals = facets(), lamps = facets({name: "Tunnel lamp", colour: [1, .96, .86, 1], emissive: [1.7, 1.6, 1.35]});
   const lights: number[][] = [];
@@ -87,15 +88,16 @@ export function tunnelShells({guide, verges, tunnel, open}: Pick<TerrainSites, "
   };
   for (const run of bridgeRuns(tunnel, guide.length)) {
     const [from, to] = run, start = guide[from].s, end = guide[to].s, on = carriesOn(tunnel, run, guide.length, open);
+    const free = clear[from], roof = free+ROOF;
     // The last row belongs to the stretch before it.
     const station = (s: number) => frame(Math.min(s, end-1e-3));
     const inside = (s: number) => {
       const {at, width: w} = station(s), h = Math.min(HAUNCH, w/4);
-      return [at(0, -.15), at(0, CLEAR-HAUNCH), at(h, CLEAR), at(w-h, CLEAR), at(w, CLEAR-HAUNCH), at(w, -.15)];
+      return [at(0, -.15), at(0, free-HAUNCH), at(h, free), at(w-h, free), at(w, free-HAUNCH), at(w, -.15)];
     };
     const outside = (s: number) => {
       const {at, width: w} = station(s);
-      return [at(-WALL, -FOOT), at(-WALL, TUBE), at(w+WALL, TUBE), at(w+WALL, -FOOT), at(-WALL, -FOOT)];
+      return [at(-WALL, -FOOT), at(-WALL, roof), at(w+WALL, roof), at(w+WALL, -FOOT), at(-WALL, -FOOT)];
     };
     for (let i = from+1; i <= to; i++) {
       const s0 = guide[i-1].s, s1 = guide[i].s, a = inside(s0), b = inside(s1), c = outside(s0), d = outside(s1);
@@ -113,21 +115,21 @@ export function tunnelShells({guide, verges, tunnel, open}: Pick<TerrainSites, "
         portals.quad(...foot);
       };
       // Two centimetres behind the lining, so both faces never share a plane.
-      box(-FRAME.side, -.02, -FOOT, CLEAR+.02);
-      box(w+.02, w+FRAME.side, -FOOT, CLEAR+.02);
-      box(-FRAME.side, w+FRAME.side, CLEAR+.02, TUBE+FRAME.top);
+      box(-FRAME.side, -.02, -FOOT, free+.02);
+      box(w+.02, w+FRAME.side, -FOOT, free+.02);
+      box(-FRAME.side, w+FRAME.side, free+.02, roof+FRAME.top);
       // Close the hollow corner above each haunch.
       const face = (a: P, b: P, c: P, d: P) => way > 0 ? portals.quad(a, b, c, d) : portals.quad(d, c, b, a);
-      face(at(0, CLEAR), at(0, CLEAR-HAUNCH), at(h/2, CLEAR-HAUNCH/2), at(h, CLEAR));
-      face(at(w, CLEAR), at(w-h, CLEAR), at(w-h/2, CLEAR-HAUNCH/2), at(w, CLEAR-HAUNCH));
+      face(at(0, free), at(0, free-HAUNCH), at(h/2, free-HAUNCH/2), at(h, free));
+      face(at(w, free), at(w-h, free), at(w-h/2, free-HAUNCH/2), at(w, free-HAUNCH));
     }
     const count = Math.max(1, Math.round((end-start)/LAMPS));
     for (let i = 0; i < count; i++) {
       const s = start+(i+.5)*(end-start)/count, {at, width: w} = frame(s);
       // Two rows light a road of three lanes or more.
       for (const x of w > 14 ? [w*.3, w*.7] : [w/2]) {
-        lamps.quad(at(x-.2, CLEAR-.06, 1.2), at(x+.2, CLEAR-.06, 1.2), at(x+.2, CLEAR-.06, -1.2), at(x-.2, CLEAR-.06, -1.2));
-        lights.push([...at(x, CLEAR-.2), 1, .92, .76]);
+        lamps.quad(at(x-.2, free-.06, 1.2), at(x+.2, free-.06, 1.2), at(x+.2, free-.06, -1.2), at(x-.2, free-.06, -1.2));
+        lights.push([...at(x, free-.2), 1, .92, .76]);
       }
     }
   }

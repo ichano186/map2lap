@@ -4,10 +4,12 @@ import {count, next, STRUCTURES, type Layout} from "./layout";
 import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
 import {worlds} from "../designCatalog";
 import {validEdges} from "./edges";
+import {CLEARS} from "./bridges";
 import {GRADE} from "./grades";
-import {DESIGN_LIMITS,LAYER_NAMES} from "./fastDesign";
+import {DESIGN_LIMITS,LAYER_NAMES,SCENERY_NAMES} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {validStrokes} from "./brush/strokes";
+import {validGrid, validPit} from "./startPit";
 
 export const STORAGE_KEY = "map2lap.studio.layout.v1";
 // The local draft holds a compact editing recipe. Cap imported point counts before building any sampled arrays.
@@ -91,6 +93,11 @@ export function validate(value: unknown): Layout {
   if (design !== undefined && (!design || !SONG_DESIGNS.some(label=>designKey(label)===design.world) ||
       !Number.isInteger(design.seed) || !valid(design.seed,...DESIGN_LIMITS.seed) ||
       !valid(design.density,...DESIGN_LIMITS.density) || typeof design.roadside!=="boolean")) throw invalid;
+  const overrides=design?.layerDensity;
+  if (overrides!==undefined && (!overrides || typeof overrides!=="object" || Array.isArray(overrides) ||
+      !Object.entries(overrides).every(([key,v])=>Object.hasOwn(SCENERY_NAMES,key) && valid(v,...DESIGN_LIMITS.density)))) throw invalid;
+  const base=design?.densityBase;
+  if (base!==undefined && (!valid(base,...DESIGN_LIMITS.density) || !base)) throw invalid;
   const generated=design?.generated;
   if (generated!==undefined && !validGenerated(generated)) throw invalid;
   const bank=design?.savedTerrains;
@@ -102,7 +109,7 @@ export function validate(value: unknown): Layout {
   for (const p of plan.nodes) {
     if (!vec(p) || !validShape(p.curve) || !Number.isSafeInteger(p.id) || ids.has(p.id) ||
         p.id < 1 || p.id >= plan.nextId || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||
-        (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges)) ||
+        (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges)) || (p.clear !== undefined && !valid(p.clear, ...CLEARS)) ||
         (p.span !== undefined && !(p.span && (p.span.width === undefined || valid(p.span.width, ...WIDTH)) && (p.span.bank === undefined || valid(p.span.bank, -BANK, BANK)))) ||
         (p.structure !== undefined && !STRUCTURES.includes(p.structure)) || (p.gap !== undefined && p.gap !== true)) throw invalid;
     ids.add(p.id);
@@ -113,6 +120,7 @@ export function validate(value: unknown): Layout {
   if (plan.nodes.reduce((n,{curve})=>n+(curve.kind==="band" ? curve.rows.length : 0),0) > MAX_ROWS) throw invalid;
   if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
   if (plan.strokes !== undefined && !validStrokes(plan.strokes,ids)) throw invalid;
+  if (plan.grid !== undefined && !validGrid(plan.grid,ids) || plan.pit !== undefined && !validPit(plan.pit,ids,validShape)) throw invalid;
   const seen = new Set<string>();
   for (const k of plan.levels) {
     if (!k || !ids.has(k.node) || !valid(k.t, 0, 1) || k.t >= 1 || !valid(k.h, -10000, 10000)) throw invalid;

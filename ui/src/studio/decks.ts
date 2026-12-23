@@ -1,8 +1,9 @@
-import {bridgeOver, COVER, crossings, DECK, HEADROOM, reachOver, setStructure, TUBE, VERGE, type Crossing, type Pass} from "./bridges";
+import {bridgeOver, COVER, crossings, DECK, HEADROOM, reachOver, ROOF, setStructure, VERGE, type Crossing, type Pass} from "./bridges";
 import {clamp, sectionAt, station, type Route} from "./curves";
-import {count, isLap, trace, type Layout, type Level, type Structure} from "./layout";
+import {bandLine, type BandRow} from "./band";
+import {count, isLap, next, trace, type Layout, type Level, type Structure} from "./layout";
 import {profile, setLevel, type Elevation} from "./profile";
-import {ribbon} from "./road";
+import {CLEAR, ribbon} from "./road";
 
 /** Steepest ramp to a bridge or a tunnel in percent where none is entered, as on country roads in the hills. */
 const RAMP = 8;
@@ -45,6 +46,10 @@ const stationOf = (plan: Layout, road: Route, key: Level) => {
   const i = plan.nodes.findIndex(p => p.id === key.node), part = road.sections[i];
   return part ? station(part, key.t) : key.t ? null : road.length;
 };
+function markAt(plan: Layout, road: Route, s: number, h: number) {
+  const {i, t} = sectionAt(road, s);
+  return setLevel(plan, i, t < 1e-6 ? 0 : t > 1-1e-6 ? 1 : t, h);
+}
 /** Steepest grade between two places after the start of a deck, as a fraction. Pure. */
 function steepest(deck: Deck, {at}: Heights, a: number, b: number) {
   let most = 0;
@@ -86,10 +91,7 @@ function shape(plan: Layout, road: Route, deck: Deck, {ends, off, grade, room, f
     return {...plan, levels: plan.levels.filter(k => !gone.has(k))};
   };
   const ground = fresh ? was : profile(without(k => k.behind < .5 || k.ahead < .5), road);
-  const mark = (to: Layout, s: number, h: number) => {
-    const {i, t} = sectionAt(road, s);
-    return setLevel(to, i, t < 1e-6 ? 0 : t > 1-1e-6 ? 1 : t, h);
-  };
+  const mark = (to: Layout, s: number, h: number) => markAt(to, road, s, h);
   // The road has a height of its own at its start and end, even without a mark there.
   const fixed = [road.sections[Math.max(0, plan.nodes.findIndex(p => p.id === (deck.lap ? plan.datum : undefined)))].s, ...deck.lap ? [] : [road.length]];
   const build = (by: number, ramps: [number, number]) => {
@@ -155,8 +157,8 @@ export function carry(plan: Layout, all: Crossing[], own: Pick<Pass, "s">, struc
   if (!found) return null;
   const [mine, across] = same(found.upper) ? [found.upper, found.lower] : [found.lower, found.upper];
   const need = (other: Pass, rise: number) => {
-    const its = plan.nodes[other.section].structure;
-    return rise+(up ? its === "tunnel" ? TUBE+DECK : DECK+HEADROOM : its === "bridge" ? TUBE+DECK : TUBE+COVER);
+    const {structure: its, clear} = plan.nodes[other.section], tube = (up ? clear : plan.nodes[mine.section].clear) ?? CLEAR;
+    return rise+(up ? its === "tunnel" ? tube+ROOF+DECK : DECK+HEADROOM : tube+ROOF+(its === "bridge" ? DECK : COVER));
   };
   const fresh = !plan.nodes[mine.section].structure, gap = Math.max(need(across, found.rise), up ? mine.h-across.h : across.h-mine.h);
   const before = trace(plan), part = before.sections[mine.section], pair = {upper: up ? mine : across, lower: up ? across : mine, gap};
@@ -218,4 +220,47 @@ export function setDeck(plan: Layout, all: Crossing[], section: number, change: 
   const room = roomFor(plan, road, deck, passes(deck, all).map(p => p.other.s));
   const ends: [number, number] = [height-half, height+half];
   return shape(plan, road, deck, {ends, off: ({at}) => at === was.at ? 0 : height-at(middle).height, grade, room, fresh: false});
+}
+
+/** Give a tunnel another free height. Where it passes below a road it sinks by what is missing then. `tight`: there is no room for the
+ * ramps of that. Pure. */
+export function setTube(plan: Layout, all: Crossing[], section: number, clear: number): {plan: Layout; grade: number; tight: boolean} {
+  const road = trace(plan), deck = deckAt(plan, road, section), run = new Set(deck.run);
+  const result = {...plan, nodes: plan.nodes.map((node, i) => run.has(i) ? {...node, clear} : node)}, [pass] = passes(deck, all);
+  const done = pass ? carry(result, all, pass.own, "tunnel") : {plan: result, grade: 0};
+  return done ? {plan: done.plan, grade: done.grade, tight: false} : {plan: result, grade: 0, tight: true};
+}
+
+/** Raise a section by so many metres with the hills on it. Beside it the road runs back to its own height, on a drawn road up to the first
+ * point that leaves room for a gentle ramp, so all marks beyond stay. A bridge or a tunnel rises as a whole. Null without room. Pure. */
+export function liftSection(plan: Layout, all: Crossing[], section: number, by: number): {plan: Layout; grade: number} | null {
+  const road = trace(plan), was = profile(plan, road), deck = deckAt(plan, road, section), {length} = deck;
+  if (!by) return {plan, grade: 0};
+  if (plan.nodes[section].structure) return setDeck(plan, all, section, {height: deckValues(plan, road, was, section, all).height+by});
+  const room = roomFor(plan, road, deck, []), wanted = Math.max(60, 1.5*Math.abs(by)/gentle(plan));
+  const banded = (s: number) => "line" in road.sections[sectionAt(road, s).i];
+  /** Length of the ramp on one side. */
+  const ramps = room.map((free, k) => {
+    const least = Math.min(wanted, Math.max(free, 1)), at = place(deck, k ? length+least : -least);
+    if (at === null || banded(at)) return least;
+    const points = road.sections.flatMap(part => [part.s, part.s+part.length]).map(s => beside(deck, s)[k ? "ahead" : "behind"]).filter(d => d >= least-1e-6 && d <= free);
+    return points.length ? Math.min(...points) : least;
+  });
+  const share = (s: number) => {
+    const {behind, ahead} = beside(deck, s), u = clamp(1-Math.min(behind/ramps[0], ahead/ramps[1]), 0, 1);
+    return u*u*(3-2*u);
+  };
+  const nodes = plan.nodes.map((node, i) => {
+    const {curve} = node, part = road.sections[i];
+    if (curve.kind !== "band" || !part) return node;
+    const {s} = bandLine(curve, node, plan.nodes[next(plan, i)]), shares = curve.rows.map((_, k) => share(part.s+s[k]));
+    return shares.some(Boolean) ? {...node, curve: {...curve, rows: curve.rows.map((row, k) => [row[0], row[1], row[2]+by*shares[k], ...row.slice(3)] as unknown as BandRow)}} : node;
+  });
+  let result: Layout = {...plan, nodes, levels: plan.levels.map(key => { const s = stationOf(plan, road, key); return s === null ? key : {...key, h: key.h+by*share(s)}; })};
+  // The heights that a drawn road has without a mark, and the ends of the section and its ramps.
+  const free = was.knots.filter(k => k.node >= 0 && k.s <= road.length).map(k => k.s), feet = [-ramps[0], 0, length, length+ramps[1]].map(x => place(deck, x));
+  for (const s of [...free, ...feet]) if (s !== null && !banded(s) && !plan.levels.some(key => { const at = stationOf(plan, road, key); return at !== null && Math.abs(at-s) < 1e-6; }))
+    result = markAt(result, road, s, was.at(s).height+by*share(s));
+  const now = profile(result, road);
+  return {plan: result, grade: Math.max(steepest(deck, now, -ramps[0], 0), steepest(deck, now, length, length+ramps[1]))};
 }

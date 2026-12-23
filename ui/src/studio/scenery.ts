@@ -1,28 +1,22 @@
-import {placementRandom,range} from "./scenerySites";
+import {placementRandom} from "./scenerySites";
+import {populate} from "./placement";
 import {moorings,radius} from "./harbour";
 import {offshore} from "./coast";
-import {coastalForest,town} from "./townScenery";
-import {orbit} from "./orbitScenery";
-import {norway} from "./norwayScenery";
-import {redwood} from "./redwoodScenery";
-import {touge} from "./tougeScenery";
-import {ocean} from "./oceanScenery";
-import {planetScenery} from "./planetScenery";
-import {generatedTerrain,isEarth,worldDefaults} from "./landscape";
-import {medina,worlds} from "../designCatalog";
-import {alpineScenery} from "./alpineScenery";
+import {generatedTerrain,isEarth,LANDSCAPES,sample} from "./landscape";
+import {worlds} from "../designCatalog";
 import {roadAt,type Course} from "./designCourse";
-import {occupied,structures} from "./designStructures";
+import {structures} from "./designStructures";
+import {streetCrossings} from "./streetCrossings";
 import {streetEquipment,type GuardLink} from "./streetEquipment";
-import {modelLayers} from "./designLayers";
-import type {DesignLayer,FastDesign} from "./fastDesign";
+import {designLayers,modelLayers} from "./designLayers";
+import {densityBase,DESIGN_LIMITS,SCENERY_NAMES,type DesignLayer,type FastDesign} from "./fastDesign";
 import {COPIES} from "../editor/scene/inspect";
 import {EXTRA_PREVIEW_ROWS, STRIPS} from "./pavement";
-import {railOptions, SCENERY, type Layer, type ModelSizes} from "./sceneryCatalog";
+import type {ModelSizes} from "./sceneryCatalog";
 import {PLACE,type Surroundings} from "./import/surroundings";
 import type {shapeTerrain, TerrainSites} from "./terrain";
 import type {GroundPoint} from "./terrainField";
-import type {RoadTile,TerrainSkin} from "./terrainSkin";
+import {soilAt,type RoadTile,type TerrainSkin} from "./terrainSkin";
 
 /** opened: the finished land of an installed track, on which the design stands beside what is there. */
 export type Ground=ReturnType<typeof shapeTerrain> & {opened?:Surroundings};
@@ -72,7 +66,7 @@ interface Soil {meadow:number;forest:number;slope:number;rock?:number}
  * The terrain continues outside these bands and the bed is never a plot. Bridges, tunnels and painted ground are no place to stand. Pure. */
 export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges">>) {
   const land=sampleFaces(mesh);
-  const strips=mesh.verges?.filter(m=>!/^(bridge|tunnel|painted)_/.test(m.name) && (m.surface || /^(pavement|coping|service)_/.test(m.name)))
+  const strips=mesh.verges?.filter(m=>!/^(pit_\d+_)?(bridge|tunnel|painted)_/.test(m.name) && (m.surface || /^(pavement|coping|service)_/.test(m.name)))
     .flatMap(m=>m.parts);
   if (!strips?.length) return land;
   const positions=new Float32Array(strips.reduce((n,p)=>n+p.position.length,0));
@@ -136,7 +130,7 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
 }
 
 /** Sample either edge by distance. Its outward direction includes width and banking changes. Pure. */
-function roadside({points,guide}:TerrainSites,side:number) {
+function roadside({points,guide,verges}:TerrainSites,side:number) {
   const edge=points.filter((_,i)=>i%2===side);
   const s=new Float64Array(edge.length);
   for (let i=1;i<edge.length;i++) s[i]=s[i-1]+Math.hypot(edge[i].x-edge[i-1].x,edge[i].z-edge[i-1].z);
@@ -153,9 +147,16 @@ function roadside({points,guide}:TerrainSites,side:number) {
     const dx=x-op.x-(oq.x-op.x)*t,dz=z-op.z-(oq.z-op.z)*t;
     const norm=Math.hypot(dx,dz)||1;
     const at=guide[a].s+(guide[b].s-guide[a].s)*t;
-    return {x:x+dx/norm*offset,z:z+dz/norm*offset,yaw:Math.atan2(dx,dz),at};
+    const rim=verges ? (1-t)*verges.rows[2*a+side].rim+t*verges.rows[2*b+side].rim : 0;
+    return {x:x+dx/norm*offset,z:z+dz/norm*offset,yaw:Math.atan2(dx,dz),at,rim};
   }
-  return {at,length:s[s.length-1]};
+  // Transfer centreline districts to the actual edge. The two sides of a
+  // hairpin and the two edges along a pit have different running lengths.
+  const station=(distance:number)=>{
+    const {row,t}=roadAt(guide,distance);
+    return s[row]+(s[row+1]-s[row])*t;
+  };
+  return {at,station,length:s[s.length-1]};
 }
 
 interface Rectangle {c:number;s:number;w:number;d:number}
@@ -180,8 +181,7 @@ function overlaps(a:Parcel,b:Parcel) {
 }
 
 /** Neighbour queries for a mixture of small plants and large landmarks. Pure. */
-function footprints() {
-  const size=20;
+function footprints(size=20) {
   const cells=new Map<string,Parcel[]>();
   const reserve=(x:number,z:number,r:number,box?:Rectangle,fixed=false)=>{
     const p={x,z,r,box};
@@ -201,9 +201,9 @@ function footprints() {
     return true;
   };
   /** Whether nothing is reserved at a place yet. */
-  const free=(x:number,z:number,r:number)=>{
+  const free=(x:number,z:number,r:number,box?:Rectangle)=>{
     for (let i=Math.floor((x-r)/size);i<=Math.floor((x+r)/size);i++) for (let j=Math.floor((z-r)/size);j<=Math.floor((z+r)/size);j++) {
-      if (cells.get(i+"/"+j)?.some(q=>overlaps({x,z,r},q))) return false;
+      if (cells.get(i+"/"+j)?.some(q=>overlaps({x,z,r,box},q))) return false;
     }
     return true;
   };
@@ -272,69 +272,6 @@ function runoffs({verges}:TerrainSites,reserve:ReturnType<typeof footprints>) {
   });
 }
 
-/** Entered values and the width of the strip at one station beside the road. Pure. */
-function beside({verges,guide}:TerrainSites,s:number,side:number) {
-  if (!verges) return;
-  const {row,t}=roadAt(guide,s),a=verges.rows[2*row+side],b=verges.rows[2*row+side+2];
-  return {edge:a.edge,rim:a.rim+(b.rim-a.rim)*t,built:a.bridge || a.tunnel};
-}
-
-/** Pitch each rail from its own two contact points. Gaps along the verges leave
- * stretches of the road open to the scenery, even on a closed loop. */
-function equipment(lane:Lane,ground:Sample,sites:TerrainSites,bank:ModelSizes,
-                   {world,seed}:FastDesign,side:number,room:number,add:Add,clear:(x:number,z:number)=>boolean=()=>true) {
-  const {rail,lamp}=SCENERY[world];
-  const [length]=bank[rail].size,styles=railOptions(world);
-  const contact=(s:number,offset:number,guard=false)=>{
-    const strip=beside(sites,lane.at(s,0).at,side),d=offset+(strip?.rim ?? 0);
-    if (strip?.built) return null;
-    // An entered barrier is a wall of its own here, and a barrier that is off leaves the outside open.
-    if (guard && strip?.edge?.barrier!==undefined) return null;
-    const p=lane.at(s,d),h=ground(p.x,p.z);
-    if (sites.course && occupied(sites.course,p.at,side,length)) return null;
-    if (h===null || sites.road(p.x,p.z).d<d*.65 || !clear(p.x,p.z)) return null;
-    return {...p,h};
-  };
-  // Sample whole runs on long routes. A sparse preview still uses true module widths.
-  const run=10*length, stride=Math.max(1,Math.ceil(lane.length/(length*room)));
-  const roll=placementRandom(seed+side*339);
-  for (let start=0;start<lane.length;start+=run*stride) {
-    if (start>0 && roll()<.3) continue;
-    const stop=Math.min(lane.length,start+run*(.55+.45*roll()));
-    const style=styles[Math.floor(roll()*styles.length)];
-    const depth=Math.max(...style.map(key=>bank[key].size[2]));
-    const offset=.72+depth/2;
-    let a=contact(start,offset,true);
-    let first=true;
-    for (let s=start+length;s<=stop;s+=length) {
-      const b=contact(s,offset,true);
-      if (a && b) {
-        const x=(a.x+b.x)/2,z=(a.z+b.z)/2;
-        const dx=b.x-a.x,dz=b.z-a.z,dh=b.h-a.h,span=Math.hypot(dx,dz);
-        if (span>length*.58 && span<length*1.5 && sites.road(x,z).d>depth/2+.27 && ground(x,z)!==null) {
-          const key=style.length>1 ? style[Math.floor(roll()*3)] : rail;
-          const yaw=Math.atan2(-dz,dx)+(side ? 0 : Math.PI);
-          const tilt=Math.atan2(side ? dh : -dh,span);
-          add({key,x,z,h:(a.h+b.h)/2-.025,scale:1,yaw,tilt,stretch:Math.hypot(span,dh)/bank[key].size[0]});
-          if (style.length>1) {
-            if (first) add({...a,key:style[3],scale:1,yaw,tilt});
-            if (s+length>stop) add({...b,key:style[3],scale:1,yaw:yaw+Math.PI,tilt:-tilt});
-          }
-          first=false;
-        }
-      }
-      a=b;
-    }
-  }
-  if (!lamp) return;
-  // Stagger posts across the road so the two rows light alternate sections.
-  const step=Math.max(24,lane.length/room);
-  for (let s=step*(side ? .75 : .25);s<lane.length;s+=step) {
-    const p=contact(s,2);
-    if (p) add({...p,key:lamp,scale:1});
-  }
-}
-
 export interface Landscape {
   sites:TerrainSites;
   design:FastDesign;
@@ -343,72 +280,6 @@ export interface Landscape {
   ground:Sample;
   reserve:ReturnType<typeof footprints>;
   add:Add;
-}
-
-/** Keep grazing animals together on walkable patches like the Alpine farms. */
-function herd({ground,sites,reserve,add,design}:Landscape,p:Placement,radius:number,roll:()=>number) {
-  const {min,max,maxSlope}=worlds[design.world].herd!;
-  const n=min+Math.floor(roll()*(max-min+1));
-  for (let j=0;j<n;j++) {
-    const x=p.x+18*(roll()-.5),z=p.z+18*(roll()-.5),h=ground(x,z);
-    if (h===null || sites.nearest(x,z).d<radius+2) continue;
-    const pad=range(ground,x,z,h,radius,radius,p.yaw);
-    if (pad && pad.high-pad.low<maxSlope*2*radius && reserve(x,z,radius)) {
-      add({...p,x,z,h,yaw:roll()*Math.PI*2,shade:radius});
-    }
-  }
-}
-
-function place(scene:Landscape,kind:Layer["kind"],p:Placement,radius:number,roll:()=>number) {
-  const {bank,ground,design,reserve,add}=scene;
-  const {x,z,h,scale,key,yaw}=p;
-  if (kind==="pasture") return herd(scene,p,radius,roll);
-  if (kind==="grove") {
-    // Break up woodland into stands and clearings. Allow overlapping crowns, keep trunks apart.
-    if (Math.sin(x/34+design.seed)+Math.cos(z/29)+Math.cos((x+z)/53)<-.52) return;
-    if (reserve(x,z,radius*.61)) add({...p,shade:radius*.89});
-    return;
-  }
-  const {size:[width,,depth],bottom}=bank[key];
-  const pad=range(ground,x,z,h,width*scale/2,depth*scale/2,yaw);
-  if (!pad) return;
-  if (kind==="air") {
-    if (reserve(x,z,radius)) add({...p,h:pad.high+16+26*roll()-bottom*scale});
-    return;
-  }
-  if (kind==="stone") {
-    if (reserve(x,z,radius*.75)) add({...p,shade:radius*.82});
-    return;
-  }
-  // Alpine walls have a 2 m foundation. Deeper hillside houses can span a steeper site.
-  // City blocks can stand on a concrete podium up to two storeys high. Limit it to
-  // roughly a 23% grade on smaller buildings to avoid skinny towers of foundation.
-  const rise=pad.high-pad.low;
-  const limit=worlds[design.world].terrain.foundations==="concrete" ? Math.min(8,.46*radius) : Math.max(1.9,-bottom*scale*.75);
-  if (rise>limit || !reserve(x,z,radius)) return;
-  add({...p,h:pad.high,shade:radius,foundation:rise> -bottom*scale ? rise+.3 : undefined});
-}
-
-function scatter(scene:Landscape,{kind,keys,scale:base}:Layer,index:number,target:number,full:()=>boolean) {
-  const {sites,design,lanes,ground,bank}=scene;
-  const {x0,x1,z0,z1}=sites.bounds;
-  const roll=placementRandom(design.seed+index*521);
-  const along=kind==="front" || kind==="verge";
-  const structure=along || kind==="building";
-  // A building may need several attempts to find a site with a gentle enough grade.
-  const attempts=target*(structure ? 3 : 1);
-  for (let i=0;i<attempts && !full();i++) {
-    const key=keys[Math.floor(roll()*keys.length)];
-    const {size:[width,,depth]}=bank[key];
-    const scale=base*(structure ? .91+.18*roll() : .7+.62*roll());
-    const radius=.5*Math.hypot(width,depth)*scale;
-    const lane=lanes[i%2];
-    const p=along ? lane.at(lane.length*roll(),radius+(kind==="front" ? 4+4*roll() : 2.6+roll())) :
-      {x:x0+(x1-x0)*roll(),z:z0+(z1-z0)*roll(),yaw:2*Math.PI*roll()};
-    const h=ground(p.x,p.z);
-    if (h===null || sites.nearest(p.x,p.z).d<radius+2) continue;
-    place(scene,kind,{...p,h,scale,key},radius,roll);
-  }
 }
 
 /** Restore moving parts in the assembly's local frame after centring each original mesh.
@@ -421,25 +292,41 @@ function assembly(base:Placement,bank:ModelSizes,parts:string[]) {
   });
 }
 
-/** Scatter repeatably in plan, then anchor to the final triangle heights, never to the raw hill noise.
- * Only placement transforms leave the worker. The original profiles and topography stay untouched. Pure. */
-export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:ModelSizes,capacity=Infinity) {
-  const {world,density}=design, items:Placement[]=[];
-  if ((!density && !design.roadside) || !capacity) return items;
+/** Scatter the original population first, then fill free plots with an independent sequence.
+ * The two passes share all reservations, including objects hidden by a switch or a slider. Pure. */
+function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,capacity:number,room:number,base:number,upper:number) {
+  const {world}=design,items:Placement[]=[],ranks:number[]=[];
+  if (!capacity || !upper && !design.roadside) return {items,ranks};
+  const groups=modelLayers(world);
+  const passes=upper ? [{from:0,density:base,seed:design.seed}] : [];
+  // Offset by the size of the variation range to avoid reusing a selectable seed.
+  if (upper>base) passes.push({from:base,density:upper-base,seed:design.seed+DESIGN_LIMITS.seed[1]});
+  const land=generatedTerrain(design),{scale,relief}=land ?? LANDSCAPES[world];
+  const seed=mesh.seed;
+  const settings={form:world,width:sites.width,seed,scale,relief};
   const {bay,sea,opened}=mesh,sampled=terrainSampler(mesh),floor=opened ? dry(sampled,opened) : sampled;
   const reserve=footprints(),built=footprints();
   if (opened) standing(opened,reserve,built);
-  const ground:Sample=bay ? (x,z,soil)=>radius(bay,x,z)<(soil ? 1.14 : 1) ? null : floor(x,z,soil)
+  const solid:Sample=bay ? (x,z,soil)=>radius(bay,x,z)<(soil ? 1.14 : 1) ? null : floor(x,z,soil)
     : sea===undefined ? floor : (x,z,soil)=>{
       const y=floor(x,z,soil);
       return y!==null && y>sea ? y : null;
     };
+  const ground:Sample=mesh.weights || !isEarth(world) ? solid : (x,z,soil)=>{
+    const y=solid(x,z,soil);
+    if (soil && y!==null) {
+      const {d,h}=sites.nearest(x,z);
+      const [meadow,rock,,forest]=soilAt(world,x,z,d,y-h,1/Math.hypot(1,soil.slope),seed);
+      Object.assign(soil,{meadow,rock,forest});
+    }
+    return y;
+  };
   const lanes=[roadside(sites,0),roadside(sites,1)];
   // Count hidden models against the same quotas and reserve their footprints. This way
   // toggling a row never moves an unrelated house or changes which tree wins the last slot.
-  const groups=modelLayers(world),{assemblies}=worlds[world];
+  const {assemblies}=worlds[world];
   let used=0;
-  const add=(p:Placement,fixture=false)=>{
+  const add=(p:Placement,fixture=false,pass?:typeof passes[number])=>{
     const parts=assemblies?.[p.key];
     const count=(parts?.length ?? 0)+1;
     if (used+count>capacity) return;
@@ -447,13 +334,22 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
     // An anchored assembly can reuse a loose prop, e.g. a pier on the Favelas start gate.
     const light=p.key.startsWith("lamp_") || p.key==="streets:work" || p.key==="streets:sconce";
     const layer=fixture ? (light ? "lights" : undefined) : groups.get(p.key);
-    if (layer && design.hidden?.includes(layer)) return;
+    // Give each anchor a stable threshold without consuming a planner's random roll.
+    // Centimetre coordinates keep a redwood crown and its separate lower trunk together.
+    const rank=pass && layer && Object.hasOwn(SCENERY_NAMES,layer)
+      ? pass.from+pass.density*(.5+.5*sample(Math.round(p.x*100),Math.round(p.z*100),pass.seed)) : -1;
+    if (pass?.from && rank<0) return;
     if (layer) p.layer=layer;
     items.push(p);
     if (parts) items.push(...assembly(p,bank,parts));
+    for (let i=0;i<count;i++) ranks.push(rank);
   };
-  if (design.roadside) {
-    let standWidth=0;
+  // Distant silhouettes can span the whole landscape. Size their cells to the sky
+  // and track them separately so they never take a building plot on the ground.
+  const scene={sites,design,bank,lanes,ground,reserve,sky:footprints(scale),add,settings,
+    roll:placementRandom(design.seed),left:()=>capacity-used};
+  let standWidth=0;
+  if (sites.course && design.roadside) {
     // A grandstand looks at its ground in steps of a few metres, so the free room round each has to reach halfway to the next.
     const site:Sample=opened ? (x,z,soil)=>built.free(x,z,STAND_ROOM) ? ground(x,z,soil) : null : ground;
     for (const p of structures(sites,design,bank,site)) {
@@ -462,74 +358,53 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
       if (p.key===worlds[world].stand) standWidth=width;
       reserve(p.x,p.z,Math.max(width,depth)*p.scale/2);
     }
-    runoffs(sites,reserve);
-    // On memory-constrained views leave at least three quarters for objects beyond the verges.
-    const room=Math.ceil(capacity/(density ? 8 : 2));
-    if (sites.sockets) {
-      streetEquipment({sites,design,bank,ground,lanes,reserve,add},room*2,standWidth);
-    } else lanes.forEach((lane,i)=>{
-      const end=used+room;
-      equipment(lane,ground,sites,bank,design,i,room,p=>{if (used<end) add(p);},(x,z)=>built.free(x,z,RAIL_ROOM));
-    });
+    // Reserve the entire span before placing posts and shopfronts. The
+    // opening itself straddles the marked road and both runoff strips.
+    streetCrossings(scene);
   }
-  else runoffs(sites,reserve);
-  if (!density) return items;
-  const {x0,x1,z0,z1}=sites.bounds,w=x1-x0,d=z1-z0;
-  // Apportion memory by requested area and spacing. A long street of houses cannot displace
-  // every forest, and a dense grove cannot use up the space reserved for the other layers.
-  const layers=SCENERY[world].layers;
-  const requests=layers.map(({kind,spacing})=>{
-    const along=kind==="front" || kind==="verge";
-    const count=along ? (lanes[0].length+lanes[1].length)/spacing : w*d/(spacing*spacing);
-    return Math.ceil(count*density/100)*(kind==="pasture" ? 10 : 1);
-  });
-  const ratio=Math.min(1,(capacity-used)/requests.reduce((n,k)=>n+k,0));
-  const scene={sites,design,bank,lanes,ground,reserve,add};
-  const land=generatedTerrain(design);
-  if (land && sea!==undefined) {
-    offshore({...scene,settings:land,roll:placementRandom(design.seed+79),left:()=>capacity-used},sea,floor);
+  runoffs(sites,reserve);
+  if (sites.sockets && design.roadside) {
+    const foot:Sample=opened ? (x,z,soil)=>built.free(x,z,RAIL_ROOM) ? ground(x,z,soil) : null : ground;
+    streetEquipment({...scene,ground:foot},room,standWidth);
   }
-  if (land?.form==="city" && sites.course) overpasses(sites.course,reserve);
-  if (land?.form==="space") {
-    orbit({...scene,settings:land,roll:placementRandom(design.seed+land.seed*521),left:()=>capacity-used});
-    return items;
+  if (!passes.length) return {items,ranks};
+  if (worlds[world].structures.type==="city" && sites.course) overpasses(sites.course,reserve);
+  for (const pass of passes) {
+    if (scene.left()<=0) break;
+    const {density,seed}=pass;
+    const group={...scene,design:{...design,density,seed},roll:placementRandom(seed),
+      add:(p:Placement)=>add(p,false,pass)};
+    if (sea!==undefined) offshore({...group,roll:placementRandom(seed+79)},sea,floor);
+    if (bay) moorings(group,bay,floor);
+    populate(group,sea);
   }
-  if (world==="touge") {
-    const settings=land ?? {...worldDefaults(world),width:sites.width};
-    touge({...scene,settings,roll:placementRandom(design.seed),left:()=>capacity-used});
-    return items;
-  }
-  // Mountain worlds without an authored town plan keep their catalogue scatter on generated ground.
-  const urban=world==="favelas" || world==="morocco" || world==="city" || world==="jungle";
-  const free=isEarth(world) && !urban && world!=="norway";
-  layers.forEach((layer,index)=>{
-    if (sites.grid && world==="alpine" && layer.kind!=="air") return;
-    if (sites.coast && layer.kind==="grove") return;
-    if ((land && !free || world==="redwood") && layer.kind!=="verge") return;
-    // The medina fits stalls in pairs to their own shopfront. Only loose
-    // fittings from that layer still need the independent roadside scatter.
-    const keys=land?.form==="morocco" ? layer.keys.filter(k=>!medina.stalls.some(role=>k==="souk:"+role)) : layer.keys;
-    if (!keys.length) return;
-    const amount=Math.ceil(requests[index]*ratio*(keys.length/layer.keys.length));
-    const target=layer.kind==="pasture" ? Math.ceil(amount/10) : amount;
-    const stop=Math.min(capacity,used+amount);
-    scatter(scene,{...layer,keys},index,target,()=>used>=stop);
-  });
-  if (world==="redwood" && used<capacity) {
-    const settings=land ?? {...worldDefaults(world),width:sites.width};
-    redwood({...scene,settings,roll:placementRandom(design.seed),left:()=>capacity-used});
-  }
-  if (land && sites.coast?.profile.plants.length && used<capacity) {
-    coastalForest({...scene,settings:land,roll:placementRandom(design.seed+83),left:()=>capacity-used},sites.coast.sea);
-  }
-  if (land && !free && used<capacity) {
-    const region={...scene,settings:land,roll:placementRandom(design.seed),left:()=>capacity-used};
-    if (bay) moorings(region,bay,floor);
-    if (urban) town(region);
-    else if (world==="ocean") ocean(region);
-    else if (world==="norway") norway(region);
-    else planetScenery(region);
-  }
-  if (sites.grid && world==="alpine" && used<capacity) alpineScenery(scene,placementRandom(design.seed),capacity-used);
-  return items;
+  return {items,ranks};
+}
+
+/** Cache one set of plots for the current ground. Dragging a slider only filters
+ * the list once the extra plots above the original density have been planned. */
+export function sceneryPreview(sites:TerrainSites,mesh:Ground,bank:ModelSizes) {
+  let cached:({key:string;upper:number} & ReturnType<typeof plots>)|undefined;
+  return (design:FastDesign,capacity=Infinity)=>{
+    const {world,seed,roadside,density,layerDensity,hidden}=design,base=densityBase(design);
+    const levels=new Map<DesignLayer,number>();
+    for (const layer of designLayers(world).scenery) levels.set(layer,layerDensity?.[layer] ?? density);
+    const highest=Math.max(0,...levels.values());
+    const upper=highest>base ? DESIGN_LIMITS.density[1] : highest ? base : 0;
+    // Leave three quarters for objects beyond the verges even if only one group is pinned.
+    const room=Math.ceil(capacity/(density || layerDensity || design.densityBase ? 4 : 1));
+    const key=JSON.stringify([world,seed,roadside,capacity,room,base]);
+    if (cached?.key!==key || cached.upper<upper) {
+      cached=undefined;
+      cached={key,upper,...plots(sites,mesh,bank,design,capacity,room,base,upper)};
+    }
+    const {items,ranks}=cached;
+    if (!hidden && !layerDensity && density===cached.upper) return items;
+    return items.filter(({layer},i)=>!layer || !hidden?.includes(layer) && ranks[i]<(levels.get(layer) ?? 0));
+  };
+}
+
+/** Use the same reservations and selection for a one-off export as in the preview. Pure. */
+export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:ModelSizes,capacity=Infinity) {
+  return sceneryPreview(sites,mesh,bank)(design,capacity);
 }

@@ -1,6 +1,6 @@
 import {worlds} from "../designCatalog";
 import {clamp} from "./curves";
-import {roadAt,pitPaint,pitWidth,type Frame,type Course,type Span} from "./designCourse";
+import {roadAt,pitPaint,pitRoom,pitSide,type Frame,type Course,type Span} from "./designCourse";
 import type {DesignLayer} from "./fastDesign";
 import {signs} from "./designSigns";
 import {smooth} from "./landscape";
@@ -47,9 +47,9 @@ function building(f:Frame,x:number,y:number,number:number) {
 /** Pressure tube from the authored 42 m cross section. Keep the first six metres vertical,
  * including at the extended right edge of a banked garage apron. Pure. */
 function glazing(course:Course,f:Frame,x:number,y:number) {
-  const margin=f.half+12;
-  const width=2*margin+(course.pit ? pitWidth(course.pit,f.s) : 0);
-  const p=f.at(-margin+width*(x+21)/42);
+  const margin=f.half+12,room=pitRoom(course.pit,f.s);
+  const width=2*margin+room;
+  const p=f.at(-margin-(course.pit && !pitSide(course.pit) ? room : 0)+width*(x+21)/42);
   p.h+=y+Math.max(0,y-6)*(width/42-1);
   return p;
 }

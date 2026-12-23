@@ -1,3 +1,4 @@
+import type {Side} from "./edges";
 import type {DesignLayer} from "./fastDesign";
 import {dimensions,hasSpans,worlds,type SongDesign} from "../designCatalog";
 import {clamp} from "./curves";
@@ -13,7 +14,10 @@ type Nearest=(x:number,z:number)=>{d:number;h:number};
 /** Whether a place on the road lies on a bridge, in a tunnel or close to one. */
 export type Blocked=(x:number,z:number)=>boolean;
 const plan=({x,z}:{x:number;z:number}):[number,number]=>[x,z];
-export interface Pit {centre:number; start:number; end:number; slots:number}
+/** The paved ground of the boxes beside the road. side: right without one. square: placed by the author. It has its full width from end to end, and
+ * the pit lane has ways of its own. Without it the ground tapers into the road at both ends. round: the length of a lap, where the boxes may
+ * stand on both sides of its first point, so start can lie below zero. */
+export interface Pit {centre:number; start:number; end:number; slots:number; side?:Side; square?:boolean; round?:number}
 export interface Span {from:number; to:number; bays:number}
 export type Course=ReturnType<typeof designCourse>;
 export type Frame=ReturnType<typeof roadAt>;
@@ -48,16 +52,41 @@ export function roadAt(rows:Row[],s:number) {
 export const BAY=dimensions.garageBay, APRON=23.5;
 const MOUTH=dimensions.pitTaper;
 
-export function pitWidth(pit:Pit,s:number) {
+/** The road needs a row this close to each end of square ground, in metres, so its corners are upright. */
+export const CORNER=.02;
+/** 0 for the left edge of the road and 1 for the right one, as in the rows of the verges. Pure. */
+export const pitSide=(pit:Pit)=>pit.side==="left" ? 0 : 1;
+/** A station of the road counted on from the boxes, also across the first point of a lap. Pure. */
+const along=({centre,round}:Pit,s:number)=>round ? s-round*Math.round((s-centre)/round) : s;
+/** Whether a station lies beside the boxes, or closer to them than a margin in metres. Pure. */
+export function besidePit(pit:Pit|undefined,station:number,margin=0) {
+  if (!pit) return false;
+  const s=along(pit,station);
+  return s>=pit.start-margin && s<=pit.end+margin;
+}
+/** Metres along the road from the middle of the boxes. Pure. */
+export const pitDistance=(pit:Pit,s:number)=>Math.abs(along(pit,s)-pit.centre);
+/** The road beside the boxes. The station may lie before the first point of a lap. Pure. */
+export const pitAt=(rows:Row[],{round}:Pit,s:number)=>roadAt(rows,round ? (s%round+round)%round : s);
+
+export function pitWidth(pit:Pit,station:number) {
+  const s=along(pit,station);
+  if (pit.square) return s>=pit.start-1e-6 && s<=pit.end+1e-6 ? APRON : 0;
   return APRON*smooth(clamp(Math.min(s-pit.start,pit.end-s)/MOUTH,0,1));
+}
+/** The same for a structure over the road, which widens evenly before square ground too. Pure. */
+export function pitRoom(pit:Pit|undefined,station:number) {
+  if (!pit?.square) return pit ? pitWidth(pit,station) : 0;
+  const s=along(pit,station);
+  return APRON*smooth(clamp(1+Math.min(s-pit.start,pit.end-s)/MOUTH,0,1));
 }
 
 /** The outside seam of the extra asphalt. Both the terrain and the apron call this. Pure. */
 export function pitEdge(pit:Pit,row:Row) {
-  const {right,x,y,h,rise}=row;
-  const dx=right.x-x,dz=right.y-y;
+  const {x,y,h}=row,right=pitSide(pit),edge=right ? row.right : row.left,rise=right ? row.rise : -row.rise;
+  const dx=edge.x-x,dz=edge.y-y;
   const t=pitWidth(pit,row.s)/(Math.hypot(dx,dz,rise)||1);
-  return {x:right.x+dx*t,h:h-rise*(1+t),z:right.y+dz*t};
+  return {x:edge.x+dx*t,h:h-rise*(1+t),z:edge.y+dz*t};
 }
 
 /** Reserve the whole site, including both mouths. Check returning roads midway and at the far wall. Pure. */
@@ -110,7 +139,7 @@ function tunnels(guide:Row[],nearest:Nearest,pit:Pit|undefined,detailed:boolean,
   }
   for (let i=0;i<=n;i++) {
     const s=2+i*step;
-    const nearPit=pit && s>=pit.start-rules.pitClearance && s<=pit.end+rules.pitClearance;
+    const nearPit=besidePit(pit,s,rules.pitClearance);
     if (s<after || s>length-rules.exit || nearPit || blocked?.(...plan(roadAt(guide,s))) ||
         clear && clear.slice(Math.max(0,i-2),i+3).includes(false)) { flush(); continue; }
     const a=roadAt(guide,s-step/2),b=roadAt(guide,s+step/2);
@@ -129,43 +158,56 @@ export function gridSlots(length:number,closed:boolean) {
 }
 
 /** Determine eligible infrastructure before cutting the terrain. Independent of plant density. Pure. */
-export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false,blocked?:Blocked,tunnel?:boolean[],line?:RoadGuide["line"]) {
+export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false,blocked?:Blocked,tunnel?:boolean[],{line,pits}:Pick<RoadGuide,"line"|"pits">={}) {
   const length=guide.at(-1)!.s,slots=gridSlots(length,!open),start=line?.start ?? (open ? slots*8 : 0);
-  const pit=pitSite(guide,nearest,slots,start,blocked);
+  // Pits of the author are part of the road, so they stay when the design hides its own.
+  const own=pits===undefined ? undefined : pits?.yard ?? null;
+  const pit=own===undefined ? pitSite(guide,nearest,slots,start,blocked) : own ?? undefined;
   // Space uses these stations for open shipyards. Ocean has a continuous pressure hull.
   const intervals=hasSpans(worlds[world].structures.type);
   // Keep the pit reservation when choosing tunnel stations so hiding a pit never moves a tunnel.
   const covered=!hidden.includes("tunnels"),gates=!hidden.includes("gates");
   const spans=covered && intervals ? tunnels(guide,nearest,pit,detailed,blocked) : [];
-  return {guide,open,world,start,finish:line?.finish ?? (open ? length-4 : length),pit:hidden.includes("pits") ? undefined : pit,
+  return {guide,open,world,start,finish:line?.finish ?? (open ? length-4 : length),pit:hidden.includes("pits") && !own ? undefined : pit,stands:!hidden.includes("pits"),
     spans,covered,gates,detailed,blocked,tunnel,barriers:!hidden.includes("barriers")};
+}
+
+/** The rows beside the boxes with their stations counted on from them, and one more row at each end. Pure. */
+function pitRows(guide:Row[],pit:Pit) {
+  // A lap has its first and last row at the same place.
+  const last=guide.length-1,n=pit.round ? last : guide.length,rows=guide.slice(0,n).map(row=>({...row,s:along(pit,row.s)})).sort((a,b)=>a.s-b.s);
+  const first=rows.findIndex(r=>r.s>pit.start-1e-6 && pitWidth(pit,r.s)>0)-1;
+  let end=rows.findIndex((r,i)=>i>first+1 && pitWidth(pit,r.s)<=0);
+  if (end<0) end=rows.length-1;
+  return rows.slice(Math.max(0,first),end+1);
 }
 
 /** A separate driveable strip between the original pavement and reserved terrain. Taper both
  * ends down to a single vertex so there is no coincident asphalt or gap at either mouth. Pure. */
 export function apron(guide:Row[],pit:Pit) {
-  const first=guide.findIndex(r=>r.s>pit.start)-1,last=guide.findIndex(r=>r.s>=pit.end);
+  const rows=pitRows(guide,pit),first=0,last=rows.length-1,right=pitSide(pit),sign=right ? 1 : -1;
   const points:number[]=[],tex:number[]=[],faces:number[]=[],axes:number[]=[];
   // Eight across keeps the working lane cells no wider than the three-metre outer terrain chords.
   const columns=8;
-  let prior=0;
+  let prior=0,single=false;
   for (let i=first;i<=last;i++) {
-    const row=guide[i],outer=pitEdge(pit,row),width=pitWidth(pit,row.s);
-    const begin=points.length/3, count=i===first || i===last ? 1 : columns+1;
+    const row=rows[i],outer=pitEdge(pit,row),width=pitWidth(pit,row.s),edge=right ? row.right : row.left,level=row.h-sign*row.rise;
+    // At the very end of a route square ground has no row beyond it.
+    const begin=points.length/3, count=width<=0 ? 1 : columns+1;
     for (let j=0;j<count;j++) {
       const u=j/columns;
-      points.push(row.right.x+(outer.x-row.right.x)*u,row.h-row.rise+(outer.h-row.h+row.rise)*u,
-        row.right.y+(outer.z-row.right.y)*u);
-      axes.push(row.right.x-row.x,-row.rise,row.right.y-row.y);
+      points.push(edge.x+(outer.x-edge.x)*u,level+(outer.h-level)*u,edge.y+(outer.z-edge.y)*u);
+      axes.push(edge.x-row.x,-sign*row.rise,edge.y-row.y);
       // Match songalpinepaving.lay. The gutter shifts with the narrowing access.
       tex.push((u*width+rules.pitLines[0]*(1-width/APRON))/APRON,(pit.centre-row.s)/(4*BAY));
     }
     if (i!==first) for (let j=0;j<columns;j++) {
-      const a=i===first+1 ? prior : prior+j,b=i===last ? begin : begin+j;
-      if (i>first+1) faces.push(a,a+1,b);
-      if (i<last) faces.push(b,i===first+1 ? a : a+1,b+1);
+      const a=single ? prior : prior+j,b=count===1 ? begin : begin+j;
+      const face=(p:number,q:number,r:number)=>right ? faces.push(p,q,r) : faces.push(p,r,q);
+      if (!single) face(a,a+1,b);
+      if (count>1) face(b,single ? a : a+1,b+1);
     }
-    prior=begin;
+    prior=begin; single=count===1;
   }
   const position=new Float32Array(points),indices=new Uint32Array(faces);
   const normal=normals(position,indices), tangent=new Float32Array(axes.length/3*4);
@@ -173,7 +215,7 @@ export function apron(guide:Row[],pit:Pit) {
     const n=normal.subarray(k,k+3);
     const dot=n[0]*axes[k]+n[1]*axes[k+1]+n[2]*axes[k+2];
     const axis=unit(axes[k]-dot*n[0],axes[k+1]-dot*n[1],axes[k+2]-dot*n[2]);
-    tangent.set([...axis,-1],k/3*4);
+    tangent.set([...axis,-sign],k/3*4);
   }
   return {position,indices,normal,tangent,uv:new Float32Array(tex)};
 }
@@ -181,7 +223,7 @@ export function apron(guide:Row[],pit:Pit) {
 /** Painted lines follow the banked apron, not a second driving surface. Keep
  * the Song inlet, ten dashes at each mouth and the 6.5 cm working lines. Pure. */
 export function pitPaint({guide,pit,world}:Course):Shell|undefined {
-  if (!pit) return;
+  if (!pit || pit.square) return;
   const {start,end}=pit;
   const material={name:"Pit markings",colour:[.94,.91,.77,1],
     emissive:worlds[world].road.material==="cassette" ? [.68,.65,.58] : undefined};

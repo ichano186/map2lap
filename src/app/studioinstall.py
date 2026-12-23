@@ -19,6 +19,8 @@ from track import kn5
 
 # An ordinary ZIP counts its bytes in 32 bits.
 MAX_UPLOAD = 2**32-1
+# The most grid places of a drawn track: SLOTS in ui/src/studio/startPit.ts.
+SLOTS = 32
 ROOT = re.compile(r"content/tracks/(m2l_studio_[a-z0-9_]{1,48})/(.+)")
 FILES = {"data/map2lap.json", "data/studio.m2l.json", "data/map2lap_route.txt", "data/surfaces.ini",
          "data/map.ini", "map.png", "ui/outline.png", "ui/preview.png", "ui/ui_track.json"}
@@ -331,7 +333,7 @@ def _check_map(stage, anchored=False):
             raise ValueError("Invalid Studio map image.") from exc
 
 
-def _check_grid(points, lap, slots, most=6):
+def _check_grid(points, lap, slots, most=SLOTS):
     """A complete matching pair of starts and pits per slot and both ends of each timing line. most: slots. Pure."""
     if not 1 <= slots <= most:
         raise ValueError("Invalid Studio grid size.")
@@ -370,7 +372,7 @@ def _finish(ac, stage, source, original=None):
         _check_grid(points, lap, slots)
     elif points.keys() != own["points"].keys():
         # The road begins or ends elsewhere now. A start that stayed still has all slots of the track.
-        _check_grid(points, lap, slots, most=max(6, sum(key.startswith("AC_START_") for key in own["points"])))
+        _check_grid(points, lap, slots, most=max(SLOTS, sum(key.startswith("AC_START_") for key in own["points"])))
     name = mytracks.free_name(ac, source)
     title = layout["name"].strip() or "Untitled track"
     if name != source:

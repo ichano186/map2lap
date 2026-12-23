@@ -20,6 +20,8 @@ RECORDINGS = Path("data/map2lap_recordings")
 CODE_VERSION = 21
 # Song-only changes invalidate generated song lines without expiring mapped tracks and recordings.
 SONG_CODE_VERSION = 3
+# The same for roads drawn in Track Studio.
+DRAWN_CODE_VERSION = 1
 ERRORS = (AssertionError, IndexError, KeyError, OSError, ValueError, struct.error)
 
 
@@ -48,6 +50,8 @@ def fingerprint(inputs, circuit, *, boxes=None):
     field(struct.pack("<I?", CODE_VERSION, circuit))
     if fastlane.song_deck(meshes):
         field(struct.pack("<I", SONG_CODE_VERSION))
+    if any(name.startswith(fastlane.aicorridor.DRAWN) for name in meshes):
+        field(struct.pack("<I", DRAWN_CODE_VERSION))
     field(struct.pack("<d", getattr(meshes, "cell", fastlane.aicorridor.acgrid.CELL)))
     if mapped:
         field(struct.pack("<2d", fastlane.AI_ROAD_EDGE_M, fastlane.surface.PHOTO_ROAD_EDGE_M))

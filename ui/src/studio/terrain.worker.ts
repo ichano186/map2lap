@@ -1,4 +1,3 @@
-import {apron} from "./designCourse";
 import {coastalWater} from "./harbour";
 import {fitted,type Shell} from "./designShells";
 import type {DesignLayer,FastDesign} from "./fastDesign";
@@ -7,10 +6,10 @@ import type {TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {openedGround} from "./import/placing";
 import type {Surroundings} from "./import/surroundings";
-import {previewCapacity, scenery, type Ground} from "./scenery";
+import {previewCapacity, sceneryPreview, type Ground} from "./scenery";
 import {previewLayers} from "./sceneryBatches";
 import {modelParts,type Kit,type ModelBank,type Part} from "./model";
-import {shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
+import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
 import {panorama} from "./terrainPalette";
 import type {RoadTile,TerrainSkin} from "./terrainSkin";
 import {workerKit,type StudioPacks} from "./workerKit";
@@ -23,11 +22,11 @@ export type TerrainMesh = Omit<Ground,"verges"|"opened"> & {verges?:Shell[]};
 export type TerrainResult = TerrainMesh & ReturnType<typeof previewLayers> & {
   sources:{layer?:DesignLayer;lights:number[][]}[];
   models:ModelBank; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Record<string,ImageBitmap>;
-  shells?:Shell[]; lane?:ReturnType<typeof apron>; streets?:TerrainSites["streets"]};
+  shells?:Shell[]; lane?:ReturnType<typeof pitSurface>; streets?:TerrainSites["streets"]};
 
 let sites:TerrainSites | undefined;
 let land:Surroundings | undefined;
-let cached:{key:string;mesh:Ground}|undefined;
+let cached:{key:string;mesh:Ground;preview:ReturnType<typeof sceneryPreview>}|undefined;
 const sentModels=new Set<string>(),sentSheets=new Set<string>();
 let world:FastDesign["world"]|undefined;
 let fixedLights:number[][]=[];
@@ -46,21 +45,22 @@ async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob)
   if (surface) sites=terrainSites(surface,settings.width,design);
   const {course,streets}=sites!;
   const shells=surface ? fitted(course,sections) : undefined;
-  const lane=course?.pit ? apron(course.guide,course.pit) : undefined;
+  const lane=pitSurface(sites!);
   const road=design && roads?.[design.world];
   const skin=design && ground?.[design.world];
   // Shuffling the objects, density or roadside must not recarve a mountain pass.
   const key=JSON.stringify([settings,!!skin?.cliff,skin?.layers.length]);
   const previous=cached;
   if (surface || opened || cached?.key!==key) {
-    cached={mesh:land ? openedGround(sites!,land) : shapeTerrain(sites!,settings,skin),key};
+    const mesh=land ? openedGround(sites!,land) : shapeTerrain(sites!,settings,skin);
+    cached={mesh,key,preview:sceneryPreview(sites!,mesh,bank)};
   }
   const {mesh}=cached;
   const verges=previous!==cached && !land ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
-  const items=design ? scenery(sites!,mesh,{...design,hidden:undefined},bank,previewCapacity(memoryGb,sites!,mesh,skin,road)) : [];
+  const items=design ? cached.preview({...design,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : [];
   const {packet,shadows,layers}=previewLayers(items,bank,sites!.bounds);
   if (shells) fixedLights=reflectionLights(shells,course);
   const sources:TerrainResult["sources"]=fixedLights.length ? [{layer:"tunnels",lights:fixedLights}] : [];

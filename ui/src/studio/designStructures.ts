@@ -1,5 +1,5 @@
 import {dimensions,pits,worlds} from "../designCatalog";
-import {BAY,roadAt,type Course,type Frame,type Span} from "./designCourse";
+import {BAY,besidePit,pitAt,pitSide,roadAt,type Course,type Frame,type Span} from "./designCourse";
 import {gateSites,streetSpan} from "./designSigns";
 import rules from "./songRules.json";
 import type {FastDesign} from "./fastDesign";
@@ -15,7 +15,7 @@ type Put=(key:string,f:Frame,options?:Mount)=>void;
 
 /** Preserve each Blender socket relative to its original assembly. All three axes follow the bank.
  * The ground objects run lengthwise with X forward, overhead kits with -Z forward. Pure. */
-function mount(key:string,f:Frame,bank:ModelSizes,{out=0,height=0,advance=0,along=false,reverse=false,
+export function mount(key:string,f:Frame,bank:ModelSizes,{out=0,height=0,advance=0,along=false,reverse=false,
                width=1,depth=1,vertical=1,anchor=false,mirror=false}:Mount):Placement {
   const sign=reverse ? -1 : 1;
   const x=(along ? f.forward : f.right).map(v=>v*width*sign);
@@ -31,12 +31,14 @@ function mount(key:string,f:Frame,bank:ModelSizes,{out=0,height=0,advance=0,alon
 }
 
 /** Divide the 9.6 m working bays into the original two-bay modules, or one portico per car. */
-function garages({guide,pit,world}:Course,put:Put) {
-  if (!pit) return;
+function garages({guide,pit,world,stands}:Course,place:Put) {
+  if (!pit || !stands) return;
+  // On the left the whole row is turned round, so the doors still look at the road.
+  const put:Put=pitSide(pit) ? place : (key,f,options={})=>place(key,f,{...options,out:-(options.out ?? 0),reverse:!options.reverse});
   const {slots,centre}=pit,kit=pits[worlds[world].pit];
   const count=Math.ceil(slots/kit.slots);
   for (let i=0;i<count;i++) {
-    const f=roadAt(guide,centre+(i-(count-1)/2)*BAY*kit.slots);
+    const f=pitAt(guide,pit,centre+(i-(count-1)/2)*BAY*kit.slots);
     if (kit.slots===1) {
       put(kit.garage,f,{along:true,out:f.half+18.95});
       if (kit.work) put(kit.work,f,{along:true,out:f.half+15.2,height:4});
@@ -49,11 +51,11 @@ function garages({guide,pit,world}:Course,put:Put) {
   // An 8 m divider module stops at the working apron. Both 63.6 m mouths stay open.
   const length=slots*BAY,n=Math.ceil(length/8);
   for (let i=0;i<n;i++) {
-    const f=roadAt(guide,centre+length*((i+.5)/n-.5));
+    const f=pitAt(guide,pit,centre+length*((i+.5)/n-.5));
     put(kit.wall,f,{along:true,out:f.half+1.75,width:length/n/8});
   }
   if (kit.side) for (const sign of [-1,1]) {
-    const f=roadAt(guide,centre+sign*length/4);
+    const f=pitAt(guide,pit,centre+sign*length/4);
     put(kit.side,f,{along:true,out:f.half+1.75});
   }
 }
@@ -61,9 +63,9 @@ function garages({guide,pit,world}:Course,put:Put) {
 /** Check the whole seating block against the terrain and any adjacent leg before reserving it. */
 function stand(course:Course,bank:ModelSizes,ground:ReturnType<typeof terrainSampler>,sites:TerrainSites,put:Put) {
   const key=worlds[course.world].stand;
-  if (!course.pit || !key) return;
-  const f=roadAt(course.guide,course.pit.centre),[w,,d]=bank[key].size;
-  const out=-(f.half+5+d/2);
+  if (!course.pit || !course.stands || !key) return;
+  const across=pitSide(course.pit) ? 1 : -1,f=pitAt(course.guide,course.pit,course.pit.centre),[w,,d]=bank[key].size;
+  const out=-across*(f.half+5+d/2);
   let low=Infinity,high=-Infinity;
   for (let j=-4;j<=4;j++) for (const dz of [-d/2,0,d/2]) {
     const p=f.at(out+dz),x=p.x+j*w/8*f.forward[0],z=p.z+j*w/8*f.forward[2];
@@ -73,7 +75,7 @@ function stand(course:Course,bank:ModelSizes,ground:ReturnType<typeof terrainSam
     low=Math.min(low,rise); high=Math.max(high,rise);
   }
   if (high-low>Math.max(3,-bank[key].bottom)) return;
-  put(key,f,{along:true,reverse:true,out,height:high});
+  put(key,f,{along:true,reverse:across>0,out,height:high});
 }
 
 function gates(course:Course,put:Put) {
@@ -202,7 +204,7 @@ function tunnel(course:Course,span:Span,number:number,seed:number,put:Put) {
 
 /** Leave an approach clear at the gate and each tunnel mouth, and both sides of the pit lane. Pure. */
 export function occupied({pit,spans,start,finish,world}:Course,s:number,side:number,margin:number) {
-  if (pit && side===1 && s>=pit.start-margin && s<=pit.end+margin) return true;
+  if (pit && side===pitSide(pit) && besidePit(pit,s,margin)) return true;
   if (Math.abs(s-start)<margin+2 || Math.abs(s-finish)<margin+2 ||
       Math.abs(s-start-Math.min(dimensions.gateLead,(finish-start)*.42))<margin+2) return true;
   return worlds[world].structures.type!=="shipyard" && spans.some(({from,to})=>s>=from-margin-4 && s<=to+margin+4);
@@ -214,7 +216,7 @@ function crossings(course:Course,put:Put) {
   let index=0;
   // City skybridges and the open planet arches occupy clear stretches between vaults.
   for (let s=90;s<finish-42;s+=54) {
-    if (occupied(course,s,1,18) || course.spans.some(span=>s>=span.from && s<=span.to) || pit && s>pit.start-18 && s<pit.end+18) continue;
+    if (occupied(course,s,1,18) || course.spans.some(span=>s>=span.from && s<=span.to) || besidePit(pit,s,18)) continue;
     const f=roadAt(guide,s);
     if (course.blocked?.(f.x,f.z)) continue;
     const width=Math.max(.85,f.half/6);

@@ -24,21 +24,27 @@ for (const name of SONG_DESIGNS) for (const key of worldModels(designKey(name)))
     origin:/:pair\d*$/.test(key) ? [0,0,17] : key.startsWith("glacier:") ? [5.45,6.8,-7.45] : [0,0,0]};
 }
 
-function build(plan:Layout,settings:TerrainSettings) {
+function build(plan:Layout,settings:TerrainSettings,active:FastDesign=alpine) {
   const path=trace(plan);
   const road=ribbon(plan,path,profile(plan,path));
-  const sites=terrainSites(road,settings.width);
-  const mesh=shapeTerrain(sites,settings);
-  const generate=(design:FastDesign)=>scenery(sites,mesh,design,bank);
-  return {sites,mesh,generate};
+  const prepare=(design:FastDesign)=>{
+    const sites=terrainSites(road,settings.width,design);
+    return {sites,mesh:shapeTerrain(sites,settings)};
+  };
+  const initial=prepare(active);
+  const generate=(design:FastDesign)=>{
+    const {sites,mesh}=design===active ? initial : prepare(design);
+    return scenery(sites,mesh,design,bank);
+  };
+  return {...initial,generate};
 }
 
 test("all song designs generate repeatable scenery with bounded costs, without touching the land",()=>{
-  const {mesh,generate}=build(route,flat);
-  const before=mesh.positions.slice();
   for (const label of SONG_DESIGNS) {
     const world=designKey(label);
     const chosen={...alpine,world};
+    const {mesh,generate}=build(route,flat,chosen);
+    const before=mesh.positions.slice();
     const items=generate(chosen);
     expect(items.length).toBeGreaterThan(10);
     expect(new Set(items.map(item=>item.key)).size).toBeGreaterThan(2);
@@ -46,8 +52,8 @@ test("all song designs generate repeatable scenery with bounded costs, without t
     expect(items).toEqual(generate(chosen));
     expect(items).not.toEqual(generate({...chosen,seed:42}));
     expect(generate({...chosen,density:0,roadside:false})).toHaveLength(0);
+    expect(mesh.positions).toEqual(before);
   }
-  expect(mesh.positions).toEqual(before);
 });
 
 test("hiding vegetation or buildings keeps the same positions and excludes their foundations",()=>{
@@ -106,7 +112,7 @@ test("roadside modules follow the two separately banked pavement edges and clear
   const items=generate({...alpine,density:0});
   const rails=items.filter(i=>i.key===SCENERY.alpine.rail);
   expect(rails.length).toBeGreaterThan(15);
-  expect(rails.some(i=>i.tilt && Math.abs(i.tilt)>.08)).toBe(true);
+  expect(rails.some(({pose})=>pose && Math.atan2(Math.abs(pose[1]),Math.hypot(pose[0],pose[2]))>.08)).toBe(true);
   for (const item of rails) {
     const {d,h}=sites.nearest(item.x,item.z);
     expect(item.x).toBeGreaterThan(0);
@@ -147,7 +153,7 @@ test("crossing road beds and tight returns stay empty even when another edge is 
 });
 
 test("a hilly City finds sites for tower blocks, with a plinth under each sloping base",()=>{
-  const {sites,mesh}=build(route,DEFAULT_TERRAIN);
+  const {sites,mesh}=build(route,DEFAULT_TERRAIN,{...alpine,world:"city"});
   const towers={...bank};
   for (const key of worldModels("city")) {
     if (key.startsWith("towers")) towers[key]={...bank[key],size:[29,68,18],bottom:0};
@@ -356,6 +362,10 @@ test("Grand Prix boards count down outside a hard right bend and respect the sig
   }
   expect(scenery(sites,mesh,{...design,hidden:["gates"]},bank).some(p=>p.key.startsWith("grandprix:b"))).toBe(false);
   expect(items.some(p=>p.key==="grandprix:wall" && p.layer==="barriers" && p.z<0)).toBe(true);
+  const kept={...design,generated:undefined},plain=terrainSites(surface,120,kept);
+  const bare=scenery(plain,shapeTerrain(plain,flat),kept,bank).filter(p=>p.key.startsWith("grandprix:b"));
+  expect(bare.map(p=>p.key)).toEqual(boards.map(p=>p.key));
+  expect(bare.every(p=>p.z<0 && plain.road(p.x,p.z).d>2)).toBe(true);
 });
 
 test("Grand Prix tyre stacks stay behind deep gravel and a close, fast straight has catch fencing",()=>{
@@ -438,11 +448,17 @@ test("fitted song fixtures follow the road instead of scattering through the two
       expect(items.filter(p=>p.key==="grandprix_gate:startleg")).toHaveLength(2);
       expect(items.filter(p=>p.key==="grandprix_gate:finishleg")).toHaveLength(2);
     }
-    const rails=items.filter(p=>p.key===SCENERY[world].rail);
-    expect(rails.length).toBeGreaterThan(0);
-    // GP uses the same rail on both access tapers. The working apron stays open beside the garages.
-    const inset=world==="grandprix" ? dimensions.pitTaper : 0;
-    expect(rails.filter(p=>p.z>0 && p.x>=pit!.start+inset && p.x<=pit!.end-inset)).toEqual([]);
+    const rails=items.filter(p=>p.guard);
+    expect(rails.length,world).toBeGreaterThan(0);
+    // A fitted access rail may follow either taper. The whole working apron
+    // stays open, and both posts and the panel centre stay outside the mouth.
+    const approach=items.filter(p=>p.guard && p.z>0 && p.x>=pit!.start && p.x<=pit!.end);
+    for (const p of approach) {
+      expect(Math.min(p.x-pit!.start,pit!.end-p.x)).toBeLessThan(dimensions.pitTaper);
+      const {a,b}=p.guard!;
+      const mid={x:(a.x+b.x)/2,z:(a.z+b.z)/2};
+      for (const q of [a,mid,b]) expect(sites.road(q.x,q.z).d,world).toBeGreaterThan(a.half+.39);
+    }
     if (world!=="space") for (const {from,to} of sites.course!.spans) {
       expect(rails.filter(p=>p.x>from && p.x<to)).toEqual([]);
     }

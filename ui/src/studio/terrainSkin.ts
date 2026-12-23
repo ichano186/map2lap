@@ -85,10 +85,33 @@ function norway(x:number,z:number,slope:number,seed:number,rib:number) {
 }
 
 /** Mown grass near the track and closed woods on the hills (songgp.woods). Pure. */
-function lawn(x:number,z:number,d:number,slope:number,seed:number) {
+export function lawn(x:number,z:number,d:number,slope:number,seed:number) {
   const rock=ease((slope-.85)/.3);
   const forest=(1-rock)*ease((field(x,z,260,seed+20)+.25*field(x,z,70,seed+21)-.6)/.12)*ease((d-28)/25);
   return [1-rock-forest,rock,0,forest];
+}
+
+/** Meadow, rock, scree and woodland at one point of the finished ground.
+ * Imported meshes have no Studio texture weights. Sample their slope and
+ * height above the nearby road directly at the proposed root instead. Pure. */
+export function soilAt(world:SongDesign|undefined,x:number,z:number,distance:number,h:number,up:number,seed:number,rib=0) {
+  const rise=(v:number)=>smooth(clamp(v,0,1));
+  if (world && world!=="alpine" && isEarth(world)) {
+    const slope=Math.sqrt(1-up*up)/Math.max(.001,up);
+    return world==="grandprix" ? lawn(x,z,distance,slope,seed) : world==="touge" ? cedar(x,z,distance,slope,seed) :
+      world==="redwood" ? needles(x,z,slope,seed) : world==="norway" ? norway(x,z,slope,seed,rib) :
+      world==="morocco" ? atlas(x,z,distance,slope,seed,rib) : tijuca(x,z,distance,slope,seed);
+  }
+  const angle=Math.acos(up)*180/Math.PI;
+  const jitter=noise(x/70,z/70,seed)*.5;
+  const rock=Math.max(rise((angle+8*jitter-38)/10),.8*rise((h-420-60*jitter)/120));
+  const fans=rise(.5+noise(x/120,z/120,seed+1)*1.6);
+  const gravel=1-rise((distance-.3)/1.2);
+  // Debris collects in erosion channels. Grass holds longer on the ribs between them.
+  const scree=(1-rock)*Math.max(gravel,rise((angle-26-9*rib)/8)*fans,.7*rise((h-260-60*rib)/80));
+  const belt=rise((distance-70)/40)*rise((280-h)/60)*rise((36-angle)/6);
+  const forest=(1-rock-scree)*belt*rise(.5+4*(noise(x/330,z/330,seed+2)+.35*noise(x/110,z/110,seed+3)));
+  return [Math.max(0,1-rock-scree-forest),rock,scree,forest];
 }
 
 /** Song terrain mask in RGBA order. Rock replaces grass at 38–48 degrees, with scree below
@@ -96,34 +119,13 @@ function lawn(x:number,z:number,d:number,slope:number,seed:number) {
 export function layerWeights({positions:p,distances:d}:ShapedLand,normal:Float32Array,seed:number,
                              crest?:(x:number,z:number,d:number)=>number,world?:SongDesign) {
   const weights=new Float32Array(d.length*4);
-  const rise=(v:number)=>smooth(clamp(v,0,1));
   let base=0,count=0;
   for (let i=0;i<d.length;i++) if (d[i]===0) { base+=p[3*i+1]; count++; }
   base/=count || 1;
   for (let i=0;i<d.length;i++) {
     const x=p[3*i],z=p[3*i+2],h=p[3*i+1]-base;
-    if (world && world!=="alpine" && isEarth(world)) {
-      const up=clamp(normal[3*i+1],.001,1),slope=Math.sqrt(1-up*up)/up;
-      const soil=world==="grandprix" ? lawn(x,z,d[i],slope,seed) : world==="touge" ? cedar(x,z,d[i],slope,seed) :
-        world==="redwood" ? needles(x,z,slope,seed) : world==="norway" ? norway(x,z,slope,seed,crest?.(x,z,d[i]) ?? 0) :
-        world==="morocco" ? atlas(x,z,d[i],slope,seed,crest?.(x,z,d[i]) ?? 0) : tijuca(x,z,d[i],slope,seed);
-      weights.set(soil,4*i);
-      continue;
-    }
-    const angle=Math.acos(clamp(normal[3*i+1] ?? 1,0,1))*180/Math.PI;
-    const jitter=noise(x/70,z/70,seed)*.5;
-    const rock=Math.max(rise((angle+8*jitter-38)/10),.8*rise((h-420-60*jitter)/120));
-    const fans=rise(.5+noise(x/120,z/120,seed+1)*1.6);
-    const gravel=1-rise((d[i]-.3)/1.2);
-    // Debris collects in erosion channels. Grass holds longer on the ribs between them.
-    const rib=crest?.(x,z,d[i]) ?? 0;
-    const scree=(1-rock)*Math.max(gravel,rise((angle-26-9*rib)/8)*fans,.7*rise((h-260-60*rib)/80));
-    const belt=rise((d[i]-70)/40)*rise((280-h)/60)*rise((36-angle)/6);
-    const forest=(1-rock-scree)*belt*rise(.5+4*(noise(x/330,z/330,seed+2)+.35*noise(x/110,z/110,seed+3)));
-    weights[4*i]=Math.max(0,1-rock-scree-forest);
-    weights[4*i+1]=rock;
-    weights[4*i+2]=scree;
-    weights[4*i+3]=forest;
+    const up=clamp(normal[3*i+1] ?? 1,0,1);
+    weights.set(soilAt(world,x,z,d[i],h,up,seed,crest?.(x,z,d[i])),4*i);
   }
   return weights;
 }

@@ -12,6 +12,7 @@ import type {WheelKeys} from "../editor/types";
 import {lean} from "./selectionInfo";
 import {setLength, setRadius} from "./sizes";
 import {Icon} from "./StudioIcons";
+import {laneModel} from "./laneModel";
 import {useShapeKeys} from "./useShapeKeys";
 import {useBarWheel, useShortcuts} from "./useShortcuts";
 import {notice, type Studio} from "./useStudio";
@@ -24,7 +25,7 @@ const Key = ({children}: {children:string}) => <kbd className={styles.key} aria-
 const stepped = (value:number,by:number,step:number,[min,max]:readonly number[]) => clamp((Math.round(value/step+by*1e-6)+by)*step,min,max);
 const METRES = [1,1e5] as const, TILT = [-BANK,BANK] as const;
 
-/** Turn one size of the selected point or section by one notch. The runoff is that of the side chosen in the panel.
+/** Turn one size of the selected point or section by one notch. The runoff is that of the side chosen for it in the panel.
  * Null: this selection has no such size. Pure. */
 export function turned(plan:Layout, at:{point:number; section:number; edges?:Sides | null}, keys:WheelKeys, by:number): Layout | null {
   const {point,section:i,edges} = at;
@@ -138,7 +139,7 @@ function SelectionBar({model}: {model:Studio}) {
   const host = useRef<HTMLDivElement>(null), draft = useRef<Layout | null>(null);
   const corner = point>=0 ? cornerInfo(plan,point) : null;
   // The road beside a plain point belongs to its two sections.
-  const edges = point<0 || corner ? model.edgeSide : null;
+  const edges = point<0 || corner ? model.edgeSides.runoff : null;
   useBarWheel(host,(keys,by)=>{
     // Notches can arrive faster than React draws. Continue from the last one.
     const next = turned(draft.current ?? plan,{point,section,edges},keys,by);
@@ -174,7 +175,7 @@ function GapBar({model}: {model:Studio}) {
 /** Quick actions and sizes of the selection, at the bottom middle of the view as in the Editor. The left panel has the tools. */
 export function LayoutBar({model}: {model:Studio}) {
   const {plan,section,selectedNode} = model;
-  useShapeKeys(model);
+  useShapeKeys(laneModel(model) ?? model);
   if (section<0 && selectedNode<0) return model.tool!=="cut" ? null : <div data-studio-controls="" role="toolbar" aria-label="Cut">
     <ToolOptions title="Cut" actions={<span className={styles.label}>Click the road to cut it into sections</span>}/>
   </div>;

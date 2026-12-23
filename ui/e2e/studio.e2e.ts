@@ -15,6 +15,8 @@ async function open(page: Page) {
   await page.getByTestId("nav-studio").click();
   await button(page,"2D").click();
   await expect(page.getByTestId("studio-plan")).toBeVisible({timeout:3000});
+  // An empty layout begins with its start straight. These tests draw plain points.
+  if (await button(page,"Start line").getAttribute("aria-pressed")==="true") await button(page,"Points").click();
 }
 const saved = (page: Page): Promise<Layout> =>
   page.evaluate(key => JSON.parse(localStorage.getItem(key)!), STORAGE_KEY);
@@ -339,7 +341,7 @@ test("a folded bend is repaired with one key, also while the right panel is clos
 
 test("deleting a section of a lap opens it, and every group of the panel stays in its place", async ({page}) => {
   await open(page);
-  const groups=["Track","Draw","Edit","Road","Structure","Shape","Road edges","Shoulder","Runoff"];
+  const groups=["Track","Start & pit","Draw","Edit","Road","Structure","Shape","Shoulder","Runoff"];
   for (const name of groups) await expect(page.getByRole("region",{name,exact:true})).toBeVisible();
   await expect(button(page,"Straight")).toBeDisabled();
   await expect(button(page,"Close circuit")).toBeDisabled();
@@ -430,7 +432,7 @@ test("the Studio starts in 3D, keeps the chosen view, and the right panel reads 
   await button(page,"2D").click();
   await page.reload();
   await expect(button(page,"2D")).toHaveAttribute("aria-pressed","true");
-  const data=side(page), edges=page.getByRole("region",{name:"Road edges"});
+  const data=side(page), edges=page.getByRole("region",{name:"Shoulder",exact:true});
   await expect(data).toContainText("Whole track");
   await button(page,/Try an example/).click();
   const place=(await edges.boundingBox())!.y;
@@ -441,6 +443,32 @@ test("the Studio starts in 3D, keeps the chosen view, and the right panel reads 
   await page.getByTestId("studio-height").nth(1).click();
   await expect(data).toContainText("Height mark");
   expect((await edges.boundingBox())!.y).toBe(place);
+});
+
+test("the first click lays the start area, and the pits report loose ends until they are on the road", async ({page}) => {
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await button(page,"2D").click();
+  const start=page.getByRole("region",{name:"Start & pit"});
+  await expect(button(page,"Start line")).toHaveAttribute("aria-pressed","true");
+  await click(page,.3,.7);
+  await expect(page.getByTestId("studio-point")).toHaveCount(2);
+  await expect(button(page,"Points")).toHaveAttribute("aria-pressed","true");
+  // The next click draws on from the end of the start area.
+  await click(page,.8,.7);
+  await expect(page.getByTestId("studio-point")).toHaveCount(3);
+  // On a route only the way out has to lead somewhere.
+  await expect(start).toContainText("Pit exit is not connected");
+  await expect(button(page,/problem/)).toHaveText("1 problem");
+  await page.keyboard.press("Escape");
+  const exit=await centre(page.getByTestId("studio-pit-exit")), road=await onPlan(page,.5,.7);
+  await dragMouse(page,exit,road);
+  await expect(button(page,/problem/)).toHaveCount(0);
+  const {pit,grid}=await saved(page);
+  expect(pit).toMatchObject({side:"right",entry:{},exit:{on:{}}});
+  expect(grid).toMatchObject({slots:6,gap:16});
+  await button(start,"None").click();
+  await expect(page.getByTestId("studio-pit")).toHaveCount(0);
 });
 
 test("a locked grade stops a height mark, marks steep places and flattens them on request", async ({page}) => {
@@ -572,7 +600,7 @@ test("runoff, kerb and barrier belong to one side of a section, and the runoff c
   await page.keyboard.press("v");
   const road = await onPlan(page,.45,.5);
   await page.mouse.click(road.x,road.y);
-  const edges = page.getByRole("region",{name:"Road edges"}), first = async ()=>(await saved(page)).nodes[0].edges;
+  const strip = (name:string)=>page.getByRole("region",{name,exact:true}), edges = strip("Runoff"), first = async ()=>(await saved(page)).nodes[0].edges;
   await expect(button(edges,"Both")).toHaveAttribute("aria-pressed","true");
   await button(edges,"Right").click();
   await button(page.getByRole("group",{name:"Runoff surface"}),"Gravel").click();
@@ -602,6 +630,9 @@ test("runoff, kerb and barrier belong to one side of a section, and the runoff c
   expect(await first()).toEqual({right:{surface:"gravel",width:6.5}});
   await page.mouse.click(road.x,road.y);
   // The asphalt shoulder pushes the runoff outward.
+  // It has a side of its own, which the choice for the runoff leaves alone.
+  await expect(button(strip("Shoulder"),"Both")).toHaveAttribute("aria-pressed","true");
+  await button(strip("Shoulder"),"Right").click();
   const shoulder = page.getByLabel("Shoulder width",{exact:true});
   await shoulder.fill("2");
   await shoulder.press("Enter");
@@ -1580,14 +1611,14 @@ test("changing the elevation reshapes the terrain and the 3D height grid returns
   await button(page,"3D").click();
   const grid=page.getByRole("switch",{name:"Height grid"});
   const terrain=page.getByRole("switch",{name:"Terrain"});
-  await expect(terrain).toBeChecked();
-  await expect(grid).toBeDisabled();
-  const draft=await saved(page);
-  await terrain.click();
+  // Layout starts with the grid, whatever Design showed.
+  await expect(terrain).not.toBeChecked();
   await expect(grid).toBeChecked();
+  const draft=await saved(page);
   await expect(canvas).not.toHaveAttribute("data-terrain","ready");
   await terrain.click();
   await expect(canvas).toHaveAttribute("data-terrain","ready");
+  await expect(grid).toBeDisabled();
   expect(await saved(page)).toEqual(draft);
 });
 
@@ -1695,7 +1726,7 @@ test("Grand Prix exports its own pit, gantries and racing asphalt offline",async
   await page.getByTestId("studio-file").setInputFiles({
     name:"straight.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan)),
   });
-  await page.getByRole("tab",{name:"Design"}).click();
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
   await button(page,"Generate terrain").click();
   const canvas=page.getByTestId("studio-preview").locator("canvas");
   await expect(canvas).toHaveAttribute("data-design","grandprix");
@@ -1797,20 +1828,24 @@ test("a road that crosses itself becomes a bridge or a tunnel with the height th
   const bar=page.getByRole("toolbar",{name:"Selection"}),runs=page.getByRole("region",{name:"Structure",exact:true});
   await button(page,"1 problem").click();
   await expect(bar).toContainText("Crosses itself");
-  const height=page.getByLabel("Structure height",{exact:true}), slope=page.getByLabel("Structure slope",{exact:true});
+  const height=page.getByLabel("Tunnel height",{exact:true}), slope=page.getByLabel("Structure slope",{exact:true});
   await expect(height).toBeDisabled();
   await runs.getByRole("button",{name:"Bridge"}).click();
   await expect(button(page,"1 problem")).toHaveCount(0);
   await expect(runs.locator("output")).toHaveText("5.7 m");
-  await height.fill("9");
-  await height.press("Enter");
-  await expect(height).toHaveValue("9");
-  await expect(runs.locator("output")).toHaveText("9.0 m");
+  await expect(height).toBeDisabled();
   await slope.fill("2");
   await slope.press("Enter");
   await expect(slope).toHaveValue("2");
   await runs.getByRole("button",{name:"Tunnel"}).click();
   await expect(page.getByTestId("studio-tunnel")).toHaveCount(1);
+  await expect(button(page,"1 problem")).toHaveCount(0);
+  await expect(runs.locator("output")).toHaveText("6.5 m");
+  await expect(height).toHaveValue("5.5");
+  await height.fill("8");
+  await height.press("Enter");
+  await expect(height).toHaveValue("8");
+  await expect(runs.locator("output")).toHaveText("9.0 m");
   await expect(button(page,"1 problem")).toHaveCount(0);
   await load(9);
   await button(page,"1 problem").click();
@@ -1823,13 +1858,23 @@ test("a road that crosses itself becomes a bridge or a tunnel with the height th
   await expect(button(page,"1 problem")).toBeVisible();
 });
 
-test("Whole curve lifts all of the track, and its last point gives it a steady climb",async ({page})=>{
+test("Section lifts one section, Whole curve all of the track, and its last point gives it a steady climb",async ({page})=>{
   await open(page);
   const nodes=[0,200,400,600].map((x,i)=>({id:i+1,x,y:0,curve:{kind:"auto"}})), levels=[{node:1,t:0,h:0},{node:2,t:0,h:4},{node:3,t:0,h:1},{node:4,t:0,h:0}];
   await page.locator("input[type=file]").first().setInputFiles({name:"hills.m2l.json",mimeType:"application/json",
     buffer:Buffer.from(JSON.stringify({version:1,name:"Hills",closed:false,width:10,nextId:5,levels,nodes}))});
   const heights=async ()=>(await saved(page)).levels.sort((a,b)=>a.node-b.node).map(k=>k.h), marks=page.getByTestId("studio-height");
   await expect(marks).toHaveCount(4);
+  // The last section starts at two thirds of the graph.
+  await button(page,"Section").click();
+  const graph=(await page.getByTestId("studio-elevation").boundingBox())!;
+  await dragMouse(page,{x:graph.x+graph.width*.85,y:graph.y+graph.height*.5},{x:graph.x+graph.width*.85,y:graph.y+graph.height*.5-20});
+  const [start,second,third,end]=await heights();
+  expect([start,second]).toEqual([0,4]);
+  expect(third-1).toBeGreaterThan(1);
+  expect(end).toBeCloseTo(third-1,6);
+  await button(page,/^Undo/).click();
+  expect(await heights()).toEqual([0,4,1,0]);
   await button(page,"Whole curve").click();
   const middle=await centre(marks.nth(1));
   await dragMouse(page,middle,{x:middle.x,y:middle.y-20});
@@ -1844,4 +1889,300 @@ test("Whole curve lifts all of the track, and its last point gives it a steady c
   expect(climbed[1]).toBeCloseTo(others[0]+by/3,1);
   await button(page,/^Undo/).click();
   expect(await heights()).toEqual([first,...others]);
+});
+
+test("generate a track offline, preview without changing the draft and undo a replacement", async ({page})=>{
+  await open(page);
+  await page.context().setOffline(true);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Generate layout").click();
+  const dialog=page.getByRole("dialog",{name:"Track generator"});
+  const outline=dialog.getByTestId("generated-road");
+  const original=await outline.getAttribute("d");
+  await button(page,"Next variation").click();
+  await expect(outline).not.toHaveAttribute("d",original!);
+  await button(page,"Create track").click();
+  await expect(dialog).toBeHidden();
+  const circuit=await saved(page);
+  expect(circuit.closed).toBe(true);
+  expect(circuit.nodes.length).toBeGreaterThan(10);
+  await button(page,"Generate layout").click();
+  await dialog.getByRole("button",{name:"Route",exact:true}).click();
+  const length=dialog.getByRole("spinbutton",{name:"Length"});
+  await length.fill("3.6");
+  await length.blur(); // Commit the new length before selecting the recalculated corner count.
+  await dialog.getByRole("spinbutton",{name:"Corners"}).fill("12");
+  await dialog.getByRole("spinbutton",{name:"Maximum grade"}).fill("0");
+  await dialog.getByRole("button",{name:"Cancel"}).click();
+  expect(await saved(page)).toEqual(circuit);
+  await button(page,"Generate layout").click();
+  await button(page,"Replace track").click();
+  const route=await saved(page);
+  expect(route.closed).toBe(false);
+  expect(route.levels).toEqual([]);
+  expect(route.nodes.filter(n=>n.curve.kind==="arc")).toHaveLength(12);
+  await expect(page.getByRole("region",{name:"Track statistics"})).toContainText("3.60 km");
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(circuit);
+  await button(page,"Redo").click();
+  expect(await saved(page)).toEqual(route);
+  await expect(page.getByRole("region",{name:"Fast Design"})).toBeVisible();
+});
+
+test("the generator creates the chosen Fast Design and the road in one edit",async ({page})=>{
+  await open(page);
+  await page.context().setOffline(true);
+  await button(page,/Try an example/).click();
+  const original=await saved(page);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Generate layout").click();
+  const dialog=page.getByRole("dialog",{name:"Track generator"});
+  await dialog.getByRole("combobox",{name:"Fast Design"}).selectOption("grandprix");
+  await dialog.getByRole("button",{name:"Replace track"}).click();
+  await expect(page.getByRole("tab",{name:"Fast Design",exact:true})).toHaveAttribute("aria-selected","true");
+  const plan=await saved(page);
+  expect(plan.fastDesign).toMatchObject({world:"grandprix",generated:{form:"grandprix",enabled:true}});
+  expect(plan.nodes).not.toEqual(original.nodes);
+  await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-terrain","ready",{timeout:30000});
+  await button(page,"Generate layout").click();
+  await expect(dialog.getByRole("combobox",{name:"Fast Design"})).toHaveValue("grandprix");
+  await dialog.getByRole("button",{name:"Cancel"}).click();
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(original);
+});
+
+test("Fast Design opens without a layout and carries the chosen design into the generator",async ({page})=>{
+  await open(page);
+  await page.context().setOffline(true);
+  const fast=page.getByRole("tab",{name:"Fast Design",exact:true});
+  await expect(fast).toBeEnabled();
+  await fast.click();
+  await expect(fast).toHaveAttribute("aria-selected","true");
+  await expect(button(page,"Export")).toBeDisabled();
+  await button(page,"Choose design").click();
+  await button(page,"Grand Prix").click();
+  const draft=await saved(page);
+  expect(draft.nodes).toEqual([]);
+  expect(draft.fastDesign).toMatchObject({world:"grandprix",generated:{enabled:true}});
+  await button(page,"Generate layout").click();
+  const dialog=page.getByRole("dialog",{name:"Track generator"});
+  await expect(dialog.getByRole("combobox",{name:"Fast Design"})).toHaveValue("grandprix");
+  await button(page,"Cancel").click();
+  expect(await saved(page)).toEqual(draft);
+  await button(page,"Generate layout").click();
+  await button(page,"Create track").click();
+  await expect(fast).toHaveAttribute("aria-selected","true");
+  expect((await saved(page)).fastDesign).toEqual(draft.fastDesign);
+  await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-terrain","ready",{timeout:30000});
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(draft);
+  await expect(fast).toHaveAttribute("aria-selected","true");
+  await button(page,"Keep terrain").click();
+  await button(page,"Generate layout").click();
+  await button(page,"Create track").click();
+  expect((await saved(page)).fastDesign?.generated?.enabled).toBe(false);
+});
+
+test("only Fast Design offers Generate layout, with or without a road",async ({page})=>{
+  await open(page);
+  const tab=(name:string)=>page.getByRole("tab",{name,exact:true});
+  const generator=button(page,"Generate layout");
+  await expect(button(page,"Layout")).toHaveCount(0);
+  await expect(generator).toHaveCount(0);
+  await tab("Fast Design").click();
+  await expect(generator).toBeVisible();
+  await generator.click();
+  await button(page,"Create track").click();
+  await expect(tab("Fast Design")).toHaveAttribute("aria-selected","true");
+  await expect(generator).toBeVisible();
+  for (const name of ["Design","Layout"]) {
+    await tab(name).click();
+    await expect(generator).toHaveCount(0);
+  }
+  await tab("Fast Design").click();
+  await expect(generator).toBeVisible();
+});
+
+test("generator varies corners automatically, allows fixing them and creates real grade-separated crossings",async ({page})=>{
+  await open(page);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Generate layout").click();
+  const dialog=page.getByRole("dialog",{name:"Track generator"});
+  const corners=dialog.getByRole("spinbutton",{name:"Corners"});
+  const initial=await corners.inputValue();
+  await button(page,"Next variation").click();
+  expect(await corners.inputValue()).not.toBe(initial);
+  await corners.fill("13");
+  await button(page,"Next variation").click();
+  await expect(corners).toHaveValue("13");
+  await button(page,"Automatic corners").click();
+  await expect(button(page,"Automatic corners")).toHaveAttribute("aria-pressed","true");
+  const crossing=dialog.getByRole("combobox",{name:"Crossing"});
+  await crossing.selectOption("tunnel");
+  await expect(dialog.getByText("Tunnel",{exact:true}).filter({visible:true})).toBeVisible();
+  await button(page,"Create track").click();
+  expect((await saved(page)).nodes.some(p=>p.structure==="tunnel")).toBe(true);
+  await button(page,"Generate layout").click();
+  await crossing.selectOption("bridge");
+  await button(page,"Replace track").click();
+  expect((await saved(page)).nodes.some(p=>p.structure==="bridge")).toBe(true);
+});
+
+test("Fast Design remembers individual scenery densities and reconnects each group to the overall slider",async ({page})=>{
+  await open(page);
+  await button(page,/Try an example/).click();
+  const fast=page.getByRole("tab",{name:"Fast Design",exact:true});
+  await fast.click();
+  await button(page,"Choose design").click();
+  await button(page,"Alpine").click();
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-trees",/^[1-9]/);
+  const number=(group:string)=>page.getByLabel(group+" density",{exact:true});
+  const slider=(group:string)=>page.getByRole("slider",{name:"Adjust "+group+" density",exact:true});
+  const enter=async (group:string,value:string)=>{
+    const field=number(group);
+    await field.fill(value);
+    await field.press("Enter");
+  };
+  const trees=page.getByRole("switch",{name:"Vegetation",exact:true});
+  const count=async ()=>Number(await canvas.getAttribute("data-instances"));
+  const initial=await count(),forest=await canvas.getAttribute("data-trees");
+  for (const group of ["Vegetation","Buildings","Animals","Rocks","Props","Aircraft"]) {
+    await expect(number(group)).toHaveValue("100");
+    await expect(slider(group)).toHaveValue("100");
+  }
+  await expect(slider("Barriers")).toHaveCount(0);
+  await slider("Rocks").press("Home");
+  await expect.poll(count).toBeLessThan(initial);
+  await expect(canvas).toHaveAttribute("data-trees",forest!);
+  await expect(number("Rocks")).toHaveValue("0");
+  await enter("Vegetation","150");
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-trees"))).toBeGreaterThan(Number(forest));
+  await trees.click();
+  await expect(canvas).toHaveAttribute("data-trees","0");
+  await expect(number("Vegetation")).toHaveValue("150");
+  await expect(slider("Vegetation")).toBeDisabled();
+  await trees.click();
+  await enter("Scenery","60");
+  await expect(number("Buildings")).toHaveValue("60");
+  await expect(number("Vegetation")).toHaveValue("150");
+  await expect(number("Rocks")).toHaveValue("0");
+  await page.reload();
+  await fast.click();
+  await expect(number("Vegetation")).toHaveValue("150");
+  await expect(number("Rocks")).toHaveValue("0");
+  await button(page,"Reset Rocks density").click();
+  await expect(number("Rocks")).toHaveValue("60");
+  await button(page,"Undo").click();
+  await expect(number("Rocks")).toHaveValue("0");
+  await button(page,"Reset Rocks density").click();
+  await button(page,"Reset Vegetation density").click();
+  await expect(number("Vegetation")).toHaveValue("60");
+  expect((await saved(page)).fastDesign!.layerDensity).toBeUndefined();
+  await button(page,"Choose design").click();
+  await button(page,"Morocco").click();
+  await expect(number("Rocks")).toHaveCount(0);
+  await expect(number("Props")).toHaveValue("60");
+  await page.setViewportSize({width:850,height:800});
+  const props=slider("Props");
+  await props.scrollIntoViewIfNeeded();
+  const box=(await props.boundingBox())!;
+  // A fifth of the range should be about 40%, even with the narrow sidebar.
+  await page.mouse.move(box.x+box.width*.3,box.y+box.height/2);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width*.2,box.y+box.height/2,{steps:5});
+  await page.mouse.up();
+  const value=Number(await number("Props").inputValue());
+  expect(value).toBeGreaterThan(30);
+  expect(value).toBeLessThan(45);
+  await button(page,"Undo").click();
+  await expect(number("Props")).toHaveValue("60");
+});
+
+test("Fast Design links the current scenery layers to the overall density in one edit",async ({page})=>{
+  await open(page);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Choose design").click();
+  await button(page,"Alpine").click();
+  const number=(name:string)=>page.getByLabel(name+" density",{exact:true});
+  async function enter(name:string,value:string) {
+    await number(name).fill(value);
+    await number(name).press("Enter");
+  }
+  await enter("Vegetation","150");
+  await button(page,"Choose design").click();
+  await button(page,"Ice").click();
+  const group=page.getByRole("group",{name:"Scenery",exact:true});
+  const link=button(group,"Link all");
+  await expect(link).toBeDisabled();
+  await expect(group).toContainText("3 of 3 layers linked");
+  // Grabbing the handle without moving it must not unlink a layer.
+  await group.getByRole("slider",{name:"Adjust Rocks density"}).click();
+  await expect(link).toBeDisabled();
+  await enter("Scenery","106");
+  await enter("Buildings","23");
+  await enter("Rocks","42");
+  await enter("Props","90");
+  await expect(group).toContainText("0 of 3 layers linked");
+  await expect(link).toBeEnabled();
+  const reset=button(group,"Reset overall density");
+  await expect(reset).toBeEnabled();
+  await reset.click();
+  await expect(number("Scenery")).toHaveValue("100");
+  await expect(number("Rocks")).toHaveValue("42");
+  await expect(reset).toBeDisabled();
+  await button(page,"Undo").click();
+  await expect(number("Scenery")).toHaveValue("106");
+  await page.getByRole("switch",{name:"Props",exact:true}).click();
+  const before=await saved(page);
+  await link.click();
+  await expect(group).toContainText("3 of 3 layers linked");
+  for (const key of ["Buildings","Rocks","Props"]) await expect(number(key)).toHaveValue("106");
+  await expect(number("Props")).toBeDisabled();
+  expect((await saved(page)).fastDesign).toEqual({...before.fastDesign,layerDensity:{vegetation:150}});
+  await button(page,"Undo").click();
+  expect(await saved(page)).toEqual(before);
+  await link.click();
+  await button(group,"Unlink Rocks density").click();
+  await enter("Scenery","80");
+  await expect(number("Rocks")).toHaveValue("106");
+  await expect(number("Buildings")).toHaveValue("80");
+  await button(group,"Reset Rocks density").click();
+  await expect(number("Rocks")).toHaveValue("80");
+  await button(group,"Show all").click();
+  await expect(number("Props")).toBeEnabled();
+  await button(group,"Hide all").click();
+  await expect(number("Rocks")).toBeDisabled();
+  await button(group,"Show all").click();
+  await expect(number("Props")).toBeEnabled();
+  await expect(link).toBeDisabled();
+});
+
+test("Fast Design lets you revisit a scenery variation without losing roadside settings",async ({page})=>{
+  await open(page);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Choose design").click();
+  await button(page,"Ice").click();
+  const road=page.getByRole("switch",{name:"Roadside",exact:true});
+  const edge=page.getByRole("switch",{name:"Road edges",exact:true});
+  const barrier=page.getByRole("switch",{name:"Barriers",exact:true});
+  await barrier.click();
+  await road.click();
+  await expect(edge).toBeDisabled();
+  await road.click();
+  await expect(edge).toBeChecked();
+  await expect(barrier).not.toBeChecked();
+  const base=(await saved(page)).fastDesign;
+  const variation=page.getByRole("spinbutton",{name:"Scenery variation"});
+  await variation.fill("43");
+  await variation.press("Enter");
+  expect((await saved(page)).fastDesign).toEqual({...base,seed:43});
+  await button(page,"Shuffle scenery").click();
+  await expect(variation).toHaveValue("44");
+  await button(page,"Undo").click();
+  await expect(variation).toHaveValue("43");
+  await variation.fill("9999");
+  await variation.press("Enter");
+  await button(page,"Shuffle scenery").click();
+  expect((await saved(page)).fastDesign).toEqual({...base,seed:1});
 });

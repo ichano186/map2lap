@@ -3,6 +3,7 @@ import {crossSection, isLap, type TrackShape} from "./layout";
 import type {Elevation} from "./profile";
 import {paintedAreas, type Area} from "./brush/area";
 import {stretchOf} from "./brush/strokes";
+import type {PitGround} from "./pitWays";
 
 export interface Row extends Vec {
   s: number;
@@ -14,9 +15,13 @@ export interface Row extends Vec {
   crossSlope: number;
 }
 
+/** Free height inside a tunnel in metres where none is entered, with room for lamps over a truck. */
+export const CLEAR = 5.5;
+
 /** One shared strip for both views. Positive banking raises the left edge in driving direction.
+ * stations: more places that need a row, such as the corners of the pits.
  * Join different explicit curves on their bisector so neighbouring sections share the same end row. Pure. */
-export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
+export function ribbon(plan: TrackShape, road: Route, profile: Elevation, stations: number[] = []) {
   let length = 0, maxGrade = 0;
   const {sections} = road;
   const extra = new Map<number,Sample[]>();
@@ -25,7 +30,7 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
     const at = stroke.kind==="along" && stretchOf(plan,road,stroke);
     return at ? [at.from,at.to,...Array.from({length:Math.floor((at.to-at.from-1)/5)},(_,i)=>at.from+5*(i+1))].map(s=>s>road.length ? s-road.length : s) : [];
   });
-  for (const s of [...profile.stations,...painted]) {
+  for (const s of [...profile.stations,...painted,...stations]) {
     if (s<=0 || s>=road.length) continue;
     const {i,t,position} = sectionAt(road,s);
     if (t<=0 || t>=1) continue;
@@ -63,14 +68,22 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation) {
       return row;
     });
     // The rows of a gap keep the course and its heights continuous. Nothing is drawn or reported there.
-    if (plan.nodes[i].gap) return {rows, radius, folds:false, tooTight:false, edges:undefined, gap:true, bridge:false, tunnel:false};
+    if (plan.nodes[i].gap) return {rows, radius, folds:false, tooTight:false, edges:undefined, gap:true, bridge:false, tunnel:false, clear:CLEAR};
     return {rows, radius, folds, tooTight:tight, edges:plan.nodes[i].edges, gap:false, bridge:plan.nodes[i].structure==="bridge",
-      tunnel:plan.nodes[i].structure==="tunnel"};
+      tunnel:plan.nodes[i].structure==="tunnel", clear:plan.nodes[i].clear ?? CLEAR};
   });
+  // A tunnel of several sections is one tube, as high as its highest.
+  const n = parts.length, lap = isLap(plan);
+  for (let k=1; k<(lap ? 2*n : n); k++) { const a = parts[(k-1)%n], b = parts[k%n]; if (a.tunnel && b.tunnel) b.clear = Math.max(a.clear,b.clear); }
+  for (let k=(lap ? 2*n : n)-1; k>0; k--) { const a = parts[(k-1)%n], b = parts[k%n]; if (a.tunnel && b.tunnel) a.clear = Math.max(a.clear,b.clear); }
   const paint: Area[] = plan.strokes?.length ? paintedAreas({parts,plan,road},plan.strokes) : [];
   return {parts,length,maxGrade,plan,road,paint};
 }
 
 export type Ribbon = ReturnType<typeof ribbon>;
-/** line: where an opened track has its timing lines. A drawn road has them where its grid puts them. */
-export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]; line?: {start: number; finish: number}};
+/** pits: what the author has placed, null where there shall be none. Without a value a design finds a place for them.
+ * grid: how the cars stand behind the start line, where the author has said so.
+ * line: where an opened track has its timing lines. A drawn road has them where its grid puts them. */
+export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]; line?: {start: number; finish: number}; pits?: PitGround | null; grid?: GridGuide};
+/** The starting places of the author: metres from the start line to the first car and from one place to the next, and how many stand side by side. */
+export interface GridGuide {slots: number; first: number; step: number; columns: number}

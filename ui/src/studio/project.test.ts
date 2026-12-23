@@ -154,3 +154,22 @@ test("a coincident pair cannot create a zero length road, returning to a non-adj
   expect(()=>validate(add({...blank(),closed:true},[a,b,c,a]))).toThrow();
   expect(()=>validate(add(blank(),[a,b,c,a]))).not.toThrow();
 });
+
+test("individual scenery densities persist with layouts and exclude infrastructure and invalid values",()=>{
+  const base={...DEFAULT_DESIGN,world:"alpine" as const};
+  const layerDensity={vegetation:150,rocks:0,props:200,buildings:35.5};
+  const plan={...blank(),fastDesign:{...base,layerDensity}};
+  expect(decode(JSON.stringify(plan))).toEqual(plan);
+  const old={...plan,fastDesign:base};
+  expect(decode(JSON.stringify(old))).toEqual(old);
+  const timeline=edit(history(old),{commit:plan});
+  expect(edit(timeline,"undo").saved).toEqual(old);
+  expect(edit(edit(timeline,"undo"),"redo").saved).toEqual(plan);
+  for (const densityBase of [null,0,"100",-1,210,Infinity]) {
+    expect(()=>validate({...plan,fastDesign:{...base,densityBase}})).toThrow();
+  }
+  for (const bad of [false,null,0,"",[],{trees:90},{constructor:100},{gates:1},{vegetation:-1},{rocks:201},
+    {animals:null},{aircraft:"100"},{buildings:NaN},{props:Infinity}]) {
+    expect(()=>validate({...plan,fastDesign:{...base,layerDensity:bad}})).toThrow();
+  }
+});

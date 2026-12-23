@@ -630,7 +630,7 @@
           "models": ["amalfi:casa4", "amalfi:casa8", "amalfi:casa12", "amalfi:church", "amalfi:hotel", "amalfi:tower1"]
         },
         {
-          "kind": "building",
+          "kind": "stone",
           "spacing": 150,
           "scale": 0.45,
           "models": ["halong_karst:stack", "halong_karst:needle", "halong_karst:fin"]
@@ -787,7 +787,7 @@
       "effects": {"studio": [], "song": ["halong"]},
       "layers": [
         {
-          "kind": "building",
+          "kind": "stone",
           "spacing": 62,
           "scale": 0.6,
           "models": ["halong_karst:dome", "halong_karst:stack", "halong_karst:needle", "halong_karst:fin"]
@@ -846,10 +846,16 @@
       "stand": "grandstand",
       "rail": "streets:morocco",
       "lamp": "streets:medina_post",
-      "structures": {"type": "none"},
+      "structures": {
+        "type": "none",
+        "crossings": [
+          {"key": "medina:bab", "halfOpening": 8.8},
+          {"key": "medina:pergola", "halfOpening": 9.5, "repeat": {"from": 85, "every": 153, "leave": 45}}
+        ]
+      },
       "effects": {"studio": [], "song": ["morocco"]},
       "layers": [
-        {"kind": "building", "spacing": 154, "models": ["medina:mosque", "medina:kasbah", "medina:bab"]},
+        {"kind": "building", "spacing": 154, "models": ["medina:mosque", "medina:kasbah"]},
         {
           "kind": "front",
           "spacing": 15,
@@ -863,7 +869,7 @@
         {
           "kind": "verge",
           "spacing": 21,
-          "models": ["souk:spices", "souk:rugs", "souk:produce", "souk:ceramics", "souk:flowers", "medina:lantern", "medina:pergola"]
+          "models": ["souk:spices", "souk:rugs", "souk:produce", "souk:ceramics", "souk:flowers", "medina:lantern"]
         },
         {"kind": "verge", "spacing": 42, "models": ["souk:fountain", "medina:waystone", "medina:shingle"]},
         {

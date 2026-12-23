@@ -1,21 +1,25 @@
 import {useMemo, type ReactNode} from "react";
 import {Seg} from "../components/Seg";
-import {crossings, setStructure} from "./bridges";
+import {CLEARS, crossings, setStructure} from "./bridges";
 import {deckValues} from "./decks";
+import {CLEAR} from "./road";
 import {cornerInfo, CORNER_RADIUS, makeCorner, setCornerRadius} from "./corners";
 import {fitArc, twoRadii} from "./arcs";
-import {curveAt, PHI} from "./curves";
+import {curveAt, distance, PHI} from "./curves";
 import {applyCurve, crossSection,sectionAtPoint, movePoint, next, patchPoint, patchSection, setRoadWidth, type Layout} from "./layout";
-import {edgeOf, EDGE_WIDTH, setEdge, SHOULDER_WIDTH, type Edge} from "./edges";
+import {edgeOf, EDGE_WIDTH, setEdge, SHOULDER_WIDTH, type Edge, type EdgeGroup} from "./edges";
 import {BANK, CORNER, WIDTH} from "./project";
 import {edgeShoulder, edgeWidth, edgeWorld} from "./roadEdges";
 import {worlds} from "../designCatalog";
-import {selectionInfo, trackInfo} from "./selectionInfo";
+import {gradeText, selectionInfo, trackInfo} from "./selectionInfo";
+import {heightText} from "./heightMap";
+import type {P3, PitDeck} from "./startPit";
 import {setLength, setRadius} from "./sizes";
 import {Pick, Reset, Shape, shapes, switches} from "./StudioPanel";
 import {NumberBox} from "./StudioFields";
 import {Icon} from "./StudioIcons";
 import {canReshape, reshape, toCorner, toCurve} from "./useShapeKeys";
+import {laneDeck, laneModel} from "./laneModel";
 import {type Studio} from "./useStudio";
 import styles from "./SelectionPanel.module.css";
 
@@ -30,19 +34,21 @@ function Block({title,off=false,className,children}: {title:string; off?:boolean
   return <section className={styles.block} aria-label={title}><h3>{title}</h3>
     <fieldset disabled={off} title={off ? pickHint : undefined} className={styles.fields+(className ? " "+className : "")}>{children}</fieldset></section>;
 }
-const Tiles = ({rows}: {rows:(readonly [string,string])[]}) => <dl className={styles.tiles}>
+const Tiles = ({rows}: {rows:readonly (readonly [string,string])[]}) => <dl className={styles.tiles}>
   {rows.map(([label,value],i)=><div key={i}><dt>{label}</dt><dd title={value}>{value}</dd></div>)}</dl>;
 /** A name with its field. Two of them share a line. */
 const Field = ({name,off,title,children}: {name:string; off?:boolean; title?:string; children:ReactNode}) =>
   <fieldset className={styles.field} disabled={off} title={title}><span>{name}</span>{children}</fieldset>;
 
 /** What carries the selected section. */
-function Carrier({model,on}: {model:Studio; on:boolean}) {
+function Carrier({model,on,lane}: {model:Studio; on:boolean; lane?:{deck?:PitDeck}}) {
   const {plan,road,elevation,surface,section:i,selectedNode:point,change} = model, p = plan.nodes[point];
-  const built = on && !p ? plan.nodes[i].structure : undefined;
-  const deck = useMemo(()=>built ? deckValues(plan,road,elevation,i,crossings(surface)) : null,[built,plan,road,elevation,i,surface]);
-  const most = plan.maxGrade ?? 25, off = built ? undefined : "For a bridge or a tunnel";
-  const field = (name:string,label:string,hint:string,value:number,[min,max]:readonly [number,number],suffix:string,key:"height"|"slope"|"ramps") =>
+  // The pit lane finds its heights by itself. They can be changed where it crosses the road.
+  const kind = on && !p ? plan.nodes[i].structure : undefined, built = lane && !lane.deck ? undefined : kind;
+  const drawn = useMemo(()=>built && !lane ? deckValues(plan,road,elevation,i,crossings(surface)) : null,[built,lane,plan,road,elevation,i,surface]), deck = built && lane?.deck || drawn;
+  const most = plan.maxGrade ?? 25, off = built ? undefined : lane && kind ? "For a piece that crosses the road" : "For a bridge or a tunnel";
+  const high = built==="tunnel" || built && lane, clear = built && lane?.deck ? lane.deck.clear : built==="tunnel" ? surface.parts[i].clear : CLEAR;
+  const field = (name:string,label:string,hint:string,value:number,[min,max]:readonly [number,number],suffix:string,key:"slope"|"ramps") =>
     <Field name={name} off={!built} title={off ?? hint}><NumberBox label={label} value={Number(value.toFixed(1))} min={min} max={max} step={.5} suffix={suffix}
       set={v=>model.reshapeDeck(i,{[key]:v})}/></Field>;
   return <Block title="Structure" off={!on}>
@@ -51,9 +57,11 @@ function Carrier({model,on}: {model:Studio; on:boolean}) {
         onClick={()=>value==="ground" ? change(setStructure(plan,i,undefined)) : model.build(i,value)}/>)}
     </fieldset>
     <div className={styles.two}>
-      {field("Height","Structure height","Height of its middle. The road beside it follows with ramps",deck?.height ?? 0,[-10000,10000],"m","height")}
+      <Field name="Height" off={!high} title={built==="tunnel" ? "Free height inside the tunnel" : lane ? off ?? "Free height below the bridge" : "For a tunnel. Raise a bridge with Section below the elevation graph"}>
+        <NumberBox label={lane && built==="bridge" ? "Bridge height" : "Tunnel height"} value={clear} min={CLEARS[0]} max={CLEARS[1]} step={.5} suffix="m" set={v=>model.resizeTube(i,v)}/></Field>
       {field("Slope","Structure slope","Climb from one end to the other in driving direction. Below zero it falls",deck?.slope ?? 0,[-most,most],"%","slope")}
-      {field("Ramps","Ramp grade","Steepest grade of the road up to it and down again. Less makes the ramps longer",deck?.ramps ?? 0,[0,most],"%","ramps")}
+      {field("Ramps","Ramp grade",lane ? "Steepest grade of the lane up to it and down again. More makes the ramps shorter. For less, draw the lane longer"
+        : "Steepest grade of the road up to it and down again. Less makes the ramps longer",deck?.ramps ?? 0,[0,most],"%","ramps")}
       <Field name={built==="tunnel" ? "Below road" : "Above road"} off={deck?.apart==null} title="Height between both road surfaces where it crosses the road">
         <output>{deck?.apart==null ? "–" : deck.apart.toFixed(1)+" m"}</output></Field>
     </div>
@@ -135,18 +143,19 @@ function PointShape({model}: {model:Studio}) {
   </Block>;
 }
 
-/** The edges of the selected section on the chosen side, and how to change them. */
-function chosenEdge({plan,section:i,selectedNode,edgeSide:side,change}: Studio) {
+/** The edges of the selected section on the side chosen in a group, and how to change them. */
+function chosenEdge({plan,section:i,selectedNode,edgeSides,change}: Studio, group:EdgeGroup) {
+  const side = edgeSides[group];
   const on = i>=0 && !!plan.nodes[i] && !plan.nodes[i].gap && (selectedNode<0 || plan.nodes[selectedNode].curve.kind==="corner");
   const {left={},right={}} = on ? plan.nodes[i].edges ?? {} : {}, edge = on ? edgeOf(plan,i,side) : {};
   const mixed = (key:keyof Edge) => side==="both" && left[key]!==right[key];
   const entered = (key:keyof Edge) => side!=="right" && left[key]!==undefined || side!=="left" && right[key]!==undefined;
   const set = (patch:Edge) => change(setEdge(plan,i,side,patch));
-  return {on,edge,mixed,entered,set};
+  return {on,side,edge,mixed,entered,set};
 }
 
-const SideChoice = ({model}: {model:Studio}) =>
-  <div className={styles.thirds}>{sides.map(([value,name])=><Pick key={value} name={name} on={model.edgeSide===value} onClick={()=>model.setEdgeSide(value)}/>)}</div>;
+const SideChoice = ({model,group}: {model:Studio; group:EdgeGroup}) =>
+  <div className={styles.thirds}>{sides.map(([value,name])=><Pick key={value} name={name} on={model.edgeSides[group]===value} onClick={()=>model.setEdgeSide(group,value)}/>)}</div>;
 /** What an edge without a value of its own does. */
 const automatic = ({plan}: Studio) => {
   const world = edgeWorld(plan.fastDesign);
@@ -155,43 +164,44 @@ const automatic = ({plan}: Studio) => {
 
 /** Kerb and barrier of the section selected in Design. */
 export function Equipment({model}: {model:Studio}) {
-  const {on,edge,mixed,set} = chosenEdge(model);
+  const {on,edge,mixed,set} = chosenEdge(model,"equipment");
   const toggle = (key:"kerb"|"barrier",name:string,hint:string) => <div className={styles.row} role="group" aria-label={name} title={hint}>
     <span className={styles.name}>{name}</span>
     <Seg className={styles.switch} choices={switches} value={!on || mixed(key) ? null : edge[key]===undefined ? "auto" : edge[key] ? "on" : "off"}
       onChoose={value=>set({[key]:value==="auto" ? undefined : value==="on"})}/></div>;
   return <Block title="Kerb & barrier" off={!on}>
-    <SideChoice model={model}/>
+    <SideChoice model={model} group="equipment"/>
     {toggle("kerb","Kerb","Red and white kerb along the road")}
     {toggle("barrier","Barrier","Guard rail or wall at the outside of the runoff")}
     <p className={styles.note}>{on ? automatic(model) : "Click a section of the road to change its kerb and barrier."}</p>
   </Block>;
 }
 
-/** The strips beside the road. */
-function Edges({model}: {model:Studio}) {
-  const {plan,section:i,edgeSide:side} = model, {on,edge,mixed,entered,set} = chosenEdge(model);
-  const size = (key:"shoulder"|"width",name:string,hint:string,value:number,[min,max]:readonly [number,number]) =>
-    <div className={styles.row} title={hint}><span className={styles.name}>Width</span>
-      <Reset title="Use the automatic width" disabled={!entered(key)} onClick={()=>set({[key]:undefined})}/>
-      <NumberBox label={name+" width"} value={value} min={min} max={max} step={.5} suffix="m" set={v=>set({[key]:v})}/></div>;
-  const made = (key:"surface"|"shoulderSurface",name:string) => <div className={styles.row} role="group" aria-label={name}>
-    <span className={styles.name}>Surface</span>
-    <Seg className={styles.switch} choices={surfaces} value={!on || mixed(key) ? null : edge[key] ?? "auto"}
-      onChoose={value=>set({[key]:value==="auto" ? undefined : value})}/></div>;
+/** One strip beside the road, with a side of its own to change. */
+function Strip({model,group,hint}: {model:Studio; group:"shoulder"|"runoff"; hint:string}) {
+  const {plan,section:i} = model, {on,side,edge,mixed,entered,set} = chosenEdge(model,group);
+  const [title,width,surface,value,[min,max]] = group==="shoulder" ? ["Shoulder","shoulder","shoulderSurface",on ? edgeShoulder(plan,i,side) : 0,SHOULDER_WIDTH] as const :
+    ["Runoff","width","surface",on ? edgeWidth(plan,i,side) : 0,EDGE_WIDTH] as const;
   const tight = on && model.strips.some(s=>s.section===i && s.tight.length && (side==="both" || s.side===side));
-  return <><Block title="Road edges" off={!on}>
-    <SideChoice model={model}/>
-  </Block>
-  <Block title="Shoulder" off={!on}>
-    {size("shoulder","Shoulder","The strip directly beside the road",on ? edgeShoulder(plan,i,side) : 0,SHOULDER_WIDTH)}
-    {made("shoulderSurface","Shoulder surface")}
-  </Block>
-  <Block title="Runoff" off={!on}>
-    {size("width","Runoff","The strip behind the shoulder",on ? edgeWidth(plan,i,side) : 0,EDGE_WIDTH)}
-    {made("surface","Runoff surface")}
-    <p className={styles.note} data-tight={tight}>{tight ? "Too wide in places. The runoff narrows at the red line." : automatic(model)}</p>
-  </Block></>;
+  return <Block title={title} off={!on}>
+    <SideChoice model={model} group={group}/>
+    <div className={styles.row} title={hint}><span className={styles.name}>Width</span>
+      <Reset title="Use the automatic width" disabled={!entered(width)} onClick={()=>set({[width]:undefined})}/>
+      <NumberBox label={title+" width"} value={value} min={min} max={max} step={.5} suffix="m" set={v=>set({[width]:v})}/></div>
+    <div className={styles.row} role="group" aria-label={title+" surface"}>
+      <span className={styles.name}>Surface</span>
+      <Seg className={styles.switch} choices={surfaces} value={!on || mixed(surface) ? null : edge[surface] ?? "auto"}
+        onChoose={v=>set({[surface]:v==="auto" ? undefined : v})}/></div>
+    {group==="runoff" && <p className={styles.note} data-tight={tight}>{tight ? "Too wide in places. The runoff narrows at the red line." : automatic(model)}</p>}
+  </Block>;
+}
+
+/** What there is to know about a piece of the pit lane. points: its middle line with the heights it has. Pure. */
+function laneFacts(sub:Studio,points:P3[]) {
+  const {rows} = selectionInfo(sub), read = (name:string) => rows.find(([label])=>label===name)?.[1] ?? "–";
+  const grades = points.slice(1).map((p,i)=>(p.h-points[i].h)/(distance(p,points[i]) || 1));
+  return [["Length",read("Length")],["Turn",read("Turn")],["Position","–"],["Height",heightText(points[0].h)+" → "+heightText(points.at(-1)!.h)],
+    ["Max climb",gradeText(Math.max(0,...grades))],["Max descent",gradeText(Math.min(0,...grades))]] as const;
 }
 
 /** Everything about the selected section or point: its values and the fields that change them. Without a selection the values are those of
@@ -208,17 +218,20 @@ export function SelectionPanel({model,collapse}: {model:Studio; collapse:()=>voi
     select({section:k,t:.5});
   };
   const facts = onPoint ? ["Position","Grade",value("Turn")==="–" ? "Kink" : "Turn"] : ["Length","Turn","Position","Height","Max climb","Max descent"];
-  const free = !level && point<0 && section<0;
+  const sub = laneModel(model), {lane} = model, free = !level && point<0 && section<0 && !sub;
+  const pieces = lane ? model.start!.pit!.ways[lane.end] : [];
+  const turn = (delta:number) => lane && select({lane:lane.end,piece:(lane.piece+delta+pieces.length)%pieces.length});
   return <aside aria-label="Selection" className={styles.panel}>
-    <div className={styles.title}><h2>{level ? "Height mark" : free ? "Whole track" : title}</h2>
-      <button type="button" className={styles.icon} title="Previous" aria-label="Previous" disabled={!n} onClick={()=>step(-1)}><Icon name="left"/></button>
-      <button type="button" className={styles.icon} title="Next" aria-label="Next" disabled={!n} onClick={()=>step(1)}><Icon name="right"/></button>
+    <div className={styles.title}><h2>{level ? "Height mark" : lane ? "Pit "+lane.end+" "+(lane.piece+1)+" / "+pieces.length : free ? "Whole track" : title}</h2>
+      <button type="button" className={styles.icon} title="Previous" aria-label="Previous" disabled={!n} onClick={()=>lane ? turn(-1) : step(-1)}><Icon name="left"/></button>
+      <button type="button" className={styles.icon} title="Next" aria-label="Next" disabled={!n} onClick={()=>lane ? turn(1) : step(1)}><Icon name="right"/></button>
       <button type="button" className={styles.icon} aria-label="Collapse panel" title="Collapse panel" onClick={collapse}><Icon name="panelClose"/></button></div>
-    {on ? <Tiles rows={facts.map(name=>[name,value(name)] as const)}/> : free ? <Tiles rows={trackInfo(model)}/> :
+    {sub && lane ? <Tiles rows={laneFacts(sub,pieces[lane.piece])}/> : on ? <Tiles rows={facts.map(name=>[name,value(name)] as const)}/> : free ? <Tiles rows={trackInfo(model)}/> :
       <p className={styles.hint}>{level ? "Set its height above the graph at the bottom." : "The road is missing here. Press J to close the gap."}</p>}
     <Road model={model} on={on} free={free}/>
-    <Carrier model={model} on={on}/>
-    {onPoint ? <PointShape key="point" model={model}/> : <SectionShape key="section" model={model} on={on}/>}
-    <Edges model={model}/>
+    <Carrier model={sub ?? model} on={on || !!sub} lane={sub ? {deck:laneDeck(model)} : undefined}/>
+    {onPoint ? <PointShape key="point" model={model}/> : <SectionShape key="section" model={sub ?? model} on={on || !!sub}/>}
+    <Strip model={model} group="shoulder" hint="The strip directly beside the road"/>
+    <Strip model={model} group="runoff" hint="The strip behind the shoulder"/>
   </aside>;
 }

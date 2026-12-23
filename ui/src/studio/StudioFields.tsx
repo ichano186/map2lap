@@ -26,12 +26,20 @@ export function NumberBox({label, value, min, max, step = .1, suffix, set}: {
 }
 
 /** One range gesture, including its live preview, is one undo step. */
-export function Slider({label, value, min, max, step = 1, set}: {
-  label:string; value:number; min:number; max:number; step?:number; set:(v:number, preview:boolean)=>void;
+export function Slider({label, value, valueText, min, max, step = 1, set}: {
+  label:string; value:number; valueText?:string; min:number; max:number; step?:number; set:(v:number, preview:boolean)=>void;
 }) {
-  const dragging = useRef(false);
-  return <input type="range" min={min} max={max} step={step} aria-label={label} value={value}
-    onPointerDown={e => { dragging.current = true; e.currentTarget.setPointerCapture(e.pointerId); }}
-    onChange={e => set(e.currentTarget.valueAsNumber, dragging.current)}
-    onLostPointerCapture={e => { if (dragging.current) set(e.currentTarget.valueAsNumber,false); dragging.current=false; }} />;
+  // A press on the thumb alone must not turn an inherited value into an override.
+  const drag = useRef<"idle" | "pressed" | "changed">("idle");
+  return <input type="range" min={min} max={max} step={step} aria-label={label} aria-valuetext={valueText} value={value}
+    onPointerDown={e => { drag.current = "pressed"; e.currentTarget.setPointerCapture(e.pointerId); }}
+    onChange={e => {
+      const live = drag.current !== "idle";
+      if (live) drag.current = "changed";
+      set(e.currentTarget.valueAsNumber,live);
+    }}
+    onLostPointerCapture={e => {
+      if (drag.current === "changed") set(e.currentTarget.valueAsNumber,false);
+      drag.current = "idle";
+    }} />;
 }

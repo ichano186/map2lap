@@ -103,6 +103,13 @@ class StudioInstall(unittest.TestCase):
         binary.seek(0)
         return binary, len(binary.getvalue())
 
+    def test_a_drawn_grid_may_be_as_large_as_track_studio_allows(self):
+        gates = [f"AC_{gate}_{side}" for gate in ("AB_START", "AB_FINISH") for side in "LR"]
+        points = {name: (0., 0., 0.) for name in ["AC_HOTLAP_START_0", *gates] + [f"AC_{key}_{i}" for i in range(33) for key in ("START", "PIT")]}
+        studioinstall._check_grid(points, False, 32)
+        with self.assertRaises(ValueError):
+            studioinstall._check_grid(points, False, 33)
+
     def test_native_start_lights_use_six_exact_lens_names_and_a_fixed_switch(self):
         for count in (5, 7):
             with self.assertRaises(ValueError):

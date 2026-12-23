@@ -1,6 +1,7 @@
 import {worlds} from "../designCatalog";
 import {ease,field} from "./alpine";
-import {roadAt} from "./designCourse";
+import {besidePit,roadAt} from "./designCourse";
+import {occupied} from "./designStructures";
 import {SCENERY,treeKey} from "./sceneryCatalog";
 import {band,house,pick,plant,quota,range,type Site,type WorldScene} from "./scenerySites";
 import {redwood as wood} from "./songRules.json";
@@ -104,9 +105,11 @@ function arch(scene:WorldScene,length:number) {
   const {sites,ground,roll,add,reserve}=scene;
   if (length<300 || scene.left()<2) return;
   for (let i=0;i<32;i++) {
-    const s=90+(length-180)*roll(),pit=sites.course?.pit;
-    if (pit && s>pit.start-30 && s<pit.end+30) continue;
+    const s=90+(length-180)*roll();
+    // The arch stands on both sides of the road, so the boxes on either side need the room.
+    if (sites.course && (occupied(sites.course,s,1,30) || besidePit(sites.course.pit,s,30))) continue;
     const f=roadAt(sites.guide,s),a=roadAt(sites.guide,s-12),b=roadAt(sites.guide,s+12);
+    if (sites.bridge?.[f.row] || sites.tunnel?.[f.row] || sites.course?.blocked?.(f.x,f.z)) continue;
     if (Math.hypot(a.right[0]-b.right[0],a.right[2]-b.right[2])>24/260 || Math.abs(b.h-a.h)>2.6) continue;
     const scale=Math.max(1,(Math.max(a.half,f.half,b.half)+3)/wood.opening);
     const yaw=Math.atan2(f.right[0],f.right[2]),c=Math.cos(yaw),sn=Math.sin(yaw);
@@ -115,7 +118,13 @@ function arch(scene:WorldScene,length:number) {
       const h=ground(x,z);
       return h!==null && Math.abs(h-f.h)<2.6 && sites.nearest(x,z).d>4;
     })) continue;
-    if (!reserve(f.x,f.z,16*scale,{c,s:sn,w:6*scale,d:15*scale})) continue;
+    // The guard runs through the opening. Only the two roots occupy
+    // ground, six metres each way along the road and out to 15 m across.
+    const w=6*scale,d=(15-wood.opening)*scale/2,mid=15*scale-d;
+    const roots=[-mid,mid].map(out=>({x:f.x+sn*out,z:f.z+c*out}));
+    const box={c,s:sn,w,d},r=Math.hypot(w,d);
+    if (!roots.every(({x,z})=>reserve.free(x,z,r,box))) continue;
+    for (const {x,z} of roots) reserve(x,z,r,box);
     const pose={x:f.x,z:f.z,h:f.h,yaw};
     add({...pose,key:roll()<.5 ? "redwood:arch" : "redwood:archb",scale});
     add({...pose,key:"tree/redwood_crown",h:f.h-.3,scale:scale*wood.archTree/wood.height});

@@ -5,7 +5,7 @@ import {setLevel, profile} from "../profile";
 import {ribbon} from "../road";
 import {pavement, STRIPS} from "../pavement";
 import {worldModels} from "../sceneryCatalog";
-import {worldDefaults} from "../landscape";
+import {DEFAULT_TERRAIN,worldDefaults} from "../landscape";
 import {backdrop} from "./environment";
 import {trackScene,type Kit} from "./scene";
 import {glb} from "./glb";
@@ -118,6 +118,12 @@ test("the Space sky surrounds the belt, and AC and Blender get the same non-coll
   });
   expect(ranges.length).toBe(cells.length);
   expect(ranges.every(([,x,h,z,range])=>Math.hypot(x,h,z)<range)).toBe(true);
+  const kept=trackScene({...route,fastDesign:{...design,generated:undefined}},{models,sheets:{}},2);
+  expect(kept.meshes.some(m=>m.name==="Deck hull")).toBe(false);
+  const shell=backdrop(kept)!.parts[0],distant=kept.meshes.filter(m=>m.name.startsWith("orbit/")).flatMap(m=>m.cells ?? []);
+  expect(distant.length).toBeGreaterThan(10);
+  expect(distant.every(c=>Math.hypot(c.x,c.h,c.z)+c.radius<shell.position[1])).toBe(true);
+  expect(distant.every(c=>c.minRange!>Math.hypot(c.x,c.h,c.z))).toBe(true);
 });
 
 test("Desert keeps the original sand beside the tinted dunes in AC and Blender",()=>{
@@ -475,4 +481,45 @@ test("CSP can restore a house pivot with a stable room number across visibility 
   const read=(i:number)=>JSON.parse(files.get("extension/map2lap_studio_"+i+".json")!);
   expect(read(1)[0][6].room).toEqual([3,0,.5,-.4,-5]);
   expect(read(2)[1][6].room).toEqual([7,3,.5,-.4,-5]);
+});
+
+test("the market crossings on a kept route have identical road frames in the AC and Blender scenes",()=>{
+  const models:Kit["models"]={};
+  for (const key of worldModels("morocco")) models[key]={size:[4,8,4],bottom:-2,parts:[]};
+  models["streets:morocco"]={size:[4,.878,.45],bottom:0,parts:[]};
+  models["medina:bab"]={size:[32.45,24.76,7.32],bottom:-5,parts:[]};
+  models["medina:pergola"]={size:[20.4,10.52,3.935],bottom:-2,parts:[]};
+  const road=add(blank(),[{x:0,y:0},{x:1200,y:0},{x:2400,y:0}]);
+  const fastDesign={world:"morocco" as const,seed:1,density:100,roadside:true};
+  // A level bench at both ends of the market supports the full gate piers.
+  const layout={...road,terrain:{...DEFAULT_TERRAIN,form:"flat" as const},fastDesign};
+  const ac=trackScene(layout,{models,sheets:{}},2),blender=trackScene(layout,{models,sheets:{}},2,"glb");
+  const hidden=trackScene({...layout,fastDesign:{...fastDesign,hidden:["gates"]}},{models,sheets:{}},2);
+  for (const key of ["medina:bab","medina:pergola"]) {
+    const matrices=ac.meshes.find(m=>m.name===key)!.matrices!;
+    expect(matrices.length).toBeGreaterThanOrEqual(32);
+    expect(blender.meshes.find(m=>m.name===key)?.matrices).toEqual(matrices);
+    for (let k=0;k<matrices.length;k+=16) {
+      expect(matrices[k+14]).toBeCloseTo(0);
+      expect(Math.abs(matrices[k+2])).toBeGreaterThan(.5);
+    }
+    expect(hidden.meshes.some(m=>m.name===key)).toBe(false);
+  }
+  expect(ac.guardLinks.length).toBeGreaterThan(0);
+});
+
+test("individual scenery densities select the same models, transforms and shadows for AC and Blender",()=>{
+  const models:Kit["models"]={};
+  for (const key of worldModels("alpine")) models[key]={size:[5,8,4],bottom:-2,parts:[]};
+  const fastDesign={world:"alpine" as const,seed:1,density:0,roadside:false,layerDensity:{vegetation:150}};
+  const layout={...plan,fastDesign};
+  const ac=trackScene(layout,{...kit,models},2),blender=trackScene(layout,{...kit,models},2,"glb");
+  const placed=(scene:typeof ac)=>scene.meshes.filter(m=>m.matrices).map(m=>[m.name,m.matrices]);
+  expect(ac.count).toBeGreaterThan(100);
+  expect(placed(ac)).toEqual(placed(blender));
+  expect(ac.shadows).toEqual(blender.shadows);
+  const hidden=trackScene({...layout,fastDesign:{...fastDesign,hidden:["vegetation"]}},{...kit,models},2);
+  expect(hidden.count).toBe(0);
+  expect(placed(hidden)).toEqual([]);
+  expect(hidden.shadows.pixels.some(Boolean)).toBe(false);
 });

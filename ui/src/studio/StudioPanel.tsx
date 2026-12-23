@@ -1,18 +1,19 @@
 import {useRef, type ReactNode} from "react";
 import {Seg} from "../components/Seg";
-import {OptionSwitch} from "../components/OptionSwitch";
 import {add, applyCurve, blank, closable, reverse, setClosed} from "./layout";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
 import {NumberBox, Slider} from "./StudioFields";
 import {LandscapePicker} from "./LandscapePicker";
 import {ExportDialog, type Installation} from "./ExportDialog";
+import {TrackGenerator} from "./TrackGenerator";
 import {DesignPicker} from "./DesignPicker";
-import {designLayers, layerLabel} from "./designLayers";
-import {DESIGN_LIMITS, type DesignLayer, type FastDesign} from "./fastDesign";
+import type {FastDesign} from "./fastDesign";
+import {SceneryControls} from "./SceneryControls";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
 import {worlds} from "../designCatalog";
 import {BrushControls} from "./brush/BrushControls";
+import {BOXES, closeCircuit, columnsOf, GAP, fitStart, gridOf, newPit, SLOTS, type Grid} from "./startPit";
 import {useShortcuts} from "./useShortcuts";
 import {type Studio, type Tool} from "./useStudio";
 import styles from "./StudioPanel.module.css";
@@ -22,6 +23,7 @@ const terrainModes = [["keep","Keep terrain"],["generate","Generate terrain"]] a
 const tools = [
   ["select","Select","V","Click a point or the road to change it. Drag the road to bend it"],
   ["move","Move","M","Drag a whole section without bending it (also Shift-drag)"],
+  ["start","Start line","","Click to lay the start of a new track: line, grid and pits. On a road that is there, click where the start line should be"],
   ["points","Points","P","Click to place points"],
   ["freehand","Freehand","H","Drag to sketch the road"],
   ["cut","Cut","C","Click the road to cut it into sections"],
@@ -57,50 +59,11 @@ export const Reset = ({title,disabled,onClick}: {title:string; disabled:boolean;
 export const Shape = ({path}: {path:string}) =>
   <svg viewBox="0 0 30 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d={path}/></svg>;
 
-function LayerControls({design,apply}:{design:FastDesign;apply:(value:FastDesign)=>void}) {
-  const {world,roadside,hidden=[],...rest}=design;
-  const layers=designLayers(world);
-  const showAll=layers.scenery.some(key=>hidden.includes(key));
-  function setVisible(keys:DesignLayer[],visible:boolean) {
-    const next=hidden.filter(key=>!keys.includes(key));
-    if (!visible) next.push(...keys);
-    const base={...rest,world,roadside};
-    apply(next.length ? {...base,hidden:next} : base);
-  }
-  function switches(keys:DesignLayer[],disabled=false) {
-    return <div className={styles.layers}>{keys.map(key=>{
-      const checked=!hidden.includes(key);
-      return <button key={key} type="button" className={styles.layer} role="switch" aria-checked={checked && !disabled}
-        disabled={disabled} onClick={()=>setVisible([key],!checked)}>
-        {layerLabel(world,key)}<span aria-hidden="true"/>
-      </button>;
-    })}</div>;
-  }
-  return <>
-    <div className={styles.layerGroup} role="group" aria-label="Scenery">
-      <div className={styles.row}>
-        Scenery
-        <button className={styles.all} onClick={()=>setVisible(layers.scenery,showAll)}>
-          {showAll ? "Show all" : "Hide all"}</button>
-      </div>
-      {switches(layers.scenery)}
-    </div>
-    <div className={styles.layerGroup} role="group" aria-label="Roadside objects">
-      <div className={styles.row}>
-        Roadside
-        <OptionSwitch label="Roadside" checked={roadside} onToggle={()=>apply({...design,roadside:!roadside})}/>
-      </div>
-      {switches(generatedTerrain(design) ? ["edges",...layers.roadside] : layers.roadside,!roadside)}
-    </div>
-  </>;
-}
-
 function FastDesignControls({model}:{model:Studio}) {
   const {plan,change}=model;
   const active=plan.fastDesign;
   const generating=!!generatedTerrain(active);
   const apply=(fastDesign?:FastDesign,live=false)=>change({...plan,fastDesign},live);
-  const [min,max]=DESIGN_LIMITS.density;
   return <section className={styles.block} aria-label="Fast Design">
     <div className={styles.row}>
       <h3>Fast Design</h3>
@@ -108,7 +71,9 @@ function FastDesignControls({model}:{model:Studio}) {
         <Icon name="trash" size={14}/>Remove</button>}
     </div>
     <DesignPicker world={active?.world} choose={world=>{
-      if (world!==active?.world) apply(chooseWorld(active,world));
+      if (world===active?.world) return;
+      const next=chooseWorld(active,world);
+      apply(!active && !model.road.length && !plan.terrain && !plan.land ? setGeneration(next,true) : next);
     }}/>
     {active ? <>
       <div role="group" aria-label="Terrain source" className={styles.stack}>
@@ -118,23 +83,12 @@ function FastDesignControls({model}:{model:Studio}) {
             if (enabled!==generating) apply(setGeneration(active,enabled));
           }}/>
         <p className={styles.note}>{LANDSCAPES[active.world].feature}.
-          {generating ? " Your original terrain is saved." : " Generate around your existing road."}</p>
+          {!!model.road.length && (generating ? " Your original terrain is saved." : " Generate around your existing road.")}</p>
       </div>
-      <div className={styles.stack}>
-        <div className={styles.row}>Scenery density
-          <NumberBox label="Scenery density" value={active.density} min={min} max={max} step={1} suffix="%"
-            set={density=>apply({...active,density})}/>
-        </div>
-        <Slider label="Adjust scenery density" min={min} max={max} value={active.density}
-          set={(density,live)=>apply({...active,density},live)}/>
-      </div>
-      <LayerControls design={active} apply={apply}/>
-      <div className={styles.row}>
-        <button className={styles.small} onClick={()=>apply({...active,seed:active.seed%DESIGN_LIMITS.seed[1]+1})}>
-          <Icon name="cycle" size={14}/>Shuffle scenery</button>
-        <span className={styles.metrics}>Variation {active.seed}</span>
-      </div>
-    </> : <p className={styles.note}>Choose a design, then keep your terrain or generate a landscape around your road.</p>}
+      <SceneryControls design={active} apply={apply}/>
+    </> : <p className={styles.note}>{model.road.length
+      ? "Choose a design, then keep your terrain or generate a landscape around your road."
+      : "Choose a design before or after generating your layout."}</p>}
   </section>;
 }
 
@@ -192,16 +146,53 @@ function TrackGroup({model}: {model:Studio}) {
   const {plan,change,select} = model;
   const close = () => {
     const closed = !plan.closed;
-    if (change(setClosed(plan,closed)) && closed) model.setTool("select");
+    if (change(closed ? closeCircuit(plan) : setClosed(plan,false)) && closed) model.setTool("select");
     select(null);
   };
   return <Group title="Track" label="Track">
     <div className={styles.picker}>
       <Pick name={plan.closed ? "Open circuit" : "Close circuit"} icon={<Icon name={plan.closed ? "cut" : "cycle"} size={16}/>} disabled={!plan.closed && !closable(plan)}
-        title={plan.closed ? "Make it a road from start to finish" : "Lead the road back to its start. While drawing, a click on Start does the same"} onClick={close}/>
+        title={plan.closed ? "Make it a road from start to finish" : "Lead the road back to its start. While drawing, a click on the first point does the same"} onClick={close}/>
       <Pick name="Reverse" icon={<Icon name="reverse" size={16}/>} title="Reverse driving direction" disabled={!model.road.length}
         onClick={()=>{change(reverse(plan));select(null);}}/>
     </div>
+  </Group>;
+}
+
+const gridColumns = [["1","1"],["2","2"],["3","3"],["4","4"]] as const;
+const pitSides = [["auto","Auto"],["left","Left"],["right","Right"],["none","None"]] as const;
+
+/** The start line, the starting places and the pits. The last line says what is missing, in the order it is best solved. */
+function StartGroup({model}: {model:Studio}) {
+  const {plan,road,tool,start,pit,change} = model, on = !!road.length, grid = gridOf(plan,road);
+  const setGrid = (value:Partial<Grid>) => change(fitStart(plan,{...plan,grid:{...grid,...value}}));
+  const choose = (side:typeof pitSides[number][0]) => {
+    change(fitStart(plan,side==="auto" ? {...plan,pit:undefined} : side==="none" ? {...plan,pit:"none"} : {...plan,pit:pit ? {...pit,side} : newPit(side)}));
+  };
+  const problem = start?.problems[0], step = "Click where the start line should be. Grid and pits come with it.";
+  const note = model.pen ? "Click to draw the pit "+model.pen+" point by point. Click the road to connect it." : tool==="start" ? on ? "Click the road where the start line should be." : step : problem?.text ??
+    (pit ? "Click a piece of the lane for its shape, a bridge or a tunnel. Drag it to bend it." : plan.pit==="none" ? "This track has no pits." : "Auto: a design adds pits where they fit.");
+  return <Group title="Start & pit" label="Start & pit">
+    <div className={styles.picker}>
+      <Pick name="Start line" icon={<Icon name="start" size={16}/>} title={tools.find(([value])=>value==="start")![3]} on={tool==="start"}
+        disabled={model.reading} onClick={()=>model.setTool(tool==="start" && on ? "select" : "start")}/>
+    </div>
+    <fieldset className={styles.stack} disabled={!on}>
+      <div className={styles.row}>Grid places <NumberBox label="Grid places" value={grid.slots} min={SLOTS[0]} max={SLOTS[1]} step={1} suffix="" set={v=>setGrid({slots:Math.round(v)})}/></div>
+      <div className={styles.row} role="group" aria-label="Grid columns" title="How many cars stand side by side">Grid columns <Seg className={styles.sides} choices={gridColumns}
+        value={on ? String(columnsOf(grid)) as "1" : null} onChoose={n=>setGrid({columns:Number(n)})}/></div>
+      <div className={styles.row} title="From one row to the next">Row spacing <NumberBox label="Row spacing" value={grid.gap} min={GAP[0]} max={GAP[1]} step={.5} suffix="m" set={gap=>setGrid({gap})}/></div>
+      <div className={styles.row} role="group" aria-label="Pit lane">Pit lane <Seg className={styles.sides} choices={pitSides} value={!on ? null : plan.pit==="none" ? "none" : pit?.side ?? "auto"} onChoose={choose}/></div>
+    </fieldset>
+    <fieldset className={styles.stack} disabled={!on || !pit} title={pit ? undefined : "For a pit lane on the left or right"}>
+      <div className={styles.row}><span className={styles.name}>Pit boxes</span>
+        <Reset title="As many as there are grid places" disabled={pit?.count===undefined} onClick={()=>pit && change(fitStart(plan,{...plan,pit:{...pit,count:undefined}}))}/>
+        <NumberBox label="Pit boxes" value={pit?.count ?? grid.slots} min={BOXES[0]} max={BOXES[1]} step={1} suffix="" set={v=>pit && change(fitStart(plan,{...plan,pit:{...pit,count:Math.round(v)}}))}/></div>
+      <div className={styles.row}><span className={styles.name}>Box position</span>
+        <Reset title="Back beside the start line" disabled={!pit?.place} onClick={()=>pit && change(fitStart(plan,{...plan,pit:{...pit,place:undefined}}))}/>
+        <span className={styles.metrics}>{pit?.place ? "Moved" : "At the start line"}</span></div>
+    </fieldset>
+    <p className={styles.note+" "+styles.steady} data-warning={tool!=="start" && !model.pen && !!problem || undefined}>{note}</p>
   </Group>;
 }
 
@@ -216,14 +207,14 @@ function Tools({model}: {model:Studio}) {
     model.setTool(value===tool && !empty ? "select" : value);
     if (value==="cut") model.select(null);
   };
-  useShortcuts(model.active,{...Object.fromEntries(tools.map(([value,,key])=>[key.toLowerCase(),()=>take(value)])),j:model.canMerge && model.join});
+  useShortcuts(model.active,{...Object.fromEntries(tools.filter(([,,key])=>key).map(([value,,key])=>[key.toLowerCase(),()=>take(value)])),j:model.canMerge && model.join});
   const pick = (...names:Tool[]) => tools.filter(([value]) => names.includes(value)).map(([value,name,key,hint]) =>
     <Pick key={value} name={name} icon={<Icon name={value} size={16}/>} shortcut={key} title={hint}
       on={tool===value} disabled={off(value)} onClick={()=>take(value)}/>);
-  const note = tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points. Click Start to close the circuit." :
-    tool === "points" ? "Click to place points. Click Start to close the circuit, or press Esc when you are done." :
+  const note = tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points. Click the first point to close the circuit." :
+    tool === "points" ? "Click to place points. Click the first one to close the circuit, or press Esc when you are done." :
     tool === "cut" ? "Click the road to cut it into sections. Then delete a piece with X, or join pieces again with J." :
-    tool === "move" ? "Drag a section to move it with both its points." : empty && "Choose Points or Freehand to draw.";
+    tool === "move" ? "Drag a section to move it with both its points." : empty && "Choose Start line, Points or Freehand to draw.";
   return <><Group title="Draw" label="Draw">
     <div className={styles.picker}>{pick("points","freehand")}</div>
     <fieldset className={styles.stack} disabled={tool!=="freehand"} title={tool==="freehand" ? "Simplifies the next line when you release the mouse. Higher leaves fewer points" : "For Freehand"}>
@@ -273,13 +264,15 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div className={styles.row}>
       <Seg choices={workspaces} value={workspace} className={styles.steps}
         tabs={{label:"Track Studio tools",buttonPrefix:"studio-tab-",panelPrefix:"studio-tools-"}}
-        disabledChoice={model.road.length ? undefined : ["design","fast"]}
+        disabledChoice={model.road.length ? undefined : "design"}
         onChoose={model.switchMode}/>
     </div>
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+workspace}
       aria-labelledby={"studio-tab-"+workspace}>
+    <TrackGenerator model={model}/>
     {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><BrushControls model={model}/><TerrainControls model={model}/></> : <>
     <TrackGroup model={model}/>
+    <StartGroup model={model}/>
     <Tools model={model}/>
     {!plan.nodes.length && <button type="button" className={styles.example} onClick={() => replace(example())}>
       <svg viewBox="0 0 75 50" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" aria-hidden="true">

@@ -1,9 +1,11 @@
+import {worlds} from "../designCatalog";
 import type {GeneratedTerrain} from "./landscape";
 import type {Landscape} from "./scenery";
 
 export type Site={x:number;z:number;yaw:number};
 export interface WorldScene extends Landscape {
-  settings:GeneratedTerrain;
+  sky:Landscape["reserve"];
+  settings:Pick<GeneratedTerrain,"form"|"width"|"seed"|"scale"|"relief">;
   roll:()=>number;
   left:()=>number;
 }
@@ -39,7 +41,9 @@ export function frontage(lane:WorldScene["lanes"][number],start:number,width:num
   let yaw=Math.atan2(-dz,dx);
   if (Math.cos(yaw-m.yaw)<0) yaw+=Math.PI;
   const x=(a.x+b.x)/2,z=(a.z+b.z)/2,c=Math.cos(yaw),s=Math.sin(yaw);
-  const d=offset+Math.max(0,(m.x-x)*s+(m.z-z)*c);
+  // A shop faces the outer kerb, even where an entered strip widens
+  // under one end of the facade.
+  const d=offset+Math.max(a.rim,m.rim,b.rim)+Math.max(0,(m.x-x)*s+(m.z-z)*c);
   return {x:x+s*d,z:z+c*d,yaw};
 }
 
@@ -89,7 +93,7 @@ export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1,platfor
   const pitch=key.startsWith("favelas:morro") ? Math.min(width/3,depth/3,2.5) : 2.5;
   const pad=range(ground,x,z,h,width,depth,yaw,pitch,margin<radius ? (u,v)=>sites.nearest(u,v).d>=2 : undefined);
   if (!pad) return false;
-  const depthLimit=settings.form==="city" ? 8 : platform,rise=pad.high-pad.low;
+  const depthLimit=worlds[settings.form].terrain.foundations==="concrete" ? 8 : platform,rise=pad.high-pad.low;
   const wall=Math.max(0,-bottom*scale-.1);
   // A city podium reaches two floors. The deep morro houses can lose up to
   // 1.6 m of their ground floor against the hill, narrow shopfronts much less.

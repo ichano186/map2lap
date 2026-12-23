@@ -1,6 +1,6 @@
 import {pitWidth} from "../designCourse";
 import type {FastDesign} from "../fastDesign";
-import type {RoadGuide,Row} from "../road";
+import {CLEAR,type RoadGuide,type Row} from "../road";
 import {roadside,type Roadside} from "../terrain";
 import type {comparison} from "./deform";
 import type {Stretch} from "./roads";
@@ -18,9 +18,10 @@ export interface Works {side:Roadside; kept:boolean[]; bare:boolean[]; grounds:b
 export function worksOf(surface:RoadGuide,was:ReturnType<typeof comparison>,own:readonly Stretch[],design?:FastDesign):Works {
   const old=new Map<Row,ReturnType<typeof was>>(), before=(row:Row)=>{ if (!old.has(row)) old.set(row,was(row)); return old.get(row)!; };
   const {parts}=surface, kindOf=(i:number)=>parts[i].bridge ? "bridge" : parts[i].tunnel ? "tunnel" : undefined;
-  const stays=parts.map(({rows,edges},i)=>{
+  const stays=parts.map(({rows,edges,clear},i)=>{
     const kind=kindOf(i);
-    return !!kind && !edges && rows.every(row=>{
+    // A tunnel with a height of its own is no longer the one that was built.
+    return !!kind && !edges && clear===CLEAR && rows.every(row=>{
       const at=before(row);
       return !!at && at.off<.5 && own.some(([from,to,has])=>has===kind && at.s>=from-JOINT && at.s<=to+JOINT);
     });

@@ -24,6 +24,7 @@
 .settings { min-height: 85px; margin: 17px 0 8px; }
 .toggle { font-weight: 550; margin-bottom: 7px; }
 .settings p { margin: 0; line-height: 1.55; }
+.settings .warning { margin-top: 6px; color: var(--warn); }
 .footer { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 16px; }
 .cancel { color: var(--muted); background: transparent; }
 .cancel:hover { background: var(--raised); color: var(--text); }

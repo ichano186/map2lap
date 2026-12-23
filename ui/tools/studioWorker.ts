@@ -1,15 +1,45 @@
 import {python,root} from "./studioPython";
+import {mkdirSync,readdirSync,readFileSync,renameSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {designKey, SONG_DESIGNS} from "../src/musicSettings";
 import {worldModels} from "../src/studio/sceneryCatalog";
 
+/** What an export was made from: a hash per file, the names in the folders of the assets, and the models that were asked for. */
+export interface Inputs {files:Record<string,string>; folders:Record<string,string[]>; keys?:string[]}
+
+/** Whether the same export would come out again. A missing or changed file, a new neighbour or other models say no. */
+export function unchanged({files,folders,keys:made}:Inputs,keys:string[]) {
+  try {
+    return JSON.stringify(made)===JSON.stringify(keys) &&
+      Object.entries(folders).every(([path,names])=>JSON.stringify(readdirSync(path).sort())===JSON.stringify([...names].sort())) &&
+      Object.entries(files).every(([path,hash])=>new Bun.CryptoHasher("sha256").update(readFileSync(path)).digest("hex")===hash);
+  } catch { return false; }
+}
+
+/** The models as JSON. Exporting them takes minutes, so the last export stays in the cache folder with what it was made from. */
+async function exported(keys:string[]):Promise<string> {
+  const folder=join(root,"cache/studio-scenery"), pack=join(folder,"pack.json"), record=join(folder,"inputs.json");
+  try {
+    if (unchanged(JSON.parse(readFileSync(record,"utf8")),keys)) return readFileSync(pack,"utf8");
+  } catch { /* No export yet. */ }
+  mkdirSync(folder,{recursive:true});
+  const fresh=record+"."+process.pid, child=Bun.spawn([python,join(root,"tools/studio_scenery.py"),"--export","--record",fresh,"--",...keys],
+    {cwd:root,stdout:"pipe",stderr:"inherit"});
+  const text=await new Response(child.stdout).text();
+  if (await child.exited) throw new Error("Could not prepare Studio models with the project Python");
+  const inputs:Inputs={...JSON.parse(readFileSync(fresh,"utf8")),keys};
+  // The record comes last, so a build that is interrupted never leaves one beside an older pack.
+  writeFileSync(record,"{}");
+  writeFileSync(pack+"."+process.pid,text);
+  renameSync(pack+"."+process.pid,pack);
+  writeFileSync(fresh,JSON.stringify(inputs));
+  renameSync(fresh,record);
+  return text;
+}
+
 /** Bake the shared Song kits once. Keep their compressed data outside the page scripts. */
 async function scenery() {
-  const keys=new Set(SONG_DESIGNS.flatMap(label=>[...worldModels(designKey(label))]));
-  const child=Bun.spawn([python,join(root,"tools/studio_scenery.py"),"--export",...keys],
-    {cwd:root,stdout:"pipe",stderr:"inherit"});
-  const catalog=await new Response(child.stdout).json();
-  if (await child.exited) throw new Error("Could not prepare Studio models with the project Python");
+  const catalog=JSON.parse(await exported([...new Set(SONG_DESIGNS.flatMap(label=>[...worldModels(designKey(label))]))]));
   // Random access to the original WebP sheets. Blob slices keep unused worlds compressed
   // and avoid a second base64 copy of every image in each offline worker.
   const images:Uint8Array<ArrayBuffer>[]=[];

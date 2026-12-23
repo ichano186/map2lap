@@ -122,13 +122,14 @@ export function moorings(scene:WorldScene,bay:Bay,ground:WorldScene["ground"]) {
   const key="medina:boat",roll=placementRandom(scene.design.seed+79);
   const [w,,d]=scene.bank[key].size;
   const n=Math.round(11*scene.design.density/100);
-  const placed:{x:number;z:number;r:number}[]=[];
-  for (let i=0;i<n*12 && placed.length<n && scene.left()>0;i++) {
+  let placed=0;
+  for (let i=0;i<n*12 && placed<n && scene.left()>0;i++) {
     const {x,z}=point(bay,256*roll()-128,-62-85*roll());
     const yaw=2*Math.PI*roll(),scale=.82+.48*roll(),r=scale*Math.hypot(w,d)/2;
     if (radius(bay,x,z)+r/offshore>.82 || (ground(x,z) ?? Infinity)>bay.level-.5) continue;
-    if (placed.some(q=>Math.hypot(x-q.x,z-q.z)<r+q.r)) continue;
-    placed.push({x,z,r});
+    // Hulls share the same reservation index across both density passes.
+    if (!scene.reserve(x,z,r)) continue;
+    placed++;
     scene.add({key,x,z,h:bay.level,yaw,scale});
   }
   for (const sign of [-1,1]) for (let i=0;i<4;i++) for (let j=0;j<3;j++) {

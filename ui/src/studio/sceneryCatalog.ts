@@ -72,6 +72,7 @@ export function worldModels(world:SongDesign) {
   const keys=new Set([...railOptions(world).flat(),accessRail(world),...gates[gate].models,garage,wall,
     ...structures.models ?? [],...structures.lamps ?? [],...Object.values(assemblies ?? {}).flat(),
     ...layers.flatMap(l=>l.keys)]);
+  for (const {key} of structures.crossings ?? []) keys.add(key);
   for (const roles of [structures.crowns,structures.roofs,structures.equipment]) {
     if (roles) for (const role of roles) keys.add("wasteland:"+role);
   }

@@ -6,7 +6,11 @@ import {mirrored, type Edges} from "./edges";
 import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
 import type {Stroke} from "./brush/strokes";
+import type {Grid, PitLane} from "./startPit";
 
+/** What the author has set of a bridge or a tunnel of the pit lane: the free height below or inside it in metres, its climb in driving
+ * direction and the steepest grade of its ramps, both in percent. */
+export interface Deck {clear?: number; slope?: number; ramps?: number}
 /** What carries a section that does not lie on the ground. */
 export const STRUCTURES = ["bridge", "tunnel"] as const;
 export type Structure = typeof STRUCTURES[number];
@@ -19,6 +23,8 @@ export interface Knot extends Vec {
   span?: Span; // of the whole outgoing segment where that is a band, in place of the road's own
   edges?: Edges; // beside the outgoing segment
   structure?: Structure; // under the outgoing segment, which lies on the ground without one
+  deck?: Deck;   // only on the ways of the pit lane, which find their heights by themselves
+  clear?: number; // free height inside a tunnel in metres, where it is not the usual one
   gap?: true;    // the outgoing segment is missing. Its curve shows where Merge would lay the road
 }
 /** Anchor to the section's stable start ID, so editing earlier corners never moves this mark to a different bend. */
@@ -38,6 +44,8 @@ export interface Layout extends TrackShape {
   name: string;
   nextId: number;
   maxGrade?: number; // percent, while the grade is locked
+  grid?: Grid; // starting places, chosen by the length of the road without it
+  pit?: PitLane | "none"; // without it a design adds pits of its own where they fit
   terrain?: TerrainSettings;
   land?: OpenedLand; // takes the place of the terrain
   fastDesign?: FastDesign;
@@ -165,7 +173,7 @@ export function dissolve(plan: Layout, i: number): Layout {
   if (from < 0) return plan;
   const to = next(plan, from), a = plan.nodes[from], b = plan.nodes[to];
   if (a.curve.kind !== "corner") return plan;
-  const point: Knot = {...a, ...a.curve.at, curve: b.curve, edges: b.edges, structure: b.structure, gap: b.gap};
+  const point: Knot = {...a, ...a.curve.at, curve: b.curve, edges: b.edges, structure: b.structure, clear: b.clear, gap: b.gap};
   // Across the timing line the merged point takes the place of the first one.
   const nodes = plan.nodes.map((node, k) => k === Math.min(from, to) ? point : node);
   nodes.splice(Math.max(from, to), 1);
@@ -314,7 +322,7 @@ export function split(plan: Layout, i: number, t: number): Layout {
     end = {kind:"bezier", out: minus(mix(cd,db,t),p), in: minus(db,b)};
   }
   const nodes = plan.nodes.slice(), given = span && {span};
-  nodes.splice(i, 1, {...without(a, "span"), curve:left, ...given}, {...p, id, curve:end, ...across, ...given, edges: a.edges, ...a.structure && {structure: a.structure}});
+  nodes.splice(i, 1, {...without(a, "span"), curve:left, ...given}, {...p, id, curve:end, ...across, ...given, edges: a.edges, ...a.structure && {structure: a.structure}, ...a.clear && {clear: a.clear}, ...a.deck && {deck: a.deck}});
   const levels = plan.levels.map(k => k.node !== a.id ? k : k.t < t ?
     {...k, t: k.t/t} : {...k, node:id, t:(k.t-t)/(1-t)});
   return {...plan, nextId:id+1, nodes, levels};
@@ -348,7 +356,7 @@ export function remove(plan: Layout, i: number): Layout {
 }
 
 /** A copy of the point without one of its optional values. Pure. */
-export function without(node: Knot, key: "edges" | "gap" | "span" | "structure"): Knot {
+export function without(node: Knot, key: "edges" | "gap" | "span" | "structure" | "clear" | "deck"): Knot {
   const copy = {...node};
   delete copy[key];
   return copy;
@@ -384,7 +392,9 @@ export function setClosed(plan: Layout, closed: boolean): Layout {
     return tidy({...plan, closed, nextId: id+1, nodes: [...nodes, end], levels: [...plan.levels, ...plan.levels.filter(k => k.node === first.id && !k.t).map(k => ({...k, node: id}))]});
   }
   const met = nodes.length > 1 && distance(first, last) < .01 && nodes.at(-2)!.curve.kind === "band";
-  return met ? {...plan, closed, nodes: nodes.slice(0, -1), levels: plan.levels.filter(k => k.node !== last.id)} : {...plan, closed};
+  const lap = met ? {...plan, closed, nodes: nodes.slice(0, -1), levels: plan.levels.filter(k => k.node !== last.id)} : {...plan, closed};
+  // A lap starts at its start line, which a route can have further along.
+  return setStart(lap, Math.max(0, lap.nodes.findIndex(p => p.id === plan.grid?.line)));
 }
 
 /** Whether the open road has enough of a course to lead back to its start. Pure. */
@@ -394,10 +404,11 @@ export const closable = (plan: Layout) => !plan.closed && isLap({...plan, closed
 export function setStart(plan: Layout, i: number) {
   if (!isLap(plan) || !i) return plan;
   const datum = plan.levels.length ? plan.datum ?? plan.nodes[0].id : undefined;
-  return {...plan,datum,nodes:[...plan.nodes.slice(i), ...plan.nodes.slice(0, i)]};
+  return {...plan,datum,nodes:[...plan.nodes.slice(i), ...plan.nodes.slice(0, i)], ...plan.grid && {grid: {...plan.grid, line: plan.nodes[i].id}}};
 }
 
-function reversed(curve: Curve): Curve {
+/** The same curve driven the other way. Pure. */
+export function reversed(curve: Curve): Curve {
   switch (curve.kind) {
     case "auto": case "line": case "corner": return curve;
     case "arc": {
@@ -416,7 +427,7 @@ export function reverse(plan: Layout): Layout {
   const nodes = plan.nodes.map((p, i) => {
     const before = plan.nodes[(i+plan.nodes.length-1)%plan.nodes.length];
     const span = before.span && {...before.span, ...before.span.bank !== undefined && {bank: -before.span.bank}};
-    return {...p, bank: p.bank && -p.bank, span, curve: reversed(before.curve), edges: mirrored(before.edges), structure: before.structure, gap: before.gap};
+    return {...p, bank: p.bank && -p.bank, span, curve: reversed(before.curve), edges: mirrored(before.edges), structure: before.structure, clear: before.clear, gap: before.gap};
   }).reverse();
   if (isLap(plan)) nodes.unshift(nodes.pop()!);
   const levels = plan.levels.map(k => {
@@ -424,5 +435,6 @@ export function reverse(plan: Layout): Layout {
     const i = plan.nodes.findIndex(p => p.id === k.node);
     return {...k, node:plan.nodes[next(plan,i)].id, t:1-k.t};
   });
-  return {...plan, nodes, levels};
+  // The line of a route now lies at the other end.
+  return {...plan, nodes, levels, ...plan.grid && !isLap(plan) && {grid: {...plan.grid, line: undefined, laid: undefined}}};
 }

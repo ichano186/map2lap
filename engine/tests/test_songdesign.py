@@ -132,6 +132,11 @@ class SongDesign(unittest.TestCase):
         self.assertEqual(songdesign.SPANS, {"city", "refinery", "glacier", "lavatube", "shipyard"})
         self.assertEqual(songdesign.shells()[:3], ["glacier:bay", "glacier:portal", "glacier:sign"])
 
+    def test_street_crossings_have_a_clear_opening_and_never_scatter(self):
+        for key in ("medina:bab", "medina:pergola"):
+            self.assertIn(key, songdesign.models("morocco"))
+            self.assertFalse(any(key in layer.get("models", ()) for layer in songdesign.WORLDS["morocco"]["layers"]))
+
     def test_malformed_recipes_fail_before_export(self):
         for path, invalid in [
             (("effects", "studio"), ["../unexpected"]),
@@ -142,6 +147,10 @@ class SongDesign(unittest.TestCase):
             (("terrain", "builder"), "bogus"),
             (("effects", "source"), "../../file.csv"),
             (("structures", "type"), "unregistered"),
+            (("structures", "crossings"), [{"key": "wasteland:gate", "halfOpening": 0}]),
+            (("structures", "crossings"), [{"key": "wasteland:gate", "halfOpening": 8,
+                                            "repeat": {"from": 14, "every": 0, "leave": 12}}]),
+            (("structures", "crossings"), [{"key": "wasteland:pump", "halfOpening": 8}]),
             (("layers", 0, "spacing"), 0),
             (("terrain", "bed", 0), "../gravel"),
         ]:
