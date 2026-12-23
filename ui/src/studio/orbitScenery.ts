@@ -15,9 +15,8 @@ function airborne({ground,add,bank}:WorldScene,p:Placement) {
 
 /** One pair of silhouettes on short routes, then another sightline every 2.5 km.
  * Follow the deck's headings, checking the opposite bank even inside long circuits. */
-function landmarks({settings,design,lanes,sites,roll,bank,left,add}:WorldScene) {
+function landmarks({settings,design,lanes,sites,roll,bank,left,add,sky}:WorldScene) {
   const count=Math.ceil(Math.min(8,2+Math.floor(lanes[0].length/2500))*design.density/100);
-  const taken:{x:number;z:number;size:number}[]=[];
   for (let i=0;i<count && left()>0;i++) {
     const key=i%2 ? "orbit/monolith" : "orbit/station",lane=lanes[i%2];
     for (let n=0;n<32;n++) {
@@ -25,8 +24,7 @@ function landmarks({settings,design,lanes,sites,roll,bank,left,add}:WorldScene) 
       const yaw=p.yaw+(i%2 ? -1 : 1)*(Math.PI/2-.24-.37*roll());
       const distance=settings.scale*(1.8+1.9*roll()),size=distance*(.18+.1*roll());
       const x=p.x+distance*Math.sin(yaw),z=p.z+distance*Math.cos(yaw);
-      if (sites.nearest(x,z).d<1.6*size || taken.some(t=>Math.hypot(x-t.x,z-t.z)<size+t.size)) continue;
-      taken.push({x,z,size});
+      if (sites.nearest(x,z).d<1.6*size || !sky(x,z,size)) continue;
       const h=sites.nearest(p.x,p.z).h+distance*(.18+.11*roll());
       add({x,z,h,key,scale:size/Math.max(...bank[key].size),yaw,tilt:.62*(roll()-.5)});
       break;

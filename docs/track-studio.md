@@ -238,7 +238,7 @@ landscape beneath the drawing with five-metre contours.
 ## Fast Design
 
 Fast Design can start with an empty layout. Its generator uses the selected design and keeps Fast Design open after creation.
-The tab beside Design holds the song world, the terrain source, the density and the switches of its groups. Design keeps the runoff
+The tab beside Design holds the song world, the terrain source, scenery densities and group switches. Design keeps the runoff
 brush and the terrain controls, also those of a generated landscape. Both tabs show the same view, and only Design paints on it
 (`workspace` in `useStudio.ts`).
 
@@ -246,6 +246,12 @@ A version 1 layout may have a `fastDesign` with a song world, scenery density in
 the roadside switch and an optional `hidden` list. Older layouts show all groups. The selection participates in
 undo, draft storage, layout files and export. The centreline, profile, banking and terrain controls stay editable.
 Shuffling changes the scenery seed independently of the landscape.
+
+Scenery groups inherit `fastDesign.density`. An entry in `layerDensity` sets an absolute percentage from 0 to 200
+for that subject across designs. A hidden group keeps its value. Resetting the group removes the entry.
+Roadside structures follow the road and have visibility switches only. When the overall density changes with an
+override active, `densityBase` preserves the original placement recipe. It survives the last group reset so that
+other groups stay in place until the next overall density edit. Older layouts use their saved overall density.
 
 **Keep terrain** uses the manual `terrain` recipe, including for projects saved before terrain generation.
 **Generate terrain** is available for every design. `fastDesign.generated` holds the active world's settings
@@ -257,8 +263,8 @@ from the road edges, including any pit apron, without changing the layout, eleva
 - `placement.ts` fits the selected design to the finished ground in both terrain modes. The default
   rules give new catalogue layers street fronts and clustered houses, woodland and clearings,
   grazing groups, embedded rocks, airborne objects and roadside props. A profile lists the layers
-  it shares with these rules and supplies a planner for its own arrangements. Each model gets one
-  placement pass. A special arrangement such as the souk owns its stalls and fountains.
+  it shares with these rules and supplies a planner for its own arrangements. Each model belongs to one
+  planner. A special arrangement such as the souk owns its stalls and fountains.
 - `terrainSkin.ts` selects the soil by design even on manual hills. On an opened track, `scenery.ts`
   samples the original triangles at each root and checks existing buildings and water. A design
   can grow its forest on dry ground without adding a sea or boats. Generated terrain can also
@@ -345,6 +351,11 @@ from the road edges, including any pit apron, without changing the layout, eleva
   follow both banked edges. Buildings need a supported footprint, with deeper foundations for hillside houses
   and a concrete base for City. The Editor's 3D memory setting is shared with Studio.
   The placement budget reserves room for the pavement, terrain and each distinct full-size surface scan.
+  Groups use the original placements up to the base density. Higher settings draw from a second sequence
+  that shares the first set of reservations. Each anchor has a repeatable threshold, shared by all parts of an
+  assembly. Reducing one group leaves the other positions and quotas intact. The available ground and memory
+  bound the number of additions. The terrain worker caches the current plots for repeated slider edits.
+  AC and Blender regenerate the same selection from the saved recipe.
 - The UI build runs `tools/studio_scenery.py --export` once. The preview and export workers share a compressed
   model catalogue and a separate collection of original-size WebP sheets. Both use the Library's asset and paint
   lookup, indexed triangles, authored normals and UVs, and the highest authored tree detail. Rio and Atlas

@@ -4,6 +4,7 @@ import type {Landscape} from "./scenery";
 
 export type Site={x:number;z:number;yaw:number};
 export interface WorldScene extends Landscape {
+  sky:Landscape["reserve"];
   settings:Pick<GeneratedTerrain,"form"|"width"|"seed"|"scale"|"relief">;
   roll:()=>number;
   left:()=>number;

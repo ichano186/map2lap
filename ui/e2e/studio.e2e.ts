@@ -1982,3 +1982,74 @@ test("generator varies corners automatically, allows fixing them and creates rea
   await button(page,"Replace track").click();
   expect((await saved(page)).nodes.some(p=>p.structure==="bridge")).toBe(true);
 });
+
+test("Fast Design remembers individual scenery densities and reconnects each group to the overall slider",async ({page})=>{
+  await open(page);
+  await button(page,/Try an example/).click();
+  const fast=page.getByRole("tab",{name:"Fast Design",exact:true});
+  await fast.click();
+  await button(page,"Choose design").click();
+  await button(page,"Alpine").click();
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-trees",/^[1-9]/);
+  const number=(group:string)=>page.getByLabel(group+" density",{exact:true});
+  const slider=(group:string)=>page.getByRole("slider",{name:"Adjust "+group+" density",exact:true});
+  const enter=async (group:string,value:string)=>{
+    const field=number(group);
+    await field.fill(value);
+    await field.press("Enter");
+  };
+  const trees=page.getByRole("switch",{name:"Vegetation",exact:true});
+  const count=async ()=>Number(await canvas.getAttribute("data-instances"));
+  const initial=await count(),forest=await canvas.getAttribute("data-trees");
+  for (const group of ["Vegetation","Buildings","Animals","Rocks","Props","Aircraft"]) {
+    await expect(number(group)).toHaveValue("100");
+    await expect(slider(group)).toHaveValue("100");
+  }
+  await expect(slider("Barriers")).toHaveCount(0);
+  await slider("Rocks").press("Home");
+  await expect.poll(count).toBeLessThan(initial);
+  await expect(canvas).toHaveAttribute("data-trees",forest!);
+  await expect(number("Rocks")).toHaveValue("0");
+  await enter("Vegetation","150");
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-trees"))).toBeGreaterThan(Number(forest));
+  await trees.click();
+  await expect(canvas).toHaveAttribute("data-trees","0");
+  await expect(number("Vegetation")).toHaveValue("150");
+  await expect(slider("Vegetation")).toBeDisabled();
+  await trees.click();
+  await enter("Scenery","60");
+  await expect(number("Buildings")).toHaveValue("60");
+  await expect(number("Vegetation")).toHaveValue("150");
+  await expect(number("Rocks")).toHaveValue("0");
+  await page.reload();
+  await fast.click();
+  await expect(number("Vegetation")).toHaveValue("150");
+  await expect(number("Rocks")).toHaveValue("0");
+  await button(page,"Reset Rocks density").click();
+  await expect(number("Rocks")).toHaveValue("60");
+  await button(page,"Undo").click();
+  await expect(number("Rocks")).toHaveValue("0");
+  await button(page,"Reset Rocks density").click();
+  await button(page,"Reset Vegetation density").click();
+  await expect(number("Vegetation")).toHaveValue("60");
+  expect((await saved(page)).fastDesign!.layerDensity).toBeUndefined();
+  await button(page,"Choose design").click();
+  await button(page,"Morocco").click();
+  await expect(number("Rocks")).toHaveCount(0);
+  await expect(number("Props")).toHaveValue("60");
+  await page.setViewportSize({width:850,height:800});
+  const props=slider("Props");
+  await props.scrollIntoViewIfNeeded();
+  const box=(await props.boundingBox())!;
+  // A fifth of the range should be about 40%, even with the narrow sidebar.
+  await page.mouse.move(box.x+box.width*.3,box.y+box.height/2);
+  await page.mouse.down();
+  await page.mouse.move(box.x+box.width*.2,box.y+box.height/2,{steps:5});
+  await page.mouse.up();
+  const value=Number(await number("Props").inputValue());
+  expect(value).toBeGreaterThan(30);
+  expect(value).toBeLessThan(45);
+  await button(page,"Undo").click();
+  await expect(number("Props")).toHaveValue("60");
+});

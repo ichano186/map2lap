@@ -3,13 +3,13 @@ import {worldIds,worlds,type SongDesign} from "../designCatalog";
 import {setStructure} from "./bridges";
 import {roadAt} from "./designCourse";
 import {setEdge} from "./edges";
-import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
+import {DEFAULT_DESIGN,setLayerDensity,setSceneryDensity,type FastDesign} from "./fastDesign";
 import {openedGround} from "./import/placing";
 import {add,blank,patch,trace,type Layout} from "./layout";
 import {DEFAULT_TERRAIN,worldDefaults,type TerrainOptions} from "./landscape";
 import {profile} from "./profile";
 import {ribbon} from "./road";
-import {scenery,terrainSampler,type Placement} from "./scenery";
+import {scenery,sceneryPreview,terrainSampler,type Placement} from "./scenery";
 import {worldModels,type ModelSizes} from "./sceneryCatalog";
 import {shapeTerrain,terrainSites} from "./terrain";
 import {markets} from "./vergePlan";
@@ -243,4 +243,106 @@ test("standard street fronts use the foundation selected by the kit",()=>{
     if (before===undefined) delete terrain.foundations;
     else terrain.foundations=before;
   }
+});
+
+test("individual scenery densities thin or extend one group while preserving every other position",()=>{
+  const alpine:FastDesign={...DEFAULT_DESIGN,world:"alpine"};
+  const {sites,mesh,items}=street(route,alpine);
+  const adjust=(rocks:number)=>scenery(sites,mesh,{...alpine,layerDensity:{rocks}},bank);
+  const stones=(all:Placement[])=>all.filter(p=>p.layer==="rocks");
+  const rest=(all:Placement[])=>all.filter(p=>p.layer!=="rocks");
+  const plain=stones(items),sparse=adjust(20),rich=adjust(180);
+  expect(plain.length).toBeGreaterThan(30);
+  expect(stones(sparse).length).toBeGreaterThan(0);
+  expect(stones(sparse).length).toBeLessThan(plain.length*.4);
+  expect(stones(rich).length).toBeGreaterThan(plain.length);
+  expect(adjust(0)).toEqual(rest(items));
+  expect(adjust(100)).toEqual(items);
+  expect(rest(sparse)).toEqual(rest(items));
+  expect(rest(rich)).toEqual(rest(items));
+  expect(stones(rich).slice(0,plain.length)).toEqual(plain);
+  expect(adjust(180)).toEqual(rich);
+});
+
+test("individual scenery densities can raise a single group from zero and keep custom layers independent",()=>{
+  const base:FastDesign={...DEFAULT_DESIGN,world:"alpine",roadside:false,density:0};
+  const {sites,mesh}=street(route,base);
+  const generate=(design:FastDesign,cap=Infinity)=>scenery(sites,mesh,design,bank,cap);
+  const only=generate({...base,layerDensity:{vegetation:150}});
+  expect(only.length).toBeGreaterThan(50);
+  expect(only.every(p=>p.layer==="vegetation")).toBe(true);
+  const rich={...base,layerDensity:{vegetation:150,rocks:200}};
+  const both=generate(rich);
+  expect(both.length).toBeGreaterThan(only.length);
+  expect(both.filter(p=>p.layer==="vegetation")).toEqual(only);
+  expect(generate({...rich,hidden:["rocks"]})).toEqual(only);
+  expect(generate(rich,128).length).toBeLessThanOrEqual(128);
+  const dim={...base,density:55};
+  expect(generate({...dim,layerDensity:{rocks:170}}).filter(p=>p.layer!=="rocks"))
+    .toEqual(generate(dim).filter(p=>p.layer!=="rocks"));
+});
+
+test("individual scenery densities follow subject switches across all kits and keep roadside structures",()=>{
+  const plan=add(blank(),[{x:0,y:0},{x:720,y:0}]);
+  const layerDensity={vegetation:0,buildings:0,props:0,animals:0,aircraft:0,rocks:0};
+  const missed:SongDesign[]=[];
+  for (const world of worldIds) {
+    const design={...DEFAULT_DESIGN,world};
+    const {sites,mesh,items}=street(plan,design);
+    const bare=scenery(sites,mesh,{...design,layerDensity},bank);
+    const road=items.filter(p=>!p.layer || !(p.layer in layerDensity));
+    if (JSON.stringify(road)!==JSON.stringify(bare)) missed.push(world);
+  }
+  expect(missed).toEqual([]);
+});
+
+test("individual scenery densities keep a redwood crown with its trunk and its whole tree",()=>{
+  const design:FastDesign={...DEFAULT_DESIGN,world:"redwood"};
+  const {sites,mesh,items}=street(route,design);
+  const trees=(all:Placement[])=>all.filter(p=>p.layer==="vegetation");
+  const thinned=trees(scenery(sites,mesh,{...design,layerDensity:{vegetation:36}},bank));
+  expect(thinned.length).toBeLessThan(trees(items).length/2);
+  const at=(p:Placement)=>p.x+"/"+p.z;
+  const kept=new Set(thinned.map(at));
+  expect(thinned).toEqual(trees(items).filter(p=>kept.has(at(p))));
+});
+
+test("individual scenery densities stay pinned when the overall slider changes",()=>{
+  const alpine:FastDesign={...DEFAULT_DESIGN,world:"alpine",density:65};
+  const {sites,mesh}=street(route,alpine);
+  const design=setLayerDensity(alpine,"rocks",180);
+  const sample=(d:FastDesign)=>scenery(sites,mesh,d,bank);
+  const rocks=(d:FastDesign)=>sample(d).filter(p=>p.layer==="rocks");
+  const low=setSceneryDensity(design,0);
+  expect(rocks(low)).toEqual(rocks(design));
+  expect(rocks(setSceneryDensity(low,165))).toEqual(rocks(design));
+  expect(sample(low).some(p=>p.layer==="vegetation")).toBe(false);
+  const reset=setLayerDensity(low,"rocks",undefined);
+  expect(reset.layerDensity).toBeUndefined();
+  expect(rocks(reset)).toHaveLength(0);
+  expect(setLayerDensity(design,"rocks",undefined)).toEqual(alpine);
+});
+
+test("the density preview reuses reserved plots while adjusting a group and matches a fresh export",()=>{
+  const alpine:FastDesign={...DEFAULT_DESIGN,world:"alpine"};
+  const {sites,mesh}=street(route,alpine);
+  let queries=0;
+  const measured={...sites,nearest:(...args:Parameters<typeof sites.nearest>)=>{
+    queries++;
+    return sites.nearest(...args);
+  }};
+  const preview=sceneryPreview(measured,mesh,bank);
+  const check=(design:FastDesign,capacity=6000)=>{
+    queries=0;
+    expect(preview(design,capacity)).toEqual(scenery(sites,mesh,design,bank,capacity));
+    return queries;
+  };
+  expect(check(alpine)).toBeGreaterThan(0);
+  expect(check({...alpine,layerDensity:{vegetation:30}})).toBe(0);
+  expect(check({...alpine,layerDensity:{vegetation:0,props:40}})).toBe(0);
+  expect(check({...alpine,layerDensity:{rocks:130}})).toBeGreaterThan(0);
+  expect(check({...alpine,layerDensity:{rocks:200,buildings:70}})).toBe(0);
+  expect(check(alpine)).toBe(0);
+  expect(check({...alpine,seed:4})).toBeGreaterThan(0);
+  expect(check({...alpine,seed:4},1000)).toBeGreaterThan(0);
 });

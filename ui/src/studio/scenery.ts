@@ -2,14 +2,14 @@ import {placementRandom} from "./scenerySites";
 import {populate} from "./placement";
 import {moorings,radius} from "./harbour";
 import {offshore} from "./coast";
-import {generatedTerrain,isEarth,LANDSCAPES} from "./landscape";
+import {generatedTerrain,isEarth,LANDSCAPES,sample} from "./landscape";
 import {worlds} from "../designCatalog";
 import {roadAt,type Course} from "./designCourse";
 import {structures} from "./designStructures";
 import {streetCrossings} from "./streetCrossings";
 import {streetEquipment,type GuardLink} from "./streetEquipment";
-import {modelLayers} from "./designLayers";
-import type {DesignLayer,FastDesign} from "./fastDesign";
+import {designLayers,modelLayers} from "./designLayers";
+import {densityBase,DESIGN_LIMITS,SCENERY_NAMES,type DesignLayer,type FastDesign} from "./fastDesign";
 import {COPIES} from "../editor/scene/inspect";
 import {EXTRA_PREVIEW_ROWS, STRIPS} from "./pavement";
 import type {ModelSizes} from "./sceneryCatalog";
@@ -181,8 +181,7 @@ function overlaps(a:Parcel,b:Parcel) {
 }
 
 /** Neighbour queries for a mixture of small plants and large landmarks. Pure. */
-function footprints() {
-  const size=20;
+function footprints(size=20) {
   const cells=new Map<string,Parcel[]>();
   const reserve=(x:number,z:number,r:number,box?:Rectangle,fixed=false)=>{
     const p={x,z,r,box};
@@ -293,11 +292,15 @@ function assembly(base:Placement,bank:ModelSizes,parts:string[]) {
   });
 }
 
-/** Scatter repeatably in plan, then anchor to the final triangle heights, never to the raw hill noise.
- * Only placement transforms leave the worker. The original profiles and topography stay untouched. Pure. */
-export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:ModelSizes,capacity=Infinity) {
-  const {world,density}=design, items:Placement[]=[];
-  if ((!density && !design.roadside) || !capacity) return items;
+/** Scatter the original population first, then fill free plots with an independent sequence.
+ * The two passes share all reservations, including objects hidden by a switch or a slider. Pure. */
+function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,capacity:number,room:number,base:number,upper:number) {
+  const {world}=design,items:Placement[]=[],ranks:number[]=[];
+  if (!capacity || !upper && !design.roadside) return {items,ranks};
+  const groups=modelLayers(world);
+  const passes=upper ? [{from:0,density:base,seed:design.seed}] : [];
+  // Offset by the size of the variation range to avoid reusing a selectable seed.
+  if (upper>base) passes.push({from:base,density:upper-base,seed:design.seed+DESIGN_LIMITS.seed[1]});
   const land=generatedTerrain(design),{scale,relief}=land ?? LANDSCAPES[world];
   const seed=mesh.seed;
   const settings={form:world,width:sites.width,seed,scale,relief};
@@ -321,9 +324,9 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
   const lanes=[roadside(sites,0),roadside(sites,1)];
   // Count hidden models against the same quotas and reserve their footprints. This way
   // toggling a row never moves an unrelated house or changes which tree wins the last slot.
-  const groups=modelLayers(world),{assemblies}=worlds[world];
+  const {assemblies}=worlds[world];
   let used=0;
-  const add=(p:Placement,fixture=false)=>{
+  const add=(p:Placement,fixture=false,pass?:typeof passes[number])=>{
     const parts=assemblies?.[p.key];
     const count=(parts?.length ?? 0)+1;
     if (used+count>capacity) return;
@@ -331,12 +334,20 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
     // An anchored assembly can reuse a loose prop, e.g. a pier on the Favelas start gate.
     const light=p.key.startsWith("lamp_") || p.key==="streets:work" || p.key==="streets:sconce";
     const layer=fixture ? (light ? "lights" : undefined) : groups.get(p.key);
-    if (layer && design.hidden?.includes(layer)) return;
+    // Give each anchor a stable threshold without consuming a planner's random roll.
+    // Centimetre coordinates keep a redwood crown and its separate lower trunk together.
+    const rank=pass && layer && Object.hasOwn(SCENERY_NAMES,layer)
+      ? pass.from+pass.density*(.5+.5*sample(Math.round(p.x*100),Math.round(p.z*100),pass.seed)) : -1;
+    if (pass?.from && rank<0) return;
     if (layer) p.layer=layer;
     items.push(p);
     if (parts) items.push(...assembly(p,bank,parts));
+    for (let i=0;i<count;i++) ranks.push(rank);
   };
-  const scene={sites,design,bank,lanes,ground,reserve,add,settings,roll:placementRandom(design.seed),left:()=>capacity-used};
+  // Distant silhouettes can span the whole landscape. Size their cells to the sky
+  // and track them separately so they never take a building plot on the ground.
+  const scene={sites,design,bank,lanes,ground,reserve,sky:footprints(scale),add,settings,
+    roll:placementRandom(design.seed),left:()=>capacity-used};
   let standWidth=0;
   if (sites.course && design.roadside) {
     // A grandstand looks at its ground in steps of a few metres, so the free room round each has to reach halfway to the next.
@@ -353,15 +364,47 @@ export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:Mo
   }
   runoffs(sites,reserve);
   if (sites.sockets && design.roadside) {
-    // On memory-constrained views leave at least three quarters for objects beyond the verges.
-    const room=Math.ceil(capacity/(density ? 4 : 1));
     const foot:Sample=opened ? (x,z,soil)=>built.free(x,z,RAIL_ROOM) ? ground(x,z,soil) : null : ground;
     streetEquipment({...scene,ground:foot},room,standWidth);
   }
-  if (!density) return items;
-  if (sea!==undefined) offshore({...scene,roll:placementRandom(design.seed+79)},sea,floor);
-  if (bay) moorings(scene,bay,floor);
+  if (!passes.length) return {items,ranks};
   if (worlds[world].structures.type==="city" && sites.course) overpasses(sites.course,reserve);
-  populate(scene,sea);
-  return items;
+  for (const pass of passes) {
+    if (scene.left()<=0) break;
+    const {density,seed}=pass;
+    const group={...scene,design:{...design,density,seed},roll:placementRandom(seed),
+      add:(p:Placement)=>add(p,false,pass)};
+    if (sea!==undefined) offshore({...group,roll:placementRandom(seed+79)},sea,floor);
+    if (bay) moorings(group,bay,floor);
+    populate(group,sea);
+  }
+  return {items,ranks};
+}
+
+/** Cache one set of plots for the current ground. Dragging a slider only filters
+ * the list once the extra plots above the original density have been planned. */
+export function sceneryPreview(sites:TerrainSites,mesh:Ground,bank:ModelSizes) {
+  let cached:({key:string;upper:number} & ReturnType<typeof plots>)|undefined;
+  return (design:FastDesign,capacity=Infinity)=>{
+    const {world,seed,roadside,density,layerDensity,hidden}=design,base=densityBase(design);
+    const levels=new Map<DesignLayer,number>();
+    for (const layer of designLayers(world).scenery) levels.set(layer,layerDensity?.[layer] ?? density);
+    const highest=Math.max(0,...levels.values());
+    const upper=highest>base ? DESIGN_LIMITS.density[1] : highest ? base : 0;
+    // Leave three quarters for objects beyond the verges even if only one group is pinned.
+    const room=Math.ceil(capacity/(density || layerDensity || design.densityBase ? 4 : 1));
+    const key=JSON.stringify([world,seed,roadside,capacity,room,base]);
+    if (cached?.key!==key || cached.upper<upper) {
+      cached=undefined;
+      cached={key,upper,...plots(sites,mesh,bank,design,capacity,room,base,upper)};
+    }
+    const {items,ranks}=cached;
+    if (!hidden && !layerDensity && density===cached.upper) return items;
+    return items.filter(({layer},i)=>!layer || !hidden?.includes(layer) && ranks[i]<(levels.get(layer) ?? 0));
+  };
+}
+
+/** Use the same reservations and selection for a one-off export as in the preview. Pure. */
+export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:ModelSizes,capacity=Infinity) {
+  return sceneryPreview(sites,mesh,bank)(design,capacity);
 }

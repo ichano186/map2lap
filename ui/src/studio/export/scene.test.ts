@@ -507,3 +507,19 @@ test("the market crossings on a kept route have identical road frames in the AC 
   }
   expect(ac.guardLinks.length).toBeGreaterThan(0);
 });
+
+test("individual scenery densities select the same models, transforms and shadows for AC and Blender",()=>{
+  const models:Kit["models"]={};
+  for (const key of worldModels("alpine")) models[key]={size:[5,8,4],bottom:-2,parts:[]};
+  const fastDesign={world:"alpine" as const,seed:1,density:0,roadside:false,layerDensity:{vegetation:150}};
+  const layout={...plan,fastDesign};
+  const ac=trackScene(layout,{...kit,models},2),blender=trackScene(layout,{...kit,models},2,"glb");
+  const placed=(scene:typeof ac)=>scene.meshes.filter(m=>m.matrices).map(m=>[m.name,m.matrices]);
+  expect(ac.count).toBeGreaterThan(100);
+  expect(placed(ac)).toEqual(placed(blender));
+  expect(ac.shadows).toEqual(blender.shadows);
+  const hidden=trackScene({...layout,fastDesign:{...fastDesign,hidden:["vegetation"]}},{...kit,models},2);
+  expect(hidden.count).toBe(0);
+  expect(placed(hidden)).toEqual([]);
+  expect(hidden.shadows.pixels.some(Boolean)).toBe(false);
+});

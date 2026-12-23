@@ -5,7 +5,7 @@ import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} fr
 import {worlds} from "../designCatalog";
 import {validEdges} from "./edges";
 import {GRADE} from "./grades";
-import {DESIGN_LIMITS,LAYER_NAMES} from "./fastDesign";
+import {DESIGN_LIMITS,LAYER_NAMES,SCENERY_NAMES} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {validStrokes} from "./brush/strokes";
 
@@ -91,6 +91,11 @@ export function validate(value: unknown): Layout {
   if (design !== undefined && (!design || !SONG_DESIGNS.some(label=>designKey(label)===design.world) ||
       !Number.isInteger(design.seed) || !valid(design.seed,...DESIGN_LIMITS.seed) ||
       !valid(design.density,...DESIGN_LIMITS.density) || typeof design.roadside!=="boolean")) throw invalid;
+  const overrides=design?.layerDensity;
+  if (overrides!==undefined && (!overrides || typeof overrides!=="object" || Array.isArray(overrides) ||
+      !Object.entries(overrides).every(([key,v])=>Object.hasOwn(SCENERY_NAMES,key) && valid(v,...DESIGN_LIMITS.density)))) throw invalid;
+  const base=design?.densityBase;
+  if (base!==undefined && (!valid(base,...DESIGN_LIMITS.density) || !base)) throw invalid;
   const generated=design?.generated;
   if (generated!==undefined && !validGenerated(generated)) throw invalid;
   const bank=design?.savedTerrains;
