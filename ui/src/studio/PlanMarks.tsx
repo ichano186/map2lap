@@ -1,7 +1,8 @@
 import {handlePair, type Vec} from "./curves";
 import {drawStroke} from "./drawing";
-import {cornerOf, trace, type Layout} from "./layout";
+import {cornerOf, crossSection, sectionAtPoint, trace, type Layout} from "./layout";
 import {MAX_NODES} from "./project";
+import {lean} from "./selectionInfo";
 import type {Studio} from "./useStudio";
 import styles from "./PlanMarks.module.css";
 
@@ -63,4 +64,15 @@ export function Points({model,view}: {model:Studio; view:Placing}) {
       <circle r={10} data-testid="studio-point" data-node={i} className={styles.hit}/>
     </g>;
   });
+}
+
+/** The higher edge of the selected section or point, with the banking there. */
+export function BankMark({model,view}: {model:Studio; view:Placing}) {
+  const {plan,surface,section,selectedNode:point} = model, rows = surface.parts[section]?.rows;
+  if (!rows?.length || surface.parts[section].gap) return null;
+  const {bank} = point>=0 ? sectionAtPoint(plan,point) : crossSection(plan,section,.5);
+  // The last point of a route is the end of its last section.
+  const row = point<0 ? rows[rows.length>>1] : point===section ? rows[0] : rows.at(-1)!;
+  const at = bank && view.place(bank>0 ? row.left : row.right,row.s);
+  return at ? <g transform={at} className={styles.bank} data-testid="studio-bank"><path d="M-7 0H7L0 -10Z"/><text x={11} y={0}>{lean(bank)}</text></g> : null;
 }

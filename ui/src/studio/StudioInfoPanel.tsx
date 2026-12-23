@@ -3,11 +3,11 @@ import {heightText} from "./heightMap";
 import {pointNumber} from "./layout";
 import {ROWS, selectionInfo} from "./selectionInfo";
 import {Icon} from "./StudioIcons";
-import {SelectionPanel} from "./SelectionPanel";
+import {Equipment, SelectionPanel} from "./SelectionPanel";
 import {metres, type Studio} from "./useStudio";
 import styles from "./StudioInfoPanel.module.css";
 
-/** The right panel. In Layout it changes the selection, in Design it only reads values out. */
+/** The right panel. In Layout it changes the selection. In Design it reads values out and holds the kerb and the barrier. */
 export function StudioInfoPanel(props: {model:Studio; collapse:()=>void}) {
   return props.model.design ? <Statistics {...props}/> : <SelectionPanel {...props}/>;
 }
@@ -34,13 +34,14 @@ function Statistics({model,collapse}: {model:Studio; collapse:()=>void}) {
         {rows.map(([label,value])=><div key={label} className={styles.pair}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
     </section>
+    {model.workspace==="design" && <Equipment model={model}/>}
     <section className={styles.section} aria-label="Track statistics">
       <h3>Track</h3>
       <dl className={styles.stats}>
         <dt>Length</dt><dd>{metres(surface.parts.reduce((sum,{gap,rows})=>gap ? sum : sum+rows.at(-1)!.s-rows[0].s,0))}</dd>
         <dt>Points</dt><dd>{pointNumber(plan,plan.nodes.length)-1}</dd>
         <dt>Sections</dt><dd>{road.sections.length-model.missing.length}</dd>
-        <dt>Width</dt><dd>{format(narrow)}{wide!==narrow && "–"+format(wide)} m</dd>
+        <dt>Width</dt><dd>{format(narrow)}{format(wide)!==format(narrow) && "–"+format(wide)} m</dd>
       </dl>
     </section>
     <section className={styles.section} aria-label="Elevation statistics">

@@ -16,8 +16,8 @@ export const gradeText = (grade: number) => {
   const text = Math.abs(grade*100).toFixed(1)+"%";
   return text === "0.0%" ? text : (grade > 0 ? "+" : "-")+text;
 };
-/** How far the road leans and which side is higher. Pure. */
-export const lean = (bank: number) => Number(Math.abs(bank).toFixed(2))+"°"+(bank ? bank > 0 ? " left up" : " right up" : "");
+/** How far the road leans. Above zero the left side is higher in driving direction, below zero the right one. Pure. */
+export const lean = (bank: number) => { const text = Number(Math.abs(bank).toFixed(2)); return (!text ? "" : bank > 0 ? "+" : "-")+text+"°"; };
 const turnText = (turn: number) => {
   const size = Math.round(Math.abs(turn));
   return size+"°"+(size ? turn > 0 ? " right" : " left" : "");

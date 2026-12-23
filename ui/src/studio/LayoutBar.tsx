@@ -1,6 +1,5 @@
 import {useRef} from "react";
 import {ToolAction, ToolOptions, ToolValue} from "../editor/tools/ToolOptions";
-import {bridgeOver, crossings} from "./bridges";
 import {cornerInfo, CORNER_RADIUS, setCornerRadius} from "./corners";
 import {clamp, curveAt} from "./curves";
 import {EDGE_WIDTH, type Sides} from "./edges";
@@ -47,25 +46,24 @@ export function turned(plan:Layout, at:{point:number; section:number; edges?:Sid
 const MergeAction = ({model}: {model:Studio}) => <ToolAction label="Merge" shortcut="J" disabled={!model.canMerge} onClick={model.join}
   hint="Join the two sections that meet here into one, or close a gap (J)"/>;
 
-/** The road passes over itself here. A bridge or a tunnel solves that once both levels are far enough apart. */
-function useCrossing({plan,road,surface,issues,active,change,select}: Studio, i:number) {
+/** The road passes over itself here. A bridge or a tunnel solves that, and brings the height that is missing. */
+function useCrossing({issues,active,solve}: Studio, i:number) {
   const issue = issues.find(p=>p.kind==="crossing" && (p.section===i || p.other===i));
   const crossing = issue?.kind==="crossing" ? issue : undefined;
   const short = crossing && crossing.missing>.01 ? Math.ceil(crossing.missing*10-1e-6)/10+" m" : null;
-  const build = (structure:Structure) => {
-    const found = crossings(surface).find(c=>c.upper.section===crossing!.section && c.upper.t===crossing!.t);
-    const done = found && bridgeOver(plan,found,road,structure);
-    if (done && change(done.plan)) select({section:done.section,t:.5});
-  };
-  useShortcuts(active,{b:!!crossing && !crossing.bridged && !short && (()=>build("bridge"))});
+  const build = (structure:Structure) => solve(c=>c.upper.section===crossing!.section && c.upper.t===crossing!.t,structure);
+  const repair = () => build(crossing!.buried ? "tunnel" : "bridge");
+  useShortcuts(active,{b:!!crossing && (crossing.bridged ? repair : ()=>build("bridge"))});
   if (!crossing) return null;
   return <span className={styles.group}>
     <span className={styles.warning} title="A bridge needs 5.7 m between the two road surfaces and a tunnel 6.5 m, more where the road is banked">
-      {crossing.buried ? "Tunnel "+short+" too high" : crossing.bridged ? "Bridge "+short+" too low" : short ? "Crosses itself · "+short+" more height for a bridge" : "Crosses itself"}</span>
-    {!crossing.bridged && !short && <button type="button" className={styles.fix} title="Put the upper road on a bridge (B)" onClick={()=>build("bridge")}>
-      Make bridge<Key>B</Key></button>}
-    {!crossing.bridged && crossing.depth<=.01 && <button type="button" className={styles.fix} title="Put the lower road in a tunnel"
-      onClick={()=>build("tunnel")}>Make tunnel</button>}
+      {crossing.buried ? "Tunnel "+short+" too high" : crossing.bridged ? "Bridge "+short+" too low" : "Crosses itself"}</span>
+    {crossing.bridged ? <button type="button" className={styles.fix} title="Change its height by what is missing (B)" onClick={repair}>
+      {crossing.buried ? "Lower it" : "Raise it"}<Key>B</Key></button> : <>
+      <button type="button" className={styles.fix} title="Lead the upper road over the other one, as high as it takes (B)" onClick={()=>build("bridge")}>
+        Make bridge<Key>B</Key></button>
+      <button type="button" className={styles.fix} title="Lead the lower road below the other one, as deep as it takes"
+        onClick={()=>build("tunnel")}>Make tunnel</button></>}
   </span>;
 }
 

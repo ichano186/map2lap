@@ -3,7 +3,7 @@ import {curveAt, distance, dot, minus, mul, nearest, plus, point, right, section
 import {drawStroke, type Camera} from "./drawing";
 import {pull} from "./bends";
 import {erasePoint} from "./cut";
-import {add, dragHandle, movePoint, translate, type Layout} from "./layout";
+import {add, closable, dragHandle, movePoint, setClosed, translate, type Layout} from "./layout";
 import type {Side} from "./edges";
 import {edgeShoulder, edgeWidth, setEdgeWidth, setShoulder} from "./roadEdges";
 import {useBrushGesture, type BrushPress} from "./brush/useBrushGesture";
@@ -104,7 +104,7 @@ export function usePlanGesture(model: Studio, space: Space) {
       const {pull} = (e.target as SVGElement).dataset;
       const press = pull ? painter.pull(e,pull as "from" | "to" | "rim") : tool === "brush" ? painter.press(e) : null;
       if (press) return {action:{kind:"brush",press},h:press.h};
-      const stroke = at ? -1 : painter.tap(e), chosen: Tapped = stroke < 0 ? at : {stroke};
+      const stroke = at || model.workspace !== "design" ? -1 : painter.tap(e), chosen: Tapped = stroke < 0 ? at : {stroke};
       return {action:view && !chosen ? {kind:"pan",origin:view.camera} : {kind:"tap",at:chosen},h};
     }
     if (tool === "cut" && at && !(hit && plan.nodes[hit.i].gap)) {
@@ -194,8 +194,9 @@ export function usePlanGesture(model: Studio, space: Space) {
       // Past the horizon the last place holds.
       if (p) change(reshape(g,minus(p,g.start)),!finish);
       else if (finish) change(plan);
-    } else if (finish && tool === "points" && g.kind === "point" && !g.index && !plan.closed && plan.nodes.length >= 3) {
-      if (change({...plan,closed:true})) model.setTool("select");
+    } else if (finish && (tool === "points" || tool === "freehand") && g.kind === "point" && !g.index && closable(plan)) {
+      // While drawing, a click on the start closes the lap.
+      if (change(setClosed(plan,true))) model.setTool("select");
     }
   };
 

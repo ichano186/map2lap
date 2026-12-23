@@ -6,9 +6,11 @@ import {sectionAt} from "./curves";
 import {cut, drop, erasePoint, gaps, merge, mergeable} from "./cut";
 import type {Sides} from "./edges";
 import {edgeStrips} from "./roadEdges";
-import {holdLevel} from "./grades";
+import {holdLevel, over} from "./grades";
+import {crossings, type Crossing} from "./bridges";
+import {buildStructure, carry, setDeck} from "./decks";
 import {problems} from "./joints";
-import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type OpenedLand} from "./layout";
+import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type OpenedLand, type Structure} from "./layout";
 import {ribbon} from "./road";
 import {drawingOf,installedTrack} from "./import/files";
 import {ImportedTrack} from "./import/track";
@@ -67,6 +69,9 @@ export function saveFile(file:Blob,name:string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** The tabs of the left panel. */
+export type Workspace = "layout" | "design" | "fast";
+
 /** Browser-owned editing session. Geometry, history, undo and file I/O never wait for an API. */
 export function useStudio(active: boolean,controls:Controls) {
   const [initial] = useState(restore);
@@ -80,7 +85,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const [cursor, setCursor] = useState<number | null>(null);
   const [heightMode, setHeightMode] = useStored("map2lap.studio.elevation","on",["on","off"] as const);
   const [gridMode, setGridMode] = useStored("map2lap.studio.heightGrid","on",["on","off"] as const);
-  const [designMode,setDesignMode]=useState(false);
+  const [chosen,setWorkspace]=useState<Workspace>("layout");
   const [layoutView,setLayoutView]=useStored("map2lap.studio.view","3d",["3d","plan"] as const);
   const [design3D,setDesign3D]=useState(true);
   const [night,setNight]=useState(false);
@@ -101,7 +106,8 @@ export function useStudio(active: boolean,controls:Controls) {
   const strips = useMemo(() => edgeStrips(surface, plan.fastDesign), [surface, plan.fastDesign]);
   // The finished land under the drawing, and the same as soon as it is read. A generated landscape takes its place.
   const land=openedLand(plan), linked=land && imported?.owns(plan) ? imported : null;
-  const design=designMode && !!road.length;
+  // Design and Fast Design share one view of the finished land. Only Design paints on it.
+  const workspace=road.length ? chosen : "layout", design=workspace!=="layout";
   const preview3D=design ? design3D : layoutView==="3d";
   const missing = useMemo(() => gaps(shape), [shape]);
   const setPreview3D=(on:boolean)=>design ? setDesign3D(on) : setLayoutView(on ? "3d" : "plan");
@@ -111,10 +117,13 @@ export function useStudio(active: boolean,controls:Controls) {
   const showGrid=gridMode==="on" && !showTerrain;
   const toggleHeights=()=>design ? setDesignHeights(!designHeights) : setHeightMode(showHeights ? "off" : "on");
   const toggleGrid=()=>setGridMode(showGrid ? "off" : "on");
-  const switchMode=(toDesign:boolean)=>{
-    setDesignMode(toDesign);
+  const switchMode=(next:Workspace)=>{
+    setWorkspace(next);
     setCursor(null);
-    if (toDesign) {
+    if (design && next!=="layout") {
+      setTool("select");
+      select(s=>s && "stroke" in s ? null : s);
+    } else if (next!=="layout") {
       select(null);
       setTerrainVisible(true);
       setDesign3D(true);
@@ -177,7 +186,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const replace = (value: Layout) => {
     clearSelection();
     setTool(restingTool(value));
-    setDesignMode(false);
+    setWorkspace("layout");
     setTerrainVisible(!!(value.terrain || value.fastDesign));
     change(value);
     fitView();
@@ -276,6 +285,36 @@ export function useStudio(active: boolean,controls:Controls) {
     if (Math.abs(held-h) > .001) notice("Held at "+Number(held.toFixed(1))+" m","Higher or lower would be steeper than "+plan.maxGrade+"%.");
     return setLevel(plan,i,t,held);
   };
+  // Without a locked grade, ramps steeper than this in percent are worth a word. The road there has little room.
+  const STEEP = 12;
+  const short = () => notice("No room for ramps","The road passes too close by. Move it further away or give the other one a new height.");
+  const reached = (grade:number) => {
+    if (over(grade,plan.maxGrade ?? STEEP)) notice("Steep ramps of "+(grade*100).toFixed(0)+"%","There is little road between this place and the next crossing.");
+  };
+  /** Put a section on a bridge or in a tunnel, over or under the road that it crosses. */
+  const build = (i:number, structure:Structure) => {
+    const done = buildStructure(plan,crossings(surface),i,structure);
+    if (!change(done.plan)) return;
+    select({section:done.section,t:.5});
+    if (done.tight) short(); else reached(done.grade);
+  };
+  /** Solve one crossing: the upper road goes over, or the lower one below. Where both are level it is the selected one. */
+  const solve = (is:(crossing:Crossing)=>boolean, structure:Structure) => {
+    const all = crossings(surface), found = all.find(is);
+    if (!found) return;
+    const {upper,lower,gap} = found, picked = gap<.5 ? [upper,lower].find(p=>p.section===section) : undefined;
+    const done = carry(plan,all,picked ?? (structure==="bridge" ? upper : lower),structure);
+    if (!done) return short();
+    if (!change(done.plan)) return;
+    select({section:done.section,t:.5});
+    reached(done.grade);
+  };
+  /** Change the height, the slope or the ramps of the bridge or tunnel at a section. */
+  const reshapeDeck = (i:number, value:Parameters<typeof setDeck>[3]) => {
+    const done = setDeck(plan,crossings(surface),i,value);
+    if (!done) return short();
+    if (change(done.plan)) reached(value.ramps ? Math.min(done.grade,STEEP/100) : done.grade);
+  };
   /** Select the road at a distance from the start and point at the spot. */
   const show = (s: number) => {
     const {i,t} = sectionAt(road,s);
@@ -311,8 +350,8 @@ export function useStudio(active: boolean,controls:Controls) {
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
   return {imported:linked, land, reading, onLand, openTrack, brush, plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
-    design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
+    design, workspace, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
-    canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, show, closed:isLap(plan)};
+    canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, show, closed:isLap(plan)};
 }
 export type Studio = ReturnType<typeof useStudio>;

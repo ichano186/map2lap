@@ -1,8 +1,8 @@
 import {expect, test} from "bun:test";
-import {flatten, holdLevel, isSteep, steepest} from "./grades";
+import {flatten, holdClimb, holdLevel, isSteep, moveHeights, steepest} from "./grades";
 import {add, blank, trace, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
-import {decode} from "./project";
+import {decode, validate} from "./project";
 import {ribbon} from "./road";
 
 const route=(...xs:number[]):Layout=>add(blank(),xs.map(x=>({x,y:0})));
@@ -83,4 +83,30 @@ test("the steepest place of the road is found, but never in a gap",()=>{
 test("the limit is part of the layout file",()=>{
   expect(decode(JSON.stringify({...route(0,200),maxGrade:12})).maxGrade).toBe(12);
   for (const maxGrade of [0,-3,200,"8",null]) expect(()=>decode(JSON.stringify({...route(0,200),maxGrade}))).toThrow();
+});
+
+test("the whole curve rises, or gets a steady climb on top of its hills", () => {
+  const drawn = [[0,0],[1,20],[2,5]].reduce((p, [i, h]) => setLevel(p, i, 0, h), add(blank(), [0,200,400,600].map(x => ({x, y: 0}))));
+  const rows = Array.from({length: 301}, (_, i) => [i*2, 0, 300+8*Math.sin(i/20), i*2, 7, 0] as const);
+  const opened: Layout = {...blank(), nextId: 3, nodes: [{id:1,x:0,y:0,curve:{kind:"band",rows}}, {id:2,x:600,y:0,curve:{kind:"auto"}}], levels: [{node:1,t:.5,h:302}]};
+  for (const plan of [drawn, opened]) {
+    const road = trace(plan), was = profile(plan, road), up = moveHeights(plan, road, 12, 12), climb = moveHeights(plan, road, 0, 18);
+    const raised = profile(up, trace(up)), tilted = profile(climb, trace(climb));
+    for (let s = 0; s <= 600; s += 20) expect(raised.at(s).height).toBeCloseTo(was.at(s).height+12, 6);
+    for (const {s, h} of was.keys) expect(tilted.at(s).height).toBeCloseTo(h+18*s/600, 6);
+    if (plan === opened) for (let s = 0; s <= 600; s += 20) expect(tilted.at(s).height).toBeCloseTo(was.at(s).height+18*s/600, 1);
+    expect(tilted.at(600).height).toBeCloseTo(was.at(600).height+18, 6);
+    expect(validate(climb)).toBe(climb);
+  }
+});
+
+test("a locked grade holds the climb of the whole curve", () => {
+  const plan = {...setLevel(setLevel(add(blank(), [0,200,400,600].map(x => ({x, y: 0}))), 0, 0, 0), 1, 0, 10), maxGrade: 10}, road = trace(plan);
+  const held = holdClimb(plan, road, 0, 90);
+  expect(held).toBeGreaterThan(5);
+  expect(held).toBeLessThan(90);
+  const {spans} = profile(moveHeights(plan, road, 0, held), road);
+  expect(isSteep({spans}, 10)).toBe(false);
+  expect(holdClimb(plan, road, 0, 3)).toBe(3);
+  expect(holdClimb({...plan, maxGrade: undefined}, road, 0, 90)).toBe(90);
 });

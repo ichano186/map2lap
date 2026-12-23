@@ -387,6 +387,9 @@ export function setClosed(plan: Layout, closed: boolean): Layout {
   return met ? {...plan, closed, nodes: nodes.slice(0, -1), levels: plan.levels.filter(k => k.node !== last.id)} : {...plan, closed};
 }
 
+/** Whether the open road has enough of a course to lead back to its start. Pure. */
+export const closable = (plan: Layout) => !plan.closed && isLap({...plan, closed: true});
+
 /** Rotate the lap ordering, leaving all section IDs in place. Pure. */
 export function setStart(plan: Layout, i: number) {
   if (!isLap(plan) || !i) return plan;

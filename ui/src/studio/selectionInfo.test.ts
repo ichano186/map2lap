@@ -18,7 +18,7 @@ test("a section lists its size, place, bend, heights and grades",()=>{
   let plan=patchSection(plan3(),1,{width:8,bank:-3});
   plan=setLevel(setLevel(plan,1,0,0),2,0,4);
   expect(info(plan,{section:1})).toMatchObject({title:"Section 2 / 3",Length:"100 m",Position:"100 m – 200 m",Radius:"Straight",Turn:"0°",
-    Height:"0 m → 4 m",Width:"8 m",Bank:"3° right up"});
+    Height:"0 m → 4 m",Width:"8 m",Bank:"-3°"});
   expect(info(plan,{section:1})["Max climb"]).toMatch(/^\+\d+\.\d%$/);
   expect(info(plan,{section:1})["Max descent"]).toBe("0.0%");
   const arc=info(applyCurve(plan,1,{kind:"arc",sweep:-90}),{section:1});

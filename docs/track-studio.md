@@ -1,7 +1,7 @@
 # Track Studio layouts
 
-The Track Studio tab of New Track owns a browser-local drawing. The Map2Lap tab keeps its map pins independently.
-Layout and Design share one editable project. The [Editor](editor.md) works on installed tracks. Studio builds the road, terrain,
+Track Studio is a workspace of its own in the left navigation, below the Editor. It owns a browser-local drawing. The map pins of New track are independent of it.
+Layout, Design and Fast Design share one editable project. The [Editor](editor.md) works on installed tracks. Studio builds the road, terrain,
 scenery and export files locally. The editable layout recipe remains the source for further changes.
 
 ## Project and undo
@@ -25,15 +25,15 @@ sends the finished ZIP to the local app so it can write to the game's tracks dir
 
 ## Layout tools
 
-The left panel holds the tools, the right one everything about the selection. **Draw** has the tools Select, Move, Points, Freehand
-and Cut beside the actions Merge and Delete. Groups always keep their place. What does not fit the selection is switched off, never hidden.
+The left panel holds the tools, the right one everything about the selection. **Draw** has the tools Points and
+Freehand, **Edit** the tools Select, Move and Cut beside the actions Merge and Delete. Groups always keep their place. What does not fit the selection is switched off, never hidden.
 `LayoutBar.tsx` repeats sizes, repairs and quick actions for the current selection at the bottom middle of both views.
 `useShortcuts.ts` gives each control its key, which the button names. `useShapeKeys.ts` holds the number keys for the shapes, so they
 work with the right panel closed too. As in the Editor, the wheel turns the values of the bar
 while Shift, Ctrl or Alt is held: length or radius, width and banking. Ctrl and Alt together turn the runoff of the side chosen in
 **Road edges**. One turn is one undo step.
 **Select** is the resting tool as soon as a road exists: a click on empty ground clears the selection and a drag moves the plan. Only
-**Points** and **Freehand** draw. A section's width and banking set both of its ends, so its neighbours taper to their own values.
+**Points** and **Freehand** draw, and with either a click on the start closes the circuit, as **Close circuit** does. A section's width and banking set both of its ends, so its neighbours taper to their own values.
 
 - **Cut** divides a section at the click and selects the piece between the last two cuts. The road keeps its shape.
 - **Delete** takes the selected section out. In the middle of a route a gap stays, at an end the route gets shorter, and a lap opens
@@ -55,9 +55,9 @@ takes its press before the camera controls see it. The left button never moves t
 
 The Studio starts in 3D. `StudioViewBar.tsx` above the view chooses 3D or 2D and switches heights, terrain, height grid and night
 preview. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
-The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Shape** and
-**Road edges**, each at the same place for a section, a point and no selection. Without a selection the values at the top are those of the
-whole track. In Design `StudioInfoPanel.tsx` only reads values out, and a click on its **Max grade** selects the steepest place.
+The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Structure**,
+**Shape**, the side chosen in **Road edges**, and its **Shoulder** and **Runoff**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
+whole track. In Design `StudioInfoPanel.tsx` reads values out and holds **Kerb & barrier** of the section clicked there. A click on its **Max grade** selects the steepest place.
 `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A selected height mark has its field above the elevation graph.
 
 **Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
@@ -65,6 +65,10 @@ whole track. In Design `StudioInfoPanel.tsx` only reads values out, and a click 
 height over distance. A mark that is dragged, typed or added stops at the limit. A place that is too steep already may get gentler
 but not steeper. Shortening the road is never blocked. Steep places show red in the graph, and **Flatten** lowers peaks and raises
 dips by the same amount until all of them fit. The start keeps its height.
+
+**Whole curve** above the graph turns a drag from one mark to the whole track. It rises as one, and the first or last point of a route
+gives all of it a steady climb while the other end stays. Its hills keep their shape, as the climb is added to them. An opened road
+gets the change in the heights of its rows (`moveHeights`), since a mark only changes the road near it. The locked grade holds here too.
 
 ## Geometry
 
@@ -99,7 +103,7 @@ dips by the same amount until all of them fit. The start keeps its height.
   The profile wraps across the timing line with matching grade. Resetting elevation sets all authored heights to zero
   in one undo step, preserving the positions of the height keys, the timing line and banking.
 - `road.ts` calculates both edges and the 3D centreline length. Positive banking raises the left edge in driving
-  direction. The plan, terrain, height grid and 3D picking share the guide rows, including height keys and grade
+  direction, and the views mark the higher edge of the selection. The plan, terrain, height grid and 3D picking share the guide rows, including height keys and grade
   extrema. Geometry, picking samples, camera state and undo history stay out of the file.
 - `pavement.ts` samples 16 strips across the asphalt. The longitudinal pitch is 25 cm, reduced to 10 cm
   at crests, dips and changes of grade or cross slope of at least one percentage point in ten metres.
@@ -156,13 +160,20 @@ stroke covers an earlier one.
 
 ## Bridges and tunnels
 
-A section lies on the ground, on a bridge or in a tunnel (`structure` on its first point). **Ground**, **Bridge** and **Tunnel** under **Road** switch
+A section lies on the ground, on a bridge or in a tunnel (`structure` on its first point). **Ground**, **Bridge** and **Tunnel** under **Structure** switch
 it, and Cut makes a shorter one.
 
 - `bridges.ts` finds the places where the centre line passes over itself. The upper road needs 5.7 m above the lower one: 1.2 m of
-  deck and 4.5 m of headroom, plus the tilt of both roads. **Make bridge** in the bar cuts out the stretch over the lower road, its
-  verges and the bank below, and never changes a height. While height is missing the bar names the metres. From 6.5 m on
-  **Make tunnel** puts the lower road in a tunnel instead: 6 m of tube and half a metre of ground.
+  deck and 4.5 m of headroom, plus the tilt of both roads. A tunnel needs 6.5 m: 6 m of tube and half a metre of ground.
+- `decks.ts` brings the height that is missing. **Bridge** leads the selected section over the road that it crosses, **Tunnel** below
+  it. Only that road moves, by no more than it takes, and its ramps end before the other pass. A long section is cut to the stretch
+  over the other road, its verges and bank. A piece already cut to about that size keeps its ends. **Make bridge** in the bar moves
+  the upper road and **Make tunnel** the lower one, or the selected one where both are level.
+- Ramps take 8 %, or the locked grade. They get steeper where the road between two crossings is short, and where the road climbs by itself:
+  there a ramp adds up to 4 % to it. Without 15 m of room for
+  them the section changes without its heights, and a notice says so.
+- **Height**, **Slope** and **Ramps** under **Structure** change the middle, the climb from end to end and the steepest place of both
+  ramps. They replace the height marks on the bridge and its ramps. All other marks stay.
 - `terrainField.ts` gives two sets of edges. The whole road (`nearest`) keeps trees and houses away. The road on the ground
   (`road`, `outside`) shapes the terrain and is capped at both ends of a bridge as at the end of a route.
 - `terrain.ts` holds the ground 5.7 m below the deck, rising at 1:2 beside it. Next to a road on the ground it falls no faster than
@@ -205,6 +216,10 @@ landscape beneath the drawing with five-metre contours.
   keeps the latest pending edit while the worker is busy and owns the WebGL geometry and materials.
 
 ## Fast Design
+
+Its own tab beside Design holds the song world, the terrain source, the density and the switches of its groups. Design keeps the runoff
+brush and the terrain controls, also those of a generated landscape. Both tabs show the same view, and only Design paints on it
+(`workspace` in `useStudio.ts`).
 
 A version 1 layout may have a `fastDesign` with a song world, scenery density in percent, a variation seed,
 the roadside switch and an optional `hidden` list. Older layouts show all groups. The selection participates in

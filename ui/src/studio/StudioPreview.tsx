@@ -5,7 +5,7 @@ import type {Camera} from "./drawing";
 import type {DesignLayer} from "./fastDesign";
 import {EdgeGrips} from "./EdgeBands";
 import {PreviewHeights} from "./PlanHeights";
-import {Handles, Points, Sketch, type Placing} from "./PlanMarks";
+import {BankMark, Handles, Points, Sketch, type Placing} from "./PlanMarks";
 import {BrushMarks} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {useCameraKeys} from "./useCameraKeys";
@@ -79,6 +79,7 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
       {gestures.ink && <Sketch plan={plan} ink={gestures.ink} smoothing={model.smoothing} view={view}/>}
       <Handles model={model} view={view}/>
       <Points model={model} view={view}/>
+      <BankMark model={model} view={view}/>
     </svg>}
     {on && design && <svg className={styles.marks}>
       <BrushMarks land={p=>scene.current?.landHeight(p) ?? null} surface={model.surface} brush={model.brush} ghost={gestures.ghost} trail={points=>text(points.map(p=>shown(p,p.h)))}

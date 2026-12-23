@@ -1,32 +1,32 @@
 // New track: pins, route, stops, search, track codes, area, circuit.
 import {button, card, centre, clickMap, dragMouse, expect, handles, mapPoint, pins, test} from "./fixtures";
 
-test("New track switches between the map draft and Track Studio", async ({page}) => {
+test("the map draft of New track stays while Track Studio is open", async ({page}) => {
   await page.goto("/");
-  const tabs = page.getByRole("tablist", {name: "New track"});
-  const map = tabs.getByRole("tab", {name: "Map2Lap"});
-  const studio = tabs.getByRole("tab", {name: "Track Studio"});
-  await expect(map).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByTestId("workspace-panel").getByRole("tab")).toHaveCount(0);
   await page.getByTestId("track-name").fill("Harbour loop");
   await clickMap(page, .3, .3);
   await clickMap(page, .6, .6);
   await expect(page.getByTestId("build-action")).toBeEnabled();
   const first = await centre(pins(page).first());
-  await studio.click();
-  const canvas = page.getByRole("tabpanel", {name: "Track Studio"});
+  await page.getByTestId("nav-studio").click();
+  const canvas = page.getByRole("region", {name: "Track Studio"});
   await expect(canvas).toBeVisible();
   await expect(canvas.getByTestId("studio-marks")).toBeVisible();
   await expect(page.locator(".leaflet-container")).toBeHidden();
   for (const id of ["track-name", "map-hint", "track-details", "build-action"]) {
     await expect(page.getByTestId(id)).toBeHidden();
   }
-  await studio.press("ArrowLeft");
-  await expect(map).toBeFocused();
-  await expect(page.getByRole("tabpanel", {name: "Map2Lap"})).toBeVisible();
+  await page.getByTestId("nav-new-track").click();
+  await expect(page.locator(".leaflet-container")).toBeVisible();
   await expect(page.getByTestId("track-name")).toHaveValue("Harbour loop");
   await expect(pins(page)).toHaveCount(2);
   await expect.poll(async () => Math.abs((await centre(pins(page).first())).x - first.x)).toBeLessThan(2);
   await expect(page.getByTestId("build-action")).toBeEnabled();
+  // A reload stays in Track Studio.
+  await page.getByTestId("nav-studio").click();
+  await page.reload();
+  await expect(canvas.getByTestId("studio-marks")).toBeVisible();
 });
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {

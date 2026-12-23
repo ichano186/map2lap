@@ -11,6 +11,9 @@
 .node[data-end=Finish] { color: var(--error); }
 .node text { font-size: 12px; font-weight: 650; paint-order: stroke; stroke-width: 5; stroke-linejoin: round;
   stroke: var(--bg); fill: currentColor; }
+.bank { pointer-events: none; }
+.bank path { fill: var(--accent); stroke: var(--bg); stroke-width: 1.5; paint-order: stroke; }
+.bank text { font-size: 12px; font-weight: 650; paint-order: stroke; stroke: var(--bg); stroke-width: 5; stroke-linejoin: round; fill: var(--accent); }
 .anchor { fill: var(--panel); stroke: currentColor; stroke-width: 2.7; }
 .node[data-end] .anchor { fill: currentColor; stroke: var(--panel); stroke-width: 2; }
 .halo { stroke: currentColor; stroke-width: 1.7; fill: var(--panel); fill-opacity: .6; }

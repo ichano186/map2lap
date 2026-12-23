@@ -5,8 +5,8 @@
 .title, .row { display: flex; align-items: center; gap: 6px; }
 .title h2 { margin: 0 auto 0 0; font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
 .block h3 { margin: 0; font-size: 15px; font-weight: 650; }
-.panel button { cursor: pointer; }
-.panel button:disabled { cursor: default; }
+.panel button, .block button { cursor: pointer; }
+.panel button:disabled, .block button:disabled { cursor: default; }
 .icon { width: 31px; height: 31px; display: grid; place-items: center; padding: 0; flex: none; background: var(--raised); color: var(--text);
   border: 1px solid var(--line); border-radius: 8px; }
 .icon:hover:enabled { color: var(--accent); border-color: var(--accent); }
@@ -17,13 +17,16 @@
 .tiles dd { margin: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; }
 .hint { margin: 0; min-height: 84px; color: var(--muted); line-height: 1.48; }
 .block { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 9px; }
-.panel fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
-.panel .fields { display: flex; flex-direction: column; gap: 8px; }
-.panel .shape { min-height: 128px; }
+.block fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.block .fields { display: flex; flex-direction: column; gap: 8px; }
+.block .shape { min-height: 128px; }
 .fields:disabled > *, .fields:enabled fieldset:disabled, .fields:enabled button:disabled { opacity: .45; }
 .fields:enabled fieldset:disabled button { opacity: 1; }
 .name { flex: 0 0 60px; }
 .row > button:first-of-type { margin-left: auto; }
+/* The road seen in driving direction, over a level line. */
+.tilt { width: 44px; height: 24px; margin-left: auto; fill: none; stroke: var(--accent); stroke-width: 2.4; stroke-linecap: round; }
+.tilt path:first-child { stroke: var(--line); stroke-width: 1.4; }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; flex: 1; }
 .thirds { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
 .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 14px; }
@@ -43,5 +46,3 @@
 .switch button[aria-pressed=true] { color: var(--accent); }
 .note { margin: 0; font-size: 12px; color: var(--muted); }
 .note[data-tight=true] { color: var(--error); }
-.made { display: flex; padding: 0 0 4px 66px; margin-top: -2px; }
-.made .switch { flex: 1; }

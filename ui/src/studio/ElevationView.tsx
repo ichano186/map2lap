@@ -2,7 +2,7 @@ import {heightText} from "./heightMap";
 import {useEffect, useRef, useState, type PointerEvent} from "react";
 import {clamp, sectionAt, type Vec} from "./curves";
 import {tickStep} from "./drawing";
-import {flatten, GRADE, GRADE_START, holdLevel, isSteep, over} from "./grades";
+import {flatten, GRADE, GRADE_START, holdClimb, holdLevel, isSteep, moveHeights, over} from "./grades";
 import type {Layout} from "./layout";
 import {dropLevel, setLevel, type HeightKey} from "./profile";
 import {NumberBox} from "./StudioFields";
@@ -23,7 +23,8 @@ function range(keys: HeightKey[],real=false) {
   return {min:Math.floor(low/step)*step, max:Math.ceil(high/step)*step, step};
 }
 
-function Chart({model}: {model: Studio}) {
+/** whole: a drag moves the whole curve instead of one mark. */
+function Chart({model,whole}: {model: Studio; whole:boolean}) {
   const host = useRef<HTMLDivElement>(null);
   const {width,height} = useSize(host);
   const {plan,road,elevation,change,select,setCursor,level,section} = model;
@@ -40,11 +41,20 @@ function Chart({model}: {model: Studio}) {
   const toS = (p:Vec) => clamp((p.x-left)/w,0,1)*road.length;
   const selected = (key:HeightKey) => key.node===level?.node && key.t===level.t;
 
+  /** Raise the whole curve. The first or last point of a route gives all of it a steady climb, while the other end stays. */
+  const pull = ({base,start,key}:Drag, p:Vec, finish:boolean) => {
+    const by = Math.round((start.y-p.y)*(max-min)/h*10)/10, end = model.closed ? null : key?.s===0 ? "start" : key?.s===road.length ? "end" : null;
+    if (finish) { drag.current=null; setFrozen(null); }
+    if (!by) { change(base,!finish); return; }
+    const held = end ? holdClimb(base,road,0,by,end==="start") : by;
+    change(moveHeights(base,road,end==="end" ? 0 : held,end==="start" ? 0 : held),!finish);
+  };
   const update = (e: ChartEvent, finish=false) => {
     if (!road.length) return;
     const g = drag.current, p = pixel(e,e.currentTarget);
     if (!g) { setCursor(toS(p)); return; }
     if (g.id!==e.pointerId) return;
+    if (whole) { pull(g,p,finish); return; }
     const {key,base,start} = g;
     const fixed = key && (key.s===0 || key.s===road.length);
     const s = fixed ? key.s : clamp(g.distance + (p.x-start.x)*road.length/w,0,road.length);
@@ -69,6 +79,7 @@ function Chart({model}: {model: Studio}) {
     drag.current = {id:e.pointerId,base:plan,start,key,distance:key?.s ?? toS(start)};
     e.currentTarget.setPointerCapture(e.pointerId);
     setFrozen({min,max,step});
+    if (whole) select(null);
     update(e);
   };
   const cancel = () => {
@@ -100,7 +111,7 @@ function Chart({model}: {model: Studio}) {
   const part = road.sections[section];
   return <div ref={host} className={styles.chart}>
     <svg data-testid="studio-elevation" aria-label="Elevation profile" className={styles.graph}
-      data-enabled={!!road.length} onPointerDown={begin} onPointerMove={e=>update(e)} onPointerUp={e=>update(e,true)}
+      data-enabled={!!road.length} data-whole={whole || undefined} onPointerDown={begin} onPointerMove={e=>update(e)} onPointerUp={e=>update(e,true)}
       onLostPointerCapture={cancel} onPointerCancel={cancel} onPointerLeave={()=>setCursor(null)}
       onContextMenu={e=>{
         e.preventDefault();
@@ -149,7 +160,7 @@ function Chart({model}: {model: Studio}) {
 }
 
 export function ElevationView({model}: {model:Studio}) {
-  const [open,setOpen] = useState(true);
+  const [open,setOpen] = useState(true), [whole,setWhole] = useState(false);
   const {road,elevation,plan,level} = model;
   const cursor = model.location ?? model.pointStation;
   const at = cursor===null ? null : elevation.at(cursor);
@@ -158,6 +169,7 @@ export function ElevationView({model}: {model:Studio}) {
     const levels = plan.levels.map(k=>({...k,h:0}));
     if (model.change({...plan,levels}) && level) model.select({level:{...level,h:0}});
   };
+  const wholeHint = "Drag the graph to raise or lower the whole track."+(model.closed ? "" : " Drag its first or last point to give all of it a steady climb");
   const heights = model.surface.parts.flatMap(part=>part.gap ? [] : part.rows.map(row=>row.h));
   // Marks only change the heights of an opened road, which has its hills between them.
   const banded = plan.nodes.some(p=>p.curve.kind==="band");
@@ -178,7 +190,7 @@ export function ElevationView({model}: {model:Studio}) {
         <Icon name={open ? "unfold" : "fold"} size={16}/>Elevation <span>(m)</span>
       </button>
       {at && cursor!==null ? <span className={styles.live}>{metres(cursor)} · {at.height.toFixed(1)} m · {(at.grade*100).toFixed(1)}%</span>
-        : <span className={styles.help} title="Click the graph to add height. Drag a mark to change it">{!road.length ? "Place two points to begin" :
+        : <span className={styles.help} title={whole ? wholeHint : "Click the graph to add height. Drag a mark to change it"}>{!road.length ? "Place two points to begin" :
           heightText(heights.length ? Math.min(...heights) : 0)+" to "+heightText(heights.length ? Math.max(...heights) : 0)+
           " · ↑ "+Math.round(elevation.ascent)+" ↓ "+Math.round(elevation.descent)+" m"}</span>}
       <fieldset className={styles.markBox} disabled={!level} title={level ? "The selected height mark" : "Click a mark in the graph to select it"}>
@@ -189,6 +201,8 @@ export function ElevationView({model}: {model:Studio}) {
         }}/>
         <button type="button" className={styles.reset} title="Remove height mark" aria-label="Remove height" onClick={model.erase}><Icon name="trash" size={14}/></button>
       </fieldset>
+      <button type="button" className={styles.reset} aria-label="Whole curve" aria-pressed={whole} disabled={!road.length} title={wholeHint} onClick={()=>setWhole(!whole)}>
+        <Icon name="lift" size={14}/><span className={styles.wide}>Whole curve</span></button>
       <div className={styles.limit} role="group" aria-label="Grade limit" data-on={locked}>
         <button type="button" aria-label="Lock the grade" aria-pressed={locked} onClick={lock}
           title={locked ? "Remove the grade limit" : "Do not let height marks make the road steeper than this"}>
@@ -205,6 +219,6 @@ export function ElevationView({model}: {model:Studio}) {
         <Icon name="cycle" size={14}/><span className={styles.wide}>Reset to </span>0 m
       </button>
     </div>
-    {open && <Chart model={model}/>}
+    {open && <Chart model={model} whole={whole}/>}
   </section>;
 }

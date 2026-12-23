@@ -5,7 +5,7 @@ import {curveAt, point, sectionAt, type Section, type Vec} from "./curves";
 import {fitCamera, tickStep, toWorld, zoomAt, type Size} from "./drawing";
 import {EdgeBands, EdgeGrips} from "./EdgeBands";
 import {HeightBands, HeightLabels} from "./PlanHeights";
-import {Handles, Points, Sketch, type Placing} from "./PlanMarks";
+import {BankMark, Handles, Points, Sketch, type Placing} from "./PlanMarks";
 import type {Ribbon} from "./road";
 import {BrushMarks, PaintedAreas} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
@@ -109,6 +109,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         {gestures.ink && <Sketch plan={plan} ink={gestures.ink} smoothing={model.smoothing} view={marks}/>}
         <Handles model={model} view={marks}/>
         <Points model={model} view={marks}/>
+        {!model.design && <BankMark model={model} view={marks}/>}
         {model.design && <BrushMarks surface={surface} brush={model.brush} ghost={gestures.ghost}
           trail={points=>points.map(coords).join(" ")} pin={p=>place(p,zoom)}/>}
         {marker && <circle data-testid="studio-location" transform={place(marker,zoom)} className={styles.cursor} r={5}/>}

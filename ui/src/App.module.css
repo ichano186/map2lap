@@ -4,12 +4,13 @@
 .workspaces { --row: 0; position: relative; display: grid; gap: var(--button-gap); }
 .workspaces[data-active=mine] { --row: 1; }
 .workspaces[data-active=edit] { --row: 2; }
-.workspaces[data-active=multiplayer] { --row: 3; }
-.workspaces[data-active=music] { --row: 4; }
-.workspaces[data-active=garage] { --row: 5; }
+.workspaces[data-active=studio] { --row: 3; }
+.workspaces[data-active=multiplayer] { --row: 4; }
+.workspaces[data-active=music] { --row: 5; }
+.workspaces[data-active=garage] { --row: 6; }
 /* The garage shares the available width between two tool panels and a single car. */
 body:has(.workspaces[data-active=garage]) { --workspace-width: clamp(284px, 21vw, 344px); }
-@media (max-height: 626px) {
+@media (max-height: 682px) {
   .rail { --button-gap: 4px; overflow-y: auto; }
   .rail .mark { margin-bottom: 4px; }
 }

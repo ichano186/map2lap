@@ -1,6 +1,7 @@
 import {expect, test} from "bun:test";
 import {bridgeOver, crossings, setStructure} from "./bridges";
 import {cut, drop} from "./cut";
+import {buildStructure, carry, deckValues, setDeck} from "./decks";
 import {problems} from "./joints";
 import {add, blank, dissolve, reverse, split, trace, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
@@ -173,4 +174,139 @@ test("every concrete face looks outwards, and the export carries the bridge with
   }
   expect(mesh("bridge_piers").collision).toBe(true);
   expect(mesh("bridge_shoulder_left").surface).toBe("road");
+});
+
+const crossed = (plan: Layout) => { const s = surfaceOf(plan); return problems(plan, s.road, s).filter(p => p.kind === "crossing"); };
+const heightOf = (plan: Layout) => { const road = trace(plan), {at} = profile(plan, road); return (s: number) => at(s).height; };
+/** A figure of eight as one lap, drawn on level ground. */
+const lap: Layout = {...add(blank(), [{x:-400,y:-150},{x:400,y:150},{x:520,y:0},{x:400,y:-150},{x:-400,y:150},{x:-520,y:0}]), closed: true};
+
+test("Bridge lifts the chosen road over the other one, and Tunnel leads it below", () => {
+  for (const plan of [eight(0), eight(3), eight(-4), lap]) for (const structure of ["bridge", "tunnel"] as const) {
+    const surface = surfaceOf(plan), all = crossings(surface), [found] = all, before = heightOf(plan);
+    for (const own of [found.upper, found.lower]) {
+      const other = own === found.upper ? found.lower : found.upper, done = carry(plan, all, own, structure)!;
+      const [now] = crossings(surfaceOf(done.plan)), mine = structure === "bridge" ? now.upper : now.lower;
+      expect(mine.s).toBeCloseTo(own.s, 0);
+      expect(now.missing).toBeLessThan(.01);
+      expect(now.missing).toBeGreaterThan(-.1);
+      expect(crossed(done.plan)).toEqual([]);
+      expect(surfaceOf(done.plan).parts[done.section][structure]).toBe(true);
+      // Only the changed road moves, and its ramps can be driven.
+      const after = heightOf(done.plan);
+      for (const d of [-8, 0, 8]) expect(after(other.s+d)).toBeCloseTo(before(other.s+d), 1);
+      if (plan === lap) expect(done.grade).toBeLessThan(.085);
+      expect(validate(done.plan)).toBe(done.plan);
+    }
+  }
+});
+
+test("a road with room enough keeps its heights, and a second press moves nothing", () => {
+  const plan = eight(8), all = crossings(surfaceOf(plan)), done = carry(plan, all, all[0].upper, "bridge")!;
+  expect(done.plan.levels).toEqual(plan.levels);
+  expect(surfaceOf(done.plan).parts.filter(p => p.bridge)).toHaveLength(1);
+  const once = carry(lap, crossings(surfaceOf(lap)), crossings(surfaceOf(lap))[0].upper, "bridge")!, now = crossings(surfaceOf(once.plan));
+  const again = carry(once.plan, now, now[0].upper, "bridge")!;
+  expect(again.plan).toEqual(once.plan);
+  // The same piece as a tunnel keeps its ends and only changes its height.
+  const below = carry(once.plan, now, now[0].upper, "tunnel")!;
+  expect(below.plan.nodes.map(n => n.id)).toEqual(once.plan.nodes.map(n => n.id));
+  expect(crossed(below.plan)).toEqual([]);
+});
+
+test("height marks in the way give way, those beyond the ramps stay", () => {
+  const all = crossings(surfaceOf(lap)), own = all[0].upper;
+  let plan = setLevel(lap, own.section, own.t, 1);
+  plan = setLevel(plan, 2, 0, 5);
+  const done = carry(plan, crossings(surfaceOf(plan)), own, "bridge")!;
+  expect(crossed(done.plan)).toEqual([]);
+  expect(done.plan.levels.some(k => k.node === plan.nodes[2].id && k.h === 5)).toBe(true);
+});
+
+test("an opened road crosses itself in the same way and keeps its hills elsewhere", () => {
+  const line = (n: number, at: (u: number) => [number, number]) => Array.from({length: n+1}, (_, i) => at(i/n));
+  const way = [...line(300, u => [-600+1200*u, 0]), ...line(200, u => [600+200*Math.sin(Math.PI*u), 200-200*Math.cos(Math.PI*u)]).slice(1),
+    ...line(150, u => [600-600*u, 400]).slice(1), ...line(200, u => [0, 400-800*u]).slice(1)];
+  const rows = way.map(([x, y], i) => [x, y, 50+4*Math.sin(i/40), i*4, 7, 0] as const);
+  const plan: Layout = {...blank(), nextId: 3, nodes: [{id:1,x:rows[0][0],y:rows[0][1],curve:{kind:"band",rows}}, {id:2,x:rows.at(-1)![0],y:rows.at(-1)![1],curve:{kind:"auto"}}]};
+  const all = crossings(surfaceOf(plan)), before = heightOf(plan);
+  expect(all).toHaveLength(1);
+  for (const structure of ["bridge", "tunnel"] as const) {
+    const done = carry(plan, all, all[0].upper, structure)!, after = heightOf(done.plan);
+    expect(crossings(surfaceOf(done.plan))[0].missing).toBeLessThan(.01);
+    for (let s = 0; s < trace(plan).length; s += 50) if (Math.abs(s-all[0].upper.s) > 260) expect(after(s)).toBeCloseTo(before(s), 6);
+  }
+});
+
+test("without room for a ramp the road stays as it is", () => {
+  const plan = add(blank(), [{x:0,y:0},{x:26,y:0},{x:26,y:-12},{x:20,y:-12},{x:20,y:40}]);
+  const tight = {...plan, nodes: plan.nodes.map(p => ({...p, curve: {kind: "line" as const}}))}, all = crossings(surfaceOf(tight));
+  expect(all).toHaveLength(1);
+  expect(carry(tight, all, all[0].upper, "bridge")).toBeNull();
+});
+
+test("height, slope and ramps of a bridge are set one by one, and nothing piles up", () => {
+  const all = crossings(surfaceOf(lap)), first = carry(lap, all, all[0].upper, "bridge")!, {section} = first, other = all[0].lower.s;
+  const read = (plan: Layout) => { const surface = surfaceOf(plan); return deckValues(plan, surface.road, profile(plan, surface.road), section, crossings(surface)); };
+  const set = (plan: Layout, change: Parameters<typeof setDeck>[3]) => setDeck(plan, crossings(surfaceOf(plan)), section, change)!.plan;
+  expect(read(first.plan).ramps).toBeCloseTo(8, 0);
+  expect(read(first.plan).apart).toBeCloseTo(5.72, 1);
+  let plan = first.plan;
+  for (const height of [9, 7, 12, 8]) {
+    plan = set(plan, {height});
+    expect(read(plan).height).toBeCloseTo(height, 1);
+    expect(read(plan).ramps).toBeCloseTo(8, 0);
+    expect(Math.abs(heightOf(plan)(other))).toBeLessThan(.05);
+  }
+  for (const ramps of [4, 12, 6]) {
+    plan = set(plan, {ramps});
+    expect(read(plan).ramps).toBeCloseTo(ramps, 0);
+    expect(read(plan).height).toBeCloseTo(8, 1);
+  }
+  plan = set(plan, {slope: 3});
+  expect(read(plan).slope).toBeCloseTo(3, 3);
+  expect(read(plan).height).toBeCloseTo(8, 1);
+  expect(plan.levels.length).toBeLessThanOrEqual(first.plan.levels.length+1);
+  expect(validate(plan)).toBe(plan);
+});
+
+test("the selected section is the one that moves, and a piece cut to size keeps its ends", () => {
+  const plan = eight(3), all = crossings(surfaceOf(plan)), [{lower}] = all;
+  // The lower road becomes the bridge.
+  const over = buildStructure(plan, all, lower.section, "bridge"), [now] = crossings(surfaceOf(over.plan));
+  expect(over.tight).toBe(false);
+  expect(now.upper.s).toBeCloseTo(lower.s, 0);
+  expect(now.upper.section).toBe(over.section);
+  expect(crossed(over.plan)).toEqual([]);
+  // Two cuts at 70 and 130 m around the crossing at 100 m.
+  const second = cut(cut(plan, 0, .35)!, 1, .06/.13)!, own = crossings(surfaceOf(second)), done = buildStructure(second, own, 1, "bridge");
+  expect(done.section).toBe(1);
+  expect(done.plan.nodes.length).toBe(second.nodes.length);
+  expect(crossed(done.plan)).toEqual([]);
+  // Without a crossing it is only the section.
+  expect(buildStructure(line, [], 1, "tunnel").plan).toEqual(setStructure(line, 1, "tunnel"));
+});
+
+test("a section over two roads gets a bridge over each", () => {
+  const plan = add(blank(), [{x:0,y:0},{x:900,y:0},{x:900,y:300},{x:600,y:300},{x:600,y:-300},{x:300,y:-300},{x:300,y:300}]);
+  const straight = {...plan, nodes: plan.nodes.map(p => ({...p, curve: {kind: "line" as const}}))}, all = crossings(surfaceOf(straight));
+  expect(all).toHaveLength(2);
+  const done = buildStructure(straight, all, 0, "bridge"), found = crossings(surfaceOf(done.plan));
+  expect(done.tight).toBe(false);
+  expect(found.map(c => c.bridged && c.missing < .01)).toEqual([true, true]);
+});
+
+test("on a mountain road the ramps add to its own climb and stay short", () => {
+  const way = [...Array.from({length: 501}, (_, i) => [-1500+4*i, 0]), ...Array.from({length: 60}, (_, i) => [500+100*Math.sin(Math.PI*(i+1)/60), 100-100*Math.cos(Math.PI*(i+1)/60)]),
+    ...Array.from({length: 50}, (_, i) => [500-4*(i+1), 200]), ...Array.from({length: 100}, (_, i) => [300, 200-4*(i+1)])];
+  let s = 0;
+  // Nine percent all the way up, and level where the loop comes back, so both passes are at the same height.
+  const top = 1800*.09, rows = way.map(([x, y], i) => { if (i) s += Math.hypot(x-way[i-1][0], y-way[i-1][1]); return [x, y, Math.min(top, s*.09), s, 7, 0] as const; });
+  const plan: Layout = {...blank(), nextId: 3, nodes: [{id:1,x:rows[0][0],y:rows[0][1],curve:{kind:"band",rows}}, {id:2,x:rows.at(-1)![0],y:rows.at(-1)![1],curve:{kind:"auto"}}]};
+  const all = crossings(surfaceOf(plan)), first = Math.min(all[0].upper.s, all[0].lower.s), before = heightOf(plan);
+  const done = carry(plan, all, {s: first}, "bridge")!, after = heightOf(done.plan);
+  expect(crossed(done.plan)).toEqual([]);
+  // Four percent on top of nine, and a little more where the ramp swings into the road.
+  expect(done.grade).toBeLessThan(.145);
+  for (let at = 0; at < first-350; at += 25) expect(after(at)).toBeCloseTo(before(at), 6);
 });

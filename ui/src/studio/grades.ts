@@ -1,3 +1,4 @@
+import type {BandRow} from "./band";
 import type {Route} from "./curves";
 import {isLap, type Layout} from "./layout";
 import {dropLevel, profile, setLevel, type Elevation, type HeightKey} from "./profile";
@@ -105,4 +106,39 @@ export function flatten(plan: Layout, road: Route, limit: number): Layout {
     });
   }
   return result;
+}
+
+/** Raise the whole road by so many metres at its start and at its end, and by a steady share in between, so its hills stay. A band keeps
+ * its heights in its rows, where a mark would only change the road near it. Pure. */
+export function moveHeights(plan: Layout, road: Route, start: number, end: number): Layout {
+  const by = (s: number) => start+(end-start)*s/(road.length || 1);
+  const {knots} = profile(plan, road), banded = road.sections.some(part => "line" in part);
+  const nodes = plan.nodes.map((node, i) => {
+    const {curve} = node, part = road.sections[i];
+    if (curve.kind !== "band" || !part || !("line" in part)) return node;
+    const {s} = part.line;
+    return {...node, curve: {...curve, rows: curve.rows.map((row, k) => [row[0], row[1], row[2]+by(part.s+s[k]), ...row.slice(3)] as unknown as BandRow)}};
+  });
+  const at = new Map(knots.filter(k => k.node >= 0 && k.s <= road.length).map(k => [k.node+"/"+k.t, k]));
+  const levels = plan.levels.map(level => { const known = at.get(level.node+"/"+level.t); return {...level, h: level.h+by(known?.s ?? 0)}; });
+  // A drawn road is at 0 m where it starts and ends without a mark.
+  if (!banded) for (const {node, t, s, h} of at.values()) if (!plan.levels.some(k => k.node === node && k.t === t)) levels.push({node, t, h: h+by(s)});
+  return {...plan, nodes, levels};
+}
+
+/** Height for one end of the road, as metres to raise it by, that keeps a locked grade. The other end rises by `other`. A road that is
+ * too steep already may stay as steep as it is. Pure. */
+export function holdClimb(plan: Layout, road: Route, other: number, wanted: number, atStart = false): number {
+  const {maxGrade} = plan;
+  if (maxGrade === undefined) return wanted;
+  const worst = (by: number) => Math.max(0, ...profile(atStart ? moveHeights(plan, road, by, other) : moveHeights(plan, road, other, by), road).spans.map(steep));
+  // Without a climb of its own the road is as it was.
+  const cap = Math.max(maxGrade/100+TOLERANCE/2, worst(other));
+  if (worst(wanted) <= cap) return wanted;
+  let good = other, bad = wanted;
+  for (let k = 0; k < 14; k++) {
+    const middle = (good+bad)/2;
+    if (worst(middle) <= cap) good = middle; else bad = middle;
+  }
+  return good;
 }

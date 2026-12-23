@@ -2,7 +2,7 @@
 export type LatLon = [number, number];
 /** [south, west, north, east] */
 export type Box = [number, number, number, number];
-export type Tab = "new" | "mine" | "edit" | "multiplayer" | "music" | "garage";
+export type Tab = "new" | "mine" | "edit" | "studio" | "multiplayer" | "music" | "garage";
 export type Mode = "route" | "area" | "circuit";
 export type TimedMode = "circuit" | "route";
 export interface KunosTrack {

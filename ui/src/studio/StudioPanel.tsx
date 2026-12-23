@@ -1,8 +1,7 @@
 import {useRef, type ReactNode} from "react";
 import {Seg} from "../components/Seg";
 import {OptionSwitch} from "../components/OptionSwitch";
-import {add, applyCurve, blank, reverse, setClosed, setRoadWidth} from "./layout";
-import {WIDTH} from "./project";
+import {add, applyCurve, blank, closable, reverse, setClosed} from "./layout";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
 import {NumberBox, Slider} from "./StudioFields";
@@ -18,7 +17,7 @@ import {useShortcuts} from "./useShortcuts";
 import {type Studio, type Tool} from "./useStudio";
 import styles from "./StudioPanel.module.css";
 
-const workspaces = [["layout","Layout"],["design","Design"]] as const;
+const workspaces = [["layout","Layout"],["design","Design"],["fast","Fast Design"]] as const;
 const terrainModes = [["keep","Keep terrain"],["generate","Generate terrain"]] as const;
 const tools = [
   ["select","Select","V","Click a point or the road to change it. Drag the road to bend it"],
@@ -54,8 +53,6 @@ export function Pick({name,icon,shortcut,on,title,...rest}: {name:string; icon?:
 /** A small button that returns a value to the default. */
 export const Reset = ({title,disabled,onClick}: {title:string; disabled:boolean; onClick:()=>void}) =>
   <button type="button" className={styles.small} title={title} disabled={disabled} onClick={onClick}>Reset</button>;
-// The tilt that a side starts with, in degrees: noticeable, and usual for a country road bend.
-export const FIRST_BANK = 3;
 
 export const Shape = ({path}: {path:string}) =>
   <svg viewBox="0 0 30 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d={path}/></svg>;
@@ -193,30 +190,23 @@ function TerrainControls({model}:{model:Studio}) {
 
 function TrackGroup({model}: {model:Studio}) {
   const {plan,change,select} = model;
-  const close = (closed:boolean) => {
-    if (closed===plan.closed) return;
+  const close = () => {
+    const closed = !plan.closed;
     if (change(setClosed(plan,closed)) && closed) model.setTool("select");
     select(null);
   };
   return <Group title="Track" label="Track">
     <div className={styles.picker}>
-      <Pick name="Route" on={!plan.closed} title="A road from start to finish" onClick={()=>close(false)}/>
-      <Pick name="Circuit" on={plan.closed} title="A closed lap" onClick={()=>close(true)}/>
+      <Pick name={plan.closed ? "Open circuit" : "Close circuit"} icon={<Icon name={plan.closed ? "cut" : "cycle"} size={16}/>} disabled={!plan.closed && !closable(plan)}
+        title={plan.closed ? "Make it a road from start to finish" : "Lead the road back to its start. While drawing, a click on Start does the same"} onClick={close}/>
       <Pick name="Reverse" icon={<Icon name="reverse" size={16}/>} title="Reverse driving direction" disabled={!model.road.length}
         onClick={()=>{change(reverse(plan));select(null);}}/>
-    </div>
-    <div className={styles.fields}>
-      <div className={styles.row}>Road width <span className={styles.metrics}>Whole track</span>
-        <NumberBox label="Road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m" set={width => change(setRoadWidth(plan,width))}/>
-      </div>
-      <Slider label="Adjust road width" value={plan.width} min={WIDTH[0]} max={WIDTH[1]} step={.5}
-        set={(width,live) => change(setRoadWidth(plan,width),live)}/>
     </div>
   </Group>;
 }
 
-/** What can be done with the road, whatever is selected. */
-function DrawGroup({model}: {model:Studio}) {
+/** Drawing new road, and below it what can be done with the road that is there. The note of the tool in hand stands last, so nothing moves. */
+function Tools({model}: {model:Studio}) {
   const {plan,tool} = model;
   const empty = !plan.nodes.length;
   const off = (value:Tool) => value==="cut" ? !model.road.length : model.reading && (value==="points" || value==="freehand");
@@ -227,26 +217,30 @@ function DrawGroup({model}: {model:Studio}) {
     if (value==="cut") model.select(null);
   };
   useShortcuts(model.active,{...Object.fromEntries(tools.map(([value,,key])=>[key.toLowerCase(),()=>take(value)])),j:model.canMerge && model.join});
-  return <Group title="Draw" label="Draw">
+  const pick = (...names:Tool[]) => tools.filter(([value]) => names.includes(value)).map(([value,name,key,hint]) =>
+    <Pick key={value} name={name} icon={<Icon name={value} size={16}/>} shortcut={key} title={hint}
+      on={tool===value} disabled={off(value)} onClick={()=>take(value)}/>);
+  const note = tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points. Click Start to close the circuit." :
+    tool === "points" ? "Click to place points. Click Start to close the circuit, or press Esc when you are done." :
+    tool === "cut" ? "Click the road to cut it into sections. Then delete a piece with X, or join pieces again with J." :
+    tool === "move" ? "Drag a section to move it with both its points." : empty && "Choose Points or Freehand to draw.";
+  return <><Group title="Draw" label="Draw">
+    <div className={styles.picker}>{pick("points","freehand")}</div>
+    <fieldset className={styles.stack} disabled={tool!=="freehand"} title={tool==="freehand" ? "Simplifies the next line when you release the mouse. Higher leaves fewer points" : "For Freehand"}>
+      <div className={styles.row}>Freehand smoothing <span className={styles.metrics}>{model.smoothing}</span></div>
+      <Slider label="Freehand smoothing" value={model.smoothing} min={1} max={16} set={model.setSmoothing}/>
+    </fieldset>
+  </Group>
+  <Group title="Edit" label="Edit">
     <div className={styles.picker}>
-      {tools.map(([value,name,key,hint]) => <Pick key={value} name={name} icon={<Icon name={value} size={16}/>} shortcut={key} title={hint}
-        on={tool===value} disabled={off(value)} onClick={()=>take(value)}/>)}
+      {pick("select","move","cut")}
       <Pick name="Merge" icon={<Icon name="merge" size={16}/>} shortcut="J" disabled={!model.canMerge} onClick={model.join}
         title="Join the selected section with the next one, or close a gap"/>
       <Pick name="Delete" icon={<Icon name="trash" size={16}/>} shortcut="X" disabled={!model.erasable} onClick={model.erase}
         title="Delete the selected section or point"/>
     </div>
-    <div className={styles.stack} title="Simplifies the next Freehand line when you release the mouse">
-      <div className={styles.row}>Freehand smoothing <span className={styles.metrics}>{model.smoothing}</span></div>
-      <Slider label="Freehand smoothing" value={model.smoothing} min={1} max={16} set={model.setSmoothing}/>
-      <div className={styles.ends}><span>Every wiggle</span><span>Fewer points</span></div>
-    </div>
-    <p className={styles.note}>{tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points." :
-      tool === "cut" ? "Click the road to cut it into sections. Then delete a piece with X, or join pieces again with J." :
-      tool === "points" ? "Click to place points. Press Esc when you are done." :
-      tool === "move" ? "Drag a section to move it with both its points." : empty ? "Choose Points or Freehand to draw." :
-      "Drag the road to bend it. Alt frees a paired handle. Drag the outer line of a road edge to change its width."}</p>
-  </Group>;
+    {note && <p className={styles.note}>{note}</p>}
+  </Group></>;
 }
 
 /** A small editable course for trying out the layout tools. Pure. */
@@ -259,13 +253,12 @@ function example() {
 
 export function StudioPanel({model,...installation}: {model:Studio} & Installation) {
   const file = useRef<HTMLInputElement>(null);
-  const {plan, change, replace} = model;
+  const {plan, change, replace, workspace} = model;
   return <div className={styles.panel} data-studio-controls="">
     <div className={styles.row}>
-      <Seg choices={workspaces} value={model.design ? "design" : "layout"} className={styles.steps}
-        tabs={{label:"Track Studio tools",buttonPrefix:"studio-tab-",panelPrefix:"studio-tools-"}}
-        disabledChoice={model.road.length ? undefined : "design"}
-        onChoose={step=>model.switchMode(step==="design")}/>
+      <input type="text" aria-label="Layout name" placeholder="Layout name" maxLength={120} value={plan.name}
+        onChange={e => change({...plan,name:e.target.value},true)}
+        onBlur={() => change(plan)} onKeyDown={e => {if (e.key==="Enter") e.currentTarget.blur();}}/>
       <button className={styles.icon} aria-label="New layout" title="New layout" onClick={() => replace(blank())}><Icon name="new"/></button>
       <button className={styles.icon} aria-label="Open layout" title="Open layout" onClick={() => file.current?.click()}><Icon name="open"/></button>
       <button className={styles.icon} aria-label="Save layout" title="Save layout file (Ctrl+S)" onClick={model.save}><Icon name="save"/></button>
@@ -275,18 +268,19 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
           event.currentTarget.value = "";
           if (chosen) void model.open(chosen);
         }}/>
-    </div>
-    <div className={styles.row}>
-      <input type="text" aria-label="Layout name" placeholder="Layout name" maxLength={120} value={plan.name}
-        onChange={e => change({...plan,name:e.target.value},true)}
-        onBlur={() => change(plan)} onKeyDown={e => {if (e.key==="Enter") e.currentTarget.blur();}}/>
       <ExportDialog model={model} {...installation}/>
     </div>
-    <div role="tabpanel" className={styles.content} id={"studio-tools-"+(model.design ? "design" : "layout")}
-      aria-labelledby={"studio-tab-"+(model.design ? "design" : "layout")}>
-    {model.design ? <><BrushControls model={model}/><FastDesignControls model={model}/><TerrainControls model={model}/></> : <>
+    <div className={styles.row}>
+      <Seg choices={workspaces} value={workspace} className={styles.steps}
+        tabs={{label:"Track Studio tools",buttonPrefix:"studio-tab-",panelPrefix:"studio-tools-"}}
+        disabledChoice={model.road.length ? undefined : ["design","fast"]}
+        onChoose={model.switchMode}/>
+    </div>
+    <div role="tabpanel" className={styles.content} id={"studio-tools-"+workspace}
+      aria-labelledby={"studio-tab-"+workspace}>
+    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><BrushControls model={model}/><TerrainControls model={model}/></> : <>
     <TrackGroup model={model}/>
-    <DrawGroup model={model}/>
+    <Tools model={model}/>
     {!plan.nodes.length && <button type="button" className={styles.example} onClick={() => replace(example())}>
       <svg viewBox="0 0 75 50" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" aria-hidden="true">
         <path d="M12 43H56 Q73 42 61 27 Q56 22 67 15 Q76 6 50 5 C42 5 38 24 29 18 Q13 8 6 26 Q1 43 12 43Z" /></svg>

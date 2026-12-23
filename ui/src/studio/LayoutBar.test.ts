@@ -43,5 +43,5 @@ test("Ctrl and Alt together turn the runoff of the chosen side", () => {
 });
 
 test("banking names the higher side", () => {
-  expect([lean(3), lean(-2.5), lean(0)]).toEqual(["3° left up","2.5° right up","0°"]);
+  expect([lean(3), lean(-2.5), lean(0)]).toEqual(["+3°","-2.5°","0°"]);
 });
