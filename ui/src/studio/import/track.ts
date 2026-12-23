@@ -1,14 +1,20 @@
-import {unzipSync, Zip, ZipPassThrough} from "fflate";
+import {unzipSync} from "fflate";
 import type {ObjectList} from "../../editor/scene/inspect";
 import type {BandRow} from "../band";
 import {distance, unit, minus, type Vec} from "../curves";
 import {trace, type Layout} from "../layout";
 import {validate, WIDTH} from "../project";
 import {profile} from "../profile";
+import type {Ribbon} from "../road";
+import {acMap, routeText} from "../export/acMap";
+import {acFolder, archive} from "../export/archive";
+import {kn5Size, type Kn5Track} from "../export/kn5Pack";
+import {convertKn5} from "./convert";
 import {changedRows, frameOf, locator, moved, shift, type Course, type Frame} from "./deform";
-import {pieces, readText, type TrackFile, type TrackSource} from "./files";
+import {readText, type TrackFile, type TrackSource} from "./files";
 import {calmHeights, distances, roundLine} from "./line";
 import {readKn5, STRIDE, type Kn5, type Kn5Mesh} from "./kn5Read";
+import {carryModels, carryObjects, carryRows, carryTrees, type Carry} from "./places";
 
 const FLOATS=STRIDE/4;
 /** These lie on the terrain and bend with it. Everything else is an object: it moves whole, so a house stays a house. */
@@ -17,6 +23,8 @@ const GROUND=/^(\d*(ROAD|GRASS|GRAVEL|KERB|SAND|PIT)|nocol_(road|walk|water|foam
 const RIGID_M=30;
 /** Buildings stay straight at any length. */
 const BUILDING=/^(house|gas station)$/;
+/** A starting slot this close to the driven line stands on it (GRID_XZ_TOL of track/fastlane.py). */
+const ON_ROUTE_M=.02;
 
 /** The vertices of one mesh that can move. place: per vertex x, z, road row and distance its shift is read at. rows: the first and last of these rows. */
 interface Bound {ids:Uint32Array; place:Float32Array; base:Float32Array; rows:[number,number]}
@@ -103,10 +111,11 @@ function partsOf(v:Float32Array,indices:Uint16Array) {
 }
 
 /** The objects that move whole, by mesh number. A door, sign or window belongs to its house and takes the house's anchor,
-    so walls, roof and door in different meshes stay together. Pure. */
+    so walls, roof and door in different meshes stay together. anchors: by tile, that place per object, null for one that bends. Pure. */
 export function wholeObjects(meshes:Omit<ImportedMesh,"bound">[],lists:Record<string,ObjectList>) {
-  const whole=new Map<number,Piece[]>(), buildings:Building[]=[];
-  for (const {kinds,at,parents,faces} of Object.values(lists)) {
+  const whole=new Map<number,Piece[]>(), buildings:Building[]=[], anchors:Record<string,([number,number]|null)[]>={};
+  for (const [tile,{kinds,at,parents,faces}] of Object.entries(lists)) {
+    anchors[tile]=faces.map(()=>null);
     const root=(k:number)=>{ while (parents[k]>=0) k=parents[k]; return k; };
     const boxes=faces.map((parts):Building["box"]=>{
       const box:Building["box"]=[Infinity,-Infinity,Infinity,-Infinity];
@@ -123,6 +132,7 @@ export function wholeObjects(meshes:Omit<ImportedMesh,"bound">[],lists:Record<st
       const top=root(k), [x0,x1,z0,z1]=boxes[top], building=BUILDING.test(kinds[top]);
       if (!building && Math.hypot(x1-x0,z1-z0)>RIGID_M) return;
       const anchor:[number,number]=[at[top][0],at[top][2]];
+      anchors[tile][k]=anchor;
       if (building && top===k) buildings.push({box:boxes[k],anchor});
       for (const [mesh,from,count] of parts) {
         if (!whole.has(mesh)) whole.set(mesh,[]);
@@ -130,7 +140,7 @@ export function wholeObjects(meshes:Omit<ImportedMesh,"bound">[],lists:Record<st
       }
     });
   }
-  return {whole,buildings};
+  return {whole,buildings,anchors};
 }
 
 const to=(digits:number)=>(v:number)=>Number(v.toFixed(digits)), millimetres=to(3);
@@ -194,6 +204,7 @@ export class ImportedTrack {
   /** The road that the vertices lie at now, also while another drawing is open. */
   private shown:Float64Array;
   private readonly buildings:Building[];
+  private readonly anchors:Record<string,([number,number]|null)[]>;
   private half:number;
 
   private constructor(readonly source:TrackSource,private readonly kn5File:TrackFile,private readonly kn5:Kn5,layout:Layout,readonly road:string,meshes:Omit<ImportedMesh,"bound">[]) {
@@ -202,8 +213,9 @@ export class ImportedTrack {
     this.frame=frameOf(ImportedTrack.course(layout));
     this.shown=this.frame.rows;
     this.find=locator(this.frame);
-    const {whole,buildings}=wholeObjects(meshes,source.objects);
+    const {whole,buildings,anchors}=wholeObjects(meshes,source.objects);
     this.buildings=buildings;
+    this.anchors=anchors;
     this.meshes=meshes.map((m,i)=>({...m,bound:bind(m,this.find,whole.get(i))}));
   }
 
@@ -280,81 +292,95 @@ export class ImportedTrack {
     return v;
   }
 
-  /** The original KN5 with only the moved vertices, bounding radii and start places replaced. */
-  private patchedKn5() {
-    const {kn5,kn5File}=this, patches:[number,ArrayBuffer][]=[], out=[0,0,0];
-    for (const mesh of this.meshes) {
-      const {source,bound,vertices:v}=mesh;
-      if (!bound) continue;
+  private readonly carry:Carry=([x,y,z],at=[x,z])=>{
+    const out=[0,0,0];
+    return this.at(at[0],at[1],out) ? [x+out[0],y+out[1],z+out[2]] : null;
+  };
+
+  /** The track as the parts that every Studio track is written from. Whatever did not move is the original's own. */
+  converted():Kn5Track {
+    const track=convertKn5(this.kn5,this.kn5File);
+    track.points=track.points.map(({name,matrix})=>{
+      const to=this.carry(matrix.slice(12,15));
+      return {name,matrix:to ? [...matrix.slice(0,12),...to,1] : matrix};
+    });
+    track.meshes.forEach((packed,i)=>{
+      const mesh=this.meshes[i], {bound,vertices:v}=mesh;
+      if (!bound) return;
       let most=0;
       for (let k=0;k<bound.ids.length;k++) {
         const i=bound.ids[k]*FLOATS;
         most=Math.max(most,Math.hypot(v[i]-bound.base[k*6],v[i+1]-bound.base[k*6+1],v[i+2]-bound.base[k*6+2]));
       }
-      if (!most) continue;
-      const radius=new DataView(kn5.body).getFloat32(source.radiusAt-kn5.bodyAt,true);
-      patches.push([source.at,this.written(mesh).buffer as ArrayBuffer],[source.radiusAt,Float32Array.of(radius+most).buffer]);
-    }
-    for (const {at,matrix:m} of kn5.points) if (this.at(m[12],m[14],out)) {
-      patches.push([at+48,Float32Array.of(m[12]+out[0],m[13]+out[1],m[14]+out[2]).buffer]);
-    }
-    patches.sort((a,b)=>a[0]-b[0]);
-    const parts:(TrackFile|ArrayBuffer)[]=[];
-    let from=0;
-    for (const [at,bytes] of patches) { parts.push(kn5File.slice(from,at),bytes); from=at+bytes.byteLength; }
-    parts.push(kn5File.slice(from));
-    return parts;
-  }
-
-  private async patchedLane(file:TrackFile) {
-    const data=await file.arrayBuffer(), view=new DataView(data), out=[0,0,0];
-    if (view.getInt32(0,true)!==7) return data;
-    for (let i=0,n=view.getInt32(4,true);i<n;i++) {
-      const at=16+i*20, x=view.getFloat32(at,true), z=view.getFloat32(at+8,true);
-      if (!this.at(x,z,out)) continue;
-      out.forEach((d,c)=>view.setFloat32(at+c*4,view.getFloat32(at+c*4,true)+d,true));
-    }
-    return data;
-  }
-
-  private patchedTrees(text:string) {
-    const out=[0,0,0];
-    return text.split("\n").map(line=>line.replace(/pos=([-\d.]+), ([-\d.]+), ([-\d.]+)/,(all,x,y,z)=>
-      this.at(+x,+z,out) ? "pos="+[+x+out[0],+y+out[1],+z+out[2]].map(v=>v.toFixed(2)).join(", ") : all)).join("\n");
-  }
-
-  /** A new track beside the original: ZIP for Content Manager. The original folder is only read. */
-  async export(progress:(share:number)=>void) {
-    const {name:folder,files}=this.source, name=folder+"_studio", chunks:BlobPart[]=[];
-    let held:Uint8Array<ArrayBuffer>[]=[], size=0;
-    // Hand finished pieces to the browser's blob store, so a long track never lies in memory twice.
-    const flush=()=>{ chunks.push(new Blob(held)); held=[]; size=0; };
-    const zip=new Zip((error,chunk)=>{
-      if (error) throw error;
-      held.push(chunk as Uint8Array<ArrayBuffer>);
-      if ((size+=chunk.length)>32<<20) flush();
+      if (!most) return;
+      packed.vertices=this.written(mesh);
+      packed.sphere=[...packed.sphere.slice(0,3),packed.sphere[3]+most];
     });
-    const total=[...files.values()].reduce((n,f)=>n+f.size,0);
-    let done=0;
-    for (const [path,file] of files) {
-      let target=path, data:(TrackFile|ArrayBuffer|string)[]=[file];
-      if (path===folder+".kn5") { target=name+".kn5"; data=this.patchedKn5(); }
-      else if (path==="models.ini") data=[(await readText(file)).replaceAll(folder+".kn5",name+".kn5")];
-      else if (path==="ai/fast_lane.ai") data=[await this.patchedLane(file)];
-      else if (/^extension\/trees\/.*\.txt$/.test(path)) data=[this.patchedTrees(await readText(file))];
-      const entry=new ZipPassThrough("content/tracks/"+name+"/"+target);
-      zip.add(entry);
-      for (const part of data) {
-        const whole=typeof part==="string" ? new TextEncoder().encode(part) : part instanceof ArrayBuffer ? new Uint8Array(part) : null;
-        for await (const piece of whole ? [whole] : pieces(part as TrackFile)) {
-          entry.push(piece);
-          progress(Math.min(1,(done+=piece.length)/total));
-        }
+    return track;
+  }
+
+  /** The driven line. After an edit it also passes through the middle of every starting slot, where the AI line looks for them. */
+  private async route(points:Kn5Track["points"]) {
+    const text=await readText(this.source.files.get("data/map2lap_route.txt")), line=routeOf(text);
+    const moved=line.map(p=>{ const to=this.carry([p.x,0,p.y]); return to && {x:to[0],y:to[2]}; });
+    if (!moved.some(Boolean)) return {text,line};
+    const slots=this.kn5.points.filter(p=>p.name.startsWith("M2_GRID_")), path=line.map((p,i)=>({s:i,at:moved[i] ?? p}));
+    for (const {name,matrix} of slots) {
+      const x=matrix[12], y=matrix[14];
+      for (let i=1;i<line.length;i++) {
+        const a=line[i-1], b=line[i], d=(b.x-a.x)**2+(b.y-a.y)**2, t=d ? ((x-a.x)*(b.x-a.x)+(y-a.y)*(b.y-a.y))/d : -1;
+        if (t<=0 || t>=1 || Math.hypot(a.x+t*(b.x-a.x)-x,a.y+t*(b.y-a.y)-y)>ON_ROUTE_M) continue;
+        const to=points.find(p=>p.name===name)!.matrix;
+        path.push({s:i-1+t,at:{x:to[12],y:to[14]}});
+        break;
       }
-      entry.push(new Uint8Array(0),true);
     }
-    zip.end();
-    flush();
-    return {file:new Blob(chunks,{type:"application/zip"}),name:name+".zip"};
+    const through=path.sort((a,b)=>a.s-b.s).map(p=>p.at);
+    return {text:routeText(through,text.slice(0,text.indexOf("\n"))),line:through};
+  }
+
+  /** The same files as of a track drawn in Studio, with everything of the original that Studio does not draw.
+   * surface: the road of the edited drawing. The installed folder is only read. */
+  async export(plan:Layout,surface:Ribbon,elevation:Course["elevation"],progress:(share:number)=>void) {
+    const {name:source,files,handedOn}=this.source, name=acFolder(plan.name);
+    this.follow({plan,road:surface.road,elevation});
+    const kn5=this.converted(), route=await this.route(kn5.points), rows=surface.parts.flatMap(({rows},i)=>i ? rows.slice(1) : rows);
+    const drawn=new Set([source+".kn5","data/map2lap.json","data/studio.m2l.json","data/map2lap_route.txt","data/map.ini","map.png",
+      "ui/outline.png","ui/preview.png","ui/ui_track.json"]);
+    const rest=[...files].filter(([path])=>handedOn.has(path) && !drawn.has(path));
+    const total=kn5Size(kn5)+rest.reduce((n,[,file])=>n+file.size,0);
+    let done=0;
+    const zip=archive(name,bytes=>progress(Math.min(1,(done+=bytes)/total)));
+    await zip.kn5(name+".kn5",kn5);
+    const anchorOf=(x:number,z:number)=>this.anchorOf(x,z);
+    for (const [path,file] of rest) {
+      const change=/^extension\/trees\/[a-z_]+\.txt$/.test(path) ? (text:string)=>carryTrees(text,this.carry)
+        : /^extension\/map2lap_(parked_cars|scenery|windows)\.lua$/.test(path) ? (text:string)=>carryRows(text,this.carry,anchorOf)
+        : path==="data/map2lap_objects.json" ? (text:string)=>carryObjects(text,this.carry,this.anchors)
+        : path==="data/map2lap_models/compiled.json" ? (text:string)=>carryModels(text,this.carry,anchorOf) : null;
+      if (change) zip.add(path,change(await readText(file)));
+      else await zip.stream(path,[file]);
+    }
+    const info=JSON.parse(await readText(files.get("data/map2lap.json")) || "{}"), ui=JSON.parse(await readText(files.get("ui/ui_track.json")) || "{}");
+    const title=plan.name.trim() || "Untitled track", length=Math.round(surface.length), closed=plan.closed;
+    const middle=(gate:string)=>{
+      const ends=["L","R"].map(side=>kn5.points.find(p=>p.name===gate+"_"+side)?.matrix);
+      return ends[0] && ends[1] && {x:(ends[0][12]+ends[1][12])/2,y:(ends[0][14]+ends[1][14])/2};
+    };
+    const slots=kn5.points.filter(p=>p.name.startsWith("AC_START_")).length;
+    zip.add("data/studio.m2l.json",JSON.stringify({...plan,source}));
+    zip.add("data/map2lap.json",JSON.stringify({studio:true,title,version:info.version,track_version:info.track_version,
+      built:Date.now()/1000,kind:closed ? "circuit" : "route",length_m:length,width:plan.width,
+      points:[],line:null,area:null,area_m:null,tiles:1}));
+    // The description names where the map data comes from, so it stays.
+    zip.add("ui/ui_track.json",JSON.stringify({...ui,name:title,author:"Map2Lap",run:closed ? "free" : "point-to-point",
+      length:String(length),width:String(plan.width),pitboxes:String(slots)}));
+    const map=await acMap(rows,middle(closed ? "AC_TIME_0" : "AC_AB_START") ?? rows[0],closed ? undefined : middle("AC_AB_FINISH") ?? rows.at(-1));
+    zip.add("data/map.ini",map.ini);
+    zip.add("data/map2lap_route.txt",route.text);
+    zip.add("map.png",map.map);
+    zip.add("ui/preview.png",map.preview);
+    zip.add("ui/outline.png",map.outline);
+    return {file:zip.finish(),name:name+".zip"};
   }
 }

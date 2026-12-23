@@ -1,13 +1,13 @@
-import {strToU8, Zip, ZipDeflate, ZipPassThrough} from "fflate";
 import {effect} from "../designEffects";
 import {CELL_M} from "../../editor/scene/instanceCells";
 import type {InstanceCell} from "../sceneryBatches";
-import {acMap} from "./acMap";
+import {acMap, routeText} from "./acMap";
+import {archive} from "./archive";
 import {backdrop,worldFiles,type Effects} from "./environment";
 import {kn5} from "./kn5";
 import {guardWalls} from "./guardWalls";
 import {markings} from "./markings";
-import {markers} from "./markers";
+import {frame, markers} from "./markers";
 import type {Mesh, Paint, Part, Scene, Textures} from "./scene";
 
 export interface AcFiles {files:Record<string,string>; effects?:Effects; version:string; trackVersion:string}
@@ -100,24 +100,6 @@ export function writeRegions(models:Mesh[],add:(path:string,data:string)=>void) 
   add("extension/map2lap_studio.json",JSON.stringify(index));
 }
 
-/** Feed compressed pieces straight into a Blob, avoiding another track-sized output buffer. */
-function archive(name:string) {
-  const chunks:BlobPart[]=[];
-  const zip=new Zip((error,chunk)=>{
-    if (error) throw error;
-    chunks.push(chunk as Uint8Array<ArrayBuffer>);
-  });
-  function add(path:string,data:string|Uint8Array) {
-    const bytes=typeof data==="string" ? strToU8(data) : data;
-    const filename="content/tracks/"+name+"/"+path;
-    const entry=path.endsWith(".png") ? new ZipPassThrough(filename) : new ZipDeflate(filename,{level:1});
-    zip.add(entry);
-    const step=1024**2;
-    for (let i=0;i<bytes.length;i+=step) entry.push(bytes.subarray(i,i+step),i+step>=bytes.length);
-  }
-  return {add,finish:()=>{ zip.end(); return new Blob(chunks,{type:"application/zip"}); }};
-}
-
 /** A complete Content Manager ZIP. Its single track folder can also be installed locally by Map2Lap. */
 export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:string) {
   const {plan,meshes,closed,surface}=scene;
@@ -162,9 +144,10 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   add("ui/ui_track.json",JSON.stringify({name:title,description:"Created in Map2Lap Track Studio. Requires Custom Shaders Patch.",
     author:"Map2Lap",version:kit.version,run:closed ? "free" : "point-to-point",tags:["map2lap",closed ? "circuit" : "point to point"],
     length:String(length),width:String(plan.width),pitboxes:String(slots),city:"",country:"",geotags:[]}));
-  const map=await acMap(scene,grid);
+  const spot=(station:number)=>{ const [x,,y]=frame(scene.deck,station).surface(0); return {x,y}; };
+  const map=await acMap(grid.rows,spot(grid.start),closed ? undefined : spot(grid.finish));
   add("data/map.ini",map.ini);
-  add("data/map2lap_route.txt",map.line);
+  add("data/map2lap_route.txt",routeText(grid.rows));
   add("map.png",map.map);
   add("ui/preview.png",map.preview);
   add("ui/outline.png",map.outline);

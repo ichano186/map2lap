@@ -32,6 +32,13 @@ class TrackFilesTest(unittest.TestCase):
         files = {f["path"]: f for f in listed["files"]}
         self.assertEqual(set(files), {"hill.kn5", "data/map2lap.json"})
         self.assertEqual(files["hill.kn5"]["size"], 2048)
+        # A line of the old road and the Editor's own recipe stay behind when Studio exports the track.
+        root = Path(self.ac, "content", "tracks", "hill")
+        for path in ("ai/fast_lane.ai", "data/map2lap_paints/a.json", "extension/ext_config.ini"):
+            (root / path).parent.mkdir(parents=True, exist_ok=True)
+            (root / path).write_text("x")
+        self.assertEqual({f["path"] for f in trackfiles.listing(self.ac, "hill")["files"] if f["handed_on"]},
+                         {"hill.kn5", "data/map2lap.json", "extension/ext_config.ini"})
         self.assertEqual(listed["objects"], {})
         file, size = trackfiles.opened(self.ac, "hill", "hill.kn5", files["hill.kn5"]["revision"])
         with file:

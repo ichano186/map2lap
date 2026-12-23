@@ -354,12 +354,32 @@ starts enabled when the configured AC folder is available.
   The folder, KN5 and display title receive matching suffixes on a name collision. `app/mytracks.py` treats
   a Studio project as an independent track without a geographic route to rebuild.
 
+- `export/kn5Pack.ts` writes every KN5, that of a drawn track and that of an opened one, as a row of pieces. `export/archive.ts` packs them
+  into the ZIP and hands finished parts to the browser's blob store. An ordinary ZIP ends at 4 GB. A private browser window keeps
+  blobs in memory and gives up at about 2 GB.
+
+### An opened track
+
+It exports through the same dialog into the same kind of folder. `import/track.ts` takes the installed KN5 apart (`import/convert.ts`),
+replaces what moved and adds the files that every Studio track has: map, outline, preview, route and project. `source` in
+`data/studio.m2l.json` names the original.
+
+- **Places move along.** `import/places.ts` carries TreeFX trees, parked cars, windows, the object list with the corners of its houses and
+  the Editor's placed models. The route also passes through the middle of each starting slot, because the AI line looks for them there.
+- **The original vouches.** `app/studioconvert.py` compares the upload with the installed original: scripts, settings and models have to be the
+  same bytes, and in the lists above only places may differ. The original has to be installed for a direct installation.
+- **Left behind.** `studioconvert.handed_on` is the one rule for which files come along. The AI line belongs to the old road and
+  Map2Lap makes a new one before a race. The Editor's recipe of a saved copy stays behind too, its result lies in the KN5.
+- **Bound anew.** The installer writes the stamps of the object list, model list and Editor facts for the new KN5.
+
+Blender export is greyed out for an opened track.
+
 ## Import boundary
 
 **Track Studio** in My tracks opens an installed Map2Lap route or circuit. `import/files.ts` reads its files through
 `/api/studio/track/<name>` (`src/app/trackfiles.py`), which serves this computer only and refuses a track rebuilt in the
 meantime. `import/track.ts` turns the saved route into the layout and binds the KN5's vertices to it. An unedited export
-returns the installed KN5 byte for byte.
+returns the installed KN5 byte for byte, and one with Auto-Stitch in the same parts with its markers at the end.
 
 - **Same picture as the Editor.** `studioImport.ts` draws with the Editor's own textures, TreeFX trees, parked cars, windows,
   light and shadows, from the installed files. Unsaved Editor drafts do not show. Change a look there, never in a copy for Studio.
@@ -379,7 +399,7 @@ returns the installed KN5 byte for byte.
 - **Reload.** `map2lap.studio.track` keeps the track's name and first point number, so the local draft finds it again, and a mark of
   its road that tells whether the track was built again.
 
-The export does not update the map image, saved route, object list and parked cars yet. Kunos tracks and Song Tracks need
+Kunos tracks and Song Tracks need
 importers of their own. A KN5 alone cannot reliably recover original control points, height keys or procedural settings.
 
 Keep game conventions in the individual exporters. The shared scene uses metres and stable model references.

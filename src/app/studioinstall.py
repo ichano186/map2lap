@@ -13,12 +13,12 @@ import zlib
 import numpy as np
 from PIL import Image
 
-from app import mytracks, settings, studiodesign, version
+from app import mytracks, settings, studioconvert, studiodesign, version
 from app.paths import SRC
 from track import kn5
 
-# The browser builds a single KN5 in a typed array. Stay within the signed 32-bit file budget.
-MAX_UPLOAD = 2**31-1
+# An ordinary ZIP counts its bytes in 32 bits.
+MAX_UPLOAD = 2**32-1
 ROOT = re.compile(r"content/tracks/(m2l_studio_[a-z0-9_]{1,48})/(.+)")
 FILES = {"data/map2lap.json", "data/studio.m2l.json", "data/map2lap_route.txt", "data/surfaces.ini",
          "data/map.ini", "map.png", "ui/outline.png", "ui/preview.png", "ui/ui_track.json"}
@@ -28,6 +28,7 @@ REGION = re.compile(r"extension/map2lap_studio_([1-9][0-9]{0,5})\.json")
 SIGNALS = {f"KS_START_LIGHT_{i}" for i in range(6)}
 LIGHTS = "data/startinglights.ini"
 MODEL = re.compile(r"nocol_studio_([0-9]+)_[0-9]+")
+ANCHOR = re.compile(r"anchor -?\d{1,2}(\.\d+)? -?\d{1,3}(\.\d+)?")
 GLINTS = {"extension/map2lap_glints.json", "extension/map2lap_glints.png"}
 
 
@@ -41,43 +42,75 @@ def static_files():
             "data/surfaces.ini": SURFACES + PIT_SURFACE}
 
 
-def _bundle(archive):
+def _project(archive):
+    """The Studio project in an archive, {} without one."""
+    for slot in archive.infolist():
+        if slot.filename.endswith("/data/studio.m2l.json"):
+            if slot.file_size > 8*1024**2 or slot.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                raise ValueError("Invalid Studio project.")
+            project = json.loads(archive.read(slot))
+            return project if isinstance(project, dict) else {}
+    return {}
+
+
+def _bundle(archive, project):
     """Select the immutable assets from the saved world, independently of archive member order."""
     fixed = {name: data.encode("utf-8") for name, data in static_files().items()}
     visuals = {LIGHTS} if any(p.endswith("/"+LIGHTS) for p in archive.namelist()) else set()
     placed = any(p.endswith("/extension/map2lap_studio.json") for p in archive.namelist())
-    for slot in archive.infolist():
-        if not slot.filename.endswith("/data/studio.m2l.json"):
-            continue
-        if slot.file_size > 8*1024**2 or slot.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-            raise ValueError("Invalid Studio project.")
-        project = json.loads(archive.read(slot))
-        design = project.get("fastDesign") if isinstance(project, dict) else None
-        if design is not None:
-            world = design.get("world") if isinstance(design, dict) else None
-            if not isinstance(world, str) or world not in studiodesign.SCRIPTS:
-                raise ValueError("Unknown Studio design.")
-            config = "extension/ext_config.ini"
-            base = fixed[config] if placed else b""
-            fixed[config] = base+studiodesign.config(world).encode("utf-8")
-            fixed["data/surfaces.ini"] = studiodesign.surfaces(world)
-            visuals.add(config)
-            for name, data in studiodesign.files(world).items():
-                path = "extension/"+name
-                fixed[path] = data
-                visuals.add(path)
-            if world in studiodesign.SOURCES:
-                visuals.add("extension/"+studiodesign.SOURCES[world])
-            if world in studiodesign.WET:
-                visuals.update(GLINTS)
-        break
+    design = project.get("fastDesign")
+    if design is not None:
+        world = design.get("world") if isinstance(design, dict) else None
+        if not isinstance(world, str) or world not in studiodesign.SCRIPTS:
+            raise ValueError("Unknown Studio design.")
+        config = "extension/ext_config.ini"
+        base = fixed[config] if placed else b""
+        fixed[config] = base+studiodesign.config(world).encode("utf-8")
+        fixed["data/surfaces.ini"] = studiodesign.surfaces(world)
+        visuals.add(config)
+        for name, data in studiodesign.files(world).items():
+            path = "extension/"+name
+            fixed[path] = data
+            visuals.add(path)
+        if world in studiodesign.SOURCES:
+            visuals.add("extension/"+studiodesign.SOURCES[world])
+        if world in studiodesign.WET:
+            visuals.update(GLINTS)
     return fixed, visuals
 
 
-def _unpack(archive, stage):
+def _converted(archive, stage, project, ac):
+    """Copy the files of an opened track: what Studio draws of every track, and what the installed original vouches for."""
+    drawn = FILES - {"data/surfaces.ini"}
+    root, known = studioconvert.original(ac, project, drawn)
+    name, seen, size = None, set(), 0
+    for entry in archive.infolist():
+        match = ROOT.fullmatch(entry.filename)
+        if not match or name and name != match[1]:
+            raise ValueError("Unexpected Studio archive path.")
+        name, path = match.groups()
+        if path in seen or path not in known | drawn | {name+".kn5"}:
+            raise ValueError("Unexpected Studio archive file.")
+        seen.add(path)
+        size += entry.file_size
+        if size > MAX_UPLOAD or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+            raise ValueError("Unsupported Studio archive size or compression.")
+        dest = stage / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if path in known:
+            studioconvert.take(root, path, lambda: archive.open(entry), dest)
+        else:
+            with archive.open(entry) as source, dest.open("xb") as target:
+                shutil.copyfileobj(source, target, 1024*1024)
+    if not name or seen != known | drawn | {name+".kn5"}:
+        raise ValueError("The Studio track is incomplete.")
+    return name, root
+
+
+def _unpack(archive, stage, project):
     """Allow one exact tree and copy its validated members without interpreting archive paths."""
     name, seen, regions, size = None, set(), set(), 0
-    fixed, visuals = _bundle(archive)
+    fixed, visuals = _bundle(archive, project)
     for entry in archive.infolist():
         match = ROOT.fullmatch(entry.filename)
         if not match or name and name != match[1]:
@@ -148,13 +181,13 @@ def _check_glints(ext):
         raise ValueError("Invalid Studio reflection offsets.")
 
 
-def _check_meshes(path, scenery=False):
-    """Check the static KN5 subset, each material reference and each 16-bit triangle index."""
+def _check_meshes(path, scenery=False, known=()):
+    """Check the static KN5 subset, each material reference and each 16-bit triangle index. known: more names, those of an opened track."""
     data = kn5.scan(path)
     names = set()
     for mesh in data["meshes"]:
         name = mesh["name"]
-        allowed = name in SIGNALS or name.startswith(("1ROAD_", "1PIT_", "1GRASS_", "1GRAVEL_", "1KERB_", "1WALL_", "nocol_"))
+        allowed = name in SIGNALS or name in known or name.startswith(("1ROAD_", "1PIT_", "1GRASS_", "1GRAVEL_", "1KERB_", "1WALL_", "nocol_"))
         if not (MODEL.fullmatch(name) if scenery else allowed):
             raise ValueError("Unknown Studio mesh.")
         if not (0 < mesh["vertices"] <= 65535 and mesh["indices"] > 0 and mesh["indices"] % 3 == 0
@@ -244,8 +277,8 @@ def _check_scenery(folder):
         _check_cells(_json(path), models)
 
 
-def _check_map(stage):
-    """Only numeric map parameters and an unanchored, two-column centreline belong to Studio."""
+def _check_map(stage, anchored=False):
+    """Only numeric map parameters and a two-column centreline belong to Studio. anchored: a real road keeps its place on earth."""
     keys = ("WIDTH", "HEIGHT", "MARGIN", "SCALE_FACTOR", "X_OFFSET", "Z_OFFSET", "DRAWING_SIZE", "MAX_SIZE")
     path = stage / "data/map.ini"
     if path.stat().st_size > 1024:
@@ -258,7 +291,8 @@ def _check_map(stage):
         if name != key or not math.isfinite(float(raw)) or key == "SCALE_FACTOR" and float(raw) <= 0:
             raise ValueError("Invalid Studio map scale.")
     with (stage / "data/map2lap_route.txt").open(encoding="utf-8") as route:
-        if route.readline(32).strip():
+        header = route.readline(64).strip()
+        if header and not (anchored and ANCHOR.fullmatch(header)):
             raise ValueError("Invalid Studio route header.")
         count = 0
         for line in route:
@@ -288,23 +322,27 @@ def _check_grid(points, lap, slots):
         raise ValueError("Invalid grid or timing markers.")
 
 
-def _finish(ac, stage, source):
-    """Resolve the free name after validation, including the matching KN5 filename and display title."""
-    points = _check_meshes(stage / (source+".kn5"))["points"]
-    if (stage / "extension/map2lap_studio.json").exists():
+def _finish(ac, stage, source, original=None):
+    """Resolve the free name after validation, including the matching KN5 filename and display title. original: the folder of the opened track."""
+    own = kn5.scan(original / (original.name+".kn5")) if original else None
+    points = _check_meshes(stage / (source+".kn5"), known={mesh["name"] for mesh in own["meshes"]} if own else ())["points"]
+    if not original and (stage / "extension/map2lap_studio.json").exists():
         _check_scenery(stage / "extension")
     layout = _json(stage / "data/studio.m2l.json")
     meta = _json(stage / "data/map2lap.json")
     ui = _json(stage / "ui/ui_track.json")
-    _check_map(stage)
+    _check_map(stage, anchored=bool(original))
     length = meta["length_m"]
-    if not (layout["version"] == 1 and isinstance(layout["nodes"], list) and len(layout["nodes"]) >= 2
+    if not (layout["version"] == 1 and isinstance(layout["nodes"], list) and len(layout["nodes"]) >= (1 if original else 2)
             and isinstance(layout["name"], str) and len(layout["name"]) <= 120 and 0 < length < 1e7
             and isinstance(layout["closed"], bool) and 3 <= layout["width"] <= 40):
         raise ValueError("Invalid Studio layout.")
-    lap = layout["closed"] and len(layout["nodes"]) >= 3
+    lap = layout["closed"] and (bool(original) or len(layout["nodes"]) >= 3)
     slots = int(ui["pitboxes"])
-    _check_grid(points, lap, slots)
+    if not original:
+        _check_grid(points, lap, slots)
+    elif points.keys() != own["points"].keys() or not all(math.isfinite(x) for point in points.values() for x in point):
+        raise ValueError("Invalid grid or timing markers.")
     name = mytracks.free_name(ac, source)
     title = layout["name"].strip() or "Untitled track"
     if name != source:
@@ -315,6 +353,8 @@ def _finish(ac, stage, source):
     mytracks.save(stage, dict(studio=True, title=title, built=time.time(), version=version.VERSION,
                               track_version=version.TRACK_VERSION, kind="circuit" if lap else "route",
                               length_m=length, width=layout["width"], points=[], line=None, area=None, area_m=None, tiles=1))
+    if original:
+        studioconvert.finish(original, stage / (name+".kn5"))
     return {"name": name, "title": title}
 
 
@@ -336,8 +376,9 @@ def install(ac, stream, length, may_install=lambda: None):
             length -= len(block)
         try:
             with zipfile.ZipFile(temp) as archive:
-                source = _unpack(archive, stage)
-            result = _finish(ac, stage, source)
+                project = _project(archive)
+                parts = _converted(archive, stage, project, ac) if "source" in project else (_unpack(archive, stage, project),)
+            result = _finish(ac, stage, *parts)
         except (zipfile.BadZipFile, zlib.error, struct.error, IndexError, KeyError, TypeError, AssertionError,
                 OverflowError, RecursionError, RuntimeError) as exc:
             raise ValueError("Invalid Studio archive. Export the track again.") from exc

@@ -283,8 +283,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
       <input type="text" aria-label="Layout name" placeholder="Layout name" maxLength={120} value={plan.name}
         onChange={e => change({...plan,name:e.target.value},true)}
         onBlur={() => change(plan)} onKeyDown={e => {if (e.key==="Enter") e.currentTarget.blur();}}/>
-      {model.imported ? <button type="button" className={styles.small} onClick={()=>void model.exportTrack()}><Icon name="export"/>Export</button>
-        : <ExportDialog model={model} {...installation}/>}
+      <ExportDialog model={model} {...installation}/>
     </div>
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+(model.design ? "design" : "layout")}
       aria-labelledby={"studio-tab-"+(model.design ? "design" : "layout")}>

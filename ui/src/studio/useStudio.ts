@@ -240,17 +240,6 @@ export function useStudio(active: boolean,controls:Controls) {
     return before && ownsPoint(before.first,plan) ? readTrack(before.name,before) : null;
   });
   useEffect(()=>{ void kept()?.then(track=>{ if (track) setImported(track); }); },[]);
-  const exportTrack = async () => {
-    const id="studio-import";
-    const progress=(value:number)=>toasts.post({id,tone:"info",title:"Exporting track",message:"Writing the changed track",
-      progress:{value,label:"Export track"},dismissible:false});
-    try {
-      progress(0);
-      const {file,name}=await imported!.export(progress);
-      saveFile(file,name);
-      toasts.post({id,tone:"success",title:"Track exported",message:name,duration:BRIEF_TOAST_MS});
-    } catch { toasts.post({id,tone:"error",title:"Could not export track",message:"The installed track changed or could not be read. Open it again from My tracks."}); }
-  };
   // Design only shows the selection. Nothing of the layout is deleted from there.
   // An opened track has finished ground around every part of its road. There only points between two sections can go.
   const removable = (i: number) => !linked || (plan.closed ? plan.nodes.length > 1 : i > 0 && i < road.sections.length);
@@ -327,7 +316,7 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {imported:linked, openTrack, exportTrack, brush, plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {imported:linked, openTrack, brush, plan, road, surface, issues, strips, edgeSide, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, erasable, removable, divide, join, canMerge, raise, show, closed:isLap(plan)};

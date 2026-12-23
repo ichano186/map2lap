@@ -1,9 +1,12 @@
-import {frame, type markers} from "./markers";
-import type {Scene} from "./scene";
+import type {Vec} from "../curves";
+import type {Row} from "../road";
 import {canvas, png} from "./textures";
 
-/** AC map coordinates are x and z, with both offsets expressed in world metres. */
-export async function acMap({closed,deck}:Scene,{start,finish,rows}:ReturnType<typeof markers>) {
+/** The driven line as Map2Lap reads it back. head: "anchor" and the place on earth of the origin, blank for a drawn road. Pure. */
+export const routeText=(line:Vec[],head=" ",digits=3)=>[head,...line.map(p=>p.x.toFixed(digits)+" "+p.y.toFixed(digits)),""].join("\n");
+
+/** AC map coordinates are x and z, with both offsets expressed in world metres. finish: only of a route. */
+export async function acMap(rows:Pick<Row,"x"|"y"|"left"|"right">[],start:Vec,finish?:Vec) {
   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
   for (const {left,right} of rows) for (const {x,y} of [left,right]) {
     x0=Math.min(x,x0); x1=Math.max(x,x1);
@@ -25,14 +28,13 @@ export async function acMap({closed,deck}:Scene,{start,finish,rows}:ReturnType<t
   g.lineWidth=4;
   g.strokeStyle="#ffffff";
   g.stroke();
-  function dot(station:number,colour:string) {
-    const [east,,south]=frame(deck,station).surface(0);
+  function dot(place:Vec,colour:string) {
     g.fillStyle=colour;
     g.beginPath();
-    g.arc(x(east),z(south),9,0,Math.PI*2);
+    g.arc(x(place.x),z(place.y),9,0,Math.PI*2);
     g.fill();
   }
-  if (!closed) dot(finish,"#e9524d");
+  if (finish) dot(finish,"#e9524d");
   dot(start,"#2ab692");
   const shrink=365/Math.max(w,h);
   const outline=canvas(Math.round(w*shrink),Math.round(h*shrink)),preview=canvas(355,200);
@@ -46,6 +48,5 @@ export async function acMap({closed,deck}:Scene,{start,finish,rows}:ReturnType<t
   preview.drawImage(g.canvas,(355-w*fit)/2,(200-h*fit)/2,w*fit,h*fit);
   const ini=["[PARAMETERS]","WIDTH="+w,"HEIGHT="+h,"MARGIN="+margin,"SCALE_FACTOR="+scale,
     "X_OFFSET="+(margin*scale-x0),"Z_OFFSET="+(margin*scale-z0),"DRAWING_SIZE=10","MAX_SIZE=1000",""].join("\n");
-  const line=[" ",...rows.map(p=>p.x.toFixed(3)+" "+p.y.toFixed(3)),""].join("\n");
-  return {ini,line,map:await png(g),outline:await png(outline),preview:await png(preview)};
+  return {ini,map:await png(g),outline:await png(outline),preview:await png(preview)};
 }

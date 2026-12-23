@@ -1,12 +1,13 @@
+import type {PackedMaterial, PackedMesh} from "../export/kn5Pack";
 import type {TrackFile} from "./files";
 
 /** A KN5 file read in the browser: where each part lies, without decoding its textures. Offsets are bytes from the file's start. */
-export interface Kn5Mesh {name:string; material:number; at:number; vertices:number; indices:number; indexAt:number; radiusAt:number; matrix:null}
+export interface Kn5Mesh extends Omit<PackedMesh,"vertices"|"indices"> {at:number; vertices:number; indices:number; indexAt:number; radiusAt:number; matrix:null}
 export interface Kn5Texture {name:string; at:number; size:number}
-export interface Kn5Material {name:string; blend:number; alphaTest:boolean; diffuse:string|null}
+export interface Kn5Material extends PackedMaterial {diffuse:string|null}
 /** A placed node without geometry (start grid, gates). at: its 16 floats. */
 export interface Kn5Point {name:string; at:number; matrix:number[]}
-export interface Kn5 {textures:Kn5Texture[]; materials:Kn5Material[]; meshes:Kn5Mesh[]; points:Kn5Point[]; body:ArrayBuffer; bodyAt:number}
+export interface Kn5 {root:string; textures:Kn5Texture[]; materials:Kn5Material[]; meshes:Kn5Mesh[]; points:Kn5Point[]; body:ArrayBuffer; bodyAt:number}
 
 /** position 3, normal 3, UV 2, tangent 3: 11 floats. */
 export const STRIDE = 44;
@@ -48,19 +49,12 @@ async function textureTable(file:TrackFile) {
 
 function materials(c:Cursor) {
   return Array.from({length:c.int()},():Kn5Material=>{
-    const name=c.text();
-    c.text();
+    const name=c.text(), shader=c.text();
     const blend=c.byte(), alphaTest=c.byte()===1;
-    c.int();
-    for (let n=c.int();n>0;n--) { c.text(); c.at+=40; }
-    let diffuse:string|null=null;
-    for (let n=c.int();n>0;n--) {
-      const slot=c.text();
-      c.int();
-      const texture=c.text();
-      if (slot==="txDiffuse") diffuse=texture;
-    }
-    return {name,blend,alphaTest,diffuse};
+    const depth=c.int();
+    const props=Array.from({length:c.int()},()=>({name:c.text(),values:Array.from({length:10},()=>c.float())}));
+    const maps=Array.from({length:c.int()},()=>({name:c.text(),slot:c.int(),texture:c.text()}));
+    return {name,shader,blend,alphaTest,depth,props,maps,diffuse:maps.find(m=>m.name==="txDiffuse")?.texture ?? null};
   });
 }
 
@@ -72,25 +66,29 @@ export async function readKn5(file:TrackFile):Promise<Kn5> {
   const found=materials(c), meshes:Kn5Mesh[]=[], points:Kn5Point[]=[];
   const node=(moved:boolean)=>{
     const kind=c.int(), name=c.text(), children=c.int();
-    c.byte();
+    const active=c.byte()===1;
     if (kind===1) {
       const from=c.offset, matrix=Array.from({length:16},()=>c.float());
       if (children) moved ||= matrix.some((v,i)=>v!==(i%5 ? 0 : 1));
       else points.push({name,at:from,matrix});
     } else if (kind===2) {
       if (moved) throw new Error("This track uses nested placements, which Track Studio cannot read yet.");
-      c.at+=3;
+      const shadows=c.byte()===1, visible=c.byte()===1, transparent=c.byte()===1;
       const vertices=c.int(), from=c.offset;
       c.at+=vertices*STRIDE;
       const indices=c.int(), indexAt=c.offset;
       c.at+=indices*2;
-      const material=c.int();
-      c.at+=4+4+4+12;
-      meshes.push({name,material,at:from,vertices,indices,indexAt,radiusAt:c.offset,matrix:null});
-      c.at+=5;
+      const material=c.int(), layer=c.int(), lodIn=c.float(), lodOut=c.float(), centre=[c.float(),c.float(),c.float()], radiusAt=c.offset;
+      const sphere=[...centre,c.float()], renderable=c.byte()===1;
+      meshes.push({name,material,at:from,vertices,indices,indexAt,radiusAt,matrix:null,layer,lodIn,lodOut,sphere,active,shadows,visible,transparent,renderable});
     } else throw new Error("This track contains animated geometry, which Track Studio cannot read yet.");
     for (let i=0;i<children;i++) node(moved);
   };
+  // The first node stands above all others. Look at its name before walking down from it.
+  const start=c.at;
+  c.int();
+  const root=c.text();
+  c.at=start;
   node(false);
-  return {textures,materials:found,meshes,points,body,bodyAt:at};
+  return {root,textures,materials:found,meshes,points,body,bodyAt:at};
 }

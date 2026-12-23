@@ -1,4 +1,5 @@
 import {expect,test} from "bun:test";
+import {ribbon} from "../road";
 import {trace,split,patch,patchSection,type Layout} from "../layout";
 import {pull} from "../bends";
 import {cut} from "../cut";
@@ -117,10 +118,38 @@ function installed():TrackSource {
   const bytes=kn5([{name:"1ROAD_ground",parts:[part(position,indices)]},{name:"nocol_bld",parts:[house]},{name:"nocol_bld2",parts:[roof]}] as never,
     new Map([["solid_255_255_255",new Uint8Array(4)]]));
   const file=(path:string,data:BlobPart):[string,Blob]=>[path,new Blob([data])];
-  return {name:"hill",objects:{t_0_0:{kinds:["house"],at:[[101,50,10]],parents:[-1],faces:[[[1,0,1],[2,0,1]]],with:{}}},
-    files:new Map([file("hill.kn5",bytes),file("data/map2lap_route.txt","anchor 46.6 14.3\n0 0\n100 0\n200 0\n"),file("models.ini","FILE=hill.kn5"),
+  const cars="local placements = [[\n3 1 0 0 0 1 0 0 0 1 100 50 6\n]]\nlocal loader = true\n";
+  const list={schema:4,kn5:"stamp",objects:{t_0_0:{kinds:["house"],at:[[101,50,10]],parents:[-1],faces:[[[1,0,1],[2,0,1]]],details:[{footprint:[[98,8],[110,20]]}]}},
+    treefx:{next:1,trees:{0:{model:"spruce",pos:[100,50,-6],angle:1,size:.5,width:1}}}};
+  return {name:"hill",handedOn:new Set(["extension/trees/trees.txt","extension/map2lap_parked_cars.lua","data/map2lap_objects.json","data/surfaces.ini"]),objects:{t_0_0:{kinds:["house"],at:[[101,50,10]],parents:[-1],faces:[[[1,0,1],[2,0,1]]],with:{}}},
+    files:new Map([file("hill.kn5",bytes),file("data/map2lap_route.txt","anchor 46.6 14.3\n0 0\n100 0\n200 0\n"),file("models.ini","FILE=hill.kn5"),file("ai/fast_lane.ai","old"),
+      file("data/surfaces.ini","[SURFACE_0]"),file("data/map2lap_objects.json",JSON.stringify(list)),file("extension/map2lap_parked_cars.lua",cars),
+      file("ui/ui_track.json",'{"name":"Hill","description":"Map data: OpenStreetMap","country":"Austria"}'),
       file("extension/trees/trees.txt","; list\ntree: spruce.bin; pos=100.00, 50.00, -6.00; angle=1; size=0.5; width=1")])};
 }
+
+/** The files of an export. The pictures of the map are left blank: Bun has no canvas. */
+async function exported(track:ImportedTrack,plan:Layout) {
+  const nothing=()=>{}, before=globalThis.OffscreenCanvas;
+  class Canvas {
+    constructor(readonly width:number,readonly height:number) {}
+    getContext() { return new Proxy({canvas:this} as object,{get:(_,key)=>key==="canvas" ? this : key==="createLinearGradient" ? ()=>({addColorStop:nothing}) : nothing,set:()=>true}); }
+    convertToBlob() { return Promise.resolve(new Blob(["png"])); }
+  }
+  globalThis.OffscreenCanvas=Canvas as never;
+  try {
+    const {road,elevation}=course(plan), {file,name}=await track.export(plan,ribbon(plan,road,elevation),elevation,nothing);
+    return {name,out:unzipSync(new Uint8Array(await file.arrayBuffer())),root:"content/tracks/"+name.replace(".zip","")+"/"};
+  } finally { globalThis.OffscreenCanvas=before; }
+}
+
+test("an opened track exports as it was: the same KN5, route and lists",async()=>{
+  const source=installed(), track=await ImportedTrack.open(source), {out,root}=await exported(track,track.layout);
+  for (const [from,to] of [["hill.kn5","m2l_studio_hill.kn5"],...["data/map2lap_route.txt","data/map2lap_objects.json","extension/map2lap_parked_cars.lua",
+    "extension/trees/trees.txt","data/surfaces.ini"].map(path=>[path,path])]) {
+    expect(Buffer.from(out[root+to]).equals(Buffer.from(await source.files.get(from)!.arrayBuffer()))).toBe(true);
+  }
+});
 
 test("an installed track becomes an editable road, and an edit moves ground, whole objects and trees into the exported copy",async()=>{
   const source=installed(), original=new Uint8Array(await source.files.get("hill.kn5")!.arrayBuffer()), track=await ImportedTrack.open(source);
@@ -135,10 +164,9 @@ test("an installed track becomes an editable road, and an edit moves ground, who
   expect(track.follow(course(layout))!.size).toBe(0);
   const raised=setLevel(layout,0,.5,56);
   expect(track.follow(course(raised))!.size).toBe(3);
-  const {file,name}=await track.export(()=>{});
-  expect(name).toBe("hill_studio.zip");
-  const out=unzipSync(new Uint8Array(await file.arrayBuffer())), root="content/tracks/hill_studio/";
-  const saved=out[root+"hill_studio.kn5"];
+  const {out,root,name}=await exported(track,raised);
+  expect(name).toBe("m2l_studio_hill.zip");
+  const saved=out[root+"m2l_studio_hill.kn5"], text=(path:string)=>new TextDecoder().decode(out[root+path]);
   expect(saved.length).toBe(original.length);
   const read=await readKn5(new Blob([saved as Uint8Array<ArrayBuffer>]));
   const heights=(i:number)=>{ const m=read.meshes[i], v=new Float32Array(read.body.slice(m.at-read.bodyAt,m.at-read.bodyAt+m.vertices*44));
@@ -154,9 +182,21 @@ test("an installed track becomes an editable road, and an edit moves ground, who
   const out3=[0,0,0];
   track.at(...track.anchorOf(103,13),out3);
   expect(out3[1]).toBeCloseTo(a-50,3);
-  const tree=/pos=\S+ ([\d.]+)/.exec(new TextDecoder().decode(out[root+"extension/trees/trees.txt"]))!;
+  const tree=/pos=\S+ ([\d.]+)/.exec(text("extension/trees/trees.txt"))!;
   expect(Number(tree[1])).toBeGreaterThan(54);
-  expect(new TextDecoder().decode(out[root+"models.ini"])).toBe("FILE=hill_studio.kn5");
+  const car=text("extension/map2lap_parked_cars.lua").split("\n");
+  expect(Number(car[1].split(" ")[11])).toBeGreaterThan(54);
+  expect(car.slice(2)).toEqual(["]]","local loader = true",""]);
+  const list=JSON.parse(text("data/map2lap_objects.json"));
+  expect(list.objects.t_0_0.at[0][1]).toBeCloseTo(a,2);
+  expect(list.treefx.trees[0].pos[1]).toBeCloseTo(Number(tree[1]),2);
+  // The files of every Studio track, what the original adds to them, and nothing bound to the old road.
+  expect(Object.keys(out).map(path=>path.slice(root.length)).sort()).toEqual(["data/map.ini","data/map2lap.json","data/map2lap_objects.json","data/map2lap_route.txt",
+    "data/studio.m2l.json","data/surfaces.ini","extension/map2lap_parked_cars.lua","extension/trees/trees.txt","m2l_studio_hill.kn5","map.png",
+    "ui/outline.png","ui/preview.png","ui/ui_track.json"]);
+  expect(JSON.parse(text("data/studio.m2l.json"))).toMatchObject({name:raised.name,source:"hill"});
+  expect(JSON.parse(text("data/map2lap.json"))).toMatchObject({studio:true,kind:"route",length_m:200});
+  expect(JSON.parse(text("ui/ui_track.json"))).toMatchObject({description:"Map data: OpenStreetMap",country:"Austria",run:"point-to-point"});
   expect(track.follow(course(layout))!.size).toBe(3);
   // Undo past the opening and redo to another state: the ground still finds back from where it was left.
   track.follow(course(raised));

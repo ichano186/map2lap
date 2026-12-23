@@ -1,9 +1,9 @@
 import {STRIPS} from "../pavement";
+import {kn5Pieces, kn5Size, type Kn5Track} from "./kn5Pack";
 import type {Marker} from "./markers";
 import type {Mesh, Paint, Part, Textures} from "./scene";
 
 const LIMIT=65535;
-const utf8=new TextEncoder();
 
 /** AC vertices contain position, normal, UV and an orthogonal tangent. Pure. */
 function verticesOf({position,normal,uv,tangent}:Part,ids:Uint32Array) {
@@ -80,71 +80,33 @@ export function shader(paint:Paint) {
   return {name:normalMap ? "ksPerPixelNM" : cutout ? "ksPerPixelAT" : "ksPerPixel",maps,props};
 }
 
-/** Little-endian static mesh subset of track/kn5.py. The byte stream is also read by the Editor. Pure. */
+/** The drawn meshes as the parts of a track file, which an installed track is converted into as well. Pure. */
+export function kn5Track(meshes:Mesh[],textures:Textures,markers:Marker[]=[]):Kn5Track {
+  const paints=[...new Set(meshes.flatMap(m=>m.parts.map(p=>p.material)))], shaders=paints.map(shader);
+  const maps=[...new Set(shaders.flatMap(m=>Object.values(m.maps)))], file=(key:string)=>"studio_"+key+".png";
+  return {root:"Root",points:markers,
+    textures:maps.map(key=>({name:file(key),data:textures.get(key)!})),
+    materials:paints.map((paint,i)=>({name:"studio_"+i+"_"+paint.name,shader:shaders[i].name,blend:Number(!!paint.transparent),alphaTest:!!paint.cutout,depth:0,
+      props:Object.entries(shaders[i].props).map(([name,value])=>{
+        const values=typeof value==="number" ? [value] : value;
+        return {name,values:[...values,...Array<number>(10-values.length).fill(0)]};
+      }),
+      maps:Object.entries(shaders[i].maps).map(([name,key],slot)=>({name,slot,texture:file(key)}))})),
+    meshes:meshes.flatMap(mesh=>{
+      const exact=mesh.name==="nocol_music_sky" || mesh.name==="nocol_aquarium_water" ||
+        mesh.name==="nocol_morocco_bay" || mesh.name==="nocol_morocco_bay_open" ||
+        mesh.name.startsWith("KS_START_LIGHT_");
+      const shadows=mesh.name.startsWith("nocol_studio_") && mesh.name!=="nocol_studio_lines";
+      return mesh.parts.flatMap(part=>[...splitMesh(part,mesh.name)].map(piece=>({...piece,part}))).map(({vertices,indices,sphere,part},number)=>({
+        name:exact ? mesh.name : mesh.name+"_"+number,vertices,indices,sphere,material:paints.indexOf(part.material),active:true,shadows,visible:true,
+        transparent:!!part.material.transparent,renderable:!mesh.name.startsWith("1WALL_"),layer:0,lodIn:0,lodOut:0}));
+    })};
+}
+
+/** A small track file in one array. The byte stream is also read by the Editor. Pure. */
 export function kn5(meshes:Mesh[],textures:Textures,markers:Marker[]=[]) {
-  const pieces:Uint8Array[]=[];
-  const raw=(a:Uint8Array|Uint16Array|Int32Array|Float32Array)=>pieces.push(new Uint8Array(a.buffer,a.byteOffset,a.byteLength));
-  const int=(...v:number[])=>raw(Int32Array.from(v));
-  const float=(...v:number[])=>raw(Float32Array.from(v));
-  const flags=(...v:number[])=>raw(Uint8Array.from(v));
-  function string(value:string) {
-    const bytes=utf8.encode(value);
-    int(bytes.length);
-    raw(bytes);
-  }
-  function base(name:string,children:number,matrix:number[]) {
-    int(1); string(name); int(children); flags(1); float(...matrix);
-  }
-  const paints=[...new Set(meshes.flatMap(m=>m.parts.map(p=>p.material)))];
-  const materials=paints.map(shader);
-  const maps=[...new Set(materials.flatMap(m=>Object.values(m.maps)))];
-  raw(utf8.encode("sc6969"));
-  int(6,0,maps.length);
-  for (const key of maps) {
-    const bytes=textures.get(key)!;
-    int(1); string("studio_"+key+".png"); int(bytes.length); raw(bytes);
-  }
-  int(paints.length);
-  paints.forEach((paint,i)=>{
-    const material=materials[i];
-    string("studio_"+i+"_"+paint.name);
-    string(material.name);
-    flags(Number(!!paint.transparent),Number(!!paint.cutout)); int(0);
-    int(Object.keys(material.props).length);
-    for (const [name,value] of Object.entries(material.props)) {
-      string(name);
-      if (typeof value==="number") float(value,0,0,0,0,0,0,0,0,0);
-      else float(...value,...Array(10-value.length).fill(0));
-    }
-    int(Object.keys(material.maps).length);
-    Object.entries(material.maps).forEach(([name,key],slot)=>{
-      string(name); int(slot); string("studio_"+key+".png");
-    });
-  });
-  const children=Int32Array.of(markers.length);
-  int(1); string("Root"); raw(children); flags(1); float(1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1);
-  for (const {name,matrix} of markers) base(name,0,matrix);
-  for (const mesh of meshes) {
-    let number=0;
-    const renderable=!mesh.name.startsWith("1WALL_");
-    for (const part of mesh.parts) {
-      const material=paints.indexOf(part.material);
-      for (const {vertices,indices,sphere} of splitMesh(part,mesh.name)) {
-        children[0]++;
-        const exact=mesh.name==="nocol_music_sky" || mesh.name==="nocol_aquarium_water" ||
-          mesh.name==="nocol_morocco_bay" || mesh.name==="nocol_morocco_bay_open" ||
-          mesh.name.startsWith("KS_START_LIGHT_");
-        int(2); string(exact ? mesh.name : mesh.name+"_"+number++); int(0);
-        const shadow=mesh.name.startsWith("nocol_studio_") && mesh.name!=="nocol_studio_lines";
-        flags(1,Number(shadow),1,Number(!!part.material.transparent));
-        int(vertices.length/11); raw(vertices);
-        int(indices.length); raw(indices);
-        int(material,0); float(0,0,...sphere); flags(Number(renderable));
-      }
-    }
-  }
-  const out=new Uint8Array(pieces.reduce((n,p)=>n+p.byteLength,0));
-  let offset=0;
-  for (const p of pieces) { out.set(p,offset); offset+=p.byteLength; }
+  const track=kn5Track(meshes,textures,markers), out=new Uint8Array(kn5Size(track));
+  let at=0;
+  for (const piece of kn5Pieces(track)) { out.set(piece as Uint8Array,at); at+=(piece as Uint8Array).length; }
   return out;
 }

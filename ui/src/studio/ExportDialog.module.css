@@ -19,6 +19,7 @@
   border: 1px solid var(--line); border-radius: 11px; text-align: left; font-weight: 600; cursor: pointer; }
 .choices button:hover, .choices button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 .choices button[aria-pressed=true] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+.choices button:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .choices small { display: block; margin-top: 1px; }
 .settings { min-height: 85px; margin: 17px 0 8px; }
 .toggle { font-weight: 550; margin-bottom: 7px; }

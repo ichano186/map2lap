@@ -40,10 +40,35 @@ function useExport(onInstalled:()=>void) {
     setBusy(false);
     toasts.remove(id);
   }
+  const fail=(message:string)=>{ stop(); toasts.post({id,tone:"error",title:"Could not export track",message}); };
+  const progress=(message:string,value:number|null,cancel=true)=>toasts.post({id,tone:"info",title:"Exporting track",message,
+    progress:{label:"Export track",value},...cancel && {action:{label:"Cancel",run:stop}},dismissible:false});
+  async function deliver(file:Blob,name:string,direct:boolean,count=0) {
+    if (direct) await install(file,name,onInstalled);
+    else {
+      saveFile(file,name);
+      const details=[(file.size/1024**2).toFixed(1)+" MB"];
+      if (count) details.push(count.toLocaleString()+" scenery objects");
+      toasts.post({id,tone:"success",title:"Track exported",message:name,detail:details.join(" · "),duration:BRIEF_TOAST_MS});
+    }
+    setBusy(false);
+  }
+  /** An opened track is packed here, where its ground already lies. */
+  async function convert({imported,plan,surface,elevation}:Studio,direct:boolean) {
+    setBusy(true);
+    progress("Writing the track",0,false);
+    let shown=0;
+    try {
+      const {file,name}=await imported!.export(plan,surface,elevation,share=>{
+        if (share<shown+.01) return;
+        progress("Writing the track",shown=share,false);
+      });
+      await deliver(file,name,direct);
+    } catch (error) {
+      fail(error instanceof Error && !(error instanceof TypeError) ? error.message : "The installed track changed or could not be read. Open it again from My tracks.");
+    }
+  }
   function start(job:ExportJob,direct:boolean) {
-    const fail=(message:string)=>{ stop(); toasts.post({id,tone:"error",title:"Could not export track",message}); };
-    const progress=(message:string,value:number|null)=>toasts.post({id,tone:"info",title:"Exporting track",message,
-      progress:{label:"Export track",value},action:{label:"Cancel",run:stop},dismissible:false});
     setBusy(true);
     progress("Preparing "+(job.plan.name.trim() || "Untitled track"),null);
     try {
@@ -56,30 +81,23 @@ function useExport(onInstalled:()=>void) {
         if ("label" in data) return progress(data.label,data.value);
         worker.terminate();
         running.current=null;
-        if (direct) await install(data.file,data.name,onInstalled);
-        else {
-          saveFile(data.file,data.name);
-          const details=[(data.file.size/1024**2).toFixed(1)+" MB"];
-          if (data.count) details.push(data.count.toLocaleString()+" scenery objects");
-          toasts.post({id,tone:"success",title:"Track exported",message:data.name,detail:details.join(" · "),duration:BRIEF_TOAST_MS});
-        }
-        setBusy(false);
+        await deliver(data.file,data.name,direct,data.count);
       };
       worker.postMessage(job);
     } catch { fail("Could not start the export worker. Reload Track Studio and try again."); }
   }
-  return {start,busy};
+  return {start,convert,busy};
 }
 
 export interface Installation {acReady:boolean; onInstalled:()=>void}
 
 export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Installation) {
-  const {plan,road,surface,closed,controls,missing}=model;
+  const {plan,road,surface,closed,controls,missing,imported}=model;
   const dialog=useRef<HTMLDialogElement>(null), title=useId();
   const [format,setFormat]=useState<ExportJob["format"]>("ac");
   const [mode,setMode]=useStored("map2lap.studio.install","on",["on","off"] as const);
-  const {start,busy}=useExport(onInstalled);
-  const ac=format==="ac",direct=ac && acReady && mode==="on";
+  const {start,convert,busy}=useExport(onInstalled);
+  const ac=format==="ac" || !!imported,direct=ac && acReady && mode==="on";
   const world=SONG_DESIGNS.find(name=>designKey(name)===plan.fastDesign?.world);
   const action=direct ? "Install track" : ac ? "Download ZIP" : "Download GLB";
   return <>
@@ -94,13 +112,13 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
       </div>
       <div className={styles.summary}>
         <strong>{plan.name.trim() || "Untitled track"}</strong>
-        <span>{closed ? "Circuit" : "Route"} · {(surface.length/1000).toFixed(2)} km · Terrain{world && " · "+world}</span>
+        <span>{closed ? "Circuit" : "Route"} · {(surface.length/1000).toFixed(2)} km · {imported ? "Landscape of the opened track" : "Terrain"}{world && " · "+world}</span>
       </div>
       <div className={styles.choices}>
         <button type="button" aria-pressed={ac} onClick={()=>setFormat("ac")}>
           <Icon name="wheel" size={27}/><span>Assetto Corsa<small>KN5 track</small></span>
         </button>
-        <button type="button" aria-pressed={!ac} onClick={()=>setFormat("glb")}>
+        <button type="button" aria-pressed={!ac} disabled={!!imported} title={imported ? "Blender export is for tracks drawn in Studio" : undefined} onClick={()=>setFormat("glb")}>
           <Icon name="cube" size={27}/><span>Blender<small>GLB scene</small></span>
         </button>
       </div>
@@ -120,7 +138,8 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
         <button type="button" className={styles.cancel} onClick={()=>dialog.current?.close()}>Cancel</button>
         <button type="button" className={styles.action} disabled={!road.length || busy} onClick={()=>{
           dialog.current?.close();
-          start({plan,format,memoryGb:controls.memoryGb},direct);
+          if (imported) void convert(model,direct);
+          else start({plan,format,memoryGb:controls.memoryGb},direct);
         }}><Icon name={direct ? "export" : "save"}/>{action}</button>
       </div>
     </dialog>,document.body)}
