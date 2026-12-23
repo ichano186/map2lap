@@ -36,7 +36,7 @@ export interface SongChoice {
 }
 export type TrackGroup = "built" | "songs" | "official" | "kunos";
 export type TerrainCell = 1 | 2;
-export interface RoutingOptions {pedestrian_roads: boolean; connect_raceways: boolean;}
+export interface RoutingOptions {custom_pins?: number[]; pedestrian_roads?: boolean; connect_raceways?: boolean;}
 export interface BuildOptions extends RoutingOptions {infer_sidewalks: boolean; terrain_cell_m: TerrainCell; parked_cars: boolean; tree_spacing_m: number; ground_quality: "sd" | "hd"; auto_stitch: boolean; generate_ai_line: boolean;}
 export interface BestLap {car: string; time_ms: number;}
 export interface TrackEditorState {draft: number; repair: boolean;}

@@ -54,6 +54,7 @@ test("Kunos layouts use the Play button below the list", async ({page, backend})
   await expect(list.getByRole("button", {name: /play/i})).toHaveCount(0);
   await expect(list.getByRole("button").first()).toHaveAttribute("aria-pressed", "true");
   const indy = list.getByRole("button", {name: "Brands Hatch - Indy", exact: true});
+  await expect(indy.getByText("Kunos", {exact: true})).toBeVisible();
   await indy.click();
   await expect(indy).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("dialog", {name: "Play"})).toHaveCount(0);
@@ -167,6 +168,29 @@ test("My tracks: the list, a picked track on the card, its code, old ones marked
   await expect(card(page)).toContainText("Gamma Old");
 });
 
+test("Built shows the source of each track independently of its name, edit status and version", async ({page}) => {
+  await page.route("**/api/tracks", async route => {
+    const data = await (await route.fetch()).json();
+    Object.assign(data.tracks.find((t: {name: string}) => t.name === "alpha"),
+      {title: "Song Drive with a very long track name that includes Track Studio", edited: true});
+    Object.assign(data.tracks.find((t: {name: string}) => t.name === "beta"), {studio: true, edited: true});
+    Object.assign(data.tracks.find((t: {name: string}) => t.name === "gamma"), {kunos: {folder: "spa", layout: ""}, edited: true});
+    await route.fulfill({json: data});
+  });
+  await page.goto("/");
+  await page.getByTestId("nav-my-tracks").click();
+  const rows = page.getByTestId("my-tracks-list").getByRole("button");
+  await expect(rows).toHaveCount(3);
+  for (const [title, source] of [["Song Drive", "Map2Lap"], ["Beta Test", "Track Studio"], ["Gamma Old", "Kunos"]]) {
+    const row = rows.filter({hasText: title});
+    await expect(row.getByText(source, {exact: true})).toBeVisible();
+    await expect(row.evaluate(el => el.scrollWidth <= el.clientWidth)).resolves.toBe(true);
+  }
+  await expect(rows.first()).toContainText(" · Edited");
+  await expect(rows.nth(1)).not.toContainText(" · Edited");
+  await expect(rows.last()).toContainText("old");
+});
+
 test("My tracks combines track type and search", async ({page}) => {
   await page.route("**/api/tracks", async route => {
     const response = await route.fetch();
@@ -185,6 +209,7 @@ test("My tracks combines track type and search", async ({page}) => {
     await filter.selectOption(type);
     await expect(rows).toHaveCount(1);
     await expect(rows).toContainText(title);
+    await expect(rows.getByText("Map2Lap", {exact: true})).toBeVisible();
   }
   await page.getByTestId("my-tracks-search").fill("beta");
   await expect(rows).toHaveCount(0);

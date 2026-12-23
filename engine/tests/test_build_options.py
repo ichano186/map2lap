@@ -15,6 +15,32 @@ from app import buildoptions, mytracks, trackcode
 
 
 class TrackCodeGridTest(unittest.TestCase):
+    def test_custom_pins_survive_sharing_a_build_and_do_not_leak_into_the_next_route(self):
+        ordinary = self.info(points=[[46., 14.], [46.01, 14.01], [46.02, 14.02]], kind="circuit")
+        selected = dict(ordinary, custom_pins=[3])
+        code = trackcode.encode(selected)
+        self.assertTrue(code.startswith("M2L8-"))
+        self.assertEqual(trackcode.encode(ordinary), trackcode.encode(dict(ordinary, custom_pins=[])))
+        self.assertEqual(trackcode.decode(code)["custom_pins"], [3])
+        self.assertEqual(len({mytracks._same(d) for d in (ordinary, selected, dict(ordinary, custom_pins=[2]))}), 3)
+        with mock.patch.dict(os.environ, buildoptions.environment(selected)):
+            self.assertEqual(buildoptions.routing(buildoptions.from_environment()), {"custom_pins": [3]})
+            with mock.patch.dict(os.environ, buildoptions.environment(ordinary)):
+                self.assertFalse(buildoptions.routing(buildoptions.from_environment()))
+
+    def test_custom_pins_are_unique_after_the_start_and_cannot_mix_with_whole_route_flags(self):
+        for pins in ([1], [3], [-1], [0], [False], [2, 2], [2.], ["2"], "2", 2, None):
+            with self.subTest(pins=pins), self.assertRaises(ValueError):
+                buildoptions.routing(self.info(custom_pins=pins))
+        with self.assertRaises(ValueError):
+            buildoptions.routing(self.info(custom_pins=[2], pedestrian_roads=True))
+        for prefix, routes in (("M2L8-", {"custom_pins": []}), ("M2L8-", {"custom_pins": [3]}),
+                               ("M2L8-", {"connect_raceways": True}), ("M2L7-", {"custom_pins": [2]})):
+            data = {"p": [[46, 14], [47, 15]], "w": 100, "r": routes}
+            code = prefix + base64.urlsafe_b64encode(zlib.compress(json.dumps(data).encode())).decode()
+            with self.subTest(routes=routes), self.assertRaises(trackcode.BadCode):
+                trackcode.decode(code)
+
     def test_incomplete_or_unknown_routing_choices_never_silently_change_the_route(self):
         for routes in (None, {}, {"pedestrian_roads": False}, {"connect_raceways": 1}, {"walking": True}):
             data = {"p": [[46, 14], [47, 15]], "w": 100}
@@ -126,6 +152,15 @@ class TrackCodeGridTest(unittest.TestCase):
 
 
 class BuildGridTest(unittest.TestCase):
+    def test_custom_pin_numbers_reach_only_the_requesting_worker(self):
+        points = [(46, 14), (47, 15)]
+        with mock.patch.object(server.threading, "Thread") as thread:
+            self.assertEqual(server.start_build("lake", "Lake", points, 100, None, custom_pins=[3])[0], 400)
+            self.assertEqual(server.start_build("lake", "Lake", points, 100, None, custom_pins=[2])[0], 200)
+        with mock.patch.object(server, "_run_build") as run:
+            server.run_build(*thread.call_args.kwargs["args"], **thread.call_args.kwargs["kwargs"])
+        self.assertEqual(buildoptions.routing(run.call_args.args[-1]), {"custom_pins": [2]})
+
     def test_existing_positional_build_options_still_reach_the_worker(self):
         with mock.patch.object(server, "_run_build") as run:
             server.run_build([], "race", False, 0., 1, False, 1., "hd", True, False, False)

@@ -23,7 +23,7 @@ Single steps run as modules from `src\`, e.g. `-m track.kn5 <file.kn5>`.
 | What | Where |
 |---|---|
 | Route and Circuit pins, raceways and lap checks | `generator.py`, `app/raceway.py`, `app/circuitlap.py` |
-| Combining streets and raceways, building selected pedestrian streets | `app/mixedrouting.py`, `engine/routedstreets.py` |
+| Joining pin routes and building selected pedestrian streets | `app/custompins.py`, `app/mixedrouting.py`, `engine/routedstreets.py` |
 | Country rules (left-hand traffic, mph, markings, lamps) | `generator.road_rules` |
 | Gondolas from the shipped OSM snapshot | `scenery/cableways.py`, `assets/cableways` |
 | Toll stations | `engine/buildings/toll.py`, `engine/tollsource.py` |
@@ -37,18 +37,26 @@ Single steps run as modules from `src\`, e.g. `-m track.kn5 <file.kn5>`.
 
 ## Routing pins
 
-With both routing options off, OSRM supplies the road route. When all the pins are closer to a mapped raceway,
-`raceway.find` can follow that circuit on its own. Areas have no routing options.
+OSRM supplies ordinary road routes. When all the pins are closer to a mapped raceway, `raceway.find` can
+follow that circuit on its own. Areas have no routing options.
 
-Either option selects the directed graph in `mixedrouting` for preview, closing a lap and building. Preview
-selects a compatible Overture release once per server session. A build uses its pinned release. Both read
-the roads layer, adding cells as the search reaches them. Overture connector IDs join
-streets. With `connect_raceways`, OSM raceways can meet them at shared vertices on the same level. When all
-pins are on raceways, the search stays on the course until it needs a road to reach another raceway. A bridge
-or tunnel can change level where its endpoint meets its approach. The open preview and the lap share their
-outward legs. Both routers pass closed laps through `circuitlap`.
+`custom_pins` lists one-based pin numbers after the start. The UI keeps the choice on the point and derives
+the numbers after edits. A connection uses custom routing if either endpoint is custom. Pin 3 selects both
+2 to 3 and 3 to 4. A custom last pin also selects the return to pin 1 when closing a circuit.
 
-With `pedestrian_roads`, only traversed sections of mapped pedestrian streets become service roads. A crosswalk
+`custompins` groups consecutive connections of the same kind. A custom run starts at the preceding route's
+actual snap and searches both directions of each mapped edge, including one-way roads and raceways. The edge
+the car just travelled remains excluded at each turn. Two ordinary pins use mapped driving directions again.
+If the first is still on a raceway or a pedestrian street, the approach to a road junction adds no timing pin.
+Closing a circuit preserves the outward line and `circuitlap` checks the joins, including the seam.
+Older M2L7 tracks keep their directed whole-route options for preview and rebuilding.
+
+`mixedrouting` reads the roads layer, adding cells as the search reaches them. Preview selects a compatible
+Overture release once per server session. A build uses its pinned release. Overture connector IDs join streets.
+OSM raceways can meet them at shared vertices on the same level. A bridge or tunnel can change level where its
+endpoint meets its approach.
+
+Only traversed sections of mapped pedestrian streets become service roads. A crosswalk
 can connect a pedestrian street to the road centre, as on South Lake Street in Elkhart Lake. It cannot provide
 a shortcut between ordinary roads. The approach and run-out may continue on a selected street.
 

@@ -145,7 +145,9 @@ def _kind(info):
 
 def _same(info):
     """Key for "the same track" (kind plus build settings; copies and originals share it). Pure."""
-    options = tuple(buildoptions.checked(info).values())
+    settings = buildoptions.checked(info)
+    pins = tuple(settings.pop("custom_pins", ()))
+    options = (*settings.values(), pins)
     kind = _kind(info)
     if kind == "area":
         return ("area", *options) + tuple(round(float(v), 5) for v in info["area"])

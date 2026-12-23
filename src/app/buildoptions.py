@@ -1,4 +1,5 @@
-"""Validated per-track generation choices; worker environments do not change the generator page's process."""
+"""Validated per-track generation choices. Each build has its own worker environment."""
+import json
 import math
 import os
 
@@ -8,17 +9,28 @@ DEFAULTS = {"terrain_cell_m": 2, "parked_cars": True, "tree_spacing_m": 0.0, "gr
 
 
 def routing(values):
-    """Enabled pin-routing options from a request, test track or saved build. Pure."""
+    """One-based custom pin numbers or the whole-route switches of an M2L7 track. Pure."""
     for key, label in ROUTING.items():
         if type(values.get(key, False)) is not bool:
             raise ValueError(f"{label} must be on or off")
-    return {key: True for key in ROUTING if values.get(key) and not values.get("area")}
+    legacy = {key: True for key in ROUTING if values.get(key) and not values.get("area")}
+    pins = values.get("custom_pins", [])
+    if not isinstance(pins, list) or any(type(n) is not int or n < 2 for n in pins) or len(set(pins)) != len(pins):
+        raise ValueError("Custom pins must be distinct pin numbers starting at 2")
+    if not pins:
+        return legacy
+    if values.get("area") or legacy:
+        raise ValueError("Custom pins require a route or circuit without whole-route switches")
+    if "points" in values and max(pins) > len(values["points"] or []):
+        raise ValueError("Custom pin number exceeds the number of pins")
+    return {"custom_pins": sorted(pins)}
 
 
 def routing_environment(values):
-    """Set both choices explicitly so a previous route cannot affect the next build. Pure."""
+    """Set all choices explicitly so a previous route cannot affect the next build. Pure."""
     enabled = routing(values)
-    return {"M2L_" + k.upper(): "1" if k in enabled else "0" for k in ROUTING}
+    flags = {"M2L_" + k.upper(): "1" if k in enabled else "0" for k in ROUTING}
+    return {**flags, "M2L_CUSTOM_PINS": json.dumps(enabled.get("custom_pins", []), separators=(",", ":"))}
 
 
 def stored(options):
@@ -72,7 +84,7 @@ def environment(values):
 
 def from_environment():
     """Build choices inherited by this build and its workers."""
-    routes = {}
+    routes = {"custom_pins": json.loads(os.environ.get("M2L_CUSTOM_PINS", "[]"))}
     for key in ROUTING:
         name = "M2L_" + key.upper()
         value = os.environ.get(name, "0")

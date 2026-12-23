@@ -300,41 +300,136 @@ test("Circuit closes a lap through its numbered pins and builds it", async ({pag
   await expect(card(page)).toContainText("1.00 km");
 });
 
-test("a seven-pin Circuit keeps its last pin, lap actions and routing switches in view", async ({page}) => {
+test("Custom pin explains its two connections on hover and keyboard focus without moving the form", async ({page}) => {
+  await page.goto("/");
+  const custom = button(page, "Custom pin");
+  const tip = page.getByRole("tooltip", {name: /^Custom pin /});
+  await expect(custom).toBeDisabled();
+  await expect(page.getByText(/pedestrian streets.*raceways/i)).toBeHidden({timeout: 1500});
+  const before = await button(page, "Clear all").boundingBox();
+  await custom.hover();
+  await expect(tip).toContainText(/start pin first/i);
+  await expect(tip).toContainText(/to and from.*pedestrian streets.*raceways.*one-way/i);
+  await expect(tip).toBeInViewport({ratio: 1});
+  expect(await button(page, "Clear all").boundingBox()).toEqual(before);
+  await page.getByTestId("track-name").hover();
+  await expect(tip).toBeHidden();
+  await clickMap(page, .3, .3);
+  await custom.hover();
+  await expect(tip).toBeVisible();
+  await expect(tip).not.toContainText(/start pin first/i);
+  await custom.click();
+  await expect(tip).toBeHidden();
+  await clickMap(page, .6, .6);
+  await expect(custom).toHaveAttribute("aria-pressed", "false");
+  await page.getByTestId("track-name").hover();
+  await page.getByRole("textbox", {name: "Start", exact: true}).focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(custom).toBeFocused();
+  await expect(tip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+  await page.getByTestId("custom-pin").hover();
+  await expect(page.locator(".leaflet-tooltip")).toContainText(/one-way/i);
+});
+
+test("Custom pin explains both directions, marks one point and can be cancelled", async ({page}) => {
+  await page.goto("/");
+  const custom = button(page, "Custom pin");
+  await expect(custom).toBeDisabled();
+  await expect(custom).toHaveAccessibleDescription(/to and from.*one-way/i);
+  await expect(page.getByRole("switch", {name: /pedestrian|raceways/i})).toHaveCount(0);
+  await clickMap(page, .25, .35);
+  await custom.click();
+  await expect(custom).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("map-hint")).toContainText("Esc");
+  await page.keyboard.press("Escape");
+  await expect(custom).toHaveAttribute("aria-pressed", "false");
+  const [normal] = await Promise.all([page.waitForRequest("**/api/route"), clickMap(page, .45, .57)]);
+  expect(normal.postDataJSON()).toEqual({points: expect.any(Array)});
+  await custom.click();
+  const [selected] = await Promise.all([page.waitForRequest("**/api/route"), clickMap(page, .62, .35)]);
+  expect(selected.postDataJSON()).toEqual({points: expect.any(Array), custom_pins: [3]});
+  await expect(custom).toHaveAttribute("aria-pressed", "false");
+  const [following] = await Promise.all([page.waitForRequest("**/api/route"), clickMap(page, .8, .6)]);
+  expect(following.postDataJSON()).toEqual({points: expect.any(Array), custom_pins: [3]});
+  expect(following.postDataJSON().points.slice(0, 3)).toEqual(selected.postDataJSON().points);
+  await expect(pins(page).getByTestId("custom-pin")).toHaveCount(1);
+  await expect(button(page, "Custom pin #3")).toHaveAttribute("aria-pressed", "true");
+  await custom.click();
+  await button(page, "Clear all").click();
+  await expect(custom).toHaveAttribute("aria-pressed", "false");
+  await expect(custom).toBeDisabled();
+});
+
+test("a custom pin stays selected when dragged, renumbers on deletion and becomes ordinary at the start", async ({page}) => {
+  await page.goto("/");
+  const custom = button(page, "Custom pin");
+  await clickMap(page, .23, .3);
+  await clickMap(page, .42, .6);
+  await custom.click();
+  await clickMap(page, .58, .34);
+  await clickMap(page, .78, .6);
+  const marker = pins(page).nth(2);
+  const from = await centre(marker);
+  const [moved] = await Promise.all([page.waitForRequest("**/api/route"),
+    dragMouse(page, from, {x: from.x + 80, y: from.y - 60})]);
+  expect(moved.postDataJSON().custom_pins).toEqual([3]);
+  const removeStart = () => pins(page).first().click({button: "right", position: {x: 12, y: 30}});
+  const [renumbered] = await Promise.all([page.waitForRequest("**/api/route"), removeStart()]);
+  expect(renumbered.postDataJSON().custom_pins).toEqual([2]);
+  const [restored] = await Promise.all([page.waitForRequest("**/api/route"), removeStart()]);
+  expect(restored.postDataJSON()).toEqual({points: expect.any(Array)});
+  await expect(pins(page).getByTestId("custom-pin")).toHaveCount(0);
+});
+
+test("Custom pin also applies once to a searched destination", async ({page}) => {
+  await page.goto("/");
+  await clickMap(page, .3, .3);
+  await button(page, "Custom pin").click();
+  const field = page.getByRole("textbox", {name: "Finish", exact: true});
+  await field.fill("Springfield");
+  await field.press("Enter");
+  const drop = page.getByTestId("search-drop");
+  await expect(drop.getByRole("button")).toHaveCount(2);
+  const [selected] = await Promise.all([page.waitForRequest("**/api/route"), drop.getByRole("button").first().click()]);
+  expect(selected.postDataJSON().custom_pins).toEqual([2]);
+  await expect(button(page, "Custom pin")).toHaveAttribute("aria-pressed", "false");
+});
+
+test("a seven-pin Circuit keeps its last pin, lap actions and Custom pin in view", async ({page}) => {
   await page.goto("/");
   const points = Array.from({length: 7}, (_, i) => [48.5 + .01 * i, 11 + .005 * i]);
-  const make = {kind: "circuit", title: "Long lap", points, width: 100, pedestrian_roads: true};
+  const make = {kind: "circuit", title: "Long lap", points, width: 100, custom_pins: [3]};
   const {code} = await (await page.request.post("/api/code", {data: {make}})).json();
   const field = page.getByRole("textbox", {name: "Track code"});
   await field.fill(code);
   await field.press("Enter");
   await expect(button(page, "Build track")).toBeEnabled();
-  for (const control of [page.getByLabel("Pin 7"), button(page, "Close circuit"),
-                         page.getByRole("switch", {name: "Include pedestrian streets"}),
-                         page.getByRole("switch", {name: "Connect raceways"})]) {
+  for (const control of [page.getByLabel("Pin 7"), button(page, "Close circuit"), button(page, "Custom pin")]) {
     // The scroll offset is rounded to a whole pixel while Chrome reports fractional input bounds.
     await expect(control).toBeInViewport({ratio: .99});
   }
 });
 
-test("turning off mixed routing restores the original Route even if its previous request finishes late", async ({page}) => {
+test("changing a custom pin back restores the original Route even if its previous request finishes late", async ({page}) => {
   await page.goto("/");
   await clickMap(page, .3, .3);
   await clickMap(page, .6, .6);
   const code = page.getByRole("textbox", {name: "Track code"});
   await expect(code).toHaveValue(/^M2L2-/);
   const original = await code.inputValue();
-  const raceways = page.getByRole("switch", {name: "Connect raceways"});
+  const badge = button(page, "Custom pin #2");
   const delayed = Promise.withResolvers<void>();
   await page.route("**/api/route", async route => {
-    if (!route.request().postDataJSON().connect_raceways) return route.continue();
+    if (!route.request().postDataJSON().custom_pins) return route.continue();
     await delayed.promise;
     await route.fulfill({status: 400, json: {error: "No connection on the old network"}});
   });
-  const [mixed] = await Promise.all([page.waitForRequest("**/api/route"), raceways.click()]);
-  expect(mixed.postDataJSON()).toEqual({points: expect.any(Array), connect_raceways: true});
+  const [mixed] = await Promise.all([page.waitForRequest("**/api/route"), badge.click()]);
+  expect(mixed.postDataJSON()).toEqual({points: expect.any(Array), custom_pins: [2]});
   await expect(button(page, "Build track")).toBeDisabled();
-  const [restored] = await Promise.all([page.waitForRequest("**/api/route"), raceways.click()]);
+  const [restored] = await Promise.all([page.waitForRequest("**/api/route"), badge.click()]);
   expect(restored.postDataJSON()).toEqual({points: mixed.postDataJSON().points});
   await expect(card(page)).toContainText("1.00 km");
   const finished = page.waitForResponse(response => response.request() === mixed);
@@ -345,12 +440,8 @@ test("turning off mixed routing restores the original Route even if its previous
   await expect(button(page, "Build track")).toBeEnabled();
 });
 
-test("mixed routing recalculates the preview, reopens a lap and survives sharing and rebuilding", async ({page, backend}) => {
+test("custom pins reopen a lap and survive sharing, building and rebuilding", async ({page, backend}) => {
   await page.goto("/");
-  const pedestrian = page.getByRole("switch", {name: "Include pedestrian streets"});
-  const raceways = page.getByRole("switch", {name: "Connect raceways"});
-  await expect(pedestrian).not.toBeChecked();
-  await expect(raceways).not.toBeChecked();
   await button(page, "Circuit").click();
   await page.getByLabel("Track name").fill("Lake Street");
   await clickMap(page, .3, .3);
@@ -360,26 +451,29 @@ test("mixed routing recalculates the preview, reopens a lap and survives sharing
   await close.click();
   const build = button(page, "Build track");
   await expect(build).toBeEnabled();
-  const [draft] = await Promise.all([page.waitForRequest("**/api/route"), pedestrian.click()]);
-  expect(draft.postDataJSON()).toMatchObject({pedestrian_roads: true, circuit_draft: true});
+  const custom = button(page, "Custom pin");
+  await custom.click();
+  await expect(build).toBeEnabled();
+  await custom.click();
+  const [draft] = await Promise.all([page.waitForRequest("**/api/route"), button(page, "Custom pin #2").click()]);
+  expect(draft.postDataJSON()).toMatchObject({custom_pins: [2], circuit_draft: true});
   await expect(build).toBeDisabled();
   await expect(close).toBeEnabled();
-  const [combined] = await Promise.all([page.waitForRequest("**/api/route"), raceways.click()]);
-  const routing = {pedestrian_roads: true, connect_raceways: true};
+  const [combined] = await Promise.all([page.waitForRequest("**/api/route"), button(page, "Custom pin #3").click()]);
+  const routing = {custom_pins: [2, 3]};
   expect(combined.postDataJSON()).toMatchObject(routing);
   const [lap] = await Promise.all([page.waitForRequest("**/api/route"), close.click()]);
   expect(lap.postDataJSON()).toMatchObject({...routing, kind: "circuit"});
   const code = page.getByRole("textbox", {name: "Track code"});
-  await expect(code).toHaveValue(/^M2L7-/);
+  await expect(code).toHaveValue(/^M2L8-/);
   const saved = await code.inputValue();
   await button(page, "Area").click();
-  await expect(pedestrian).toBeHidden();
-  await expect(raceways).toBeHidden();
+  await expect(custom).toBeHidden();
   await page.reload();
   await code.fill(saved);
   await code.press("Enter");
-  await expect(pedestrian).toBeChecked();
-  await expect(raceways).toBeChecked();
+  await expect(pins(page).getByTestId("custom-pin")).toHaveCount(2);
+  await expect(pins(page).locator("span")).toHaveText(["S", "2", "3"]);
   await expect(build).toBeEnabled();
   const [sent] = await Promise.all([page.waitForRequest("**/api/build"), build.click()]);
   expect(sent.postDataJSON()).toMatchObject(routing);
@@ -388,8 +482,24 @@ test("mixed routing recalculates the preview, reopens a lap and survives sharing
   await page.locator("#pane-mine").getByRole("button").filter({hasText: "Lake Street"}).click();
   await page.locator("#go").click();
   await expect.poll(async () => (await backend.calls()).filter(call => call[0] === "routing")).toEqual([
-    ["routing", "lake_street", true, true], ["routing", "lake_street", true, true],
+    ["routing", "lake_street", [2, 3]], ["routing", "lake_street", [2, 3]],
   ]);
+});
+
+test("a legacy whole-route code keeps its settings until pin editing and cannot affect a new route", async ({page}) => {
+  await page.goto("/");
+  const make = {points: [[48.5, 11], [48.51, 11.02]], width: 100, pedestrian_roads: true};
+  const {code} = await (await page.request.post("/api/code", {data: {make}})).json();
+  const field = page.getByRole("textbox", {name: "Track code"});
+  await field.fill(code);
+  const [legacy] = await Promise.all([page.waitForRequest("**/api/route"), field.press("Enter")]);
+  expect(legacy.postDataJSON()).toEqual({points: make.points, pedestrian_roads: true});
+  await expect(field).toHaveValue(/^M2L7-/);
+  await expect(page.getByText(/whole route/i)).toBeVisible();
+  await button(page, "Clear all").click();
+  await clickMap(page, .3, .3);
+  const [fresh] = await Promise.all([page.waitForRequest("**/api/route"), clickMap(page, .6, .6)]);
+  expect(fresh.postDataJSON()).toEqual({points: expect.any(Array)});
 });
 
 test("a Circuit track code restores the lap in Circuit mode", async ({page}) => {

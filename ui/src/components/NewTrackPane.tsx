@@ -4,19 +4,20 @@ import {type MapMove, type NewTrack, type Point} from "../hooks/useNewTrack";
 import type {Mode, Place} from "../types";
 import {CodeField} from "./CodeField";
 import styles from "./NewTrackPane.module.css";
-import {OptionSwitch} from "./OptionSwitch";
 import {SearchField} from "./SearchField";
 import {Seg} from "./Seg";
 
 const MODES: readonly (readonly [Mode, string])[] = [["route", "Route"], ["circuit", "Circuit"], ["area", "Area"]];
 
 /** One pin field of a route or circuit. */
-function StopRow({index, last, point, onPick, onRemove, label, circuit}: {
+function StopRow({index, last, point, onPick, onRemove, onCustom, disabled, label, circuit}: {
   index: number;
   last: number;
   point: Point | null;
   onPick: (p: Place) => void;
   onRemove?: () => void;
+  onCustom?: () => void;
+  disabled?: boolean;
   label?: string;
   circuit: boolean;
 }) {
@@ -26,11 +27,51 @@ function StopRow({index, last, point, onPick, onRemove, label, circuit}: {
   const style = label ? "" : kind === "Start" ? styles.start : kind === "Finish" ? styles.finish : "";
   return (
     <div className={styles.stop}>
-      <span className={`${styles.tag} ${style}`} title={what}>{tag}</span>
+      {onCustom && point
+        ? <button className={`${styles.tag} ${styles.badge} ${style}`} aria-pressed={point.custom} disabled={disabled}
+                  aria-label={`Custom pin #${index + 1}`} onClick={onCustom}
+                  title={point.custom ? "Click to make this a normal pin" : "Click to make this a custom pin"}>{tag}</button>
+        : <span className={`${styles.tag} ${style}`} title={what}>{tag}</span>}
       <SearchField value={point ? point.label || fmtLatLon(point.lat, point.lon) : ""} ariaLabel={what}
                    placeholder={circuit && label ? "Next pin: search or click the map" : `${what}: search a place or click the map`} onPick={onPick} />
       {onRemove && <button className={styles.x} title="Remove" onClick={onRemove}>×</button>}
     </div>
+  );
+}
+
+/** Keep the explanation available on hover even before the first pin enables the button. */
+function CustomPinButton({track, disabled}: {track: NewTrack; disabled: boolean}) {
+  const id = useId();
+  const tip = useRef<HTMLSpanElement>(null);
+  const show = () => tip.current?.showPopover();
+  const hide = () => tip.current?.hidePopover();
+  return (
+    <span className={styles.pinControl} onPointerEnter={show} onPointerLeave={hide}>
+      <button type="button" className={styles.custom} aria-pressed={track.nextCustom} disabled={disabled}
+              aria-describedby={id} onFocus={e => { if (e.currentTarget.matches(":focus-visible")) show(); }}
+              onBlur={hide} onClick={() => { hide(); track.setNextCustom(!track.nextCustom); }}>
+        <svg width="16" height="18" viewBox="0 0 16 18" fill="none" aria-hidden="true">
+          <path d="M8 17C6 14 1.7 11 1.7 7a6.3 6.3 0 1 1 12.6 0C14.3 11 10 14 8 17Z" fill="var(--map-custom)" stroke="var(--map-custom-ink)" />
+          <path d="M8 4v6M5 7h6" stroke="var(--map-custom-ink)" strokeWidth="1.7" strokeLinecap="round" />
+        </svg>
+        Custom pin
+      </button>
+      <span className={styles.pinTip} id={id} role="tooltip" ref={tip} popover="hint">
+        <strong>
+          <svg width="52" height="18" viewBox="0 0 52 18" aria-hidden="true">
+            <path d="M5 12 26 6 47 12" fill="none" stroke="var(--accent)" strokeWidth="2" />
+            <g fill="var(--panel)" stroke="var(--accent)" strokeWidth="2">
+              <circle cx="5" cy="12" r="3.5" /><circle cx="47" cy="12" r="3.5" />
+            </g>
+            <rect x="21" y="1" width="10" height="10" rx="3" fill="var(--map-custom)" />
+          </svg>
+          Custom pin
+        </strong>
+        Find the shortest route to and from this pin. It can use pedestrian streets, raceways and one-way roads in either direction.
+        <span>{!track.points.length ? "Place the start pin first." : track.nextCustom
+          ? "Click the map or press Esc to cancel." : "Click a badge to switch pin type."}</span>
+      </span>
+    </span>
   );
 }
 
@@ -50,10 +91,14 @@ function Stops({track, disabled}: {track: NewTrack; disabled: boolean}) {
 
   return (
     <>
-      <div className="label-row"><span>{circuit ? "Circuit" : "Route"}</span></div>
+      <div className={`label-row ${styles.pinHeading}`}>
+        <span>{circuit ? "Circuit" : "Route"}</span>
+        <CustomPinButton track={track} disabled={disabled} />
+      </div>
       <div className={styles.stops} ref={box}>
         {points.map((p, i) => (
           <StopRow key={p.id} index={i} last={last} point={p} circuit={circuit} onPick={place => track.movePlace(p.id, place)}
+                   onCustom={i > 0 ? () => track.toggleCustom(p.id) : undefined} disabled={disabled}
                    onRemove={() => track.removePoint(p.id)} />
         ))}
         {points.length < 2 && <StopRow key={`new-${points.length}`} index={points.length} last={last} point={null}
@@ -106,22 +151,9 @@ export function NewTrackPane({track, off, busy, onMove}: {track: NewTrack; off: 
       </div>
       <div className={styles.block} hidden={mode === "area"}>
         <Stops track={track} disabled={nothing} />
-        <div className={styles.routing}>
-          <div className={styles.choice}>
-            <span>Include pedestrian streets</span>
-            <OptionSwitch label="Include pedestrian streets" checked={track.options.pedestrian_roads}
-                          description="pedestrian-hint" disabled={busy}
-                          onToggle={() => track.setOptions({pedestrian_roads: !track.options.pedestrian_roads})} />
-          </div>
-          <p className="small muted" id="pedestrian-hint">Build as roads. Sidewalks and trails stay excluded.</p>
-          <div className={styles.choice}>
-            <span>Connect raceways</span>
-            <OptionSwitch label="Connect raceways" checked={track.options.connect_raceways}
-                          description="raceway-hint" disabled={busy}
-                          onToggle={() => track.setOptions({connect_raceways: !track.options.connect_raceways})} />
-          </div>
-          <p className="small muted" id="raceway-hint">Use mapped entrances and exits at racing circuits.</p>
-        </div>
+        {track.legacy && <p className="small muted">
+          This code uses special routing for the whole route. Editing pins switches to individual connections.
+        </p>}
       </div>
       <div className={styles.block} hidden={mode !== "area"}>
         <div className="field">

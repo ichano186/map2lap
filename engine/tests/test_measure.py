@@ -24,13 +24,19 @@ class RegisteredRoutes(unittest.TestCase):
         routes = json.loads(Path(measure.TEST_TRACKS).read_text(encoding="utf-8"))
         lap, pit = routes["elkhart_lake_1951_52"], routes["road_america_pit_test"]
         self.assertEqual(check.build_inputs(lap)[2], {"kind": "circuit"})
-        self.assertTrue(measure.trackcode.decode(measure.code(lap))["pedestrian_roads"])
-        self.assertTrue(measure.trackcode.decode(measure.code(pit))["connect_raceways"])
+        self.assertEqual(measure.trackcode.decode(measure.code(lap))["custom_pins"], [3])
+        self.assertEqual(measure.trackcode.decode(measure.code(pit))["custom_pins"], [2, 3])
 
     def test_elkhart_lake_uses_pedestrian_roads_even_before_the_first_build(self):
         routes = json.loads(Path(measure.TEST_TRACKS).read_text(encoding="utf-8"))
         entry = routes["elkhart_lake_test"]
-        self.assertTrue(measure.trackcode.decode(measure.code(entry))["pedestrian_roads"])
+        self.assertEqual(measure.trackcode.decode(measure.code(entry))["custom_pins"], [2])
+
+    def test_nordschleife_enters_at_t13_and_keeps_the_finish_an_ordinary_pin(self):
+        routes = json.loads(Path(measure.TEST_TRACKS).read_text(encoding="utf-8"))
+        track = measure.trackcode.decode(measure.code(routes["nordschleife_t13_test"]))
+        self.assertEqual(len(track["points"]), 3)
+        self.assertEqual(track["custom_pins"], [2])
 
     def test_irohazaka_identifiers_follow_the_driving_direction(self):
         routes = json.loads(Path(measure.TEST_TRACKS).read_text(encoding="utf-8"))

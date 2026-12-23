@@ -1,7 +1,7 @@
 """Opt-in pin routing over the road segments used to build the track."""
 from bisect import bisect_left
 from collections import defaultdict
-from contextlib import closing
+from contextlib import closing, contextmanager
 from functools import lru_cache
 from itertools import pairwise
 import math
@@ -139,11 +139,16 @@ class MixedCourse(raceway.Course):
 
     network = "road"
 
-    def __init__(self, source, pins, pedestrian_roads, connect_raceways):
+    def __init__(self, source, pins, pedestrian_roads, connect_raceways, *, custom_from=None, start_on=None,
+                 raceway_run=False):
         super().__init__({}, [])
         self.source = source
         self.options = pedestrian_roads, connect_raceways
-        self.race_only = connect_raceways
+        # A custom connection can run either way, even along a one-way raceway or its pit lane.
+        self.two_way = custom_from is not None
+        self.race_only = connect_raceways and not self.two_way
+        self.raceway_run = raceway_run
+        self.road_nodes, self.race_nodes = set(), set()
         self.cells, self.ways, self.nodes = {}, {}, {}
         self.roads, self.races = {}, {}
         self.endpoints = defaultdict(set)
@@ -152,25 +157,52 @@ class MixedCourse(raceway.Course):
         self.cuts = defaultdict(lambda: defaultdict(list))
         self.connected = set()
         self.street_edges, self.used = {}, defaultdict(dict)
-        self.pins = [None] * len(pins)
         for index, pin in enumerate(pins):
-            candidates = {}
-            for key in _pin_keys(pin):
-                for way in self._read(key):
-                    if way["kind"] != "crosswalk":
-                        candidates[way["id"]] = way
-            if self.race_only:
-                # At a shared entrance the pin is also on the racing line. Break exact ties in its favour.
-                candidates = dict(sorted(candidates.items(), key=lambda item: item[1]["kind"] != "raceway"))
-            match = raceway._closest(candidates, pin, SNAP_M, on_track=False)
+            match = self._snap(pin, start_on if index == 0 else None)
+            racing = match is not None and self.ways[match[0]]["kind"] == "raceway"
+            if raceway_run and not racing:
+                break
             if match is None:
-                raise circuitlap.NoLap(f"Move pin {index + 1} onto a road in the selected network")
+                raise circuitlap.NoLap(f"Move pin {index + (custom_from or 1)} onto a road in the selected network")
             fid, i, fraction = match
-            self.race_only = self.race_only and candidates[fid]["kind"] == "raceway"
-            fraction = _pin_fraction(candidates[fid], i, fraction)
+            self.race_only = self.race_only and racing
+            fraction = _pin_fraction(self.ways[fid], i, fraction)
+            self.pins.append(None)
             self.cuts[fid, i][fraction].append(index)
         for key in self.cells:
             self._connect(key)
+
+    def _snap(self, pin, start_on):
+        """Find the nearest way, keeping the preceding route's network at a shared pin."""
+        candidates = {}
+        for key in _pin_keys(pin):
+            for way in self._read(key):
+                kind = way["kind"]
+                if kind == "crosswalk":
+                    continue
+                if start_on and (kind == "pedestrian" or (kind == "raceway") != (start_on == "raceway")):
+                    continue
+                candidates[way["id"]] = way
+        if self.race_only:
+            # At a shared entrance the pin is also on the racing line. Break exact ties in its favour.
+            candidates = dict(sorted(candidates.items(), key=lambda item: item[1]["kind"] != "raceway"))
+        return raceway._closest(candidates, pin, SNAP_M, on_track=False)
+
+    def raceway_prefix(self, targets):
+        """Follow consecutive raceway pins from the last snap, including a shared pit entrance."""
+        end = self.pins[-1]
+        if end not in self.race_nodes:
+            return None
+        run = MixedCourse(self.source, [self.coords[end], *targets], False, True,
+                          start_on="raceway", raceway_run=True)
+        return run if len(run.pins) > 1 else None
+
+    def open_roads(self):
+        """Expose road junctions when leaving a raceway-only path."""
+        if self.race_only:
+            self.race_only = False
+            for key in self.cells:
+                self._connect(key)
 
     def _read(self, key):
         """Read full, unclipped road shapes, deduplicating those in more than one cell."""
@@ -265,16 +297,24 @@ class MixedCourse(raceway.Course):
             if way["kind"] in ("pedestrian", "crosswalk"):
                 for u, v in pairwise(chain):
                     self.street_edges[min(u, v), max(u, v)] = fid, i, width or way["width"]
+            elif way["kind"] == "raceway":
+                self.race_nodes.update(chain)
+            else:
+                self.road_nodes.update(chain)
 
     def path(self, closed=False):
         """Remember the stretches actually driven, including the last leg of a lap."""
         path, legs = super().path(closed)
+        self.remember(path)
+        return path, legs
+
+    def remember(self, path):
+        """Include only pedestrian edges driven by this sequence of nodes in the built roads."""
         for u, v in pairwise(path):
             edge = self.street_edges.get((min(u, v), max(u, v)))
             if edge:
                 fid, i, width = edge
                 self.used[fid][i] = width
-        return path, legs
 
     def _extensions(self, path, metres, incoming):
         """Grid and run-out may continue on a selected street but cannot select another one."""
@@ -289,24 +329,30 @@ class MixedCourse(raceway.Course):
     @property
     def streets(self):
         """Selected stretches in map order, once even if driven twice. Pure."""
-        result = []
-        for fid, widths in sorted(self.used.items()):
-            ordered = sorted(widths)
-            first = ordered[0]
-            for i, j in pairwise([*ordered, None]):
-                if j != i + 1 or widths[i] != widths[j]:
-                    result.append(routedstreets.section(self.ways[fid], first, i + 1, widths[i]))
-                    first = j
-        return result
+        return sections([self])
 
-    def _neighbours(self, here, incoming=False):
-        """Collect adjacent roads at a vertex, including those from beyond the pin cells."""
+    def _directed(self, here, incoming=False):
+        """Mapped road directions, including at a junction reached beyond the pin cells."""
         if self.source is not None:
             key = mapcells.cell_of(*self.coords[here])
             if key not in self.cells:
                 self._connect(key)
         self._link_crossings(here)
         return super()._neighbours(here, incoming)
+
+    def _neighbours(self, here, incoming=False):
+        """Custom connections can traverse each mapped edge in either direction."""
+        edges = self._directed(here, incoming)
+        if self.two_way:
+            return edges | super()._neighbours(here, not incoming)
+        return edges
+
+    def route(self, path):
+        """Use the mapped length also when travelling against a one-way direction. Pure."""
+        if not self.two_way:
+            return super().route(path)
+        metres = sum(self.edges[a].get(b) or self.incoming[a][b] for a, b in pairwise(path))
+        return [self.coords[n] for n in path], metres
 
     def _estimate(self, here, end):
         """Great-circle lower bound to guide A* towards the next pin. Pure."""
@@ -318,11 +364,9 @@ class MixedCourse(raceway.Course):
         # a corner. Only open the road network if the raceways have no directed connection.
         if self.race_only:
             leg = super()._leg(start, end, previous, arrive_from_other_than)
-            if leg is not None:
+            if leg is not None or self.raceway_run:
                 return leg
-            self.race_only = False
-            for key in self.cells:
-                self._connect(key)
+            self.open_roads()
         # A pedestrian street or a raceway can be isolated inside a town. Walk backwards in
         # the loaded cells only. At the first unexplored boundary the forward search takes over.
         seen, pending = {end}, [end]
@@ -337,6 +381,24 @@ class MixedCourse(raceway.Course):
         return None
 
 
+def sections(courses):
+    """Unite driven intervals on each mapped street across separate custom legs. Pure."""
+    ways, used = {}, defaultdict(dict)
+    for course in courses:
+        for fid, widths in course.used.items():
+            ways[fid] = course.ways[fid]
+            used[fid].update(widths)
+    result = []
+    for fid, widths in sorted(used.items()):
+        ordered = sorted(widths)
+        first = ordered[0]
+        for i, j in pairwise([*ordered, None]):
+            if j != i + 1 or widths[i] != widths[j]:
+                result.append(routedstreets.section(ways[fid], first, i + 1, widths[i]))
+                first = j
+    return result
+
+
 @lru_cache(maxsize=1)
 def _preview_release(cache):
     """Choose the map as a build would, once per server session instead of on each pin change."""
@@ -346,16 +408,23 @@ def _preview_release(cache):
         raise circuitlap.NoLap(str(error)) from error
 
 
+@contextmanager
+def road_data(cache):
+    """Use one release of the build's map for all selected legs of a route."""
+    try:
+        release = overturebuild.effective() if os.environ.get(overturebuild.ENV) else _preview_release(cache)
+        with closing(mapdata.MapData(cache, release=release)) as md:
+            yield md
+    except (OSError, duckdb.Error) as e:
+        raise circuitlap.NoLap(f"Could not load roads for mixed routing. Check your connection and retry. {e}") from e
+
+
 def solve(points, cache, *, closed=False, pedestrian_roads=False, connect_raceways=False):
     """Mixed course and open path or validated lap for (lat, lon) pins on the build's road data."""
     if len(points) < 2:
         raise circuitlap.NoLap("Set at least two pins")
-    try:
-        release = overturebuild.effective() if os.environ.get(overturebuild.ENV) else _preview_release(cache)
-        with closing(mapdata.MapData(cache, release=release)) as md:
-            course = MixedCourse(md, points, pedestrian_roads, connect_raceways)
-            result = course.lap() if closed else course.path()[0]
-            course.source = None
-            return course, result
-    except (OSError, duckdb.Error) as e:
-        raise circuitlap.NoLap(f"Could not load roads for mixed routing. Check your connection and retry. {e}") from e
+    with road_data(cache) as md:
+        course = MixedCourse(md, points, pedestrian_roads, connect_raceways)
+        result = course.lap() if closed else course.path()[0]
+        course.source = None
+        return course, result

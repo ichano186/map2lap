@@ -864,7 +864,7 @@ def stand_ins():
 
 def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, ground_quality="sd",
                 *, kind="route", circuit_source=None, ai_source=None, auto_stitch=False, generate_ai_line=True, infer_sidewalks=True,
-                pedestrian_roads=False, connect_raceways=False):
+                pedestrian_roads=False, connect_raceways=False, custom_pins=None):
     """As server.start_build, but the build is a few steps of waiting: its progress, its log, the track at the end."""
     if not settings.is_ac(settings.ac_path()):
         return 400, {"error": "Assetto Corsa folder not found: set it in Settings"}
@@ -881,7 +881,10 @@ def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=
     calls.append(["corridor", name, width])
     calls.append(["auto_stitch", name, auto_stitch])
     routing = {"pedestrian_roads": pedestrian_roads, "connect_raceways": connect_raceways}
-    if any(routing.values()):
+    if custom_pins:
+        routing = {"custom_pins": custom_pins}
+        calls.append(["routing", name, custom_pins])
+    elif any(routing.values()):
         calls.append(["routing", name, pedestrian_roads, connect_raceways])
     stopped.clear()
     server.running["proc"] = SimpleNamespace(pid=0)

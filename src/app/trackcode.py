@@ -1,5 +1,5 @@
 """Track codes: a track's inputs in one line to share (M2L1 defaults, M2L2 scenery/grid options, M2L3 HD ground,
-M2L4 Auto-Stitch, M2L5 deferred AI line, M2L6 mapped sidewalks only, M2L7 mixed routing).
+M2L4 Auto-Stitch, M2L5 deferred AI line, M2L6 mapped sidewalks only, M2L7 mixed routing, M2L8 custom pins).
 
 A build is a function of its inputs (the pins and corridor width, or the area), the Map2Lap version and the map data
 (nothing in it is random: positions are hashed), so the code holds the inputs and the track version they were built
@@ -23,6 +23,7 @@ STITCH_PREFIX = "M2L4-"      # Auto-Stitch requires apps that build it (all of t
 AI_PREFIX = "M2L5-"          # older apps would generate the AI line during the build
 SIDEWALK_PREFIX = "M2L6-"
 ROUTING_PREFIX = "M2L7-"
+CUSTOM_PREFIX = "M2L8-"
 DIGITS = 6                  # decimals of a coordinate (11 cm)
 MAX_CHARS = 20000           # a pasted code longer than this is no code
 
@@ -60,7 +61,7 @@ def encode(info):
         if info.get("kind") == "circuit":
             d["k"] = "circuit"
     raw = json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    prefix = (ROUTING_PREFIX if routing else SIDEWALK_PREFIX if not options["infer_sidewalks"] else
+    prefix = (CUSTOM_PREFIX if "custom_pins" in routing else ROUTING_PREFIX if routing else SIDEWALK_PREFIX if not options["infer_sidewalks"] else
               AI_PREFIX if not options["generate_ai_line"] else STITCH_PREFIX if options["auto_stitch"] else HD_PREFIX if options["ground_quality"] == "hd"
               else GRID_PREFIX if options != buildoptions.DEFAULTS else PREFIX)
     return prefix + base64.urlsafe_b64encode(zlib.compress(raw, 9)).decode("ascii").rstrip("=")
@@ -69,7 +70,7 @@ def encode(info):
 def decode(code):
     """The track version, title and build settings of a code, with kind for points codes. BadCode if invalid. Pure."""
     code = "".join(str(code or "").split())        # (pasted with line breaks or spaces)
-    prefixes = (PREFIX, GRID_PREFIX, HD_PREFIX, STITCH_PREFIX, AI_PREFIX, SIDEWALK_PREFIX, ROUTING_PREFIX)
+    prefixes = (PREFIX, GRID_PREFIX, HD_PREFIX, STITCH_PREFIX, AI_PREFIX, SIDEWALK_PREFIX, ROUTING_PREFIX, CUSTOM_PREFIX)
     prefix = next((p for p in prefixes if code.startswith(p)), None)
     if prefix is None or len(code) > MAX_CHARS:
         raise BadCode("not a Map2Lap track code")
@@ -79,10 +80,11 @@ def decode(code):
         if "k" in d and (d["k"] != "circuit" or "a" in d):
             raise ValueError("kind")
         routes = d.get("r", {})
-        if not isinstance(routes, dict) or routes.keys() - buildoptions.ROUTING.keys():
+        allowed = {"custom_pins"} if prefix == CUSTOM_PREFIX else buildoptions.ROUTING.keys()
+        if not isinstance(routes, dict) or routes.keys() - allowed:
             raise ValueError("routing")
-        if prefix == ROUTING_PREFIX:
-            if "a" in d or not buildoptions.routing(routes):
+        if prefix in (ROUTING_PREFIX, CUSTOM_PREFIX):
+            if "a" in d or not buildoptions.routing({**routes, "points": d["p"]}):
                 raise ValueError("routing")
         elif "r" in d:
             raise ValueError("routing")

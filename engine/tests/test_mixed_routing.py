@@ -74,6 +74,200 @@ class MixedRoutingTest(unittest.TestCase):
         self.addCleanup(patch.stop)
         return patch.start()
 
+    def roads(self, *routes):
+        """Serve the specified ordinary road runs with intermediate geometry only OSRM knows about."""
+        answers = {}
+        for pins, lines in routes:
+            legs, coords = [], [pins[0]]
+            for line in lines:
+                coords.extend(line[1:])
+                distances = [generator.geodesy.haversine_m(*a, *b) for a, b in zip(line, line[1:])]
+                legs.append({"distance": sum(distances), "annotation": {"nodes": list(map(hash, line)), "distance": distances}})
+            answers[tuple(pins)] = {"waypoints": [{"distance": 0, "location": pt[::-1]} for pt in pins],
+                                    "routes": [{"distance": sum(l["distance"] for l in legs), "legs": legs,
+                                                "geometry": {"coordinates": [pt[::-1] for pt in coords]}}]}
+        generator._circuit_outward.cache_clear()
+        self.addCleanup(generator._circuit_outward.cache_clear)
+        generator._osrm_route.side_effect = lambda pins, *_: answers[tuple(pins)]
+        return answers
+
+    def test_both_legs_at_a_custom_pin_use_the_map_and_ordinary_legs_keep_their_car_route(self):
+        self.cells(south_lake())
+        bend = (43.8291, -88.0175)
+        after = (43.8303, -88.0135)
+        self.roads(([A, B], [[A, bend, B]]), ([F, N], [[F, after, N]]), ([N, A], [[N, A]]))
+        pins = [A, B, P, F, N]
+        before = generator.circuit_draft(pins[:2])
+        draft = generator.circuit_draft(pins, custom_pins=[3])
+        self.assertEqual(draft, generator.route(pins, custom_pins=[3]))
+        self.assertEqual(draft[0], [*before[0], C, P, D, E, F, after, N])
+        course, lap = generator._mixed_course(pins, True, {"custom_pins": [3]})
+        self.assertEqual(lap.coords, [*draft[0], A])
+        self.assertEqual(lap.twice, [])
+        self.assertEqual(len(lap.pins_m), len(pins))
+        self.assertAlmostEqual(lap.pins_m[1], before[1])
+        self.assertAlmostEqual(lap.pins_m[-1], draft[1])
+        self.assertEqual([s["coords"] for s in course.streets], [[B[::-1], C[::-1]], [C[::-1], D[::-1]]])
+
+    def test_both_sides_of_a_custom_pin_can_follow_pedestrian_streets(self):
+        self.cells(south_lake())
+        for selected in ([2], [2, 3]):
+            self.assertEqual(generator.route([A, P, N], custom_pins=selected)[0], [A, B, C, P, D, N])
+            self.assertEqual(generator.route([N, P, A], custom_pins=selected)[0], [N, D, P, C, B, A])
+
+    def test_the_next_pin_can_be_on_the_same_pedestrian_street_before_any_exit(self):
+        self.cells(network(("primary", [A, B]), ("pedestrian", [B, C, D, E])))
+        start, _ = generator.route([A, C], custom_pins=[2])
+        course, path = generator._mixed_course([A, C, P], False, {"custom_pins": [2]})
+        self.assertEqual(course.route(path)[0], [*start, P])
+        self.assertEqual([s["coords"] for s in course.streets], [[B[::-1], C[::-1], D[::-1]]])
+
+    def test_custom_pins_ignore_both_oneway_formats_on_both_sides(self):
+        self.cells(network(("residential", [B, A], {"oneway": 1}),
+                           ("raceway", [B, C, D], {"osm_oneway": "-1"}),
+                           ("pedestrian", [E, D], {"osm_oneway": "yes"}),
+                           ("service", [E, F], {"oneway": -1})))
+        for selected in ([2], [2, 3]):
+            self.assertEqual(generator.route([A, C, F], custom_pins=selected)[0], [A, B, C, D, E, F])
+        with self.assertRaises(circuitlap.NoLap):
+            generator.route([A, C, F], pedestrian_roads=True, connect_raceways=True)
+
+    def test_a_custom_pin_cannot_double_back_on_the_edge_it_arrived_on(self):
+        self.cells(network(("raceway", [A, B, C, D], {"osm_oneway": "yes"})))
+        for pins in ([A, C, B], [D, C, D]):
+            with self.assertRaises(circuitlap.NoLap):
+                generator.route(pins, custom_pins=[2])
+
+    def test_two_normal_raceway_pins_resume_oneway_rules_without_reversing_the_custom_approach(self):
+        self.cells(network(("raceway", [D, C, B, A], {"osm_oneway": "yes"})))
+        self.assertEqual(generator.route([A, B, C], custom_pins=[2])[0], [A, B, C])
+        for target in (B, D):
+            with self.subTest(target=target), self.assertRaises(circuitlap.NoLap):
+                generator.route([A, B, C, target], custom_pins=[2])
+
+    def test_two_normal_pins_cannot_continue_against_a_oneway_pedestrian_street(self):
+        self.cells(network(("pedestrian", [A, B, C, D], {"oneway": -1}), ("service", [D, E, F])))
+        self.assertEqual(generator.route([A, B, C], custom_pins=[2])[0], [A, B, C])
+        with self.assertRaises(circuitlap.NoLap):
+            generator.route([A, B, C, F], custom_pins=[2])
+
+    def test_both_neighbors_of_a_custom_pin_can_connect_to_a_raceway(self):
+        self.cells(network(("service", [A, B]), ("raceway", [B, C, D], {"osm_oneway": "yes"}),
+                           ("service", [D, E, F])))
+        self.assertEqual(generator.route([A, C, F], custom_pins=[2])[0], [A, B, C, D, E, F])
+        self.assertEqual(generator.route([F, C, A], custom_pins=[2])[0], [F, E, D, C, B, A])
+
+    def test_normal_pins_between_separate_custom_sections_keep_the_ordinary_road_route(self):
+        bend = (43.8291, -88.0155)
+        self.cells(network(("residential", [A, B]), ("pedestrian", [B, C]), ("service", [C, D]),
+                           ("raceway", [D, E]), ("primary", [E, F])))
+        self.roads(([C, D], [[C, bend, D]]))
+        self.assertEqual(generator.route([A, B, C, D, E, F], custom_pins=[2, 5])[0], [A, B, C, bend, D, E, F])
+        self.assertEqual(generator.route([A, C, D, F], custom_pins=[2, 4])[0], [A, B, C, D, E, F])
+
+    def test_a_disconnected_target_after_a_custom_pin_reports_its_pin(self):
+        self.cells(network(("residential", [A, B]), ("pedestrian", [B, C, D]),
+                           ("residential", [E, F])))
+        with self.assertRaisesRegex(circuitlap.NoLap, "pin 3"):
+            generator.route([A, C, F], custom_pins=[2])
+
+    def test_leaving_a_custom_pin_can_follow_a_shorter_pedestrian_branch(self):
+        self.cells(network(("primary", [A, B]), ("pedestrian", [B, C, D, E], {"name": "Lake Street"}),
+                           ("pedestrian", [D, N], {"name": "Market Square"}), ("service", [E, F, N])))
+        course, path = generator._mixed_course([A, C, N], False, {"custom_pins": [2]})
+        self.assertEqual(course.route(path)[0], [A, B, C, D, N])
+        self.assertEqual([s["name"] for s in course.streets], ["Lake Street", "Market Square"])
+
+    def test_exit_itself_can_be_a_normal_pin_without_asking_for_an_empty_car_leg(self):
+        self.cells(south_lake())
+        self.assertEqual(generator.route([A, P, D], custom_pins=[2])[0], [A, B, C, P, D])
+        self.roads(([D, F], [[D, E, F]]), ([F, A], [[F, N, A]]))
+        lap = generator.circuit_route([A, P, D, F], custom_pins=[2])
+        self.assertEqual(lap.coords, [A, B, C, P, D, E, F, N, A])
+        self.assertEqual(len(lap.pins_m), 4)
+
+    def test_arrival_heading_prevents_a_return_along_the_same_road_after_a_custom_pin(self):
+        self.cells(network(("service", [A, B, C, D]), ("primary", [B, N, D])))
+        answers = self.roads(([C, N], [[C, B, N]]), ([C, D, N], [[C, D, N]]))
+        def route(pins, query=""):
+            self.assertEqual(tuple(pins), (C, N))
+            return answers[C, D, N] if "&bearings=90,90;" in query else answers[C, N]
+        generator._osrm_route.side_effect = route
+        self.assertEqual(generator.route([A, B, C, N], custom_pins=[2])[0], [A, B, C, D, N])
+
+    def test_an_ordinary_raceway_run_after_a_custom_pin_can_stay_on_an_isolated_course(self):
+        self.cells(network(("raceway", [A, B, C, D, N, A], {"osm_oneway": "yes"})))
+        self.assertEqual(generator.route([A, B, D], custom_pins=[2])[0], [A, B, C, D])
+        lap = generator.circuit_route([A, B, D], custom_pins=[2])
+        self.assertEqual(lap.coords, [A, B, C, D, N, A])
+        self.assertEqual(len(lap.pins_m), 3)
+
+    def test_normal_pins_still_follow_a_racing_line_with_a_service_exit_after_the_custom_pin(self):
+        self.cells(network(("raceway", [A, B, C, D, N, A], {"osm_oneway": "yes"}), ("service", [C, F, N])))
+        self.assertEqual(generator.route([A, B, D], custom_pins=[2])[0], [A, B, C, D])
+
+    def test_normal_pin_just_round_the_bend_precedes_the_next_exit_even_with_a_later_road_pin(self):
+        # Like T13 at the Nürburgring, the next exit can be almost a full lap away.
+        self.cells(network(("service", [A, B]), ("raceway", [B, C, D, N, E, B], {"osm_oneway": "yes"}),
+                           ("service", [E, F])))
+        self.roads(([E, F], [[E, F]]))
+        pins = [A, C, D, F]
+        start, _ = generator.route(pins[:2], custom_pins=[2])
+        bend, _ = generator.route(pins[:3], custom_pins=[2])
+        self.assertEqual(bend, [*start, D])
+        self.assertEqual(generator.route(pins, custom_pins=[2])[0], [*bend, N, E, F])
+        self.assertEqual([call.args[0] for call in generator._osrm_route.call_args_list], [(E, F)])
+
+    def test_a_pin_near_a_known_raceway_can_continue_from_a_shared_entrance_without_a_car_snap(self):
+        self.cells(network(("service", [A, B]), ("raceway", [B, C, D, N, B], {"osm_oneway": "yes"})))
+        near = (43.82907, P[1])
+        line, _ = generator.route([A, B, near], custom_pins=[2])
+        self.assertEqual(line, [A, B, C, P])
+
+    def test_taking_the_road_after_a_raceway_does_not_skip_the_nearer_service_road(self):
+        near = (43.82904, P[1])
+        self.cells(network(("service", [A, B]), ("raceway", [B, C, D, N, B], {"osm_oneway": "yes"}),
+                           ("service", [D, near])))
+        self.roads(([D, near], [[D, near]]))
+        self.assertEqual(generator.route([A, C, near], custom_pins=[2])[0], [A, B, C, D, near])
+
+    def test_custom_pin_at_the_end_uses_the_same_two_way_search_back_to_the_start(self):
+        self.cells(network(("primary", [A, B]), ("pedestrian", [B, C, D]),
+                           ("raceway", [A, N, D], {"osm_oneway": "yes"})))
+        self.roads(([A, B], [[A, B]]))
+        draft, _ = generator.circuit_draft([A, B, P], custom_pins=[3])
+        lap = generator.circuit_route([A, B, P], custom_pins=[3])
+        self.assertEqual(lap.coords, [*draft, D, N, A])
+        self.assertEqual(len(lap.pins_m), 3)
+        self.assertEqual(lap.twice, [])
+
+    def test_allowing_reverse_travel_does_not_allow_a_u_turn_at_the_circuit_seam(self):
+        self.cells(network(("raceway", [A, B, C, D, N, B], {"osm_oneway": "yes"})))
+        with self.assertRaises(circuitlap.NoLap):
+            generator.circuit_route([A, C, D], custom_pins=[2, 3])
+
+    def test_closing_preserves_exact_map_start_even_if_the_return_rounds_its_coordinates(self):
+        precise = (A[0] + .0000002, A[1])
+        self.cells(network(("primary", [precise, B]), ("pedestrian", [B, C, D]), ("service", [D, N, precise])))
+        self.roads(([N, precise], [[N, A]]), ([N, A], [[N, A]]))
+        for pins in ([A, C, N], [A, C, N, A]):
+            draft, _ = generator.circuit_draft(pins, custom_pins=[2])
+            lap = generator.circuit_route(pins, custom_pins=[2])
+            self.assertEqual(lap.coords[:len(draft)], draft)
+            self.assertEqual(lap.coords[0], precise)
+            self.assertEqual(lap.coords[-1], precise)
+
+    def test_normal_road_snap_sets_the_custom_start_and_cannot_bridge_two_separated_roads(self):
+        self.cells(south_lake())
+        near = (43.829010, B[1])
+        answers = self.roads(([A, B], [[A, B]]))
+        generator._osrm_route.side_effect = lambda *_: answers[A, B]
+        self.assertEqual(generator.route([A, near, P], custom_pins=[3])[0], [A, B, C, P])
+        far = (43.829200, B[1])
+        self.roads(([A, far], [[A, far]]))
+        with self.assertRaisesRegex(circuitlap.NoLap, "pin 2"):
+            generator.route([A, far, P], custom_pins=[3])
+
     def test_pedestrian_pin_connects_to_both_roads_and_closes_the_same_lap(self):
         self.cells(south_lake())
         pins = [A, P, F, N]

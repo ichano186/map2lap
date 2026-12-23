@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from track import build_tiles     # (first: sets the asphalt mesh switches and the server path)
-from app import buildoptions, circuitlap, debugapp, mapcache, mixedrouting, mytracks, raceway, settings, system, trackcode, version
+from app import buildoptions, circuitlap, custompins, debugapp, mapcache, mixedrouting, mytracks, raceway, settings, system, trackcode, version
 from app.paths import ROOT
 from scenery import dryness, farview, gates
 from track import aicorrections, aihints, ailinestate, aimargins, dnfparking, editorinfo, fastlane, make_obj, make_track_folder, obj_to_kn5, objectlist, parallel, route_race, routealignment
@@ -157,7 +157,11 @@ def _raceway_course(points, answer):
 
 def _mixed_course(points, closed, routing):
     """Find a path through the same map data as a build, wrapping pins on world copies."""
-    return mixedrouting.solve(_map_pins(points), os.path.join(ROOT, "cache"), closed=closed, **routing)
+    pins, cache = _map_pins(points), os.path.join(ROOT, "cache")
+    options = buildoptions.routing({**routing, "points": pins})
+    if "custom_pins" in options:
+        return custompins.solve(pins, cache, options["custom_pins"], closed, _ordinary_run, extend)
+    return mixedrouting.solve(pins, cache, closed=closed, **options)
 
 
 def _open_route(points, **routing):
@@ -226,16 +230,28 @@ def circuit_draft(points, **routing):
     return course.route(path)
 
 
-def _arrival_bearing(answer):
-    """The compass bearing (degrees from north, clockwise) of an OSRM answer's last step into its last pin, or None
-    when its geometry has no length. Pure."""
-    coords = answer["routes"][0]["geometry"]["coordinates"]
+def _arrival_bearing(coords):
+    """Compass bearing of the last distinct step in (lon, lat) geometry, or None for a point. Pure."""
     lon1, lat1 = coords[-1]
     for lon0, lat0 in reversed(coords[:-1]):
-        east, north = (lon1 - lon0) * math.cos(math.radians(lat1)), lat1 - lat0
+        east, north = raceway._delta_lon(lon1, lon0) * math.cos(math.radians(lat1)), lat1 - lat0
         if east or north:
             return round(math.degrees(math.atan2(east, north))) % 360
     return None
+
+
+def _ordinary_run(points, previous, closing):
+    """Keep ordinary turns, requesting a heading at the seam or when OSRM would double back."""
+    bearing = _arrival_bearing([p[::-1] for p in previous]) if previous else None
+    heading = f"&bearings={bearing},90" + ";" * (len(points) - 1) if bearing is not None else ""
+    answer = _circuit_outward(points, heading) if closing else _circuit_outward(points)
+    if not closing and heading:
+        # A standalone OSRM run has forgotten the road we arrived on. Only constrain it
+        # when its first edge runs straight back down that road, preserving sharp turns.
+        reverse = _arrival_bearing(answer["routes"][0]["geometry"]["coordinates"][::-1])
+        if reverse is not None and custompins.same_direction(bearing, reverse):
+            answer = _circuit_outward(points, heading)
+    return answer, _raceway_course(points, answer)
 
 
 def circuit_route(points: list[tuple[float, float]], **routing) -> circuitlap.Lap:
@@ -254,7 +270,7 @@ def circuit_route(points: list[tuple[float, float]], **routing) -> circuitlap.La
     # The return is a request of its own and knows no heading: its shortest way back could begin with a U-turn at the
     # last pin (the Pischeldorfer test circuit's pin 4, reached from the north, the return heading north again). It
     # leaves the way the car arrives, within 90 degrees either side.
-    bearing = _arrival_bearing(outward)
+    bearing = _arrival_bearing(outward["routes"][0]["geometry"]["coordinates"])
     heading = f"&bearings={bearing},90;" if bearing is not None else ""
     return circuitlap.close(outward, _circuit_answer((points[-1], points[0]), heading))
 
@@ -569,10 +585,12 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
     """build, its processes sharing their plans."""
     progress = progress or (lambda phase, done, total, **_: None)
     t_start = time.perf_counter()
-    options = buildoptions.checked({**buildoptions.from_environment(), "area": area})
+    options = buildoptions.checked({**buildoptions.from_environment(), "area": area, "points": points})
     routing = buildoptions.routing(options)
     streets = []
-    if routing:
+    if "custom_pins" in routing:
+        log("Custom pins " + ", ".join(map(str, routing["custom_pins"])))
+    elif routing:
         log("Routing with " + ", ".join(buildoptions.ROUTING[k] for k in routing))
     log(f"Ground textures: {options['ground_quality'].upper()} ({make_obj.ground.TEX_PX} px terrain tiles)")
     log(f"Terrain grid: {make_obj.CELL:g} m")
@@ -668,7 +686,7 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
                 incoming += extend([pts[0], *incoming], obj_to_kn5.MAX_GRID_M - obj_to_kn5.STAGE_GRID_M
                                    + fastlane.GRID_RUN_IN, incoming=True)
             approach = incoming[::-1]
-        if isinstance(raceway_course, mixedrouting.MixedCourse):
+        if isinstance(raceway_course, (mixedrouting.MixedCourse, custompins.Course)):
             streets = raceway_course.streets
         if saved is None:
             lats, lons = np.asarray(pts + ext + approach, float).T

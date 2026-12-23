@@ -112,10 +112,13 @@ def build_log(name, clean):
 
 
 def run_build(args, name, clean, started, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, ground_quality="sd",
-              auto_stitch=False, generate_ai_line=True, infer_sidewalks=True, *, pedestrian_roads=False, connect_raceways=False):
+              auto_stitch=False, generate_ai_line=True, infer_sidewalks=True, *, pedestrian_roads=False,
+              connect_raceways=False, custom_pins=None):
     options = dict(terrain_cell_m=terrain_cell_m, parked_cars=parked_cars, tree_spacing_m=tree_spacing_m,
                    ground_quality=ground_quality, auto_stitch=auto_stitch, generate_ai_line=generate_ai_line,
                    infer_sidewalks=infer_sidewalks, pedestrian_roads=pedestrian_roads, connect_raceways=connect_raceways)
+    if custom_pins:
+        options["custom_pins"] = custom_pins
     model = Path(settings.ac_path(), "content", "tracks", name, name + ".kn5")
     with ailanejobs.changing(model, drain=True):
         _run_build(args, name, clean, started, options)
@@ -409,7 +412,7 @@ def run_music_build(ac, song_id, started, kind, setting, lanes, mixed_lanes, pre
 
 def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, ground_quality="sd",
                 kind="route", *, circuit_source=None, ai_source=None, auto_stitch=False, generate_ai_line=True,
-                infer_sidewalks=True, pedestrian_roads=False, connect_raceways=False):
+                infer_sidewalks=True, pedestrian_roads=False, connect_raceways=False, custom_pins=None):
     """Start a build (new and rebuild); returns (HTTP code, response)."""
     if not settings.is_ac(settings.ac_path()):
         return 400, {"error": "Assetto Corsa folder not found: set it in Settings"}
@@ -418,6 +421,7 @@ def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=
     try:
         options = buildoptions.checked({"terrain_cell_m": terrain_cell_m, "parked_cars": parked_cars,
                                         "pedestrian_roads": pedestrian_roads, "connect_raceways": connect_raceways,
+                                        "points": points, "custom_pins": [] if custom_pins is None else custom_pins,
                                         "tree_spacing_m": tree_spacing_m, "ground_quality": ground_quality,
                                         "infer_sidewalks": infer_sidewalks, "auto_stitch": auto_stitch, "generate_ai_line": generate_ai_line, "area": area})
     except ValueError as e:
@@ -2716,11 +2720,14 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             elif self.path == "/api/build":
                 name = generator.slug(body.get("name") or "route")
                 mode = {"kind": "circuit"} if body.get("kind") == "circuit" else {}
+                try:
+                    mode.update(buildoptions.routing(body))
+                except ValueError as e:
+                    return self._send(400, {"error": str(e)})
                 self._send(*start_build(name, body.get("title") or name, [tuple(p) for p in body.get("points") or []],
                                         body.get("width", 100), body.get("area"), body.get("terrain_cell_m", 2),
                                         body.get("parked_cars", True), body.get("tree_spacing_m", 0),
                                         body.get("ground_quality", "sd"), auto_stitch=body.get("auto_stitch", False),
-                                        pedestrian_roads=body.get("pedestrian_roads", False), connect_raceways=body.get("connect_raceways", False),
                                         infer_sidewalks=body.get("infer_sidewalks", True), generate_ai_line=body.get("generate_ai_line", True), **mode))
             elif self.path == "/api/rebuild":           # a track from "My tracks" with its settings,
                 name = generator.slug(body.get("name") or "")      # replaced or (copy) as a new one next to it

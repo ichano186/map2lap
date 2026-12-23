@@ -590,6 +590,7 @@ test("My tracks lists song tracks in their own tab with Play and Delete", async 
   await page.getByTestId("workspace-panel").getByRole("button", {name: "Songs", exact: true}).click();
   const row = page.getByTestId("my-tracks-list").getByRole("button", {name: /Listed song/});
   await expect(row).toContainText("Circuit · City");
+  await expect(row.getByText("Song", {exact: true})).toBeVisible();
   const filter = page.getByTestId("my-tracks-type");
   await filter.selectOption("route");
   await expect(row).toHaveCount(0);

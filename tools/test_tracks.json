@@ -158,7 +158,7 @@
    [43.829287, -88.016120],
    [43.827428, -88.013858]
   ],
-  "pedestrian_roads": true,
+  "custom_pins": [2],
   "spots": [[162, "From the crossing into the pedestrian part of South Lake Street"]],
   "width": 100.0,
   "reference": {
@@ -195,7 +195,7 @@
    [43.832156, -88.036601],
    [43.844304, -88.032565]
   ],
-  "pedestrian_roads": true,
+  "custom_pins": [3],
   "width": 100.0,
   "reference": {
    "road_obstructions": 11,
@@ -225,7 +225,7 @@
    [43.798304, -87.989781],
    [43.794867, -87.989970]
   ],
-  "connect_raceways": true,
+  "custom_pins": [2, 3],
   "width": 100.0,
   "reference": {
    "road_obstructions": 0,
@@ -245,6 +245,36 @@
    "warp_m": 0,
    "max_warp": 0.0,
    "max_warp_at_m": 0.0
+  }
+ },
+ "nordschleife_t13_test": {
+  "title": "Nordschleife T13 Test",
+  "about": "Hauptstraße via the T13 access road to the Sabine-Schmitz-Kurve, then an ordinary pin at Hatzenbogen before the next exit.",
+  "points": [
+   [50.338117, 6.951095],
+   [50.339332, 6.948219],
+   [50.338750, 6.947452]
+  ],
+  "custom_pins": [2],
+  "width": 100.0,
+  "reference": {
+   "road_obstructions": 10,
+   "clearance_partial_m": 48.0,
+   "clearance_missing_m": 0.0,
+   "off_road_m": 0,
+   "over_deck_spots": 0,
+   "max_over_deck": 0.0,
+   "length_m": 530,
+   "over_05g_m": 51,
+   "lanes_over_05g_m": 154,
+   "max_g": 13.13,
+   "max_g_at_m": 231.0,
+   "edges_m": 36,
+   "transitions": 2,
+   "max_g_transition": 13.13,
+   "warp_m": 31,
+   "max_warp": 1.0,
+   "max_warp_at_m": 228.0
   }
  },
  "paris_rue_du_cirque_test": {

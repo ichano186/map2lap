@@ -203,7 +203,7 @@ export function App() {
   const pickedOfficial = picked?.official;
   const installingPicked = official.installing && official.installing.id === pickedOfficial?.id ? official.installing : null;
   const options: BuildOptions = mine ? {infer_sidewalks: picked?.infer_sidewalks ?? true, terrain_cell_m: picked?.terrain_cell_m ?? 2, parked_cars: picked?.parked_cars ?? true,
-    pedestrian_roads: picked?.pedestrian_roads ?? false, connect_raceways: picked?.connect_raceways ?? false,
+    custom_pins: picked?.custom_pins, pedestrian_roads: picked?.pedestrian_roads, connect_raceways: picked?.connect_raceways,
     tree_spacing_m: picked?.tree_spacing_m ?? 0, ground_quality: picked?.ground_quality ?? "sd", auto_stitch: picked?.auto_stitch ?? false,
     generate_ai_line: picked?.generate_ai_line ?? true, ...(picked ? rebuildOptions[picked.name] : {})} : track.options;
   const setOptions = (value: Partial<BuildOptions>) => {
@@ -351,7 +351,8 @@ export function App() {
   const feedback = useFeedback();
   const unread = feedback.reports.some(feedback.unread);
   const openFeedback = () => { setFeedbackOpen(true); void feedback.reload(true); };
-  const hint = !studio && !kunos && !songs && HINTS[tab === "new" ? track.mode : tab];
+  const hint = !studio && !kunos && !songs && (tab === "new" && track.nextCustom
+    ? "Click to place one custom pin · Esc to cancel" : HINTS[tab === "new" ? track.mode : tab]);
 
   return (
     <>
