@@ -28,15 +28,27 @@ def ours(path):
         return False
 
 
+def _half_copied(path):
+    """A copy of ours that broke off: only files of the app in it, each cut short at most; or an empty folder."""
+    try:
+        for entry in os.scandir(path):
+            with open(entry.path, "rb") as left, open(os.path.join(APP, entry.name), "rb") as whole:
+                if not whole.read().startswith(left.read()):
+                    return False
+        return True
+    except OSError:                     # (a folder, or a file the app doesn't have)
+        return False
+
+
 def sync(ac, on):
     """Install (on) or remove (off) the app in the AC folder ac; OSError if AC's folder can't be written.
 
     Without an AC installation, ac is Steam's default path (settings.ac_path): nothing is made there."""
     dst = folder(ac)
-    # An existing folder without a readable manifest might hold someone else's app.
-    if not settings.is_ac(ac) or (os.path.lexists(dst) and not ours(dst)):
+    # An existing folder without a readable manifest might hold someone else's app, unless all in it is ours.
+    if not settings.is_ac(ac) or (os.path.lexists(dst) and not ours(dst) and not _half_copied(dst)):
         return
     if on:
         shutil.copytree(APP, dst, dirs_exist_ok=True)
-    elif os.path.isdir(dst) and ours(dst):
+    elif os.path.isdir(dst):
         shutil.rmtree(dst)

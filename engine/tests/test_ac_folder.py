@@ -142,6 +142,23 @@ class AcFolderTest(unittest.TestCase):
                     debugapp.sync(ac, on)
                     self.assertEqual({p.name: p.read_bytes() for p in app.iterdir()}, files)
 
+    def test_our_half_copied_track_debug_is_repaired_or_removed(self):
+        """A copy that broke off (disk full, Map2Lap closed) has no manifest yet, or files cut short."""
+        ours = {p.name: p.read_bytes() for p in Path(debugapp.APP).iterdir()}
+        lua = ours["TrackDebug.lua"]
+        for left in ({}, {"TrackDebug.lua": lua}, {"TrackDebug.lua": lua[:5000]}, {"TrackDebug.lua": lua, "manifest.ini": b""}):
+            for on in (True, False):
+                with self.subTest(left={n: len(b) for n, b in left.items()}, on=on):
+                    ac = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                    (ac / "content/tracks").mkdir(parents=True)
+                    app = Path(debugapp.folder(ac))
+                    app.mkdir(parents=True)
+                    for name, data in left.items():
+                        (app / name).write_bytes(data)
+                    debugapp.sync(ac, on)
+                    self.assertEqual({p.name: p.read_bytes() for p in app.iterdir()} if app.exists() else None,
+                                     ours if on else None)
+
 
 if __name__ == "__main__":
     unittest.main()

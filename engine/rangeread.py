@@ -44,8 +44,8 @@ MAX_RUN = 64                # blocks per Range request (16 MiB)
 BLOCK_WAIT_S = 60.0         # a block another process is fetching is waited for this long (xproc.once)
 MEM_BYTES = 64 * 1024 * 1024    # in-memory block LRU shared by every RemoteFile of the process
 CONTENT_RANGE = re.compile(r"bytes\s+(\d+)-(\d+)/(\d+|\*)")
-# Errors after which the next mirror is asked (the same bytes from another host); NotFound is not
-# one of them: a release file that is missing on one mirror is missing.
+# Errors after which the next mirror is asked (the same bytes from another host). After NotFound too, but the file
+# only counts as missing, and is remembered so, once every mirror says it (_fetch_run).
 _FAILOVER = (netfetch.HostUnavailable, netfetch.RateLimited, netfetch.FetchFailed, netfetch.TooSlow)
 SLOW_FOR_S = 600.0          # a slow host comes after its mirrors for this long, then it gets another chance: a busy
                             # evening line recovers, and each new try costs a build process at most netfetch.HURRY_S
@@ -121,18 +121,21 @@ def forget_speeds():
         _slow.clear()
 
 
-def _turns(urls):
-    """[(url, hurry)] in the order to ask the mirrors `urls`: those not known as slow first, then the faster ones. One
-    is hurried only while a mirror not known as slow comes after it, and is asked again without hurry at the end: on a
-    slow line every server is slow, and slow data is better than none."""
-    now = time.monotonic()
+def _speed(url):
+    """MB/s url's host gave when it was noted as slow, for SLOW_FOR_S; inf when it is not known as slow."""
     with _slow_lock:
-        slow = {h: mbps for h, (t, mbps) in _slow.items() if now - t < SLOW_FOR_S}
-    speed = [slow.get(netfetch.host_of(u), float("inf")) for u in urls]
-    order = sorted(range(len(urls)), key=lambda i: -speed[i])       # (stable: equal ones as given)
-    hurried = [n + 1 < len(order) and speed[order[n + 1]] == float("inf") for n in range(len(order))]
-    return ([(urls[i], h) for i, h in zip(order, hurried)]
-            + [(urls[i], False) for i, h in zip(order, hurried) if h])
+        t, mbps = _slow.get(netfetch.host_of(url), (float("-inf"), 0.0))
+    return mbps if time.monotonic() - t < SLOW_FOR_S else float("inf")
+
+
+def _turns(urls):
+    """Yields (url, hurry) in the order to ask the mirrors `urls`: first each one not known as slow, hurried, for a
+    request without a limit to a server that trickles never ends. Then all of them without hurry, the fastest first: on
+    a slow line every server is slow, and slow data is better than none. A generator, as that second order needs the
+    speeds the hurried requests have just noted. A file with one URL is never hurried."""
+    if len(urls) > 1:
+        yield from [(u, True) for u in urls if _speed(u) == float("inf")]
+    yield from [(u, False) for u in sorted(urls, key=_speed, reverse=True)]     # (stable: equal ones as given)
 
 
 class RemoteFile:
@@ -227,8 +230,10 @@ class RemoteFile:
         marker = os.path.join(self.cache_dir, "404")
         if self.fetcher.miss_alive(marker, self.urls[0]):
             raise Missing(f"{self.urls[0]}: not found (remembered)")
-        err = None
+        err, gone = None, set()
         for url, hurry in _turns(self.urls) if self.switch else [(u, False) for u in self.urls]:
+            if url in gone:
+                continue
             hd = {"Range": f"bytes={start}-{end - 1}"}
             if self.if_match:
                 hd["If-Match"] = self.if_match
@@ -238,10 +243,13 @@ class RemoteFile:
                 if self.if_match and getattr(e, "status", None) == 412:
                     raise Changed(f"{url}: no longer {self.if_match}") from e
                 err = e
-                if hurry:
+                if self.switch:         # (hurried or not: else a dead server is asked first for every block)
                     self._leave(url, 0.0)
                 continue
             except netfetch.NotFound as e:
+                gone.add(url)
+                if len(gone) < len(set(self.urls)):
+                    continue
                 os.makedirs(self.cache_dir, exist_ok=True)
                 open(marker, "wb").close()
                 raise Missing(f"{url}: not found") from e

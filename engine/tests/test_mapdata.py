@@ -417,7 +417,60 @@ class RangeTest(SmallBlocks, unittest.TestCase):
         self.assertEqual(self.asked(), ["first", "mirror"])
         self.assertEqual(r.read(20000, 20100), self.data[20000:20100])
         self.assertEqual(self.asked(), ["first", "mirror", "mirror"])    # remembered: not tried again for each block
-        self.assertEqual(self.t.hurried, [self.URL], "the last server left is never dropped")
+        self.assertEqual(self.patient(), [], "nobody is waited for without a limit while a fast server is there")
+
+    def patient(self):
+        """The servers asked without a limit, in turn: a trickling one holds such a request for good."""
+        hurried, out = list(self.t.hurried), []
+        for u, _ in self.t.log:
+            if u in hurried:
+                hurried.remove(u)
+            else:
+                out.append("first" if u == self.URL else "mirror")
+        return out
+
+    def test_two_slow_servers_met_for_the_first_time(self):
+        """Neither speed is known yet: both are tried in a hurry, then only the faster one is waited for."""
+        for speeds, faster in (((0.04, 0.001), "first"), ((0.001, 0.04), "mirror")):
+            with self.subTest(faster=faster):
+                self.t.log.clear()
+                self.t.hurried.clear()
+                self.t.slow = dict(zip(map(netfetch.host_of, (self.URL, self.MIRROR)), speeds))
+                r = self.switching(faster)
+                self.assertEqual(r.read(0, 100), self.data[:100])
+                self.assertEqual((self.asked(), self.patient()), (["first", "mirror", faster], [faster]))
+
+    def test_a_slow_server_tried_again_later_is_hurried(self):
+        """Its note ran out, the mirror's did not: the new try has a limit too, though no untried mirror is left."""
+        r = self.switching()
+        self.t.slow = {netfetch.host_of(self.URL): 0.001, netfetch.host_of(self.MIRROR): 0.045}
+        with mock.patch.object(rangeread.time, "monotonic", return_value=1000.0) as now:
+            rangeread.note_slow(self.URL, 0.001)
+            now.return_value += 60
+            rangeread.note_slow(self.MIRROR, 0.045)
+            now.return_value = 1000.0 + rangeread.SLOW_FOR_S + 1
+            self.assertEqual(r.read(0, 100), self.data[:100])
+        self.assertEqual((self.asked(), self.patient()), (["first", "mirror"], ["mirror"]))
+
+    def test_a_dead_mirror_is_not_asked_for_each_block(self):
+        self.t.slow[netfetch.host_of(self.URL)] = 0.03
+        self.t.fail[netfetch.host_of(self.MIRROR)] = 503
+        r = self.switching()
+        r.read(0, 100)
+        self.t.log.clear()
+        self.assertEqual(r.read(20000, 20100), self.data[20000:20100])
+        self.assertEqual(self.asked(), ["first"])
+
+    def test_a_server_that_fails_later_comes_last(self):
+        """Both were slow and the faster one breaks down: the other one goes first from then on."""
+        r = self.switching()
+        rangeread.note_slow(self.URL, 0.01)
+        rangeread.note_slow(self.MIRROR, 0.02)
+        self.t.fail[netfetch.host_of(self.MIRROR)] = 503
+        r.read(0, 100)
+        self.t.log.clear()
+        self.assertEqual(r.read(20000, 20100), self.data[20000:20100])
+        self.assertEqual(self.asked(), ["first"])
 
     def test_the_slow_server_gets_another_chance_later(self):
         self.t.slow[netfetch.host_of(self.URL)] = 0.01
@@ -468,6 +521,33 @@ class RangeTest(SmallBlocks, unittest.TestCase):
         with self.assertRaises(rangeread.Missing):                       # remembered, no request
             r.read(0, 10)
         self.assertEqual(self.t.count(), n)
+
+    def test_a_file_only_one_server_lacks_is_read_from_the_other(self):
+        del self.t.files[self.MIRROR]
+        for name, switch in (("chosen", False), ("auto", True)):
+            with self.subTest(name):
+                rangeread.forget_speeds()
+                folder = os.path.join(self.tmp, name)
+                r = rangeread.RemoteFile([self.MIRROR, self.URL], len(self.data), folder, self.f, switch=switch)
+                self.assertEqual(r.read(0, 100), self.data[:100])
+                self.assertNotIn("404", os.listdir(folder))
+
+    def test_a_file_is_missing_only_when_no_server_has_it(self):
+        self.t.files.clear()
+        r = self.remote()
+        for _ in range(2):                                               # (the second time remembered: no request)
+            with self.assertRaises(rangeread.Missing):
+                r.read(0, 100)
+            self.assertEqual(self.asked(), ["first", "mirror"])
+
+    def test_a_file_one_server_lacks_is_not_missing_while_the_other_is_down(self):
+        del self.t.files[self.MIRROR]
+        self.t.fail[netfetch.host_of(self.URL)] = 503
+        r = self.remote()
+        with self.assertRaises(netfetch.FetchFailed):
+            r.read(0, 100)
+        self.t.fail.clear()
+        self.assertEqual(r.read(0, 100), self.data[:100])
 
     def test_one_fetch_per_block_across_threads(self):
         gate = threading.Event()

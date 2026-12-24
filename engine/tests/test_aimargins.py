@@ -647,7 +647,7 @@ class SideMarginTest(unittest.TestCase):
               patch.object(generator.gates, "build", return_value=None),
               patch.object(generator.farview, "build", return_value=None),
               patch.object(generator, "where", return_value=("", "")),
-              patch.object(generator.settings, "load", return_value={"track_debug": False}),
+              patch.object(generator.settings, "load", return_value={**generator.settings.DEFAULTS, "track_debug": False}),
               patch.object(generator.make_track_folder, "make", return_value=target),
               patch.object(generator.obj_to_kn5, "convert", side_effect=convert),
               patch.object(fastlane, "lane_inputs"), patch.object(ailinestate, "fingerprint", return_value=fingerprint),
