@@ -5,7 +5,7 @@ import {pull} from "./bends";
 import {erasePoint} from "./cut";
 import {add, blank, closable, dragHandle, movePoint, translate, type Layout} from "./layout";
 import type {Side} from "./edges";
-import {edgeShoulder, edgeWidth, setEdgeWidth, setShoulder} from "./roadEdges";
+import {edgeShoulder, setShoulder} from "./roadEdges";
 import {useBrushGesture, type BrushPress} from "./brush/useBrushGesture";
 import {useGroundGesture, type GroundPress} from "./ground/useGround";
 import {useSculptGesture, type SculptPress} from "./sculpt/useSculpt";
@@ -26,7 +26,7 @@ type Action =
   | {kind:"sketch"; stroke: Vec[]; zoom: number; end?: PitEnd}
   | {kind:"point"; index: number}
   | {kind:"bend" | "move"; index: number; t: number; linked: boolean; part: Section}
-  | {kind:"edge"; index: number; side: Side; line: "shoulder" | "runoff"; part: Section}
+  | {kind:"edge"; index: number; side: Side; part: Section}
   | {kind:"brush"; press: BrushPress}
   | {kind:"texture"; press: GroundPress}
   | {kind:"sculpt"; press: SculptPress}
@@ -74,8 +74,7 @@ function reshape(g: Gesture, delta: Vec) {
     case "edge": {
       // Half metres, as the wheel sets them. The road itself bends the direction of the pull.
       const pull = beside(g.part,plus(g.start,delta),g.side)-beside(g.part,g.start,g.side);
-      const [width,set] = g.line==="shoulder" ? [edgeShoulder,setShoulder] : [edgeWidth,setEdgeWidth];
-      return set(g.plan,g.index,g.side,Math.round(2*(width(g.plan,g.index,g.side)+pull))/2);
+      return setShoulder(g.plan,g.index,g.side,Math.round(2*(edgeShoulder(g.plan,g.index,g.side)+pull))/2);
     }
     case "handle": {
       const start = "c" in g.part ? (g.side==="out" ? g.part.c : g.part.d) : g.start;
@@ -115,7 +114,7 @@ export function usePlanGesture(model: Studio, space: Space) {
   const nodeHeight = (i: number) => road.length ? elevation.at(road.sections[i]?.s ?? road.length).height : 0;
   /** What a press starts, and the height it happens at. */
   const intent = (e: PlanEvent): {action: Action; h: number} | null => {
-    const {node,handle,edge,strip,line} = (e.target as SVGElement).dataset, view = space.plan;
+    const {node,handle,edge,strip} = (e.target as SVGElement).dataset, view = space.plan;
     if (view && (e.button === 1 || tool === "pan")) return {action:{kind:"pan",origin:view.camera},h:0};
     if (e.button) return null;
     const hit = onRoad(e), h = hit ? elevation.at(station(road.sections[hit.i],hit.t)).height : node !== undefined ? nodeHeight(+node) : 0;
@@ -173,8 +172,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     }
     if (edge === "left" || edge === "right") {
       const index = +strip!;
-      return {action:{kind:"edge",index,side:edge,line:line === "shoulder" ? line : "runoff",part:road.sections[index]},
-        h:space.rim?.(e,index,edge) ?? 0};
+      return {action:{kind:"edge",index,side:edge,part:road.sections[index]},h:space.rim?.(e,index,edge) ?? 0};
     }
     if (node !== undefined) return {action:{kind:"point",index:+node},h};
     if (hit) {
@@ -200,7 +198,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     if (action.kind === "edge") {
       const {index,part,side} = action;
       select(plan.nodes[index].curve.kind === "corner" ? {point:index} : {section:index,t:nearest(part,start!)});
-      model.setEdgeSide(action.line,side);
+      model.setEdgeSide("shoulder",side);
     }
     const mine = !!space.plan || !CLICKS.has(action.kind);
     if (mine) e.currentTarget.setPointerCapture(e.pointerId);

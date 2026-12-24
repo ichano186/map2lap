@@ -1,6 +1,6 @@
 import type {GroundScan} from "./ground/library";
 import {unzlibSync} from "fflate";
-import {normals,type GroundKit,type RoadKit,type SurfaceTile} from "./terrainSkin";
+import {normals,type Dye,type GroundKit,type RoadKit,type SurfaceTile} from "./terrainSkin";
 import type {ModelSize} from "./sceneryCatalog";
 import type {ShellKit} from "./designShells";
 import type {InstanceCell} from "./sceneryBatches";
@@ -22,6 +22,9 @@ export interface Paint {
   name:string; colour?:number[]; texture?:string; cutout?:boolean; transparent?:boolean; normalMap?:string; wet?:boolean; emissive?:number[];
   /** One source sheet can supply the original roadside colour and a neutral terrain detail. */
   source?:string;
+  dye?:Dye;
+  /** The scan ends in a ragged rim across a strip of this width. metres: how much the scan covers. */
+  fringe?:{width:number;metres:readonly [number,number]};
   openSea?:boolean;
   sea?:boolean;
   windows?:RoomStyle;
@@ -31,6 +34,8 @@ export interface Paint {
 export interface Part {
   position:Float32Array; normal:Float32Array; uv:Float32Array; indices:Uint32Array; material:Paint;
   tangent?:Float32Array; weights?:Float32Array; tint?:Uint8Array;
+  /** Faces of the same vertices that another part draws. The picture of the land covers them, so its rim has their rock. */
+  walls?:Uint32Array;
 }
 export type Surface="road"|"kerb"|"grass"|"gravel";
 export interface Mesh {

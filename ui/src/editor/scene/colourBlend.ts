@@ -161,9 +161,18 @@ export const variationShader = `
   }
 `;
 
-/** The same for textures in a stack, with their normals. at: the place in metres, uv: the same in repeats and then the layer. */
+/** The same for textures in a stack and for single ones, with their normals. at: the place in metres, uv: the same in repeats and then the layer. */
 export const stackedVariationShader = `
   ${variationNoise}
+  void m2lVaryPair(sampler2D photo, sampler2D normals, vec2 at, vec2 uv, vec2 dx, vec2 dy, out vec3 colour, out vec2 normal) {
+    float l = m2lNoise(at * ${NOISE_FREQUENCY.toFixed(4)}) * 8.0;
+    float i = floor(l), f = fract(l);
+    vec2 a = uv + sin(vec2(3.0, 7.0) * i), b = uv + sin(vec2(3.0, 7.0) * (i + 1.0));
+    vec4 ca = textureGrad(photo, a, dx, dy), cb = textureGrad(photo, b, dx, dy);
+    float weight = smoothstep(0.2, 0.8, f - 0.1 * dot(ca - cb, vec4(1.0)));
+    colour = mix(ca, cb, weight).rgb;
+    normal = mix(textureGrad(normals, a, dx, dy).rg, textureGrad(normals, b, dx, dy).rg, weight);
+  }
   void m2lVaryStacked(sampler2DArray photos, sampler2DArray normals, vec2 at, vec3 uv, vec2 dx, vec2 dy, out vec3 colour, out vec2 normal) {
     float l = m2lNoise(at * ${NOISE_FREQUENCY.toFixed(4)}) * 8.0;
     float i = floor(l), f = fract(l);

@@ -17,6 +17,7 @@ export interface VergeOptions {
   deck?:Nearest;               // distance to the edges of the bridges alone
   tube?:Nearest;               // and to those of the tunnels
   painted?:(x:number,z:number)=>boolean; // ground that was painted, where the strips end at the shoulder
+  cleared?:(x:number,z:number)=>boolean; // where the author erased the runoff
   rails?:boolean;              // the design puts guard rails along the outside
 }
 /** Worlds whose strip ends in a wall of its own instead of guard rails. */
@@ -123,13 +124,8 @@ function strip(world:SongDesign|undefined,s:number,zones:Zone[],edge:Edge|undefi
 /** Whether the author fixed anything about the shoulder itself. Pure. */
 export const paves=(edge?:Edge)=>edge?.shoulder!==undefined || !!edge?.shoulderSurface;
 
-/** The shoulder and runoff that a side has while none is entered, at their widest. Pure. */
-export function automaticWidths(edge:Edge,world?:SongDesign,bridge=false) {
-  // The middle of a Rio forest and the open quay between two Moroccan towns.
-  const zones=world==="favelas" ? [{start:-1e3,end:1e3}] : [];
-  const {shoulder}=strip(world,0,zones,{...edge,shoulder:undefined},{auto:!!world},bridge);
-  return {shoulder,field:strip(world,0,zones,{...edge,width:undefined},{auto:!!world},bridge).field};
-}
+/** The width of the shoulder that a side has while none is entered. Pure. */
+export const automaticShoulder=(edge:Edge,world?:SongDesign,bridge=false)=>strip(world,0,[],{...edge,shoulder:undefined},{auto:!!world},bridge).shoulder;
 
 /** Limit the width to our own bank. At a taper a perpendicular is shorter than
  * the cross section, so compare against the projection of the two adjoining
@@ -160,6 +156,13 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
     const op=points[k^1],width=Math.hypot(p.x-op.x,p.z-op.z)||1,shoulder=strip(world,guide[k>>1].s,zones,edgeAt(k>>1,k&1),options).shoulder;
     return [1,2.5].some(by=>options.painted!(p.x+(p.x-op.x)/width*(shoulder+by),p.z+(p.z-op.z)/width*(shoulder+by)));
   });
+  /** Whether the eraser touched the runoff beside a row. It goes as a whole there, while a wall or a footway behind it stays. */
+  const cleared=options.cleared && points.map((p,k)=>{
+    const op=points[k^1],i=k>>1,width=Math.hypot(p.x-op.x,p.z-op.z)||1,{shoulder,field}=strip(world,guide[i].s,zones,edgeAt(i,k&1),options,bridge?.[i],tunnel?.[i]);
+    // Closer together than the narrowest brush, which is one metre wide.
+    const steps=Math.ceil(field/.9);
+    return Array.from({length:steps},(_,n)=>shoulder+field*(n+.5)/steps).some(d=>options.cleared!(p.x+(p.x-op.x)/width*d,p.z+(p.z-op.z)/width*d));
+  });
   // The timing line and the gate stay free of entered kerbs, and the pit lane has none along its outside.
   if (beside) for (let i=0;i<last;i++) for (const side of [0,1]) if (edgeAt(i,side)?.kerb) for (const j of [i,i+1]) {
     const {s}=guide[j];
@@ -171,13 +174,14 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
     const s=guide[i].s;
     const own=(j:number)=>{
       const edge=edgeAt(j,side),full=strip(world,s,zones,edge,options,bridge?.[j],tunnel?.[j]);
-      const own=covered?.[2*i+side] && !bridge?.[j] && !tunnel?.[j] ? {...full,walk:0,field:kerbs[i]&(1<<side) ? Math.max(0,rules.kerbWidth-full.shoulder) : 0} : full;
+      const over=covered?.[2*i+side] && !bridge?.[j] && !tunnel?.[j],kerb=kerbs[i]&(1<<side) ? Math.max(0,rules.kerbWidth-full.shoulder) : 0;
+      const own=over ? {...full,walk:0,field:kerb} : cleared?.[2*i+side] ? {...full,field:Math.min(full.field,kerb)} : full;
       const held=paves(edge) ? own.shoulder : undefined;
       const apron=held===undefined ? own.shoulder : strip(world,s,zones,undefined,options,bridge?.[j],tunnel?.[j]).shoulder;
       return {apron,reach:apron+own.field,walk:own.walk,rise:own.rise,held};
     };
     const next=own(i<last ? i : open ? last-1 : 0);
-    if (!beside && !built && !covered) return next;
+    if (!beside && !built && !covered && !cleared) return next;
     const before=own(i ? i-1 : open ? 0 : last-1);
     return {apron:Math.min(before.apron,next.apron),reach:Math.min(before.reach,next.reach),walk:Math.min(before.walk,next.walk),rise:next.rise,
       held:before.held===undefined ? next.held : Math.max(before.held,next.held ?? 0)};
@@ -202,7 +206,7 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
       covered:!!covered?.[k],paving:edge?.shoulderSurface,source:-1,shoulder:0,rim:0,cap:0,outer:0,lift:0,tight:false};
   });
   // Entered widths jump from section to section. Ease them before the footway is laid beside them.
-  if (beside || built || covered) {
+  if (beside || built || covered || cleared) {
     taper("reach");
     taper("apron");
     if (rows.some(r=>r.held!==undefined)) holdShoulders();

@@ -5,7 +5,7 @@ import type {SculptStroke} from "./sculpt/sculpt";
 import {MAX_ROWS, validBand} from "./band";
 import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
 import {count, next, STRUCTURES, type Layout} from "./layout";
-import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
+import {TERRAIN_LIMITS,validCliff,validCover,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
 import {worlds} from "../designCatalog";
 import {validEdges} from "./edges";
 import {CLEARS} from "./bridges";
@@ -90,7 +90,7 @@ export function validate(value: unknown): Layout {
       !Array.isArray(plan.levels) || plan.levels.length > MAX_LEVELS) throw invalid;
   if (plan.maxGrade !== undefined && !valid(plan.maxGrade, ...GRADE)) throw invalid;
   const land = plan.terrain;
-  if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) || !validLand(land,TERRAIN_LIMITS))) throw invalid;
+  if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) || land.cover!==undefined && !validCover(land.cover) || land.cliff!==undefined && !validCliff(land.cliff) || !validLand(land,TERRAIN_LIMITS))) throw invalid;
   const opened = plan.land;
   if (opened !== undefined && !(opened && /^[A-Za-z0-9_-]{1,200}$/.test(opened.track) && /^\d+\/[0-9a-f]{1,8}$/.test(opened.road))) throw invalid;
   const design=plan.fastDesign;

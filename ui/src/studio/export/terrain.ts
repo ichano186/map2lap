@@ -1,5 +1,7 @@
 import type {shapeTerrain,TerrainSites} from "../terrain";
-import {normals,type SurfaceTile,type TerrainSkin} from "../terrainSkin";
+import {normals,scanned,type SurfaceTile,type TerrainSkin} from "../terrainSkin";
+import {reached} from "../ground/pieces";
+import type {GroundStroke} from "../ground/strokes";
 import type {Part} from "./scene";
 
 interface Top {position:Float32Array; normal:Float32Array;tint?:Uint8Array}
@@ -43,7 +45,7 @@ function tiled({position:p,normal:n,tint:colours}:Top,faces:Uint32Array,tile:Sur
     tangent[4*i+3]=-1;
   }
   return {position,normal,tangent,uv,indices,...(tint && {tint}),
-    material:{name:tile.texture,texture:tile.texture,normalMap:tile.normal}};
+    material:scanned(tile)};
 }
 
 /** glTF has no AC terrain shader. Give Blender separate, editable materials for the dominant
@@ -63,27 +65,47 @@ function blenderGround(top:Top,indices:Uint32Array,tiles:SurfaceTile[],weights?:
   return groups.flatMap((group,j)=>group.length ? [tiled(top,new Uint32Array(group),tiles[j])] : []);
 }
 
+/** Pure. */
+export function joined(a:Uint32Array,b:Uint32Array) {
+  const all=new Uint32Array(a.length+b.length);
+  all.set(a);
+  all.set(b,a.length);
+  return all;
+}
+
+/** A dyed scan is a picture of its own. Pure. */
+function named(tile:SurfaceTile):SurfaceTile {
+  const {texture,source}=scanned(tile);
+  return {...tile,texture,source};
+}
+
 /** Exclude the preview bed and skirts. The road and cliff boundaries share exact edge positions. Pure. */
-export function groundParts(land:ReturnType<typeof shapeTerrain>,{x0,z0,x1,z1}:TerrainSites["bounds"],skin:TerrainSkin|undefined,ac:boolean) {
+export function groundParts(land:ReturnType<typeof shapeTerrain>,{x0,z0,x1,z1}:TerrainSites["bounds"],skin:TerrainSkin|undefined,ac:boolean,strokes?:readonly GroundStroke[]) {
   const {positions:p,triangles:t,distances,cliffStart,bedStart}=land;
   const count=distances.indexOf(-1);
-  const position=p.subarray(0,count*3),indices=t.subarray(0,cliffStart);
+  const position=p.subarray(0,count*3),steep=t.subarray(cliffStart,bedStart);
+  // Paint covers walls too, in AC and in the preview.
+  const [painted,walls]=reached(p,steep,ac ? strokes : undefined);
+  const indices=painted.length ? joined(t.subarray(0,cliffStart),painted) : t.subarray(0,cliffStart);
   const normal=land.normal?.subarray(0,count*3) ?? normals(position,t.subarray(0,bedStart));
   const top:Top={position,normal};
   if (land.tint) top.tint=land.tint.subarray(0,count*4);
-  const weights=skin?.layers.length===4 ? land.weights?.subarray(0,count*4) : undefined;
+  const weights=skin?.layers.length!==1 ? land.weights?.subarray(0,count*4) : undefined;
   let parts:Part[];
-  if (skin && !ac) {
-    parts=blenderGround(top,indices,skin.layers,weights);
+  // Land without a design has a scan for its walls only.
+  const own=skin?.layers.length ? skin.layers : undefined;
+  if (own && !ac) {
+    parts=blenderGround(top,indices,own,weights);
   } else {
     const width=x1-x0,height=z1-z0,uv=new Float32Array(count*2);
     for (let i=0;i<count;i++) {
       uv[2*i]=(position[3*i]-x0)/width;
       uv[2*i+1]=(position[3*i+2]-z0)/height;
     }
-    const layers=skin && {tiles:skin.layers,width,height};
-    parts=[{...top,indices,uv,weights,material:{name:"Landscape",texture:"ground",layers}}];
+    const tiles=own ?? (ac && skin?.base && skin.cliff && [named(skin.base),{...named(skin.cliff),whole:true}]);
+    const layers=tiles ? {tiles,width,height} : undefined;
+    parts=[{...top,indices,uv,weights,walls:skin?.base && walls,material:{name:"Landscape",texture:"ground",layers}}];
   }
-  if (skin?.cliff && cliffStart<bedStart) parts.push(tiled(top,t.subarray(cliffStart,bedStart),skin.cliff,true));
+  if (skin?.cliff && walls.length) parts.push(tiled(top,walls,skin.cliff,true));
   return parts;
 }

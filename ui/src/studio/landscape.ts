@@ -2,6 +2,29 @@ import {worlds,type SongDesign} from "../designCatalog";
 import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
 import type {OpenedLand} from "./layout";
 
+/** What the whole land looks like before anything is painted on it. The grip stays that of grass. */
+export const COVERS = ["grass","dry","earth","sand","stone","snow"] as const;
+export type Ground = typeof COVERS[number];
+/** One of them, and a colour as #rrggbb behind it that takes the place of its own. Grass where only a colour is given. */
+export type Cover = Ground | `${Ground | ""}#${string}`;
+const COVER = new RegExp("^("+COVERS.join("|")+")?(#[0-9a-f]{6})?$");
+/** Pure. */
+export const validCover = (cover:unknown) => typeof cover==="string" && !!cover && COVER.test(cover);
+/** Pure. */
+export function coverOf(cover:Cover="grass") {
+  const [,ground="grass",colour]=COVER.exec(cover) ?? [];
+  return {ground:ground as Ground,colour:colour as `#${string}` | undefined};
+}
+
+const validColour = (colour:unknown) => typeof colour==="string" && /^#[0-9a-f]{6}$/.test(colour);
+/** The rock of steep land, and a colour as #rrggbb that takes the place of its own. */
+export const ROCKS = ["grey","rugged","limestone","dark","sandstone","red","lava","ice"] as const;
+export type Rock = typeof ROCKS[number];
+export interface CliffSettings {rock:Rock; colour?:`#${string}`}
+export const DEFAULT_CLIFF:CliffSettings = {rock:"grey"};
+/** Pure. */
+export const validCliff = (cliff:CliffSettings) => !!cliff && ROCKS.includes(cliff.rock) && (cliff.colour===undefined || validColour(cliff.colour));
+
 /** Dimensions in metres. Only this recipe goes into a layout file. */
 export interface TerrainSettings {
   form: "flat" | "hills" | "ridges";
@@ -10,6 +33,8 @@ export interface TerrainSettings {
   scale: number;
   blend: number;
   seed: number;
+  cover?: Cover;
+  cliff?: CliffSettings;
 }
 
 export const DEFAULT_TERRAIN: TerrainSettings = {
@@ -23,7 +48,7 @@ export const TERRAIN_LIMITS = {
 } as const;
 
 /** Generated land belongs to its design. The author's manual terrain remains independently editable. */
-export interface GeneratedTerrain extends Omit<TerrainSettings,"form"> {
+export interface GeneratedTerrain extends Omit<TerrainSettings,"form"|"cover"|"cliff"> {
   form:SongDesign;
   enabled:boolean;
 }
@@ -66,7 +91,7 @@ export function worldDefaults(form:SongDesign):GeneratedTerrain {
 }
 export const DEFAULT_ALPINE=worldDefaults("alpine");
 
-type Limits=Record<Exclude<keyof TerrainSettings,"form">,readonly [number,number]>;
+type Limits=Record<Exclude<keyof TerrainSettings,"form"|"cover"|"cliff">,readonly [number,number]>;
 /** Preserve an open apron, a second mountain at maximum width and a resolvable first octave.
  * The deck needs room for the rails and lamps on its narrowest setting. Pure. */
 export function worldLimits(world:SongDesign):Limits {

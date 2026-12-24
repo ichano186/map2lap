@@ -1,4 +1,4 @@
-import type {Kit, Part} from "../model";
+import type {Kit, Mesh, Paint, Part} from "../model";
 import type {SurfaceTile} from "../terrainSkin";
 import {groundCover, paletteOf, sheetOf, type GroundStroke, type Raster} from "./strokes";
 
@@ -87,6 +87,36 @@ export function piecePart({position: p, normal: n}: Pick<Part, "position" | "nor
     uv: Float32Array.from(used.flatMap(i => [(p[3*i]-grid.x0)/piece.width, (p[3*i+2]-grid.z0)/piece.height]))};
 }
 
+/** Sort faces into those that the brush reached and the rest. Steep ones have their scan from the side and the paint has not, so a painted wall
+ * must become ground. Pure. */
+export function reached(p: Float32Array, faces: Uint32Array, strokes: readonly GroundStroke[] | undefined): [painted: Uint32Array, rest: Uint32Array] {
+  const palette = paletteOf(strokes ?? []);
+  if (!strokes || !palette.length) return [new Uint32Array(), faces];
+  // Two pixels per metre are finer than the narrowest brush.
+  const SIZE = 32, FINE = 2, w = SIZE*FINE, cells = new Map<string, Uint8Array | null>(), painted: number[] = [], rest: number[] = [];
+  const cell = (i: number, j: number) => {
+    const key = i+"/"+j;
+    let own = cells.get(key);
+    if (own === undefined) {
+      const cover = groundCover(strokes, palette, {x: i*SIZE, z: j*SIZE, dx: 1/FINE, dz: 1/FINE, w, h: w});
+      own = cover && Uint8Array.from({length: w*w}, (_, k) => cover.subarray(k*palette.length, (k+1)*palette.length).some(v => v >= FAINT) ? 1 : 0);
+      cells.set(key, own);
+    }
+    return own;
+  };
+  const hit = (f: number) => {
+    const [a, b, c] = [3*faces[f], 3*faces[f+1], 3*faces[f+2]], span = (k: number) => [Math.floor(FINE*Math.min(p[a+k], p[b+k], p[c+k])), Math.floor(FINE*Math.max(p[a+k], p[b+k], p[c+k]))];
+    const [x0, x1] = span(0), [z0, z1] = span(2);
+    for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+      const i = Math.floor(x/w), j = Math.floor(z/w);
+      if (cell(i, j)?.[(z-j*w)*w+x-i*w]) return true;
+    }
+    return false;
+  };
+  for (let f = 0; f < faces.length; f += 3) (hit(f) ? painted : rest).push(faces[f], faces[f+1], faces[f+2]);
+  return [Uint32Array.from(painted), Uint32Array.from(rest)];
+}
+
 /** The painted land of an export: the whole of it for the pictures, what stays, and its pieces with their materials. tiles: the scans of the
  * design, or none where the land has colours only. paints: the scans of the brush. Pure. */
 export function paintedLand(top: Part, strokes: readonly GroundStroke[] | undefined, bounds: Parameters<typeof groundGrid>[0], paints: NonNullable<Kit["paints"]>, tiles: readonly SurfaceTile[] = []) {
@@ -97,18 +127,58 @@ export function paintedLand(top: Part, strokes: readonly GroundStroke[] | undefi
     width: piece.width, height: piece.height, mask: "paint_mask_"+i, tiles: piece.slots.map((slot): SurfaceTile => {
       const own = palette[slot-layers];
       if (!own) return tiles[slot] ?? {texture: "paint_white", metres: piece.width};
-      const {repeat: [metres, along], normal} = paints[own];
-      return {texture: sheetOf(own), metres, along, normal: normal && sheetOf(own)+"_nm"};
+      return paintOf(own, paints);
     })}}}));
   return {whole: top, grid, pieces, palette, strokes: strokes!, parts: [{...top, indices: rest}, ...parts]};
+}
+
+const paintOf = (id: string, paints: NonNullable<Kit["paints"]>): SurfaceTile => {
+  const {repeat: [metres, along], normal} = paints[id];
+  return {texture: sheetOf(id), metres, along, normal: normal && sheetOf(id)+"_nm"};
+};
+/** How many metres the scan of a runoff covers along x and z, read from the first face that says so. A strip along the road measures from the road,
+ * but its scan keeps its size. Pure. */
+function sizeOf({position: p, uv, indices: t}: Part): [number, number] {
+  for (let f = 0; f < t.length; f += 3) {
+    const [a, b, c] = [t[f], t[f+1], t[f+2]], x1 = p[3*b]-p[3*a], z1 = p[3*b+2]-p[3*a+2], x2 = p[3*c]-p[3*a], z2 = p[3*c+2]-p[3*a+2], area = x1*z2-x2*z1;
+    if (Math.abs(area) < 1e-3) continue;
+    const slope = (k: 0 | 1) => {
+      const d1 = uv[2*b+k]-uv[2*a+k], d2 = uv[2*c+k]-uv[2*a+k];
+      return Math.hypot((d1*z2-d2*z1)/area, (d2*x1-d1*x2)/area);
+    };
+    const u = slope(0), v = slope(1);
+    if (u > 1e-6 && v > 1e-6) return [1/u, 1/v];
+  }
+  return [4, 4];
+}
+
+/** The runoffs under the paint: their meshes with the painted faces in pieces of their own. The rest of a painted runoff takes the same shader and
+ * phase, so no seam shows. Every mesh keeps its name and so its grip. own: the materials whose scans are needed. Changes nothing. Pure. */
+export function paintedRunoffs<T extends Mesh & {paintable?: boolean}>(meshes: readonly T[], strokes: readonly GroundStroke[] | undefined, bounds: Parameters<typeof groundGrid>[0], paints: NonNullable<Kit["paints"]>) {
+  if (!strokes?.length) return;
+  const grid = groundGrid(bounds), palette = paletteOf(strokes), pieces: Piece[] = [], own: Paint[] = [];
+  const next = meshes.map(mesh => mesh.paintable ? {...mesh, parts: mesh.parts.flatMap((part): Part[] => {
+    const split = splitGround(part, strokes, grid), {material} = part;
+    if (!split.pieces.length) return [part];
+    own.push(material);
+    const [metres, along] = sizeOf(part), scan: SurfaceTile = {texture: material.texture!, metres, along, normal: material.normalMap};
+    const lay = (piece: Piece, texture: string, mask: string, tiles: SurfaceTile[]): Part =>
+      ({...piecePart(part, piece, grid), material: {name: material.name+"_painted", texture, emissive: material.emissive, layers: {width: piece.width, height: piece.height, mask, tiles}}});
+    const rest = split.rest.length ? [lay({indices: split.rest, left: 0, top: 0, cols: 0, rows: 0, width: metres, height: along, slots: [0], dropped: false}, "paint_white", "paint_whole", [scan])] : [];
+    return [...rest, ...split.pieces.map(piece => {
+      const i = pieces.push(piece)-1;
+      return lay(piece, "paint_rim_"+i, "paint_rim_mask_"+i, piece.slots.map(slot => slot ? paintOf(palette[slot-1], paints) : scan));
+    })];
+  })} : mesh);
+  return pieces.length ? {meshes: next, pieces, own, grid, palette, strokes} : undefined;
 }
 
 /** The brightness that the painted textures get where the land has colours of its own, as the scans of a design do. */
 const NEUTRAL = 202;
 
 /** The two pictures of a piece: which texture shows where, and the light over them. pixels, mask: those of the whole land. Without a mask the
- * land's own colours lie in its pixels, and the paint takes them away. Pure. */
-export function bakePiece(piece: Piece, strokes: readonly GroundStroke[], palette: readonly string[], grid: GroundGrid, pixels: Uint8ClampedArray, mask: Uint8Array | null) {
+ * land's own colours lie in its pixels, and the paint takes them away. Without pixels it is a runoff, whose scan has its full brightness. Pure. */
+export function bakePiece(piece: Piece, strokes: readonly GroundStroke[], palette: readonly string[], grid: GroundGrid, pixels: Uint8ClampedArray | null, mask: Uint8Array | null) {
   const fine = 4*Math.max(1, Math.round(PX_PER_M*grid.dx/4)), w = piece.cols*fine, h = piece.rows*fine, layers = mask ? 4 : 1, {slots} = piece;
   const raster: Raster = {x: grid.x0+piece.left*grid.dx, z: grid.z0+piece.top*grid.dz, dx: grid.dx/fine, dz: grid.dz/fine, w, h};
   const cover = groundCover(strokes, palette, raster) ?? new Uint8Array(w*h*palette.length), shares = new Uint8Array(w*h*4), light = new Uint8Array(w*h*4);
@@ -130,7 +200,7 @@ export function bakePiece(piece: Piece, strokes: readonly GroundStroke[], palett
     let left = 255;
     for (let k = 0; k < slots.length; k++) if (k !== best) left -= shares[to+k] = sum ? Math.round(255*own[slots[k]]/sum) : 0;
     shares[to+best] = left;
-    for (let k = 0; k < 3; k++) light[to+k] = mask ? at(pixels, k) : at(pixels, k)*bare+NEUTRAL*(1-bare);
+    for (let k = 0; k < 3; k++) { const under = pixels ? at(pixels, k) : 255; light[to+k] = mask ? under : under*bare+NEUTRAL*(1-bare); }
     light[to+3] = 255;
   }
   return {w, h, mask: shares, light};

@@ -153,6 +153,41 @@ test("the export gives every painted piece its own pictures and the library's sc
   expect(trackScene(plan, kit, 2, "glb").meshes[1].parts).toHaveLength(bare.meshes[1].parts.length);
 });
 
+test("paint covers the runoff too and keeps its grip, and road, shoulder and kerb stay as they are", () => {
+  const bare = {...add(blank(), [{x: 0, y: 0}, {x: 300, y: 0}])};
+  bare.nodes[0].edges = {right: {surface: "gravel", width: 20, shoulder: 2, kerb: true}, left: {surface: "asphalt", width: 12}};
+  const plan = {...bare, ground: [stroke({size: 6, path: [[100, 14], [130, 14]]}), stroke({texture: stones, size: 80, path: [[200, 0]]})]};
+  const kit = {models: {}, sheets: {}, paints: {[meadow]: {repeat: [2, 2] as [number, number], colour: new Blob()}, [stones]: {repeat: [2, 2] as [number, number], colour: new Blob()}}};
+  const ac = trackScene(plan, kit, 2), plain = trackScene(bare, kit, 2), count = (m: typeof ac.meshes[number]) => m.parts.reduce((n, p) => n+p.indices.length, 0);
+  expect(ac.meshes.map(m => m.name)).toEqual(plain.meshes.map(m => m.name));
+  ac.meshes.forEach((mesh, i) => { if (i > 1) { expect(count(mesh)).toBe(count(plain.meshes[i])); expect(mesh.surface === plain.meshes[i].surface).toBe(true); } });
+  const layered = ac.meshes.slice(2).filter(m => m.parts.some(p => p.material.layers));
+  expect(layered.map(m => m.name).sort()).toEqual(["asphalt_left", "gravel_right"]);
+  const gravel = ac.meshes.find(m => m.name === "gravel_right")!, own = plain.meshes.find(m => m.name === "gravel_right")!.parts[0].material;
+  // Unpainted runoff runs through the same shader, so no seam shows where the paint begins.
+  for (const {material, position, uv} of gravel.parts) {
+    const {tiles, width, height} = material.layers!, slot = tiles.findIndex(t => t.texture === own.texture);
+    if (slot >= 0) for (let i = 0; i < position.length/3; i += 7) {
+      expect(uv[2*i]*width/tiles[slot].metres).toBeCloseTo((position[3*i]-ac.bounds.x0)/tiles[slot].metres, 2);
+      expect(uv[2*i+1]*height).toBeCloseTo(position[3*i+2]-ac.bounds.z0, 2);
+    }
+  }
+  expect(gravel.parts.flatMap(p => p.material.layers!.tiles.map(t => t.texture))).toContain(sheetOf(meadow));
+  expect(ac.rims!.pieces.length).toBeGreaterThan(1);
+  // Blender has no paint.
+  expect(trackScene(plan, kit, 2, "glb").rims).toBeUndefined();
+});
+
+test("a piece of runoff keeps its own scan at full brightness beside the paint", () => {
+  const strokes = [stroke({size: 12, soft: 0, path: [[10, 10]]})], {pieces: [piece], palette} = splitGround(land(), strokes, grid), baked = bakePiece(piece, strokes, palette, grid, null, null);
+  const read = (x: number, z: number) => {
+    const u = (x-grid.x0)/piece.width, v = (z-grid.z0)/piece.height, i = Math.floor((u-Math.floor(u))*baked.w), j = Math.floor((v-Math.floor(v))*baked.h), at = 4*(j*baked.w+i);
+    return [baked.mask[at], baked.mask[at+1], baked.light[at]];
+  };
+  expect(read(10, 10)).toEqual([0, 255, 202]);
+  expect(read(10, 18)).toEqual([255, 0, 255]);
+});
+
 test("the live mask shows a growing stroke, a cancelled one and an undone one like a mask painted afresh", () => {
   const mask = groundMask();
   const check = (strokes: GroundStroke[]) => {

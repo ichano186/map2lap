@@ -5,12 +5,20 @@ import {isEarth,noise,smooth} from "./landscape";
 import {redwood} from "./songRules.json";
 import type {ShapedLand} from "./terrainCliffs";
 
-/** metres: the width of one repeat. along: its height, where that differs. */
-export interface SurfaceTile {texture:string; metres:number; along?:number; normal?:string}
+/** Another colour for a scan, in display RGB. mean: how bright the scan is on average, so that its light and dark places stay. */
+export interface Dye {colour:number[]; mean:number}
+/** metres: the width of one repeat. along: its height, where that differs. whole: its shapes are too large to shift it from place to place, which
+ * would cut them up. */
+export interface SurfaceTile {texture:string; metres:number; along?:number; normal?:string; dye?:Dye; source?:string; whole?:boolean}
 export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:SurfaceTile[];pit?:string}
 export type RoadKit=Partial<Record<SongDesign,RoadTile>>;
-export interface TerrainSkin {layers:SurfaceTile[]; cliff?:SurfaceTile}
+/** layers: the scans of a design. base: the one ground of land without a design, which has no layers and meets the rock of cliff. */
+export interface TerrainSkin {layers:SurfaceTile[]; cliff?:SurfaceTile; base?:SurfaceTile}
 export type GroundKit=Partial<Record<SongDesign,TerrainSkin>>;
+
+/** The material of a scan that lies on its own. Pure. */
+export const scanned=({texture,normal,dye}:SurfaceTile):{name:string;texture:string;normalMap?:string;source?:string;dye?:Dye}=>dye ? {name:texture+"_dyed",texture:texture+"_dyed",source:texture,normalMap:normal,dye}
+  : {name:texture,texture,normalMap:normal};
 
 /** Area-weighted vertex normals on a triangulated surface. Pure. */
 export function normals(p:Float32Array,t:Uint32Array) {

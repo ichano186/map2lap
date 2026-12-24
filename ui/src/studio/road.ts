@@ -1,7 +1,7 @@
 import {curveAt, dot, minus, mul, plus, right, sectionAt, unit, type Sample, type Route, type Vec} from "./curves";
 import {crossSection, isLap, type TrackShape} from "./layout";
 import type {Elevation} from "./profile";
-import {paintedAreas, type Area} from "./brush/area";
+import {clearedAreas, paintedAreas, type Area} from "./brush/area";
 import {stretchOf} from "./brush/strokes";
 import type {PitGround} from "./pitWays";
 
@@ -77,13 +77,14 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation, statio
   for (let k=1; k<(lap ? 2*n : n); k++) { const a = parts[(k-1)%n], b = parts[k%n]; if (a.tunnel && b.tunnel) b.clear = Math.max(a.clear,b.clear); }
   for (let k=(lap ? 2*n : n)-1; k>0; k--) { const a = parts[(k-1)%n], b = parts[k%n]; if (a.tunnel && b.tunnel) a.clear = Math.max(a.clear,b.clear); }
   const paint: Area[] = plan.strokes?.length ? paintedAreas({parts,plan,road},plan.strokes) : [];
-  return {parts,length,maxGrade,plan,road,paint};
+  const cleared: Area[] = plan.strokes?.length ? clearedAreas({parts,plan,road},plan.strokes) : [];
+  return {parts,length,maxGrade,plan,road,paint,cleared};
 }
 
 export type Ribbon = ReturnType<typeof ribbon>;
-/** pits: what the author has placed, null where there shall be none. Without a value a design finds a place for them.
+/** cleared: where the author erased the strips beside the road. pits: what the author has placed, null where there shall be none. Without a value a design finds a place for them.
  * grid: how the cars stand behind the start line, where the author has said so.
  * line: where an opened track has its timing lines. A drawn road has them where its grid puts them. */
-export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]; line?: {start: number; finish: number}; pits?: PitGround | null; grid?: GridGuide};
+export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]; cleared?: Area[]; line?: {start: number; finish: number}; pits?: PitGround | null; grid?: GridGuide};
 /** The starting places of the author: metres from the start line to the first car and from one place to the next, and how many stand side by side. */
 export interface GridGuide {slots: number; first: number; step: number; columns: number}

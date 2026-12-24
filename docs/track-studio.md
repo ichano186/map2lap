@@ -50,8 +50,7 @@ Freehand, **Edit** the tools Select, Move and Cut beside the actions Merge and D
 `LayoutBar.tsx` repeats sizes, repairs and quick actions for the current selection at the bottom middle of both views.
 `useShortcuts.ts` gives each control its key, which the button names. `useShapeKeys.ts` holds the number keys for the shapes, so they
 work with the right panel closed too. As in the Editor, the wheel turns the values of the bar
-while Shift, Ctrl or Alt is held: length or radius, width and banking. Ctrl and Alt together turn the runoff of the side chosen in
-**Runoff**. One turn is one undo step.
+while Shift, Ctrl or Alt is held: length or radius, width and banking. One turn is one undo step.
 **Select** is the resting tool as soon as a road exists: a click on empty ground clears the selection and a drag moves the plan. Only
 **Points** and **Freehand** draw, and with either a click on the start closes the circuit, as **Close circuit** does. A section's width and banking set both of its ends, so its neighbours taper to their own values.
 
@@ -76,8 +75,10 @@ takes its press before the camera controls see it. The left button never moves t
 The Studio starts in 3D. `StudioViewBar.tsx` above the view chooses 3D or 2D and switches heights, terrain, height grid and night
 preview. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
 The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Structure**,
-**Shape**, **Shoulder** and **Runoff**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
-whole track. In Design `StudioInfoPanel.tsx` reads values out and holds **Kerb & barrier** of the section clicked there. A click on its **Max grade** selects the steepest place.
+**Shape** and **Shoulder**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
+whole track. In Design the left panel paints and the right one sets (`DesignPanel` in `StudioInfoPanel.tsx`): **Terrain**, **Relief**, and
+**Kerb & barrier** of the section clicked there. Values to read are in Layout and Fast Design. **Steepest** above the elevation graph selects the steepest place.
+The three brushes share one **Brush** block below them (`BrushSettings.tsx`). Each keeps its own values, and what a brush does not have is off.
 `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A selected height mark has its field above the elevation graph.
 
 **Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
@@ -191,7 +192,8 @@ that is there, a click puts the line at that place.
 
 A section can hold `edges` for its left and right side: a shoulder directly beside the road and the runoff behind it, each with a
 surface and a width, a kerb and a barrier. `edges.ts` owns these values. A missing one is automatic: a design with generated terrain supplies its own, any other track has none.
-**Shoulder**, **Runoff** and, in Design, **Kerb & barrier** each choose Left, Right or Both on their own.
+**Shoulder** in Layout and **Kerb & barrier** in Design each choose Left, Right or Both on their own. The outer line of the shoulder can be pulled
+in Layout (`EdgeGrips`). Runoff has one tool, the **Runoff** brush. `width` and `surface` of a section come from older layouts. They hold until they are painted over or erased.
 The layout tools carry the values with their stretch of road, and Reverse swaps the sides.
 
 - `roadBoundary` hands the entered edges to `vergePlan.ts` per stretch between two rows. An entered shoulder belongs
@@ -224,9 +226,12 @@ stroke covers an earlier one.
   equally near, so the side of the nearest one says nothing.
 - `terrain.ts` lays the outlines into the triangulation, and `paintedGround.ts` takes the painted triangles out into a mesh for each surface.
   Both sides share their vertices, so there is no gap. The meshes go to the preview and the export.
-- **Terrain** belongs to each stroke. Flatten puts the ground level with the nearest road edge and begins the slope behind it. Keep (`drape`) leaves the heights
+- **Height** belongs to each stroke. Road level puts the ground level with the nearest road edge and begins the slope behind it. Follow terrain (`drape`) leaves the heights
   of the land as they are.
 - The strips and rails of a design end where painted ground lies beside the road, and scenery stays off it. Only the feet of a gate may stand there.
+- **Erase** also ends the strip that a design or an older section lays beside the road (`clearedAreas`). The strip goes in its whole width wherever the
+  eraser touches it. Shoulder, kerb, walls and footways stay. Bridges have a shoulder and no painted runoff. Painted runoff ends in a ragged strip
+  over the ground outside (`fringe.ts`), which has no grip of its own.
 - `useBrushGesture.ts` serves both views. In 3D it paints on the land under the pointer. A press beside the land moves the camera.
 
 ## Ground textures
@@ -247,6 +252,9 @@ terrain.
   weakest go. No face is cut, so the land stays closed and keeps its collision.
 - Each piece has a picture of its shares at about 16 pixels per metre. All pictures repeat from the corner of the land, so the scans lie in the
   same phase in every piece and around it.
+- The brush paints the runoff too, that of the design and of the **Runoff** brush. It keeps its name and so its grip. Road, shoulder,
+  kerbs and the strips of bridges stay as they are. In the preview `coat` adds the paint to the material of such a mesh (`paintable`). For AC
+  `paintedRunoffs` cuts it like the land, and the unpainted rest takes the same shader, so no seam shows.
 - Upright cliffs, opened tracks and the Blender export do not take painted textures yet.
 
 ## Shaped terrain
@@ -322,7 +330,12 @@ landscape beneath the drawing with five-metre contours.
 
 - `landscape.ts` defines the optional version 1 terrain settings. They include the margin around the road, the width
   of the transition to natural ground, the landform, hill height, hill size and variation seed. Opening Design
-  uses the defaults without editing the project. Changing a setting participates in undo, local storage and file I/O.
+  uses the defaults without editing the project. `cover` (**Base ground**) and `cliff` (**Cliffs**) are the ground and
+  the rock of land without a design, both in `BaseGround.tsx`: scans of the designs (`landSkin` in `terrainPalette.ts`), tinted by `dye`. Rock begins at about
+  40 degrees with a ragged border (`rockEdge.ts`), whose noise is the same in the shader and in the exported mask. `carveCliffs` makes walls only of faces that are rock
+  at every corner, so no single steep face stands out. The texture brush covers walls
+  too: in AC the painted faces of a wall join the ground (`reached` in `ground/pieces.ts`). Neither changes the grip, and
+  a design and an opened track keep their own. Changing a setting participates in undo, local storage and file I/O.
 - `terrainField.ts` samples both banked road edges, closes the ends of routes and blends the facing slopes of a
   hairpin. A smoothed reference height follows long climbs. Local peaks need embankments and dips need cuttings.
   Flat omits the added relief. Hills and ridges use repeatable noise anchored in world coordinates.
@@ -339,8 +352,9 @@ landscape beneath the drawing with five-metre contours.
 ## Fast Design
 
 Fast Design can start with an empty layout. Its generator uses the selected design and keeps Fast Design open after creation.
-The tab beside Design holds the song world, the terrain source, scenery densities and group switches. Design keeps the runoff
-brush and the terrain controls, also those of a generated landscape. Both tabs show the same view, and only Design paints on it
+The tab beside Design holds the song world, the terrain source, scenery densities and group switches. Design has
+**Shape terrain**, **Runoff** and **Ground textures** on the left and **Terrain** and **Relief**, also those of a generated landscape, on the right. **Distance to hills**
+(`blend`) is the way from the road into the landform, so it is off on Flat and leaves land shaped by hand alone. Both tabs show the same view, and only Design paints on it
 (`workspace` in `useStudio.ts`).
 
 A version 1 layout may have a `fastDesign` with a song world, scenery density in percent, a variation seed,

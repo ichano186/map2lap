@@ -22,14 +22,8 @@ export const EdgeBands = memo(function EdgeBands({strips}: {strips: EdgeStrip[]}
 const apart = (a: Vec[], b: Vec[], by = 1) => a.some((p,i) => Math.hypot(p.x-b[i].x,p.y-b[i].y)>by);
 const drawn = (points: EdgePoint[]) => line(points);
 
-/** The lines of each strip that can be pulled: the outside of the shoulder and that of the runoff. Where both are one line it
- * belongs to the runoff if there is any. The 3D view projects the lines itself. */
+/** The outside of the shoulders, which can be pulled. The 3D view projects the lines itself. */
 export const EdgeGrips = memo(function EdgeGrips({strips,width,trail=drawn}: {strips: EdgeStrip[]; width: number; trail?: (points: EdgePoint[]) => string}) {
-  return strips.flatMap(({section,side,inner,shoulder,outer}) => {
-    const behind = apart(shoulder,outer), lines = [];
-    if (apart(inner,shoulder)) lines.push(["shoulder",shoulder] as const);
-    if (behind) lines.push(["runoff",outer] as const);
-    return lines.map(([name,points]) => <polyline key={section+side+name} points={trail(points)} strokeWidth={width} className={styles.grip}
-      data-testid={name==="runoff" ? "studio-edge-grip" : "studio-shoulder-grip"} data-edge={side} data-strip={section} data-line={name}/>);
-  });
+  return strips.flatMap(({section,side,inner,shoulder}) => apart(inner,shoulder) ? [<polyline key={section+side} points={trail(shoulder)} strokeWidth={width}
+    className={styles.grip} data-testid="studio-shoulder-grip" data-edge={side} data-strip={section}/>] : []);
 });

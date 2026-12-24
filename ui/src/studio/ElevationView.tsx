@@ -1,11 +1,11 @@
 import {heightText} from "./heightMap";
-import {useEffect, useEffectEvent, useRef, useState, type KeyboardEvent as Key, type PointerEvent} from "react";
+import {useEffect, useEffectEvent, useRef, useState, type KeyboardEvent as Key, type PointerEvent, useMemo} from "react";
 import {clamp, sectionAt, type Vec} from "./curves";
 import {tickStep} from "./drawing";
 import {Seg} from "../components/Seg";
 import {crossings} from "./bridges";
 import {liftSection} from "./decks";
-import {flatten, GRADE, GRADE_START, holdClimb, holdLevel, holdMove, isSteep, moveHeights, over} from "./grades";
+import {flatten, GRADE, GRADE_START, holdClimb, holdLevel, holdMove, isSteep, moveHeights, over, steepest} from "./grades";
 import {pointNumber, type Layout} from "./layout";
 import {dropLevel, setLevel, type HeightKey} from "./profile";
 import {NumberBox} from "./StudioFields";
@@ -301,6 +301,7 @@ export function ElevationView({model}: {model:Studio}) {
   const heights = model.surface.parts.flatMap(part=>part.gap ? [] : part.rows.map(row=>row.h));
   // Marks only change the heights of an opened road, which has its hills between them.
   const banded = plan.nodes.some(p=>p.curve.kind==="band");
+  const top = useMemo(()=>steepest(model.surface),[model.surface]);
   const {maxGrade} = plan, locked = maxGrade!==undefined;
   // The number of an open lock is no part of the track.
   const [wanted,setWanted] = useState(GRADE_START);
@@ -330,6 +331,9 @@ export function ElevationView({model}: {model:Studio}) {
         }}/>
         <button type="button" className={styles.reset} title="Remove height mark" aria-label="Remove height" onClick={model.erase}><Icon name="trash" size={14}/></button>
       </fieldset>
+      <button type="button" className={styles.reset} aria-label="Show the steepest place" title="Select the steepest place of the road" disabled={!top} onClick={()=>model.show(top!.s)}>
+        <Icon name="location" size={14}/><span className={styles.wide}>Steepest </span>{(100*Math.abs(top?.grade ?? 0)).toFixed(1)}%
+      </button>
       <div className={styles.limit} role="group" aria-label="Grade limit" data-on={locked}>
         <button type="button" aria-label="Lock the grade" aria-pressed={locked} onClick={lock}
           title={locked ? "Remove the grade limit" : "Do not let height marks make the road steeper than this"}>

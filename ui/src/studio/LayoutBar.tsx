@@ -2,8 +2,6 @@ import {useRef} from "react";
 import {ToolAction, ToolOptions, ToolValue} from "../editor/tools/ToolOptions";
 import {cornerInfo, CORNER_RADIUS, setCornerRadius} from "./corners";
 import {clamp, curveAt} from "./curves";
-import {EDGE_WIDTH, type Sides} from "./edges";
-import {edgeWidth, setEdgeWidth} from "./roadEdges";
 import {fixBend} from "./bends";
 import {jointAngle, smoothJoint} from "./joints";
 import {crossSection, sectionAtPoint, patchPoint, patchSection, pointNumber, setStart, trace, type Layout, type Structure} from "./layout";
@@ -25,11 +23,11 @@ const Key = ({children}: {children:string}) => <kbd className={styles.key} aria-
 const stepped = (value:number,by:number,step:number,[min,max]:readonly number[]) => clamp((Math.round(value/step+by*1e-6)+by)*step,min,max);
 const METRES = [1,1e5] as const, TILT = [-BANK,BANK] as const;
 
-/** Turn one size of the selected point or section by one notch. The runoff is that of the side chosen for it in the panel.
+/** Turn one size of the selected point or section by one notch.
  * Null: this selection has no such size. Pure. */
-export function turned(plan:Layout, at:{point:number; section:number; edges?:Sides | null}, keys:WheelKeys, by:number): Layout | null {
-  const {point,section:i,edges} = at;
-  if (keys==="ctrlAlt") return edges ? setEdgeWidth(plan,i,edges,stepped(edgeWidth(plan,i,edges),by,.5,EDGE_WIDTH)) : null;
+export function turned(plan:Layout, at:{point:number; section:number}, keys:WheelKeys, by:number): Layout | null {
+  const {point,section:i} = at;
+  if (keys==="ctrlAlt") return null;
   if (point>=0) {
     const p = plan.nodes[point];
     if (keys==="ctrl") return patchPoint(plan,point,{width:stepped(sectionAtPoint(plan,point).width,by,.5,WIDTH)});
@@ -138,11 +136,9 @@ function SelectionBar({model}: {model:Studio}) {
   const {plan,surface,section,selectedNode:point,change} = model;
   const host = useRef<HTMLDivElement>(null), draft = useRef<Layout | null>(null);
   const corner = point>=0 ? cornerInfo(plan,point) : null;
-  // The road beside a plain point belongs to its two sections.
-  const edges = point<0 || corner ? model.edgeSides.runoff : null;
   useBarWheel(host,(keys,by)=>{
     // Notches can arrive faster than React draws. Continue from the last one.
-    const next = turned(draft.current ?? plan,{point,section,edges},keys,by);
+    const next = turned(draft.current ?? plan,{point,section},keys,by);
     if (next && change(next,true)) draft.current = next;
     return !!next;
   },()=>{
@@ -154,9 +150,7 @@ function SelectionBar({model}: {model:Studio}) {
   return <div ref={host} data-studio-controls="" role="toolbar" aria-label="Selection">
     <ToolOptions wheel title={title} options={{
       ctrl:<ToolValue label="Width" hint="Road width here, by 0.5 m" value={Number(width.toFixed(2))+" m"}/>,
-      alt:<ToolValue label="Bank" hint="Banking here, by 0.5°" value={lean(bank)}/>,
-      ctrlAlt:edges && <ToolValue label={edges==="both" ? "Runoff" : edges==="left" ? "Left runoff" : "Right runoff"}
-        hint="Runoff beside the shoulder, by 0.5 m" value={Number(edgeWidth(plan,section,edges).toFixed(2))+" m"}/>}}
+      alt:<ToolValue label="Bank" hint="Banking here, by 0.5°" value={lean(bank)}/>}}
       actions={point>=0 ? <PointActions model={model}/> : <SectionActions model={model}/>}/>
   </div>;
 }

@@ -5,17 +5,18 @@ import {studioWorker} from "../../studio/offline";
 import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
 import type {FastDesign} from "../../studio/fastDesign";
 import type {TerrainOptions} from "../../studio/landscape";
+import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {roadFinish} from "./studioMaterials";
 import {roadGroups,type Paving} from "../../studio/streetPaving";
 import type {RoadGuide} from "../../studio/road";
 import type {Surroundings} from "../../studio/import/surroundings";
 import type {TerrainJob,TerrainMesh,TerrainResult} from "../../studio/terrain.worker";
 import {worlds} from "../../designCatalog";
-import {colours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
+import {brightness,landColours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
 import {studioShells} from "./studioShells";
 import {studioScenery} from "./studioScenery";
 import {studioRoadLights} from "./studioRoadLights";
-import {PAINT_SHADER,studioGroundPaint} from "./studioGroundPaint";
+import {coat,PAINT_SHADER,studioGroundPaint} from "./studioGroundPaint";
 import type {GroundStroke} from "../../studio/ground/strokes";
 import {painter,relight,type Sculpted} from "../../studio/sculpt/painter";
 import type {Relief} from "../../studio/sculpt/relief";
@@ -26,13 +27,7 @@ declare const STUDIO_TERRAIN_WORKER:string;
 
 /** Tileable detail at three real-world scales. Keep the shading stable when a bend moves. */
 function grassDetail() {
-  const values=new Uint8Array(256*256);
-  let state=42;
-  for (let i=0;i<values.length;i++) {
-    state=(Math.imul(state,1664525)+1013904223)>>>0;
-    values[i]=state>>>24;
-  }
-  const map=new THREE.DataTexture(values,256,256,THREE.RedFormat);
+  const map=new THREE.DataTexture(grains,SIDE,SIDE,THREE.RedFormat);
   map.magFilter=THREE.LinearFilter;
   map.minFilter=THREE.LinearMipmapLinearFilter;
   map.wrapS=map.wrapT=THREE.RepeatWrapping;
@@ -41,12 +36,12 @@ function grassDetail() {
   return map;
 }
 
-/** Warm grass on sunlit slopes, exposed rock on steep cuts and a gravel strip at the shoulder. */
+/** Warm grass on sunlit slopes, and exposed rock on steep cuts. It reaches the road as it is: a strip of another colour would look like a shoulder, with the grip of grass. */
 function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:ReturnType<typeof studioGroundPaint>["uniforms"]) {
   return new THREE.ShaderMaterial({
     uniforms:{...paint,detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},night:{value:false},
-      palette:{value:colours.plain.map(()=>new THREE.Color())},pattern:{value:0},
-      tileCount:{value:0},metres:{value:new THREE.Vector4(1,1,1,1)},wallMetres:{value:0},
+      palette:{value:landColours().map(()=>new THREE.Color())},pattern:{value:0},
+      tileCount:{value:0},metres:{value:new THREE.Vector4(1,1,1,1)},wallMetres:{value:0},wallDye:{value:new THREE.Vector3()},wallMean:{value:0},baseDye:{value:new THREE.Vector3()},baseMean:{value:0},
       soilR:{value:detail},soilG:{value:detail},soilB:{value:detail},soilA:{value:detail},wall:{value:detail},
       normalR:{value:detail},normalG:{value:detail},normalB:{value:detail},normalA:{value:detail},normalWall:{value:detail},
       shade:{value:shade},bounds:{value:new THREE.Vector4()}},
@@ -73,7 +68,8 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
       uniform sampler2D normalR,normalG,normalB,normalA,normalWall;
       uniform int tileCount;
       uniform vec4 metres;
-      uniform float wallMetres;
+      uniform float wallMetres,wallMean,baseMean;
+      uniform vec3 wallDye,baseDye;
       varying vec4 layers;
       uniform vec4 bounds;
       uniform vec3 palette[4];
@@ -85,6 +81,12 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
       varying vec3 n;
       varying float d;
       ${PAINT_SHADER}
+      ${ROCK_SHADER}
+      /** A scan in another colour, or in its own without a mean. */
+      vec3 dyed(vec3 scan,vec3 dye,float mean) {
+        return mean>0. ? dye*dot(scan,vec3(${brightness([1,0,0])},${brightness([0,1,0])},${brightness([0,0,1])}))/mean : scan;
+      }
+      vec3 stone(vec2 uv) { return dyed(texture2D(wall,uv).rgb,wallDye,wallMean); }
       void main() {
         vec3 up=normalize(n);
         float level=clamp((p.y-heights.x)/heights.y,0.,1.);
@@ -94,7 +96,9 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
         vec3 relief=vec3(0.);
         float rock=1.-smoothstep(.59,.89,up.y+.12*(grain-.5));
         vec3 grass=mix(palette[0],palette[1],.52*level+.48*meadows);
-        vec3 colour=mix(grass,palette[2]*(.66+.7*grain),rock);
+        // Without a design the scans of its one ground and its rock follow further down.
+        bool rocky=tileCount==0 && wallMetres>0. && d>=0.;
+        vec3 colour=mix(grass,palette[2]*(.66+.7*grain),rocky ? 0. : rock);
         colour*=.87+.16*grain+.10*flecks;
         if (pattern==1) {
           float seam=abs(meadows+.13*(grain-.5)-.49);
@@ -110,8 +114,8 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
         } else if (pattern==4) {
           colour*=.95+.08*sin(.9*p.y+meadows*12.+.075*p.x);
         }
-        float gravel=1.-smoothstep(.28,1.35,d+.22*(grain-.5));
-        colour=mix(colour,palette[3]*(.8+.24*flecks),gravel);
+        // The underside is bare earth.
+        if (d<0.) colour=palette[3]*(.8+.24*flecks);
         if (tileCount>0 && d>=0.) {
           vec3 soil=sRGBTransferOETF(texture2D(soilR,p.xz/metres.r)).rgb;
           if (tileCount==4) {
@@ -128,22 +132,39 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
           }
           float light=.82+.14*level+.21*meadows+.12*(grain-.5);
           colour=soil*light;
-          paint(p.xz,light,colour,relief);
-          if (wallMetres>0.) {
-            vec2 uvX=vec2(p.x*sign(up.z),-p.y)/wallMetres;
-            vec2 uvZ=vec2(-p.z*sign(up.x),-p.y)/wallMetres;
-            float axis=smoothstep(-.18,.18,abs(up.x)-abs(up.z));
-            float steep=1.-smoothstep(.51,.72,up.y);
-            vec3 face=mix(texture2D(wall,uvX).rgb,texture2D(wall,uvZ).rgb,axis);
-            vec2 dx=texture2D(normalWall,uvX).rg*2.-1.,dz=texture2D(normalWall,uvZ).rg*2.-1.;
-            vec3 bumps=mix(vec3(dx.x*sign(up.z),dx.y,0.),vec3(0.,dz.y,-dz.x*sign(up.x)),axis);
+        }
+        if (wallMetres>0. && d>=0.) {
+          vec2 uvX=vec2(p.x*sign(up.z),-p.y)/wallMetres;
+          vec2 uvZ=vec2(-p.z*sign(up.x),-p.y)/wallMetres;
+          float axis=smoothstep(-.18,.18,abs(up.x)-abs(up.z));
+          float steep=1.-smoothstep(rocky ? .6 : .51,rocky ? .76 : .72,up.y);
+          vec3 face=mix(stone(uvX),stone(uvZ),axis);
+          vec2 dx=texture2D(normalWall,uvX).rg*2.-1.,dz=texture2D(normalWall,uvZ).rg*2.-1.;
+          vec3 bumps=mix(vec3(dx.x*sign(up.z),dx.y,0.),vec3(0.,dz.y,-dz.x*sign(up.x)),axis);
+          if (rocky) {
+            // From above on slopes and from the side on walls.
+            // The ground is shifted from place to place as CSP does it in AC (kn5.ts, tilingFix), so its repeats do not show. Rock has shapes of
+            // many metres, which that would cut up.
+            vec2 px=dFdx(p.xz),py=dFdy(p.xz),flatter=texture2D(normalWall,p.xz/wallMetres).rg,blades;
+            vec3 soil;
+            m2lVaryPair(soilR,normalR,p.xz,p.xz/metres.r,px/metres.r,py/metres.r,soil,blades);
+            flatter=(flatter*2.-1.)*vec2(1.,-1.);
+            blades=(blades*2.-1.)*vec2(1.,-1.);
+            face=mix(stone(p.xz/wallMetres),face,steep);
+            bumps=mix(vec3(flatter.x,0.,flatter.y),bumps,steep);
+            float share=rockShare(layers.g,p.xz),light=.82+.14*level+.21*meadows+.12*(grain-.5);
+            soil=dyed(sRGBTransferOETF(vec4(soil,1.)).rgb,baseDye,baseMean)*light;
+            colour=mix(soil,face,share);
+            relief=mix(vec3(blades.x,0.,blades.y),bumps,share);
+          } else {
             relief=mix(relief,bumps,steep);
             colour=mix(colour,face,steep);
           }
-        } else if (d>=0.) paint(p.xz,.82+.14*level+.21*meadows+.12*(grain-.5),colour,relief);
+        }
+        // Over ground and walls alike, and as bright as on the runoff beside it.
+        if (d>=0.) paint(p.xz,1.,colour,relief);
         vec3 lit=normalize(up+relief-up*dot(relief,up));
-        float sun=dot(lit,normalize(vec3(-.72,.74,-.45)));
-        colour*=vec3(.54,.60,.67)+vec3(.80,.76,.61)*max(0.,sun);
+        colour*=daylight(lit);
         colour*=1.-texture2D(shade,(p.xz-bounds.xy)/bounds.zw).r;
         if (night) {
           vec3 moonlight=colour*vec3(.19,.27,.46);
@@ -207,7 +228,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const soil=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
   const lane=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshPhongMaterial({side:THREE.DoubleSide}));
   const shells=studioShells(scenery.paints);
-  const verges=studioShells(scenery.paints);
+  const verges=studioShells(scenery.paints,material=>coat(material,paint.uniforms));
   group.add(top,soil,lane,scenery.group,shells.group,verges.group);
   group.visible=false;
   type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief};
@@ -249,7 +270,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
-    const {parts,length,paint,line,pits}=surface, guide=reuse ? undefined : {parts,length,paint,line,pits};
+    const {parts,length,paint,cleared,line,pits}=surface, guide=reuse ? undefined : {parts,length,paint,cleared,line,pits};
     worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design,sculpt} satisfies TerrainJob);
     top.visible=soil.visible=!opened;
     last=next;
@@ -266,7 +287,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     scenery.load(data.models,data.scans,data.sky);
     if (data.verges) {
       verges.update(data.verges);
-      painted=data.verges.filter(v=>v.name.startsWith("painted_"));
+      painted=data.verges.filter(v=>v.paintable);
       canvas.dataset.verges=String(data.verges.length);
     }
     // A queued density edit can reuse this exact shell even if this landscape is superseded.
@@ -319,8 +340,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     geometry.computeBoundingBox();
     const {min,max}=geometry.boundingBox!;
     const uniforms=top.material.uniforms;
-    const tiles=data.skin?.layers ?? [];
-    uniforms.tileCount.value=tiles.length;
+    const {base}=data.skin ?? {},tiles=base ? [base] : data.skin?.layers ?? [];
+    uniforms.tileCount.value=base ? 0 : tiles.length;
     const normalMaps=[uniforms.normalR,uniforms.normalG,uniforms.normalB,uniforms.normalA];
     [uniforms.soilR,uniforms.soilG,uniforms.soilB,uniforms.soilA].forEach((sampler,i)=>{
       normalMaps[i].value=scans.get(tiles[i]?.normal ?? "") ?? detail;
@@ -334,7 +355,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     uniforms.wallMetres.value=data.skin?.cliff?.metres ?? 0;
     uniforms.wall.value=data.skin?.cliff ? scans.get(data.skin.cliff.texture)! : detail;
     if (!last?.opened) uniforms.heights.value.set(min.y,Math.max(15,max.y-min.y));
-    colours[world].forEach((colour,i)=>uniforms.palette.value[i].setHex(colour,THREE.LinearSRGBColorSpace));
+    const settings=last?.settings;
+    for (const [dye,colour,mean] of [[data.skin?.cliff?.dye,uniforms.wallDye,uniforms.wallMean],[base?.dye,uniforms.baseDye,uniforms.baseMean]] as const) {
+      if (dye) colour.value.fromArray(dye.colour).divideScalar(255);
+      mean.value=dye ? dye.mean/255 : 0;
+    }
+    landColours(last?.design?.world,settings && !("enabled" in settings) ? settings : undefined).forEach((colour,i)=>uniforms.palette.value[i].setHex(colour,THREE.LinearSRGBColorSpace));
     const pattern=world==="plain" ? undefined : worlds[world].terrain.pattern;
     uniforms.pattern.value=pattern ? {lava:1,ocean:2,city:3,desert:4}[pattern] : 0;
     if (!last?.opened) uniforms.bounds.value.set(min.x,min.z,max.x-min.x,max.z-min.z);
@@ -406,7 +432,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     normal.needsUpdate=true;
     top.geometry.computeBoundingSphere();
   }
-  /** What rays meet besides the land that a brush can shape: the painted ground, and in space the deck. Built when it is first asked for. */
+  /** What rays meet besides the land that a brush can shape: the runoff, and in space the deck. Built when it is first asked for. */
   let picked:{key:unknown;tree:MeshBVH|null}|undefined;
   function pick(ray:THREE.Ray) {
     if (!group.visible) return null;
@@ -433,6 +459,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     group,top,pick,follow:scenery.follow,rename:scenery.paints.rename,
     night(value:boolean) {
       top.material.uniforms.night.value=value;
+      paint.uniforms.paintDay.value=!value;
       scenery.night(value);
       glows.night(value);
     },

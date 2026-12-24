@@ -7,7 +7,7 @@ import {add, blank, patch, trace, type Layout} from "./layout";
 import {DEFAULT_TERRAIN, worldDefaults} from "./landscape";
 import {profile} from "./profile";
 import {ribbon} from "./road";
-import {edgeShoulder, edgeStrips, edgeWidth} from "./roadEdges";
+import {edgeShoulder, edgeStrips} from "./roadEdges";
 import {terrainSampler} from "./scenery";
 import {shapeTerrain, terrainSites} from "./terrain";
 
@@ -60,7 +60,7 @@ test("an asphalt shoulder lies between the road and the runoff", () => {
     expect(r.shoulder).toBeCloseTo(Math.max(0, Math.min(2, 2+inside)), 2);
     expect(r.rim-r.shoulder).toBeCloseTo(Math.max(0, Math.min(12, inside)), 2);
   }
-  expect([edgeShoulder(plan, 1, "left"), edgeWidth(plan, 1, "left")]).toEqual([2, 12]);
+  expect(edgeShoulder(plan, 1, "left")).toBe(2);
   const [strip] = edgeStrips(surfaceOf(plan)), k = strip.outer.findIndex(p => p.x >= 300);
   expect([strip.inner[k].y-strip.shoulder[k].y, strip.inner[k].y-strip.outer[k].y]).toEqual([expect.closeTo(2, 3), expect.closeTo(14, 3)]);
 });
@@ -112,7 +112,7 @@ test("a shoulder has its width on the whole of even a short section, and the wid
 
 test("a design keeps its own shoulder until one is entered", () => {
   const own = edged({surface: "gravel", width: 12}), plan = {...own, fastDesign: designed("alpine")};
-  expect([edgeShoulder(plan, 1, "left"), edgeWidth({...plan, nodes: road.nodes}, 1, "left")]).toEqual([1.8, 12]);
+  expect(edgeShoulder(plan, 1, "left")).toBe(1.8);
   expect(build(own, designed("alpine")).rows(0).find(r => r.s >= 300)!.rim).toBeCloseTo(13.8, 2);
   const none = build(edged({shoulder: 0}), designed("alpine")).rows(0).find(r => r.s >= 300)!;
   expect([none.shoulder, none.rim]).toEqual([0, expect.closeTo(12, 2)]);

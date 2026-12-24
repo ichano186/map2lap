@@ -13,6 +13,7 @@ import type {RoadGuide} from "./road";
 import {bridgeShells} from "./bridgeDeck";
 import {BANK_RUN,COVER,DECK,HEADROOM,ROOF,TUBE} from "./bridges";
 import {mouths,tunnelShells} from "./tunnelTube";
+import {steepness} from "./rockEdge";
 import {carveCliffs,type ShapedLand} from "./terrainCliffs";
 import {boundary,edgeField, joinedField, regionalHeight, type Field, type GroundPoint, type roadBoundary} from "./terrainField";
 import {apron} from "./designCourse";
@@ -131,7 +132,8 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   const automatic=generated && course,hidden=design?.hidden?.includes("edges");
   const rails=!!automatic && (hidden || !walled(design!.world));
   const paint=surface.paint?.length ? areaField(surface.paint) : undefined,painted=paint && ((x:number,z:number)=>paint(x,z).d<0);
-  const options={beside:entered,bridge,tunnel,deck:deckField,tube:tubeField,rails,painted};
+  const gone=surface.cleared?.length ? areaField(surface.cleared) : undefined,cleared=gone && ((x:number,z:number)=>gone(x,z).d<0);
+  const options={beside:entered,bridge,tunnel,deck:deckField,tube:tubeField,rails,painted,cleared};
   const fitted=automatic && vergePlan(course,driving.points,groundField,forest,{...options,auto:true});
   // Entered edges and the shoulders of bridges and tunnels are part of the road. They stay without a design and when its own edges are hidden.
   // Only actual strips move the triangulation boundary. On a bare road the
@@ -401,13 +403,24 @@ export function pitSurface({pit,course,guide,lanes}:Pick<TerrainSites,"pit"|"cou
   return pit && pitMesh([apron(course?.guide ?? guide,pit),...lanes.map(l=>stripMesh(l.strip,pit))]);
 }
 
+/** The shares of ground and rock per vertex once walls are carved. All that carving adds lies within rock. Pure. */
+function blended(steep:Float32Array,before:ShapedLand,after:ShapedLand) {
+  const bed=before.distances.indexOf(-1),added=after.distances.length-before.distances.length,weights=new Float32Array(4*after.distances.length);
+  for (let i=0;i<after.distances.length;i++) {
+    const rock=i<bed ? steep[i] : i<bed+added ? 1 : 0;
+    weights[4*i]=1-rock;
+    weights[4*i+1]=rock;
+  }
+  return weights;
+}
+
 /** Smoothly cut down or fill up from the undisturbed landscape to each banked shoulder. Pure. */
 export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:TerrainSkin) {
   if (settings.form==="space") {
     const land=spaceDeck(sites,settings.width-(sites.verges?.auto ? shoulder : 0),settings.blend);
     const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(sites.outerStart*3)) : [];
     verges.push(...bridgeShells(sites),...tunnelShells(sites),...laneShells(sites));
-    const ground=liftPaint(land,sites,skin);
+    const ground=liftPaint(land,sites,skin,land.normal);
     return {...land,...ground.land,verges:[...verges,...ground.meshes],bay:undefined,sea:undefined,seed:settings.seed,sculpted:undefined};
   }
   const bay=settings.relief>0 ? sites.bay : undefined;
@@ -462,12 +475,14 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
     }
   }
   const top={positions,triangles,distances,rim,bedStart,cliffStart:bedStart};
-  const land=skin?.cliff ? carveCliffs(top,settings.seed) : top;
+  // Without a design one rock meets one ground.
+  const faces=triangles.subarray(0,bedStart),bare=skin?.base ? steepness(normals(positions,faces),faces,distances.length) : undefined;
+  const land=skin?.cliff ? carveCliffs(top,settings.seed,bare) : top;
   // Sample the finished triangles once. Farms, trees, the renderer and both exporters
   // read the very same surface and meadow, rock, scree and forest proportions.
   const biome=earth ?? (sites.world && isEarth(sites.world) ? sites.world : undefined);
   const normal=skin || sites.grid || biome ? normals(land.positions,land.triangles.subarray(0,land.bedStart)) : undefined;
-  const weights=normal && (biome || skin?.layers.length===4) ? layerWeights(land,normal,settings.seed,crest,biome) : undefined;
+  const weights=normal && (biome || skin?.layers.length===4) ? layerWeights(land,normal,settings.seed,crest,biome) : bare && blended(bare,top,land);
   const tint=normal && "enabled" in settings && skin?.layers.length===1 ? planetColours(land,normal,settings) : undefined;
   const verges=sites.verges ? vergeMeshes(sites.verges,land.positions.subarray(outerStart*3),skin) : [];
   verges.push(...bridgeShells(sites,land),...tunnelShells(sites),...laneShells(sites,land));
@@ -475,7 +490,7 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   const sea=settings.relief>0 ? sites.coast?.sea : undefined;
   const waves=sea!==undefined && earth ? seaMesh(earth,sea,top) : undefined;
   if (waves) verges.push(waves);
-  const ground=liftPaint(land,sites,skin);
+  const ground=liftPaint(land,sites,skin,normal);
   verges.push(...ground.meshes);
   return {...land,...ground.land,normal,weights,tint,hull:undefined,verges,bay,sea,seed:settings.seed,sculpted:onCliffs({banks:beside,base:landform,floor,roof},top,land,read) as Sculpted|undefined};
 }

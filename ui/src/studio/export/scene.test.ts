@@ -5,7 +5,7 @@ import {setLevel, profile} from "../profile";
 import {ribbon} from "../road";
 import {pavement, STRIPS} from "../pavement";
 import {worldModels} from "../sceneryCatalog";
-import {DEFAULT_TERRAIN,worldDefaults} from "../landscape";
+import {DEFAULT_TERRAIN,worldDefaults,type CliffSettings,type Cover} from "../landscape";
 import {backdrop} from "./environment";
 import {trackScene,type Kit} from "./scene";
 import {glb} from "./glb";
@@ -15,6 +15,11 @@ import {kn5, splitMesh} from "./kn5";
 import {writeRegions} from "./assetto";
 import {guardWalls} from "./guardWalls";
 import {modelParts} from "../model";
+import {rockShare} from "../rockEdge";
+import type {GroundStroke} from "../ground/strokes";
+import type {Part} from "../model";
+import {groundGrid} from "../ground/pieces";
+import {dyed,textures as textureFiles} from "./textures";
 
 const plan=setLevel(patch(add(blank(),[{x:0,y:0},{x:500,y:0},{x:1000,y:0}]),1,{bank:6}),1,0,20);
 const kit={models:{},sheets:{}};
@@ -522,4 +527,108 @@ test("individual scenery densities select the same models, transforms and shadow
   expect(hidden.count).toBe(0);
   expect(placed(hidden)).toEqual([]);
   expect(hidden.shadows.pixels.some(Boolean)).toBe(false);
+});
+
+/** The baked picture of the land. Bun has no canvas, so another one stands in and keeps what was drawn, by size. */
+async function bakedGround(layout:Parameters<typeof trackScene>[0],bank=kit) {
+  const drawn:{w:number;h:number;data:Uint8ClampedArray}[]=[],before=globalThis.OffscreenCanvas,bitmap=globalThis.createImageBitmap;
+  globalThis.createImageBitmap=(()=>Promise.resolve({width:1,height:1,close() {}})) as never;
+  globalThis.OffscreenCanvas=class {
+    constructor(public width:number,public height:number) {}
+    getContext() {
+      return new Proxy({canvas:this},{get:(own,key)=>key==="canvas" ? own.canvas : key==="createImageData" ? (w:number,h:number)=>({width:w,height:h,data:new Uint8ClampedArray(4*w*h)})
+        : key==="putImageData" ? (image:{width:number;height:number;data:Uint8ClampedArray})=>drawn.push({w:image.width,h:image.height,data:image.data}) : ()=>({addColorStop() {}})});
+    }
+    async convertToBlob() { return new Blob([png]); }
+  } as never;
+  try {
+    const flat=trackScene(layout,bank,2);
+    await textureFiles(flat,bank,true);
+    const {w,h}=groundGrid(flat.bounds),{data}=drawn.find(d=>d.w===w && d.h===h)!;
+    return data;
+  } finally { globalThis.OffscreenCanvas=before; globalThis.createImageBitmap=bitmap; }
+}
+const count=(data:Uint8ClampedArray,like:(r:number,g:number,b:number)=>boolean)=>{
+  let n=0;
+  for (let k=0;k<data.length;k+=4) if (like(data[k],data[k+1],data[k+2])) n++;
+  return n;
+};
+const short=add(blank(),[{x:0,y:0},{x:120,y:0}]);
+
+test("the ground is grass right up to the road, with no strip that looks like a shoulder of its own",async ()=>{
+  expect(count(await bakedGround(short),(r,g)=>r>g)).toBe(0);
+});
+
+test("land that starts as snow or sand has no green left anywhere, and a design keeps its own ground",async ()=>{
+  const green=(r:number,g:number,b:number)=>g>r+8 && g>b+8,started=(cover:Cover,rest={})=>({...short,...rest,terrain:{...DEFAULT_TERRAIN,cover}});
+  expect(count(await bakedGround(short),green)).toBeGreaterThan(1000);
+  for (const cover of ["dry","earth","sand","stone","snow"] as const) expect(count(await bakedGround(started(cover)),green)).toBe(0);
+  // A colour of the author's own: the flat land is shades of it, and white keeps room for the light.
+  const flat=(cover:Cover)=>bakedGround({...short,terrain:{...DEFAULT_TERRAIN,form:"flat",cover}});
+  expect(count(await flat("#8040c0"),(r,g,b)=>!(b>r && r>g))).toBe(0);
+  expect(count(await flat("#ffffff"),(r,g,b)=>r!==g || g!==b || r>250)).toBe(0);
+  const design={fastDesign:{world:"alpine" as const,seed:1,density:0,roadside:false}};
+  expect(await bakedGround(started("snow",design))).toEqual(await bakedGround({...short,terrain:DEFAULT_TERRAIN,...design}));
+});
+
+test("steep land without a design is rock with a scan from the side, in the chosen kind and colour",()=>{
+  const cliff=(name:string)=>({layers:[{texture:"grandprix_lawn",metres:3}],cliff:{texture:name+"_cliff",metres:48,normal:"rock_nm"}});
+  const rocky:Kit={...kit,ground:{grandprix:cliff("grandprix"),desert:cliff("desert"),alpine:cliff("alpine")}};
+  const steep={...DEFAULT_TERRAIN,form:"ridges" as const,width:300,relief:120,scale:40,blend:5};
+  const walls=(terrain:Partial<typeof steep> & {cliff?:CliffSettings}={},format:"ac"|"glb"="ac")=>
+    trackScene({...short,terrain:{...steep,...terrain}},rocky,2,format).meshes[1].parts.filter(p=>p.material.normalMap==="rock_nm").map(p=>p.material);
+  for (const format of ["ac","glb"] as const) {
+    expect(walls({},format).map(m=>m.texture)).toEqual(["grandprix_cliff"]);
+    expect(walls({cliff:{rock:"red"}},format).map(m=>m.texture)).toEqual(["desert_cliff"]);
+    const [tinted]=walls({cliff:{rock:"red",colour:"#4060a0"}},format);
+    expect([tinted.source,tinted.dye?.colour]).toEqual(["desert_cliff",[64,96,160]]);
+    expect(tinted.texture).not.toBe("desert_cliff");
+  }
+  // Flat land has no walls.
+  expect(walls({form:"flat" as never})).toEqual([]);
+});
+
+test("rock blends into the ground with a scan of its own, and only land that is steep all around becomes a wall",async ()=>{
+  const lawn={texture:"grandprix_lawn",metres:3};
+  const rocky:Kit={...kit,ground:{grandprix:{layers:[lawn],cliff:{texture:"rock",metres:48,normal:"rock_nm"}}},sheets:{grandprix_lawn:new Blob(),rock:new Blob(),rock_nm:new Blob()}};
+  const layout={...short,terrain:{...DEFAULT_TERRAIN,form:"ridges" as const,width:300,relief:120,scale:80}},scene=trackScene(layout,rocky,2);
+  const [top,wall]=scene.meshes[1].parts,{weights,position:p}=top;
+  expect(top.material.layers!.tiles.map(t=>t.texture)).toEqual(["grandprix_lawn","rock"]);
+  // Every corner of a wall is rock for certain, so its rim is rock on both sides.
+  const rock=new Map(Array.from({length:p.length/3},(_,i)=>[[p[3*i],p[3*i+1],p[3*i+2]].join(),weights![4*i+1]]));
+  for (let i=0;i<wall.position.length;i+=3) expect(rock.get([...wall.position.subarray(i,i+3)].join())).toBe(1);
+  // The scans bring the colours, so the picture of the land is nearly grey in AC. Blender gets grass and rock as colours.
+  expect(count(await bakedGround(layout,rocky),(r,g,b)=>Math.abs(r-g)>9 || Math.abs(g-b)>12)).toBe(0);
+  const dyedLand=trackScene({...layout,terrain:{...layout.terrain,cover:"#4060a0"}},rocky,2).meshes[1].parts[0].material.layers!.tiles[0];
+  expect([dyedLand.source,dyedLand.texture,dyedLand.dye?.colour]).toEqual(["grandprix_lawn","grandprix_lawn_dyed",[64,96,160]]);
+});
+
+test("paint covers walls as well: their painted faces join the ground, and no face is lost",()=>{
+  const lawn={texture:"grandprix_lawn",metres:3},rocky:Kit={...kit,ground:{grandprix:{layers:[lawn],cliff:{texture:"rock",metres:48}}}};
+  const id="a".repeat(64),paints={[id]:{colour:new Blob(),repeat:[4,4] as [number,number]}};
+  const layout={...short,terrain:{...DEFAULT_TERRAIN,form:"ridges" as const,width:300,relief:120,scale:80}};
+  const parts=(ground?:GroundStroke[])=>trackScene({...layout,ground},{...rocky,paints},2).meshes[1].parts;
+  const faces=(list:Part[])=>list.reduce((n,part)=>n+part.indices.length/3,0),wall=(list:Part[])=>list.find(part=>part.material.name==="rock")!;
+  const {position:p}=wall(parts()),bare=parts(),x=p[0],z=p[2];
+  const painted=parts([{texture:id,size:30,strength:1,soft:0,path:[[x,z]]}]);
+  expect(faces(painted)).toBe(faces(bare));
+  const near=(part:Part,reach:number)=>{ let n=0; for (const i of part.indices) if (Math.hypot(part.position[3*i]-x,part.position[3*i+2]-z)<reach) n++; return n; };
+  expect(near(wall(bare),12)).toBeGreaterThan(0);
+  expect(near(wall(painted),12)).toBe(0);
+});
+
+test("rock ends where the noise says, and never on land that is certain",()=>{
+  for (let k=0;k<400;k++) {
+    const x=37.7*k-5000,z=1234-19.3*k;
+    expect([rockShare(0,x,z),rockShare(1,x,z)]).toEqual([0,1]);
+    expect(rockShare(.6,x,z)).toBeGreaterThanOrEqual(rockShare(.4,x,z));
+  }
+  const between=Array.from({length:400},(_,k)=>rockShare(.5,37.7*k,0));
+  expect(between.some(v=>v<.1) && between.some(v=>v>.9)).toBe(true);
+});
+
+test("a dyed scan has the chosen colour on average and keeps its light and dark places",()=>{
+  const pixels=Uint8ClampedArray.of(50,50,50,255, 150,150,150,255);
+  dyed(pixels,{colour:[64,96,160],mean:100});
+  expect([...pixels]).toEqual([32,48,80,255, 96,144,240,255]);
 });

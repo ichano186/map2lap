@@ -4,6 +4,7 @@ import {add, applyCurve, blank, closable, reverse, setClosed} from "./layout";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
 import {NumberBox, Slider} from "./StudioFields";
+import {BaseGround, Cliffs} from "./BaseGround";
 import {LandscapePicker} from "./LandscapePicker";
 import {ExportDialog, type Installation} from "./ExportDialog";
 import {TrackGenerator} from "./TrackGenerator";
@@ -13,6 +14,7 @@ import {SceneryControls} from "./SceneryControls";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
 import {worlds} from "../designCatalog";
 import {BrushControls} from "./brush/BrushControls";
+import {BrushSettings} from "./BrushSettings";
 import {GroundControls} from "./ground/GroundControls";
 import {SculptControls} from "./sculpt/SculptControls";
 import {BOXES, closeCircuit, columnsOf, GAP, fitStart, gridOf, newPit, SLOTS, type Grid} from "./startPit";
@@ -94,12 +96,15 @@ function FastDesignControls({model}:{model:Studio}) {
   </section>;
 }
 
-function TerrainControls({model}:{model:Studio}) {
+/** The land as a whole, in the right panel of Design. */
+export function TerrainControls({model}:{model:Studio}) {
   const {plan,terrain,change}=model;
   const generated="enabled" in terrain;
-  const deck=terrain.form==="space";
+  const deck=terrain.form==="space", flat=terrain.form==="flat";
   const limits=generated ? worldLimits(terrain.form) : TERRAIN_LIMITS;
   const labels=generated ? LANDSCAPES[terrain.form] : undefined;
+  // Finished land and the land of a design have their own ground and rock.
+  const own=model.land ? "From track" : plan.fastDesign ? "From design" : undefined;
   const update=(patch:Partial<Omit<TerrainSettings,"form">>,preview=false)=>{
     if (generated) change({...plan,fastDesign:{...plan.fastDesign!,generated:{...terrain,...patch}}},preview);
     else change({...plan,terrain:{...terrain,...patch}},preview);
@@ -125,22 +130,24 @@ function TerrainControls({model}:{model:Studio}) {
       {!generated && <LandscapePicker value={terrain.form}
         choose={form=>{if (terrain.form!==form) change({...plan,terrain:{...terrain,form}});}}/>}
       {dimension("width",deck ? "Deck shoulder" : "Terrain width")}
-      {dimension("blend",deck ? "Deck depth" : "Slope width")}
+      {deck && dimension("blend","Deck depth")}
       <p className={styles.note}>{deck ? "The shoulder extends past each road edge. Depth sets the thickness of the deck."
-        : "Width extends past the road on both sides. A wider slope softens cuts and embankments."}</p>
+        : "Width extends past the road on both sides."}</p>
+      {!deck && <>
+        <BaseGround value={plan.terrain?.cover} choose={(cover,preview)=>update({cover},preview)} own={own}/>
+        <Cliffs value={plan.terrain?.cliff} choose={(cliff,preview)=>update({cliff},preview)} own={own}/></>}
     </section>
-    {terrain.form!=="flat" && <section className={styles.block} aria-label="Landform">
-      <div className={styles.row}>
-        <h3>{deck ? "Asteroid belt" : "Relief"}</h3>
-        <button className={styles.icon} aria-label="Previous variation" onClick={()=>update({seed:terrain.seed===1 ? TERRAIN_LIMITS.seed[1] : terrain.seed-1})}>
-          <Icon name="left"/></button>
-        <span className={styles.metrics}>Variation {terrain.seed}</span>
-        <button className={styles.icon} aria-label="Next variation" onClick={()=>update({seed:terrain.seed%TERRAIN_LIMITS.seed[1]+1})}>
-          <Icon name="right"/></button>
-      </div>
+    <Group title={deck ? "Asteroid belt" : "Relief"} label="Landform" off={flat} actions={<>
+      <button className={styles.icon} aria-label="Previous variation" disabled={flat} onClick={()=>update({seed:terrain.seed===1 ? TERRAIN_LIMITS.seed[1] : terrain.seed-1})}>
+        <Icon name="left"/></button>
+      <span className={styles.metrics}>Variation {terrain.seed}</span>
+      <button className={styles.icon} aria-label="Next variation" disabled={flat} onClick={()=>update({seed:terrain.seed%TERRAIN_LIMITS.seed[1]+1})}>
+        <Icon name="right"/></button></>}>
       {dimension("relief",labels?.height ?? "Hill height")}
       {dimension("scale",labels?.spacing ?? "Hill size")}
-    </section>}
+      {!deck && dimension("blend","Distance to hills")}
+      {!deck && <p className={styles.note}>{flat ? "Only for Hills and Ridges." : "A small distance lets the hills begin close to the road. Land shaped by hand stays as it is."}</p>}
+    </Group>
   </>;
 }
 
@@ -272,7 +279,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+workspace}
       aria-labelledby={"studio-tab-"+workspace}>
     <TrackGenerator model={model}/>
-    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><BrushControls model={model}/><GroundControls model={model}/><SculptControls model={model}/><TerrainControls model={model}/></> : <>
+    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><SculptControls model={model}/><BrushControls model={model}/><GroundControls model={model}/><BrushSettings model={model}/></> : <>
     <TrackGroup model={model}/>
     <StartGroup model={model}/>
     <Tools model={model}/>

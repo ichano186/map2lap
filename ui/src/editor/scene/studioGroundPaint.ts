@@ -13,6 +13,10 @@ export const PAINT_SHADER = `
   uniform ivec2 paintSquares;
   uniform int paintCount;
   uniform vec4 paintSlots[${MAX_TEXTURES}];
+  /** How much of the last place is painted. */
+  float painted=0.;
+  /** The light on the land by day, in display colours. */
+  vec3 daylight(vec3 up) { return vec3(.54,.60,.67)+vec3(.80,.76,.61)*max(0.,dot(up,normalize(vec3(-.72,.74,-.45)))); }
   void paint(vec2 at,float light,inout vec3 colour,inout vec3 relief) {
     if (paintCount==0) return;
     // The rim of each square of the mask is empty, and beside it that rim goes on.
@@ -37,12 +41,50 @@ export const PAINT_SHADER = `
         all+=share;
       }
     }
-    all=min(1.,all);
+    painted=all=min(1.,all);
     colour=colour*(1.-all)+light*paints;
     relief*=1.-all;
     // The Library's green points up in the picture, which is towards -Z.
     relief.xz+=bumps*vec2(1.,-1.);
   }`;
+
+/** Lay the paint over a lit material as well, after its own picture and relief and before its light. Runoff has a mesh of its own, so the land's
+ * shader does not reach it. */
+export function coat(material: THREE.Material, uniforms: ReturnType<typeof studioGroundPaint>["uniforms"]) {
+  material.onBeforeCompile = shader => {
+    // The same objects as in the shader of the land, so both change together.
+    Object.assign(shader.uniforms, uniforms);
+    shader.vertexShader = shader.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 paintAt;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\npaintAt=(modelMatrix*vec4(position,1.)).xz;");
+    shader.fragmentShader = shader.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 paintAt;\n"+"uniform bool paintDay;\nvec3 paintOnly=vec3(0.),paintFacing=vec3(0.,1.,0.);\n"+PAINT_SHADER)
+      .replace("#include <emissivemap_fragment>", COAT).replace("#include <opaque_fragment>", COAT_LIGHT);
+  };
+  material.customProgramCacheKey = () => "studio-coat-2";
+}
+// The paint mixes the colours of pictures, not of light, as the land and AC do.
+export const COAT = `
+  #include <emissivemap_fragment>
+  if (paintCount>0) {
+    vec3 paintUp=inverseTransformDirection(nonPerturbedNormal,viewMatrix);
+    vec3 paintRelief=inverseTransformDirection(normal,viewMatrix)-paintUp;
+    vec3 paintColour=sRGBTransferOETF(vec4(diffuseColor.rgb,1.)).rgb,paintUnder=paintColour;
+    paint(paintAt,1.,paintColour,paintRelief);
+    paintOnly=(paintColour-paintUnder*(1.-painted))/max(painted,.001);
+    paintFacing=normalize(paintUp+paintRelief-paintUp*dot(paintRelief,paintUp));
+    diffuseColor.rgb=sRGBTransferEOTF(vec4(paintColour,1.)).rgb;
+    normal=normalize((viewMatrix*vec4(paintFacing,0.)).xyz);
+    #ifdef USE_EMISSIVEMAP
+      totalEmissiveRadiance=emissive*diffuseColor.rgb;
+    #endif
+  }`;
+
+/** By day the paint has the light of the land, which has a shader of its own. Else the same paint would change its brightness at the rim of the runoff. */
+export const COAT_LIGHT = `
+  if (paintDay && painted>0.) {
+    vec3 paintLit=sRGBTransferOETF(vec4(outgoingLight,1.)).rgb;
+    outgoingLight=sRGBTransferEOTF(vec4(min(vec3(1.),mix(paintLit,paintOnly*daylight(paintFacing),painted)),1.)).rgb;
+  }
+  #include <opaque_fragment>`;
 
 /** The preview shows every texture at this size. The export takes the Library's own. */
 const SIDE = 1024, LAYER = 4*SIDE*SIDE;
@@ -97,7 +139,7 @@ export function studioGroundPaint(changed: () => void) {
   empty.needsUpdate = true;
   const slots = Array.from({length: MAX_TEXTURES}, () => new THREE.Vector4(1, 1, 0, 0));
   const uniforms = {paintMask: {value: empty}, paintMaps: {value: colours.map}, paintNormals: {value: reliefs.map}, paintBox: {value: new THREE.Vector3()},
-    paintSquares: {value: new THREE.Vector2(1, 1)}, paintCount: {value: 0}, paintSlots: {value: slots}};
+    paintSquares: {value: new THREE.Vector2(1, 1)}, paintCount: {value: 0}, paintDay: {value: true}, paintSlots: {value: slots}};
   /** The texture in each layer of the stacks and how many metres it covers. */
   const layers: {id: string; repeat: [number, number]}[] = [], asked = new Set<string>();
   let palette: string[] = [], sent = false, gone = false;

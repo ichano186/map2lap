@@ -1,4 +1,7 @@
 import {worldIds,worlds,type SongDesign} from "../designCatalog";
+import {coverOf,DEFAULT_CLIFF,type CliffSettings,type Cover,type Ground,type Rock,type TerrainOptions,type TerrainSettings} from "./landscape";
+import type {FastDesign} from "./fastDesign";
+import type {GroundKit,SurfaceTile,TerrainSkin} from "./terrainSkin";
 
 // Keep a third of the original tile's local contrast as grain. The rest of the
 // colour comes from the basin, so deep water and fissures survive the multiplication.
@@ -27,7 +30,48 @@ export function panorama(world?:SongDesign) {
   return world ? worlds[world].sky ?? undefined : undefined;
 }
 
-// Low ground, high ground, bare rock and shoulder. The shader works directly in display RGB.
+// Low ground, high ground, bare rock and the earth of the underside. The shader works directly in display RGB.
 const palettes=worldIds.map(id=>[id,worlds[id].terrain.palette.map(hex=>parseInt(hex.slice(1),16))]);
-export const colours=Object.fromEntries([["plain",[0x113022,0x8aa641,0x8a7e67,0xb09c73]],...palettes]) as
-  Record<SongDesign|"plain",number[]>;
+const colours=Object.fromEntries(palettes) as Record<SongDesign,number[]>;
+const earth=0xb09c73;
+/** Which design has the scan of a ground, and its mean colour. */
+const grounds:Record<Ground,{world:SongDesign;texture:string;mean:number}>={
+  grass:{world:"grandprix",texture:"grandprix_lawn",mean:0x4e622b}, dry:{world:"amalfi",texture:"amalfi_grass",mean:0x7b7643},
+  earth:{world:"grandprix",texture:"grandprix_earth",mean:0x79684d}, sand:{world:"morocco",texture:"atlas_sand",mean:0xe1b27b},
+  stone:{world:"alpine",texture:"alpine_scree",mean:0x8e877a}, snow:{world:"norway",texture:"norway_snow",mean:0xb0b7c3},
+};
+/** Which design has the scan of a rock, and the mean colour of that scan. Slopes too gentle for a wall show the colour alone. */
+export const rocks:Record<Rock,{world:SongDesign;mean:number}>={
+  grey:{world:"grandprix",mean:0x807a6d}, rugged:{world:"alpine",mean:0x8e887b}, limestone:{world:"amalfi",mean:0xab9c81}, dark:{world:"norway",mean:0x474c54},
+  sandstone:{world:"morocco",mean:0xb76d4c}, red:{world:"desert",mean:0xaa5734}, lava:{world:"lava",mean:0x543a45}, ice:{world:"ice",mean:0x71b5d8},
+};
+const parsed=(colour:string)=>parseInt(colour.slice(1),16);
+export const channels=(colour:number)=>[colour>>16,(colour>>8)&255,colour&255];
+/** How bright a colour looks, as the shader and the export weigh it. Pure. */
+export const brightness=([r,g,b]:ArrayLike<number> & Iterable<number>)=>.3*r+.59*g+.11*b;
+/** The colour of steep land. Pure. */
+export const rockColour=({rock,colour}:CliffSettings=DEFAULT_CLIFF)=>colour ? parsed(colour) : rocks[rock].mean;
+/** The colour of the whole land where it is not steep. Pure. */
+export function groundColour(cover?:Cover) {
+  const {ground,colour}=coverOf(cover);
+  return colour ? parsed(colour) : grounds[ground].mean;
+}
+/** Shades around a colour, darker in the valleys and never quite white, so that the sun still models the slopes. Pure. */
+function shades(colour:number) {
+  const each=(f:(v:number)=>number)=>channels(colour).reduce((sum,v)=>sum*256+Math.round(f(v)),0);
+  return [each(v=>.8*v),each(v=>Math.min(228,1.1*v))];
+}
+/** The four colours of the land. A design brings its own, and the author chooses what it starts as without one. Pure. */
+export const landColours=(world?:SongDesign,{cover,cliff}:Pick<TerrainSettings,"cover"|"cliff">={})=>
+  world ? colours[world] : [...shades(groundColour(cover)),rockColour(cliff),earth];
+
+const tinted=(tile:SurfaceTile,mean:number,colour?:string):SurfaceTile=>
+  colour ? {...tile,dye:{colour:channels(parsed(colour)),mean:brightness(channels(mean))}} : tile;
+/** The scans of the land: those of a design, else one ground and one rock. Pure. */
+export function landSkin(ground:GroundKit|undefined,design:FastDesign|undefined,settings:TerrainOptions):TerrainSkin|undefined {
+  if (design) return ground?.[design.world];
+  if ("enabled" in settings) return;
+  const {rock,colour}=settings.cliff ?? DEFAULT_CLIFF,cover=coverOf(settings.cover),{world,texture,mean}=grounds[cover.ground];
+  const cliff=ground?.[rocks[rock].world]?.cliff,base=ground?.[world]?.layers.find(tile=>tile.texture===texture);
+  return cliff && base && {layers:[],base:tinted(base,mean,cover.colour),cliff:tinted(cliff,rocks[rock].mean,colour)};
+}

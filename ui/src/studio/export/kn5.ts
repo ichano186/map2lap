@@ -71,7 +71,7 @@ export function shader(paint:Paint) {
       maps["txDetail"+c]=tile(i).texture;
       const {metres,along=metres}=tile(i), u=layers.width/metres;
       props["mult"+c]=[u,u,layers.height/along];
-      props["tilingFix"+c]=props["m2lVariation"+c]=1;
+      props["tilingFix"+c]=props["m2lVariation"+c]=tile(i).whole ? 0 : 1;
     });
     channels.forEach((c,i)=>{ maps["txNormal"+c]=tile(i).normal ?? "flat_normal"; });
     props.magicMult=props.multTilingFix=1;

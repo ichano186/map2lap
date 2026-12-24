@@ -105,6 +105,9 @@ function shoulders(draw:Draw,rows:VergeRow[],plan:VergePlan,skin?:TerrainSkin) {
   lay(crown[3],r=>atRow(r,Math.max(kerbEnd(r),r.shoulder)),kerbed);
 }
 
+/** The strips that the texture brush can paint. The shoulder belongs to the road, and a drain is wet. */
+const PAINTABLE=["asphalt","gravel","grass","runoff"];
+
 /** Everything between the shoulder and the rim. A kerb wider than the shoulder covers the beginning. */
 function runoff(draw:Draw,name:string,finish:Paint,uv:MapUV,surface:Surface,active:Active) {
   const start:Vertex=r=>atRow(r,Math.max(kerbEnd(r),r.shoulder));
@@ -201,7 +204,9 @@ export function vergeMeshes(plan:VergePlan,land?:Float32Array,skin?:TerrainSkin)
         const prior=meshes.find(m=>m.name===name);
         if (prior) prior.parts.push(part);
         else meshes.push({name,parts:[part],collision:surface==="wall",surface:surface==="wall" ? undefined : surface,
-          layer:label.startsWith("concrete") ? "barriers" : undefined});
+          layer:label.startsWith("concrete") ? "barriers" : undefined,
+          // Seen from above, a bridge and the ground below it share their places. Paint belongs to the ground.
+          paintable:!group && PAINTABLE.includes(label) && !!material.texture || undefined});
       }
     };
     const free:Active=a=>!paved(plan,a);

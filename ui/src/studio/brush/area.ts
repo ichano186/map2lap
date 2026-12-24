@@ -117,6 +117,10 @@ export function paintedAreas(guide: Guide, strokes: Stroke[]) {
   return areasOf(shapesOf(guide, strokes).filter(s => s !== null), roads(guide));
 }
 
+/** Where an eraser lies on top, as outlines. A strip along the road, of a design or entered for its section, ends there. Pure. */
+export const clearedAreas = (guide: Guide, strokes: Stroke[]) => strokes.some(s => s.kind === "free" && s.erase) ?
+  areasOf(shapesOf(guide, strokes).flatMap(s => s ? [{...s, fill: s.fill === null ? "bare" : null, drape: undefined, corners: []}] : []), roads(guide)) : [];
+
 const same = (a: Shape, b: Shape) => a.fill === b.fill && !a.drape === !b.drape;
 
 /** March over a grid around the shapes and find where the topmost shape changes. */

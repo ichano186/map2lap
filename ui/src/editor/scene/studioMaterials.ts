@@ -74,8 +74,9 @@ export function studioMaterials() {
       scans.set(key,map);
     }
   }
-  function finish(p:Paint) {
-    const id=JSON.stringify(p);
+  /** dress: changes a copy of the finish that only the parts with the same key share. */
+  function finish(p:Paint,key="",dress?:(material:THREE.Material)=>void) {
+    const id=key+JSON.stringify(p);
     let material=materials.get(id);
     if (!material) {
       const map=p.texture?.startsWith("title_") ? label(p.texture) : p.texture ? scans.get(p.texture) : null;
@@ -84,7 +85,9 @@ export function studioMaterials() {
       // The mip levels of a cutout atlas average thin leaves with transparent air.
       const options={side:THREE.DoubleSide,map:map ?? null,
         color:new THREE.Color().fromArray(colour),alphaTest:p.cutout ? .23 : 0,
-        opacity:colour[3] ?? 1,transparent:!!p.transparent,depthWrite:!p.transparent} as const;
+        opacity:colour[3] ?? 1,transparent:!!p.transparent,depthWrite:!p.transparent,
+        // A fringe lies close above the ground, and from afar the depth cannot tell them apart.
+        polygonOffset:!!p.fringe,polygonOffsetFactor:-2,polygonOffsetUnits:-4} as const;
       if (p.wet) {
         material=new THREE.MeshPhongMaterial({...options,specular:0x62697c,shininess:64});
         if (p.name==="morocco_water") surf(material,!!p.openSea);
@@ -106,6 +109,7 @@ export function studioMaterials() {
         material.emissive.fromArray(p.emissive);
         material.emissiveMap=map ?? null;
       }
+      dress?.(material);
       materials.set(id,material);
     }
     return material;

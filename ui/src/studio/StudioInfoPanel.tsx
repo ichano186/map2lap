@@ -5,16 +5,29 @@ import {ROWS, selectionInfo} from "./selectionInfo";
 import {Icon} from "./StudioIcons";
 import {Equipment, SelectionPanel} from "./SelectionPanel";
 import {metres, type Studio} from "./useStudio";
+import panel from "./SelectionPanel.module.css";
+import {TerrainControls} from "./StudioPanel";
+import studio from "./StudioPanel.module.css";
 import styles from "./StudioInfoPanel.module.css";
 
-/** The right panel. In Layout it changes the selection. In Design it reads values out and holds the kerb and the barrier. */
+/** The right panel. In Layout it changes the selection, in Design the land and the edges of the section clicked there. Fast Design reads values out. */
 export function StudioInfoPanel(props: {model:Studio; collapse:()=>void}) {
-  return props.model.design ? <Statistics {...props}/> : <SelectionPanel {...props}/>;
+  return props.model.workspace==="design" ? <DesignPanel {...props}/> : props.model.design ? <Statistics {...props}/> : <SelectionPanel {...props}/>;
+}
+
+/** What is set rather than painted. Values to read are in Layout. */
+function DesignPanel({model,collapse}: {model:Studio; collapse:()=>void}) {
+  return <aside aria-label="Design settings" className={panel.panel}>
+    <div className={panel.title}><h2>Settings</h2>
+      <button type="button" className={panel.icon} aria-label="Collapse panel" title="Collapse panel" onClick={collapse}><Icon name="panelClose"/></button></div>
+    <div className={studio.settings}><TerrainControls model={model}/></div>
+    <Equipment model={model}/>
+  </aside>;
 }
 
 /** Values to read: the selection first, then the whole track. */
 function Statistics({model,collapse}: {model:Studio; collapse:()=>void}) {
-  const {plan,road,surface,elevation,showHeights,heightScale} = model;
+  const {plan,road,surface,elevation,heightScale} = model;
   const {title,rows} = selectionInfo(model), top = steepest(surface);
   const widths = surface.parts.flatMap(p=>p.gap ? [] : p.rows.map(({left,right})=>Math.hypot(right.x-left.x,right.y-left.y)));
   const narrow = widths.reduce((a,b)=>Math.min(a,b),widths[0] ?? plan.width);
@@ -34,7 +47,6 @@ function Statistics({model,collapse}: {model:Studio; collapse:()=>void}) {
         {rows.map(([label,value])=><div key={label} className={styles.pair}><dt>{label}</dt><dd>{value}</dd></div>)}
       </dl>
     </section>
-    {model.workspace==="design" && <Equipment model={model}/>}
     <section className={styles.section} aria-label="Track statistics">
       <h3>Track</h3>
       <dl className={styles.stats}>
@@ -46,12 +58,8 @@ function Statistics({model,collapse}: {model:Studio; collapse:()=>void}) {
     </section>
     <section className={styles.section} aria-label="Elevation statistics">
       <h3>Elevation</h3>
-      {showHeights && heightScale && <div className={styles.legend} data-testid="studio-height-legend">
-        <span className={styles.ramp}/>
-        <div className={styles.row}><span>{heightText(low)}</span><span>{heightText(high)}</span></div>
-      </div>}
       <dl className={styles.stats}>
-        {(!showHeights || !heightScale) && <><dt>Lowest</dt><dd>{heightText(low)}</dd><dt>Highest</dt><dd>{heightText(high)}</dd></>}
+        <dt>Lowest</dt><dd>{heightText(low)}</dd><dt>Highest</dt><dd>{heightText(high)}</dd>
         <dt>Height range</dt><dd>{heightText(high-low)}</dd>
         <dt>Ascent</dt><dd>{heightText(elevation.ascent)}</dd>
         <dt>Descent</dt><dd>{heightText(elevation.descent)}</dd>

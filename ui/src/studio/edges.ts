@@ -19,7 +19,7 @@ export const PLAIN_WIDTH = 6;
 const chosen = (sides: Sides) => sides === "both" ? SIDES : [sides];
 
 /** The fields that choose their side of the road on their own. */
-export type EdgeGroup = "shoulder" | "runoff" | "equipment";
+export type EdgeGroup = "shoulder" | "equipment";
 
 /** Change the entered values on one side or both. Undefined makes a value automatic again. Pure. */
 export function setEdge(plan: Layout, i: number, sides: Sides, change: Edge): Layout {

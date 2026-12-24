@@ -16,7 +16,8 @@ import {packScenery, shadowField} from "../sceneryBatches";
 import {railModel} from "../sceneryCatalog";
 import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
-import {paintedLand} from "../ground/pieces";
+import {paintedLand,paintedRunoffs,reached} from "../ground/pieces";
+import {landSkin} from "../terrainPalette";
 
 export {decodeBytes,type Kit,type Mesh,type Part,type Paint} from "../model";
 export type Textures=Map<string,Uint8Array<ArrayBuffer>>;
@@ -105,12 +106,12 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const design=plan.fastDesign;
   const tile=design && kit.roads?.[design.world];
   const deck=roadMesh(surface,Infinity,tile?.metres);
-  const skin=design && kit.ground?.[design.world];
+  const skin=landSkin(kit.ground,design,settings);
   const sites=terrainSites(surface,settings.width,design,plan.sculpt), land=shapeTerrain(sites,settings,skin);
   const {items,meshes:models,...rest}=placed(sites,land,design,kit,memoryGb,format);
-  const [top,...cliffs]=groundParts(land,sites.bounds,skin,format==="ac");
+  const [top,...cliffs]=groundParts(land,sites.bounds,skin,format==="ac",plan.ground);
   // Blender has no shader that mixes textures by a picture, so the paint only goes to AC.
-  const painted=format==="ac" ? paintedLand(top,plan.ground,sites.bounds,kit.paints ?? {},skin?.layers) : undefined;
+  const painted=format==="ac" ? paintedLand(top,plan.ground,sites.bounds,kit.paints ?? {},top.material.layers?.tiles) : undefined;
   const meshes:Mesh[]=[
     {name:"Road",parts:streetParts(deck,tile,sites.streets)},
     {name:"Terrain",parts:[...painted?.parts ?? [top],...cliffs],
@@ -119,7 +120,13 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const course=sites.course;
   if (land.hull) meshes.push({name:"Deck hull",parts:[land.hull],collision:false});
   meshes.push(...pitLane(sites,kit,tile));
-  const visible=land.verges.filter(m=>!m.layer || !design?.hidden?.includes(m.layer));
+  const shown=land.verges.filter(m=>!m.layer || !design?.hidden?.includes(m.layer));
+  // Where the brush went on, its own rim is the border.
+  const visible=format==="ac" ? shown.flatMap(m=>{
+    if (!m.fringe) return [m];
+    const parts=m.parts.map(part=>({...part,indices:reached(part.position,part.indices,plan.ground)[1]})).filter(part=>part.indices.length);
+    return parts.length ? [{...m,parts}] : [];
+  }) : shown;
   // The planet shader multiplies a pale detail map by the terrain colours.
   // The runoff has no vertex colours. Export its unmodified scan separately.
   if (land.tint) for (const mesh of visible) if (mesh.surface==="gravel") {
@@ -128,7 +135,8 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
       material.texture=material.name;
     }
   }
-  meshes.push(...visible,...fitted(course,kit.shells),...models);
-  return {meshes,painted,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
+  const rims=format==="ac" ? paintedRunoffs(visible,plan.ground,sites.bounds,kit.paints ?? {}) : undefined;
+  meshes.push(...rims?.meshes ?? visible,...fitted(course,kit.shells),...models);
+  return {meshes,painted,rims,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),...rest,
     bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};
 }

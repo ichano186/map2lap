@@ -85,7 +85,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const [penAt, setPenAt] = useState<PitEnd | null>(null);
   const setTool = (next: Tool) => { setPenAt(null); takeTool(next); };
   // Which side of the road each group of fields changes.
-  const [edgeSides, setEdgeSides] = useState<Record<EdgeGroup,Sides>>({shoulder:"both",runoff:"both",equipment:"both"});
+  const [edgeSides, setEdgeSides] = useState<Record<EdgeGroup,Sides>>({shoulder:"both",equipment:"both"});
   const setEdgeSide = (group:EdgeGroup,side:Sides) => setEdgeSides(now=>({...now,[group]:side}));
   // The point that the last cut made, so the piece between two cuts can be picked.
   const lastCut = useRef<number | null>(null);

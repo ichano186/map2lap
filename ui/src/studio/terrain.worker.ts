@@ -2,16 +2,17 @@ import {coastalWater} from "./harbour";
 import {fitted,type Shell} from "./designShells";
 import type {DesignLayer,FastDesign} from "./fastDesign";
 import {reflectionLights} from "./glints";
+import {frayedSheet} from "./fringe";
 import type {TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {openedGround} from "./import/placing";
 import type {Surroundings} from "./import/surroundings";
 import {previewCapacity, sceneryPreview, type Ground} from "./scenery";
 import {previewLayers} from "./sceneryBatches";
-import {modelParts,type Kit,type ModelBank,type Part} from "./model";
+import {modelParts,type Kit,type ModelBank,type Paint,type Part} from "./model";
 import type {Relief} from "./sculpt/relief";
 import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
-import {panorama} from "./terrainPalette";
+import {landSkin,panorama} from "./terrainPalette";
 import type {RoadTile,TerrainSkin} from "./terrainSkin";
 import {workerKit,type StudioPacks} from "./workerKit";
 
@@ -48,9 +49,9 @@ async function generate({on,opened,surface,settings,memoryGb,design,sculpt}:Terr
   const shells=surface ? fitted(course,sections) : undefined;
   const lane=pitSurface(sites!);
   const road=design && roads?.[design.world];
-  const skin=design && ground?.[design.world];
-  // Shuffling the objects, density or roadside must not recarve a mountain pass.
-  const key=JSON.stringify([settings,!!skin?.cliff,skin?.layers.length]);
+  const skin=design || !land ? landSkin(ground,design,settings) : undefined;
+  // Shuffling the objects, density or roadside must not recarve a mountain pass, and neither must a colour.
+  const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length]);
   const previous=cached;
   if (surface || opened || cached?.key!==key) {
     const mesh=land ? openedGround(sites!,land) : shapeTerrain(sites!,settings,skin);
@@ -90,6 +91,8 @@ async function generate({on,opened,surface,settings,memoryGb,design,sculpt}:Terr
   // Finished land keeps its own pictures.
   if (!land) {
     for (const tile of skin?.layers ?? []) { request(tile.texture); request(tile.normal); }
+    request(skin?.base?.texture);
+    request(skin?.base?.normal);
     request(skin?.cliff?.texture);
     request(skin?.cliff?.normal);
   }
@@ -107,7 +110,12 @@ async function generate({on,opened,surface,settings,memoryGb,design,sculpt}:Terr
   for (const {parts} of shells ?? []) geometry(parts);
   // The cached strips support future placements. Copy only on a terrain
   // change and keep the worker's buffers attached when posting the result.
+  const frays=new Map<string,Paint>();
   for (const {parts} of verges ?? []) for (const {material} of parts) {
+    if (material.fringe) {
+      if (!sentSheets.has(material.texture!)) frays.set(material.texture!,material);
+      continue;
+    }
     request(material.texture);
     request(material.normalMap);
   }
@@ -123,6 +131,11 @@ async function generate({on,opened,surface,settings,memoryGb,design,sculpt}:Terr
     });
     scans[name]=bitmap;
     transfer.push(bitmap);
+  }));
+  await Promise.all([...frays].map(async ([name,{source,fringe}])=>{
+    const {data,width,height}=await frayedSheet(kit.sheets[source!],fringe!);
+    transfer.push(scans[name]=await createImageBitmap(new ImageData(data,width,height),{premultiplyAlpha:"none"}));
+    sentSheets.add(name);
   }));
   for (const key of Object.keys(models)) sentModels.add(key);
   for (const key of needed) sentSheets.add(key);
