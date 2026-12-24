@@ -1,4 +1,4 @@
-import {dimensions,gates,worlds,type SongDesign} from "../designCatalog";
+import {dimensions,gates} from "../designCatalog";
 import {roadAt,type Course,type Frame} from "./designCourse";
 import type {Shell} from "./designShells";
 import rules from "./songRules.json";
@@ -6,8 +6,8 @@ import type {Paint} from "./model";
 
 /** Give the driver 16 m ahead of the line to see the lights, like songjet. Short stages keep
  * their start and finish apart. This moves the board only, leaving the timing gates in place. Pure. */
-export function gateSites({start,finish,open,guide,gates,tunnel}:Course) {
-  if (!gates || finish-start<12) return [];
+export function gateSites({start,finish,open,guide,gate,tunnel}:Course) {
+  if (!gate || finish-start<12) return [];
   const first=start+Math.min(dimensions.gateLead,(finish-start)*.42);
   return (open ? [first,finish] : [first]).map((s,i)=>({f:roadAt(guide,s),finish:i===1}))
     // A gate is taller than the ceiling of a tunnel.
@@ -42,14 +42,15 @@ export function streetSpan(f:Frame,gate:string) {
 /** Reuse the sockets of the original timing assemblies. Each red lens is a distinct AC
  * material so the game can light it independently during a race start. Pure. */
 export function signs(course:Course):Shell[] {
-  const output:Shell[]=[],{world}=course;
-  const {gate}=worlds[world],alpine=gate==="alpine" || gate==="redwood",street=gate==="beco" || gate==="touge" || gate==="medina",teak=gate==="halong" || gate==="amalfi";
+  const output:Shell[]=[],{gate}=course;
+  if (!gate) return output;
+  const alpine=gate==="alpine" || gate==="redwood",street=gate==="beco" || gate==="touge" || gate==="medina",teak=gate==="halong" || gate==="amalfi";
   const norway=gate==="norway",redwood=gate==="redwood";
   for (const {f,finish} of gateSites(course)) {
-    const texture=finish ? "title_finish" : "title_start";
+    const name=finish ? "title_finish" : "title_start",texture=name+"_"+gate;
     if (gate==="grandprix") {
       // The title fits the original 7.8 m face. Both lenses in a pod share a single AC signal.
-      output.push(panel(f,"studio_"+texture,rectangle(3.9,6.14,7.70),.802,{name:texture,texture}));
+      output.push(panel(f,"studio_"+name,rectangle(3.9,6.14,7.70),.802,{name:texture,texture}));
       if (!finish) for (let i=0;i<6;i++) {
         const name="KS_START_LIGHT_"+i,points=[];
         for (const height of [5.39,4.73]) for (let j=0;j<24;j++) {
@@ -68,7 +69,7 @@ export function signs(course:Course):Shell[] {
       rectangle(4.355*jet,5.41,7.53);
     const depth=redwood ? finish ? .78 : .1 : alpine ? .064 : norway ? finish ? .56 : 1.63 : street ? 1.08 : teak ? .28 : .01;
     const emissive=alpine || street || teak || norway ? undefined : [1.32,1.32,1.48];
-    output.push(panel(f,"studio_"+texture,rect,depth,{name:texture,texture,emissive}));
+    output.push(panel(f,"studio_"+name,rect,depth,{name:texture,texture,emissive}));
     if (finish) continue;
     const step=alpine ? .36 : norway ? .72 : street ? .78*scale : teak ? .577 : .95*jet;
     const radius=alpine ? .13 : norway ? .26 : teak ? .23 : Math.min(.255,step*.33);
@@ -91,10 +92,11 @@ export function signs(course:Course):Shell[] {
   return output;
 }
 
-/** Draw the actual layout title in the Song world's lettering on an offline canvas. */
-export function board(key:string,world:SongDesign,title:string) {
-  const finish=key==="title_finish",banner=key==="title_stand";
-  const {gate}=worlds[world],{start,finish:end,colour:ground}=gates[gate];
+/** Draw the actual layout title in the lettering of its gate on an offline canvas. key: title_start or title_finish with the gate behind it, or
+ * title_stand for the banner of a grandstand. */
+export function board(key:string,title:string) {
+  const [,kind,gate="jet"]=key.split("_"),finish=kind==="finish",banner=kind==="stand";
+  const {start,finish:end,colour:ground}=gates[gate as keyof typeof gates];
   const neon=gate==="jet" && !banner;
   const h=banner ? 96 : neon ? 248 : 190;
   const g=new OffscreenCanvas(1024,h).getContext("2d")!;

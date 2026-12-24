@@ -13,7 +13,8 @@ import {SceneryControls} from "./SceneryControls";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
 import {worlds} from "../designCatalog";
 import {BrushControls} from "./brush/BrushControls";
-import {BOXES, closeCircuit, columnsOf, GAP, fitStart, gridOf, newPit, SLOTS, type Grid} from "./startPit";
+import {BOXES, closeCircuit, columnsOf, GAP, fitStart, gridOf, joinedPit, SLOTS, type Grid} from "./startPit";
+import {GATE_STYLES,PIT_STYLES,type Looks} from "./looks";
 import {useShortcuts} from "./useShortcuts";
 import {type Studio, type Tool} from "./useStudio";
 import styles from "./StudioPanel.module.css";
@@ -92,6 +93,33 @@ function FastDesignControls({model}:{model:Studio}) {
   </section>;
 }
 
+/** The styles of the gates and the pit buildings, each on its own. Where they stand is set in Layout, and Fast Design shows or hides them. */
+function LookControls({model}:{model:Studio}) {
+  const {plan,change}=model,{looks={},fastDesign:design,land,pit}=plan;
+  const hidden=(layer:"gates"|"pits")=>!!design && (!design.roadside || !!design.hidden?.includes(layer));
+  const own=!!land && !design, laid=pit!=="none" && !!(pit || design);
+  const pick=<K extends keyof Looks>(key:K,name:string,list:readonly (readonly [string,string])[],standard:string,off:boolean)=>{
+    const usual=list.find(([style])=>style===standard)![1];
+    return <label className={styles.row}><span className={styles.name}>{name}</span>
+      <select className={styles.look} value={looks[key] ?? ""} disabled={off} onChange={e=>{
+        const next={...looks,[key]:e.target.value || undefined} as Looks;
+        change({...plan,looks:next.gate || next.pit ? next : undefined});
+      }}>
+        <option value="">{(design ? "Design" : "Default")+" ("+usual+")"}</option>
+        {list.map(([style,label])=><option key={style} value={style}>{label}</option>)}
+        <option value="none">None</option>
+      </select></label>;
+  };
+  const recipe=worlds[design?.world ?? "grandprix"];
+  const note=own ? "This track keeps its own start and pits until you choose a design." : hidden("gates") || hidden("pits") ? "Some of it is switched off in Fast Design."
+    : !laid ? "This track has no pit lane. Add one in Layout under Start & pit." : "The style of the start and finish, and of the garages and the pit wall.";
+  return <Group title="Start & pit" label="Start & pit style">
+    {pick("gate","Gate",GATE_STYLES,recipe.gate,own || hidden("gates"))}
+    {pick("pit","Pit",PIT_STYLES,recipe.pit,own || !laid || hidden("pits"))}
+    <p className={styles.note+" "+styles.steady}>{note}</p>
+  </Group>;
+}
+
 function TerrainControls({model}:{model:Studio}) {
   const {plan,terrain,change}=model;
   const generated="enabled" in terrain;
@@ -167,7 +195,7 @@ function StartGroup({model}: {model:Studio}) {
   const {plan,road,tool,start,pit,change} = model, on = !!road.length, grid = gridOf(plan,road);
   const setGrid = (value:Partial<Grid>) => change(fitStart(plan,{...plan,grid:{...grid,...value}}));
   const choose = (side:typeof pitSides[number][0]) => {
-    change(fitStart(plan,side==="auto" ? {...plan,pit:undefined} : side==="none" ? {...plan,pit:"none"} : {...plan,pit:pit ? {...pit,side} : newPit(side)}));
+    change(fitStart(plan,side==="auto" ? {...plan,pit:undefined} : side==="none" ? {...plan,pit:"none"} : pit ? {...plan,pit:{...pit,side}} : joinedPit(plan,side)));
   };
   const problem = start?.problems[0], step = "Click where the start line should be. Grid and pits come with it.";
   const note = model.pen ? "Click to draw the pit "+model.pen+" point by point. Click the road to connect it." : tool==="start" ? on ? "Click the road where the start line should be." : step : problem?.text ??
@@ -270,7 +298,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+workspace}
       aria-labelledby={"studio-tab-"+workspace}>
     <TrackGenerator model={model}/>
-    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><BrushControls model={model}/><TerrainControls model={model}/></> : <>
+    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><BrushControls model={model}/><LookControls model={model}/><TerrainControls model={model}/></> : <>
     <TrackGroup model={model}/>
     <StartGroup model={model}/>
     <Tools model={model}/>

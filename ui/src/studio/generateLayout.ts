@@ -4,6 +4,7 @@ import {angle, distance, minus, mix, mul, plus, project, right, sectionAt, unit,
 import {blank, trace, type Knot, type Layout, type Structure} from "./layout";
 import {profile, setLevel} from "./profile";
 import {placementRandom} from "./scenerySites";
+import {GRID, joinedPit, startRoom, startShape} from "./startPit";
 
 export interface GeneratorOptions {
   closed:boolean;
@@ -140,25 +141,28 @@ function route(n:number,roll:Roll,roughness:number) {
   return points;
 }
 
-// A six-car grid, 12 m to the pit entry, the garage bays and both 63.6 m tapers fit
-// ahead of the first bend. A lap also needs room for the last car behind the line.
-const STRAIGHT=265, GRID=60;
+// The grid, the boxes beside the line and both ends of the pit lane fit on the start straight.
+const {behind:BEHIND,ahead:AHEAD}=startRoom(GRID);
+// A route has its whole start area on the first leg. The line of a lap divides the straight.
+const straightOf=(closed:boolean)=>closed ? AHEAD : BEHIND+AHEAD;
+/** Level road before the end: the grid of a lap, or the braking area of a route in metres. */
+const levelEnd=(closed:boolean)=>closed ? BEHIND : 60;
 
 /** Round each polygon vertex with a circle tangent to both legs. Leave some straight
  * between consecutive turns, then scale the exact arc lengths and straights together. */
 function round(points:Vec[],options:GeneratorOptions,roll:Roll) {
-  const {closed,length,width,style}=options, n=points.length;
+  const {closed,length,width,style}=options, n=points.length, straight=straightOf(closed);
   const prev=(i:number)=>points[(i+n-1)%n],next=(i:number)=>points[(i+1)%n];
   const rest=points.slice(1).reduce((sum,p,i)=>sum+(i+2<n || closed ? distance(p,next(i+1)) : 0),0);
   // Size the first leg separately on routes. The two end points of a lap share a straight.
   if(!closed) {
     // Allow half of the first bend's outgoing leg for the arc trimmed off the straight.
     const extra=distance(points[1],points[2])/2;
-    points[0]={x:1-(extra*length+rest*STRAIGHT)/(length-STRAIGHT),y:0};
+    points[0]={x:1-(extra*length+rest*straight)/(length-straight),y:0};
   }
   const first=distance(points[0],points[1]);
   const metres=length/(rest+first);
-  const reserve=(STRAIGHT+(closed ? GRID : 0))/metres;
+  const reserve=(straight+(closed ? BEHIND : 0))/metres;
   if(closed && first<=reserve) return;
   // Keep the full road and both verges clear of non-neighbouring legs. The
   // deliberate crossing is in the middle of two long straights, away from vertices.
@@ -188,7 +192,7 @@ function round(points:Vec[],options:GeneratorOptions,roll:Roll) {
     // Begin partway along the straight, with the last bend ending behind the grid.
     const [entry,exit]=nodes.splice(0,2);
     nodes.push(entry,exit);
-    nodes.unshift({...exit,id:nodes.length+1,x:exit.x+GRID/metres});
+    nodes.unshift({...exit,id:nodes.length+1,x:exit.x+BEHIND/metres});
   } else put(points.at(-1)!);
   const plan:Layout={...blank(),name:(closed ? "Circuit " : "Route ")+options.seed,closed,width,nodes,nextId:nodes.length+1};
   const scale=length/trace(plan).length;
@@ -202,7 +206,7 @@ function round(points:Vec[],options:GeneratorOptions,roll:Roll) {
 function elevate(plan:Layout,{grade,hills=3,seed,climb}:GeneratorOptions) {
   if(!grade) return plan;
   const road=trace(plan),roll=placementRandom(seed+73);
-  const start=road.sections[0].length,end=road.length-GRID;
+  const start=road.sections[0].length,end=road.length-levelEnd(plan.closed);
   // An uphill route changes gradient about once per half kilometre.
   const count=climb && !plan.closed ? 2*Math.round(road.length/1000) : 2*hills;
   for(let k=0;k<=count;k++){
@@ -235,7 +239,7 @@ function separate(plan:Layout,road:Route,pass:Crossing,kind:Structure,options:Ge
     const part=road.sections[p.section];
     if(plan.nodes[p.section].curve.kind!=="line" || Math.min(p.s-part.s,part.s+part.length-p.s)<reach+1) return;
   }
-  const start=road.sections[0].length,end=road.length-GRID;
+  const start=road.sections[0].length,end=road.length-levelEnd(plan.closed);
   const a=first.s-reach,b=first.s+reach,c=second.s-reach,d=second.s+reach;
   const slope=grade/150,run=gap/slope;
   if(a<=start || c-b<run || end-d<(uphill ? 0 : run)) return;
@@ -269,6 +273,17 @@ function separate(plan:Layout,road:Route,pass:Crossing,kind:Structure,options:Ge
   return bridgeOver(plan,span,road,kind)?.plan;
 }
 
+/** Lay the grid and the pits of a new track as its author would, so that everything stays editable. They stand on the right, or on the left where
+ * another part of the road comes too close. Null where neither side has room. Pure. */
+function equip(plan:Layout) {
+  const ready:Layout={...plan,grid:plan.closed ? GRID : {...GRID,laid:true}},road=trace(ready),height=profile(ready,road);
+  for(const side of ["right","left"] as const){
+    const made=joinedPit(ready,side);
+    if(!startShape(made,road,height)!.problems.length) return made;
+  }
+  return null;
+}
+
 /** Make a new drawing in metres from the requested road and variation. Pure. */
 export function generateLayout(options:GeneratorOptions):Layout {
   const roll=placementRandom(options.seed),n=cornerCount(options);
@@ -282,10 +297,14 @@ export function generateLayout(options:GeneratorOptions):Layout {
     if(!plan) continue;
     const road=trace(plan);
     const passes=crossings(ribbon(plan,road,profile(plan,road)));
-    if(!crossing && !passes.length) return elevate(plan,options);
+    if(!crossing && !passes.length){
+      const made=equip(elevate(plan,options));
+      if(made) return made;
+    }
     if(crossing && passes.length===1){
       const built=separate(plan,road,passes[0],crossing,options);
-      if(built) return built;
+      const made=built && equip(built);
+      if(made) return made;
     }
   }
   // With no room for both ramps, retry the same variation without a crossing.
@@ -293,8 +312,8 @@ export function generateLayout(options:GeneratorOptions):Layout {
   for(let attempt=0;attempt<80;attempt++){
     const roughness=Math.max(.15,1-attempt/60);
     const points=(options.closed ? circuit : route)(n,roll,roughness);
-    const plan=round(points,options,roll);
-    if(plan) return elevate(plan,options);
+    const plan=round(points,options,roll),made=plan && equip(elevate(plan,options));
+    if(made) return made;
   }
   // Dense grids can reject every irregular outline. Equal angles around the remaining
   // circle keep all 40 bends above four degrees and leave a long chord for the grid.
@@ -304,5 +323,6 @@ export function generateLayout(options:GeneratorOptions):Layout {
     return {x:Math.sin(a),y:Math.cos(a)};
   });
   const points=options.closed ? regular : route(n,()=>.5,0);
-  return elevate(round(points,options,roll)!,options);
+  const plan=elevate(round(points,options,roll)!,options);
+  return equip(plan) ?? plan;
 }

@@ -165,7 +165,7 @@ test("files and AC carry strokes", () => {
   const [a, b] = plan.strokes! as [object, FreeStroke];
   for (const bad of [{...a, side: "top"}, {...a, width: 0}, {...a, fill: "ice"}, {...a, layer: "toString"}, {...a, from: {node: 99, t: 0}}, {...b, spots: []}, {...b, erase: 1},
     {...b, spots: [{...b.spots[0], off: Infinity}]}]) expect(() => validate({...plan, strokes: [bad]} as Layout)).toThrow(/valid Track Studio/);
-  expect(trackScene(plan, {models: {}, sheets: {}}, 2, "ac").meshes.map(m => [m.name, m.surface])).toContainEqual(["painted_gravel", "gravel"]);
+  expect(trackScene({...plan, looks: {gate: "none"}}, {models: {}, sheets: {}}, 2, "ac").meshes.map(m => [m.name, m.surface])).toContainEqual(["painted_gravel", "gravel"]);
 });
 
 const bank: ModelSizes = {};

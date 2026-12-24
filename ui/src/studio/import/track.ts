@@ -510,14 +510,14 @@ export class ImportedTrack {
   *following(course:Course):Slices<Set<ImportedMesh>|null> {
     const turn=++this.turn, changed=this.unseen, stale=()=>turn!==this.turn;
     if (!this.owns(course.plan)) { this.rows=this.built=null; return null; }
-    const {frame}=this, surface=ribbon(course.plan,course.road,course.elevation), {fastDesign}=course.plan;
+    const {frame}=this, surface=ribbon(course.plan,course.road,course.elevation), {fastDesign,looks}=course.plan;
     if (this.built && sameRoad(this.built,{course,surface},frame)) return new Set();
     yield;
     if (stale()) return null;
     this.built=null;
     const rows=this.rows=moved(frame,course);
     const was=comparison(frame,this.opened,course), line=timingOf({points:this.kn5.points,frame,find:this.find},course);
-    const guide:RoadGuide=line ? {...surface,line} : surface, works=worksOf(guide,was,this.structures,this.lays && !generatedTerrain(fastDesign) ? fastDesign : undefined);
+    const guide:RoadGuide={...surface,...line && {line},looks}, works=worksOf(guide,was,this.structures,this.lays && !generatedTerrain(fastDesign) ? fastDesign : undefined);
     yield;
     if (stale()) return null;
     const {side:{verges,course:design},bare,kept,piece}=works, from=origins(frame,course), gates=this.gates=this.regated(course,surface,design);
@@ -740,8 +740,8 @@ export class ImportedTrack {
 
   /** What the design of the drawing needs to know about the land, after follow. Null without one. */
   private dressing(plan:Layout):Dressing|null {
-    const design=generatedTerrain(plan.fastDesign) ? undefined : plan.fastDesign, {width}=terrainFor(plan), {parts,length,paint,line}=this.guide;
-    return design && this.lays ? {design,guide:{parts,length,paint,line},width,opened:this.surroundings(width)} : null;
+    const design=generatedTerrain(plan.fastDesign) ? undefined : plan.fastDesign, {width}=terrainFor(plan), {parts,length,paint,line,looks}=this.guide;
+    return design && this.lays ? {design,guide:{parts,length,paint,line,looks},width,opened:this.surroundings(width)} : null;
   }
 
   private get signals() { return this.meshes.some(m=>SIGNAL.test(m.source.name)); }

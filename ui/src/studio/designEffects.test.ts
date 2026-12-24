@@ -46,7 +46,7 @@ test("the Desert pump rod meets the eccentric and walking beam throughout the cy
 });
 
 test("Blender keeps the pump rod within one millimetre of its bearing between keyframes",async ()=>{
-  const scene=trackScene(add(blank(),[{x:0,y:0},{x:120,y:0}]),{sheets:{},models:{}},2);
+  const scene=trackScene(add({...blank(),looks:{gate:"none",pit:"none"}},[{x:0,y:0},{x:120,y:0}]),{sheets:{},models:{}},2);
   const matrices=Float32Array.from({length:16},(_,i)=>i%5===0 ? 1 : 0);
   scene.meshes.push({name:"wasteland:link",parts:scene.meshes[0].parts,matrices});
   const data=await glb(scene,new Map()).arrayBuffer(),n=new DataView(data).getUint32(12,true);
@@ -62,7 +62,7 @@ test("Blender keeps the pump rod within one millimetre of its bearing between ke
 });
 
 test("AC visibility cells and Blender keep linked meshes and the same motion and lights",async ()=>{
-  const scene=trackScene(add(blank(),[{x:0,y:0},{x:120,y:0}]),{sheets:{},models:{}},2);
+  const scene=trackScene(add({...blank(),looks:{gate:"none",pit:"none"}},[{x:0,y:0},{x:120,y:0}]),{sheets:{},models:{}},2);
   const matrices=Float32Array.from({length:32},(_,i)=>i%16%5===0 ? 1 : 0);
   const cells=[{start:0,count:2,x:0,h:0,z:0,radius:20,extent:12}];
   const models=["fan:spinner","sodium"].map(name=>({name,parts:scene.meshes[0].parts,matrices,cells}));

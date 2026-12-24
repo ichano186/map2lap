@@ -154,7 +154,7 @@ for (const label of SONG_DESIGNS) test(label+" keeps its ground, rails and struc
 });
 
 test("every concrete face looks outwards, and the export carries the bridge with its own collision", () => {
-  const scene = trackScene({...setStructure(line, 1, "bridge"), terrain: flat}, {models: {}, sheets: {}}, 2);
+  const scene = trackScene({...setStructure(line, 1, "bridge"), terrain: flat, looks: {gate: "none"}}, {models: {}, sheets: {}}, 2);
   const mesh = (name: string) => scene.meshes.find(m => m.name === name)!;
   // The bridge runs from x=100 to 200 along z=0. A closed body has a positive volume only while its faces look outwards.
   const volume = ({position: p, indices: t}: Part) => {

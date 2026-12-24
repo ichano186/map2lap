@@ -466,7 +466,7 @@ test("the first click lays the start area, and the pits report loose ends until 
   await expect(button(page,/problem/)).toHaveCount(0);
   const {pit,grid}=await saved(page);
   expect(pit).toMatchObject({side:"right",entry:{},exit:{on:{}}});
-  expect(grid).toMatchObject({slots:6,gap:16});
+  expect(grid).toMatchObject({slots:20,gap:16});
   await button(start,"None").click();
   await expect(page.getByTestId("studio-pit")).toHaveCount(0);
 });
@@ -1698,8 +1698,8 @@ for (const generate of [false,true]) test(
   expect(files[root+"/extension/map2lap_studio.kn5"].length).toBeGreaterThan(10000);
   expect(new TextDecoder().decode(files[root+"/data/startinglights.ini"])).toContain("EMISSIVE=255,0,0,255");
   for (let i=0;i<6;i++) expect(model.includes("KS_START_LIGHT_"+i)).toBe(true);
-  expect(model.includes("studio_title_start.png")).toBe(true);
-  expect(model.includes("studio_title_finish.png")).toBe(false);
+  expect(model.includes("studio_title_start_alpine.png")).toBe(true);
+  expect(model.includes("studio_title_finish")).toBe(false);
   expect(files[root+"/extension/map2lap_alpine_sky.jpg"].length).toBeGreaterThan(10000);
   expect(new TextDecoder().decode(files[root+"/extension/ext_config.ini"])).toContain("SCRIPT=map2lap_alpinesky.lua");
   expect(files[root+"/extension/map2lap_moon.lua"]).toBeUndefined();
@@ -1933,6 +1933,61 @@ test("generate a track offline, preview without changing the draft and undo a re
   await button(page,"Redo").click();
   expect(await saved(page)).toEqual(route);
   await expect(page.getByRole("region",{name:"Fast Design"})).toBeVisible();
+});
+
+test("the pits of a generated track are edited like drawn ones",async ({page})=>{
+  await open(page);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Generate layout").click();
+  await button(page,"Create track").click();
+  await page.getByRole("tab",{name:"Layout",exact:true}).click();
+  const start=page.getByRole("region",{name:"Start & pit"}), boxes=start.getByLabel("Pit boxes",{exact:true});
+  await expect(start.getByLabel("Grid places",{exact:true})).toHaveValue("20");
+  await expect(boxes).toHaveValue("20");
+  expect((await saved(page)).pit).toMatchObject({side:"right",entry:{on:{}},exit:{on:{}}});
+  await expect(button(page,/problem/)).toHaveCount(0);
+  await boxes.fill("24");
+  await boxes.press("Enter");
+  expect((await saved(page)).pit).toMatchObject({count:24});
+  await expect(button(page,/problem/)).toHaveCount(0);
+  // From the pits of the design back to own ones, which are on the road at once.
+  await button(start,"Auto").click();
+  await expect(boxes).toBeDisabled();
+  await button(start,"Left").click();
+  expect((await saved(page)).pit).toMatchObject({side:"left",entry:{on:{}},exit:{on:{}}});
+});
+
+test("Design changes the style of the gate and of the pits, each on its own",async ({page})=>{
+  await open(page);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Generate layout").click();
+  await button(page,"Create track").click();
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  const canvas=page.getByTestId("studio-preview").locator("canvas"), styles=page.getByRole("region",{name:"Start & pit style"});
+  const gate=styles.getByRole("combobox",{name:"Gate"}), pit=styles.getByRole("combobox",{name:"Pit"});
+  // Without a design the track has the start and the pits of Grand Prix.
+  await expect(gate.locator("option:checked")).toHaveText("Default (Grand Prix)");
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  await expect.poll(async ()=>Number(await canvas.getAttribute("data-instances"))).toBeGreaterThan(20);
+  await gate.selectOption("Alpine");
+  await pit.selectOption("Norway");
+  expect((await saved(page)).looks).toEqual({gate:"alpine",pit:"norway"});
+  await pit.selectOption("None");
+  await gate.selectOption("None");
+  await expect.poll(async ()=>Number(await canvas.getAttribute("data-instances"))).toBe(0);
+  await button(page,/^Undo/).click();
+  expect((await saved(page)).looks).toEqual({gate:"alpine",pit:"none"});
+  await gate.selectOption("Default (Grand Prix)");
+  await pit.selectOption("Default (Grand Prix)");
+  expect((await saved(page)).looks).toBeUndefined();
+  // A design brings its own styles, and its switches turn the choice off.
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Choose design").click();
+  await page.getByRole("dialog",{name:"Fast Design"}).getByRole("button",{name:"Norway"}).click();
+  await page.getByRole("switch",{name:"Gates & signs"}).click();
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await expect(gate).toBeDisabled();
+  await expect(pit.locator("option:checked")).toHaveText("Design (Norway)");
 });
 
 test("the generator creates the chosen Fast Design and the road in one edit",async ({page})=>{

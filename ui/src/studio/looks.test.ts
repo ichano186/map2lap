@@ -1,0 +1,94 @@
+import {expect, test} from "bun:test";
+import {gates, pits, worldIds, worlds} from "../designCatalog";
+import {courseSurface} from "./courseSurface";
+import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
+import {DEFAULT_TERRAIN} from "./landscape";
+import {blank, trace, add, type Layout} from "./layout";
+import {GATE_STYLES, PIT_STYLES, type Looks} from "./looks";
+import type {Kit} from "./model";
+import {profile} from "./profile";
+import {validate} from "./project";
+import {worldModels} from "./sceneryCatalog";
+import {joinedPit} from "./startPit";
+import {shapeTerrain, terrainSites} from "./terrain";
+import {trackScene} from "./export/scene";
+
+const models: Kit["models"] = {};
+for (const world of worldIds) for (const key of worldModels(world)) models[key] = {size: [4, 3, 2], bottom: 0, parts: [], origin: [0, 0, 0]};
+const kit = {models, sheets: {}};
+/** A straight route of 900 m with a grid and pits of its own. */
+const drawn = (): Layout => { const plan = {...add(blank(), [{x: 0, y: 0}, {x: 900, y: 0}]), grid: {slots: 6, gap: 16}}; return joinedPit(plan, "right"); };
+const design = (world: FastDesign["world"], more: Partial<FastDesign> = {}): FastDesign => ({...DEFAULT_DESIGN, world, density: 0, ...more});
+const scene = (plan: Layout) => trackScene(plan, kit, 2);
+const names = (plan: Layout) => scene(plan).meshes.map(m => m.name);
+const dressed = (looks?: Looks, fastDesign?: FastDesign) => names({...drawn(), ...looks && {looks}, ...fastDesign && {fastDesign}});
+
+test("a track without a design gets the Grand Prix start, finish and pits, and nothing else of that world", () => {
+  const all = dressed(), placed = scene(drawn()).meshes.filter(m => m.matrices).map(m => m.name);
+  for (const key of ["grandprix_gate:startbeam", "grandprix_gate:finishbeam", pits.grandprix.garage, pits.grandprix.wall, "KS_START_LIGHT_0"]) expect(all).toContain(key);
+  expect(placed.filter(key => !/^grandprix_(gate|pit)/.test(key))).toEqual([]);
+  // Without pits of its own there is no ground for garages.
+  const bare = names({...drawn(), pit: undefined});
+  expect(bare).toContain("grandprix_gate:startbeam");
+  expect(bare.some(key => /pit/i.test(key))).toBe(false);
+});
+
+test("the land of a track without a design stays as it was", () => {
+  const plan = drawn(), road = trace(plan), surface = courseSurface(plan, road, profile(plan, road)), settings = {...DEFAULT_TERRAIN, form: "hills" as const};
+  const land = (guide: typeof surface) => { const sites = terrainSites(guide, 80), {positions, triangles, verges} = shapeTerrain(sites, settings); return {positions, triangles, verges, sockets: sites.sockets}; };
+  expect(land(surface)).toEqual(land({...surface, drawn: undefined}));
+});
+
+test("the gate and the pits each take the chosen style, on any design and without one", () => {
+  for (const own of [undefined, design("norway")]) {
+    const all = dressed({gate: "alpine", pit: "redwood"}, own);
+    for (const key of ["alpine_gate:tower", pits.redwood.garage, pits.redwood.wall]) expect(all).toContain(key);
+    expect(all.some(key => /^(norway|grandprix)_(gate|pit)/.test(key))).toBe(false);
+  }
+  // Only one of them is chosen, so the other one still follows the design.
+  const half = dressed({gate: "touge"}, design("norway"));
+  expect(half).toContain("touge:gatespan");
+  expect(half).toContain(pits.norway.garage);
+});
+
+test("every style fits a track with and without a design", () => {
+  for (const [gate] of GATE_STYLES) expect(dressed({gate}).some(key => (gates[gate].models as string[]).includes(key)), gate).toBe(true);
+  for (const [pit] of PIT_STYLES) expect(dressed({pit}, design("alpine")), pit).toContain(pits[pit].garage);
+  expect(GATE_STYLES.map(([key]) => key).sort()).toEqual((Object.keys(gates) as (keyof typeof gates)[]).sort());
+  expect(PIT_STYLES.map(([key]) => key).sort()).toEqual(Object.keys(pits).sort() as never);
+});
+
+test("none leaves the gate or the buildings out and keeps the asphalt of the pits", () => {
+  for (const own of [undefined, design("grandprix")]) {
+    const all = dressed({gate: "none", pit: "none"}, own);
+    expect(all.some(key => /^grandprix_(gate|pit)|^KS_START/.test(key))).toBe(false);
+    expect(all).toContain("Pit lane");
+  }
+});
+
+test("the switches of the design still hide a chosen style", () => {
+  const all = dressed({gate: "alpine", pit: "alpine"}, design("norway", {hidden: ["gates", "pits"]}));
+  expect(all.some(key => /^alpine_(gate|pit)/.test(key))).toBe(false);
+  expect(dressed({gate: "alpine"}, design("norway", {roadside: false})).some(key => key.startsWith("alpine_gate"))).toBe(false);
+});
+
+test("the board shows the words of its own gate, and the pit wall of the chosen style holds the cars", () => {
+  const made = scene({...drawn(), looks: {gate: "amalfi", pit: "norway"}, fastDesign: design("grandprix")});
+  expect(made.meshes.flatMap(m => m.parts.map(p => p.material.texture)).filter(key => key?.startsWith("title_"))).toEqual(["title_start_amalfi", "title_finish_amalfi"]);
+  expect(made.meshes.find(m => m.name === pits.norway.wall)!.barrier).toBe(true);
+  expect(made.meshes.find(m => m.name === pits.norway.garage)!.barrier).toBe(false);
+});
+
+test("an opened track keeps its own start and pits until it gets a design", () => {
+  const plan: Layout = {...drawn(), land: {track: "ks_x", road: "10/ab"}, looks: {gate: "alpine"}}, road = trace(plan);
+  const guide = courseSurface(plan, road, profile(plan, road));
+  expect(terrainSites(guide, 80).facilities).toBeUndefined();
+  expect(terrainSites(guide, 80, design("norway")).facilities!.gate).toBe("alpine");
+});
+
+test("only known styles are read from a file", () => {
+  const plan: Layout = {...drawn(), looks: {gate: "touge", pit: "none"}};
+  expect(validate(plan)).toBe(plan);
+  for (const looks of [{gate: "neon"}, {pit: 3}, [], null, {gate: "toString"}]) expect(() => validate({...plan, looks})).toThrow();
+  expect(worlds.city.gate).toBe("jet");
+});

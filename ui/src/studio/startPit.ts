@@ -8,7 +8,7 @@ import {angle, clamp, curveAt, distance, dot, minus, mul, nearest, norm, plus, p
 import {cut} from "./cut";
 import type {Side} from "./edges";
 import {add, crossSection, isLap, movePoint, remove, reversed, setClosed, setStart, split, STRUCTURES, trace, type Deck, type Layout, type Structure, type TrackShape} from "./layout";
-import type {Elevation} from "./profile";
+import {profile, type Elevation} from "./profile";
 import {CLEAR, type GridGuide} from "./road";
 
 /** Starting places: how many, metres from one row to the next, how many side by side, and on a route the point with the start line. A lap has
@@ -25,7 +25,7 @@ export type PitEnd = "entry" | "exit";
 export type PitPart = "boxes" | PitEnd | `${PitEnd}/${number}`;
 
 export const SLOTS = [1, 32] as const, GAP = [6, 40] as const, COLUMNS = [1, 4] as const, BOXES = [1, 32] as const, MAX_VIA = 32;
-export const GRID: Grid = {slots: 6, gap: 16};
+export const GRID: Grid = {slots: 20, gap: 16};
 /** A car and some air beside it, in metres. */
 const ABREAST = 2.6;
 export const columnsOf = ({columns = 2}: Grid) => columns;
@@ -349,6 +349,32 @@ function steeper(top: Key, other: Key, grade: number, natural: (s: number) => nu
 
 /** Pits that go along with the grid. Pure. */
 export const newPit = (side: Side): PitLane => ({side, entry: {}, exit: {}});
+
+/** Metres between the boxes and an end that is put on the road by itself, the best first. A long way leaves the road gently. */
+const JOINS = [2*LOOSE, 45, LOOSE, SWERVE+1];
+/** Metres of level, straight road that the pits beside the line and the grid need behind it and ahead of it, with a little to spare. Pure. */
+export function startRoom(grid: Grid) {
+  const reach = grid.slots*BAY/2+JOINS[0];
+  return {behind: Math.max(lengthOf(grid), reach)+5, ahead: reach+5};
+}
+/** Give a road that is there pits beside its start line, with their ends on the road. Nobody comes back to the pits of a route, so only a lap
+ * gets a way in. An end that finds no free place stays loose. Pure. */
+export function joinedPit(plan: Layout, side: Side): Layout {
+  const road = trace(plan), elevation = profile(plan, road), lap = isLap(plan), {length} = road, bare: Layout = {...plan, pit: newPit(side)};
+  const own = length ? boxesOf(bare, road, newPit(side)) : null;
+  if (!own) return bare;
+  return (lap ? ["entry", "exit"] as const : ["exit"] as const).reduce((value: Layout, name) => {
+    for (const off of JOINS) {
+      const s = own.centre+(name === "entry" ? -1 : 1)*(own.count*BAY/2+off);
+      if (lap ? own.count*BAY+2*off > length : s < 0 || s > length) continue;
+      const {i, t} = sectionAt(road, lap ? (s%length+length)%length : s);
+      if (plan.nodes[i].gap) continue;
+      const next = withEnd(value, name, {on: {node: plan.nodes[i].id, t}});
+      if (!startShape(next, road, elevation)!.problems.some(p => p.kind === "order" || p.kind === "room")) return next;
+    }
+    return value;
+  }, bare);
+}
 
 /** Metres of road that a start area has ahead of its line: past the boxes, and on to where their exit can join. Pure. */
 function aheadOf({pit, grid}: Layout) {

@@ -125,9 +125,9 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   useEffect(()=>{ scene.current?.landed(showTerrain); },[track,showTerrain]);
   useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);
   useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid,track]);
-  const {plan}=model, {nodes,levels,closed,fastDesign}=plan;
+  const {plan}=model, {nodes,levels,closed,fastDesign,looks}=plan;
   // Finished geometry moves with the road's own shape, a landform, and what a design cuts into the land. Its density or variation does not.
-  const cuts=!!fastDesign?.roadside && [fastDesign.world,...["pits","gates","tunnels"].filter(l=>fastDesign.hidden?.includes(l as DesignLayer))].join();
+  const cuts=!!fastDesign?.roadside && [fastDesign.world,looks?.gate,looks?.pit,...["pits","gates","tunnels"].filter(l=>fastDesign.hidden?.includes(l as DesignLayer))].join();
   const follow=useEffectEvent(()=>{ if (track) scene.current?.follow({plan,road,elevation}); });
   useEffect(()=>{ follow(); },[track,nodes,levels,closed,surface,plan.terrain,cuts]);
   useEffect(()=>{ if (track) scene.current?.dress(design ? {settings:terrain,memoryGb,design} : null); },[track,terrain,memoryGb,design]);

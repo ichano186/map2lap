@@ -107,10 +107,10 @@ export function useStudio(active: boolean,controls:Controls) {
   const road = useMemo(() => trace(shape), [shape]);
   const elevation = useMemo(() => profile(shape, road), [shape, road]);
   const heightScale = useMemo(()=>heightRange(elevation.extremes),[elevation]);
-  const {grid,pit}=plan, pits=pitOf(plan), pen=tool==="points" && penAt && pits && !pits[penAt].on ? penAt : null;
+  const {grid,pit,looks}=plan, pits=pitOf(plan), pen=tool==="points" && penAt && pits && !pits[penAt].on ? penAt : null;
   // An opened track has its own grid and pits on its land.
   const start = useMemo(() => shape.nodes.length && (!plan.land || grid || pit) ? startShape({...blank(),...shape,grid,pit},road,elevation) : null, [shape, road, elevation, grid, pit, plan.land]);
-  const surface = useMemo(() => courseSurface({...blank(),...shape,grid,pit,land:plan.land}, road, elevation, start), [shape, road, elevation, start, grid, pit, plan.land]);
+  const surface = useMemo(() => courseSurface({...blank(),...shape,grid,pit,looks,land:plan.land}, road, elevation, start), [shape, road, elevation, start, grid, pit, looks, plan.land]);
   const issues = useMemo(() => [...problems(shape, road, surface), ...start?.problems ?? []], [shape, road, surface, start]);
   const strips = useMemo(() => edgeStrips(surface, plan.fastDesign), [surface, plan.fastDesign]);
   // The finished land under the drawing, and the same as soon as it is read. A generated landscape takes its place.

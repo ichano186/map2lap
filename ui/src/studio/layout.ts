@@ -5,6 +5,7 @@ import {angle, biarc, clamp, curveAt, distance, handlePair, minus, mix, mul, nor
 import {mirrored, type Edges} from "./edges";
 import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
+import type {Looks} from "./looks";
 import type {Stroke} from "./brush/strokes";
 import type {Grid, PitLane} from "./startPit";
 
@@ -49,6 +50,7 @@ export interface Layout extends TrackShape {
   terrain?: TerrainSettings;
   land?: OpenedLand; // takes the place of the terrain
   fastDesign?: FastDesign;
+  looks?: Looks;
 }
 export const blank = (): Layout => ({version: 1, name: "Untitled track", closed: false, width: 10, nextId: 1, nodes: [], levels: []});
 /** A band has a shape of its own, so one or two points are enough for a lap with one. */

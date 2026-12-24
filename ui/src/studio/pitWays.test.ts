@@ -14,7 +14,7 @@ import {terrainSampler} from "./scenery";
 import {pitSurface, shapeTerrain, terrainSites} from "./terrain";
 
 const draw = (plan: Layout, name: "entry" | "exit", ...points: Vec[]) => points.reduce((value, p) => drawPit(value, trace(value), name, p, 4), plan);
-const begun = () => layStart(add(blank(), [{x: 0, y: 0}]), {x: 400, y: 0})!;
+const begun = () => layStart({...add(blank(), [{x: 0, y: 0}]), grid: {slots: 6, gap: 16}}, {x: 400, y: 0})!;
 const route = () => draw(begun(), "exit", {x: 140, y: 20}, {x: 220, y: 5});
 const lap = () => {
   const plan = closeCircuit(add(begun(), [{x: 520, y: 150}, {x: 400, y: 300}, {x: -200, y: 300}, {x: -320, y: 150}, {x: -200, y: 0}]));

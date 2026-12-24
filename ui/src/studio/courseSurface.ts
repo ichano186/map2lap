@@ -10,7 +10,8 @@ const RUNOUT = 4;
 /** The road of a layout with the start line and the pits that its author has placed. An opened track keeps its own on its finished land.
  * start: its start and pits where they are known already. Pure. */
 export function courseSurface(plan: Layout, road: Route, elevation: Elevation, start = startShape(plan, road, elevation)): ReturnType<typeof ribbon> & RoadGuide {
-  if (plan.land || !start) return ribbon(plan, road, elevation);
+  const looks = plan.looks && {looks: plan.looks};
+  if (plan.land || !start) return {...ribbon(plan, road, elevation), ...looks};
   const pits = plan.pit === undefined ? undefined : start.ground, line = plan.grid && !isLap(plan) ? {start: start.line, finish: road.length-RUNOUT} : undefined;
-  return {...ribbon(plan, road, elevation, start.stations), ...pits !== undefined && {pits}, ...line && {line}, ...plan.grid && {grid: start.grid}};
+  return {...ribbon(plan, road, elevation, start.stations), ...pits !== undefined && {pits}, ...line && {line}, ...plan.grid && {grid: start.grid}, ...looks, drawn: true};
 }

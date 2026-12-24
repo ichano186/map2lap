@@ -11,7 +11,7 @@ import {courseSurface} from "../courseSurface";
 import type {FastDesign} from "../fastDesign";
 import {openedGround} from "../import/placing";
 import type {Surroundings} from "../import/surroundings";
-import {previewCapacity, scenery, type Ground} from "../scenery";
+import {placedDesign, previewCapacity, scenery, type Ground} from "../scenery";
 import {packScenery, shadowField} from "../sceneryBatches";
 import {railModel} from "../sceneryCatalog";
 import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
@@ -62,7 +62,8 @@ function pitLane(sites:Sites,kit:Kit,tile?:RoadTile):Mesh[] {
 /** Everything that a design places on the ground, one mesh per model with all its places. Pure. */
 function placed(sites:Sites,land:Ground,design:FastDesign|undefined,kit:Kit,memoryGb:number,format:Format) {
   const skin=design && kit.ground?.[design.world], tile=design && kit.roads?.[design.world];
-  const items=design ? scenery(sites,land,design,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [];
+  const own=placedDesign(sites,design), wall=sites.facilities?.kit?.wall;
+  const items=own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [];
   const {batches,count}=packScenery(items,kit.models), guards=format==="ac" ? items.filter(p=>p.guard) : [];
   const meshes=batches.map(({key,matrices,cells}):Mesh=>{
     const parts=modelParts(kit,key,format);
@@ -76,7 +77,7 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,kit:Kit,memo
     }
     const model=kit.models[key];
     const windows=model?.windows && model.origin ? {id:model.windows.id,origin:model.origin} : undefined;
-    return {name:key || "Foundation",matrices,cells,parts,windows,barrier:!!design && railModel(key,design.world)};
+    return {name:key || "Foundation",matrices,cells,parts,windows,barrier:key===wall || !!design && railModel(key,design.world)};
   });
   return {items,meshes,count,guardKeys:new Set(guards.map(p=>p.key)),guardLinks:guards.map(p=>p.guard!)};
 }
@@ -84,9 +85,9 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,kit:Kit,memo
 /** What the design of a drawing adds to the finished land of an opened track: its models with their places, what is fitted to the road, and the
  * pit lane. Its ground, asphalt, sky and weather are the track's own. guide: the edited road with its timing lines. Pure. */
 export function dressScene({design,guide,width,opened}:Dressing,kit:Kit,memoryGb:number,format:Format="ac") {
-  const sites=terrainSites(guide,width,design), {course}=sites, tile=kit.roads?.[design.world];
+  const sites=terrainSites(guide,width,design), tile=kit.roads?.[design.world];
   const {meshes,...rest}=placed(sites,openedGround(sites,opened),design,kit,memoryGb,format);
-  return {...rest,meshes:[...pitLane(sites,kit,tile),...fitted(course,kit.shells),...meshes]};
+  return {...rest,meshes:[...pitLane(sites,kit,tile),...fitted(sites.facilities,kit.shells),...meshes]};
 }
 export interface Dressing {design:FastDesign; guide:RoadGuide; width:number; opened:Surroundings}
 
@@ -124,7 +125,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
       material.texture=material.name;
     }
   }
-  meshes.push(...visible,...fitted(course,kit.shells),...models);
+  meshes.push(...visible,...fitted(sites.facilities,kit.shells),...models);
   return {meshes,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
     bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};
 }

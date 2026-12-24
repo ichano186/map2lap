@@ -9,6 +9,7 @@ import {GRADE} from "./grades";
 import {DESIGN_LIMITS,LAYER_NAMES,SCENERY_NAMES} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {validStrokes} from "./brush/strokes";
+import {validLooks} from "./looks";
 import {validGrid, validPit} from "./startPit";
 
 export const STORAGE_KEY = "map2lap.studio.layout.v1";
@@ -93,6 +94,7 @@ export function validate(value: unknown): Layout {
   if (design !== undefined && (!design || !SONG_DESIGNS.some(label=>designKey(label)===design.world) ||
       !Number.isInteger(design.seed) || !valid(design.seed,...DESIGN_LIMITS.seed) ||
       !valid(design.density,...DESIGN_LIMITS.density) || typeof design.roadside!=="boolean")) throw invalid;
+  if (plan.looks !== undefined && !validLooks(plan.looks)) throw invalid;
   const overrides=design?.layerDensity;
   if (overrides!==undefined && (!overrides || typeof overrides!=="object" || Array.isArray(overrides) ||
       !Object.entries(overrides).every(([key,v])=>Object.hasOwn(SCENERY_NAMES,key) && valid(v,...DESIGN_LIMITS.density)))) throw invalid;

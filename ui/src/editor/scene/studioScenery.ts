@@ -3,7 +3,6 @@ import {animate,effect,socketPoint,type Effect,type Light} from "../../studio/de
 import type {InstanceBatch,SceneryPacket} from "../../studio/sceneryBatches";
 import type {DesignLayer} from "../../studio/fastDesign";
 import type {ModelBank,Part} from "../../studio/model";
-import type {SongDesign} from "../../musicSettings";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import {CACHE_PIXELS,studioAtlas,worthCaching} from "./studioAtlas";
 import {partGeometry,studioMaterials} from "./studioMaterials";
@@ -68,13 +67,13 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
     lights.length=bulbs.length=0;
     group.clear();
   };
-  function reset(world?:SongDesign) {
+  function reset() {
     clear();
     for (const {geometry} of assets.values()) geometry.dispose();
     assets.clear();
     for (const atlas of atlases.values()) atlas.dispose();
     atlases.clear();
-    paints.reset(world);
+    paints.reset();
   }
   function instances(key:string,count:number,asset:Pick<THREE.Mesh,"geometry"|"material">=assets.get(key)!) {
     const {geometry,material}=asset;

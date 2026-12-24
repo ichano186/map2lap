@@ -61,6 +61,8 @@ export function pathOf(plan: TrackShape, road: Route, {spots}: FreeStroke): Vec[
 export function besideRoad(road: Route, p: Vec, closed: boolean, near?: number): {i: number; t: number; s: number; side: Side; off: number} | null {
   let best: {i: number; t: number; s: number; side: Side; off: number} | null = null;
   road.sections.forEach((part, i) => {
+    // The ways from any place of a section to its two ends are together no longer than the section, so a far one is known without a search.
+    if (best && (distance(p, part.samples[0])+distance(p, part.samples.at(-1)!)-part.length)/2 > best.off+.01) return;
     const t = nearest(part, p), s = station(part, t), apart = near === undefined ? 0 : Math.abs(s-near);
     if (near !== undefined && Math.min(apart, closed ? road.length-apart : Infinity) > 90) return;
     const at = point(part, t), off = distance(p, at);

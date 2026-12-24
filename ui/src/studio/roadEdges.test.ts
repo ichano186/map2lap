@@ -199,7 +199,7 @@ test("without a barrier the walls of City, Rio and Morocco open up", () => {
 });
 
 test("entered edges reach AC with the surface of their name and a wall for the barrier", () => {
-  const scene = trackScene(edged({surface: "grass", width: 8, kerb: true, barrier: true}, "right"), {models: {}, sheets: {}}, 2, "ac");
+  const scene = trackScene({...edged({surface: "grass", width: 8, kerb: true, barrier: true}, "right"), looks: {gate: "none"}}, {models: {}, sheets: {}}, 2, "ac");
   const found = Object.fromEntries(scene.meshes.slice(2).map(m => [m.name, m.surface ?? (m.collision ? "wall" : "none")]));
   expect(found).toMatchObject({grass_right: "grass", kerb_right: "kerb", barrier_right: "wall"});
 });

@@ -1,3 +1,4 @@
+import type {Looks} from "./looks";
 import {curveAt, dot, minus, mul, plus, right, sectionAt, unit, type Sample, type Route, type Vec} from "./curves";
 import {crossSection, isLap, type TrackShape} from "./layout";
 import type {Elevation} from "./profile";
@@ -84,6 +85,7 @@ export type Ribbon = ReturnType<typeof ribbon>;
 /** pits: what the author has placed, null where there shall be none. Without a value a design finds a place for them.
  * grid: how the cars stand behind the start line, where the author has said so.
  * line: where an opened track has its timing lines. A drawn road has them where its grid puts them. */
-export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]; line?: {start: number; finish: number}; pits?: PitGround | null; grid?: GridGuide};
+/** drawn: the road lies on land of its own, so its start and its pits get buildings without a design too. An opened track has those it was built with. */
+export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]; line?: {start: number; finish: number}; pits?: PitGround | null; grid?: GridGuide; looks?: Looks; drawn?: true};
 /** The starting places of the author: metres from the start line to the first car and from one place to the next, and how many stand side by side. */
 export interface GridGuide {slots: number; first: number; step: number; columns: number}

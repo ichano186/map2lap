@@ -11,7 +11,7 @@ const ALONG=.05;
 /** What was built last: its drawing and the road of it. */
 export interface Built {course:Course; surface:Ribbon}
 
-const settings=({course:{plan:{terrain,fastDesign}},surface:{paint}}:Built)=>JSON.stringify([terrain,fastDesign,paint]);
+const settings=({course:{plan:{terrain,fastDesign,looks}},surface:{paint}}:Built)=>JSON.stringify([terrain,fastDesign,looks,paint]);
 const placeOf=({x,y,left,right,h,rise}:Row)=>[x,y,h,rise,Math.hypot(right.x-left.x,right.y-left.y),left.x,left.y,right.x,right.y];
 
 /** Whether every row of a road lies on another one, with the same strips, bridges, tunnels and gaps there, and was the same place of the opened track. */

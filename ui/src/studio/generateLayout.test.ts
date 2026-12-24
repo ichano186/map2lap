@@ -1,4 +1,5 @@
 import {expect, test} from "bun:test";
+import {courseSurface} from "./courseSurface";
 import {designCourse} from "./designCourse";
 import {crossings} from "./bridges";
 import {cornerCount,generateLayout, type GeneratorOptions} from "./generateLayout";
@@ -8,6 +9,7 @@ import {trace} from "./layout";
 import {profile} from "./profile";
 import {decode} from "./project";
 import {ribbon} from "./road";
+import {startShape} from "./startPit";
 import {edgeField,roadBoundary} from "./terrainField";
 
 const base:GeneratorOptions={closed:true,length:4200,width:12,style:"balanced",grade:6,seed:42};
@@ -26,15 +28,22 @@ test("a variation is a reproducible editable layout, independent of elevation",(
 
 for (const closed of [true,false]) {
   const name=closed ? "circuit" : "route";
-  test(name+" has a level start, room for the pit and a usable height profile",()=>{
+  test(name+" has a level start with a grid and connected pits for twenty cars",()=>{
     const plan=generateLayout({...base,closed});
     const road=trace(plan),height=profile(plan,road);
-    const {guide,open,edges}=roadBoundary(ribbon(plan,road,height));
-    const course=designCourse(guide,open,edgeField(edges),"grandprix");
-    expect(course.pit?.slots).toBe(6);
-    expect(height.at(course.pit!.end).height).toBeCloseTo(0);
+    const start=startShape(plan,road,height)!;
+    expect(start.slots).toHaveLength(20);
+    expect(start.pit!.boxes).toHaveLength(20);
+    // The boxes stand beside the line, as those of a start area that was drawn.
+    const {yard}=start.ground!;
+    expect(yard.centre).toBeCloseTo(start.line);
+    for(const s of [yard.start,yard.end]) expect(height.at((s+road.length)%road.length).height).toBeCloseTo(0);
     expect(height.at(road.length).grade).toBeCloseTo(0);
     if(closed) expect(height.at(road.length).height).toBeCloseTo(0);
+    // A design takes over exactly these pits, and every car starts in its box.
+    const surface=courseSurface(plan,road,height),{guide,open,edges}=roadBoundary(surface);
+    expect(designCourse(guide,open,edgeField(edges),"grandprix",[],false,undefined,undefined,surface).pit).toEqual(yard);
+    expect(start.ground!.open).toBe(true);
     const bends=(style:GeneratorOptions["style"])=>generateLayout({...base,style,closed}).nodes.filter(n=>n.curve.kind==="arc").length;
     expect(bends("technical")).toBeGreaterThan(bends("fast"));
   });
@@ -46,7 +55,7 @@ for (const closed of [true,false]) {
         expect(plan.closed).toBe(closed);
         expect(plan.width).toBe(width);
         expect(road.length).toBeCloseTo(length,1);
-        expect(road.sections[0].length).toBeGreaterThanOrEqual(260);
+        expect(startShape(plan,road,height)!.problems).toEqual([]);
         expect(isSteep(height,base.grade)).toBe(false);
         expect(isSteep(height,base.grade*.9)).toBe(true);
         expect(troubles(plan)).toEqual([]);
@@ -116,8 +125,9 @@ test("crossing variants have a level span with clearance, an unobstructed start 
       expect(pass.missing).toBeLessThan(0);
       expect(height.at(pass.upper.s).grade).toBeCloseTo(0);
       expect(height.at(pass.lower.s).grade).toBeCloseTo(0);
-      expect(road.sections[0].length).toBeGreaterThanOrEqual(265);
-      expect(height.at(250).height).toBeCloseTo(0);
+      const start=startShape(plan,road,height)!;
+      expect(start.problems).toEqual([]);
+      expect(height.at(start.ground!.yard.end).height).toBeCloseTo(0);
       expect(road.length).toBeCloseTo(length,1);
       expect(plan.nodes.filter(n=>n.curve.kind==="arc")).toHaveLength(corners);
       expect(isSteep(height,grade)).toBe(false);

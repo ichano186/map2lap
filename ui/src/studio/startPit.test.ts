@@ -4,7 +4,7 @@ import {cut} from "./cut";
 import {add, blank, patch, reverse, setClosed, trace, type Layout} from "./layout";
 import {profile} from "./profile";
 import {validate} from "./project";
-import {addVia, bendWay, closeCircuit, drawPit, dropVia, fitStart, growStart, layStart, lineAt, movePit, newPit, pitOf, reanchorPit, setLine, setWay, startShape, type PitLane} from "./startPit";
+import {addVia, bendWay, closeCircuit, drawPit, dropVia, fitStart, growStart, layStart, joinedPit, lineAt, movePit, newPit, pitOf, reanchorPit, setLine, setWay, startShape, type PitLane} from "./startPit";
 
 const shapeOf = (plan: Layout) => { const road = trace(plan); return startShape(plan, road, profile(plan, road))!; };
 const kinds = (plan: Layout) => shapeOf(plan).problems.map(p => p.kind);
@@ -12,7 +12,8 @@ const pit = (plan: Layout) => pitOf(plan) as PitLane;
 const drag = (plan: Layout, part: Parameters<typeof movePit>[2], p: Vec) => movePit(plan, trace(plan), part, p, 4, shapeOf(plan).pit);
 const draw = (plan: Layout, name: "entry" | "exit", ...points: Vec[]) => points.reduce((value, p) => drawPit(value, trace(value), name, p, 4), plan);
 /** A straight of 300 m along x with the line behind its grid, as the first two clicks lay it. */
-const begun = () => layStart(add(blank(), [{x: 0, y: 0}]), {x: 300, y: 0})!;
+const few = {slots: 6, gap: 16};
+const begun = () => layStart({...add(blank(), [{x: 0, y: 0}]), grid: few}, {x: 300, y: 0})!;
 const lap = () => closeCircuit(add(begun(), [{x: 420, y: 150}, {x: 300, y: 300}, {x: 0, y: 300}, {x: -120, y: 150}]));
 const joined = (plan: Layout) => drag(drag(plan, "entry", {x: -20, y: 5}), "exit", {x: 200, y: 5});
 
@@ -21,7 +22,8 @@ test("one click lays the start area with its line there, in one piece", () => {
   expect(plan.nodes).toHaveLength(2);
   expect(plan.nodes.map(p => p.y)).toEqual([40, 40]);
   shape.across.forEach(p => expect(p.x).toBeCloseTo(500));
-  expect(shape.slots).toHaveLength(6);
+  expect(shape.slots).toHaveLength(20);
+  expect(shape.pit!.boxes).toHaveLength(20);
   expect(kinds(plan)).toEqual(["exit"]);
   expect(validate(plan)).toBe(plan);
   // A road that is there keeps its start.
@@ -29,7 +31,7 @@ test("one click lays the start area with its line there, in one piece", () => {
 });
 
 test("the start area grows and shrinks with its grid and boxes, and its line stays", () => {
-  const plan = layStart(blank(), {x: 500, y: 0})!, on = (value: Layout) => shapeOf(value).across[0].x, more = fitStart(plan, {...plan, grid: {...plan.grid!, slots: 20}});
+  const plan = layStart({...blank(), grid: few}, {x: 500, y: 0})!, on = (value: Layout) => shapeOf(value).across[0].x, more = fitStart(plan, {...plan, grid: {...plan.grid!, slots: 20}});
   const boxes = fitStart(plan, {...plan, pit: {...pit(plan), count: 32}});
   for (const value of [more, boxes]) {
     expect(value.nodes).toHaveLength(2);
@@ -47,7 +49,7 @@ test("the start area grows and shrinks with its grid and boxes, and its line sta
 });
 
 test("a track with a start area keeps its line where it closes", () => {
-  const drawn = add(layStart(blank(), {x: 500, y: 0})!, [{x: 800, y: 200}, {x: 500, y: 400}, {x: 300, y: 200}]), closed = closeCircuit(drawn);
+  const drawn = add(layStart({...blank(), grid: few}, {x: 500, y: 0})!, [{x: 800, y: 200}, {x: 500, y: 400}, {x: 300, y: 200}]), closed = closeCircuit(drawn);
   expect(closed.nodes[0].x).toBeCloseTo(500);
   expect(closed.grid!.laid).toBeUndefined();
 });
@@ -65,8 +67,8 @@ test("the start straight of a lap grows with its grid and boxes, and the bends k
   expect(more.nodes[at(plan, 420, 150)]).toEqual(plan.nodes[at(plan, 420, 150)]);
   expect(validate(more)).toBe(more);
   // What fits changes nothing.
-  const few = {...plan, grid: {...plan.grid!, slots: 5}};
-  expect(fitStart(plan, few)).toBe(few);
+  const less = {...plan, grid: {...plan.grid!, slots: 5}};
+  expect(fitStart(plan, less)).toBe(less);
 });
 
 test("the ends of the pits make room for more boxes, on a lap and on a route", () => {
@@ -207,6 +209,26 @@ test("the line can be put on a finished road, on a lap and on a route", () => {
   // Too close to the beginning of a route the line waits for its grid.
   const early = setLine(route, 0, .05)!;
   expect(lineAt(early, trace(early))).toBe(48);
+});
+
+test("pits for a road that is there come connected, on both sides and on a lap and a route", () => {
+  const points = [{x: 0, y: 0}, {x: 500, y: 0}, {x: 700, y: 300}, {x: 500, y: 600}, {x: 0, y: 600}, {x: -400, y: 600}, {x: -600, y: 300}, {x: -400, y: 0}];
+  const straight = (plan: Layout): Layout => ({...plan, nodes: plan.nodes.map((p, i) => i === 0 || i === 7 ? {...p, curve: {kind: "line"}} : p)});
+  const route = straight(add(blank(), points)), ring = setClosed(route, true);
+  for (const plan of [route, ring]) for (const side of ["left", "right"] as const) {
+    const made = joinedPit(plan, side), {ends} = shapeOf(made).pit!;
+    expect(pit(made).side).toBe(side);
+    expect(kinds(made)).toEqual([]);
+    expect(ends.exit.on).toBe(true);
+    // Nobody comes back to the pits of a route.
+    expect(ends.entry.on).toBe(plan.closed);
+    expect(validate(made)).toBe(made);
+  }
+});
+
+test("pits that find no room on the road ahead keep a loose end", () => {
+  const short = add(blank(), [{x: 0, y: 0}, {x: 30, y: 0}]);
+  expect(pit(joinedPit(short, "right"))).toEqual(newPit("right"));
 });
 
 test("a track without settings of its own has no problems with the start", () => {

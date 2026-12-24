@@ -6,7 +6,7 @@ import type {TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {openedGround} from "./import/placing";
 import type {Surroundings} from "./import/surroundings";
-import {previewCapacity, sceneryPreview, type Ground} from "./scenery";
+import {placedDesign, previewCapacity, sceneryPreview, type Ground} from "./scenery";
 import {previewLayers} from "./sceneryBatches";
 import {modelParts,type Kit,type ModelBank,type Part} from "./model";
 import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
@@ -43,8 +43,8 @@ async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob)
   }
   if (opened || !on) land=opened;
   if (surface) sites=terrainSites(surface,settings.width,design);
-  const {course,streets}=sites!;
-  const shells=surface ? fitted(course,sections) : undefined;
+  const {course,facilities,streets}=sites!;
+  const shells=surface ? fitted(facilities,sections) : undefined;
   const lane=pitSurface(sites!);
   const road=design && roads?.[design.world];
   const skin=design && ground?.[design.world];
@@ -60,7 +60,8 @@ async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob)
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
-  const items=design ? cached.preview({...design,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : [];
+  const placed=placedDesign(sites!,design);
+  const items=placed ? cached.preview({...placed,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : [];
   const {packet,shadows,layers}=previewLayers(items,bank,sites!.bounds);
   if (shells) fixedLights=reflectionLights(shells,course);
   const sources:TerrainResult["sources"]=fixedLights.length ? [{layer:"tunnels",lights:fixedLights}] : [];

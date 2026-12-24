@@ -1,6 +1,6 @@
 import type {Side} from "./edges";
 import type {DesignLayer} from "./fastDesign";
-import {dimensions,hasSpans,worlds,type SongDesign} from "../designCatalog";
+import {dimensions,hasSpans,pits as kits,worlds,type SongDesign} from "../designCatalog";
 import {clamp} from "./curves";
 import {smooth} from "./landscape";
 import type {RoadGuide,Row} from "./road";
@@ -158,7 +158,7 @@ export function gridSlots(length:number,closed:boolean) {
 }
 
 /** Determine eligible infrastructure before cutting the terrain. Independent of plant density. Pure. */
-export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false,blocked?:Blocked,tunnel?:boolean[],{line,pits}:Pick<RoadGuide,"line"|"pits">={}) {
+export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:SongDesign,hidden:DesignLayer[]=[],detailed=false,blocked?:Blocked,tunnel?:boolean[],{line,pits,looks}:Pick<RoadGuide,"line"|"pits"|"looks">={}) {
   const length=guide.at(-1)!.s,slots=gridSlots(length,!open),start=line?.start ?? (open ? slots*8 : 0);
   // Pits of the author are part of the road, so they stay when the design hides its own.
   const own=pits===undefined ? undefined : pits?.yard ?? null;
@@ -166,10 +166,19 @@ export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:Song
   // Space uses these stations for open shipyards. Ocean has a continuous pressure hull.
   const intervals=hasSpans(worlds[world].structures.type);
   // Keep the pit reservation when choosing tunnel stations so hiding a pit never moves a tunnel.
-  const covered=!hidden.includes("tunnels"),gates=!hidden.includes("gates");
+  const covered=!hidden.includes("tunnels"),signed=!hidden.includes("gates");
+  const recipe=worlds[world],gate=looks?.gate ?? recipe.gate,look=looks?.pit ?? recipe.pit;
   const spans=covered && intervals ? tunnels(guide,nearest,pit,detailed,blocked) : [];
-  return {guide,open,world,start,finish:line?.finish ?? (open ? length-4 : length),pit:hidden.includes("pits") && !own ? undefined : pit,stands:!hidden.includes("pits"),
-    spans,covered,gates,detailed,blocked,tunnel,barriers:!hidden.includes("barriers")};
+  return {guide,open,world,start,finish:line?.finish ?? (open ? length-4 : length),pit:hidden.includes("pits") && !own ? undefined : pit,
+    gate:signed && gate!=="none" ? gate : undefined,kit:!hidden.includes("pits") && look!=="none" ? kits[look] : undefined,stand:recipe.stand,
+    spans,covered,signed,detailed,blocked,tunnel,barriers:!hidden.includes("barriers")};
+}
+
+/** What a drawing has at its start and its pits without a design: the gates, the garages and the pit wall of Grand Prix, on the pits of the author
+ * only. Nothing else belongs to it, so the land around does not change. Pure. */
+export function bareCourse(guide:Row[],open:boolean,nearest:Nearest,blocked:Blocked|undefined,tunnel:boolean[]|undefined,surface:RoadGuide):Course {
+  const course=designCourse(guide,open,nearest,"grandprix",["tunnels","barriers","lights"],false,blocked,tunnel,{...surface,pits:surface.pits ?? null});
+  return {...course,stand:undefined};
 }
 
 /** The rows beside the boxes with their stations counted on from them, and one more row at each end. Pure. */

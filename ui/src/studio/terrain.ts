@@ -115,7 +115,7 @@ export type LaneSide=ReturnType<typeof laneSides>[number];
 
 /** The road with its strips, pits, bridges and tunnels, and the outline that it leaves on the ground, whatever land lies around it. whole: as for edgeSite. Pure. */
 export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole=surface) {
-  const {course,pit,generated,driving,roadField,groundField,deckField,tubeField,site}=edgeSite(surface,design,whole);
+  const {course,facilities,pit,generated,driving,roadField,groundField,deckField,tubeField,site}=edgeSite(surface,design,whole);
   const {open,guide,beside:entered,bridge,tunnel,off}=driving;
   const space=generated?.form==="space";
   // These gaps also separate the houses and lamp posts on an existing hillside.
@@ -145,14 +145,14 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   const lanes=laneSides(surface.pits?.ways ?? [],own,groundField,space),fields=(key:"deck"|"tube")=>[stand[key],...lanes.map(l=>l[key])].flatMap(f=>f ?? []);
   const nearest=lanes.length ? joinedField(own,lanes.map(l=>edgeField(l.edges))) : verges ? own : groundField;
   const [deck,tube]=(["deck","tube"] as const).map((key):Field|undefined=>{ const [first,...rest]=fields(key); return first && joinedField(first,rest); });
-  return {...stand,course,pit,generated,driving,roadField,groundField,site,space,forest,coast,streets,paint,sockets,verges,points,bay,edges:edges.concat(...lanes.map(l=>l.edges)),nearest,deck,tube,lanes};
+  return {...stand,course,facilities,pit,generated,driving,roadField,groundField,site,space,forest,coast,streets,paint,sockets,verges,points,bay,edges:edges.concat(...lanes.map(l=>l.edges)),nearest,deck,tube,lanes};
 }
 export type Roadside=ReturnType<typeof roadside>;
 
 /** Triangulate the shared land once for a road footprint and margin. Keep the samples for
  * subsequent hill, scale and slope edits, which only move vertices vertically. Pure. */
 export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) {
-  const {course,generated,driving,roadField,groundField,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube,lanes,pit}=roadside(surface,width,design);
+  const {course,facilities,generated,driving,roadField,groundField,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube,lanes,pit}=roadside(surface,width,design);
   const {open,guide,bridge,tunnel,clear,off}=driving, end=guide.length-1;
   // The roof of a banked tunnel is higher in the middle than over its lower edge.
   const lean=Math.max(0,...[{guide,tunnel},...lanes].flatMap(l=>l.tunnel ? l.guide.map((r,i)=>l.tunnel![i] ? Math.abs(r.rise) : 0) : []));
@@ -331,7 +331,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign) 
     (x:number,z:number,blend?:boolean)=>{ const at=field(x,z,blend); return {...at,d:Math.min(at.d,paint(x,z).d)}; } : field;
   const levelled=surface.paint?.filter(a=>!a.drape),level=levelled?.length ? areaField(levelled) : undefined;
   const banks=level && Float32Array.from(distances,(d,i)=>d>0 ? Math.max(0,Math.min(d,level(coords[2*i],coords[2*i+1]).d)) : d);
-  return {width,world:design?.world,course,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
+  return {width,world:design?.world,course,facilities,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
     coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim)};
 }

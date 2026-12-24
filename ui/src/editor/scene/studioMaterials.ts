@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import type {SongDesign} from "../../musicSettings";
 import {board} from "../../studio/designSigns";
 import {PAINT_REPEAT} from "../../studio/pavement";
 import type {RoadTile} from "../../studio/terrainSkin";
@@ -41,10 +40,10 @@ export function studioMaterials() {
   const scans=new Map<string,THREE.Texture>();
   const materials=new Map<string,THREE.MeshLambertMaterial|THREE.MeshPhongMaterial>();
   const labels=new Map<string,THREE.CanvasTexture<OffscreenCanvas>>();
-  let title="",world:SongDesign|undefined,dark=false;
+  let title="",dark=false;
   function label(key:string) {
     if (!labels.has(key)) {
-      const texture=new THREE.CanvasTexture(board(key,world!,title).canvas);
+      const texture=new THREE.CanvasTexture(board(key,title).canvas);
       texture.colorSpace=THREE.SRGBColorSpace;
       texture.flipY=false;
       labels.set(key,texture);
@@ -55,7 +54,7 @@ export function studioMaterials() {
     if (name===title) return;
     title=name;
     for (const [key,map] of labels) {
-      map.image=board(key,world!,title).canvas;
+      map.image=board(key,title).canvas;
       map.needsUpdate=true;
     }
   }
@@ -110,8 +109,7 @@ export function studioMaterials() {
     }
     return material;
   }
-  function reset(next?:SongDesign) {
-    world=next;
+  function reset() {
     for (const material of materials.values()) material.dispose();
     materials.clear();
     for (const map of labels.values()) map.dispose();

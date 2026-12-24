@@ -14,7 +14,7 @@ const STEP = 2;
 const ROUNDED = 1e-3;
 
 /** terrain, fastDesign: what the drawing puts on the opened land and beside its road. */
-export interface Course {plan:TrackShape & Pick<Layout,"land"|"terrain"|"fastDesign">; road:Route; elevation:Elevation}
+export interface Course {plan:TrackShape & Pick<Layout,"land"|"terrain"|"fastDesign"|"looks">; road:Route; elevation:Elevation}
 
 /** Rows along the road, every two metres: plan x, height, plan y, the unit normal to the right, half the width, the cross slope, and the width
  * of the strips that an edit laid along the left and the right edge. */

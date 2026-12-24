@@ -148,7 +148,7 @@ export async function textures(scene:Scene,kit:Kit,ac:boolean) {
     g.fillRect(32,32,32,32);
     result.set("timing",await png(g));
   }
-  return finishes(scene.meshes.flatMap(m=>m.parts),kit,ac,result,key=>board(key,scene.plan.fastDesign!.world,scene.plan.name));
+  return finishes(scene.meshes.flatMap(m=>m.parts),kit,ac,result,key=>board(key,scene.plan.name));
 }
 
 /** The pictures of these parts' materials that are not in result yet. title: draws a sign that carries the name of the track. */

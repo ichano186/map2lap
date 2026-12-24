@@ -9,7 +9,7 @@ import {structures} from "./designStructures";
 import {streetCrossings} from "./streetCrossings";
 import {streetEquipment,type GuardLink} from "./streetEquipment";
 import {designLayers,modelLayers} from "./designLayers";
-import {densityBase,DESIGN_LIMITS,SCENERY_NAMES,type DesignLayer,type FastDesign} from "./fastDesign";
+import {densityBase,DEFAULT_DESIGN,DESIGN_LIMITS,SCENERY_NAMES,type DesignLayer,type FastDesign} from "./fastDesign";
 import {COPIES} from "../editor/scene/inspect";
 import {EXTRA_PREVIEW_ROWS, STRIPS} from "./pavement";
 import type {ModelSizes} from "./sceneryCatalog";
@@ -349,7 +349,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
   const scene={sites,design,bank,lanes,ground,reserve,sky:footprints(scale),add,settings,
     roll:placementRandom(design.seed),left:()=>capacity-used};
   let standWidth=0;
-  if (sites.course && design.roadside) {
+  if (sites.facilities && design.roadside) {
     // A grandstand looks at its ground in steps of a few metres, so the free room round each has to reach halfway to the next.
     const site:Sample=opened ? (x,z,soil)=>built.free(x,z,STAND_ROOM) ? ground(x,z,soil) : null : ground;
     for (const p of structures(sites,design,bank,site)) {
@@ -360,7 +360,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     }
     // Reserve the entire span before placing posts and shopfronts. The
     // opening itself straddles the marked road and both runoff strips.
-    streetCrossings(scene);
+    if (sites.course) streetCrossings(scene);
   }
   runoffs(sites,reserve);
   if (sites.sockets && design.roadside) {
@@ -380,6 +380,11 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
   }
   return {items,ranks};
 }
+
+/** What stands on a drawing without a design: only its start and its pits. Their styles come with the course. */
+const BARE:FastDesign={...DEFAULT_DESIGN,world:"grandprix",density:0};
+/** The design whose objects are placed on a road, or null where nothing is. Pure. */
+export const placedDesign=(sites:TerrainSites,design?:FastDesign)=>design ?? (sites.facilities ? BARE : null);
 
 /** Cache one set of plots for the current ground. Dragging a slider only filters
  * the list once the extra plots above the original density have been planned. */

@@ -24,6 +24,10 @@ the road as ordinary editable sections. A ramp with level ends needs 1.5 times t
 maximum grade. The remaining road takes the other hills. With insufficient run or a zero grade, the generator makes a
 route without a crossing. The generator also skips crossings for Ocean because the glass tube would intersect itself.
 
+A generated track has the grid and the pits of a start area that was drawn: 20 places, 20 boxes beside the line, and the lane connected
+to the road. `startRoom` says how much level, straight road that needs. The pits stand on the right, or on the left where another part of the
+road comes too close, and a variation without room on either side is drawn again. All of it is stored in the layout and stays editable.
+
 Hill positions and heights use a separate random sequence. Changing the grade can change the layout when the ramps
 no longer fit. The grade lock for subsequent edits is independent.
 `TrackGenerator.tsx` previews that drawing without touching the draft. Accepting it calls `replace` once, including any chosen
@@ -150,11 +154,13 @@ An empty layout begins with the tool **Start line**. One click lays the start ar
 the line and the pits beside it. Its end turns it, and the next points go on from there. On a road
 that is there, a click puts the line at that place.
 
-- `grid` holds the number of places, the spacing of the rows, the columns (two without a value), and on a route the point with the line. A lap has its line at its first point, and closing
+- `grid` holds the number of places (20 in a new start area), the spacing of the rows, the columns (two without a value), and on a route the point with the line. A lap has its line at its first point, and closing
   a route makes the line that point. A route moves the line on where its grid needs more room behind it.
 - `pit` holds the side, and the number of boxes and their place on the road where the author changed them. Until then there is a box for each
   grid place, and they stand beside the start line and move with it. `"none"` stands for a track without pits. Without a value a design adds
   pits of its own where they fit.
+- Choosing **Left** or **Right** on a track with automatic pits puts them beside the line with their ends on the road (`joinedPit`). An end that
+  finds no free place there stays loose.
 - The entry and the exit are each on the road or loose. A loose exit is a problem, and on a lap a loose entry too. Nobody comes back to the pits of a
   route. Each way is drawn like the road: a click on the loose end takes the pen there, clicks add points, and a click on the road connects it.
   Freehand works from a loose end too. `wayPlan` hands a way to the tools of the road as a small road of its own, so bending, adding and
@@ -183,6 +189,11 @@ that is there, a click puts the line at that place.
 - In a corner of the outline two edges are equally near. `edgeField` takes the side from the edge that the place lies further beside. Otherwise the ground
   beside the square ends of the yard covers the road.
 - The garages stand at the boxes, on either side of the road. **Pits & stands** hides the buildings, never the asphalt that the author has laid.
+- `looks.ts` owns the styles of the gates and of the pit buildings, `plan.looks`. **Start & pit** in Design chooses each on its own from the styles of all
+  designs, or none. Without a choice they follow the design. `RoadGuide.looks` carries them to `designCourse.ts`, and `designStructures.ts`, `designSigns.ts` and
+  the collision of the pit wall ask the course (`gate`, `kit`), never the world. The texture key of a title board names its gate.
+- A drawing without a design has the gates and pit buildings of Grand Prix (`bareCourse`), the latter only on pits of the author. They are the `facilities` of the
+  terrain sites. `course` stays empty there, so strips, rails and land are those of a bare road. An opened track keeps its own start and pits until it has a design.
 - The start line of the export reaches over the boxes and the lane beside it. AC only counts a lap that crosses it between its two ends.
 - `export/markers.ts` puts the cars on the drawn grid places and into the drawn boxes. Where the exit is loose, or on a lap the entry, they start on
   the grid and the export dialog says so. A grid that is longer than its road gets only the places with road under them.

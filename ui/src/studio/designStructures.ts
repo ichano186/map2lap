@@ -1,4 +1,4 @@
-import {dimensions,pits,worlds} from "../designCatalog";
+import {dimensions,worlds} from "../designCatalog";
 import {BAY,besidePit,pitAt,pitSide,roadAt,type Course,type Frame,type Span} from "./designCourse";
 import {gateSites,streetSpan} from "./designSigns";
 import rules from "./songRules.json";
@@ -31,11 +31,11 @@ export function mount(key:string,f:Frame,bank:ModelSizes,{out=0,height=0,advance
 }
 
 /** Divide the 9.6 m working bays into the original two-bay modules, or one portico per car. */
-function garages({guide,pit,world,stands}:Course,place:Put) {
-  if (!pit || !stands) return;
+function garages({guide,pit,kit}:Course,place:Put) {
+  if (!pit || !kit) return;
   // On the left the whole row is turned round, so the doors still look at the road.
   const put:Put=pitSide(pit) ? place : (key,f,options={})=>place(key,f,{...options,out:-(options.out ?? 0),reverse:!options.reverse});
-  const {slots,centre}=pit,kit=pits[worlds[world].pit];
+  const {slots,centre}=pit;
   const count=Math.ceil(slots/kit.slots);
   for (let i=0;i<count;i++) {
     const f=pitAt(guide,pit,centre+(i-(count-1)/2)*BAY*kit.slots);
@@ -62,8 +62,8 @@ function garages({guide,pit,world,stands}:Course,place:Put) {
 
 /** Check the whole seating block against the terrain and any adjacent leg before reserving it. */
 function stand(course:Course,bank:ModelSizes,ground:ReturnType<typeof terrainSampler>,sites:TerrainSites,put:Put) {
-  const key=worlds[course.world].stand;
-  if (!course.pit || !course.stands || !key) return;
+  const {stand:key}=course;
+  if (!course.pit || !course.kit || !key) return;
   const across=pitSide(course.pit) ? 1 : -1,f=pitAt(course.guide,course.pit,course.pit.centre),[w,,d]=bank[key].size;
   const out=-across*(f.half+5+d/2);
   let low=Infinity,high=-Infinity;
@@ -79,7 +79,7 @@ function stand(course:Course,bank:ModelSizes,ground:ReturnType<typeof terrainSam
 }
 
 function gates(course:Course,put:Put) {
-  const {gate}=worlds[course.world];
+  const {gate}=course;
   for (const {f,finish} of gateSites(course)) {
     // The timing board and both tower faces have dedicated fittings in songlamps.gates.
     if (gate==="medina" || gate==="beco") {
@@ -237,15 +237,15 @@ function crossings(course:Course,put:Put) {
 
 /** The same stations and banked frames drive the local preview, AC and Blender. Pure. */
 export function structures(sites:TerrainSites,design:FastDesign,bank:ModelSizes,ground:ReturnType<typeof terrainSampler>) {
-  const items:Placement[]=[],course=sites.course;
+  const items:Placement[]=[],course=sites.facilities;
   if (!course) return items;
   const put:Put=(key,f,options={})=>items.push(mount(key,f,bank,options));
   garages(course,put);
   stand(course,bank,ground,sites,put);
   gates(course,put);
   course.spans.forEach((span,i)=>tunnel(course,span,i,design.seed,put));
-  const {world,covered,gates:showGates}=course;
+  const {world,covered,signed}=course;
   const {gate,structures:kit}=worlds[world];
-  if (kit.lamps || (gate==="medina" ? showGates : covered)) crossings(course,put);
+  if (kit.lamps || (gate==="medina" ? signed : covered)) crossings(course,put);
   return items;
 }

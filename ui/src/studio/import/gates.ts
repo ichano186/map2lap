@@ -90,7 +90,7 @@ export function regate(track:Own,course:Course,surface:Ribbon,design?:DesignCour
   names.forEach((name,i)=>{
     const [,gate]=GATE.exec(name) ?? [], [,box]=BOX.exec(name) ?? [], side=gate==="finish" ? "finish" : "start";
     if (!gate && !box) return;
-    if (gate && design?.gates) { gone.add(i); return; }
+    if (gate && design?.gate) { gone.add(i); return; }
     if (kept[side]) {
       // The road can have become wider or have moved under a gate that stays.
       const now=length>0 && nowAt(from[side]);

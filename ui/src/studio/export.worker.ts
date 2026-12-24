@@ -33,7 +33,7 @@ export type BlendResult={file:Blob; count:number} | {error:string};
 async function blend({blend:{meshes,images,shells},dressing,signals,title,memoryGb}:BlendJob) {
   const kit=await library(), {meshes:placed,count}=dressing ? dressScene(dressing,kit,memoryGb,"glb") : {meshes:[],count:0};
   const own=[...shells,...placed.filter(m=>!signals || !m.name.startsWith("KS_START_LIGHT_"))];
-  const all=await finishes(own.flatMap(m=>m.parts),kit,false,images,dressing ? key=>board(key,dressing.design.world,title) : undefined);
+  const all=await finishes(own.flatMap(m=>m.parts),kit,false,images,key=>board(key,title));
   self.postMessage({file:glb({plan:{name:title},meshes:[...meshes,...own]},all),count} satisfies BlendResult);
 }
 

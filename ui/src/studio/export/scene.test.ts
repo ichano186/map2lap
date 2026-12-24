@@ -4,6 +4,7 @@ import {add, blank, patch, trace} from "../layout";
 import {setLevel, profile} from "../profile";
 import {ribbon} from "../road";
 import {pavement, STRIPS} from "../pavement";
+import {worlds} from "../../designCatalog";
 import {worldModels} from "../sceneryCatalog";
 import {DEFAULT_TERRAIN,worldDefaults} from "../landscape";
 import {backdrop} from "./environment";
@@ -16,7 +17,9 @@ import {writeRegions} from "./assetto";
 import {guardWalls} from "./guardWalls";
 import {modelParts} from "../model";
 
-const plan=setLevel(patch(add(blank(),[{x:0,y:0},{x:500,y:0},{x:1000,y:0}]),1,{bank:6}),1,0,20);
+// Only the road and its land. The start and the pits have tests of their own.
+const roadOnly=()=>({...blank(),looks:{gate:"none" as const,pit:"none" as const}});
+const plan=setLevel(patch(add(roadOnly(),[{x:0,y:0},{x:500,y:0},{x:1000,y:0}]),1,{bank:6}),1,0,20);
 const kit={models:{},sheets:{}};
 const png=new Uint8Array([137,80,78,71]);
 const textures=new Map([["road",png],["ground",png]]);
@@ -75,7 +78,7 @@ test("Rio switches from asphalt to repairs and granite at a full row without mov
   const surfaces=["favelas_road","favelas_repair","favelas_setts"].map(texture=>
     ({texture,normal:texture+"_nm",metres:32,wet:true}));
   const roads={favelas:{...surfaces[0],variants:surfaces.slice(1)}};
-  const layout={...plan,fastDesign:design};
+  const layout={...plan,looks:undefined,fastDesign:design};
   const {deck,meshes}=trackScene(layout,{...kit,roads},4);
   const parts=meshes[0].parts;
   expect(new Set(parts.map(p=>p.material.texture))).toEqual(new Set(surfaces.map(s=>s.texture)));
@@ -193,7 +196,7 @@ test("the selected road atlas repeats in road metres without changing the drivin
   const design={world:"favelas" as const,seed:1,density:0,roadside:false};
   const street={texture:"favelas",normal:"favelas_nm",metres:32,wet:true};
   const original=trackScene(plan,kit,2);
-  const built=trackScene({...plan,fastDesign:design},{...kit,roads:{favelas:street}},2);
+  const built=trackScene({...plan,fastDesign:design,looks:{gate:"none",pit:"none"}},{...kit,roads:{favelas:street}},2);
   const [asphalt]=built.meshes[0].parts;
   expect(asphalt.material.texture).toBe("favelas");
   expect(asphalt.material.normalMap).toBe("favelas_nm");
@@ -365,10 +368,10 @@ test("start lamps are independent AC signals, start boards sit in front of the g
       const scene=trackScene({...plan,closed,fastDesign:{world,seed:1,roadside:true,density:0}},{models,sheets:{}},2);
       const boards=scene.meshes.filter(m=>m.parts[0]?.material.texture?.startsWith("title_"));
       expect(boards.length).toBe(closed ? 1 : 2);
-      expect(boards[0].parts[0].material.texture).toBe("title_start");
+      expect(boards[0].parts[0].material.texture).toBe("title_start_"+worlds[world].gate);
       if (!closed) {
         expect(boards[0].parts[0].position[0]).toBeGreaterThan(scene.course!.start+13);
-        expect(boards[1].parts[0].material.texture).toBe("title_finish");
+        expect(boards[1].parts[0].material.texture).toBe("title_finish_"+worlds[world].gate);
       }
       const lamps=scene.meshes.filter(m=>m.name.startsWith("KS_START_LIGHT_"));
       expect(lamps.map(m=>m.name)).toEqual(Array.from({length:6},(_,i)=>"KS_START_LIGHT_"+i));
@@ -396,7 +399,7 @@ test("route slots sit behind the start gate and follow the rise, lap markers spa
   expect(frame("AC_START_0")[12]).toBeLessThan(frame("AC_AB_START_L")[12]);
   expect(frame("AC_HOTLAP_START_0")[8]).toBeGreaterThan(.95);
   expect(frame("AC_AB_FINISH_R")[14]).toBeGreaterThan(frame("AC_AB_FINISH_L")[14]);
-  const lap=patch(add({...blank(),closed:true},[{x:0,y:0},{x:200,y:0},{x:200,y:200},{x:0,y:200}]),0,{bank:8});
+  const lap=patch(add({...roadOnly(),closed:true},[{x:0,y:0},{x:200,y:0},{x:200,y:200},{x:0,y:200}]),0,{bank:8});
   const circuit=markers(trackScene(lap,kit,2));
   const gates=circuit.nodes.filter(n=>n.name.startsWith("AC_TIME_"));
   expect(gates.length).toBe(6);
@@ -405,7 +408,7 @@ test("route slots sit behind the start gate and follow the rise, lap markers spa
 });
 
 test("the AI start guides follow the saved centreline through a banked bend despite the staggered grid",()=>{
-  const bend=patch(add(blank(),[{x:0,y:0},{x:85,y:35},{x:260,y:-60},{x:540,y:65}]),0,{bank:12});
+  const bend=patch(add(roadOnly(),[{x:0,y:0},{x:85,y:35},{x:260,y:-60},{x:540,y:65}]),0,{bank:12});
   const scene=trackScene(bend,kit,2), stage=markers(scene);
   const rows=scene.surface.parts.flatMap(part=>part.rows);
   expect(stage.slots).toBe(6);
@@ -433,7 +436,7 @@ test("visible AC paint follows the bank with a bracket for every slot and a sing
   for (const {matrix} of starts) {
     expect(boxes.position.some((v,i)=>i%3===0 && Math.abs(v-matrix[12]-2.75)<.02)).toBe(true);
   }
-  const lap=trackScene(add({...blank(),closed:true},[{x:0,y:0},{x:120,y:0},{x:120,y:120},{x:0,y:120}]),kit,2);
+  const lap=trackScene(add({...roadOnly(),closed:true},[{x:0,y:0},{x:120,y:0},{x:120,y:120},{x:0,y:120}]),kit,2);
   const band=markings(lap,markers(lap)).parts[0];
   expect(band.position.every(v=>Number.isFinite(v) && Math.abs(v)<6)).toBe(true);
   expect(Math.min(...band.uv)).toBeCloseTo(0);
@@ -512,7 +515,7 @@ test("individual scenery densities select the same models, transforms and shadow
   const models:Kit["models"]={};
   for (const key of worldModels("alpine")) models[key]={size:[5,8,4],bottom:-2,parts:[]};
   const fastDesign={world:"alpine" as const,seed:1,density:0,roadside:false,layerDensity:{vegetation:150}};
-  const layout={...plan,fastDesign};
+  const layout={...plan,looks:undefined,fastDesign};
   const ac=trackScene(layout,{...kit,models},2),blender=trackScene(layout,{...kit,models},2,"glb");
   const placed=(scene:typeof ac)=>scene.meshes.filter(m=>m.matrices).map(m=>[m.name,m.matrices]);
   expect(ac.count).toBeGreaterThan(100);

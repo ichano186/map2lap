@@ -59,7 +59,7 @@ export function forestModels(world:SongDesign) {
 
 export function railModel(key:string,world:SongDesign) {
   if ((world==="touge" || world==="grandprix") && worlds[world].structures.models?.includes(key)) return true;
-  return key===SCENERY[world].rail || key===accessRail(world) || key.startsWith("barriers:") || key===pits[worlds[world].pit].wall;
+  return key===SCENERY[world].rail || key===accessRail(world) || key.startsWith("barriers:");
 }
 
 export const stopModels=new Set(Object.values(redwood.stops).flat().map(([role])=>"redwood_life:"+role));

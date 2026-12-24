@@ -240,7 +240,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
-    const {parts,length,paint,line,pits}=surface, guide=reuse ? undefined : {parts,length,paint,line,pits};
+    const {parts,length,paint,line,pits,looks,drawn}=surface, guide=reuse ? undefined : {parts,length,paint,line,pits,looks,drawn};
     worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design} satisfies TerrainJob);
     top.visible=soil.visible=!opened;
     last=next;
@@ -252,7 +252,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if (data.reset) {
       shells.clear();
       verges.clear();
-      scenery.reset(last?.design?.world);
+      scenery.reset();
     }
     scenery.load(data.models,data.scans,data.sky);
     if (data.verges) {
