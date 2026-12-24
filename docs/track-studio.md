@@ -264,7 +264,7 @@ stroke covers an earlier one.
 ## Objects
 
 **Objects** in Design holds what the author places by hand from the library of the [Editor](editor.md): **Transform** (T or V), **Insert** (Q),
-**Copy** (C), **Delete** (X) and **Groups**, in 3D and in 2D. One click, drag or turn of the wheel is one undo step.
+**Copy** (C), **Delete** (X) and **Delete brush**, in 3D and in 2D. One click, drag or turn of the wheel is one undo step.
 Transform is in the hand whenever no other tool is (`tool === "select"`). A click selects, Ctrl adds more, and a drag moves an object. A drag beside one draws a rectangle,
 so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl and Alt with the wheel turn, raise and size the selection. A click still reaches the road and painted runoff.
 
@@ -289,7 +289,7 @@ so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl
   Opening a file is no such change and keeps the list of the file.
 - A taken-up house goes into a slope by the rule of `scenerySites.ts` and gets no slab, wherever it is moved. Only City puts its houses on one. A house of the
   library has no base of its own and keeps its foundation.
-- **Groups** paints an [object group](../GLOSSARY.md) of the library. The ring shows what a click plants, a drag paints along its path, and a stroke is one undo step of at
+- **Groups**, a tab in the library that **Insert** opens, paints an [object group](../GLOSSARY.md). The ring shows what a click plants, a drag paints along its path, and a stroke is one undo step of at
   most 2,000 plants. They become objects of the author like any other, so nothing remembers the stroke.
 - `objects/strew.ts` plants the stroke in `terrain.worker.ts`, since only the worker knows the road, the water and every other object. `scatter.ts` of the Editor does the mixing.
   A plant keeps the spacing to all visible objects and stays out of houses. On an opened track, `brushing` in `import/surroundings.ts` also names its own houses, side roads

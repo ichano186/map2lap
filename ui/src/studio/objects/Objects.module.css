@@ -2,8 +2,9 @@
 .planting { fill: color-mix(in srgb,#72b96a 14%,transparent); stroke: #72b96a; stroke-width: 2; pointer-events: none; }
 .frames { position: absolute; inset: 0; pointer-events: none; }
 .frame { position: fixed; border: 1px solid var(--accent); background: color-mix(in srgb,var(--accent) 14%,transparent); }
-/* Three to a row, with their key at the right. The last of five fills its row. */
-.tools { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
+/* Three tools, and below them the two that delete. The key is at the right. */
+.tools { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 6px; }
 .tools button { gap: 5px; min-width: 0; padding: 4px 6px; font-size: 13px; }
 .tools svg { width: 14px; }
-.tools.tools button:last-child:nth-child(odd) { grid-column: span 2; }
+.tools.tools button { grid-column: span 2; }
+.tools.tools button:nth-child(n+4) { grid-column: span 3; }

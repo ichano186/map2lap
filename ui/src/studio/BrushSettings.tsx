@@ -115,15 +115,15 @@ export function DockTabs({model, open, setOpen}: {model: Studio; open: boolean; 
  * away: the elevation graph is shown in its place. */
 export function BrushSettings({model, open, away}: {model: Studio; open: boolean; away: boolean}) {
   const {brush, sculpt, objects} = model, {selected, stamp} = objects;
-  const held = heldOf(model), object = held === "object", title = object ? "Transform" : "Brush";
-  const off = held === "texture" ? !!model.land : held === "sculpt" ? !sculpt.possible : held === "remove" && !objects.brush;
+  const held = heldOf(model), object = held === "object", wiping = held === "remove", title = object ? "Transform" : "Brush";
+  const off = held === "texture" ? !!model.land : held === "sculpt" ? !sculpt.possible : false;
   const name = object ? selected.length ? some(selected.length)+" selected" : stamp ? stamp.length === 1 ? stamp[0].ref.name : some(stamp.length) : "" : held === "brush" ? layerOf(brush.layer).title : names[held];
   return <section className={styles.dock} data-open={open} data-away={away || undefined} data-studio-controls="" aria-label={title}>
     <div className={styles.head}><span className={panel.metrics}>{name}</span>
       <p className={panel.note}>{object ? objectHint(model) : hint(model, held)}</p></div>
     <div className={styles.body} data-object={object} hidden={!open}>
       <fieldset disabled={off} className={styles.fields}>
-        {(object ? objectFields(objects) : brushFields(model, held)).map(({label, name, value, limits: [min, max], step, slide: [low, high] = [min, max], suffix, title, set}) => <fieldset key={name} className={styles.field} disabled={!set} title={title}>
+        {(object ? objectFields(objects) : brushFields(model, held)).map(({label, name, value, limits: [min, max], step, slide: [low, high] = [min, max], suffix, title, set}) => <fieldset key={name} className={styles.field} disabled={!set || wiping && !objects.brush} title={title}>
           <span>{label}</span><Slider label={"Adjust "+name.toLowerCase()} value={Math.min(high, Math.max(low, value))} min={low} max={high} step={step} set={(v, live) => set?.(v, live)}/>
           <NumberBox label={name} value={value} min={min} max={max} step={step} suffix={suffix} set={v => set?.(v)}/>
         </fieldset>)}

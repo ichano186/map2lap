@@ -57,6 +57,11 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
     if (next === "remove") select(null);
     setTool(next);
   };
+  /** Take up Delete for single objects or with the brush. The one in the hand is put down. */
+  const wipe = (all: boolean) => {
+    setBrush(all);
+    if (tool !== "remove" || brush === all) take("remove");
+  };
   const insert = (ref: ModelRef) => {
     forgetGuest(ref.id);
     setLibrary(null);
@@ -132,5 +137,5 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
     placeOf: (id: number): Vec | null => { const row = plan.objects?.rows.find(r => r[0] === id); return row ? {x: row[2], y: row[3]} : view.current?.picked([id])[0]?.pose ?? null; },
     wildAlong: (path: readonly Vec[]) => view.current?.wildAt(near(path, radius)) ?? [], objectsIn: (a: Point, b: Point) => view.current?.objectsIn(a, b) ?? [],
     stamp: inHand, shown, at, setAt, look, selected, count, hidden, isHidden: (id: number) => status.hidden.has(id), choose, take, insert, paint, group, library, openLibrary: setLibrary, closeLibrary: () => setLibrary(null), place, pickCopy, remove, values, set, wheel,
-    brush, setBrush, radius, setRadius, doomed, setDoomed, placed};
+    brush, setBrush, wipe, radius, setRadius, doomed, setDoomed, placed};
 }
