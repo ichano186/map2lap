@@ -2278,7 +2278,7 @@ async function stock(page: Page,name: string,collision = "none") {
 }
 async function choose(page: Page,name: string) {
   await page.keyboard.press("q");
-  const library = page.getByRole("dialog",{name:"Models",exact:true});
+  const library = page.getByRole("dialog",{name:"Asset library",exact:true});
   await library.getByRole("searchbox",{name:"Search objects"}).fill(name);
   await library.getByRole("button",{name:new RegExp(name)}).first().click({timeout:8000});
   await library.getByRole("button",{name:"Place on ground"}).click();
@@ -2543,4 +2543,90 @@ for (const view of ["3D","2D"]) test("objects of Fast Design are taken up, moved
   await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
   await button(page,"Shuffle scenery").click();
   await expect.poll(async()=>(await saved(page)).cleared).toBeUndefined();
+});
+
+/** Save a mixture of one model and take its brush in the hand. */
+async function takeGroup(page: Page) {
+  const {items} = await (await page.request.get("/api/library/models?limit=40")).json() as {items:{id:string;name:string}[]}, model = items.find(m=>m.name.includes(ROCK))!.id;
+  await expect(await page.request.post("/api/library/groups",{data:{name:"Rock field",entries:[{model,weight:1,minScale:.8,maxScale:1.2}],randomPosition:true}})).toBeOK();
+  await objectsPanel(page).getByRole("button",{name:"Groups",exact:true}).click();
+  const library = page.getByRole("dialog",{name:"Asset library",exact:true});
+  await expect(library.getByLabel("Group name")).toHaveValue("Rock field");
+  await library.getByRole("button",{name:"Paint group"}).click();
+  await expect(library).toHaveCount(0);
+}
+const strewn = async (page: Page) => Number(await preview(page).getAttribute("data-strewn") ?? 0);
+
+for (const view of ["3D","2D"] as const) test("a group is painted in "+view+", and its plants are ordinary objects",async ({page})=>{
+  test.slow();
+  await stock(page,ROCK);
+  const at = await designView(page,view), group = objectsPanel(page), radius = group.getByLabel("Group radius",{exact:true});
+  await expect(radius).toBeDisabled();
+  await takeGroup(page);
+  await expect(radius).toBeEnabled();
+  await expect(group.getByRole("button",{name:"Groups",exact:true})).toHaveAttribute("aria-pressed","true");
+
+  // The ring shows what a click plants, and nothing is saved before it.
+  const [spot,far,end] = view==="2D" ? [at(.5,.46),at(.68,.46),at(.78,.48)] : [at(.5,.62),at(.68,.62),at(.78,.7)];
+  await page.mouse.move(spot.x-20,spot.y);
+  await page.mouse.move(spot.x,spot.y);
+  await expect(page.getByTestId("studio-group-ring").filter({visible:true})).toHaveCount(1);
+  await expect.poll(()=>strewn(page)).toBeGreaterThan(5);
+  await page.waitForTimeout(200);
+  const shown = await strewn(page);
+  expect(await rowsOf(page)).toEqual([]);
+  await page.mouse.click(spot.x,spot.y);
+  await expect.poll(async()=>(await rowsOf(page)).length).toBe(shown);
+  await expect(group).toContainText(shown+" objects planted.");
+  await placedObjects(page,shown);
+  await expect.poll(()=>strewn(page)).toBe(0);
+  const first = await rowsOf(page);
+
+  // The wheel sets the numbers, and the ring follows without a move of the mouse.
+  await page.mouse.move(far.x,far.y);
+  await expect.poll(()=>strewn(page)).toBeGreaterThan(0);
+  await page.waitForTimeout(200);
+  const before = await strewn(page);
+  await page.keyboard.down("Control");
+  for (let i=0;i<6;i++) await page.mouse.wheel(0,-100);
+  await page.keyboard.up("Control");
+  await expect(group.getByLabel("Group density",{exact:true})).toHaveValue("17");
+  await expect.poll(()=>strewn(page)).toBeGreaterThan(before);
+
+  // Escape during a stroke drops it and keeps the brush. A whole stroke is one step.
+  await page.mouse.down();
+  await page.mouse.move(far.x-40,far.y+8,{steps:4});
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  await expect(group.getByRole("button",{name:"Groups",exact:true})).toHaveAttribute("aria-pressed","true");
+  expect(await rowsOf(page)).toEqual(first);
+  await dragMouse(page,far,end);
+  await expect.poll(async()=>(await rowsOf(page)).length).toBeGreaterThan(shown+5);
+  const all = await rowsOf(page);
+  for (const [i,a] of all.entries()) for (const b of all.slice(0,i)) expect(Math.hypot(a[2]-b[2],a[3]-b[3])).toBeGreaterThan(1.99);
+  await page.keyboard.press("Control+z");
+  await expect.poll(async()=>rowsOf(page)).toEqual(first);
+  await placedObjects(page,shown);
+
+  // Nothing grows on the road.
+  await group.getByLabel("Group radius",{exact:true}).fill("2");
+  await group.getByLabel("Group radius",{exact:true}).press("Enter");
+  const [a,b] = (await saved(page)).nodes;
+  expect(a.y).toBeCloseTo(b.y,0);
+  const road = at(.5,.35);
+  if (view==="2D") { await page.mouse.click(road.x,road.y); await expect(group).toContainText("Nothing fits here."); }
+  expect(await rowsOf(page)).toEqual(first);
+
+  // Escape puts the brush down. Then each plant is an object like any other.
+  await page.keyboard.press("Escape");
+  await expect(radius).toBeDisabled();
+  await page.keyboard.press("x");
+  await group.getByRole("button",{name:"Brush",exact:true}).click();
+  await page.mouse.move(spot.x-3,spot.y);
+  await page.mouse.click(spot.x,spot.y);
+  await expect.poll(async()=>(await rowsOf(page)).length).toBeLessThan(shown);
+  await page.reload();
+  await page.getByTestId("nav-studio").click();
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await placedObjects(page,(await rowsOf(page)).length);
 });

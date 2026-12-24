@@ -34,7 +34,7 @@ import {FURNITURE, removingRoad, type Placed} from "./removal";
 import {layingRoad, pave, UNTOUCHED, type Bed, type Look} from "./roadbed";
 import {besideRoads, mappedRoads, structuresAlong, widthOf, widthsAlong, withStructures, type Beside, type MappedRoad, type Stretch} from "./roads";
 import {addShells, paintShells, paintsOf, roadShells} from "./shells";
-import {builtBoxes, flooring, floorSpots, roadBoxes, surveying, type Floor, type FloorSpots, type Loose, type Surroundings} from "./surroundings";
+import {brushing, builtBoxes, flooring, floorSpots, roadBoxes, surveying, type Floor, type FloorSpots, type Loose, type Surroundings} from "./surroundings";
 import {worksOf, type Works} from "./works";
 import {carryModels, carryObjects, carryRows, carryTrees, rowPlaces, treePlaces, type Carry} from "./places";
 
@@ -268,6 +268,7 @@ export class ImportedTrack {
   guide:RoadGuide={parts:[],length:0};
   private around:{width:number; land:Surroundings}|undefined;
   private floored:{spots:FloorSpots; land:Floor}|undefined;
+  private brushed:{spots:FloorSpots; land:Surroundings}|undefined;
   /** Counts the edits. unseen: what changed for those that were not finished. */
   private turn=0;
   private unseen=new Set<ImportedMesh>();
@@ -474,11 +475,14 @@ export class ImportedTrack {
   /** The same in slices. */
   *surveying(width:number):Slices<Surroundings> {
     if (this.around?.width===width) return this.around.land;
-    const all=this.finished(), out=[0,0,0];
-    const loose=this.loose.flatMap(({at:[x,y,z],r}):Loose[]=>this.gone(x,z) ? [] : [this.at(x,y,z,out) ? [x+out[0],z+out[2],r] : [x,z,r]]);
-    const land=yield* surveying(all,roadBoxes(this.guide),width,this.objects,this.besides,loose);
+    const land=yield* surveying(this.finished(),roadBoxes(this.guide),width,this.objects,this.besides,this.standalone());
     this.around={width,land};
     return land;
+  }
+  /** Its trees and parked cars where they stand now. */
+  private standalone() {
+    const out=[0,0,0];
+    return this.loose.flatMap(({at:[x,y,z],r}):Loose[]=>this.gone(x,z) ? [] : [this.at(x,y,z,out) ? [x+out[0],z+out[2],r] : [x,z,r]]);
   }
 
   /** The land below the author's objects, wherever they stand. The same object as long as it did not move and holds all of them. */
@@ -486,6 +490,12 @@ export class ImportedTrack {
     const spots=floorSpots(rows,this.floored?.spots);
     if (this.floored?.spots!==spots) this.floored={spots,land:yield* flooring(this.finished(),spots)};
     return this.floored.land;
+  }
+  /** The land around the group brush, kept apart so that moving it never reads the land below all objects again. */
+  *brushing(rows:readonly ObjectRow[]):Slices<Surroundings> {
+    const spots=floorSpots(rows,this.brushed?.spots);
+    if (this.brushed?.spots!==spots) this.brushed={spots,land:yield* brushing(this.finished(),spots,this.objects,this.besides,this.standalone())};
+    return this.brushed.land;
   }
 
   /** All meshes of the edited track, those of the original first. */
@@ -585,7 +595,7 @@ export class ImportedTrack {
       }
     }
     this.unseen=new Set();
-    this.around=this.floored=undefined;
+    this.around=this.floored=this.brushed=undefined;
     this.built={course,surface};
     return changed;
   }

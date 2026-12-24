@@ -212,6 +212,8 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
   let asked:{width:number; then:(land:Surroundings)=>void}|null=null;
   /** What the author's objects ask about it, in the same way. */
   let below:{rows:readonly ObjectRow[]; then:(land:Floor)=>void}|null=null;
+  /** And the group brush. */
+  let brushing:{rows:readonly ObjectRow[]; then:(land:Surroundings)=>void}|null=null;
   /** Do some work in slices, then the next that waits. */
   function run<T>(slices:Slices<T>,then:(value:T)=>void) {
     work=slices;
@@ -245,6 +247,10 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
       const {rows,then}=below;
       below=null;
       run(track.flooring(rows),then);
+    } else if (brushing) {
+      const {rows,then}=brushing;
+      brushing=null;
+      run(track.brushing(rows),then);
     }
   }
   function show(moved:Set<ImportedMesh>|null) {
@@ -292,6 +298,10 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
     /** The land below the author's objects, after the last edit. */
     floor(rows:readonly ObjectRow[],then:(land:Floor)=>void) {
       below={rows,then};
+      if (!work) begin();
+    },
+    brush(rows:readonly ObjectRow[],then:(land:Surroundings)=>void) {
+      brushing={rows,then};
       if (!work) begin();
     },
     /** Before each picture: what is drawn from eye, and the shadows for camera at a height over the ground in metres. */

@@ -5,7 +5,7 @@ import type {Layout} from "../layout";
 import type {Kit} from "../model";
 import {assembly, type Placement} from "../scenery";
 import {worldModels} from "../sceneryCatalog";
-import {addObjects, MAX_OBJECTS, poseOf, type Pose} from "./objects";
+import {addObjects, MAX_OBJECTS, poseOf, type Objects, type Pose} from "./objects";
 import {guestKey} from "./glbModel";
 
 const ids = Object.keys(worlds) as SongDesign[];
@@ -53,9 +53,8 @@ export function sitesOf(items: readonly Placement[]): Site[] {
 
 /** Metres around a cleared place in which nothing generated stands. Ferns grow a metre apart. */
 const FREE = .5;
-/** Leave out what the author cleared, and what would stand in a building of theirs. This comes after planning, since a place kept free
- * before it would shift every later roll and move the whole landscape. Returns the same list where nothing goes. Pure. */
-export function clearOf(items: Placement[], sites: readonly Site[], {objects, cleared}: Pick<Layout, "objects" | "cleared">, bank: Kit["models"]) {
+/** Shapes on the map, found by the place they cover. */
+export function covers() {
   const SIZE = 32, cells = new Map<string, ((x: number, z: number) => boolean)[]>();
   const keep = (x: number, z: number, r: number, inside: (x: number, z: number) => boolean) => {
     for (let i = Math.floor((x-r)/SIZE); i <= Math.floor((x+r)/SIZE); i++) for (let j = Math.floor((z-r)/SIZE); j <= Math.floor((z+r)/SIZE); j++) {
@@ -64,19 +63,44 @@ export function clearOf(items: Placement[], sites: readonly Site[], {objects, cl
       cells.get(key)!.push(inside);
     }
   };
-  for (const [x, z] of cleared ?? []) keep(x, z, FREE, (u, v) => Math.hypot(u-x, v-z) < FREE);
-  for (const row of objects?.rows ?? []) {
-    const key = modelKey(objects!.models[row[1]].id), model = bank[key];
-    if (!model || !isBuilding(bank, key)) continue;
-    const {x, y, turn, scale} = poseOf(row), {size, middle = [0, 0, 0]} = model, c = Math.cos(turn*Math.PI/180), s = Math.sin(turn*Math.PI/180);
-    const mx = x+(c*middle[0]+s*middle[2])*scale, mz = y+(c*middle[2]-s*middle[0])*scale, w = size[0]*scale/2, d = size[2]*scale/2;
-    keep(mx, mz, Math.hypot(w, d), (u, v) => Math.abs(c*(u-mx)-s*(v-mz)) < w && Math.abs(s*(u-mx)+c*(v-mz)) < d);
+  return {
+    circle: (x: number, z: number, r: number) => keep(x, z, r, (u, v) => Math.hypot(u-x, v-z) < r),
+    /** A rectangle by its middle, half its sides, and the cosine and sine of its turn. */
+    box: (x: number, z: number, w: number, d: number, c: number, s: number) => keep(x, z, Math.hypot(w, d), (u, v) => Math.abs(c*(u-x)-s*(v-z)) < w && Math.abs(s*(u-x)+c*(v-z)) < d),
+    /** The rectangle that a model covers. */
+    model({size, middle = [0, 0, 0]}: Kit["models"][string], x: number, z: number, yaw: number, scale: number) {
+      const c = Math.cos(yaw), s = Math.sin(yaw), mx = x+(c*middle[0]+s*middle[2])*scale, mz = z+(c*middle[2]-s*middle[0])*scale, w = size[0]*scale/2, d = size[2]*scale/2;
+      keep(mx, mz, Math.hypot(w, d), (u, v) => Math.abs(c*(u-mx)-s*(v-mz)) < w && Math.abs(s*(u-mx)+c*(v-mz)) < d);
+    },
+    get none() { return !cells.size; },
+    has: (x: number, z: number) => !!cells.get(Math.floor(x/SIZE)+"/"+Math.floor(z/SIZE))?.some(inside => inside(x, z)),
+  };
+}
+function ownHouses(covered: ReturnType<typeof covers>, {models, rows}: Objects, bank: Kit["models"]) {
+  for (const row of rows) {
+    const key = modelKey(models[row[1]].id), {x, y, turn, scale} = poseOf(row);
+    if (bank[key] && isBuilding(bank, key)) covered.model(bank[key], x, y, turn*Math.PI/180, scale);
   }
-  if (!cells.size) return items;
+}
+/** Tells whether a place lies in a house, the author's or one of the design. Pure. */
+export function indoors(objects: Objects, built: readonly Placement[], bank: Kit["models"]) {
+  const covered = covers();
+  ownHouses(covered, objects, bank);
+  for (const {key, x, z, yaw, scale} of built) covered.model(bank[key], x, z, yaw, scale);
+  return covered.has;
+}
+
+/** Leave out what the author cleared, and what would stand in a building of theirs. This comes after planning, since a place kept free
+ * before it would shift every later roll and move the whole landscape. Returns the same list where nothing goes. Pure. */
+export function clearOf(items: Placement[], sites: readonly Site[], {objects, cleared}: Pick<Layout, "objects" | "cleared">, bank: Kit["models"]) {
+  const covered = covers();
+  for (const [x, z] of cleared ?? []) covered.circle(x, z, FREE);
+  if (objects) ownHouses(covered, objects, bank);
+  if (covered.none) return items;
   const gone = new Set<number>();
   for (const {from, to} of sites) {
     const {x, z} = items[from];
-    if (cells.get(Math.floor(x/SIZE)+"/"+Math.floor(z/SIZE))?.some(inside => inside(x, z))) for (let i = from; i < to; i++) gone.add(i);
+    if (covered.has(x, z)) for (let i = from; i < to; i++) gone.add(i);
   }
   return gone.size ? items.filter((_, i) => !gone.has(i)) : items;
 }

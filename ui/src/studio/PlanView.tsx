@@ -7,7 +7,7 @@ import {EdgeBands, EdgeGrips} from "./EdgeBands";
 import {HeightBands, HeightLabels} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
 import type {Ribbon} from "./road";
-import {DeleteRing, Footprints, ObjectWheel, SelectFrame} from "./objects/ObjectMarks";
+import {BrushRing, Footprints, ObjectWheel, SelectFrame} from "./objects/ObjectMarks";
 import {BrushMarks, PaintedAreas} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {NORMAL_SPEED} from "../editor/scene/controls";
@@ -115,7 +115,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         {!model.design && <BankMark model={model} view={marks}/>}
         {model.design && <BrushMarks surface={surface} brush={model.brush} ghost={gestures.ghost}
           trail={points=>points.map(coords).join(" ")} pin={p=>place(p,zoom)}/>}
-        <DeleteRing ring={gestures.marks.ring} trail={points=>points.map(coords).join(" ")}/>
+        <BrushRing marks={gestures.marks} trail={points=>points.map(coords).join(" ")}/>
         {marker && <circle data-testid="studio-location" transform={place(marker,zoom)} className={styles.cursor} r={5}/>}
       </g>
       <HeightLabels model={model} camera={camera} size={size}/>

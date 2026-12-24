@@ -86,8 +86,14 @@ function* joined(parts:readonly Part[],near:Raster<true>):Slices<{positions:Floa
 export const surroundingsOf=(...all:Parameters<typeof surveying>)=>finish(surveying(...all));
 /** The same in slices. */
 export function* surveying(parts:readonly Part[],road:readonly Box[],width:number,objects:readonly Placed[],others:readonly Beside[],loose:readonly Loose[]):Slices<Surroundings> {
-  const near=new Raster<true>(32), taken:number[]=[];
+  const near=new Raster<true>(32);
   for (const [x0,x1,z0,z1] of road) near.add(true,x0-width,x1+width,z0-width,z1+width);
+  const taken=yield* taking(near,parts,objects,others,loose);
+  return {...yield* joined(parts.filter(p=>GROUND.test(p.name) && !PAVED.test(p.name)),near),water:yield* joined(parts.filter(p=>WATER.test(p.name)),near),taken};
+}
+/** What the track already has near a raster's cells. */
+function* taking(near:Raster<true>,parts:readonly Part[],objects:readonly Placed[],others:readonly Beside[],loose:readonly Loose[]):Slices<Float32Array> {
+  const taken:number[]=[];
   const block=([x0,x1,z0,z1]:Box)=>{ if (near.touches(x0,x1,z0,z1)) taken.push((x0+x1)/2,(z0+z1)/2,(x1-x0)/2+.2,(z1-z0)/2+.2,1,0); };
   for (const o of objects) if (!HANGS.test(o.kind)) { objectBoxes(parts,o).forEach(block); yield; }
   for (const p of parts) if (RAILS.test(p.name)) { boxesOf(p).forEach(block); yield; }
@@ -96,7 +102,7 @@ export function* surveying(parts:readonly Part[],road:readonly Box[],width:numbe
     if (near.touches(x,x,z,z)) taken.push(x,z,length/2+.2,half+1,dx/length,-dz/length);
   }
   for (const [x,z,r] of loose) if (near.touches(x,x,z,z)) taken.push(x,z,0,r,1,0);
-  return {...yield* joined(parts.filter(p=>GROUND.test(p.name) && !PAVED.test(p.name)),near),water:yield* joined(parts.filter(p=>WATER.test(p.name)),near),taken:Float32Array.from(taken)};
+  return Float32Array.from(taken);
 }
 
 /** Metres around the foot of an object in which its land is read: the corners of a hall of 80 by 80 m lie 57 m from its middle. A corner
@@ -112,7 +118,13 @@ export function floorSpots(rows:readonly ObjectRow[],known?:FloorSpots):FloorSpo
 }
 /** Read the land below the author's objects. They may stand anywhere on an opened track, on its other roads as well, while a design keeps to the
  * width beside the road and to open ground. parts: all meshes. Pure. */
-export function* flooring(parts:readonly Part[],spots:FloorSpots):Slices<Floor> {
+export const flooring=(parts:readonly Part[],spots:FloorSpots)=>floorIn(parts,cellsOf(spots));
+/** The same around the group brush, with what the track already has there, since a plant is never put into a house. Pure. */
+export function* brushing(parts:readonly Part[],spots:FloorSpots,objects:readonly Placed[],others:readonly Beside[],loose:readonly Loose[]):Slices<Surroundings> {
+  const near=cellsOf(spots);
+  return {...yield* floorIn(parts,near),taken:yield* taking(near,parts,objects,others,loose)};
+}
+function cellsOf(spots:FloorSpots) {
   const near=new Raster<true>(CELL), filled=new Set<number>();
   for (const spot of spots) {
     const n=spot%64, cell=Math.floor(spot/64), i=Math.floor(cell/65536)-32768, j=cell%65536-32768;
@@ -123,5 +135,8 @@ export function* flooring(parts:readonly Part[],spots:FloorSpots):Slices<Floor> 
       near.add(true,a*CELL,a*CELL,b*CELL,b*CELL);
     }
   }
+  return near;
+}
+function* floorIn(parts:readonly Part[],near:Raster<true>):Slices<Floor> {
   return {...yield* joined(parts.filter(p=>GROUND.test(p.name)),near),water:yield* joined(parts.filter(p=>WATER.test(p.name)),near)};
 }

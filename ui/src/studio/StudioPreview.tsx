@@ -7,7 +7,7 @@ import type {DesignLayer} from "./fastDesign";
 import {EdgeGrips} from "./EdgeBands";
 import {PreviewHeights} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
-import {DeleteRing, Footprints, SelectFrame} from "./objects/ObjectMarks";
+import {BrushRing, Footprints, SelectFrame} from "./objects/ObjectMarks";
 import {BrushMarks} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {useCameraKeys} from "./useCameraKeys";
@@ -27,6 +27,7 @@ const hints: Partial<Record<Tool,string>> = {
   transform:"Drag an object to move it · "+camera,
   copy:"Click an object, then where to place its copy · "+camera,
   remove:"Click an object to delete it · "+camera,
+  group:"Click to plant the group, or drag to paint it · "+camera,
 };
 
 /** Screen position of a place at a height, or null behind the camera and far outside the view. Pure. */
@@ -96,7 +97,7 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
     {on && design && <svg className={styles.marks}>
       <BrushMarks land={p=>scene.current?.landHeight(p) ?? null} surface={model.surface} brush={model.brush} ghost={gestures.ghost} trail={points=>text(points.map(p=>shown(p,p.h)))}
         pin={p=>{ const at = shown(p,p.h); return at ? "translate("+at.x.toFixed(1)+" "+at.y.toFixed(1)+")" : undefined; }}/>
-      <DeleteRing ring={gestures.marks.ring} trail={points=>text(points.map(p=>shown(p,p.h)))}/>
+      <BrushRing marks={gestures.marks} trail={points=>text(points.map(p=>shown(p,p.h)))}/>
     </svg>}
     <SelectFrame frame={gestures.marks.frame}/>
   </div>;
@@ -142,7 +143,7 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   // Finished geometry moves with the road's own shape, a landform, and what a design cuts into the land. Its density or variation does not.
   const cuts=!!fastDesign?.roadside && [fastDesign.world,looks?.gate,looks?.pit,...["pits","gates","tunnels"].filter(l=>fastDesign.hidden?.includes(l as DesignLayer))].join();
   const follow=useEffectEvent(()=>{ if (track) scene.current?.follow({plan,road,elevation}); });
-  const dressed=!!design || !!own;
+  const dressed=!!design || !!own || tool==="group";
   useEffect(()=>{ follow(); },[track,nodes,levels,closed,surface,plan.terrain,cuts]);
   useEffect(()=>{ if (track) scene.current?.dress(dressed ? {settings:terrain,memoryGb,design} : null); },[track,terrain,memoryGb,design,dressed]);
   // Objects stand on the land of an opened track without a design as well.

@@ -35,6 +35,7 @@ const paths = {
   fold: "m6 15 6-6 6 6",
   unfold: "m6 9 6 6 6-6",
   trash: "M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15 M10 10v7m4-7v7",
+  group: "M7 21v-4 M2 17 7 8l5 9z M17 21v-3 M13 18l4-7 4 7z M14 8l3-5 3 5z",
   heights: "M12 3v18 M8 7l4-4 4 4 M8 17l4 4 4-4 M3 3h3 M3 12h3 M3 21h3",
   terrain: "M2 20 9 7l4 7 3-5 6 11z",
   grid: "M3 5h18v14H3z M3 12h18 M9 5v14 M15 5v14",

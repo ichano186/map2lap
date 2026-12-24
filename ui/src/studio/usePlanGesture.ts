@@ -271,10 +271,14 @@ export function usePlanGesture(model: Studio, space: Space) {
     const interrupt = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
       hide();
-      if (current.current) { current.current = null; setInk(null); }
+      const {current:held} = current;
+      // Escape drops a stroke of the group brush and leaves the brush in the hand.
+      if (held?.kind === "object" && held.press.do === "strew") e.preventDefault();
+      if (held) { current.current = null; setInk(null); }
     };
-    window.addEventListener("keydown",interrupt);
-    return () => window.removeEventListener("keydown",interrupt);
+    // Before the Studio's own key, which puts the tool down.
+    window.addEventListener("keydown",interrupt,true);
+    return () => window.removeEventListener("keydown",interrupt,true);
   },[]);
 
   const doubleClick = (e: MouseEvent) => {

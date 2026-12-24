@@ -1,6 +1,6 @@
 # Objects in Track Studio
 
-Status: approved. Steps 1 and 2 are built. Step 3 is open.
+Status: approved. All three steps are built.
 
 ## Intent
 
@@ -126,7 +126,7 @@ for them instead of leaving them out silently.
 
 1. The author's own objects with all five tools, the library, Undo, AC and Blender export, and the note.
 2. Selecting, moving and deleting objects of Fast Design.
-3. Groups: painting mixtures. It gets a short design of its own.
+3. Groups: painting mixtures. See [Groups in Track Studio](2026-12-24-studio-groups-design.md).
 
 Each step can be used and committed by itself.
 

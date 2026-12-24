@@ -243,7 +243,7 @@ stroke covers an earlier one.
 ## Objects
 
 **Objects** in Design holds what the author places by hand from the library of the [Editor](editor.md): **Select** (V), **Insert** (Q), **Transform** (T),
-**Copy** (C) and **Delete** (X), in 3D and in 2D. Shift, Ctrl and Alt with the wheel turn, raise and size. One click, drag or turn of the wheel is one undo step.
+**Copy** (C), **Delete** (X) and **Groups**, in 3D and in 2D. Shift, Ctrl and Alt with the wheel turn, raise and size. One click, drag or turn of the wheel is one undo step.
 A drag with Select draws a rectangle in both views, so in the plan the ground moves with the middle button, WASD or Pan.
 
 - `objects/objects.ts` keeps them as `objects` in the project: the library models once, and a row per object with its place on the map, turn, raise and size. A layout
@@ -263,6 +263,13 @@ A drag with Select draws a rectangle in both views, so in the plan the ground mo
   building of the author. Reserving a place before planning would shift every later roll and move the whole landscape. Another design or variation empties the list.
 - A taken-up house goes into a slope by the rule of `scenerySites.ts` and gets no slab, wherever it is moved. Only City puts its houses on one. A house of the
   library has no base of its own and keeps its foundation.
+- **Groups** paints an [object group](../GLOSSARY.md) of the library. The ring shows what a click plants, a drag paints along its path, and a stroke is one undo step of at
+  most 2,000 plants. They become objects of the author like any other, so nothing remembers the stroke.
+- `objects/strew.ts` plants the stroke in `terrain.worker.ts`, since only the worker knows the road, the water and every other object. `scatter.ts` of the Editor does the mixing.
+  A plant keeps the spacing to all visible objects and stays out of houses. On an opened track, `brushing` in `import/surroundings.ts` also names its own houses, side roads
+  and trees around the brush. Its railways are not among them.
+- `objects/requests.ts` has one stroke on its way at a time: a newer preview replaces a waiting one, and a finished stroke is always answered. Its plants stay in view as a
+  preview until the author's objects are drawn with them. Undo before the answer takes the stroke back. `objects/useGroupBrush.ts` adds the answer to the layout as it is by then.
 - Rails, lamps, gates and pits follow the road and cannot be clicked. What floats, leans or stands over the road can only be deleted.
 - A house of another design than the chosen one gets panes that shine by themselves in AC, since the rooms behind windows belong to the design.
 

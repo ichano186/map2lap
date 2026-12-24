@@ -8,9 +8,9 @@ import {footprints} from "./stamp";
 import styles from "./Objects.module.css";
 import type {ObjectMarks as Marks} from "./useObjectGesture";
 
-/** The ring of the delete brush on the ground. trail: its points as an SVG list. */
-export const DeleteRing = ({ring, trail}: {ring: Marks["ring"]; trail: (points: NonNullable<Marks["ring"]>) => string}): ReactNode =>
-  ring && <polygon data-testid="studio-delete-ring" points={trail(ring)} className={styles.ring} vectorEffect="non-scaling-stroke"/>;
+/** The ring of the brush that deletes or plants, on the ground. trail: its points as an SVG list. */
+export const BrushRing = ({marks: {ring, plants}, trail}: {marks: Marks; trail: (points: NonNullable<Marks["ring"]>) => string}): ReactNode =>
+  ring && <polygon data-testid={plants ? "studio-group-ring" : "studio-delete-ring"} points={trail(ring)} className={plants ? styles.planting : styles.ring} vectorEffect="non-scaling-stroke"/>;
 
 /** Outlines of the author's objects while the terrain is off. trail: the points of one as an SVG list. */
 export function Footprints({model, trail}: {model: Studio; trail: (points: Vec[]) => string}) {

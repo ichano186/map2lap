@@ -26,7 +26,7 @@ import {dropLevel, profile, setLevel} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
 
 export type Selection = {point: number} | {section: number; t: number} | {level: Level} | {stroke: number} | {lane: PitEnd; piece: number} | {objects: number[]} | null;
-export type Tool = "select" | "move" | "points" | "freehand" | "start" | "pan" | "cut" | "brush" | "insert" | "transform" | "copy" | "remove";
+export type Tool = "select" | "move" | "points" | "freehand" | "start" | "pan" | "cut" | "brush" | "insert" | "transform" | "copy" | "remove" | "group";
 /** An empty plan starts with its start straight. An existing road is only changed on purpose. */
 const restingTool = (plan: Layout): Tool => plan.nodes.length ? "select" : "start";
 export const metres = (length: number) => length < 1000 ? Math.round(length)+" m" : (length/1000).toFixed(2)+" km";
@@ -195,6 +195,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const objects = useObjects({plan,tool,selection,select,setTool,change,notice});
   const clearSelection = () => { select(null); setCursor(null); };
   const travel = (by: "undo" | "redo") => {
+    if (by === "undo" && objects.group.takeBack()) return;
     clearSelection();
     dispatch(by);
   };

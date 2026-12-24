@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import {FLOATS, type Part} from "./cutting";
 import {finish} from "./slices";
-import {flooring, floorSpots, type Floor} from "./surroundings";
+import {brushing, flooring, floorSpots, PLACE, type Floor} from "./surroundings";
 
 /** A flat square of land or water, in tiles of 20 m. */
 function square(name: string, x0: number, x1: number, h: number): Part {
@@ -35,4 +35,11 @@ test("the places change only when an object comes to land that was not read, and
   // Back where it was before: everything there has been read.
   expect(floorSpots([[1, 0, 12, 10, 0, 0, 1]], away)).toBe(away);
   expect(reach(read(floorSpots([[1, 0, -500, 0, 0, 0, 5]])))[0]).toBeLessThan(-790);
+});
+
+test("the brush also learns what stands on the land around it, however far from the road", () => {
+  const spots = floorSpots([[1, 0, -800, 0, 0, 0, 1]]), road = (x: number) => ({a: {x, y: -50}, b: {x, y: 50}, half: 4, road: 0});
+  const land = finish(brushing(parts, spots, [], [road(-800), road(800)], [[-790, 5, 2], [700, 5, 2]]));
+  expect(land.positions).toEqual(read(spots).positions);
+  expect([...land.taken].filter((_, i) => i%PLACE === 0)).toEqual([-800, -790]);
 });

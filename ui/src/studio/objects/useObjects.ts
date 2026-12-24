@@ -8,12 +8,13 @@ import {clear, grasp, LANDSCAPE, type Picked} from "./generated";
 import {forgetGuest} from "./modelStore";
 import {changeObjects, MAX_OBJECTS, poseOf, removeObjects, type ModelRef, type Pose} from "./objects";
 import {held, near, pickUp, put, turnedBy, UNCHANGED, type Look, type Stamp} from "./stamp";
+import {useGroupBrush, type Mixture} from "./useGroupBrush";
 
 /** Radius of the delete brush in metres. */
 export const WIPE = [.5, 100] as const;
 const NONE: ReadonlySet<number> = new Set();
 
-export type ObjectView = Pick<ReturnType<typeof studioPreview>, "objectAt" | "objectsIn" | "outline" | "picked" | "wildAt">;
+export type ObjectView = Pick<ReturnType<typeof studioPreview>, "objectAt" | "objectsIn" | "outline" | "picked" | "wildAt" | "strew" | "unstrew">;
 interface Session {
   plan: Layout; tool: Tool; selection: Selection; select: (s: Selection) => void; setTool: (t: Tool) => void;
   change: (draft: Layout, preview?: boolean) => boolean; notice: (title: string, message: string) => void;
@@ -22,7 +23,7 @@ interface Session {
 /** The objects that the author places by hand: what is chosen, what is in the hand, and every change to them. */
 export function useObjects({plan, tool, selection, select, setTool, change, notice}: Session) {
   const [stamp, setStamp] = useState<Stamp | null>(null), [look, setLook] = useState<Look>(UNCHANGED), [at, setAt] = useState<Vec | null>(null);
-  const [library, setLibrary] = useState(false), [brush, setBrush] = useState(false), [radius, setRadius] = useState(5), [doomed, setDoomed] = useState<readonly number[]>([]);
+  const [library, setLibrary] = useState<"objects" | "groups" | null>(null), [brush, setBrush] = useState(false), [radius, setRadius] = useState(5), [doomed, setDoomed] = useState<readonly number[]>([]);
   const [status, setStatus] = useState<{hidden: ReadonlySet<number>; missing: string[]; landscape: number}>({hidden: NONE, missing: [], landscape: 0});
   /** The first generated object that is chosen, for the fields. */
   const [lead, setLead] = useState<(Picked & {number: number}) | null>(null);
@@ -37,6 +38,7 @@ export function useObjects({plan, tool, selection, select, setTool, change, noti
 
   const choose = (ids: readonly number[]) => { setLead(ids[0] < 0 ? view.current?.picked([ids[0]])[0] ?? null : null); select(ids.length ? {objects: [...new Set(ids)]} : null); };
   const full = () => notice("Object limit reached", "A layout holds "+MAX_OBJECTS.toLocaleString("en")+" objects of your own.");
+  const group = useGroupBrush({plan, active: tool === "group", view, change, full});
   /** A layout in which all these objects are the author's, with their numbers there. */
   const own = (from: Layout, ids: readonly number[]) => {
     const got = ids.some(id => id < 0) ? grasp(from, ids, view.current?.picked(ids) ?? []) : {plan: from, ids: [...ids]};
@@ -48,7 +50,7 @@ export function useObjects({plan, tool, selection, select, setTool, change, noti
   const take = (next: Tool) => {
     setAt(null);
     setDoomed([]);
-    if (next === "insert") return setLibrary(true);
+    if (next === "insert" || next === "group") return setLibrary(next === "insert" ? "objects" : "groups");
     if (next === tool) return setTool("select");
     if (next === "copy") { if (selected.length) pickCopy(selected); else setStamp(null); }
     if (next === "remove") select(null);
@@ -56,12 +58,18 @@ export function useObjects({plan, tool, selection, select, setTool, change, noti
   };
   const insert = (ref: ModelRef) => {
     forgetGuest(ref.id);
-    setLibrary(false);
+    setLibrary(null);
     setStamp([{ref, pose: {x: 0, y: 0, turn: 0, raise: 0, scale: 1}}]);
     setLook(UNCHANGED);
     setAt(null);
     select(null);
     setTool("insert");
+  };
+  const paint = (mixture: Mixture) => {
+    setLibrary(null);
+    group.choose(mixture);
+    select(null);
+    setTool("group");
   };
   const place = (where: Vec) => {
     if (!inHand) return;
@@ -90,6 +98,7 @@ export function useObjects({plan, tool, selection, select, setTool, change, noti
   };
   /** One notch of the wheel with a key held. from: the layout after the last notch. Returns the next one, true where nothing has to be kept, and null for the camera. */
   const wheel = (keys: WheelKeys, by: number, from: Layout): Layout | true | null => {
+    if (tool === "group") return group.wheel(keys, by) || null;
     if (tool === "remove" && brush && keys === "ctrl") { setRadius(r => Math.min(WIPE[1], Math.max(WIPE[0], r+by*(r+by < 5 ? .5 : 1)))); return true; }
     const to = turnedBy(keys, by);
     if (!to) return null;
@@ -118,6 +127,6 @@ export function useObjects({plan, tool, selection, select, setTool, change, noti
     /** Where an object stands on the map. */
     placeOf: (id: number): Vec | null => { const row = plan.objects?.rows.find(r => r[0] === id); return row ? {x: row[2], y: row[3]} : view.current?.picked([id])[0]?.pose ?? null; },
     wildAlong: (path: readonly Vec[]) => view.current?.wildAt(near(path, radius)) ?? [], objectsIn: (a: Point, b: Point) => view.current?.objectsIn(a, b) ?? [],
-    stamp: inHand, shown, at, setAt, look, selected, count, hidden, isHidden: (id: number) => status.hidden.has(id), choose, take, insert, library, closeLibrary: () => setLibrary(false), place, pickCopy, remove, values, set, wheel,
+    stamp: inHand, shown, at, setAt, look, selected, count, hidden, isHidden: (id: number) => status.hidden.has(id), choose, take, insert, paint, group, library, openLibrary: setLibrary, closeLibrary: () => setLibrary(null), place, pickCopy, remove, values, set, wheel,
     brush, setBrush, radius, setRadius, doomed, setDoomed, placed};
 }

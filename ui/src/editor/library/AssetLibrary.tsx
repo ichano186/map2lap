@@ -9,7 +9,7 @@ export type LibraryTab = (typeof CATEGORIES)[number][0];
 /** One modal library keeps both existing importers and switches their content in place. */
 export function AssetLibrary({tab, onTab, onClose, busy, textures, objects, groups}: {
   tab: LibraryTab | null; onTab: (tab: LibraryTab) => void; onClose: () => void; busy: boolean;
-  textures: ReactNode; objects: ReactNode; groups?: ReactNode;
+  /** Left out where nothing takes a texture. */ textures?: ReactNode; objects: ReactNode; groups?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null), open = tab !== null;
   const pressedBeside = useRef(false);     // (a drag from a field out over the backdrop ends in a click on the dialog too)
@@ -34,9 +34,9 @@ export function AssetLibrary({tab, onTab, onClose, busy, textures, objects, grou
     // a portal of its own, reaches here only through React and is not this dialog.
     onPointerDown={event => { pressedBeside.current = event.target === event.currentTarget; }}
     onClick={event => { if (pressedBeside.current && event.target === event.currentTarget && !busy) onClose(); }}>
-    <Seg choices={CATEGORIES} value={tab} onChoose={onTab} disabled={busy} className={styles.tabs}
+    <Seg choices={CATEGORIES.filter(([kind]) => kind !== "textures" || textures)} value={tab} onChoose={onTab} disabled={busy} className={styles.tabs}
       tabs={{label: "Library category", buttonPrefix: "library-tab-", panelPrefix: "library-panel-"}} />
-    <div role="tabpanel" id="library-panel-textures" aria-label="Textures" hidden={tab !== "textures"}>{textures}</div>
+    {textures && <div role="tabpanel" id="library-panel-textures" aria-label="Textures" hidden={tab !== "textures"}>{textures}</div>}
     <div role="tabpanel" id="library-panel-objects" aria-label="Objects" hidden={tab !== "objects"}>{objects}</div>
     <div role="tabpanel" id="library-panel-groups" aria-label="Groups" hidden={tab !== "groups"}>{groups}</div>
   </dialog>, document.body);
