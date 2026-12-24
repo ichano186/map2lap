@@ -37,6 +37,43 @@ class BuiltinTest(unittest.TestCase):
             expected = ("ProbablyNotG", "CC BY 4.0") if item["category"] == "vehicle" else ("Map2Lap (zabooz)", "MIT")
             self.assertEqual(expected, (item["creator"], item["license"]))
 
+    def test_a_layout_gets_the_current_version_of_our_model_by_its_name(self):
+        birch = next(a for a in builtinobjects.catalogue(self.root) if a["builtin"]["name"] == "birch")
+        self.assertEqual(birch["id"], objectlibrary.current("map2lap/birch"))
+        self.assertEqual(birch["id"], objectlibrary.current(birch["id"]))
+        # Out of the catalogue, but an older group can still plant it.
+        self.assertEqual("legacy_giveway", objectlibrary.get(objectlibrary.current("map2lap/legacy_giveway"))["builtin"]["name"])
+        with mock.patch.dict(builtinobjects.RENAMED, {"silver_birch": "birch"}):
+            self.assertEqual(birch["id"], objectlibrary.current("map2lap/silver_birch"))
+        for gone in ("map2lap/no_such_tree", "map2lap/", "map2lap/../birch"):
+            with self.subTest(gone), self.assertRaises(ValueError):
+                objectlibrary.current(gone)
+
+    def test_an_earlier_id_of_our_model_leads_to_the_current_one_and_an_import_to_none(self):
+        birch = next(a for a in builtinobjects.catalogue(self.root) if a["builtin"]["name"] == "birch")
+        old, imported = "a" * 64, "b" * 64
+        card = self.root / "cache/builtin-objects" / old / "asset.json"
+        card.parent.mkdir(parents=True)
+        card.write_text(json.dumps({"id": old, "builtin": {"name": "birch"}}))
+        self.assertEqual(birch["id"], objectlibrary.current(old))
+        self.assertEqual(imported, objectlibrary.current(imported))
+
+    def test_the_server_hands_out_our_model_by_name(self):
+        from server_library import LibraryHandlers
+        class Page(LibraryHandlers):
+            command = "GET"
+            def _send(self, code, body, *_):
+                self.answer = code, body
+        def ask(path):
+            page = Page(); page.path = path; page._library()
+            return page.answer
+        code, card = ask("/api/library/models/map2lap/birch")
+        self.assertEqual((200, "birch"), (code, card["builtin"]["name"]))
+        self.assertEqual((200, objectlibrary.original(card["id"])), ask("/api/library/models/map2lap/birch/original"))
+        self.assertEqual(card, ask("/api/library/models/" + card["id"])[1])
+        for gone in ("map2lap/no_such_tree", "map2lap/no_such_tree/original", "b" * 64):
+            self.assertEqual(400, ask("/api/library/models/" + gone)[0])
+
     def test_bridge_railings_are_placeable_with_collision(self):
         items = objectlibrary.listing(query="Brückengeländer")["items"]
         self.assertEqual({"Concrete parapet", "Steel guardrail", "Red steel guardrail", "Wooden railing"}, {m["name"] for m in items})

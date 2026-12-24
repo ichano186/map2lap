@@ -18,6 +18,9 @@ SCHEMA = 1
 PREPARATION = 1
 CATEGORIES = ("tree", "bush", "grass", "flower", "plant", "rock", "animal", "vehicle", "building", "window", "door",
               "shopfront", "building_sign", "chimney", "barrier", "sign", "light", "race", "structure", "prop", "other")
+# A Studio layout names one of our own models by this and its builtin name, such as map2lap/birch, and an import by its id. The id of
+# our own changes with every update of the model, and between computers: it covers PNG bytes, which each processor packs in its own way.
+OURS = "map2lap/"
 _gate = threading.RLock()
 _preparing = threading.Lock()
 
@@ -233,16 +236,40 @@ def get(id):
     return asset
 
 
+def earlier_name(id):
+    """What one of our own models was called whose id is no longer in the library: its prepared card stays in the cache. Else None."""
+    try:
+        card = materiallibrary._json(Path(ROOT, "cache/builtin-objects", _key(id), "asset.json"))
+        return card["builtin"]["name"] if card.get("id") == id else None
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
+        return None
+
+
+def current(model):
+    """The id of the package that a layout means by model: one of ours by name (OURS), or an id. An id that one of ours had before an
+    update leads to its current version. Every other id stays as it is, so an import that was deleted is still missing."""
+    from app import builtinobjects
+    if model.startswith(OURS):
+        id = builtinobjects.current(ROOT).get(model.removeprefix(OURS))
+        if id is None:
+            raise ValueError("This model is not in the library")
+        return id
+    if (_folder(model) / "asset.json").is_file():
+        return model
+    return builtinobjects.current(ROOT).get(earlier_name(model), model)
+
+
 def original(id):
     """The unchanged verified GLB bytes, also usable when every derived cache file has gone."""
     asset = get(id)
     if asset["model"]["file"] != "original/model.glb":
         raise ValueError("Invalid original model path")
     if asset.get("native_song"):
+        # Assembled from the shipped kits on this computer. The hash in the index is of the computer that made the release: another
+        # processor rounds the last digit of a matrix product and packs a PNG in its own way, so it says nothing here.
         from app import songobjects
-        raw = songobjects.original(id)
-    else:
-        raw = (_folder(id) / "original/model.glb").read_bytes()
+        return songobjects.original(id)
+    raw = (_folder(id) / "original/model.glb").read_bytes()
     if hashlib.sha256(raw).hexdigest() != _key(asset["model"]["sha256"]):
         raise ValueError("The retained original model has changed")
     return raw

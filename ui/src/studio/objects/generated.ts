@@ -5,7 +5,7 @@ import type {Layout} from "../layout";
 import type {Kit} from "../model";
 import {assembly, type Placement} from "../scenery";
 import {worldModels} from "../sceneryCatalog";
-import {addObjects, MAX_OBJECTS, poseOf, type Objects, type Pose} from "./objects";
+import {addObjects, MAX_OBJECTS, ofLibrary, poseOf, type Objects, type Pose} from "./objects";
 import {guestKey} from "./glbModel";
 
 const ids = Object.keys(worlds) as SongDesign[];
@@ -19,7 +19,7 @@ const ON_SLAB = new Set(ids.filter(world => worlds[world].terrain.foundations ==
 export const goesIntoSlope = (id: string, key: string) => modelKey(id) !== guestKey(id) && (STANDS.has(key) || !ON_SLAB.has(key));
 
 /** The model that stands for an object: one of the library, or the first of those that the kit of Studio joins with "|". */
-export const modelKey = (id: string) => /^[0-9a-f]{64}$/.test(id) ? guestKey(id) : id.split("|")[0];
+export const modelKey = (id: string) => ofLibrary(id) ? guestKey(id) : id.split("|")[0];
 /** All models of the kit that an object needs. Empty for one of the library. */
 export const kitKeys = (id: string) => modelKey(id) === guestKey(id) ? [] : id.split("|").flatMap(key => [key, ...PARTS.get(key) ?? []]);
 export const isBuilding = (bank: Kit["models"], key: string) => bank[key]?.guest?.building ?? BUILDINGS.has(key);

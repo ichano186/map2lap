@@ -14,8 +14,8 @@ export interface Mixture {name: string; entries: GroupEntry[]; randomPosition?: 
 /** What a stroke would plant. gone: names of models that the library no longer has. */
 export interface Strewn {objects: Objects; limited: boolean; gone: string[]}
 export interface GroupView {
-  /** Show what a stroke plants. last: the stroke is finished, and what it planted stays in view until the author's objects are shown again. */
-  strew: (path: readonly Vec[], options: ScatterOptions, last: boolean) => Promise<Strewn | null>;
+  /** Show what a stroke plants. models: those of the mixture. last: the stroke is finished, and what it planted stays in view until the author's objects are shown again. */
+  strew: (path: readonly Vec[], options: ScatterOptions, models: readonly ModelRef[], last: boolean) => Promise<Strewn | null>;
   /** Take the plants out of view. all: forget a finished stroke too. Returns whether there was one without an answer. */
   unstrew: (all?: boolean) => boolean;
 }
@@ -51,12 +51,12 @@ export function useGroupBrush({plan, active, view, change, full}: Session) {
       setNote("");
       setMixture(next);
     },
-    preview(path: readonly Vec[]) { const o = held && options(); if (o) void view.current?.strew(path, o, false); },
+    preview(path: readonly Vec[]) { const o = held && options(); if (o) void view.current?.strew(path, o, held.models, false); },
     finish(path: readonly Vec[]) {
       const o = held && options();
       if (!o) return;
       seed.current = newSeed();
-      void view.current?.strew(path, o, true).then(answer => { if (answer) plant.current(answer); });
+      void view.current?.strew(path, o, held.models, true).then(answer => { if (answer) plant.current(answer); });
     },
     hide: () => { view.current?.unstrew(); },
     /** Undo a stroke that is not on the track yet. */

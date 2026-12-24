@@ -5,6 +5,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from app import materiallibrary, modeldata, objectlibrary
 
+MODEL = r"/api/library/models/([a-f0-9]{64}|" + objectlibrary.OURS + r"[\w.-]+)"  # As a Studio layout names it (objectlibrary.current).
 MATERIAL_UPLOADS = threading.BoundedSemaphore(2)  # Bound queued input buffers as well as serialized image preparation.
 
 
@@ -45,12 +46,12 @@ class LibraryHandlers:
                     if path.path == "/api/library/models":
                         return self._send(200, objectlibrary.listing(q.get("q", [""])[0], q.get("category", [""])[0],
                             int(q.get("offset", ["0"])[0]), int(q.get("limit", ["40"])[0])))
-                    description = re.fullmatch(r"/api/library/models/([a-f0-9]{64})", path.path)
+                    description = re.fullmatch(MODEL, path.path)
                     if description:
-                        return self._send(200, objectlibrary.get(description[1]))
-                    original = re.fullmatch(r"/api/library/models/([a-f0-9]{64})/original", path.path)
+                        return self._send(200, objectlibrary.get(objectlibrary.current(description[1])))
+                    original = re.fullmatch(MODEL + "/original", path.path)
                     if original:
-                        return self._send(200, objectlibrary.original(original[1]), "model/gltf-binary")
+                        return self._send(200, objectlibrary.original(objectlibrary.current(original[1])), "model/gltf-binary")
                     cost = re.fullmatch(r"/api/library/models/([a-f0-9]{64})/cost", path.path)
                     if cost:
                         return self._send(200, objectlibrary.cost(cost[1]))

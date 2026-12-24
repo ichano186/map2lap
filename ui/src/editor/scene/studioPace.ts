@@ -1,24 +1,25 @@
-// Triangles that a picture may have before distant models become pictures. It begins with what any graphics card draws. With the most, Alpine
+// Triangles that a picture may have before distant models become pictures: the first step and the most. With the most, Alpine
 // is all real at 60 pictures per second on an integrated Radeon 8060S in Full HD, and a forest of Touge still has pictures.
-const FIRST = 5e6;
+const STEP = 5e6;
 export const MOST = 50e6;
 // Milliseconds for one picture. Twice the models in a quick one still leave 30 per second.
 const QUICK = 14, SLOW = 40;
 
-/** How many triangles this computer draws in good time. It only learns that from pictures it has drawn. */
+/** How many triangles this computer draws in good time. It only learns that from pictures it has drawn, and begins without real models in the
+ * distance: a computer without a graphics card takes seconds for the first step. */
 export function studioPace() {
   let most = MOST, slow = 0;
   return {
-    room: FIRST,
+    room: 0,
     /** Whether some models are pictures for lack of room. */
     short: false,
     /** Take in how long the last picture took. True if the next one will have other models. */
     took(ms: number) {
       const before = this.room;
-      // A single slow picture is a shader or a texture on its way to the graphics card.
-      slow = ms > SLOW ? slow+1 : 0;
-      if (slow > 1) { slow = 0; most = this.room = Math.max(FIRST, this.room/2); }
-      else if (ms < QUICK && this.short) this.room = Math.min(most, 2*this.room);
+      // A single slow picture is a shader or a texture on its way to the graphics card, and without real models it is not their fault.
+      slow = ms > SLOW && this.room ? slow+1 : 0;
+      if (slow > 1) { slow = 0; most = this.room = this.room > STEP ? this.room/2 : 0; }
+      else if (ms < QUICK && this.short) this.room = Math.min(most, Math.max(STEP, 2*this.room));
       return this.room !== before;
     },
   };

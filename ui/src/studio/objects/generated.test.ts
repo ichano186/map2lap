@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import type {Kit} from "../model";
 import type {Placement} from "../scenery";
-import {adopt, clear, clearOf, grasp, membersOf, replanned, sitesOf} from "./generated";
+import {adopt, clear, clearOf, grasp, kitKeys, membersOf, modelKey, replanned, sitesOf} from "./generated";
 import {guestKey} from "./glbModel";
 import {addObjects, removeObjects} from "./objects";
 import {add, blank} from "../layout";
@@ -24,6 +24,11 @@ test("a tree with its trunk and a pump with its moving parts are one object, and
   expect(membersOf(sites[0].id, items[1], bank).map(p => p.key)).toEqual(["tree/fir", "redwood:trunk0"]);
   expect(membersOf(sites[2].id, items[4], bank).map(p => p.key)).toEqual(["wasteland:pump", "wasteland:beam", "wasteland:crank", "wasteland:link"]);
   expect(membersOf(sites[2].id, items[4], bank)[1]).toMatchObject({x: 51, h: 5, z: 23});
+});
+
+test("a model of the library is told from one of the kit, by its hash or by the name of one of ours", () => {
+  for (const id of [HOUSE.id, "map2lap/song_alpine_fence", "map2lap/at-town-sign"]) expect([modelKey(id), kitKeys(id)]).toEqual([guestKey(id), []]);
+  for (const id of ["orbit/rock1", "medina:rose", "tree/fir"]) expect([modelKey(id), kitKeys(id)]).toEqual([id, [id]]);
 });
 
 test("a cleared place loses its object with all parts, and everything else stays where it is", () => {

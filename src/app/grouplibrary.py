@@ -57,18 +57,6 @@ def _checked(body, assets=False):
     return record
 
 
-def _previous_name(model):
-    """What a shipped object was called, for groups that kept only its id: its prepared card stays in the cache."""
-    path = Path(objectlibrary.ROOT, "cache/builtin-objects", model, "asset.json")
-    try:
-        card = json.loads(path.read_bytes())
-        if card.get("id") == model:
-            return card["builtin"]["name"]
-    except (OSError, ValueError, AttributeError, KeyError, TypeError):
-        pass
-    return None
-
-
 def _gone(model):
     """Whether the library cannot give this object any more. It still has some earlier versions, such as the first give way sign."""
     try:
@@ -85,11 +73,11 @@ def _current_shipped(entries, names):
     current = None
     ids = {e["model"] for e in entries}
     for entry in entries:
-        name = names.get(entry["model"]) or _previous_name(entry["model"])
+        name = names.get(entry["model"]) or objectlibrary.earlier_name(entry["model"])
         if not isinstance(name, str):
             continue
         if current is None:
-            current = {item["builtin"]["name"]: item["id"] for item in builtinobjects.catalogue(objectlibrary.ROOT)}
+            current = builtinobjects.current(objectlibrary.ROOT)
         if name in current and current[name] not in ids and _gone(entry["model"]):
             entry["model"] = current[name]
             ids.add(current[name])

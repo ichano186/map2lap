@@ -2445,7 +2445,11 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
   await high.press("Enter");
   await page.keyboard.press("Control+z");
   expect(await rowsOf(page)).toEqual([first,second]);
-  await page.mouse.click(one.x,one.y);
+  // The view shows the step back a moment after the layout has it. Until then the object is not under the pointer.
+  await expect(async()=>{
+    await page.mouse.click(one.x,one.y);
+    await expect(group).toContainText("1 object selected",{timeout:500});
+  }).toPass({timeout:15000});
   await objectDock(page).getByLabel("Object size",{exact:true}).fill("300");
   await page.keyboard.press("Enter");
   const apart = await rowsOf(page);
@@ -2579,6 +2583,47 @@ test("the exports hold the author's objects once each with every place, and wall
   await button(page,/Blender/).click();
   await button(page,"Download GLB").click();
   await expect(page.getByText(/no longer has Old barn/)).toBeVisible();
+});
+
+test("a layout keeps our own models by name, set one by one or with a group, and they keep their name in Blender",async ({page,backend})=>{
+  test.slow();
+  await backend.post("/__test/builtin-models");
+  const at = await designView(page,"2D"), BIN = "Litter bin", id = "map2lap/bin", spot = at(.5,.42), other = at(.3,.42);
+  await choose(page,BIN);
+  await page.mouse.click(other.x,other.y);
+  await page.keyboard.press("Escape");
+  await placedObjects(page,1);
+  // The group comes last, since the view then asks for its models before the layout does.
+  const {items} = await (await page.request.get("/api/library/models?q="+BIN)).json() as {items:{id:string}[]};
+  await expect(await page.request.post("/api/library/groups",{data:{name:"Bins",entries:[{model:items[0].id,weight:1,minScale:1,maxScale:1}],randomPosition:true}})).toBeOK();
+  await objectsPanel(page).getByRole("button",{name:"Groups",exact:true}).click();
+  const library = page.getByRole("dialog",{name:"Asset library",exact:true});
+  await expect(library.getByLabel("Group name")).toHaveValue("Bins");
+  await library.getByRole("button",{name:"Paint group"}).click();
+  await expect(library).toHaveCount(0);
+  await page.mouse.click(spot.x,spot.y);
+  await expect.poll(async()=>(await rowsOf(page)).length).toBeGreaterThan(2);
+  const planted = (await rowsOf(page)).length;
+  await placedObjects(page,planted);
+  const plan = await saved(page);
+  expect(plan.objects!.models).toEqual([{id,name:BIN}]);
+
+  await button(page,"Export").click();
+  await button(page,/Blender/).click();
+  const download = page.waitForEvent("download");
+  await button(page,"Download GLB").click();
+  const glb = Buffer.from(await Bun.file(await (await download).path()).arrayBuffer()), doc = JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)).toString());
+  const mesh = doc.meshes.findIndex((m: {name: string})=>m.name===BIN);
+  expect(mesh).toBeGreaterThan(0);
+  expect(doc.nodes.filter((n: {mesh?: number})=>n.mesh===mesh)).toHaveLength(planted);
+
+  // A name that Map2Lap does not know is told like an import that was deleted.
+  await page.getByTestId("studio-file").setInputFiles({name:"gone.m2l.json",mimeType:"application/json",
+    buffer:Buffer.from(JSON.stringify({...plan,objects:{...plan.objects,models:[{id:"map2lap/no_such_bin",name:"Old bin"}]}}))});
+  await button(page,"Export").click();
+  await button(page,/Blender/).click();
+  await button(page,"Download GLB").click();
+  await expect(page.getByText(/no longer has Old bin/)).toBeVisible();
 });
 
 test("the grandstand has a style in Start & pit, and is moved and deleted like a house",async ({page})=>{

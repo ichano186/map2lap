@@ -561,6 +561,7 @@ def entries():
         return [meta for meta, _ in _catalogue().values()]
 
 
+@lru_cache(maxsize=16)
 def original(ident):
-    """Render a known immutable selector, never a path from the request."""
+    """Render a known immutable selector, never a path from the request. The last ones are kept: a model is placed again and again."""
     return _render(*_catalogue()[ident][1])

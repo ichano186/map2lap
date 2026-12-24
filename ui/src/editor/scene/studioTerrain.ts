@@ -351,10 +351,10 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     reveal=undefined;
     delete canvas.dataset.reveal;
   }
-  type Stroke={path:readonly Vec[];options:ScatterOptions;/** Reads the land around it on an opened track. */read?:()=>Promise<Surroundings>};
+  type Stroke={path:readonly Vec[];options:ScatterOptions;models:readonly ModelRef[];/** Reads the land around it on an opened track. */read?:()=>Promise<Surroundings>};
   let sentBrushed:Surroundings|undefined;
   const strokes=requests<Stroke,Strewn>((job,turn)=>{ void (async ()=>{
-    const {path,options,read}=job, floor=await read?.(), fresh=await lend(options.entries.map(e=>({id:e.model,name:""})));
+    const {path,options,models,read}=job, floor=await read?.(), fresh=await lend(models);
     if (closed) return;
     worker.postMessage({strew:{path,options,off:last?.design?.hidden},guests:fresh,turn,floor:floor===sentBrushed ? undefined : floor} satisfies PaintJob);
     sentBrushed=floor;
@@ -365,7 +365,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     strewn.load(models,pictures);
     const wantedStill=strokes.expects(turn);
     if (wantedStill) { strewn.place(packet); canvas.dataset.strewn=String(objects.rows.length); showStrewn(true); }
-    strokes.answer(turn,{objects,limited,gone:objects.models.filter(m=>lent.get(m.id) && !lent.get(m.id)!.glb).map(m=>lent.get(m.id)!.name || m.id.slice(0,8))});
+    strokes.answer(turn,{objects,limited,gone:objects.models.filter(m=>lent.get(m.id) && !lent.get(m.id)!.glb).map(m=>lent.get(m.id)!.name)});
     if (!objects.rows.length) strokes.release();
   }
   let report={hidden:new Set<number>() as ReadonlySet<number>,missing:[] as string[]};

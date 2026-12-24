@@ -1,7 +1,9 @@
 import {expect, test} from "bun:test";
 import {add, blank, type Layout} from "../layout";
 import {decode, validate} from "../project";
-import {addObjects, changeObjects, MAX_OBJECTS, poseOf, removeObjects, type ObjectRow, type Pose} from "./objects";
+import {addObjects, changeObjects, MAX_OBJECTS, poseOf, refOf, removeObjects, type ObjectRow, type Pose} from "./objects";
+import {mixtureOf, named} from "./libraryRefs";
+import type {LibraryModel} from "../../editor/library/ModelLibrary";
 
 const house = {id: "a".repeat(64), name: "House"}, tree = {id: "b".repeat(64), name: "Tree"};
 const road = () => add(blank(), [{x: 0, y: 0}, {x: 400, y: 0}]);
@@ -16,6 +18,18 @@ test("placed objects get numbers of their own and share the entry of their model
   expect(new Set(ids).size).toBe(ids.length);
   expect(Math.max(...ids)).toBeLessThan(plan.nextId);
   expect(poseOf(rows[2])).toEqual(at(50, 60, {turn: 90}));
+});
+
+test("a layout knows our own models by name, since their hash changes with every update, and an import by its hash", () => {
+  const birch = {id: "c".repeat(64), name: "Birch", builtin: {name: "birch"}} as LibraryModel, rock = {id: "d".repeat(64), name: "Kenney - Rock"} as LibraryModel;
+  expect([birch, rock].map(refOf)).toEqual(["map2lap/birch", rock.id]);
+  expect([birch, rock].map(named)).toEqual([{id: "map2lap/birch", name: "Birch"}, {id: rock.id, name: "Rock"}]);
+  const plan = addObjects(road(), named(birch), [at(10, 20)])!, updated = addObjects(plan, named({...birch, id: "e".repeat(64)}), [at(30, 40)])!;
+  expect(updated.objects!.models).toEqual([{id: "map2lap/birch", name: "Birch"}]);
+  expect(decode(JSON.stringify(updated))).toEqual(updated);
+  // The brush plants a mixture under the same names.
+  const entry = {weight: 1, minScale: 1, maxScale: 1}, group = {id: "g", name: "Wood", entries: [{...entry, model: rock.id}, {...entry, model: birch.id}], randomPosition: false};
+  expect(mixtureOf(group, [birch, rock])).toEqual({name: "Wood", randomPosition: false, models: [birch, rock].map(named), entries: [{...entry, model: rock.id}, {...entry, model: "map2lap/birch"}]});
 });
 
 test("only the chosen objects change, within what an object can have", () => {
