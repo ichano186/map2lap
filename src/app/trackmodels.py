@@ -649,8 +649,12 @@ def snapshot_description(meta):
 def snapshot(asset):
     """Freeze all semantic import settings and the original GLB before an instance can enter the draft."""
     meta = objectlibrary.get(asset)
-    raw = None if meta.get("native_song") else objectlibrary.original(asset)
+    raw = objectlibrary.original(asset)
     id, record = snapshot_description(meta)
+    if meta.get("native_song"):
+        # The track checks what it keeps, and these bytes were assembled here (objectlibrary.original).
+        record["model"] = {**record["model"], "sha256": hashlib.sha256(raw).hexdigest(), "bytes": len(raw)}
+        id = _digest(record)
     return _store_snapshot(asset, raw, id, record)
 
 
@@ -662,9 +666,6 @@ def _store_snapshot(asset, raw, id, record):
             _verified(destination, id)
         else:
             destination.parent.mkdir(parents=True, exist_ok=True)
-            # A song kit only needs to be assembled for the first placement.
-            if raw is None:
-                raw = objectlibrary.original(asset)
             with tempfile.TemporaryDirectory(prefix=".model_", dir=destination.parent) as temporary:
                 ready = Path(temporary, "ready"); (ready / "original").mkdir(parents=True)
                 (ready / "original/model.glb").write_bytes(raw)

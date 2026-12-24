@@ -59,8 +59,11 @@ class SongObjects(Base):
                 self.assertTrue((ROOT / asset["builtin"]["source"]).is_file())
                 raw = objectlibrary.original(asset["id"])
                 meta = objectlibrary.get(asset["id"])
-                self.assertEqual(asset["id"], objectlibrary.identity(hashlib.sha256(raw).hexdigest(), meta))
-                self.assertGreater(len(modeldata.load(raw).instances), 0)
+                self.assertEqual(asset["id"], objectlibrary.identity(meta["model"]["sha256"], meta))
+                model = modeldata.load(raw)
+                self.assertGreater(len(model.instances), 0)
+                self.assertEqual(sum(len(p.indices) for p in model.primitives), meta["geometry"]["triangles"])
+                np.testing.assert_allclose(model.bounds, meta["geometry"]["bounds"], atol=1e-4)
         self.assertFalse(list(Path(self.ac, "cache").rglob("*.glb")))
         self.assertFalse(Path(self.ac, "library/objects").exists())
         self.assertTrue(objectlibrary.remove(asset["id"]))
@@ -89,7 +92,7 @@ class SongObjects(Base):
                 self.assertEqual([a["category"] for a in objectlibrary.listing(name)["items"] if a["name"] == name], [category])
 
     def test_a_category_in_the_library_leaves_the_package_and_its_id_alone(self):
-        """Saved layouts and tracks know a model by an id that its package's own category is part of."""
+        """Earlier groups and layouts can hold the id, and the package's own category is part of it."""
         cow = objectlibrary.listing("Alpine cow grazing", "animal")["items"][0]
         self.assertEqual(objectlibrary.get(cow["id"])["category"], "prop")
 
@@ -266,10 +269,35 @@ class SongObjects(Base):
 
     def test_repeated_placement_reuses_the_frozen_snapshot(self):
         item = objectlibrary.listing("Alpine fence")["items"][0]
-        with mock.patch.object(songobjects, "original", wraps=songobjects.original) as render:
+        songobjects.original.cache_clear()
+        with mock.patch.object(songobjects, "_render", wraps=songobjects._render) as render:
             first = trackmodels.snapshot(item["id"])
             self.assertEqual(first, trackmodels.snapshot(item["id"]))
             self.assertEqual(render.call_count, 1)
+
+    def test_a_song_object_can_be_placed_on_a_computer_that_rounds_differently(self):
+        """Processors differ in the last digit of a matrix product and in how they compress a PNG. The index holds the hash of one of them."""
+        item, render = objectlibrary.listing("Alpine fence")["items"][0], songobjects._render
+        def elsewhere(*selector):
+            raw = bytearray(render(*selector))
+            raw[28 + int.from_bytes(raw[12:16], "little")] ^= 1  # The last bit of the first coordinate, right behind the description.
+            return bytes(raw)
+        self.addCleanup(songobjects.original.cache_clear)
+        songobjects.original.cache_clear()
+        with mock.patch.object(songobjects, "_render", side_effect=elsewhere):
+            raw = objectlibrary.original(item["id"])
+            self.assertNotEqual(hashlib.sha256(raw).hexdigest(), objectlibrary.get(item["id"])["model"]["sha256"])
+            asset, record = trackmodels.snapshot(item["id"])
+            self.assertEqual(record["model"]["sha256"], hashlib.sha256(raw).hexdigest())
+            self.assertEqual((asset, record), trackmodels.snapshot(item["id"]), "the track checks what it keeps")
+
+    def test_a_name_that_a_saved_layout_can_hold_is_never_lost(self):
+        """Studio layouts and groups know our models by name. The list has every name that was ever in the Library."""
+        known = (ROOT / "engine/tests/fixtures/builtin-names.txt").read_text().split()
+        current = builtinobjects.current(self.ac)
+        self.assertEqual([n for n in known if n not in current], [], "enter their new names in builtinobjects.RENAMED")
+        self.assertEqual(sorted(set(current)-set(known)), [], "add the new models to fixtures/builtin-names.txt")
+        self.assertFalse(builtinobjects.RENAMED.keys() & {a["builtin"]["name"] for a in builtinobjects.catalogue(self.ac)})
 
     def test_two_placements_save_one_visual_and_two_poses_then_remove_cleanly(self):
         self.check_instances("Alpine cow")

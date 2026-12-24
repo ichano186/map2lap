@@ -1,19 +1,18 @@
 import {useState} from "react";
 import {Seg} from "../../components/Seg";
-import {modelName} from "../../editor/library/ModelDetails";
 import {AssetLibrary} from "../../editor/library/AssetLibrary";
 import {GroupLibrary} from "../../editor/library/GroupLibrary";
-import {ModelLibrary, type LibraryModel} from "../../editor/library/ModelLibrary";
+import {ModelLibrary} from "../../editor/library/ModelLibrary";
 import {Icon} from "../StudioIcons";
 import {Group, Pick} from "../StudioPanel";
 import styles from "../StudioPanel.module.css";
+import {mixtureOf, named} from "./libraryRefs";
 import own from "./Objects.module.css";
 import {useShortcuts} from "../useShortcuts";
 import type {Studio} from "../useStudio";
 
 /** Told in Fast Design. */
 export const FINISH_ROAD = "Finish your road first. When the road changes, Fast Design places its objects anew. Objects you placed or changed stay.";
-const named = (model: LibraryModel) => ({id: model.id, name: modelName(model).slice(0, 200)});
 const modes = [["one", "One"], ["brush", "Brush"]] as const;
 
 /** The keys of the object tools and the window of the library. They work wherever the panel is scrolled to. */
@@ -25,7 +24,7 @@ export function ObjectLibrary({model}: {model: Studio}) {
   return objects.library && <AssetLibrary tab={objects.library} onTab={tab => objects.openLibrary(tab === "groups" ? "groups" : "objects")} onClose={objects.closeLibrary} busy={busy || groupBusy}
     objects={<ModelLibrary embedded open={objects.library === "objects"} onBusy={setBusy} replace={0} onClose={objects.closeLibrary} onChoose={chosen => objects.insert(named(chosen))}/>}
     groups={<GroupLibrary open={objects.library === "groups"} onBusy={setGroupBusy} onClose={objects.closeLibrary}
-      onChoose={({name, entries, randomPosition}, models) => objects.paint({name, entries, randomPosition, models: models.map(named)})}/>}/>;
+      onChoose={(group, models) => objects.paint(mixtureOf(group, models))}/>}/>;
 }
 
 export const some = (n: number) => n.toLocaleString("en")+(n === 1 ? " object" : " objects");

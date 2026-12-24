@@ -48,6 +48,9 @@ def _roadside_path(name):
         return f"assets/{PROP_FOLDERS[name]}/{name}.glb"
     return seating.source_path(name)
 
+# Saved Studio layouts and groups know our models by name. A model that gets another name is entered here: {"old": "new"}.
+RENAMED = {}
+
 _gate = threading.RLock()
 PROPS = {"streetlight": ("Street lamp", 9), "polelamp": ("Mast-mounted lamp", 3), "pole": ("Utility pole", 9),
          "bench": ("Bench", 1), "bin": ("Litter bin", .85), "hydrant": ("Fire hydrant", .8),
@@ -330,6 +333,15 @@ def catalogue(root):
         songs = songobjects.entries() if options.get("songs") else []
         props = [r for r, _ in _packages().values() if r["category"] != "vehicle" and r["builtin"]["name"] != "legacy_giveway"]
         return songs + props + [vehicle(key)[0] for key in parkedcars.KEYS]
+
+
+def current(root):
+    """{name: id} of our own models as they are now, also under the names that they had before (RENAMED). With those that only
+    older groups still use (folder)."""
+    listed = catalogue(root)
+    kept = [asset for asset, _ in _packages().values()] if listed else []
+    ids = {asset["builtin"]["name"]: asset["id"] for asset in kept + listed}
+    return {**{old: ids[new] for old, new in RENAMED.items() if new in ids}, **ids}
 
 
 def folder(root, id):

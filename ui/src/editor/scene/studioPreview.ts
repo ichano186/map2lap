@@ -21,7 +21,7 @@ import {studioCamera} from "./studioCamera";
 import {studioImport} from "./studioImport";
 import {studioRoadLights} from "./studioRoadLights";
 import {reflectionLights} from "../../studio/glints";
-import type {ObjectRow,Objects} from "../../studio/objects/objects";
+import type {ModelRef,ObjectRow,Objects} from "../../studio/objects/objects";
 import type {Strewn} from "../../studio/objects/useGroupBrush";
 import type {ScatterOptions} from "../tools/scatter";
 import type {ImportedTrack} from "../../studio/import/track";
@@ -711,14 +711,14 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       return land?.group.visible ? [land.own,land.wild].flatMap(l=>l.within(eye,at(a),at(b))) : [];
     },
     /** Show what a stroke of the group brush plants. keep: the stroke is finished. */
-    strew(path:readonly Vec[],options:ScatterOptions,keep:boolean):Promise<Strewn|null> {
+    strew(path:readonly Vec[],options:ScatterOptions,models:readonly ModelRef[],keep:boolean):Promise<Strewn|null> {
       if (!land) return Promise.resolve(null);
-      if (!built) return land.strew({path,options},keep);
+      if (!built) return land.strew({path,options,models},keep);
       // Blocks of land around the stroke, so that a small move of the brush reads nothing anew. A size of 2 reaches 120 m around their middle.
       const blocks=new Map<string,ObjectRow>(), size=128;
       for (const {x,y} of path) for (let i=Math.floor((x-options.radius)/size);i<=Math.floor((x+options.radius)/size);i++)
         for (let j=Math.floor((y-options.radius)/size);j<=Math.floor((y+options.radius)/size);j++) blocks.set(i+"/"+j,[0,0,(i+.5)*size,(j+.5)*size,0,0,2]);
-      return land.strew({path,options,read:()=>new Promise<Surroundings>(done=>built!.brush([...blocks.values()],done))},keep);
+      return land.strew({path,options,models,read:()=>new Promise<Surroundings>(done=>built!.brush([...blocks.values()],done))},keep);
     },
     unstrew:(all=false)=>land?.unstrew(all) ?? false,
     /** Generated objects as the author would take them up. */

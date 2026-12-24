@@ -268,6 +268,8 @@ so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl
 
 - `objects/objects.ts` keeps them as `objects` in the project: the library models once, and a row per object with its place on the map, turn, raise and size. A layout
   holds at most 20,000. The browser drew and exported that many of 40 models without a slow picture (Radeon 8060S).
+- A layout names an imported model by the hash of its package and one of our own by its name, such as `map2lap/birch` (`refOf`). So the preview and both exports show the
+  current version after an update. An import is never replaced.
 - An object stays at its place on the map when the road moves, and its height counts from the ground. A building stands on the high side of a slope with a foundation below.
 - `objects/place.ts` puts them on the finished land for the preview and both exports alike. It hides an object that the asphalt runs through, that stands in water or
   beside the land. Hidden objects stay in the project, count in the panel and come back when their place is free. Below a bridge and above a tunnel they stay if they fit.

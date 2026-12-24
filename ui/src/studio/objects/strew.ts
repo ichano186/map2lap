@@ -44,6 +44,6 @@ export function strew({path, options, off}: StrewJob, {objects, hidden, wild, bu
 export function planted(plan: Layout, {models, rows}: Objects, names: ReadonlyMap<string, string>): Layout | null {
   return models.reduce((next: Layout | null, {id}, i) => {
     const poses = rows.filter(r => r[1] === i).map(poseOf);
-    return next && (poses.length ? addObjects(next, {id, name: names.get(id) ?? id.slice(0, 8)}, poses) : next);
+    return next && (poses.length ? addObjects(next, {id, name: names.get(id) ?? id}, poses) : next);
   }, plan);
 }

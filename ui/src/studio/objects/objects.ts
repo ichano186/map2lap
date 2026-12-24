@@ -3,8 +3,12 @@ import type {Layout} from "../layout";
 /** Saving stays far below the 5 million characters that a browser keeps for the draft. */
 export const MAX_OBJECTS = 20_000;
 export const RAISE = 100, SCALE = [.1, 10] as const;
-/** A model of the library, by the hash of its package, or of a design, by its keys (objects/generated.ts). The name tells the author what is missing when it is gone. */
+/** A model of the library (refOf), or of a design, by its keys (objects/generated.ts). The name tells the author what is missing when it is gone. */
 export interface ModelRef {id: string; name: string}
+/** How a layout names a model of the library: an import by the hash of its package, and one of our own by its name, such as map2lap/birch. The hash
+ * of ours changes with every update and between computers, and the server finds the current version by the name (app/objectlibrary.py, current). Pure. */
+export const refOf = ({id, builtin}: {id: string; builtin?: {name: string}}) => builtin ? "map2lap/"+builtin.name : id;
+export const ofLibrary = (id: string) => /^([0-9a-f]{64}|map2lap\/.+)$/.test(id);
 /** Number, place in the list of models, place on the map in metres, turn in degrees counter-clockwise, metres above the ground, and size. */
 export type ObjectRow = [id: number, model: number, x: number, y: number, turn: number, raise: number, scale: number];
 /** What the author has placed by hand. Each model is named once, since its id is longer than the rest of a row. */

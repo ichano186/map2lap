@@ -57,8 +57,10 @@ belong to the song generator.
 
 Browsing reads the selectors, bounds, sizes and GLB hashes in `assets/music/objects.json`. The start and finish
 lettering in `assets/music/objects/` keeps gate hashes independent of the installed font renderer. Refresh both
-with `tools/studio_scenery.py --catalogue` when a kit, paint or assembly changes. Only a model request assembles and
-verifies the GLB. Groups keep the name of every shipped object alongside its id, which is the hash
+with `tools/studio_scenery.py --catalogue` when a kit, paint or assembly changes. Only a model request assembles
+the GLB. Its bytes differ between computers, since processors round the last digit of a matrix product and pack a PNG
+in their own way. So it is not compared with the hash in the index, and a track records the hash of what was assembled.
+Groups keep the name of every shipped object alongside its id, which is the hash
 of its content: an update that changes the object gives it a new id, and the group follows the name.
 An older group can recover that name from its cached Library card. The first placement freezes
 one portable GLB per used model in the draft and Save includes it in the track bundle. All placements of that
@@ -69,8 +71,11 @@ transparent parts separately. Save applies the same transforms through CSP, incl
 
 - Packages are immutable and published atomically; an own package wins over a shipped one with the same id. A library
   import alone changes no track.
-- A package's category is part of its id, so changing it would lose the object in saved layouts, groups and tracks. It also sets the
-  light in AC and the foundation in Track Studio. To show a shipped object in another category, enter it in `modelshelves.py`.
+- The id of one of our own models changes with every update and, for models painted at run time, between computers. What is saved
+  finds the model by its builtin name instead: Studio layouts as `map2lap/<name>` (`objectlibrary.current`), groups by the name beside the id.
+- So a builtin name stays for good. `engine/tests/fixtures/builtin-names.txt` lists all of them: add new ones there, and enter a changed one in
+  `builtinobjects.RENAMED`. Song names come from the parts of a kit. Renumbering those would put another house into saved layouts, which no test sees.
+- A package's category is part of its id. It also sets the light in AC and the foundation in Track Studio. To show a shipped object in another category, enter it in `modelshelves.py`.
 - Every model that a design places belongs in the Library. `test_songobjects.py` compares both.
 - Only the canonical GLB is kept, not the uploaded FBX/OBJ/ZIP.
 - Unsupported content (animation, skinning, external resources, extra UV sets) is refused, not silently dropped.
