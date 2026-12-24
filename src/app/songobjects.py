@@ -26,12 +26,23 @@ WORLDS = {asset: world["name"] for world in songdesign.WORLDS.values() for asset
 WORLDS["streets"] = "Track"
 # In these kits the node is named "<assembly> <paint>". The same paint
 # can cover windows, roofs or decking in dozens of different buildings.
-PAINTED = {"halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk", "touge", "grandprix", "grandprix_pitwall", "grandprix_pitstand"}
+# The City kits have one node per building.
+PAINTED = {"shophouses", "tenements", "towers", "overhead", "halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk", "touge", "grandprix", "grandprix_pitwall", "grandprix_pitstand"}
 SINGLE = {"grandprix_pitlane": "pit lane", "halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
           "halong_buffalostand": "buffalo standing", "norway_pitlane": "pit lane",
           "norway_pitstand": "pit stand", "norway_pitwall": "pit wall",
           "redwood_pitlane": "pit lane", "redwood_pitstand": "pit stand", "redwood_pitwall": "pit wall"}
+# The Alpine trees lie beside the kits. Each is made from a scan of Poly Haven (build_alpine_trees.py).
+ALPINE_TREES = "../alpine-trees/"
+SCANS = {"alpine_fir": ("fir A", "fir_tree_01"), "alpine_firb": ("fir B", "fir_tree_01"),
+         "alpine_spruce": ("spruce A", "fir_sapling_medium"), "alpine_spruceb": ("spruce B", "fir_sapling_medium"),
+         "alpine_maple": ("maple", "jacaranda_tree"), "alpine_ash": ("ash", "tree_small_02")}
 KIT_LABELS = {
+    "shophouses": {"noodles": "noodle shop", "radio": "radio shop", "video": "video shop"},
+    "tenements": {"flats": "apartment house", "garage": "apartment house with garage", "laundry": "apartment house with laundry",
+                  "records": "apartment house with record shop"},
+    "towers": {"court": "court tower", "exchange": "exchange tower", "relay": "relay tower", "twins": "twin towers"},
+    "overhead": {"bundle": "cable bundle", "crossing": "cable crossing", "express": "express footbridge", "market": "market footbridge"},
     "grandprix": {"rail": "guardrail", "raillong": "long guardrail", "fence": "catch fence", "fencelong": "long catch fence",
                   "b": "braking board", "c": "corner", "ad": "advertising board", "marshal": "marshal post",
                   "wallad": "sponsor wall", "tyreslong": "long tyre barrier", "walllong": "long wall"},
@@ -85,6 +96,10 @@ PLANTS = set("agave aloe bamboo banana banyan bloom broom cactus canopy fan fern
 def _category(asset, role):
     """Editor category of a song assembly or material role. Pure."""
     base = re.sub(r'_?\d+$', '', role)
+    if asset in ("shophouses", "tenements", "towers"):
+        return "building"
+    if asset == "overhead":
+        return "prop"  # A footbridge named after its market hangs over the road and needs no foundation.
     if asset == "touge" and base in ("tofu", "shrine", "torii"):
         return "building"
     if asset == "redwood_life" and base in ("shop", "canopy", "diner", "station"):
@@ -109,13 +124,16 @@ def _kits():
     for name in sorted(p.stem for p in MUSIC.glob("alpine_*.glb")):
         role = name.removeprefix("alpine_")
         yield name, "Alpine", LABELS.get(role, role)
+    for name, (title, _scan) in SCANS.items():
+        yield ALPINE_TREES+name, "Alpine", title
     for name, title in EQUIPMENT.items():
         yield name, "Track", title
     for name in ("station", "monolith", "rock1", "rock2", "rock3"):
         yield "orbit/"+name, "Space", name.replace("rock", "asteroid ")
     for name, world in WORLDS.items():
         if name.endswith(".bin"):
-            label = {"norway_spruceb.bin": "young spruce"}.get(name, Path(name).stem.partition("_")[2].replace("_", " "))
+            label = {"norway_spruceb.bin": "young spruce", "atlas_date.bin": "date palm A", "atlas_dateb.bin": "date palm B",
+                     "rio_banana.bin": "banana plant", "rio_embauba.bin": "embauba tree", "rio_jucara.bin": "jucara palm"}.get(name, Path(name).stem.partition("_")[2].replace("_", " "))
             if re.fullmatch(r"redwood_[a-d]\.bin", name):
                 label = "giant tree "+label.upper()
             yield name, world, label
@@ -438,9 +456,20 @@ def _paint(asset, role, material, uv, images):
     return {**paint, "pbrMetallicRoughness": pbr}, uv
 
 
+def _is_plant(asset):
+    """Whether an asset is a single plant instead of a kit. Pure."""
+    return asset.endswith(".bin") or asset.startswith(ALPINE_TREES)
+
+
 def _plant(asset):
     """Expose the finest Song TreeFX mesh as one cutout object in the shared CSP scenery bank."""
     from scenery import treefx
+    if asset.startswith(ALPINE_TREES):
+        # The scan's own normals belong to single cards, so half of a crown would be black. treefx lights it as one volume.
+        name = asset.removeprefix(ALPINE_TREES)
+        mesh = treefx.base_model(name)[1][0]
+        paint = dict(name=name, alphaMode="MASK", alphaCutoff=.4, doubleSided=True)
+        return builtinobjects._glb([(mesh.p, mesh.uv, mesh.t, paint, mesh.n)], _source(asset)[0].images[0], indexed=True)
     tree = treefx.read_bin(MUSIC / asset)
     parts, images = [], {}
     for part in tree["lods"][0]["parts"]:
@@ -454,7 +483,7 @@ def _plant(asset):
 
 def _render(asset, key, roles):
     """Assemble a self-contained GLB in memory from the selected roles of a shipped kit."""
-    if asset.endswith(".bin"):
+    if _is_plant(asset):
         return _plant(asset)
     model, groups = _source(asset)
     parts, images = [], {}
@@ -476,23 +505,26 @@ def _entry(asset, world, title, category, key, digest, size, geometry):
     # These kits sink roots, posts and foundations below their local ground.
     # Detached or flying objects stand on their lowest point instead.
     anchor = [(a+b)/2 for a, b in zip(low, high)]
-    grounded = (category == "building" or asset in PAINTED or asset.endswith(".bin")
+    grounded = (category == "building" or asset in PAINTED or _is_plant(asset)
                 or asset in ("jungle", "rainforest", "medina", "runoff", "barriers") or _gate_kit(asset)
                 or asset.startswith("alpine_") and asset not in ("alpine_buzzard", "alpine_glider"))
-    anchor[1] = 0. if grounded and low[1] <= 0 <= high[1] else low[1]
+    # The City's cables and footbridges have their height above the road below them. On the ground they would block it.
+    anchor[1] = 0. if grounded and low[1] <= 0 <= high[1] or asset == "overhead" else low[1]
     meta = dict(name=world+" "+title, category=category, metres_per_unit=1, anchor=anchor, collision="none")
     ident = objectlibrary.identity(digest, meta)
-    name = "song_"+asset.removesuffix(".bin").replace("/", "_")+("_"+key if key else "")
-    source = asset if asset.endswith(".bin") else asset+".glb"
+    scan = asset.removeprefix(ALPINE_TREES) if asset.startswith(ALPINE_TREES) else None
+    name = "song_"+(scan or asset.removesuffix(".bin").replace("/", "_"))+("_"+key if key else "")
+    source = f"assets/alpine-trees/{scan}.glb" if scan else "assets/music/"+(asset if asset.endswith(".bin") else asset+".glb")
+    credit = (dict(creator="Poly Haven", license="CC0", source_url="https://polyhaven.com/a/"+SCANS[scan][1]) if scan else
+              dict(creator="Map2Lap (zabooz)", license="MIT", source_url=version.REPO_URL))
     tags = ["Map2Lap", "Song", world, category, asset, key]
     # The Library matches a whole phrase, including searches like “Alpine Kühe”.
     for word, names in TAGS.items():
         if word == category or word in title:
             tags.extend(world+" "+name for name in names.split())
-    return dict(schema=objectlibrary.SCHEMA, kind="model", id=ident, **meta, creator="Map2Lap (zabooz)",
-                license="MIT", source_url=version.REPO_URL, material_lighting="matte", native_song=True,
+    return dict(schema=objectlibrary.SCHEMA, kind="model", id=ident, **meta, **credit, material_lighting="matte", native_song=True,
                 tags=tags, geometry=geometry,
-                builtin={"name": name, "source": "assets/music/"+source},
+                builtin={"name": name, "source": source},
                 model=dict(file="original/model.glb", filename=name+".glb", sha256=digest, bytes=size))
 
 
@@ -502,7 +534,7 @@ INDEX = MUSIC / "objects.json"
 def selectors():
     """Each distinct model in the kits, with its Library title and category. Used by the catalogue builder."""
     for asset, world, title in _kits():
-        if asset.endswith(".bin"):
+        if _is_plant(asset):
             yield asset, "", (), world, title, "plant"
             continue
         model, groups = _source(asset)

@@ -106,6 +106,7 @@
     "city": {
       "name": "City",
       "group": "Space",
+      "library": ["shophouses", "tenements", "towers", "overhead"],
       "sky": "nebula",
       "illustration": {"shape": "city", "colours": ["#20205d", "#fd739a", "#6f478a", "#2c2d62", "#141935", "#ffb976"]},
       "road": {"material": "cassette", "wet": true, "gravel": "silent"},
@@ -655,7 +656,7 @@
     "favelas": {
       "name": "Favelas",
       "group": "Earth",
-      "library": ["favelas", "beco"],
+      "library": ["favelas", "beco", "rio_banana.bin", "rio_embauba.bin", "rio_jucara.bin"],
       "sky": null,
       "illustration": {"shape": "favelas", "colours": ["#278da5", "#fade9d", "#478588", "#f4a367", "#133f4b", "#fff2b5"]},
       "road": {"material": "favelas", "wet": true, "gravel": "gravel"},
@@ -825,7 +826,7 @@
     "morocco": {
       "name": "Morocco",
       "group": "Earth",
-      "library": ["medina", "souk"],
+      "library": ["medina", "souk", "atlas_date.bin", "atlas_dateb.bin"],
       "sky": null,
       "illustration": {"shape": "morocco", "colours": ["#bd6058", "#ffcf7e", "#dd825b", "#ac4939", "#632c39", "#fff4bb"]},
       "road": {"material": "alpine", "wet": false, "gravel": "sand"},

@@ -16,8 +16,8 @@ from app.paths import ROOT
 
 SCHEMA = 1
 PREPARATION = 1
-CATEGORIES = ("tree", "bush", "grass", "flower", "plant", "rock", "vehicle", "building", "window", "door",
-              "shopfront", "building_sign", "chimney", "prop", "other")
+CATEGORIES = ("tree", "bush", "grass", "flower", "plant", "rock", "animal", "vehicle", "building", "window", "door",
+              "shopfront", "building_sign", "chimney", "barrier", "sign", "light", "race", "structure", "prop", "other")
 _gate = threading.RLock()
 _preparing = threading.Lock()
 
@@ -340,19 +340,24 @@ def _provider(asset):
 
 
 def catalogue_category(asset):
-    """Expand legacy curated tree/other entries using the publisher's model family; retain explicit import categories. Pure."""
+    """The category an asset is shown in: a shipped one's place in modelshelves, and for legacy curated tree/other entries the
+    publisher's model family. Explicit import categories stay. Pure."""
+    from app import modelshelves
     category = asset['category']
     if asset.get('builtin', {}).get('name') == 'door':
         return 'door'  # The original generated wooden door keeps its immutable prop package id.
+    if 'builtin' in asset:
+        return modelshelves.shelf(asset)
     if category not in ('tree', 'other') or not _provider(asset):
         return category
     filename = Path(asset.get('model', {}).get('filename', '')).stem
     words = set(re.findall('[a-z]+', re.sub(r'(?<=[a-z])(?=[A-Z])', ' ', filename).lower()))
-    # A flowering bush is still a bush; standalone flowers and grass have their own publisher families.
-    families = [('bush', {'bush', 'shrub'}), ('grass', {'grass'}), ('flower', {'flower', 'petal'}),
+    # A flowering bush is still a bush; standalone flowers and grass have their own publisher families. Poly Haven files its
+    # sorrel, a herb, as shrub_sorrel.
+    families = [('plant', {'sorrel', 'clover', 'mushroom'}), ('bush', {'bush', 'shrub'}), ('grass', {'grass'}), ('flower', {'flower', 'petal'}),
                 ('tree', {'tree', 'pine', 'palm', 'trunk', 'stump', 'log'}),
-                ('plant', {'plant', 'cactus', 'fern', 'sorrel'}), ('rock', {'rock', 'stone', 'boulder', 'pebble'}),
-                ('prop', {'table', 'bench', 'barrier', 'lamp'})]
+                ('plant', {'plant', 'cactus', 'fern'}), ('rock', {'rock', 'stone', 'boulder', 'pebble'}),
+                ('barrier', {'barrier'}), ('light', {'lamp'}), ('prop', {'table', 'bench'})]
     return next((kind for kind, names in families if words & names), category)
 
 

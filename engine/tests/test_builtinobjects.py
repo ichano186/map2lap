@@ -102,6 +102,13 @@ class BuiltinTest(unittest.TestCase):
                         self.assertEqual(pbr.get("roughnessFactor", 1), 1)
                         self.assertEqual(pbr["metallicFactor"], 0)
 
+    def test_signs_lamps_and_rails_are_not_filed_as_furniture(self):
+        for name, category in (("Speed limit 50", "sign"), ("Traffic light", "sign"), ("Austrian Town Sign", "sign"), ("Site Map — Metal", "sign"),
+                               ("Street lamp", "light"), ("Steel guardrail", "barrier"), ("Railway crossing barrier — Europe", "barrier"),
+                               ("Rossbach Gondola Station", "building"), ("Bench", "prop"), ("Fire hydrant", "prop")):
+            with self.subTest(name=name):
+                self.assertEqual([a["category"] for a in objectlibrary.listing(name)["items"] if a["name"] == name], [category])
+
     def test_tyrolean_statue_is_placeable_from_the_german_library_search(self):
         hits = objectlibrary.listing(query="Gams", category="prop")["items"]
         statue = next((item for item in hits if "Kreisverkehr" in item["tags"]), None)

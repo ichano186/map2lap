@@ -268,6 +268,7 @@ A drag with Select draws a rectangle in both views, so in the plan the ground mo
 - An object stays at its place on the map when the road moves, and its height counts from the ground. A building stands on the high side of a slope with a foundation below.
 - `objects/place.ts` puts them on the finished land for the preview and both exports alike. It hides an object that the asphalt runs through, that stands in water or
   beside the land. Hidden objects stay in the project, count in the panel and come back when their place is free. Below a bridge and above a tunnel they stay if they fit.
+  A model that begins 4.5 m or more above its foot, such as the footbridges of City, may also stand over the road and counts from the asphalt.
 - On an opened track, `flooring` in `import/surroundings.ts` reads the land around each object, since it may stand far beyond the width that a design knows.
 - `objects/glbModel.ts` turns a library model into the parts of the Studio kit, so all copies share one mesh. A model that the library no longer has shows as a box.
   The export names it and stops.

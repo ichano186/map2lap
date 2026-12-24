@@ -49,7 +49,9 @@ export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["model
     const {size, middle = [0, 0, 0], bottom} = bank[key], building = isBuilding(bank, key);
     const c = Math.cos(yaw), s = Math.sin(yaw), w = size[0]*scale/2, d = size[2]*scale/2;
     // Three metres find the narrowest road below a hall, and a house needs its corners and the middle of its walls.
-    const across = Math.min(24, 2*Math.ceil(w/3)), along = Math.min(24, 2*Math.ceil(d/3)), foot = ground(x, z);
+    const across = Math.min(24, 2*Math.ceil(w/3)), along = Math.min(24, 2*Math.ceil(d/3));
+    // There is no land under the road. What hangs high enough above its own foot, such as a footbridge, counts from the asphalt there.
+    const below = bottom*scale >= HEADROOM ? roads(x, z) : [], foot = ground(x, z) ?? (below.length ? Math.min(...below) : null);
     const heights: number[] = [], over: number[] = [];
     for (let j = 0; j <= across; j++) for (let k = 0; k <= along; k++) {
       const a = middle[0]*scale+(across ? 2*j/across-1 : 0)*w, b = middle[2]*scale+(along ? 2*k/along-1 : 0)*d, u = x+c*a+s*b, v = z-s*a+c*b, h = building ? ground(u, v) : null;

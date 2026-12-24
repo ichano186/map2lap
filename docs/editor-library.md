@@ -25,7 +25,8 @@ Start with [editor.md](editor.md). Ground application: [editor-ground.md](editor
 | Applying models to a track, snapshots | `app/trackmodels.py` → `data/map2lap_models` |
 | Drawing and picking instances | `scene/modelDraw.ts` |
 | Built-in objects | `assets/builtin-objects.json`, `app/builtinobjects.py`, `scenery/catalogue.py` |
-| Song scenery | `assets/music`, `app/songobjects.py`, `app/parkedmodels.py` |
+| Song scenery | `assets/music`, `assets/alpine-trees`, `app/songobjects.py`, `app/parkedmodels.py` |
+| Category that a shipped object is shown in | `app/modelshelves.py`, titles in `library/library.ts` |
 | Parked cars, paints | `assets/parked-cars`, `scenery/parkedcars.py`, `app/parkedmodels.py` |
 | TreeFX library trees | `app/modeltrees.py`, `assets/deciduous-trees` |
 | House windows and doors (one CSP bank) | `app/housewindowbank.py` → `extension/map2lap_windows` |
@@ -50,7 +51,7 @@ A kit can provide several independently placeable objects. Each includes its own
 For painted kits, `app/songobjects.py` selects the assembly by the node name before the final space.
 For example, `tube1 glass` and `tube1 plank` belong to one house. Studio uses that selection too.
 The `library` list in `assets/music/designs.json` names GLB kits by stem and individual TreeFX plants by
-their `.bin` filename. A Song plant uses its finest mesh with cutout leaves in the same scenery bank as the houses.
+their `.bin` filename. The Alpine trees come from `songobjects.SCANS` and credit their Poly Haven scan. A Song plant uses its finest mesh with cutout leaves in the same scenery bank as the houses.
 These are static props with collision off by default. World animations, light scripts and driving surfaces
 belong to the song generator.
 
@@ -67,6 +68,9 @@ transparent parts separately. Save applies the same transforms through CSP, incl
 
 - Packages are immutable and published atomically; an own package wins over a shipped one with the same id. A library
   import alone changes no track.
+- A package's category is part of its id, so changing it would lose the object in saved layouts, groups and tracks. It also sets the
+  light in AC and the foundation in Track Studio. To show a shipped object in another category, enter it in `modelshelves.py`.
+- Every model that a design places belongs in the Library. `test_songobjects.py` compares both.
 - Only the canonical GLB is kept, not the uploaded FBX/OBJ/ZIP.
 - Unsupported content (animation, skinning, external resources, extra UV sets) is refused, not silently dropped.
 - **Native export writes base colour only**, not GLB normal/roughness/metallic shading, though the browser shows them.

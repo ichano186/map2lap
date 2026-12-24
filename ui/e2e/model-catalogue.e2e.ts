@@ -26,6 +26,7 @@ test('objects filter by their actual category and show creator credit beside cle
   await expect(categories.locator('option[value="shopfront"]')).toHaveText('Shop windows');
   await expect(categories.locator('option[value="building_sign"]')).toHaveText('Building signs');
   await expect(categories.locator('option[value="vehicle"]')).toHaveText('Vehicles');
+  await expect(categories.locator('option[value="animal"]')).toHaveText('Animals');
   await categories.selectOption('flower');
   await expect(library.getByRole('button', {name: 'Flower Purple B', exact: true})).toBeVisible();
   await expect(library.getByRole('button', {name: 'Bush Common', exact: true})).toHaveCount(0);

@@ -1,6 +1,7 @@
 export const MODEL_CATEGORIES = [["tree", "Trees"], ["bush", "Bushes"], ["grass", "Grass"], ["flower", "Flowers"],
-  ["plant", "Plants"], ["rock", "Rocks"], ["vehicle", "Vehicles"], ["building", "Buildings"], ["window", "Windows"], ["door", "Doors"],
-  ["shopfront", "Shop windows"], ["building_sign", "Building signs"], ["chimney", "Chimneys"], ["prop", "Street furniture"], ["other", "Other"]] as const;
+  ["plant", "Plants"], ["rock", "Rocks & ice"], ["animal", "Animals"], ["vehicle", "Vehicles"], ["building", "Buildings"], ["window", "Windows"], ["door", "Doors"],
+  ["shopfront", "Shop windows"], ["building_sign", "Building signs"], ["chimney", "Chimneys"], ["barrier", "Barriers & walls"],
+  ["sign", "Signs"], ["light", "Lamps"], ["race", "Pits, gates & stands"], ["structure", "Bridges & tunnels"], ["prop", "Furniture & props"], ["other", "Other"]] as const;
 import type {TrackCost} from "./ModelCost";
 
 export interface PreparedModel {

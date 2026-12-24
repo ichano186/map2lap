@@ -18,7 +18,7 @@ import {adopt, sitesOf} from "./generated";
 import {placeObjects, standings} from "./place";
 import {scenery} from "../scenery";
 
-const HOUSE = {id: "a".repeat(64), name: "House"}, TREE = {id: "b".repeat(64), name: "Tree"}, GONE = {id: "c".repeat(64), name: "Old barn"};
+const HOUSE = {id: "a".repeat(64), name: "House"}, TREE = {id: "b".repeat(64), name: "Tree"}, GONE = {id: "c".repeat(64), name: "Old barn"}, WALKWAY = {id: "d".repeat(64), name: "Footbridge"};
 const kit: Kit = {models: {}, sheets: {}};
 const model = (width: number, height: number, depth: number, building: boolean, name: string) => ({size: [width, height, depth] as [number, number, number], middle: [0, height/2, 0], bottom: 0, parts: [],
   ready: [{position: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0), normal: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), uv: new Float32Array(6), indices: Uint32Array.of(0, 1, 2), material: {name, colour: [1, 1, 1, 1]}}],
@@ -26,6 +26,7 @@ const model = (width: number, height: number, depth: number, building: boolean, 
 beforeAll(async () => {
   kit.models[guestKey(HOUSE.id)] = model(8, 5, 6, true, "House");
   kit.models[guestKey(TREE.id)] = model(2, 6, 2, false, "Tree");
+  kit.models[guestKey(WALKWAY.id)] = {...model(16, 4, 3, false, "Footbridge"), middle: [0, 8.1, 0], bottom: 6.1};
   await admit(kit, {...GONE, metres: 1, anchor: [0, 0, 0], solid: false, building: false});
 });
 const at = (x: number, y: number, more: Partial<Pose> = {}): Pose => ({x, y, turn: 0, raise: 0, scale: 1, ...more});
@@ -72,6 +73,13 @@ test("an object on the asphalt, or beside the land, is hidden but keeps its plac
   const across = Array.from({length: 30}, (_, i) => at(120, i+8)), seen = one(pits, TREE, ...across).hidden;
   expect(seen).toContain(1);
   expect(seen.at(-1)).toBe(0);
+});
+
+test("a footbridge hangs over the road, where there is no land below it", () => {
+  const {hidden, pose, sites} = one(road(), WALKWAY, at(150, 0, {turn: 90}), at(150, 40), at(150, 0, {turn: 90, raise: -3}));
+  // Lowered by three metres it leaves no room for a truck.
+  expect(hidden).toEqual([0, 0, 1]);
+  expect(pose(0).h).toBeCloseTo(sites.points[0].h, 1);
 });
 
 test("below a bridge an object stays as long as it fits", () => {

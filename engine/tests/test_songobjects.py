@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 from test_trackcopy import Base
 from app import builtinobjects, modeldata, objectlibrary, parkedmodels, songobjects, trackcopy, trackedits, trackmodels, trackview
+from scenery import treefx
 from track import kn5
 
 
@@ -67,11 +68,76 @@ class SongObjects(Base):
         self.assertEqual(raw, objectlibrary.original(asset["id"]))
 
     def test_search_world_and_german_names_with_category(self):
-        for words, category in (("Alpine Traktoren", "prop"), ("Jungle Pflanzen", "plant"),
+        for words, category in (("Alpine Traktoren", "vehicle"), ("Jungle Pflanzen", "plant"),
                                 ("Space Asteroiden", "rock"), ("Morocco Marktstände", "prop"),
-                                ("Favelas Häuser", "building"), ("Track tunnel fan", "prop")):
+                                ("Favelas Häuser", "building"), ("Track tunnel fan", "structure")):
             with self.subTest(words=words):
                 self.assertGreater(objectlibrary.listing(words, category)["total"], 0)
+
+    def test_each_kind_of_object_has_its_own_category(self):
+        for name, category in (("Alpine cow grazing", "animal"), ("Ocean whale", "animal"), ("Redwood elk standing", "animal"),
+                               ("Amalfi vespa 1", "vehicle"), ("Ha Long boat junk 1", "vehicle"), ("Norway car A", "vehicle"),
+                               ("Desert mesa", "rock"), ("Ice front", "rock"), ("Desert thorn", "plant"), ("Alien bell", "plant"),
+                               ("Norway spruce", "tree"), ("Redwood giant tree A", "tree"), ("Jungle areca", "tree"),
+                               ("Redwood stump A", "tree"), ("Amalfi broom", "bush"), ("Jungle grass", "grass"), ("Morocco flowers", "flower"),
+                               ("Morocco adobe house 1", "building"), ("Ha Long shrine", "building"),
+                               ("Grand Prix guardrail", "barrier"), ("Desert drums barrier 1", "barrier"), ("Alpine fence", "barrier"),
+                               ("Grand Prix corner 1", "sign"), ("Touge left chevron", "sign"), ("Track lamp", "light"),
+                               ("Alpine pit lane", "race"), ("Norway start gate", "race"), ("Track grandstand", "race"),
+                               ("Track portal", "structure"), ("Redwood covered bridge", "structure"), ("Amalfi bench", "prop")):
+            with self.subTest(name=name):
+                self.assertEqual([a["category"] for a in objectlibrary.listing(name)["items"] if a["name"] == name], [category])
+
+    def test_a_category_in_the_library_leaves_the_package_and_its_id_alone(self):
+        """Saved layouts and tracks know a model by an id that its package's own category is part of."""
+        cow = objectlibrary.listing("Alpine cow grazing", "animal")["items"][0]
+        self.assertEqual(objectlibrary.get(cow["id"])["category"], "prop")
+
+    def test_category_table_names_only_objects_that_exist(self):
+        from app import modelshelves
+        assets = builtinobjects.catalogue(self.ac)
+        used = {modelshelves.entry(a["builtin"]) for a in assets}
+        self.assertEqual(set(modelshelves.SHELF)-used, set())
+        self.assertLessEqual(set(modelshelves.SHELF.values()), set(objectlibrary.CATEGORIES))
+
+    def test_library_has_every_model_that_the_designs_place(self):
+        from track import songatlas, songdesign, songtijuca
+        names = {a["builtin"]["name"] for a in builtinobjects.catalogue(self.ac)}
+        keys = {key for world in songdesign.WORLDS.values() for layer in world["layers"] for key in layer.get("models", ())}
+        keys |= {key for world in songdesign.WORLDS.values() for key in world["structures"].get("models", ()) if "#" in key}
+        keys |= {"tree/"+role for role in songatlas.PALMS.values()}
+        keys |= {"tree/"+role for role, *_ in songtijuca.CANOPY+songtijuca.UNDERSTORY}
+        for key in sorted(keys):
+            asset, _, role = key.replace("#", ":").partition(":")
+            if "#" in key:
+                model = songobjects._source(asset)[0]
+                role = model.document["nodes"][model.instances[int(role)].node]["name"]
+            kit = asset.removeprefix("tree/").replace("/", "_")
+            choices = {f"song_{kit}"+("_"+role if role else "")}
+            if asset.startswith("tree/"):
+                choices |= {"song_alpine_"+kit.removeprefix("alpine_")} if "alpine_"+kit.removeprefix("alpine_") in treefx.ALPINE_TREES else {kit}
+            with self.subTest(key=key):
+                self.assertTrue(choices & names)
+
+    def test_city_offers_whole_buildings_and_keeps_its_footbridges_over_the_road(self):
+        for kit, house in (("shophouses", "noodles"), ("tenements", "flats08"), ("towers", "court")):
+            self.check_kit(kit, "City", house)
+        for name in ("song_overhead_market", "song_overhead_bundle"):
+            item = next(a for a in songobjects.entries() if a["builtin"]["name"] == name)
+            self.assertEqual(item["anchor"][1], 0.)
+            self.assertGreater(item["geometry"]["bounds"][0][1], 5.)
+
+    def test_alpine_trees_are_one_crown_each_and_credit_their_scan(self):
+        for name in treefx.ALPINE_TREES:
+            with self.subTest(name=name):
+                item = next(a for a in songobjects.entries() if a["builtin"]["name"] == "song_"+name)
+                self.assertEqual((item["creator"], item["license"]), ("Poly Haven", "CC0"))
+                self.assertTrue(item["source_url"].startswith("https://polyhaven.com/a/"))
+                self.assertTrue((ROOT / item["builtin"]["source"]).is_file())
+                self.assertEqual(item["geometry"]["triangles"], len(treefx.base_model(name)[1][0].t))
+        fir = next(a for a in songobjects.entries() if a["builtin"]["name"] == "song_alpine_fir")
+        model = modeldata.load(objectlibrary.original(fir["id"]))
+        self.assertEqual(model.materials[0]["alphaMode"], "MASK")
 
     def check_kit(self, name, world, house):
         """One card per full-detail assembly, with just that assembly's paint and triangles."""
@@ -119,8 +185,9 @@ class SongObjects(Base):
 
     def test_amalfi_has_whole_houses_and_one_card_for_each_plant(self):
         self.check_kit("amalfi", "Amalfi", "casa1")
-        for role in ("pine", "cypress", "olive", "macchia", "broom", "oleander", "pear", "agave"):
-            self.assertEqual(objectlibrary.listing("Amalfi "+role, "plant")["total"], 1)
+        for role, category in (("pine", "tree"), ("cypress", "tree"), ("olive", "tree"), ("macchia", "bush"), ("broom", "bush"),
+                               ("oleander", "bush"), ("pear", "plant"), ("agave", "plant")):
+            self.assertEqual(objectlibrary.listing("Amalfi "+role, category)["total"], 1)
 
     def test_amalfi_reuses_the_same_boat_for_both_positions(self):
         self.check_instances("Amalfi boat")

@@ -165,7 +165,9 @@ class LibraryTest(unittest.TestCase):
                     'kenney-flower_purpleB.glb': 'flower', 'kenney-cactus_tall.glb': 'plant',
                     'quaternius-Rock_Medium_1.glb': 'rock', 'quaternius-CommonTree_1.glb': 'tree',
                     'quaternius-Pine_4.glb': 'tree', 'quaternius-Bush_Common_Flowers.glb': 'bush',
-                    'fern_02.glb': 'plant', 'picnic_table_1k.glb': 'prop'}
+                    'fern_02.glb': 'plant', 'picnic_table_1k.glb': 'prop',
+                    'quaternius-Clover_1.glb': 'plant', 'quaternius-Mushroom_Common.glb': 'plant',
+                    'shrub_sorrel_01_1k.glb': 'plant', 'concrete_road_barrier_1k.glb': 'barrier'}
         for filename, expected in families.items():
             with self.subTest(filename=filename):
                 source = 'https://quaternius.com/packs/stylizednaturemegakit.html' if filename.startswith('quaternius') else \
@@ -178,6 +180,12 @@ class LibraryTest(unittest.TestCase):
             with self.subTest(category=category):
                 asset = objectlibrary.add({'token': prepared['token'], 'filename': 'own.glb', 'name': 'Own', 'category': category})['model']
                 self.assertEqual(category, asset['category'])
+
+    def test_the_page_has_a_title_for_every_category(self):
+        import re
+        page = (Path(__file__).resolve().parents[2] / 'ui/src/editor/library/library.ts').read_text(encoding='utf-8')
+        titles = re.search(r'MODEL_CATEGORIES = (.+?) as const', page, re.S)[1]
+        self.assertEqual(sorted(objectlibrary.CATEGORIES), sorted(re.findall(r'\["(\w+)", "', titles)))
 
 
 if __name__ == "__main__":
