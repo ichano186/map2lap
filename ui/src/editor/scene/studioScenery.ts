@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {animate,effect,socketPoint,type Effect,type Light} from "../../studio/designEffects";
-import type {InstanceBatch,SceneryPacket} from "../../studio/sceneryBatches";
+import type {InstanceBatch,InstanceCell,SceneryPacket} from "../../studio/sceneryBatches";
 import type {DesignLayer} from "../../studio/fastDesign";
 import type {ModelBank,Part} from "../../studio/model";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
@@ -44,7 +44,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
   const batches:Batch[]=[],lights:THREE.PointLight[]=[];
   const bulbs:{distance:number;spec:Light;matrix:Float32Array;k:number;offset?:number[]}[]=[];
   const frustum=new THREE.Frustum(),projection=new THREE.Matrix4(),sphere=new THREE.Sphere();
-  let dark=false;
+  let dark=false,bare:((cell:InstanceCell)=>boolean)|undefined;
   function night(value:boolean) {
     if (dark===value) return;
     dark=value;
@@ -136,7 +136,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
         const {x,h,z,radius,extent}=batch.cells[i];
         sphere.center.set(x,h,z);
         sphere.radius=radius;
-        let level=frustum.intersectsSphere(sphere) ? 1 : 0;
+        let level=!bare?.(batch.cells[i]) && frustum.intersectsSphere(sphere) ? 1 : 0;
         if (level && renderer) {
           // Use the nearest possible depth in this cell, so no large visible model gets cached.
           const depth=perspective ? -(x*view[2]+h*view[6]+z*view[10]+view[14])-radius : 1;
@@ -161,6 +161,8 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
   }
   return {
     group,follow,paints,reset,night,
+    /** Leave out the cells whose ground does not show yet. */
+    bare(test?:(cell:InstanceCell)=>boolean) { bare=test; },
     load(models:ModelBank,sheets:Record<string,ImageBitmap>={},sky?:string) {
       paints.load(sheets,sky);
       for (const [key,{parts}] of Object.entries(models)) assets.set(key,original(parts,paints));

@@ -3,6 +3,9 @@ import {worldDefaults} from "../src/studio/landscape";
 import {add,blank,type Layout} from "../src/studio/layout";
 import {unzipSync} from "fflate";
 
+// The land takes its place at once. Its way into sight has a test of its own.
+test.use({contextOptions:{reducedMotion:"reduce"}});
+
 for(const world of ["alien","desert","ice","jungle","lava","ocean"] as const) {
   test("generated "+world+" with a narrow and a gravel shoulder exports to both formats",async ({page})=>{
     test.slow();
@@ -41,3 +44,55 @@ for(const world of ["alien","desert","ice","jungle","lava","ocean"] as const) {
     expect(result.ok()).toBe(true);
   });
 }
+
+test.describe("with motion",()=>{
+  test.use({contextOptions:{reducedMotion:"no-preference"}});
+  test("the land forms out of a net, gives way to the finished ground and starts over on the next visit",async ({page})=>{
+    await page.goto("/");
+    await page.getByTestId("nav-studio").click();
+    const plan:Layout=add({...blank(),name:"Net"},[{x:0,y:0},{x:400,y:0}]);
+    await page.getByTestId("studio-file").setInputFiles({name:"net.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+    await expect(page.getByLabel("Layout name")).toHaveValue("Net");
+    const canvas=page.getByTestId("studio-preview").locator("canvas"), tab=(name:string)=>page.getByRole("tab",{name,exact:true}).click();
+    // The states pass within a second. Write them down in the page.
+    await canvas.evaluate(c=>{
+      const seen:string[]=[];
+      Object.assign(window,{seen});
+      new MutationObserver(()=>{ const now=(c as HTMLElement).dataset.reveal; if (now && seen.at(-1)!==now) seen.push(now); })
+        .observe(c,{attributes:true,attributeFilter:["data-reveal"]});
+    });
+    for (let visit=1;visit<=2;visit++) {
+      await tab("Design");
+      await expect(canvas).toHaveAttribute("data-terrain","ready");
+      await expect(canvas).not.toHaveAttribute("data-reveal",/./);
+      expect(await page.evaluate(()=>(window as unknown as {seen:string[]}).seen)).toEqual(Array(visit).fill(["spread","rise","cover"]).flat());
+      await tab("Layout");
+      await expect(canvas).not.toHaveAttribute("data-terrain",/./);
+    }
+    // Leaving halfway takes the net along.
+    await tab("Design");
+    await expect(canvas).toHaveAttribute("data-reveal",/./);
+    await tab("Layout");
+    await expect(canvas).not.toHaveAttribute("data-reveal",/./);
+  });
+  test("Keep and Generate terrain change over through the net, also when they are clicked in quick succession",async ({page})=>{
+    await page.goto("/");
+    await page.getByTestId("nav-studio").click();
+    const plan:Layout=add({...blank(),name:"Change",fastDesign:{world:"desert",seed:1,density:0,roadside:true}},[{x:0,y:0},{x:400,y:0}]);
+    await page.getByTestId("studio-file").setInputFiles({name:"change.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+    await expect(page.getByLabel("Layout name")).toHaveValue("Change");
+    await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+    const canvas=page.getByTestId("studio-preview").locator("canvas");
+    const settled=async ()=>{
+      await expect(canvas).toHaveAttribute("data-terrain","ready");
+      await expect(canvas).not.toHaveAttribute("data-reveal",/./);
+    };
+    await settled();
+    await button(page,"Generate terrain").click();
+    await expect(canvas).toHaveAttribute("data-reveal",/./);
+    await settled();
+    for (const name of ["Keep terrain","Generate terrain","Keep terrain"]) await button(page,name).click();
+    await settled();
+    await expect(button(page,"Keep terrain")).toHaveAttribute("aria-pressed","true");
+  });
+});

@@ -25,6 +25,7 @@ import {requests} from "../../studio/objects/requests";
 import type {Strewn} from "../../studio/objects/useGroupBrush";
 import {worlds} from "../../designCatalog";
 import {brightness,landColours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
+import {studioReveal} from "./studioReveal";
 import {studioShells} from "./studioShells";
 import {studioScenery} from "./studioScenery";
 import {studioRoadLights} from "./studioRoadLights";
@@ -51,7 +52,7 @@ function grassDetail() {
 /** Warm grass on sunlit slopes, and exposed rock on steep cuts. It reaches the road as it is: a strip of another colour would look like a shoulder, with the grip of grass. */
 function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:ReturnType<typeof studioGroundPaint>["uniforms"]) {
   return new THREE.ShaderMaterial({
-    uniforms:{...paint,detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},night:{value:false},
+    uniforms:{...paint,front:{value:Infinity},back:{value:0},edge:{value:1},ink:{value:new THREE.Color()},detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},night:{value:false},
       palette:{value:landColours().map(()=>new THREE.Color())},pattern:{value:0},
       tileCount:{value:0},metres:{value:new THREE.Vector4(1,1,1,1)},wallMetres:{value:0},wallDye:{value:new THREE.Vector3()},wallMean:{value:0},baseDye:{value:new THREE.Vector3()},baseMean:{value:0},
       soilR:{value:detail},soilG:{value:detail},soilB:{value:detail},soilA:{value:detail},wall:{value:detail},
@@ -74,6 +75,8 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
         if (verge<0.) gl_Position.z+=gl_Position.w*.000002;
       }`,
     fragmentShader:`
+      uniform float front,back,edge;
+      uniform vec3 ink;
       uniform sampler2D detail;
       uniform sampler2D shade;
       uniform sampler2D soilR,soilG,soilB,soilA,wall;
@@ -100,6 +103,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
       }
       vec3 stone(vec2 uv) { return dyed(texture2D(wall,uv).rgb,wallDye,wallMean); }
       void main() {
+        if (d>front || d>=0. && d<back) discard;
         vec3 up=normalize(n);
         float level=clamp((p.y-heights.x)/heights.y,0.,1.);
         float meadows=texture2D(detail,p.xz/9200.).r;
@@ -188,6 +192,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
           float line=1.-smoothstep(.0,1.1,abs(fract(contour+.5)-.5)/pixel);
           colour*=1.-.33*line*smoothstep(.002,.012,pixel)*(1.-smoothstep(.2,.6,pixel));
         }
+        if (d>=0.) colour=mix(colour,ink,.85*max(exp(-(front-d)/edge),back>0. ? exp(-(d-back)/edge) : 0.));
         gl_FragColor=vec4(colour,1.);
       }`,
   });
@@ -262,6 +267,10 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   marks.add(lines);
   group.add(top,soil,lane,marks,scenery.group,own.group,strewn.group,shells.group,verges.group);
   group.visible=false;
+  /** The first land of a view forms out of a net, and so does the other one between the author's land and that of a design. Any other edit
+   * replaces the land in sight at once. */
+  let reveal:ReturnType<typeof studioReveal>;
+  const veil=new THREE.Group();
   type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
   let ownShade:Uint8Array|undefined;
@@ -305,7 +314,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
     const {parts,length,paint,cleared,line,pits,looks,drawn}=surface, guide=reuse ? undefined : {parts,length,paint,cleared,line,pits,looks,drawn};
-    worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design,sculpt,paving} satisfies TerrainJob);
+    worker.postMessage({on:!!opened,net:reveal?.waits ? reveal.grid : undefined,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design,sculpt,paving} satisfies TerrainJob);
     top.visible=soil.visible=!opened;
     last=next;
     busy=true;
@@ -336,6 +345,11 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     sentFloor=floor;
   }
   let closed=false;
+  function endReveal() {
+    reveal?.dispose();
+    reveal=undefined;
+    delete canvas.dataset.reveal;
+  }
   type Stroke={path:readonly Vec[];options:ScatterOptions;/** Reads the land around it on an opened track. */read?:()=>Promise<Surroundings>};
   let sentBrushed:Surroundings|undefined;
   const strokes=requests<Stroke,Strewn>((job,turn)=>{ void (async ()=>{
@@ -384,8 +398,9 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if (stale) void furnish();
     changed();
   }
-  worker.onmessage=({data}:MessageEvent<TerrainResult|{own:OwnObjects}|{sown:Sown}|{strewn:StrewnObjects}|null>)=>{
+  worker.onmessage=({data}:MessageEvent<TerrainResult|{risen:Float32Array}|{own:OwnObjects}|{sown:Sown}|{strewn:StrewnObjects}|null>)=>{
     if (!data) { failed(); return; }
+    if ("risen" in data) { reveal?.rise(data.risen); changed(); return; }
     if ("own" in data) { furnished(data.own); return; }
     if ("strewn" in data) { sprouted(data.strewn); return; }
     // A landscape on its way already leaves out the same places.
@@ -491,6 +506,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     // Finished land has no cut edge.
     soil.geometry=last?.opened ? new THREE.BufferGeometry() : soilGeometry(data,min.y-6);
     group.visible=true;
+    reveal?.cover();
     busy=false;
     canvas.dataset.terrain="ready";
     canvas.dataset.design=world;
@@ -561,8 +577,31 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if (other && other.distance<far) return other.point;
     return far<Infinity ? ray.at(far,new THREE.Vector3()) : null;
   }
+  /** Water and the cut edge span the whole land and have no distance to the road. They come last. */
+  function conceal(on:boolean) {
+    soil.visible=!on && !last?.opened;
+    for (const mesh of verges.group.children as THREE.Mesh[]) if ((mesh.material as THREE.Material).name.endsWith("_water"))
+      mesh.visible=!on && !last?.design?.hidden?.includes(mesh.userData.layer);
+  }
   return {
-    group,top,pick,own,wild,
+    group,top,pick,own,wild,veil,
+    /** The net while it stands in for the land, to fit the camera to. */
+    get net() { return reveal?.waits ? reveal.geometry : undefined; },
+    /** One frame of the land coming into sight. False once it is all there. */
+    reveal(now:number) {
+      if (!reveal) return false;
+      const {front,back,edge,ink}=top.material.uniforms, on=reveal.step(now), {shown,bare}=reveal;
+      front.value=on ? shown.to : Infinity;
+      back.value=on ? shown.from : 0;
+      edge.value=reveal.edge;
+      ink.value.copy(reveal.ink);
+      scenery.bare(on ? bare : undefined);
+      own.bare(on ? bare : undefined);
+      conceal(on);
+      if (on) canvas.dataset.reveal=reveal.stage;
+      else endReveal();
+      return on;
+    },
     /** What the author would take up: the models of generated objects and how they stand. Those of an earlier landscape are left out. */
     picked(ids:readonly number[]):(Picked & {number:number})[] {
       return ids.flatMap(number=>{
@@ -643,6 +682,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=marks.visible=!value; },
     update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief,paving?:RoadLook) {
       const next={surface,opened,settings,memoryGb,design,sculpt,paving};
+      const before=(waiting ?? last)?.settings;
+      if (!opened && !reveal?.waits && (!before || "enabled" in before!=="enabled" in settings)) {
+        endReveal();
+        reveal=studioReveal(canvas,surface,settings,before && group.visible ? {land:top.geometry,settings:before} : undefined);
+        if (reveal) veil.add(reveal.mesh);
+      }
       if (!busy && samePlacement(next)) { last=next; showLayers(); return; }
       canvas.dataset.terrain="pending";
       if (busy) waiting=next;
@@ -650,6 +695,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     },
     dispose() {
       closed=true;
+      endReveal();
+      veil.removeFromParent();
       delete canvas.dataset.objects;
       own.dispose();
       strewn.dispose();

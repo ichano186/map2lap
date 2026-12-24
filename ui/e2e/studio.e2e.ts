@@ -11,6 +11,9 @@ import {STORAGE_KEY} from "../src/studio/project";
 import {DEFAULT_TERRAIN,worldDefaults} from "../src/studio/landscape";
 import {joinedPit} from "../src/studio/startPit";
 
+// The land takes its place at once. Its way into sight has a test of its own.
+test.use({contextOptions:{reducedMotion:"reduce"}});
+
 /** The right panel, which holds everything about the selection. */
 const side = (page: Page) => page.getByRole("complementary",{name:"Selection",exact:true});
 const nextOne = (page: Page) => side(page).getByRole("button",{name:"Next",exact:true}).click();

@@ -265,6 +265,8 @@ export interface ProjectedHeights {
   low:Vec|null; high:Vec|null; readout:Vec|null;
 }
 
+/** Seconds in which the camera makes room for the land. */
+const GLIDE_S=.9;
 /** On-demand 3D view with the Editor's camera. Only the camera and the projected annotation positions leave the scene. The tools ask it what lies
  * under the pointer. */
 export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:ProjectedHeights)=>void,
@@ -279,6 +281,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   let plan:Camera|null=null;
   let land:ReturnType<typeof studioTerrain>|null=null;
   let autoFit=true,title="";
+  /** The camera on its way to a view that fits, while the land comes into sight. */
+  let way:{from:THREE.Vector3;to:THREE.Vector3;turn:THREE.Quaternion;aim:THREE.Quaternion;t:number;last:number}|null=null;
   const texture = roadPaint(), colours = roadPaint(true);
   const net = new THREE.Mesh(new THREE.BufferGeometry(),netMaterial());
   const heightPaint = new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,map:colours,
@@ -378,7 +382,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     const road=downward.intersectObject(guide,false)[0], below=landAlong(ray);
     return road && (!below || road.distance<below.distance) ? road : below;
   };
-  const pilot=studioCamera(canvas.parentElement!,camera,{seen:seenAlong,ground:landAlong,moved:()=>{ autoFit=false; render(); }});
+  const pilot=studioCamera(canvas.parentElement!,camera,{seen:seenAlong,ground:landAlong,moved:()=>{ autoFit=false; way=null; render(); }});
   /** Metres to what is near: the land below or the road, whichever is closer. */
   const closeness=()=>{
     let near=Math.max(1,pilot.height);
@@ -389,10 +393,22 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   };
   let shaping=false;
   const seen=new THREE.Matrix4();
+  /** One frame on the way to the view that fits. */
+  function travel(now:number) {
+    if (!way) return;
+    way.t=Math.min(1,way.t+Math.min(.05,(now-way.last)/1000)/GLIDE_S);
+    way.last=now;
+    const u=way.t*way.t*(3-2*way.t);
+    camera.position.lerpVectors(way.from,way.to,u);
+    camera.quaternion.slerpQuaternions(way.turn,way.aim,u);
+    pilot.adopt();
+    if (way.t===1) way=null;
+  }
   function draw() {
     pending=undefined;
     if (animation!==undefined) { window.clearTimeout(animation); animation=undefined; }
     shine();
+    if (land?.reveal(performance.now()) || way && !plan) render();
     const view=stage(), real=finished(), design=opened && !landed ? null : land;
     view.background=plan ? null : real?.sky ?? design?.sky ?? (dark ? nightSky : null);
     view.backgroundIntensity=dark && !real ? .13 : 1;
@@ -414,6 +430,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       return;
     }
     pilot.glide(performance.now());
+    travel(performance.now());
     pave();
     // Keep enough depth precision between the asphalt and its bed at kilometre-wide views.
     camera.near=Math.max(.02,closeness()*.012);
@@ -447,8 +464,11 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   /** The camera may leave the road by a few kilometres, to draw on. */
   const roam=({parts}:Ribbon)=>pilot.area(finished()?.area ?? parts.flatMap(({rows})=>[rows[0],rows[rows.length>>1],rows.at(-1)!])
     .map(({x,h,y})=>({name:"",center:[x,h,y],radius:5000})));
-  const fit = () => {
+  /** gently: glide there, for a view that changes by itself. */
+  const fit = (gently=false) => {
     if (plan) return;
+    const before=way;
+    way=null;
     const near=landed && (focus ?? (arrived ? null : current && first(current.surface)));
     if (near) {
       // One place of a kilometres-long track: close enough to see the road, the verge and what stands beside it.
@@ -459,7 +479,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       return;
     }
     autoFit=true;
-    const terrain=terrained()?.top.geometry ?? null;
+    const terrain=land?.net ?? terrained()?.top.geometry ?? null;
     const box = (terrain ?? guide.geometry).boundingBox;
     if (!box || box.isEmpty()) {
       // An empty plan starts above a square of ground wide enough for the first corners.
@@ -468,7 +488,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       render();
       return;
     }
-    const target = box.getCenter(new THREE.Vector3());
+    const target = box.getCenter(new THREE.Vector3()), from=camera.position.clone(), turn=camera.quaternion.clone();
     const direction = new THREE.Vector3(.44,terrain ? 1.16 : .88,1).normalize();
     const right = new THREE.Vector3().crossVectors(camera.up,direction).normalize();
     const up = new THREE.Vector3().crossVectors(direction,right);
@@ -491,6 +511,13 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     camera.far = Math.max(distance*24,50000);
     camera.updateProjectionMatrix();
     look(target.x,target.y,target.z);
+    if (gently) {
+      const to=camera.position.clone(), now=performance.now();
+      way=before?.to.equals(to) ? before : {from,to,turn,aim:camera.quaternion.clone(),t:0,last:now};
+      camera.position.copy(from);
+      camera.quaternion.copy(turn);
+      pilot.adopt();
+    }
     render();
   };
   const resize = () => {
@@ -518,7 +545,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   };
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
-  const manual=()=>{ autoFit=false; };
+  const manual=()=>{ autoFit=false; way=null; };
   resize();
   const heights = (extrema:Extrema|null):HeightPaint|undefined => {
     if (!extrema) return undefined;
@@ -615,11 +642,11 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       try {
         land=studioTerrain(canvas,renderer,()=>{
           roadMaterial();
-          if (!plan && autoFit) fit();
+          if (!plan && autoFit) fit(!!canvas.dataset.reveal || !!way);
           else render();
         },terrainError);
       } catch { terrainError(); return; }
-      (opened ? scene : plain).add(land.group);
+      (opened ? scene : plain).add(land.group,land.veil);
       land.night(dark);
       land.rename(title);
       land.plan(!!plan);
@@ -631,7 +658,10 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       // Keep only the single depth unit needed for the white edge lines.
       if (!opened) asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=0;
     }
+    const before=land.net;
     land.update(surface,settings,memoryGb,design,around,sculpt,paving);
+    if (land.net && land.net!==before && current && autoFit) fit(true);
+    render();
   }
   return {
     update,
@@ -776,7 +806,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (p) marker.position.set(p.x,p.h,p.y);
       render();
     },
-    fit,
+    fit:()=>fit(),
     dispose() {
       if (pending!==undefined) cancelAnimationFrame(pending);
       if (animation!==undefined) window.clearTimeout(animation);

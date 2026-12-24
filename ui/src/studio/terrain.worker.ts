@@ -12,6 +12,7 @@ import {placedDesign, previewCapacity, sceneryPreview, type Ground, type Placeme
 import {packScenery,previewLayers,shadowField,type SceneryPacket} from "./sceneryBatches";
 import {modelParts,type Kit,type ModelBank,type Paint,type Part} from "./model";
 import type {Relief} from "./sculpt/relief";
+import {netHeights,type NetGrid} from "./landNet";
 import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
 import {landSkin,panorama} from "./terrainPalette";
 import type {RoadTile,TerrainSkin} from "./terrainSkin";
@@ -26,8 +27,9 @@ import {places,strew,type Standing,type StrewJob} from "./objects/strew";
 
 const library=workerKit<Kit>();
 
-/** surface and sculpt: only together, when one of them changed. opened: the land of an installed track, when it changed. on: whether the drawing lies on one. */
-export interface TerrainJob {on?:boolean; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook}
+/** surface and sculpt: only together, when one of them changed. opened: the land of an installed track, when it changed. on: whether the drawing lies on one.
+ * net: the points whose heights the page wants ahead of everything else. */
+export interface TerrainJob {on?:boolean; net?:NetGrid; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook}
 /** The author's objects. guests: their models, once each. turn: counts the requests. floor: the land of an opened track below them, when it changed. */
 export interface ObjectJob {objects:Objects|undefined; gone?:Gone; guests:Guest[]; turn:number; floor?:Floor}
 /** A stroke of the group brush, with the models of its mixture that were not sent before. */
@@ -147,7 +149,7 @@ async function furnish({objects,gone,guests,turn,floor:below}:ObjectJob) {
   await placeOwn();
 }
 
-async function generate({on,opened,surface,settings,memoryGb,design,sculpt,paving}:TerrainJob) {
+async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,paving}:TerrainJob) {
   const kit=await library();
   const {models:bank,ground,shells:sections}=kit;
   // A new design can release all textures and GPU buffers of the previous one.
@@ -173,6 +175,11 @@ async function generate({on,opened,surface,settings,memoryGb,design,sculpt,pavin
     cached={mesh,key,preview:sceneryPreview(sites!,mesh,bank)};
   }
   const {mesh}=cached;
+  // Planning the scenery and reading the pictures takes as long again as the land itself.
+  if (net) {
+    const risen=netHeights(mesh,net);
+    self.postMessage({risen},{transfer:[risen.buffer]});
+  }
   const verges=previous!==cached && !land ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other

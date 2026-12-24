@@ -13,7 +13,7 @@ export function studioObjects(renderer?: THREE.WebGLRenderer) {
   const scenery = studioScenery(renderer), group = new THREE.Group(), {lines, learn, show, dispose, ...picker} = studioPicker();
   group.add(scenery.group, lines);
   return {
-    ...picker, group, follow: scenery.follow, night: scenery.night,
+    ...picker, group, follow: scenery.follow, night: scenery.night, bare: scenery.bare,
     show(next: OwnObjects) {
       scenery.load(next.models, next.scans);
       learn(next.shapes, next.models);
