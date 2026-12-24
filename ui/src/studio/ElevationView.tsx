@@ -1,5 +1,5 @@
 import {heightText} from "./heightMap";
-import {useEffect, useEffectEvent, useRef, useState, type KeyboardEvent as Key, type PointerEvent, useMemo} from "react";
+import {useEffect, useEffectEvent, useRef, useState, type KeyboardEvent as Key, type PointerEvent, useMemo, type CSSProperties} from "react";
 import {clamp, sectionAt, type Vec} from "./curves";
 import {tickStep} from "./drawing";
 import {Seg} from "../components/Seg";
@@ -51,7 +51,7 @@ function widened(start:ReturnType<typeof range>,keys:HeightKey[]) {
   return {min,max,step:min===start.min && max===start.max ? start.step : tickStep((max-min)/4)};
 }
 
-function Chart({model,scope,setScope,hint,tall}: {model: Studio; scope:Scope; setScope:(scope:Scope)=>void; hint:string; tall:number|null}) {
+function Chart({model,scope,setScope,hint}: {model: Studio; scope:Scope; setScope:(scope:Scope)=>void; hint:string}) {
   const host = useRef<HTMLDivElement>(null);
   const {width,height} = useSize(host);
   const {plan,road,elevation,surface,change,select,setCursor,level,section} = model;
@@ -197,7 +197,7 @@ function Chart({model,scope,setScope,hint,tall}: {model: Studio; scope:Scope; se
   // The sections in sight, cut off at both sides.
   const shown = road.sections.flatMap(({s,length},i)=>s+length>from && s<to ? [{i,a:Math.max(left,x(s)),b:Math.min(left+w,x(s+length)),starts:s>from}] : []);
   const roomy = shown.length*7<w, hovered = model.cursor!==null && road.length ? sectionAt(road,model.cursor).i : -1;
-  return <><div ref={host} className={styles.chart} style={tall ? {height:tall} : undefined}>
+  return <><div ref={host} className={styles.chart}>
     <svg data-testid="studio-elevation" aria-label="Elevation profile" className={styles.graph}
       data-enabled={!!road.length} data-whole={scope!=="point" || undefined} onPointerDown={begin} onPointerMove={e=>update(e)} onPointerUp={e=>update(e,true)}
       onLostPointerCapture={cancel} onPointerCancel={cancel} onPointerLeave={()=>setCursor(null)}
@@ -280,8 +280,10 @@ function Edge({tall,resize}: {tall:number|null; resize:(height:number|null)=>voi
     onKeyDown={(e:Key)=>{ const by = e.key==="ArrowUp" ? 20 : e.key==="ArrowDown" ? -20 : 0; if (by) { e.preventDefault(); set(now()+by); } }}/>;
 }
 
-export function ElevationView({model}: {model:Studio}) {
-  const [open,setOpen] = useState(true), [scope,setScope] = useState<Scope>("point");
+/** docked: Design has its tabs in place of the title. away: it shows the values of a tool here. The graph then only keeps its room, so the
+ * view above stays as large as it is. */
+export function ElevationView({model,open,setOpen,docked,away}: {model:Studio; open:boolean; setOpen:(open:boolean)=>void; docked:boolean; away:boolean}) {
+  const [scope,setScope] = useState<Scope>("point");
   const [tall,setTall] = useState(()=>{ const kept = Number(localStorage.getItem(HEIGHT_KEY)); return kept>0 ? clamp(kept,LOW,tallest()) : null; });
   const resize = (height:number|null) => {
     setTall(height);
@@ -313,12 +315,13 @@ export function ElevationView({model}: {model:Studio}) {
   const smooth = () => {
     if (model.change(flatten(plan,road,limit))) model.select(null);
   };
-  return <section className={styles.panel} aria-label="Elevation">
+  return <section className={styles.panel} aria-label="Elevation" data-docked={docked || undefined} data-away={away || undefined}
+    style={tall ? {"--tall":tall+"px"} as CSSProperties : undefined}>
     {open && <Edge tall={tall} resize={resize}/>}
     <div className={styles.head}>
-      <button onClick={()=>setOpen(!open)} aria-expanded={open}>
+      {!docked && <button onClick={()=>setOpen(!open)} aria-expanded={open}>
         <Icon name={open ? "unfold" : "fold"} size={16}/>Elevation <span>(m)</span>
-      </button>
+      </button>}
       {at && cursor!==null ? <span className={styles.live}>{metres(cursor)} · {at.height.toFixed(1)} m · {(at.grade*100).toFixed(1)}%</span>
         : <span className={styles.help} title={hint}>{!road.length ? (model.design ? "Create a track to see its elevation" : "Place two points to begin") :
           heightText(heights.length ? Math.min(...heights) : 0)+" to "+heightText(heights.length ? Math.max(...heights) : 0)+
@@ -350,6 +353,6 @@ export function ElevationView({model}: {model:Studio}) {
         <Icon name="cycle" size={14}/><span className={styles.wide}>Reset to </span>0 m
       </button>
     </div>
-    {open && <Chart model={model} scope={scope} setScope={setScope} hint={hint} tall={tall}/>}
+    {open && <Chart model={model} scope={scope} setScope={setScope} hint={hint}/>}
   </section>;
 }

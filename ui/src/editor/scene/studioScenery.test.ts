@@ -2,7 +2,8 @@ import {expect, test} from "bun:test";
 import * as THREE from "three";
 import {shadeMap, shadowField, packScenery} from "../../studio/sceneryBatches";
 import type {Paint,Part} from "../../studio/model";
-import {studioScenery} from "./studioScenery";
+import {CACHE_PIXELS} from "./studioAtlas";
+import {pictureSize,studioScenery} from "./studioScenery";
 import {roadFinish} from "./studioMaterials";
 
 function triangle(material:Paint={name:"brick",colour:[.85,.5,.1,1]}):Part {
@@ -209,10 +210,10 @@ test("dense distant foliage reuses views rendered from the full model and restor
   } as unknown as THREE.WebGLRenderer;
   const scene=studioScenery(renderer),key="tree/maple";
   const leaves=triangle({name:"Leaves",cutout:true});
-  // A dense stand of repeated copies of a detailed mesh, all in one culling cell.
+  // A dense stand of repeated copies of a detailed mesh, all in one culling cell and more than the graphics card should draw.
   leaves.indices=new Uint32Array(36000).map((_,i)=>i%3);
   const model={size:[10,8,6] as [number,number,number],bottom:-2,parts:[leaves]};
-  const trees=Array.from({length:200},(_,i)=>({key,x:i%10,z:-4000-Math.floor(i/10),h:0,yaw:0,scale:1}));
+  const trees=Array.from({length:6000},(_,i)=>({key,x:i%100,z:-4000-Math.floor(i/100),h:0,yaw:0,scale:1}));
   scene.load({[key]:model});
   const packet=packScenery(trees,{[key]:model});
   packet.batches[0].layer="vegetation";
@@ -222,6 +223,14 @@ test("dense distant foliage reuses views rendered from the full model and restor
   scene.follow(view);
   expect(captured).toHaveLength(1);
   expect(captured[0].geometry).toBe(mesh.geometry);
+  // Every view has the middle of the model in the middle of its field, or the trees would rise as they turn into pictures.
+  const middle=mesh.geometry.boundingSphere!.center,field=new THREE.Matrix4();
+  for (const i of [0,3,8,31]) {
+    captured[0].getMatrixAt(i,field);
+    const {x,y}=middle.clone().applyMatrix4(field);
+    expect(x).toBeCloseTo(i%8+.5-4,5);
+    expect(y).toBeCloseTo(Math.floor(i/8)+.5-2,5);
+  }
   expect(captured[0].material).toBe(mesh.material);
   expect(mesh.count).toBe(0);
   expect((scene.group.children[1] as THREE.InstancedMesh).count).toBe(trees.length);
@@ -241,6 +250,28 @@ test("dense distant foliage reuses views rendered from the full model and restor
   scene.follow(view);
   expect(captured).toHaveLength(1);
   scene.dispose();
+});
+
+test("models stay real as long as the graphics card can draw them, and the smallest turn into pictures first",()=>{
+  const none=[0,0,0,0,0,0,0,0];
+  expect(pictureSize(none,49e6)).toBe(0);
+  // Pictures below 3 px are enough here, and here only everything below the largest size.
+  expect(pictureSize([30e6,...none.slice(1)],60e6)).toBe(3);
+  expect(pictureSize([1e6,1e6,1e6,1e6,1e6,1e6,1e6,40e6],80e6)).toBeCloseTo(CACHE_PIXELS);
+  // Models that are too large for a picture stay as they are.
+  expect(pictureSize([1e6,...none.slice(1)],90e6)).toBeCloseTo(CACHE_PIXELS);
+});
+
+test("leaves read their own colour however small they are, and solid parts keep the usual shader",()=>{
+  const {paints}=studioScenery();
+  const shader=()=>({uniforms:{},vertexShader:"#include <uv_pars_vertex>",fragmentShader:"#include <uv_pars_fragment>\n#include <map_fragment>"});
+  const leaf=shader(),wall=shader();
+  paints.finish({name:"leaves",cutout:true}).onBeforeCompile(leaf as never,null as never);
+  paints.finish({name:"wall"}).onBeforeCompile(wall as never,null as never);
+  expect(leaf.vertexShader).toContain("centroid varying vec2 vMapUv");
+  expect(leaf.fragmentShader).toContain("centroid varying vec2 vMapUv");
+  expect(leaf.fragmentShader).toContain("textureGrad(map");
+  expect(wall).toEqual(shader());
 });
 
 test("visible rotors animate from immutable frames, leaving overhead editing and distant scenes still",()=>{

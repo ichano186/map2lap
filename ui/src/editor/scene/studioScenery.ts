@@ -6,9 +6,25 @@ import type {ModelBank,Part} from "../../studio/model";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import {CACHE_PIXELS,studioAtlas,worthCaching} from "./studioAtlas";
 import {partGeometry,studioMaterials} from "./studioMaterials";
+import {freely,MOST} from "./studioPace";
 
 type Camera=THREE.PerspectiveCamera|THREE.OrthographicCamera;
-type Batch=InstanceBatch & {fx?:Effect;detail:Uint8Array;near:THREE.InstancedMesh;cached?:THREE.InstancedMesh;cacheable:boolean;hidden?:boolean};
+type Batch=InstanceBatch & {fx?:Effect;detail:Uint8Array;pixels:Float32Array;near:THREE.InstancedMesh;cached?:THREE.InstancedMesh;cacheable:boolean;hidden?:boolean};
+
+// Sizes in pixels below which models can become pictures. Few steps, since every change copies the places of whole cells.
+const SIZES=[3,5,8,12,18,25,33,CACHE_PIXELS];
+
+/** Below which size models become pictures: none while all of them can be drawn, else the smallest ones first. triangles: of the models
+ * between each size and the one before. total: of everything in view. now: the size so far, which only falls with some room to spare.
+ * room: the triangles that a picture may have. Pure. */
+export function pictureSize(triangles:number[],total:number,now=0,room=MOST) {
+  let left=total;
+  for (const [i,size] of [0,...SIZES].entries()) {
+    if (i) left-=triangles[i-1];
+    if (left<=(size<now ? .8 : 1)*room) return size;
+  }
+  return CACHE_PIXELS;
+}
 
 /** One transform buffer per asset, including buildings with multiple textured material groups. */
 function original(parts:Part[],paints:ReturnType<typeof studioMaterials>) {
@@ -37,14 +53,15 @@ function refresh({cells,matrices,near,cached,detail}:Batch) {
   }
 }
 
-export function studioScenery(renderer?:THREE.WebGLRenderer) {
+/** pace: how many triangles there is time for, shared by everything in the view. */
+export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
   const atlases=new Map<string,ReturnType<typeof studioAtlas>>();
   const group=new THREE.Group(),paints=studioMaterials();
   const assets=new Map<string,ReturnType<typeof original>>();
   const batches:Batch[]=[],lights:THREE.PointLight[]=[];
   const bulbs:{distance:number;spec:Light;matrix:Float32Array;k:number;offset?:number[]}[]=[];
   const frustum=new THREE.Frustum(),projection=new THREE.Matrix4(),sphere=new THREE.Sphere();
-  let dark=false,bare:((cell:InstanceCell)=>boolean)|undefined;
+  let dark=false,small=0,bare:((cell:InstanceCell)=>boolean)|undefined;
   function night(value:boolean) {
     if (dark===value) return;
     dark=value;
@@ -129,27 +146,35 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
     const view=camera.matrixWorldInverse.elements;
     const pixels=(renderer?.domElement.height ?? 0)*camera.projectionMatrix.elements[5]*.5;
     const perspective=camera instanceof THREE.PerspectiveCamera;
+    const triangles=SIZES.map(()=>0);
+    let total=0;
+    for (const {hidden,cells,pixels:sizes,cacheable,near} of batches) if (!hidden) cells.forEach((cell,i)=>{
+      const {x,h,z,radius,extent,count}=cell;
+      sphere.center.set(x,h,z);
+      sphere.radius=radius;
+      sizes[i]=!bare?.(cell) && frustum.intersectsSphere(sphere) ? Infinity : 0;
+      if (!sizes[i] || !renderer) return;
+      // Use the nearest possible depth in this cell, so no large visible model gets cached.
+      const depth=perspective ? -(x*view[2]+h*view[6]+z*view[10]+view[14])-radius : 1;
+      if (depth>0) sizes[i]=extent*pixels/depth;
+      // Hundreds of shells on an ocean verge can cost millions of triangles while covering
+      // less than a pixel each. Keep dense stands in the atlas for their combined coverage.
+      if (!cacheable && sizes[i]<1) sizes[i]=0;
+      if (!sizes[i]) return;
+      const drawn=count*(near.geometry.index?.count ?? 0)/3,step=cacheable ? SIZES.findIndex(size=>sizes[i]<size) : -1;
+      total+=drawn;
+      if (step>=0) triangles[step]+=drawn;
+    });
+    small=pictureSize(triangles,total,small,pace.room);
+    if (small) pace.short=true;
     for (const batch of batches) {
       if (batch.hidden) continue;
       let changed=false;
       for (let i=0;i<batch.cells.length;i++) {
-        const {x,h,z,radius,extent}=batch.cells[i];
-        sphere.center.set(x,h,z);
-        sphere.radius=radius;
-        let level=!bare?.(batch.cells[i]) && frustum.intersectsSphere(sphere) ? 1 : 0;
-        if (level && renderer) {
-          // Use the nearest possible depth in this cell, so no large visible model gets cached.
-          const depth=perspective ? -(x*view[2]+h*view[6]+z*view[10]+view[14])-radius : 1;
-          // Hundreds of shells on an ocean verge can cost millions of triangles while covering
-          // less than a pixel each. Keep dense stands in the atlas for their combined coverage.
-          if (!batch.cacheable && extent*pixels<depth) level=0;
-          else if (batch.cacheable && extent*pixels<CACHE_PIXELS*depth) {
-            if (!batch.cached) {
-              if (!atlases.has(batch.key)) atlases.set(batch.key,studioAtlas(renderer,batch.near,dark));
-              batch.cached=instances(batch.key,batch.matrices.length/16,atlases.get(batch.key));
-            }
-            level=2;
-          }
+        const size=batch.pixels[i],level=!size ? 0 : batch.cacheable && size<small ? 2 : 1;
+        if (level===2 && !batch.cached) {
+          if (!atlases.has(batch.key)) atlases.set(batch.key,studioAtlas(renderer!,batch.near,dark));
+          batch.cached=instances(batch.key,batch.matrices.length/16,atlases.get(batch.key));
         }
         if (batch.detail[i]!==level) { batch.detail[i]=level; changed=true; }
       }
@@ -181,7 +206,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer) {
         near.instanceMatrix.array.set(batch.matrices);
         const fx=effect(batch.key);
         const cacheable=!!renderer && !fx && !!batch.key && worthCaching(near);
-        batches.push({...batch,fx,detail:new Uint8Array(batch.cells.length).fill(1),near,cacheable});
+        batches.push({...batch,fx,detail:new Uint8Array(batch.cells.length).fill(1),pixels:new Float32Array(batch.cells.length),near,cacheable});
       }
       // A fixed small light pool avoids a shader rebuild at every street corner.
       if (batches.some(b=>b.fx?.light)) for (let i=0;i<4;i++) {

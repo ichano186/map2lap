@@ -1,7 +1,7 @@
 import {useEffect, useEffectEvent, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import type {Controls} from "../editor/scene/controls";
-import {BrushSettings} from "./BrushSettings";
+import {BrushSettings, DockTabs, inUse} from "./BrushSettings";
 import type {Installation} from "./ExportDialog";
 import {ElevationView} from "./ElevationView";
 import {heightText} from "./heightMap";
@@ -25,15 +25,19 @@ export default function TrackStudio({active,panel,controls,open,...installation}
   const host = useRef<HTMLDivElement>(null);
   const {width} = useSize(host);
   const [panelOpen,setPanelOpen] = useState(true);
-  const seen = useRef(0);
+  // The part below the view, in every tab. Taking up a tool or selecting what one has made brings its values into sight there.
+  const [low,setLow] = useState(true), use = inUse(model), [seen,setSeen] = useState(use);
+  if (use!==seen) { setSeen(use); if (use) { model.setGraph(false); setLow(true); } }
+  const visited = useRef(0);
   const {issues,travel,canUndo,canRedo} = model;
   const visit = () => {
-    const issue = issues[seen.current++ % issues.length];
+    const issue = issues[visited.current++ % issues.length];
     model.select(issue.kind==="kink" ? {point:issue.point} : {section:issue.section,t:issue.kind==="crossing" ? issue.t : .5});
     model.fitView();
   };
   const problem = !model.design && issues.length>0;
   useShortcuts(active,{n:problem && visit});
+  const painting = model.workspace==="design";
   // Fit a restored layout only after we know whether the panel shares the drawing area.
   if (!width) return <div ref={host} className={styles.shell}/>;
   return <div ref={host} className={styles.shell}>
@@ -56,8 +60,11 @@ export default function TrackStudio({active,panel,controls,open,...installation}
         </div>
         {!model.design && <LayoutBar model={model}/>}
       </div>
-      <div className={styles.low} hidden={model.workspace==="design"}><ElevationView model={model}/></div>
-      {model.workspace==="design" && <><BrushSettings model={model}/><ObjectLibrary model={model}/></>}
+      <div className={styles.low}>
+        <ElevationView model={model} open={low} setOpen={setLow} docked={painting} away={painting && !model.graph}/>
+        {painting && <><BrushSettings model={model} open={low} away={model.graph}/><DockTabs model={model} open={low} setOpen={setLow}/></>}
+      </div>
+      {painting && <ObjectLibrary model={model}/>}
     </div>
     {panelOpen && <StudioInfoPanel model={model} collapse={()=>setPanelOpen(false)}/>}
   </div>;

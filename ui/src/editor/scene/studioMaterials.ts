@@ -52,6 +52,22 @@ export function partGeometry({position,normal,uv,indices,tint}:Part) {
   return geometry;
 }
 
+/** Leaves and bark share one picture. Far away a leaf is smaller than a pixel: smoothed edges then read the picture beside it, and its small
+ * mip levels mix leaves with bark, so a green tree turned grey-brown. Read inside the leaf, and never more than eight texels wide. */
+function leafPass(material:THREE.Material) {
+  material.customProgramCacheKey=()=>"leaves";
+  material.onBeforeCompile=shader=>{
+    const inside=(chunk:string)=>chunk.replace("varying vec2 vMapUv","centroid varying vec2 vMapUv");
+    shader.vertexShader=shader.vertexShader.replace("#include <uv_pars_vertex>",inside(THREE.ShaderChunk.uv_pars_vertex));
+    shader.fragmentShader=shader.fragmentShader.replace("#include <uv_pars_fragment>",inside(THREE.ShaderChunk.uv_pars_fragment))
+      .replace("#include <map_fragment>",`#ifdef USE_MAP
+        vec2 acrossX=dFdx(vMapUv),acrossY=dFdy(vMapUv),texels=vec2(textureSize(map,0));
+        float wide=max(1.,max(length(acrossX*texels),length(acrossY*texels))/8.);
+        diffuseColor*=textureGrad(map,vMapUv,acrossX/wide,acrossY/wide);
+      #endif`);
+  };
+}
+
 /** One full-size atlas per source, shared by every material, instance and fitted section. */
 export function studioMaterials() {
   const scans=new Map<string,THREE.Texture>();
@@ -110,6 +126,7 @@ export function studioMaterials() {
         if (p.sea) surf(material,false,true);
       } else {
         material=new THREE.MeshLambertMaterial(options);
+        if (p.cutout) leafPass(material);
         if (p.windows) {
           windowPass(material,p.windows.grid,p.windows.share);
           material.visible=dark;

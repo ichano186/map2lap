@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type {ModelBank} from "../../studio/model";
 import type {SceneryPacket} from "../../studio/sceneryBatches";
+import type {Pace} from "./studioPace";
 import {studioPicker, type Pickable, type Shape} from "./studioPicker";
 import {studioScenery} from "./studioScenery";
 
@@ -9,8 +10,8 @@ import {studioScenery} from "./studioScenery";
 export interface OwnObjects extends Pickable {turn: number; packet: SceneryPacket; shade?: Uint8Array; models: ModelBank; shapes: Record<string, Shape>; scans: Record<string, ImageBitmap>}
 
 /** The author's objects in the view: drawing, clicking and outlining them. */
-export function studioObjects(renderer?: THREE.WebGLRenderer) {
-  const scenery = studioScenery(renderer), group = new THREE.Group(), {lines, learn, show, dispose, ...picker} = studioPicker();
+export function studioObjects(renderer?: THREE.WebGLRenderer, pace?: Pace) {
+  const scenery = studioScenery(renderer, pace), group = new THREE.Group(), {lines, learn, show, dispose, ...picker} = studioPicker();
   group.add(scenery.group, lines);
   return {
     ...picker, group, follow: scenery.follow, night: scenery.night, bare: scenery.bare,

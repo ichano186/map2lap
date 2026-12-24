@@ -1914,6 +1914,75 @@ test("Section lifts one section, Whole curve all of the track, and its last poin
   expect(await heights()).toEqual([first,...others]);
 });
 
+test("a generated lap lifts a section after a cut, and opened its last point pulls up all of the road",async ({page})=>{
+  await open(page);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Generate layout").click();
+  await button(page,"Create track").click();
+  const lap=await saved(page), graph=page.getByTestId("studio-elevation"), scope=page.getByRole("group",{name:"Drag moves"});
+  const pull=async (share: number)=>{ const {x,y,width,height}=(await graph.boundingBox())!, at={x:x+width*share,y:y+height*.5}; await dragMouse(page,at,{x:at.x,y:at.y-20}); };
+  expect(lap.closed).toBe(true);
+  await scope.getByRole("button",{name:"Section",exact:true}).click();
+  await pull(.35);
+  expect((await saved(page)).levels).not.toEqual(lap.levels);
+  await button(page,/^Undo/).click();
+  await page.getByRole("tab",{name:"Layout",exact:true}).click();
+  await button(page,/^Cut/).click();
+  await page.getByTestId("studio-section").first().click({force:true});
+  await expect.poll(async ()=>(await saved(page)).nodes.length).toBe(lap.nodes.length+1);
+  expect((await saved(page)).closed).toBe(true);
+  await expect(scope.getByRole("button",{name:"Section",exact:true})).toBeEnabled();
+  const before=(await saved(page)).levels;
+  await pull(.6);
+  expect((await saved(page)).levels).not.toEqual(before);
+  await button(page,/^Undo/).click();
+  await button(page,"Open circuit").click();
+  await scope.getByRole("button",{name:"Whole curve",exact:true}).click();
+  const flat=(await saved(page)).levels, last=await centre(page.getByTestId("studio-height").last());
+  await dragMouse(page,last,{x:last.x,y:last.y-20});
+  const rise=(await saved(page)).levels.map(k=>k.h-(flat.find(f=>f.node===k.node && f.t===k.t)?.h ?? 0));
+  expect(Math.max(...rise)).toBeGreaterThan(1);
+  expect(rise.filter(h=>h>.05).length).toBeGreaterThan(4);
+});
+
+test("the tabs below Design and its tools follow each other, and the view keeps its size",async ({page})=>{
+  // A graph made taller by hand once made the view jump at every change.
+  await page.addInitScript(()=>localStorage.setItem("map2lap.studio.elevationHeight","300"));
+  await designView(page,"3D");
+  const graph=page.getByTestId("studio-elevation"), tab=(name: string)=>page.getByRole("tab",{name,exact:true}), on=(name: string)=>expect(tab(name)).toHaveAttribute("aria-selected","true");
+  const boxes=()=>Promise.all([preview(page),tab("Transform"),tab("Elevation")].map(l=>l.boundingBox())), place=await boxes();
+  await on("Transform");
+  await expect(graph).toBeHidden();
+  await tab("Elevation").click();
+  await expect(graph).toBeVisible();
+  await expect(objectDock(page)).toBeHidden();
+  expect(await boxes()).toEqual(place);
+  await button(page,"Section").click();
+  const at=await centre(graph);
+  await dragMouse(page,at,{x:at.x,y:at.y-20});
+  expect(Math.max(...(await saved(page)).levels.map(k=>k.h))).toBeGreaterThan(1);
+  // A tool in the left panel brings its tab.
+  await button(page,"Smooth").click();
+  await on("Brush");
+  await expect(brushDock(page)).toBeVisible();
+  await expect(graph).toBeHidden();
+  await tab("Elevation").click();
+  await expect(button(page,"Section")).toHaveAttribute("aria-pressed","true");
+  await button(page,"Lower").click();
+  await on("Brush");
+  // And a tab takes up its tool.
+  await tab("Transform").click();
+  await expect(button(objectsPanel(page),"Transform")).toHaveAttribute("aria-pressed","true");
+  await expect(objectDock(page)).toBeVisible();
+  await tab("Brush").click();
+  await expect(button(page,"Lower")).toHaveAttribute("aria-pressed","true");
+  await tab("Transform").click();
+  await tab("Elevation").click();
+  await button(objectsPanel(page),"Transform").click();
+  await on("Transform");
+  expect(await boxes()).toEqual(place);
+});
+
 test("generate a track offline, preview without changing the draft and undo a replacement", async ({page})=>{
   await open(page);
   await page.context().setOffline(true);
@@ -2776,7 +2845,7 @@ for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",d
     // The textures are in view and off without their brush, and the block opens as soon as one is in hand.
     await button(page,"Raise").click();
     await expect(button(textures,"Snow")).toBeDisabled();
-    await button(dock,"Brush").click();
+    await button(page,"Values below the view").click();
     await expect(textures).toBeHidden();
     await button(panel,"Paint").click();
     await choose("Snow");

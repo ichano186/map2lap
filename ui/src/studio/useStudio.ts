@@ -107,6 +107,8 @@ export function useStudio(active: boolean,controls:Controls) {
   const [design3D,setDesign3D]=useState(true);
   const [night,setNight]=useState(false);
   const [designHeights,setDesignHeights]=useState(false);
+  // Below the view, Design shows the elevation graph or the values of the tool in hand.
+  const [graph,setGraph]=useState(false);
   const [terrainVisible,setTerrainVisible]=useState(!!(initial.plan.terrain || initial.plan.fastDesign || initial.plan.land));
   const [imported,setImported]=useState<ImportedTrack|null>(null);
   const [fit, fitView] = useReducer((n: number) => n+1, 0);
@@ -442,7 +444,7 @@ export function useStudio(active: boolean,controls:Controls) {
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
   return {imported:linked, land, reading:!!reading, onLand, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
-    design, workspace, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
+    design, workspace, graph, setGraph, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, layout, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, resizeTube, show, closed:isLap(plan)};
 }

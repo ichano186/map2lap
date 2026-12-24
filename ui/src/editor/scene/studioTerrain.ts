@@ -18,6 +18,7 @@ import type {Picked} from "../../studio/objects/generated";
 import type {Gone} from "../../studio/objects/generated";
 import {studioPicker} from "./studioPicker";
 import {settled,type ModelRef,type Objects} from "../../studio/objects/objects";
+import type {Pace} from "./studioPace";
 import {studioObjects,type OwnObjects} from "./studioObjects";
 import type {ScatterOptions} from "../tools/scatter";
 import type {Vec} from "../../studio/curves";
@@ -227,10 +228,10 @@ function soilGeometry({positions,rim,hull,tint}:TerrainMesh,bottom:number) {
 }
 
 /** One local worker. Keep only the latest waiting gesture so long drags cannot build a backlog. */
-export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRenderer,changed:()=>void,failed:()=>void) {
+export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRenderer,pace:Pace,changed:()=>void,failed:()=>void) {
   const worker=studioWorker("terrain",typeof STUDIO_TERRAIN_WORKER==="undefined" ? undefined : STUDIO_TERRAIN_WORKER);
   const group=new THREE.Group(), detail=grassDetail();
-  const scenery=studioScenery(renderer), own=studioObjects(renderer), strewn=studioScenery(renderer);
+  const scenery=studioScenery(renderer,pace), own=studioObjects(renderer,pace), strewn=studioScenery(renderer,pace);
   let sky:THREE.Texture|null=null;
   const road=new THREE.MeshPhongMaterial({side:THREE.DoubleSide,polygonOffset:true,polygonOffsetUnits:1});
   const finishes=[road];
@@ -631,6 +632,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       return open;
     },
     follow(camera:THREE.PerspectiveCamera|THREE.OrthographicCamera,time?:number) {
+      pace.short=false;
       const moving=scenery.follow(camera,time);
       const swaying=strewn.group.visible && strewn.follow(camera,time);
       return own.follow(camera,time) || swaying || moving;

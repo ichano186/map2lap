@@ -1,6 +1,8 @@
 .shell { --height-low: #2b60c2; --height-mid: #008b85; --height-high: #c36300; --height-ink: white;
   position: absolute; inset: 0; display: flex; background: var(--bg); }
-.low { flex: none; }
+/* In Design the graph and the values of the tool in hand lie on each other, so the view above keeps its size when they change. */
+.low { --tabs: 280px; flex: none; position: relative; display: grid; }
+.low > section { grid-area: 1 / 1; min-width: 0; }
 .work { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 [data-theme=dark] .shell { --height-low: #62a3ff; --height-mid: #40d6be; --height-high: #ffc257; --height-ink: #0c2024; }
 .stage { --help-toggle-width: 0px; flex: 1; position: relative; min-height: 0; overflow: hidden; container-type: inline-size; }

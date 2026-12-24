@@ -88,11 +88,13 @@ The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows i
 **Shape** and **Shoulder**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
 whole track. In Design the left panel holds the tools, **Shape terrain**, **Ground textures**, [Objects](#objects) and **Runoff**, and the right one sets (`DesignPanel` in `StudioInfoPanel.tsx`): **Terrain**, **Relief**, **Start & pit**, **Road**, and
 **Kerb & barrier** of the section clicked there. Values to read are in Layout and Fast Design.
-Below the view, Design has **Brush** where Layout and Fast Design have the elevation graph. The graph only hides, so it keeps its state. **Steepest** above the elevation graph selects the steepest place.
+Below the view, Design has the tabs **Transform**, **Brush** and **Elevation** where Layout and Fast Design only have the elevation graph. Tabs and tools follow each other:
+Transform and Brush take up the tool, Brush the one held last, and a tool taken up brings its tab (`DockTabs`, `inUse`). Graph and values lie in one grid cell and share height and
+folding, so the view above never changes its size with a tab. Whichever is out of sight keeps its state. **Steepest** above the elevation graph selects the steepest place.
 All five brushes share it (`BrushSettings.tsx`): Shape terrain, Runoff, Ground textures, Groups and Delete. Each keeps its own values, and what a brush does not have
 is off. Beside the values are the textures, their mix and the colour of Ground textures (`ground/GroundLook.tsx`), off for the other brushes. With no brush in the hand
-the block is called **Transform** and has **Turn**, **Raise** and **Size** instead. A drag of a slider there counts from the saved layout, so several objects
-keep their differences and it is one undo step. The block opens by itself when a tool is taken up. It is as high as the elevation graph at first, so the view stays in place between the tabs. Sizes there are across the brush; Groups and Delete keep a radius. `ObjectLibrary` holds the keys of the object tools and the window of the library.
+it is the tab **Transform** and has **Turn**, **Raise** and **Size** instead. A drag of a slider there counts from the saved layout, so several objects
+keep their differences and it is one undo step. The block opens by itself when a tool is taken up. Sizes there are across the brush; Groups and Delete keep a radius. `ObjectLibrary` holds the keys of the object tools and the window of the library.
 `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A selected height mark has its field above the elevation graph.
 
 **Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
@@ -567,9 +569,12 @@ from the road edges, including any pit apron, without changing the layout, eleva
 - `sceneryBatches.ts` groups transforms by layer, model and 256 m cell. The preview keeps contact shadows for
   each layer. Toggling vegetation or buildings changes batch visibility and recombines shadows locally. Edits to
   the road, terrain or fitted structures go through the terrain worker.
-- `studioScenery.ts` culls offscreen cells. For dense groups below the screen-size threshold, `studioAtlas.ts`
-  reuses 32 views rendered from the full model with the same materials and lighting. Zooming in switches back to
-  the indexed geometry. Small loose props below one pixel can be skipped. Changing worlds releases the previous
+- `studioScenery.ts` culls offscreen cells and draws the real models as long as there is time for them. Above that,
+  dense groups become pictures, the smallest on the screen first (`pictureSize`), and none above 43 px.
+  `studioPace.ts` times the pictures: it begins with 5 million triangles, goes up to 50 million while they are quick, and back when they are slow. `studioAtlas.ts`
+  takes 32 views of the full model with the same materials and lighting. Leaves share a texture with the bark, so `leafPass` in
+  `studioMaterials.ts` reads inside each leaf and limits the mip level. Without it distant forests turn grey-brown.
+  Small loose props below one pixel can be skipped. Changing worlds releases the previous
   world's WebGL buffers and textures. Terrain shading uses the same ground and cliff scans as export.
 - **Night** changes the 3D view only. `studioLighting.ts` shades house windows and the Morocco surf.
   `glints.ts` collects visible lamp, tunnel and sign positions for both the preview and AC. The browser

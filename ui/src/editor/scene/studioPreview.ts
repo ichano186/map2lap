@@ -15,6 +15,7 @@ import {DECK} from "../../studio/bridges";
 import {tickStep, type Camera} from "../../studio/drawing";
 import type {TerrainOptions} from "../../studio/landscape";
 import type {FastDesign} from "../../studio/fastDesign";
+import {pictureClock,studioPace} from "./studioPace";
 import {studioTerrain} from "./studioTerrain";
 import type {GroundHit} from "./navigation";
 import {studioCamera} from "./studioCamera";
@@ -364,6 +365,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   // frame after those changes, especially when a long stage contains millions of triangles.
   let pending:number|undefined,animation:number|undefined;
   const render=()=>{ pending??=requestAnimationFrame(draw); };
+  const pace=studioPace(), clock=pictureClock(renderer.getContext() as WebGL2RenderingContext,ms=>{ if (pace.took(ms)) render(); });
   const built=opened ? studioImport(opened.track,{scene,renderer,memoryGb:opened.memoryGb,failed:opened.failed,changed:render}) : null;
   const finished=()=>landed ? built : null, terrained=()=>!opened && land?.group.visible ? land : null;
   const eye=new THREE.Vector3(), downward=new THREE.Raycaster();
@@ -438,7 +440,9 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     // Cap idle animation at 24 fps. Camera input and layout edits still request their own frames.
     real?.frame(camera,camera.position,Math.max(0,pilot.height));
     if (design?.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
+    clock.start();
     renderer.render(view,camera);
+    clock.stop();
     const matrix=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     // While the land is shaped the ring draws the marks anew by itself. Twice per frame would take time from the land.
     const still=shaping && seen.equals(matrix);
@@ -640,7 +644,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     }
     if (!land) {
       try {
-        land=studioTerrain(canvas,renderer,()=>{
+        land=studioTerrain(canvas,renderer,pace,()=>{
           roadMaterial();
           if (!plan && autoFit) fit(!!canvas.dataset.reveal || !!way);
           else render();
@@ -838,6 +842,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       shade.material.dispose();
       marker.geometry.dispose();
       marker.material.dispose();
+      clock.dispose();
       renderer.dispose();
     },
   };

@@ -76,6 +76,8 @@ test.describe("with motion",()=>{
     await expect(canvas).not.toHaveAttribute("data-reveal",/./);
   });
   test("Keep and Generate terrain change over through the net, also when they are clicked in quick succession",async ({page})=>{
+    // The waves wait for slow frames, and next to eleven other tests the software 3D draws very few.
+    test.slow();
     await page.goto("/");
     await page.getByTestId("nav-studio").click();
     const plan:Layout=add({...blank(),name:"Change",fastDesign:{world:"desert",seed:1,density:0,roadside:true}},[{x:0,y:0},{x:400,y:0}]);
@@ -84,8 +86,8 @@ test.describe("with motion",()=>{
     await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
     const canvas=page.getByTestId("studio-preview").locator("canvas");
     const settled=async ()=>{
-      await expect(canvas).toHaveAttribute("data-terrain","ready");
-      await expect(canvas).not.toHaveAttribute("data-reveal",/./);
+      await expect(canvas).toHaveAttribute("data-terrain","ready",{timeout:45000});
+      await expect(canvas).not.toHaveAttribute("data-reveal",/./,{timeout:45000});
     };
     await settled();
     await button(page,"Generate terrain").click();

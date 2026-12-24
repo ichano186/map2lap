@@ -39,10 +39,10 @@ export function studioAtlas(renderer:THREE.WebGLRenderer,source:THREE.InstancedM
   const span=radius*2.15; // Leave an empty border for filtered texture samples.
   const unit=new THREE.Matrix4().makeScale(1/span,1/span,1/span)
     .multiply(new THREE.Matrix4().makeTranslation(-center.x,-center.y,-center.z));
-  const transform=new THREE.Matrix4(),yaw=new THREE.Matrix4();
+  const transform=new THREE.Matrix4(),yaw=new THREE.Matrix4(),field=new THREE.Matrix4();
   for (let j=0;j<ROWS;j++) for (let i=0;i<COLUMNS;i++) {
     transform.makeRotationX(j*TILT_STEP).multiply(yaw.makeRotationY(-i*YAW_STEP))
-      .multiply(unit).setPosition(i+.5-COLUMNS/2,j+.5-ROWS/2,0);
+      .multiply(unit).premultiply(field.makeTranslation(i+.5-COLUMNS/2,j+.5-ROWS/2,0));
     mesh.setMatrixAt(j*COLUMNS+i,transform);
   }
   const previous=renderer.getRenderTarget();

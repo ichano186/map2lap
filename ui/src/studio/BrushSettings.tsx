@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {Seg} from "../components/Seg";
 import {notes} from "./brush/BrushControls";
 import {layerOf} from "./brush/layers";
 import {GROUND_LIMITS} from "./ground/strokes";
@@ -77,18 +78,48 @@ function objectHint({tool, objects: {stamp, selected}}: Studio) {
   return selected.length ? "Drag to move, or delete with X." : "Click an object, or drag a rectangle around several.";
 }
 
-/** The values of the tool in hand, below the view, one place for all brushes and objects of Design. Each brush keeps its own. */
-export function BrushSettings({model}: {model: Studio}) {
-  const {tool, brush, sculpt, objects} = model, {selected, stamp} = objects, [open, setOpen] = useState(true), [seen, setSeen] = useState("");
-  const held = brush.stroke ? "brush" : brushes.includes(tool) ? tool as Held : "object", object = held === "object";
-  // Taking up a tool, or selecting what one has made, brings its values into view. The author can still fold them away.
-  const use = object && !stamp && !selected.length ? "" : held;
-  if (use !== seen) { setSeen(use); if (use) setOpen(true); }
-  const title = object ? "Transform" : "Brush", off = held === "texture" ? !!model.land : held === "sculpt" ? !sculpt.possible : held === "remove" && !objects.brush;
+const heldOf = ({tool, brush}: Studio): Held | "object" => brush.stroke ? "brush" : brushes.includes(tool) ? tool as Held : "object";
+
+/** What the block shows values for, as a text that changes with every tool taken up and every selection. Empty while there is nothing to set. Pure. */
+export function inUse(model: Studio) {
+  const held = heldOf(model), {brush, sculpt, ground, objects: {stamp, selected}} = model;
+  if (held === "object") return stamp ? "stamp" : selected.length ? "objects "+selected.length+" "+selected[0] : "";
+  return held+" "+{sculpt: sculpt.look.kind, brush: brush.mode, texture: ground.look.erase, group: "", remove: ""}[held];
+}
+
+/** The tabs below the view in Design. They and the tools in the left panel follow each other: Transform and Brush take up a tool,
+ * and a tool taken up brings its tab. They stay in place while what is below them changes. */
+export function DockTabs({model, open, setOpen}: {model: Studio; open: boolean; setOpen: (open: boolean) => void}) {
+  const {graph, setGraph, sculpt, land} = model, held = heldOf(model);
+  const [last, setLast] = useState<Held>("sculpt");
+  // Delete is no brush to come back to by accident.
+  if (held !== "object" && held !== "remove" && held !== last) setLast(held);
+  const choose = (tab: "transform" | "brush" | "elevation") => {
+    setOpen(true);
+    setGraph(tab === "elevation");
+    if (tab === "transform" && held !== "object") { model.setTool("select"); if (model.brush.stroke) model.select(null); }
+    if (tab === "brush" && held === "object") {
+      // Runoff is the brush that every land takes.
+      model.setTool(last === "sculpt" && !sculpt.possible || last === "texture" && land ? "brush" : last);
+      model.select(null);
+    }
+  };
+  return <div className={styles.choice}>
+    <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Values below the view"><Icon name={open ? "unfold" : "fold"} size={16}/></button>
+    <Seg choices={[["transform", "Transform"], ["brush", "Brush"], ["elevation", "Elevation"]] as const} value={graph ? "elevation" : held === "object" ? "transform" : "brush"}
+      onChoose={choose} tabs={{label: "Below the view"}}/>
+  </div>;
+}
+
+/** The values of the tool in hand, below the view, one place for all brushes and objects of Design. Each brush keeps its own.
+ * away: the elevation graph is shown in its place. */
+export function BrushSettings({model, open, away}: {model: Studio; open: boolean; away: boolean}) {
+  const {brush, sculpt, objects} = model, {selected, stamp} = objects;
+  const held = heldOf(model), object = held === "object", title = object ? "Transform" : "Brush";
+  const off = held === "texture" ? !!model.land : held === "sculpt" ? !sculpt.possible : held === "remove" && !objects.brush;
   const name = object ? selected.length ? some(selected.length)+" selected" : stamp ? stamp.length === 1 ? stamp[0].ref.name : some(stamp.length) : "" : held === "brush" ? layerOf(brush.layer).title : names[held];
-  return <section className={styles.dock} data-open={open} data-studio-controls="" aria-label={title}>
-    <div className={styles.head}><button type="button" onClick={() => setOpen(!open)} aria-expanded={open}><Icon name={open ? "unfold" : "fold"} size={16}/>{title}</button>
-      <span className={panel.metrics}>{name}</span>
+  return <section className={styles.dock} data-open={open} data-away={away || undefined} data-studio-controls="" aria-label={title}>
+    <div className={styles.head}><span className={panel.metrics}>{name}</span>
       <p className={panel.note}>{object ? objectHint(model) : hint(model, held)}</p></div>
     <div className={styles.body} data-object={object} hidden={!open}>
       <fieldset disabled={off} className={styles.fields}>

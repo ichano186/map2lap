@@ -14,7 +14,13 @@
   background: var(--raised); font-size: 13px; font-weight: 550; }
 .reset:disabled { opacity: .43; cursor: default; }
 .live { color: var(--accent); font-weight: 600; }
-.chart { height: clamp(100px,18vh,230px); max-height: 60vh; }
+/* Until its edge is dragged, head, graph and scrollbar take about a fifth of the window. */
+.panel { --usual: clamp(90px,13.5vh - 20px,153px); }
+.chart { height: var(--tall,var(--usual)); max-height: 60vh; }
+/* Out of sight it keeps its room, and its upper edge still sets the height of both. */
+.panel[data-away] { visibility: hidden; }
+.panel[data-away] .edge { visibility: visible; }
+.panel[data-docked] .head { padding-left: calc(var(--tabs) + 16px); }
 .graph { width: 100%; height: 100%; display: block; touch-action: none; }
 .graph[data-enabled=true] { cursor: crosshair; }
 .graph[data-whole], .graph[data-whole] .mark { cursor: ns-resize; }
@@ -79,4 +85,21 @@
   .markName { display: none; }
   .markBox { gap: 4px; padding-right: 5px; }
   .markBox input { width: 38px; }
+}
+/* The tabs of Design need more room than the title. */
+@container (max-width: 1240px) {
+  .panel[data-docked] .help { display: none; }
+}
+@container (max-width: 1080px) {
+  .panel[data-docked] .wide { display: none; }
+}
+/* In a small window the tabs need a row of their own. The head goes below them and the graph gives up the room, so it needs more to begin with. */
+@container (max-width: 760px) {
+  .chart { height: var(--tall,max(136px,var(--usual))); }
+  .panel[data-docked] .head { height: 34px; margin-top: 42px; padding-left: 12px; }
+  .panel[data-docked] .chart { height: calc(var(--tall,max(136px,var(--usual))) - 34px); }
+}
+/* The head of the graph is lower here, and so is the row of tabs. */
+@container (max-width: 640px) {
+  .panel[data-docked] .head { margin-top: 36px; }
 }
