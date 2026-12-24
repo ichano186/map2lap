@@ -24,7 +24,7 @@ def ours(path):
     try:
         with open(os.path.join(path, "manifest.ini"), encoding="utf-8") as f:
             return any(line.replace(" ", "").strip() == "AUTHOR=Map2Lap" for line in f)
-    except OSError:
+    except (OSError, UnicodeError):
         return False
 
 
@@ -33,7 +33,8 @@ def sync(ac, on):
 
     Without an AC installation, ac is Steam's default path (settings.ac_path): nothing is made there."""
     dst = folder(ac)
-    if not settings.is_ac(ac) or os.path.exists(os.path.join(dst, "manifest.ini")) and not ours(dst):
+    # An existing folder without a readable manifest might hold someone else's app.
+    if not settings.is_ac(ac) or (os.path.lexists(dst) and not ours(dst)):
         return
     if on:
         shutil.copytree(APP, dst, dirs_exist_ok=True)

@@ -127,12 +127,20 @@ class AcFolderTest(unittest.TestCase):
         self.assertFalse(app.exists())
 
     def test_another_authors_track_debug_stays(self):
-        app = Path(debugapp.folder(str(self.ac)))
-        app.mkdir(parents=True)
-        (app / "manifest.ini").write_text("[ABOUT]\nAUTHOR = Someone\n")
-        for on in (True, False):
-            debugapp.sync(str(self.ac), on)
-            self.assertEqual([(p.name, p.read_text()) for p in app.iterdir()], [("manifest.ini", "[ABOUT]\nAUTHOR = Someone\n")])
+        for manifest in (b"[ABOUT]\nAUTHOR = Someone\n", None, b"[ABOUT]\nAUTHOR = Andr\xe9\n"):
+            with self.subTest(manifest=manifest):
+                ac = Path(self.enterContext(tempfile.TemporaryDirectory()))
+                (ac / "content/tracks").mkdir(parents=True)
+                app = Path(debugapp.folder(ac))
+                app.mkdir(parents=True)
+                files = {"TrackDebug.lua": b"-- another app"}
+                if manifest is not None:
+                    files["manifest.ini"] = manifest
+                for name, data in files.items():
+                    (app / name).write_bytes(data)
+                for on in (True, False):
+                    debugapp.sync(ac, on)
+                    self.assertEqual({p.name: p.read_bytes() for p in app.iterdir()}, files)
 
 
 if __name__ == "__main__":
