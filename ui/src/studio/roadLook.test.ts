@@ -79,7 +79,7 @@ test("the export lays the scan in metres and the lines as paint without grip of 
   expect(find(wide,"road_lines")!.collision).toBe(false);
   expect(find(wide,"road_lines")!.surface).toBeUndefined();
   expect(find({...road(),paving:{lines:none}},"road_lines")).toBeUndefined();
-  expect(find({...road(),paving:{surface:"dark",colour:"#804020"}},"Road")!.parts[0].material).toMatchObject({texture:"paving_dark_dyed",source:"paving_dark"});
+  expect(find({...road(),paving:{surface:"dark",colour:"#804020"}},"Road")!.parts[0].material).toMatchObject({texture:"paving_dark_dyed_804020",source:"paving_dark"});
 });
 
 test("cobbles, gravel and dirt have no lines until the author wants them",()=>{

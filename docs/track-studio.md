@@ -267,6 +267,7 @@ A drag with Select draws a rectangle in both views, so in the plan the ground mo
   or sizing one makes it the author's in the same undo step, under the key of its model. A redwood with its trunk and an oil pump with its moving parts are one object.
 - `cleared` in the project lists the places of objects that were taken up or deleted. `clearOf` leaves them out after planning, together with what would stand in a
   building of the author. Reserving a place before planning would shift every later roll and move the whole landscape. Another design or variation empties the list.
+  Opening a file is no such change and keeps the list of the file.
 - A taken-up house goes into a slope by the rule of `scenerySites.ts` and gets no slab, wherever it is moved. Only City puts its houses on one. A house of the
   library has no base of its own and keeps its foundation.
 - **Groups** paints an [object group](../GLOSSARY.md) of the library. The ring shows what a click plants, a drag paints along its path, and a stroke is one undo step of at

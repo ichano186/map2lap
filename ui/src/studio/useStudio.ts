@@ -25,7 +25,7 @@ import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
 import {openedLand, terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
-import {decode, edit, encode, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
+import {decode, edit, encode, history, MAX_FILE, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
 
 export type Selection = {point: number} | {section: number; t: number} | {level: Level} | {stroke: number} | {lane: PitEnd; piece: number} | {objects: number[]} | null;
 export type Tool = "select" | "move" | "points" | "freehand" | "start" | "pan" | "cut" | "brush" | "insert" | "transform" | "copy" | "remove" | "group" | "texture" | "sculpt";
@@ -176,9 +176,7 @@ export function useStudio(active: boolean,controls:Controls) {
   }, [timeline.saved]);
 
   const cancel = () => dispatch("cancel");
-  const change = (draft: Layout, preview = false) => {
-    // The one place every tool passes through, so no edit can leave a corner behind its legs.
-    const value = reanchorPit(timeline.saved,reanchor(timeline.saved,settle(replanned(timeline.saved,draft))));
+  const put = (value: Layout, preview: boolean) => {
     if (value.nodes.length > MAX_NODES || value.levels.length > MAX_LEVELS) {
       notice("Layout limit reached", "Remove some points or use more freehand smoothing.");
       cancel();
@@ -191,6 +189,9 @@ export function useStudio(active: boolean,controls:Controls) {
     dispatch(preview ? {preview:value} : {commit:value});
     return true;
   };
+  // The one place every tool passes through, so no edit can leave a corner behind its legs.
+  const change = (draft: Layout, preview = false) =>
+    put(reanchorPit(timeline.saved,reanchor(timeline.saved,settle(replanned(timeline.saved,draft)))),preview);
 
   const brush = useBrush("runoff",{plan,road,change,selected:stroke,select:index=>select(index===null ? null : {stroke:index}),
     full:()=>notice("Brush limit reached","Delete some painted ground first.")});
@@ -208,13 +209,14 @@ export function useStudio(active: boolean,controls:Controls) {
     setTool(restingTool(value));
     setWorkspace("layout");
     setTerrainVisible(!!(value.terrain || value.fastDesign));
-    change(value);
+    // Another layout is no edit of this one: its own Fast Design must not count as a new one, which would empty its list of cleared places.
+    put(settle(value),false);
     fitView();
   };
   const save = () => download(timeline.saved);
   const open = async (file: File) => {
     try {
-      if (file.size > 4*1024*1024) throw new Error();
+      if (file.size > MAX_FILE) throw new Error();
       const value = decode(await file.text());
       replace(value);
     } catch {

@@ -112,12 +112,8 @@ function useExport(onInstalled:()=>void) {
       };
       // Blender gets the land without paint.
       const used=job.format==="ac" ? paletteOf(job.plan.ground ?? []) : [];
-      let painted:ExportJob["painted"];
-      try { painted=Object.fromEntries(await Promise.all(used.map(async id=>[id,await groundScan(id)] as const))); }
-      catch {
-        if (worker===running.current) fail("A painted texture could not be read. Check that Map2Lap is running and that the texture is still in the Library.");
-        return;
-      }
+      // One that cannot be read is left out. The worker stops if it still shows, and only the worker knows that.
+      const painted=Object.fromEntries((await Promise.allSettled(used.map(async id=>[id,await groundScan(id)] as const))).flatMap(r=>r.status==="fulfilled" ? [r.value] : []));
       // The CPU usage of the settings, or its default while Map2Lap cannot be reached.
       const settings=await get<Partial<Settings>>("/api/settings"), cores=coresOf(settings?.threads ?? (navigator.hardwareConcurrency || 2),settings?.cores ?? 75);
       if (worker!==running.current) return;

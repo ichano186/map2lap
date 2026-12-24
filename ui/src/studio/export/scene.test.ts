@@ -603,7 +603,7 @@ test("rock blends into the ground with a scan of its own, and only land that is 
   // The scans bring the colours, so the picture of the land is nearly grey in AC. Blender gets grass and rock as colours.
   expect(count(await bakedGround(layout,rocky),(r,g,b)=>Math.abs(r-g)>9 || Math.abs(g-b)>12)).toBe(0);
   const dyedLand=trackScene({...layout,terrain:{...layout.terrain,cover:"#4060a0"}},rocky,2).meshes[1].parts[0].material.layers!.tiles[0];
-  expect([dyedLand.source,dyedLand.texture,dyedLand.dye?.colour]).toEqual(["grandprix_lawn","grandprix_lawn_dyed",[64,96,160]]);
+  expect([dyedLand.source,dyedLand.texture,dyedLand.dye?.colour]).toEqual(["grandprix_lawn","grandprix_lawn_dyed_4060a0",[64,96,160]]);
 });
 
 test("paint covers walls as well: their painted faces join the ground, and no face is lost",()=>{
@@ -628,6 +628,21 @@ test("rock ends where the noise says, and never on land that is certain",()=>{
   }
   const between=Array.from({length:400},(_,k)=>rockShare(.5,37.7*k,0));
   expect(between.some(v=>v<.1) && between.some(v=>v>.9)).toBe(true);
+});
+
+test("road and ground with one scan each get the picture of their own colour",()=>{
+  const earth={texture:"grandprix_earth",metres:3},rocky:Kit={...kit,surfaces:{dirt:{...earth,across:3}},ground:{grandprix:{layers:[earth],cliff:{texture:"rock",metres:48}}}};
+  const dyes=(paving:`#${string}`,cover:Cover)=>{
+    const [road,land]=trackScene({...short,paving:{surface:"dirt",colour:paving},terrain:{...DEFAULT_TERRAIN,form:"flat",cover}},rocky,2).meshes;
+    return [road.parts[0].material,land.parts[0].material.layers!.tiles[0]].map(({texture,source,dye})=>({texture,source,colour:dye?.colour}));
+  };
+  const [road,ground]=dyes("#c02020","earth#2040c0");
+  expect([road.source,ground.source]).toEqual(["grandprix_earth","grandprix_earth"]);
+  expect([road.colour,ground.colour]).toEqual([[192,32,32],[32,64,192]]);
+  expect(road.texture).not.toBe(ground.texture);
+  // The same colour needs only one picture.
+  const [a,b]=dyes("#c02020","earth#c02020");
+  expect(a.texture!).toBe(b.texture!);
 });
 
 test("a dyed scan has the chosen colour on average and keeps its light and dark places",()=>{

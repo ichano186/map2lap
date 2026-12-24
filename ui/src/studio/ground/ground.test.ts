@@ -231,6 +231,18 @@ test("the export gives every painted piece its own pictures and the library's sc
   expect(trackScene(plan, kit, 2, "glb").meshes[1].parts).toHaveLength(bare.meshes[1].parts.length);
 });
 
+test("a texture that the Library no longer has stops the export only where it still shows", () => {
+  const plan = {...add(blank(), [{x: 0, y: 0}, {x: 300, y: 0}]), looks: {gate: "none" as const, pit: "none" as const}}, gone = id(7);
+  const kit = {models: {}, sheets: {}, paints: {[meadow]: {repeat: [2, 2] as [number, number], colour: new Blob()}}};
+  const built = (...ground: GroundStroke[]) => trackScene({...plan, ground}, kit, 2);
+  const lost = stroke({texture: gone, size: 10, path: [[100, 30]]}), wiped = stroke({texture: null, size: 40, strength: 1, soft: 0, path: [[100, 30]]});
+  expect(() => built(lost)).toThrow("A painted texture could not be read");
+  expect(built(lost, wiped).painted).toBeUndefined();
+  // An eraser that leaves a trace nobody sees, with another texture painted over it.
+  const faint = Array.from({length: 6}, () => stroke({texture: null, size: 40, strength: .6, soft: 0, path: [[100, 30]]}));
+  expect(built(lost, ...faint, stroke({texture: meadow, size: 20, strength: .5, soft: 0, path: [[100, 30]]})).painted?.pieces.length).toBeGreaterThan(0);
+});
+
 test("paint covers the runoff too and keeps its grip, and road, shoulder and kerb stay as they are", () => {
   const bare = {...add(blank(), [{x: 0, y: 0}, {x: 300, y: 0}]), looks: {gate: "none" as const, pit: "none" as const}};
   bare.nodes[0].edges = {right: {surface: "gravel", width: 20, shoulder: 2, kerb: true}, left: {surface: "asphalt", width: 12}};

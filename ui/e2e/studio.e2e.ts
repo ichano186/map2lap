@@ -2449,6 +2449,33 @@ test("the exports hold the author's objects once each with every place, and wall
   await expect(page.getByText(/no longer has Old barn/)).toBeVisible();
 });
 
+test("a layout file keeps the cleared places of its Fast Design, and opens above four megabytes",async ({page})=>{
+  await open(page);
+  const plan: Layout = {version:1,width:10,name:"Cleared",closed:false,levels:[],nextId:3,nodes:[{id:1,x:0,y:0,curve:{kind:"auto"}},{id:2,x:260,y:0,curve:{kind:"auto"}}],
+    fastDesign:{world:"alpine",seed:1,density:100,roadside:true},cleared:[[40,30],[80,-30]]};
+  await page.getByTestId("studio-file").setInputFiles({name:"a.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan)+" ".repeat(5*1024*1024))});
+  await expect(page.getByLabel("Layout name",{exact:true})).toHaveValue("Cleared");
+  expect((await saved(page)).cleared).toEqual(plan.cleared);
+  // So does the file of another variation, which is no change of this layout.
+  await page.getByTestId("studio-file").setInputFiles({name:"b.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({...plan,name:"Other",fastDesign:{...plan.fastDesign,seed:2}}))});
+  await expect(page.getByLabel("Layout name",{exact:true})).toHaveValue("Other");
+  expect((await saved(page)).cleared).toEqual(plan.cleared);
+});
+
+test("a painted texture that is gone and was erased again does not stop the AC export",async ({page})=>{
+  const node=(id:number,x:number)=>({id,x,y:0,curve:{kind:"auto"}}),at={size:10,strength:1,soft:0,path:[[60,30]]};
+  await page.addInitScript(([key,plan])=>localStorage.setItem(key,plan),[STORAGE_KEY,JSON.stringify({version:1,name:"Erased",closed:false,width:10,nextId:3,levels:[],
+    nodes:[node(1,0),node(2,260)],looks:{gate:"none",pit:"none"},ground:[{...at,texture:"a".repeat(64)},{...at,texture:null,size:40}]})]);
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await button(page,"Export").click();
+  await button(page,/Assetto Corsa/).click();
+  await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
+  const download=page.waitForEvent("download",{timeout:40000});
+  await button(page,"Download ZIP").click();
+  expect((await download).suggestedFilename()).toContain(".zip");
+});
+
 for (const view of ["3D","2D"]) test("objects of Fast Design are taken up, moved, copied and deleted in "+view,async ({page})=>{
   test.slow();
   await open(page);

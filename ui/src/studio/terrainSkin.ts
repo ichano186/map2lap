@@ -18,8 +18,12 @@ export type RoadKit=Partial<Record<SongDesign,RoadTile>>;
 export interface TerrainSkin {layers:SurfaceTile[]; cliff?:SurfaceTile; base?:SurfaceTile}
 export type GroundKit=Partial<Record<SongDesign,TerrainSkin>>;
 
-/** The material of a scan that lies on its own. Pure. */
-export const scanned=({texture,normal,dye}:SurfaceTile):{name:string;texture:string;normalMap?:string;source?:string;dye?:Dye}=>dye ? {name:texture+"_dyed",texture:texture+"_dyed",source:texture,normalMap:normal,dye}
+const dyedScan=(source:string,normalMap:string|undefined,dye:Dye)=>{
+  const texture=source+"_dyed_"+dye.colour.map(v=>v.toString(16).padStart(2,"0")).join("");
+  return {name:texture,texture,source,normalMap,dye};
+};
+/** The material of a scan that lies on its own. A dyed one is a picture of its own per colour, since road and ground can share a scan. Pure. */
+export const scanned=({texture,normal,dye}:SurfaceTile):{name:string;texture:string;normalMap?:string;source?:string;dye?:Dye}=>dye ? dyedScan(texture,normal,dye)
   : {name:texture,texture,normalMap:normal};
 
 /** Area-weighted vertex normals on a triangulated surface. Pure. */

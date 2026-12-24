@@ -232,10 +232,11 @@ export function splitGround(top: Top, strokes: readonly GroundStroke[] | undefin
   const own = new Int32Array(t.length/3), corners = (f: number) => [t[3*f], t[3*f+1], t[3*f+2]];
   const whole = (faces: number[]): Piece => {
     let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity, seen = 0;
-    const sum = new Float64Array(layers+n);
+    const sum = new Float64Array(layers+n), most = new Uint8Array(n);
     for (const f of faces) {
       for (const k of corners(f)) { const x = p[3*k], z = p[3*k+2]; x0 = Math.min(x0, x); x1 = Math.max(x1, x); z0 = Math.min(z0, z); z1 = Math.max(z1, z); }
       kindsOf(f, corners(f), top, paint, sum);
+      for (let k = 0; k < n; k++) most[k] = Math.max(most[k], paint.most[f*n+k]);
       seen |= own[f];
     }
     const span = (low: number, high: number, from: number, d: number) => {
@@ -243,8 +244,8 @@ export function splitGround(top: Top, strokes: readonly GroundStroke[] | undefin
       return [first, 4*Math.ceil((Math.ceil((high-from)/d)+PAD-first)/4)];
     };
     const [left, cols] = span(x0, x1, light.x0, light.dx), [above, rows] = span(z0, z1, light.z0, light.dz);
-    // Those that count come first, and free places go to the specks.
-    const rank = (k: number) => (seen >> k & 1 ? 1e12 : 0)+sum[k], slots = [...sum.keys()].filter(k => sum[k] > 0 || seen >> k & 1).sort((a, b) => rank(b)-rank(a)).slice(0, SLOTS).sort((a, b) => a-b);
+    // Those that count come first, and free places go to the specks. What an eraser left too faint to see is none.
+    const rank = (k: number) => (seen >> k & 1 ? 1e12 : 0)+sum[k], slots = [...sum.keys()].filter(k => sum[k] > 0 && (k < layers || most[k-layers] >= FAINT) || seen >> k & 1).sort((a, b) => rank(b)-rank(a)).slice(0, SLOTS).sort((a, b) => a-b);
     return {indices: Uint32Array.from(faces.flatMap(corners)), left, top: above, cols, rows, width: cols*light.dx, height: rows*light.dz, slots, dropped: bits(seen) > SLOTS};
   };
   /** Faces of one square in groups with four textures at most. Those with the most textures lead, the others join where they add the fewest. */
@@ -313,6 +314,8 @@ export function paintedLand(whole: Part, strokes: readonly GroundStroke[] | unde
 }
 
 const paintOf = (id: string, paints: NonNullable<Kit["paints"]>): SurfaceTile => {
+  // Only what still shows gets here, so a texture that was painted over or erased may be gone from the Library.
+  if (!paints[id]) throw new Error("A painted texture could not be read. Check that Map2Lap is running and that the texture is still in the Library.");
   const {repeat: [metres, along], normal} = paints[id];
   return {texture: sheetOf(id), metres, along, normal: normal && sheetOf(id)+"_nm"};
 };

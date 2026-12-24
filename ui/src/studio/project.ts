@@ -22,6 +22,9 @@ export const STORAGE_KEY = "map2lap.studio.layout.v1";
 // The local draft holds a compact editing recipe. Cap imported point counts before building any sampled arrays.
 export const MAX_NODES = 2048;
 export const MAX_LEVELS = 4096;
+/** Bytes of a layout file. Studio must open whatever it saves: 4000 tiles of shaped land take 110 MB at worst and 2000 strokes of the texture brush
+ * 90 MB. Usual files have a few megabytes. It only keeps a wrong file, such as a video, from filling the memory. */
+export const MAX_FILE = 256*1024*1024;
 export const WIDTH = [3, 40] as const;
 export const BANK = 35;
 // Inside edge in metres: from a yard entrance to a wide bend, where an arc is the better tool.
