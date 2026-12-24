@@ -31,7 +31,7 @@ def _checked(body, assets=False):
     entries = body.get("entries")
     if not isinstance(entries, list) or not 1 <= len(entries) <= 32:
         raise ValueError("Choose between 1 and 32 different objects")
-    seen, out, songs = set(), [], {}
+    seen, out, shipped = set(), [], {}
     for e in entries:
         if (not isinstance(e, dict) or not isinstance(e.get("model"), str) or not re.fullmatch(r"[a-f0-9]{64}", e["model"])
                 or e["model"] in seen or not _number(e.get("weight"), 0, 1000)
@@ -42,8 +42,8 @@ def _checked(body, assets=False):
         seen.add(e["model"])
         if assets:
             card = objectlibrary.get(e["model"])
-            if card.get("native_song"):
-                songs[e["model"]] = card["builtin"]["name"]
+            if "builtin" in card:
+                shipped[e["model"]] = card["builtin"]["name"]
         # random: a size between the two and a random turn; off, the smaller size and the model's own direction (groups saved before: on)
         out.append({**{k: e[k] for k in ("model", "weight", "minScale", "maxScale")}, "random": e.get("random", True)})
     if not any(e["weight"] > 0 for e in out):
@@ -52,36 +52,45 @@ def _checked(body, assets=False):
     if type(body.get("randomPosition", True)) is not bool:
         raise ValueError("Random position is on or off")
     record = {"schema": 1, "name": body["name"].strip(), "entries": out, "randomPosition": body.get("randomPosition", True)}
-    if songs:
-        record["songs"] = songs
+    if shipped:
+        record["shipped"] = shipped
     return record
 
 
-def _previous_song(model):
-    """Groups saved before selectors used the model id alone. Their prepared card can still name the assembly."""
+def _previous_name(model):
+    """What a shipped object was called, for groups that kept only its id: its prepared card stays in the cache."""
     path = Path(objectlibrary.ROOT, "cache/builtin-objects", model, "asset.json")
     try:
         card = json.loads(path.read_bytes())
-        if card.get("native_song") and card.get("id") == model:
+        if card.get("id") == model:
             return card["builtin"]["name"]
     except (OSError, ValueError, AttributeError, KeyError, TypeError):
         pass
     return None
 
 
-def _current_songs(entries, songs):
-    """Follow named Song assemblies across kit updates, leaving absent models visible for repair."""
-    from app import songobjects
+def _gone(model):
+    """Whether the library cannot give this object any more. It still has some earlier versions, such as the first give way sign."""
+    try:
+        objectlibrary.get(model)
+    except ValueError:
+        return True
+    return False
+
+
+def _current_shipped(entries, names):
+    """Follow our own objects by name. Their id is the hash of their content, so an update such as a smaller alpenrose shrub gives them
+    a new one. Absent models stay in the group for repair. names: the object names by the id they were saved with."""
+    from app import builtinobjects
     current = None
     ids = {e["model"] for e in entries}
     for entry in entries:
-        model = entry["model"]
-        name = songs.get(model) if isinstance(songs, dict) else _previous_song(model)
+        name = names.get(entry["model"]) or _previous_name(entry["model"])
         if not isinstance(name, str):
             continue
         if current is None:
-            current = {item["builtin"]["name"]: item["id"] for item in songobjects.entries()}
-        if name in current and current[name] not in ids:
+            current = {item["builtin"]["name"]: item["id"] for item in builtinobjects.catalogue(objectlibrary.ROOT)}
+        if name in current and current[name] not in ids and _gone(entry["model"]):
             entry["model"] = current[name]
             ids.add(current[name])
 
@@ -96,7 +105,7 @@ def get(id):
     if record.get("schema") != 1:
         raise ValueError("Unsupported group format")
     checked = _checked(record)
-    _current_songs(checked["entries"], record.get("songs"))
+    _current_shipped(checked["entries"], {**(record.get("songs") or {}), **(record.get("shipped") or {})})
     return {**checked, "id": id}
 
 
@@ -132,7 +141,7 @@ def save(body):
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
-    record.pop("songs", None)
+    record.pop("shipped", None)
     return {**record, "id": id}
 
 

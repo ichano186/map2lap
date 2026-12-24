@@ -58,7 +58,8 @@ belong to the song generator.
 Browsing reads the selectors, bounds, sizes and GLB hashes in `assets/music/objects.json`. The start and finish
 lettering in `assets/music/objects/` keeps gate hashes independent of the installed font renderer. Refresh both
 with `tools/studio_scenery.py --catalogue` when a kit, paint or assembly changes. Only a model request assembles and
-verifies the GLB. Groups keep the assembly name alongside the model id so a new kit revision can supply it.
+verifies the GLB. Groups keep the name of every shipped object alongside its id, which is the hash
+of its content: an update that changes the object gives it a new id, and the group follows the name.
 An older group can recover that name from its cached Library card. The first placement freezes
 one portable GLB per used model in the draft and Save includes it in the track bundle. All placements of that
 model share the resource. The Editor instances opaque and alpha-tested parts in each spatial cell and sorts
