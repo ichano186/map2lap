@@ -6,7 +6,7 @@ import styles from "./StudioViewBar.module.css";
 
 const views = [["3d","3D"],["plan","2D"]] as const;
 
-/** What the view shows, above the view itself. These are preferences outside the layout and its history. A switch that has nothing
+/** Which view, the whole track in it, and what it shows, above the view itself. These are preferences outside the layout and its history. A switch that has nothing
  * to show here is greyed out. */
 export function StudioViewBar({model}: {model:Studio}) {
   const {plan,road,showHeights,showGrid,showTerrain,design,preview3D} = model;
@@ -24,13 +24,18 @@ export function StudioViewBar({model}: {model:Studio}) {
     <button type="button" role="switch" aria-label={label} aria-checked={on} title={hint} disabled={!usable} onClick={flip}>
       <Icon name={icon} size={16}/><span>{name}</span></button>;
   return <div ref={host} className={styles.bar} role="toolbar" aria-label="View">
-    <Seg className={styles.views} choices={views} value={preview3D ? "3d" : "plan"} onChoose={v=>model.setPreview3D(v==="3d")}/>
+    <div className={styles.group}><Seg className={styles.views} choices={views} value={preview3D ? "3d" : "plan"} onChoose={v=>model.setPreview3D(v==="3d")}/></div>
+    <div className={styles.group}><button type="button" aria-label="Fit view" title="Show the whole track (F)" onClick={model.fitView}><Icon name="fit" size={16}/></button></div>
+    <div className={styles.group}>
     {toggle("Heights","Elevation colours","heights","Colour the road and profile by elevation",showHeights,model.toggleHeights)}
     {toggle("Terrain","Terrain","terrain",design ? "The terrain always shows in Design" : plan.land ? "Show the land of the opened track" : "Show the terrain from Design while editing the layout",
       showTerrain,()=>model.setTerrainVisible(!showTerrain),!design && !!road.length)}
     {toggle("Grid","Height grid","grid",showTerrain ? "The ground covers the height grid" : "Show a vertical grid from the 3D road down to ground level",
       showGrid && preview3D,model.toggleGrid,preview3D && !showTerrain)}
+    </div>
+    <div className={styles.group}>
     {toggle("Night","Night preview","moon",lit ? "Preview the lighting after dark. The time of day in the game stays independent." :
       "For the 3D view of a design or an opened track with its terrain",model.night && lit,()=>model.setNight(!model.night),lit)}
+    </div>
   </div>;
 }

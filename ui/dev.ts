@@ -17,6 +17,7 @@ Bun.serve({
   routes: {"/": page,
     "/studio-models.bin": async () => new Response((await studioKit()).models),
     "/studio-textures.bin": async () => new Response((await studioKit()).textures),
+    "/studio-grounds.bin": async () => new Response((await studioKit()).grounds),
     "/src/studio/export.worker.js": () => studio("export"),
     "/src/studio/terrain.worker.js": () => studio("terrain"),
     "/src/studio/helper.worker.js": () => studio("helper"),

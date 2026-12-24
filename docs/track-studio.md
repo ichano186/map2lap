@@ -76,14 +76,15 @@ takes its press before the camera controls see it. The left button never moves t
 
 ## View bar and right panel
 
-The Studio starts in 3D. `StudioViewBar.tsx` above the view chooses 3D or 2D and switches heights, terrain, height grid and night
-preview. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
+The Studio starts in 3D. `StudioViewBar.tsx` above the view has four blocks: 3D or 2D, **Fit view** (F), the switches for heights, terrain and height grid, and
+night preview. Fit view only moves the camera; the loaded scene stays. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
 The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Structure**,
 **Shape** and **Shoulder**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
-whole track. In Design the left panel paints and the right one sets (`DesignPanel` in `StudioInfoPanel.tsx`): **Road**, **Start & pit**, **Terrain**, **Relief**, and
+whole track. In Design the left panel holds the tools, **Shape terrain**, **Ground textures**, [Objects](#objects) and **Runoff**, and the right one sets (`DesignPanel` in `StudioInfoPanel.tsx`): **Terrain**, **Relief**, **Start & pit**, **Road**, and
 **Kerb & barrier** of the section clicked there. Values to read are in Layout and Fast Design.
-Below the view, Design has [Objects](#objects) where Layout and Fast Design have the elevation graph. The graph only hides, so it keeps its state. **Steepest** above the elevation graph selects the steepest place.
-The three brushes share one **Brush** block below them (`BrushSettings.tsx`). Each keeps its own values, and what a brush does not have is off.
+Below the view, Design has **Brush** where Layout and Fast Design have the elevation graph. The graph only hides, so it keeps its state. **Steepest** above the elevation graph selects the steepest place.
+All five brushes share it (`BrushSettings.tsx`): Shape terrain, Runoff, Ground textures, Groups and Delete. Each keeps its own values, and what a brush does not have
+is off. The block opens by itself when a brush is taken up. Sizes there are across the brush; Groups and Delete keep a radius. `ObjectLibrary` holds the keys of the object tools and the window of the library.
 `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A selected height mark has its field above the elevation graph.
 
 **Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
@@ -286,10 +287,13 @@ A drag with Select draws a rectangle in both views, so in the plan the ground mo
 
 ## Ground textures
 
-**Ground textures** in Design paints textures of the Library on the land. They change the look only. Grip and shape stay with Runoff and the
+**Ground textures** in Design paints on the land: the six grounds of **Base ground**, or any texture of the Library, each in its own colour or another. **Texture** opens the
+same window as Base ground. They change the look only. Grip and shape stay with Runoff and the
 terrain.
 
-- Studio keeps no copies. `ground/library.ts` reads a texture from the server (`/api/library/materials/<id>/colour` and `/normal`) when it is
+- A stroke names a ground (`sand`) or the id of a Library texture, and `#rrggbb` behind it for another colour (`textureOf` in `ground/strokes.ts`). `groundPictures` in
+  `offline.ts` cuts the grounds out of the pack of the designs, so they need no Library. A colour is a texture of its own in the export and shares the relief.
+- Studio keeps no copies of the others. `ground/library.ts` reads a texture from the server (`/api/library/materials/<id>/colour` and `/normal`) when it is
   chosen, so imported ones work too. The project holds only the ids. A track can have 16 of them, about 11 MB each on the graphics card.
 - `ground/strokes.ts` keeps the strokes in the project as `ground`, in world metres. They stay where they are when the road moves.
 - With **Mix** a stroke spreads two or three textures (`mix`) in patches of about `patch` metres. `ground/patches.ts` works them out from the place in

@@ -10,7 +10,7 @@ export type Colour = `#${string}`;
 export const css = (colour: number) => "#"+colour.toString(16).padStart(6,"0") as Colour;
 /** One of the ready choices, with its shades from top to bottom. */
 export interface Ready {name: string; on: boolean; shades: string[]; pick: () => void}
-const Swatch = ({shades}: {shades: string[]}) => <i className={styles.swatch} style={{background: `linear-gradient(${shades.join()})`}}/>;
+export const Swatch = ({shades}: {shades: string[]}) => <i className={styles.swatch} style={{background: `linear-gradient(${shades.join()})`}}/>;
 
 /** One button in the panel, and the window it opens. face: what the button shows. own: why there is no choice. */
 export function ChoiceWindow({title, hint, face, own, children}: {title: string; hint: string; face: ReactNode; own?: string; children: ReactNode}) {
@@ -27,15 +27,16 @@ export function ChoiceWindow({title, hint, face, own, children}: {title: string;
 }
 
 /** Such a window with ready choices above any colour. name, shades: what is chosen now.
- * own: why there is no choice, where the land brings its own. */
-export function LandChoice({title, hint, note, name, shades, ready, colour, paint, own}: {title: string; hint: string; note: string; name: string; shades: string[];
-  ready: Ready[]; colour: string; paint: (colour: Colour, preview: boolean) => void; own?: string}) {
+ * own: why there is no choice, where the land brings its own. face: what the button shows instead of the one choice. more: further choices below the ready ones. */
+export function LandChoice({title, hint, note, name, shades, ready, colour, paint, own, face, more}: {title: string; hint: string; note: string; name: string; shades: string[];
+  ready: Ready[]; colour: string; paint: (colour: Colour, preview: boolean) => void; own?: string; face?: ReactNode; more?: ReactNode}) {
   const picked = useRef<Colour | null>(null);
   // The land follows while a colour is dragged or typed. Letting go makes it one step for Undo.
   const settle = () => { if (picked.current) paint(picked.current, false); picked.current = null; };
-  return <ChoiceWindow title={title} hint={hint} own={own} face={<><Swatch shades={shades}/>{name}</>}>
+  return <ChoiceWindow title={title} hint={hint} own={own} face={face ?? <><Swatch shades={shades}/>{name}</>}>
       <div className={panel.picker} role="group" aria-label={title+" ready to use"}>{ready.map(r =>
         <Pick key={r.name} name={r.name} on={r.on} icon={<Swatch shades={r.shades}/>} onClick={r.pick}/>)}</div>
+      {more}
       <p className={panel.note}>{note}</p>
       <div role="group" aria-label="Own colour" onPointerUp={settle} onClick={settle} onKeyUp={settle} onBlur={settle}>
         <GarageColour color={colour.toUpperCase()} set={hex => { picked.current = hex.toLowerCase() as Colour; paint(picked.current, true); }}/>
@@ -43,9 +44,9 @@ export function LandChoice({title, hint, note, name, shades, ready, colour, pain
   </ChoiceWindow>;
 }
 
-const covers: Record<Ground, string> = {grass: "Grass", dry: "Dry grass", earth: "Earth", sand: "Sand", stone: "Gravel", snow: "Snow"};
+export const covers: Record<Ground, string> = {grass: "Grass", dry: "Dry grass", earth: "Earth", sand: "Sand", stone: "Gravel", snow: "Snow"};
 /** The shades of a ground, high ones at the top as on a hill. */
-const hill = (cover: Cover) => { const [low, high] = landColours(undefined, {cover}); return [css(high), css(low)]; };
+export const hill = (cover: Cover) => { const [low, high] = landColours(undefined, {cover}); return [css(high), css(low)]; };
 
 /** What the whole land starts as, before the brush paints on it. A colour tints the chosen ground. */
 export function BaseGround({value = "grass", choose, own}: {value?: Cover; choose: (cover: Cover, preview: boolean) => void; own?: string}) {

@@ -1,12 +1,12 @@
 import {board} from "../designSigns";
-import {brightness,channels,landColours,panorama,PLANET_DETAIL} from "../terrainPalette";
+import {channels,dyed,landColours,panorama,PLANET_DETAIL} from "../terrainPalette";
 import {shader,textureKey} from "./kn5";
 import {maskPng} from "./mask";
 import type {Kit, Part, Scene, Textures} from "./scene";
 import {groundGrid} from "../ground/pieces";
 import {bakeAll} from "../ground/bake";
 import type {Team} from "../team";
-import {sheetOf} from "../ground/strokes";
+import {reliefOf,sheetOf} from "../ground/strokes";
 import {frayedSheet} from "../fringe";
 import {joined} from "./terrain";
 import {rockShare} from "../rockEdge";
@@ -128,14 +128,6 @@ async function landscape(scene:Scene,result:Textures,drawn:()=>void,team?:Team) 
   });
 }
 
-/** Give a picture another colour and keep its light and dark places. Changes pixels. */
-export function dyed(pixels:Uint8ClampedArray,{colour,mean}:Dye) {
-  for (let i=0;i<pixels.length;i+=4) {
-    const light=brightness(pixels.subarray(i,i+3))/mean;
-    for (let j=0;j<3;j++) pixels[i+j]=colour[j]*light;
-  }
-}
-
 /** A scan's green channel points down in DirectX (AC) and up in glTF. Retain the original leaf alpha. */
 async function sheet(encoded:Blob,invertGreen:boolean,detail=false,dye?:Dye) {
   const image=await createImageBitmap(encoded);
@@ -177,9 +169,9 @@ export async function textures(scene:Scene,kit:Kit,ac:boolean,progress?:(done:nu
     // Their own scans may come from another sheet, which only the material before the paint names.
     await finishes(rims.own.map(material=>({material})),kit,ac,result);
   }
-  if (scene.painted || rims) for (const [id,{colour,normal}] of Object.entries(kit.paints ?? {})) {
-    result.set(sheetOf(id),await sheet(colour,false));
-    if (normal) result.set(sheetOf(id)+"_nm",await sheet(normal,true));
+  if (scene.painted || rims) for (const [id,{colour,normal,down,dye}] of Object.entries(kit.paints ?? {})) {
+    result.set(sheetOf(id),await sheet(colour,false,false,dye));
+    if (normal && !result.has(reliefOf(id))) result.set(reliefOf(id),await sheet(normal,!down));
   }
   if (ac) {
     const sky=panorama(scene.plan.fastDesign?.world);

@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import {stackedVariationShader} from "./colourBlend";
 import {groundScan} from "../../studio/ground/library";
+import {dyed} from "../../studio/terrainPalette";
+import type {Dye} from "../../studio/terrainSkin";
 import {groundMask, squares} from "../../studio/ground/mask";
 import {MAX_TEXTURES, paletteOf, type GroundStroke} from "../../studio/ground/strokes";
 
@@ -120,7 +122,8 @@ function stack() {
   };
 }
 
-async function pixelsOf(picture: Blob | undefined) {
+/** down: its green points down and has to be turned. */
+async function pixelsOf(picture: Blob | undefined, dye?: Dye, down = false) {
   const g = new OffscreenCanvas(SIDE, SIDE).getContext("2d", {willReadFrequently: true})!;
   // Level ground for a texture without relief.
   g.fillStyle = "rgb(128,128,255)";
@@ -130,7 +133,10 @@ async function pixelsOf(picture: Blob | undefined) {
     g.drawImage(image, 0, 0);
     image.close();
   }
-  return g.getImageData(0, 0, SIDE, SIDE).data;
+  const {data} = g.getImageData(0, 0, SIDE, SIDE);
+  if (dye) dyed(data, dye);
+  if (picture && down) for (let i = 1; i < data.length; i += 4) data[i] = 255-data[i];
+  return data;
 }
 
 /** The strokes of the texture brush on the land of the preview. changed: called when a texture has arrived from the Library. */
@@ -152,7 +158,7 @@ export function studioGroundPaint(changed: () => void) {
     });
   };
   const load = async (id: string) => {
-    const {repeat, colour, normal} = await groundScan(id), [paints, bumps] = await Promise.all([pixelsOf(colour), pixelsOf(normal)]);
+    const {repeat, colour, normal, down, dye} = await groundScan(id), [paints, bumps] = await Promise.all([pixelsOf(colour, dye), pixelsOf(normal, undefined, down)]);
     // Undone in the meantime. It is asked for again when it returns.
     if (gone || !palette.includes(id)) { asked.delete(id); return; }
     const free = layers.findIndex(l => !palette.includes(l.id)), layer = free < 0 ? layers.length : free;

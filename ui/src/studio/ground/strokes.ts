@@ -1,13 +1,24 @@
-import {smooth} from "../landscape";
+import {COVERS, smooth} from "../landscape";
 import {patches} from "./patches";
 
 /** Natural meadow, dry soil and grey crushed stone of the Library. The brush offers them before anything else was chosen. */
 export const STARTERS = ["4c78362322d284ba97941dfb5e6a9c02c8ed61447651a9500df3cb777273b860", "4ee728bbad437bdf11497ee655564026cde15d3a2f0cb1f7eecf809fc185d431",
   "5036cb32fcf0ad934a318f5c3aceee5a456f68c07107164af5db46e49140992b"];
-/** Its colours in an export, with the relief under the same name and "_nm". */
-export const sheetOf = (id: string) => "paint_"+id.slice(0, 16);
+/** What the brush paints: a ground of Base ground by its name, or a material of the Library by its id, and a colour as #rrggbb behind it that takes the
+ * place of its own. */
+const TEXTURE = new RegExp("^([a-f0-9]{64}|"+COVERS.join("|")+")(#[0-9a-f]{6})?$");
+const validTexture = (id: unknown): id is string => typeof id === "string" && TEXTURE.test(id);
+/** The parts of such a name. Pure. */
+export function textureOf(id: string) {
+  const [base, colour] = id.split("#");
+  return {base, ground: COVERS.find(key => key === base), colour: colour === undefined ? undefined : "#"+colour as `#${string}`};
+}
+/** Its colours in an export. Pure. */
+export const sheetOf = (id: string) => { const {base, colour} = textureOf(id); return "paint_"+base.slice(0, 16)+(colour ? "_"+colour.slice(1) : ""); };
+/** Its relief there, the same for every colour. Pure. */
+export const reliefOf = (id: string) => "paint_"+textureOf(id).base.slice(0, 16)+"_nm";
 
-/** One stroke of the texture brush. It stays at its place in the world when the road moves. texture: a material of the Library, or null for
+/** One stroke of the texture brush. It stays at its place in the world when the road moves. texture: see TEXTURE, or null for
  * the eraser. mix: several textures in place of the one, which is the first of them, in patches of about `patch` metres. */
 export interface GroundStroke {texture: string | null; mix?: string[]; patch?: number; size: number; strength: number; soft: number; path: [x: number, z: number][]}
 export const GROUND_LIMITS = {size: [1, 80], strength: [.05, 1], soft: [0, 1], patch: [1, 40]} as const;
@@ -90,9 +101,9 @@ export function groundCover(strokes: readonly GroundStroke[], palette: readonly 
 /** Pure. */
 export function validGround(strokes: GroundStroke[]) {
   const mixes = ({texture, mix, patch}: GroundStroke) => mix === undefined ? patch === undefined : Array.isArray(mix) && mix.length > 1 && mix.length <= MAX_MIX && new Set(mix).size === mix.length &&
-    mix[0] === texture && mix.every(id => typeof id === "string" && /^[a-f0-9]{64}$/.test(id)) && number(patch!, GROUND_LIMITS.patch);
+    mix[0] === texture && mix.every(validTexture) && number(patch!, GROUND_LIMITS.patch);
   const number = (v: number, [low, high]: readonly [number, number]) => Number.isFinite(v) && v >= low && v <= high;
-  return Array.isArray(strokes) && strokes.length <= MAX_GROUND && strokes.every(s => !!s && (s.texture === null || typeof s.texture === "string" && /^[a-f0-9]{64}$/.test(s.texture)) &&
+  return Array.isArray(strokes) && strokes.length <= MAX_GROUND && strokes.every(s => !!s && (s.texture === null || validTexture(s.texture)) &&
     mixes(s) && number(s.size, GROUND_LIMITS.size) && number(s.strength, GROUND_LIMITS.strength) && number(s.soft, GROUND_LIMITS.soft) &&
     Array.isArray(s.path) && s.path.length > 0 && s.path.length <= MAX_PATH &&
     s.path.every(p => Array.isArray(p) && p.length === 2 && p.every(v => number(v, [-1e6, 1e6])))) && paletteOf(strokes).length <= MAX_TEXTURES;

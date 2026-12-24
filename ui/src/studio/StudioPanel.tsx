@@ -11,12 +11,12 @@ import {TrackGenerator} from "./TrackGenerator";
 import {DesignPicker} from "./DesignPicker";
 import type {FastDesign} from "./fastDesign";
 import {SceneryControls} from "./SceneryControls";
-import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
+import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldLimits,type TerrainSettings} from "./landscape";
 import {stands,worlds} from "../designCatalog";
 import {FINISH_ROAD} from "./objects/ObjectControls";
 import {BrushControls} from "./brush/BrushControls";
-import {BrushSettings} from "./BrushSettings";
 import {GroundControls} from "./ground/GroundControls";
+import {ObjectControls} from "./objects/ObjectControls";
 import {SculptControls} from "./sculpt/SculptControls";
 import {BOXES, closeCircuit, columnsOf, GAP, fitStart, gridOf, joinedPit, SLOTS, type Grid} from "./startPit";
 import {GATE_STYLES,PIT_STYLES,STAND_STYLES,type Looks} from "./looks";
@@ -129,8 +129,8 @@ export function LookControls({model}:{model:Studio}) {
   </Group>;
 }
 
-/** The land as a whole, in the right panel of Design. */
-export function TerrainControls({model}:{model:Studio}) {
+/** The land as a whole, first in the right panel of Design. action: the button of the panel, which has no title of its own. */
+export function TerrainControls({model,action}:{model:Studio; action:ReactNode}) {
   const {plan,terrain,change}=model;
   const generated="enabled" in terrain;
   const deck=terrain.form==="space", flat=terrain.form==="flat";
@@ -142,7 +142,6 @@ export function TerrainControls({model}:{model:Studio}) {
     if (generated) change({...plan,fastDesign:{...plan.fastDesign!,generated:{...terrain,...patch}}},preview);
     else change({...plan,terrain:{...terrain,...patch}},preview);
   };
-  const reset=()=>generated ? update(worldDefaults(terrain.form)) : change({...plan,terrain:undefined});
   const dimension=(key:"width"|"relief"|"scale"|"blend",label:string)=>{
     const [min,max]=limits[key];
     const set=(value:number,live=false)=>update({[key]:value},live);
@@ -157,8 +156,7 @@ export function TerrainControls({model}:{model:Studio}) {
     <section className={styles.block} aria-label="Terrain">
       <div className={styles.row}>
         <h3>{generated ? worlds[terrain.form].name+(deck ? " deck" : " terrain") : "Terrain"}</h3>
-        <button type="button" className={styles.small} aria-label="Reset terrain" disabled={!generated && !plan.terrain}
-          onClick={reset}><Icon name="cycle" size={14}/>Reset</button>
+        {action}
       </div>
       {!generated && <LandscapePicker value={terrain.form}
         choose={form=>{if (terrain.form!==form) change({...plan,terrain:{...terrain,form}});}}/>}
@@ -312,7 +310,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+workspace}
       aria-labelledby={"studio-tab-"+workspace}>
     <TrackGenerator model={model}/>
-    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><SculptControls model={model}/><BrushControls model={model}/><GroundControls model={model}/><BrushSettings model={model}/></> : <>
+    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><SculptControls model={model}/><GroundControls model={model}/><ObjectControls model={model}/><BrushControls model={model}/></> : <>
     <TrackGroup model={model}/>
     <StartGroup model={model}/>
     <Tools model={model}/>

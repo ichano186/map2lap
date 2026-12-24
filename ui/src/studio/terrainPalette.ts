@@ -1,7 +1,7 @@
 import {worldIds,worlds,type SongDesign} from "../designCatalog";
 import {coverOf,DEFAULT_CLIFF,type CliffSettings,type Cover,type Ground,type Rock,type TerrainOptions,type TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
-import type {GroundKit,SurfaceTile,TerrainSkin} from "./terrainSkin";
+import type {Dye,GroundKit,SurfaceTile,TerrainSkin} from "./terrainSkin";
 
 // Keep a third of the original tile's local contrast as grain. The rest of the
 // colour comes from the basin, so deep water and fissures survive the multiplication.
@@ -45,10 +45,23 @@ export const rocks:Record<Rock,{world:SongDesign;mean:number}>={
   grey:{world:"grandprix",mean:0x807a6d}, rugged:{world:"alpine",mean:0x8e887b}, limestone:{world:"amalfi",mean:0xab9c81}, dark:{world:"norway",mean:0x474c54},
   sandstone:{world:"morocco",mean:0xb76d4c}, red:{world:"desert",mean:0xaa5734}, lava:{world:"lava",mean:0x543a45}, ice:{world:"ice",mean:0x71b5d8},
 };
+/** The scan of a ground in the kit, and its mean colour. Pure. */
+export function groundTile(kit:GroundKit|undefined,ground:Ground) {
+  const {world,texture,mean}=grounds[ground],tile=kit?.[world]?.layers.find(t=>t.texture===texture);
+  return tile && {tile,mean};
+}
 export const parsed=(colour:string)=>parseInt(colour.slice(1),16);
 export const channels=(colour:number)=>[colour>>16,(colour>>8)&255,colour&255];
 /** How bright a colour looks, as the shader and the export weigh it. Pure. */
 export const brightness=([r,g,b]:ArrayLike<number> & Iterable<number>)=>.3*r+.59*g+.11*b;
+/** Give a picture another colour and keep its light and dark places. Changes pixels. */
+export function dyed(pixels:Uint8ClampedArray,{colour,mean}:Dye) {
+  for (let i=0;i<pixels.length;i+=4) {
+    const light=brightness(pixels.subarray(i,i+3))/mean;
+    for (let j=0;j<3;j++) pixels[i+j]=colour[j]*light;
+  }
+}
+
 /** The colour of steep land. Pure. */
 export const rockColour=({rock,colour}:CliffSettings=DEFAULT_CLIFF)=>colour ? parsed(colour) : rocks[rock].mean;
 /** The colour of the whole land where it is not steep. Pure. */
@@ -72,7 +85,7 @@ export const tinted=<T extends SurfaceTile>(tile:T,mean:number,colour?:string):T
 export function landSkin(ground:GroundKit|undefined,design:FastDesign|undefined,settings:TerrainOptions):TerrainSkin|undefined {
   if (design) return ground?.[design.world];
   if ("enabled" in settings) return;
-  const {rock,colour}=settings.cliff ?? DEFAULT_CLIFF,cover=coverOf(settings.cover),{world,texture,mean}=grounds[cover.ground];
-  const cliff=ground?.[rocks[rock].world]?.cliff,base=ground?.[world]?.layers.find(tile=>tile.texture===texture);
-  return cliff && base && {layers:[],base:tinted(base,mean,cover.colour),cliff:tinted(cliff,rocks[rock].mean,colour)};
+  const {rock,colour}=settings.cliff ?? DEFAULT_CLIFF,cover=coverOf(settings.cover),own=groundTile(ground,cover.ground);
+  const cliff=ground?.[rocks[rock].world]?.cliff;
+  return cliff && own && {layers:[],base:tinted(own.tile,own.mean,cover.colour),cliff:tinted(cliff,rocks[rock].mean,colour)};
 }

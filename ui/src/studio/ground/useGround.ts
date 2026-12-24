@@ -2,7 +2,7 @@ import {useState} from "react";
 import {project, type Vec} from "../curves";
 import type {Layout} from "../layout";
 import type {Space} from "../usePlanGesture";
-import {MAX_GROUND, MAX_MIX, MAX_PATH, MAX_TEXTURES, paletteOf, STARTERS, type GroundStroke} from "./strokes";
+import {MAX_GROUND, MAX_MIX, MAX_PATH, MAX_TEXTURES, paletteOf, textureOf, type GroundStroke} from "./strokes";
 
 type Place = {clientX: number; clientY: number};
 type Path = GroundStroke["path"];
@@ -25,7 +25,7 @@ function thinned(path: Path, slack: number): Path {
 
 /** What the texture brush paints with, and the strokes that it adds. Every move is a preview of the layout, and release makes one undo step. */
 export function useGround({plan, change, full}: {plan: Layout; change: (draft: Layout, preview?: boolean) => boolean; full: (message: string) => void}) {
-  const [look, set] = useState<GroundLook>({textures: [STARTERS[0]], mix: false, patch: 4, size: 8, strength: 1, soft: .5, erase: false});
+  const [look, set] = useState<GroundLook>({textures: ["earth"], mix: false, patch: 4, size: 8, strength: 1, soft: .5, erase: false});
   const lay = ({path, before}: GroundPress, finish: boolean) => {
     const round = (v: number) => Math.round(100*v)/100, line = finish ? thinned(path, look.size/40) : path;
     change({...plan, ground: [...before, {texture: look.erase ? null : look.textures[0], ...!look.erase && look.textures.length > 1 && {mix: look.textures, patch: look.patch}, size: look.size, strength: look.strength, soft: look.soft,
@@ -33,15 +33,17 @@ export function useGround({plan, change, full}: {plan: Layout; change: (draft: L
   };
   // Textures taken from the Library stay at hand until the page is closed, those on the track with the track.
   const [picked, setPicked] = useState<string[]>([]);
-  return {look, choices: [...new Set([...STARTERS, ...paletteOf(plan.ground ?? []), ...picked])],
+  return {look, choices: [...new Set([...paletteOf(plan.ground ?? []), ...picked])].filter(id => id !== textureOf(id).ground),
     /** In a mix a texture joins the others, or leaves them when it is there already and may go. The last one stays. */
     pick: (texture: string, leave = false) => {
-      const {mix, textures} = look, there = textures.includes(texture);
-      if (mix && !there && textures.length >= MAX_MIX) { full("A mix has "+MAX_MIX+" textures at most. Take one out first."); return; }
-      const left = textures.filter(id => id !== texture);
-      set(now => ({...now, erase: false, textures: !mix ? [texture] : !there ? [...textures, texture] : leave && left.length ? left : textures}));
-      setPicked(now => now.includes(texture) ? now : [...now, texture]);
+      const {mix, textures} = look, {base, ground} = textureOf(texture), same = textures.find(id => textureOf(id).base === base);
+      if (mix && !same && textures.length >= MAX_MIX) { full("A mix has "+MAX_MIX+" textures at most. Take one out first."); return; }
+      const left = textures.filter(id => id !== same);
+      set(now => ({...now, erase: false, textures: !mix ? [texture] : !same ? [...textures, texture] : leave && left.length ? left : [...left, texture]}));
+      if (!ground) setPicked(now => now.includes(texture) ? now : [...now, texture]);
     },
+    /** Give the texture that was chosen last another colour. */
+    dye: (colour: string) => set(now => ({...now, erase: false, textures: [...now.textures.slice(0, -1), textureOf(now.textures.at(-1)!).base+colour]})),
     setMix: (mix: boolean) => set(now => ({...now, mix, erase: false, textures: mix ? now.textures : now.textures.slice(0, 1)})),
     setLook: (patch: Partial<GroundLook>) => set(now => ({...now, ...patch})), lay,
     begin: (at: Vec, h: number): GroundPress | null => {

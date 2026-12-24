@@ -1,6 +1,6 @@
 import type {Kit, Mesh, Paint, Part} from "../model";
 import type {SurfaceTile} from "../terrainSkin";
-import {groundCover, paletteOf, sheetOf, type GroundStroke, type Raster} from "./strokes";
+import {groundCover, paletteOf, reliefOf, sheetOf, type GroundStroke, type Raster} from "./strokes";
 
 /** The picture of the whole land: its corner, the size of a pixel in metres and how many there are. */
 export interface GroundGrid {x0: number; z0: number; dx: number; dz: number; w: number; h: number}
@@ -317,7 +317,7 @@ const paintOf = (id: string, paints: NonNullable<Kit["paints"]>): SurfaceTile =>
   // Only what still shows gets here, so a texture that was painted over or erased may be gone from the Library.
   if (!paints[id]) throw new Error("A painted texture could not be read. Check that Map2Lap is running and that the texture is still in the Library.");
   const {repeat: [metres, along], normal} = paints[id];
-  return {texture: sheetOf(id), metres, along, normal: normal && sheetOf(id)+"_nm"};
+  return {texture: sheetOf(id), metres, along, normal: normal && reliefOf(id)};
 };
 /** How many metres the scan of a runoff covers along x and z, read from the first face that says so. A strip along the road measures from the road,
  * but its scan keeps its size. Pure. */

@@ -988,7 +988,7 @@ test("plan elevation remains legible while reshaping a circuit offline and with 
   await dragMouse(page,p,{x:p.x-75,y:p.y+24});
   expect((await centre(page.getByTestId("studio-height-high"))).x).toBeLessThan(old.x-20);
   await expect(page.getByRole("switch",{name:"Elevation colours"})).toBeChecked();
-  await button(page,"Fit layout").click();
+  await button(page,"Fit view").click();
   await expect(page.getByTestId("studio-height-bands")).toBeVisible();
 });
 
@@ -1008,6 +1008,26 @@ test("the height label at a raised finish leaves the finish name readable",async
   expect(await readable("studio-height-high")).toBe(true);
   await page.getByTestId("studio-point").last().hover();
   expect(await readable("studio-height-readout")).toBe(true);
+});
+
+test("Fit view and F bring the whole track back in 3D and keep the loaded scene",async ({page})=>{
+  await open(page);
+  await button(page,/Try an example/).click();
+  await page.getByRole("toolbar",{name:"View",exact:true}).getByRole("button",{name:"3D"}).click();
+  const high = page.getByTestId("studio-preview").getByTestId("studio-height-high"), canvas = page.getByTestId("studio-preview").locator("canvas");
+  await expect(high).toBeVisible();
+  await canvas.evaluate(node=>{ node.dataset.kept = "yes"; });
+  await button(page,"Fit view").click();
+  const home = await centre(high), away = async () => { const now = await centre(high); return Math.hypot(now.x-home.x,now.y-home.y); };
+  for (const fit of [()=>button(page,"Fit view").click(),()=>page.keyboard.press("f")]) {
+    const box = (await canvas.boundingBox())!;
+    await page.mouse.move(box.x+box.width/2,box.y+box.height/2);
+    await page.mouse.wheel(0,900);
+    await expect.poll(away).toBeGreaterThan(15);
+    await fit();
+    await expect.poll(away).toBeLessThan(2);
+    await expect(canvas).toHaveAttribute("data-kept","yes");
+  }
 });
 
 test("the view bar and the statistics hold across 2D and 3D without touching the draft", async ({page})=>{
@@ -2240,6 +2260,8 @@ test("Fast Design lets you revisit a scenery variation without losing roadside s
 });
 
 const objectsPanel = (page: Page) => page.getByRole("region",{name:"Objects",exact:true});
+/** The values of all brushes of Design, below the view. */
+const brushDock = (page: Page) => page.getByRole("region",{name:"Brush",exact:true});
 const preview = (page: Page) => page.getByTestId("studio-preview").locator("canvas");
 /** The author's objects are on the ground and in the picture. */
 const placedObjects = (page: Page,count: number) => expect(preview(page)).toHaveAttribute("data-objects",String(count),{timeout:15000});
@@ -2282,7 +2304,6 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
   // Every tool is there from the start. What needs an object is off.
   for (const name of ["Select","Insert","Transform","Copy","Delete"]) await expect(group.getByRole("button",{name,exact:true})).toBeVisible();
   await expect(group.getByLabel("Object turn",{exact:true})).toBeDisabled();
-  await expect(group).toContainText("Finish your road first.");
   await choose(page,ROCK);
   await expect(group.getByRole("button",{name:"Insert",exact:true})).toHaveAttribute("aria-pressed","true");
   await group.getByLabel("Object size",{exact:true}).fill("600");
@@ -2620,10 +2641,10 @@ const strewn = async (page: Page) => Number(await preview(page).getAttribute("da
 for (const view of ["3D","2D"] as const) test("a group is painted in "+view+", and its plants are ordinary objects",async ({page})=>{
   test.slow();
   await stock(page,ROCK);
-  const at = await designView(page,view), group = objectsPanel(page), radius = group.getByLabel("Group radius",{exact:true});
-  await expect(radius).toBeDisabled();
+  const at = await designView(page,view), group = objectsPanel(page), dock = brushDock(page), size = dock.getByLabel("Group brush size",{exact:true});
+  await expect(dock.getByLabel("Group density",{exact:true})).toBeDisabled();
   await takeGroup(page);
-  await expect(radius).toBeEnabled();
+  await expect(size).toHaveValue("20");
   await expect(group.getByRole("button",{name:"Groups",exact:true})).toHaveAttribute("aria-pressed","true");
 
   // The ring shows what a click plants, and nothing is saved before it.
@@ -2637,7 +2658,7 @@ for (const view of ["3D","2D"] as const) test("a group is painted in "+view+", a
   expect(await rowsOf(page)).toEqual([]);
   await page.mouse.click(spot.x,spot.y);
   await expect.poll(async()=>(await rowsOf(page)).length).toBe(shown);
-  await expect(group).toContainText(shown+" objects planted.");
+  await expect(dock).toContainText(shown+" objects planted.");
   await placedObjects(page,shown);
   await expect.poll(()=>strewn(page)).toBe(0);
   const first = await rowsOf(page);
@@ -2650,7 +2671,7 @@ for (const view of ["3D","2D"] as const) test("a group is painted in "+view+", a
   await page.keyboard.down("Control");
   for (let i=0;i<6;i++) await page.mouse.wheel(0,-100);
   await page.keyboard.up("Control");
-  await expect(group.getByLabel("Group density",{exact:true})).toHaveValue("17");
+  await expect(dock.getByLabel("Group density",{exact:true})).toHaveValue("17");
   await expect.poll(()=>strewn(page)).toBeGreaterThan(before);
 
   // Escape during a stroke drops it and keeps the brush. A whole stroke is one step.
@@ -2669,20 +2690,21 @@ for (const view of ["3D","2D"] as const) test("a group is painted in "+view+", a
   await placedObjects(page,shown);
 
   // Nothing grows on the road.
-  await group.getByLabel("Group radius",{exact:true}).fill("2");
-  await group.getByLabel("Group radius",{exact:true}).press("Enter");
+  await size.fill("4");
+  await size.press("Enter");
   const [a,b] = (await saved(page)).nodes;
   expect(a.y).toBeCloseTo(b.y,0);
-  // The bottom of the view moved when Objects took the place of the elevation graph, so the road is where the page draws it.
+  // The bottom of the view moved when the brush took the place of the elevation graph, so the road is where the page draws it.
   const line = view==="2D" ? (await page.locator("[data-section]").filter({visible:true}).first().boundingBox())! : null, road = line ? {x:line.x+line.width/2,y:line.y+line.height/2} : at(.5,.35);
-  if (view==="2D") { await page.mouse.click(road.x,road.y); await expect(group).toContainText("Nothing fits here."); }
+  if (view==="2D") { await page.mouse.click(road.x,road.y); await expect(dock).toContainText("Nothing fits here."); }
   expect(await rowsOf(page)).toEqual(first);
 
   // Escape puts the brush down. Then each plant is an object like any other.
   await page.keyboard.press("Escape");
-  await expect(radius).toBeDisabled();
+  await expect(group.getByRole("button",{name:"Groups",exact:true})).toHaveAttribute("aria-pressed","false");
   await page.keyboard.press("x");
   await group.getByRole("button",{name:"Brush",exact:true}).click();
+  await expect(dock.getByLabel("Delete brush size",{exact:true})).toHaveValue("10");
   await page.mouse.move(spot.x-3,spot.y);
   await page.mouse.click(spot.x,spot.y);
   await expect.poll(async()=>(await rowsOf(page)).length).toBeLessThan(shown);
@@ -2694,18 +2716,16 @@ for (const view of ["3D","2D"] as const) test("a group is painted in "+view+", a
 
 for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",density:20,seed:1,roadside:true,generated:worldDefaults("alpine")}]] as const) {
   test("textures painted on "+name+" land show while dragging, undo in one step and reach the AC file",async ({page})=>{
-    await page.addInitScript(([key,design])=>{
+    await page.addInitScript(([key,design,texture])=>{
       if (localStorage.getItem(key!)) return;
       const node=(id:number,x:number,y:number)=>({id,x,y,curve:{kind:"auto"}});
-      localStorage.setItem(key!,JSON.stringify({version:1,name:"Painted",closed:false,width:8,nextId:3,levels:[],nodes:[node(1,-90,0),node(2,90,0)],...design ? {fastDesign:JSON.parse(design)} : {}}));
-    },[STORAGE_KEY,fastDesign ? JSON.stringify(fastDesign) : ""]);
-    // The library of these tests is empty, so the first three textures of the brush come from here.
-    const textures=["Grass - natural meadow","Soil - dry and stony","Gravel - grey crushed stone"];
-    await page.route("**/api/library/materials/**",route=>{
-      const [id,file]=new URL(route.request().url()).pathname.split("/").slice(4), i=STARTERS.indexOf(id);
-      if (i<0) return route.fallback();
-      if (!file) return route.fulfill({json:{id,name:textures[i],repeat:[4,4],maps:{colour:true}}});
-      const rgba=Uint8Array.from({length:64*64*4},(_,k)=>k%4===3 ? 255 : [[60,140,40],[150,95,40],[150,150,155]][i][k%4]+k*7919%40);
+      localStorage.setItem(key!,JSON.stringify({version:1,name:"Painted",ground:[{texture,size:12,strength:1,soft:.5,path:[[-60,30],[0,30]]}],closed:false,width:8,nextId:3,levels:[],nodes:[node(1,-90,0),node(2,90,0)],...design ? {fastDesign:JSON.parse(design)} : {}}));
+    },[STORAGE_KEY,fastDesign ? JSON.stringify(fastDesign) : "",STARTERS[0]]);
+    // One texture of the Library beside the grounds that Studio brings itself. The library of these tests is empty.
+    const [meadow]=STARTERS;
+    await page.route("**/api/library/materials/"+meadow+"**",route=>{
+      if (!/colour$/.test(route.request().url())) return route.fulfill({json:{id:meadow,name:"Natural meadow",repeat:[4,4],maps:{colour:true}}});
+      const rgba=Uint8Array.from({length:64*64*4},(_,k)=>k%4===3 ? 255 : [60,140,40][k%4]+k*7919%40);
       return route.fulfill({contentType:"image/png",body:Buffer.from(maskPng(64,64,rgba))});
     });
     await page.goto("/");
@@ -2713,15 +2733,25 @@ for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",d
     await page.getByRole("tab",{name:"Design",exact:true}).click();
     const canvas=page.getByLabel("3D layout preview");
     await expect(canvas).toHaveAttribute("data-terrain","ready",{timeout:40000});
-    // The brush has a size once a texture is in hand.
-    await button(page.getByRole("region",{name:"Ground textures"}),textures[0]).click();
+    const panel=page.getByRole("region",{name:"Ground textures"}),dock=page.getByRole("region",{name:"Brush",exact:true}),window=page.getByRole("dialog",{name:"Texture",exact:true});
+    const choose=async (texture:string)=>{ await panel.getByTitle("Choose what the brush paints").click(); await button(window,texture).click(); };
+    // The values of the brush open below the view as soon as one is in hand.
+    await button(dock,"Brush").click();
+    await expect(page.getByLabel("Terrain brush size",{exact:true})).toHaveCount(0);
+    await choose("Snow");
+    await expect(button(panel,"Paint")).toHaveAttribute("aria-pressed","true");
     const box=(await canvas.boundingBox())!,at=(x:number,y:number)=>({x:box.x+x*box.width,y:box.y+y*box.height});
     await page.getByLabel("Texture brush size",{exact:true}).fill("20");
     await page.getByLabel("Texture brush size",{exact:true}).press("Enter");
     const strokes=async ()=>(await saved(page)).ground ?? [];
-    for (const [i,texture] of textures.entries()) {
-      const tool=button(page.getByRole("region",{name:"Ground textures"}),texture);
-      if (await tool.getAttribute("aria-pressed")!=="true") await tool.click();
+    const textures=["snow","sand","sand#cc1122"];
+    for (const i of textures.keys()) {
+      if (i===1) await choose("Sand");
+      if (i===2) {
+        await panel.getByTitle("Choose what the brush paints").click();
+        await window.getByRole("textbox",{name:/hex/i}).fill("#CC1122");
+        await page.keyboard.press("Enter");
+      }
       const from=at(.5,.58+.05*i),to=at(.7,.56+.05*i),before=await canvas.screenshot();
       await page.mouse.move(from.x,from.y);
       await expect(page.getByTestId("studio-brush-ring")).toBeVisible();
@@ -2729,15 +2759,19 @@ for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",d
       await page.mouse.move(to.x,to.y,{steps:8});
       // In sight before the mouse is released, and not saved until then.
       await expect.poll(async ()=>before.equals(await canvas.screenshot())).toBe(false);
-      expect(await strokes()).toHaveLength(i);
-      await page.mouse.up();
       expect(await strokes()).toHaveLength(i+1);
+      await page.mouse.up();
+      expect((await strokes()).map(s=>s.texture)).toEqual([meadow,...textures.slice(0,i+1)]);
     }
     await page.mouse.move(box.x+5,box.y+5);
     await page.screenshot({path:"../out/e2e/painted-"+name+".png"});
     await button(page,"Undo").click();
-    expect(await strokes()).toHaveLength(2);
+    expect(await strokes()).toHaveLength(3);
     await button(page,"Redo").click();
+    // What is on the track stays at hand in the window.
+    await panel.getByTitle("Choose what the brush paints").click();
+    await expect(button(window,"Natural meadow")).toBeVisible();
+    await button(window,"Done").click();
     await button(page,"Export").click();
     await button(page,/Assetto Corsa/).click();
     await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();

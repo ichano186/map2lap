@@ -1,11 +1,12 @@
 import {useEffect, useEffectEvent, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import type {Controls} from "../editor/scene/controls";
+import {BrushSettings} from "./BrushSettings";
 import type {Installation} from "./ExportDialog";
 import {ElevationView} from "./ElevationView";
 import {heightText} from "./heightMap";
 import {LayoutBar} from "./LayoutBar";
-import {ObjectControls} from "./objects/ObjectControls";
+import {ObjectLibrary} from "./objects/ObjectControls";
 import {PlanView} from "./PlanView";
 import {Icon} from "./StudioIcons";
 import {StudioInfoPanel} from "./StudioInfoPanel";
@@ -56,7 +57,7 @@ export default function TrackStudio({active,panel,controls,open,...installation}
         {!model.design && <LayoutBar model={model}/>}
       </div>
       <div className={styles.low} hidden={model.workspace==="design"}><ElevationView model={model}/></div>
-      {model.workspace==="design" && <ObjectControls model={model}/>}
+      {model.workspace==="design" && <><BrushSettings model={model}/><ObjectLibrary model={model}/></>}
     </div>
     {panelOpen && <StudioInfoPanel model={model} collapse={()=>setPanelOpen(false)}/>}
   </div>;

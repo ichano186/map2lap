@@ -26,7 +26,7 @@ async function saveKit(kind:string,kit:Blob) {
   }
   return names;
 }
-const sources={models:await saveKit("models",kit.models),textures:await saveKit("textures",kit.textures)};
+const sources={models:await saveKit("models",kit.models),textures:await saveKit("textures",kit.textures),grounds:await saveKit("grounds",kit.grounds)};
 const built = await Bun.build({
   entrypoints: [join(import.meta.dir, "index.html"), join(import.meta.dir, "src/editor/tools/scatter.worker.ts"),
                join(import.meta.dir, "src/editor/scene/geometry.worker.ts")],

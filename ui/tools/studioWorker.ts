@@ -2,7 +2,10 @@ import {python,root} from "./studioPython";
 import {mkdirSync,readdirSync,readFileSync,renameSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {designKey, SONG_DESIGNS} from "../src/musicSettings";
+import {COVERS,type Ground} from "../src/studio/landscape";
+import type {PackedGround} from "../src/studio/offline";
 import {worldModels} from "../src/studio/sceneryCatalog";
+import {groundTile} from "../src/studio/terrainPalette";
 
 /** What an export was made from: a hash per file, the names in the folders of the assets, and the models that were asked for. */
 export interface Inputs {files:Record<string,string>; folders:Record<string,string[]>; keys?:string[]}
@@ -51,7 +54,12 @@ async function scenery() {
     offset+=data.length;
   }
   const models=new Blob([Bun.gzipSync(Buffer.from(JSON.stringify(catalog)),{level:6})]);
-  return {models,textures:new Blob(images)};
+  // The page paints with the grounds as well, and cuts them out of the textures without unpacking the catalogue.
+  const grounds=Object.fromEntries(COVERS.map((ground):[Ground,PackedGround]=>{
+    const {tile}=groundTile(catalog.ground,ground)!;
+    return [ground,{colour:catalog.sheets[tile.texture],normal:tile.normal && catalog.sheets[tile.normal],repeat:[tile.metres,tile.along ?? tile.metres]}];
+  }));
+  return {models,textures:new Blob(images),grounds:new Blob([JSON.stringify(grounds)])};
 }
 
 let pack:ReturnType<typeof scenery>|undefined;

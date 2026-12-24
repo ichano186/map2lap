@@ -2,7 +2,7 @@ import {expect, test} from "bun:test";
 import {add, blank} from "../layout";
 import {decode, validate} from "../project";
 import {groundMask} from "./mask";
-import {groundCover, layStroke, MAX_TEXTURES, paletteOf, sheetOf, STARTERS, type GroundStroke} from "./strokes";
+import {groundCover, layStroke, MAX_TEXTURES, paletteOf, reliefOf, sheetOf, STARTERS, textureOf, validGround, type GroundStroke} from "./strokes";
 import {shader} from "../export/kn5";
 import {trackScene} from "../export/scene";
 import {bakePiece, refined, splitGround, type GroundGrid} from "./pieces";
@@ -324,4 +324,16 @@ test("a track names its textures once, and one from the first test brush opens w
   expect(paletteOf([stroke({texture: soil}), stroke({texture: null}), stroke({}), stroke({texture: soil})])).toEqual([soil, meadow]);
   const old = {...add(blank(), [{x: 0, y: 0}, {x: 50, y: 0}]), ground: [stroke({texture: "stones"}), stroke({texture: null}), stroke({})]};
   expect(decode(JSON.stringify(old)).ground!.map(s => s.texture)).toEqual([stones, null, meadow]);
+});
+
+test("the brush paints the grounds of Base ground and textures of the Library, each in its own colour or another", () => {
+  expect(textureOf("sand#8040c0")).toEqual({base: "sand", ground: "sand", colour: "#8040c0"});
+  expect(textureOf(meadow)).toEqual({base: meadow, ground: undefined, colour: undefined});
+  for (const texture of ["grass", "snow#ffffff", meadow, meadow+"#8040c0"]) expect(validGround([stroke({texture})]), texture).toBe(true);
+  for (const texture of ["#8040c0", "mud", "sand#80", meadow+"#", "toString"]) expect(validGround([stroke({texture})]), texture).toBe(false);
+  expect(validGround([stroke({texture: "sand", mix: ["sand", "sand#8040c0", meadow], patch: 4})])).toBe(true);
+  // Each colour is a picture of its own in AC. The relief is the same for all.
+  const ids = ["sand", "sand#8040c0", meadow, meadow+"#8040c0"];
+  expect(new Set(ids.map(sheetOf)).size).toBe(4);
+  expect(ids.map(reliefOf)).toEqual(["paint_sand_nm", "paint_sand_nm", sheetOf(meadow)+"_nm", sheetOf(meadow)+"_nm"]);
 });

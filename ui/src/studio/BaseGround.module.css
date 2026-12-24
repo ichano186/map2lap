@@ -3,8 +3,9 @@
 .open { display: flex; align-items: center; gap: 8px; min-width: 132px; min-height: 34px; padding: 4px 10px;
   border: 1px solid var(--line); border-radius: 7px; background: var(--raised); color: var(--text); anchor-name: --land-choice; }
 .open:hover:enabled { color: var(--accent); border-color: var(--accent); }
+.open img { flex: none; width: 22px; height: 22px; margin-left: -3px; border-radius: 5px; object-fit: cover; }
 /* Beside the panel, so the land stays in view while its colour changes. */
 .window:popover-open { position: fixed; inset: auto; margin: 0 14px; position-anchor: --land-choice; position-area: left span-bottom;
-  position-try-fallbacks: left span-top, left; width: 300px; max-height: calc(100dvh - 24px); overflow: auto; padding: 14px 16px 0;
+  position-try-fallbacks: left span-top, right span-bottom, right span-top, left, right; width: 300px; max-height: calc(100dvh - 24px); overflow: auto; padding: 14px 16px 0;
   display: flex; flex-direction: column; gap: 12px; border: 1px solid var(--line); border-radius: 12px;
   background: var(--panel); color: var(--text); box-shadow: var(--shadow); }

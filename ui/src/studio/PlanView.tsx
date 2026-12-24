@@ -47,7 +47,7 @@ const RoadSection = memo(function RoadSection({part, strip, index, active, zoom,
 
 function Canvas({model,size}: {model: Studio; size: Size}) {
   const [camera,move] = useState(()=> fitCamera(model.road,model.plan.nodes,size));
-  // An opened track keeps its loaded scene, so its plan is fitted in place.
+  // The loaded scene stays, so the plan is fitted in place.
   const [fitted,setFitted] = useState(model.fit);
   if (fitted!==model.fit) { setFitted(model.fit); move(fitCamera(model.road,model.plan.nodes,size)); }
   const svg = useRef<SVGSVGElement>(null);
@@ -133,7 +133,6 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         onClick={()=>model.setTool(tool==="pan" ? "select" : "pan")}><Icon name="pan"/></button>
       <button title="Zoom out" aria-label="Zoom out" onClick={()=>zoomBy(1/1.35)}><Icon name="minus"/></button>
       <button title="Zoom in" aria-label="Zoom in" onClick={()=>zoomBy(1.35)}><Icon name="plus"/></button>
-      <button title="Fit layout (F)" aria-label="Fit layout" onClick={model.fitView}><Icon name="fit"/></button>
     </div>
     </div>
     {model.workspace==="design" && <ObjectWheel model={model}/>}
@@ -147,6 +146,6 @@ export function PlanView({model}: {model:Studio}) {
   const host = useRef<HTMLDivElement>(null);
   const size = useSize(host);
   return <div ref={host} className={styles.view}>
-    {size.width>0 && <Canvas key={model.imported ? "track-"+model.imported.source.name+"/"+model.imported.road : model.fit} model={model} size={size}/>}
+    {size.width>0 && <Canvas key={model.imported ? "track-"+model.imported.source.name+"/"+model.imported.road : model.layout} model={model} size={size}/>}
   </div>;
 }

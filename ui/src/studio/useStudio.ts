@@ -103,6 +103,8 @@ export function useStudio(active: boolean,controls:Controls) {
   const [terrainVisible,setTerrainVisible]=useState(!!(initial.plan.terrain || initial.plan.fastDesign || initial.plan.land));
   const [imported,setImported]=useState<ImportedTrack|null>(null);
   const [fit, fitView] = useReducer((n: number) => n+1, 0);
+  // Counts the layouts that took the place of another. Each one gets a view of its own.
+  const [layout, renew] = useReducer((n: number) => n+1, 0);
   const lastSaved = useRef(initial.plan);
   const plan = timeline.draft;
   // Terrain sliders and name edits leave the sampled road and its triangulation intact.
@@ -213,6 +215,7 @@ export function useStudio(active: boolean,controls:Controls) {
     setTerrainVisible(!!(value.terrain || value.fastDesign));
     // Another layout is no edit of this one: its own Fast Design must not count as a new one, which would empty its list of cleared places.
     put(settle(value),false);
+    renew();
     fitView();
   };
   const save = () => download(timeline.saved);
@@ -398,7 +401,7 @@ export function useStudio(active: boolean,controls:Controls) {
   }, [active]);
   return {imported:linked, land, reading, onLand, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, workspace, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
-    cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
+    cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, layout, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, resizeTube, show, closed:isLap(plan)};
 }
 export type Studio = ReturnType<typeof useStudio>;

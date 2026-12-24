@@ -9,7 +9,6 @@ import {PreviewHeights} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
 import {ObjectRing, Footprints, SelectFrame} from "./objects/ObjectMarks";
 import {BrushMarks, BrushRing} from "./brush/BrushMarks";
-import {Icon} from "./StudioIcons";
 import {useCameraKeys} from "./useCameraKeys";
 import {gripping, pixel, usePlanGesture} from "./usePlanGesture";
 import {notice, type Studio, type Tool} from "./useStudio";
@@ -135,6 +134,9 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   useEffect(()=>{ scene.current?.controls(model.controls); },[model.controls]);
   useEffect(()=>{ scene.current?.rename(model.plan.name); },[model.plan.name]);
   useEffect(()=>{ scene.current?.plan(planCamera); },[planCamera]);
+  // A new view fits itself. In 2D the plan has the camera.
+  const fitted=useRef(model.fit);
+  useEffect(()=>{ if (fitted.current!==model.fit) { fitted.current=model.fit; scene.current?.fit(); } },[model.fit]);
   // Opened land that is still being read leaves its place empty.
   const shaped=showTerrain && !model.land;
   useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design,sculpt,paving); },
@@ -180,7 +182,6 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
     <PreviewHeights model={model} screen={screen}/>
     {(model.design || section<0 || hints[tool]) && <span>{hints[tool] ||
       "Click to select · "+camera}</span>}
-    <button aria-label="Fit 3D view" title="Fit 3D view (F)" onClick={()=>scene.current?.fit()}><Icon name="fit"/></button>
     </>}
   </div>;
 }

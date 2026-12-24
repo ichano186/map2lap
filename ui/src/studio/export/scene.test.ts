@@ -20,7 +20,8 @@ import {rockShare} from "../rockEdge";
 import type {GroundStroke} from "../ground/strokes";
 import type {Part} from "../model";
 import {groundGrid} from "../ground/pieces";
-import {dyed,textures as textureFiles} from "./textures";
+import {dyed} from "../terrainPalette";
+import {textures as textureFiles} from "./textures";
 
 // Only the road and its land. The start and the pits have tests of their own.
 const roadOnly=()=>({...blank(),looks:{gate:"none" as const,pit:"none" as const}});

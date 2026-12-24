@@ -18,9 +18,8 @@ export function StudioInfoPanel(props: {model:Studio; collapse:()=>void}) {
 /** What is set rather than painted. Values to read are in Layout. */
 function DesignPanel({model,collapse}: {model:Studio; collapse:()=>void}) {
   return <aside aria-label="Design settings" className={panel.panel} data-studio-controls="">
-    <div className={panel.title}><h2>Settings</h2>
-      <button type="button" className={panel.icon} aria-label="Collapse panel" title="Collapse panel" onClick={collapse}><Icon name="panelClose"/></button></div>
-    <div className={styles.settings}><RoadControls model={model}/><LookControls model={model}/><TerrainControls model={model}/></div>
+    <div className={styles.settings}><TerrainControls model={model} action={
+      <button type="button" className={panel.icon} aria-label="Collapse panel" title="Collapse panel" onClick={collapse}><Icon name="panelClose"/></button>}/><LookControls model={model}/><RoadControls model={model}/></div>
     <Equipment model={model}/>
   </aside>;
 }
