@@ -117,6 +117,7 @@ stay out of the preview.
 | Linux: **Browse …** opens no folder dialog | Type the path of your `assettocorsa` folder into the field (the dialog needs `zenity` or `kdialog`). |
 | Linux: **▶ Play** starts nothing | Start Assetto Corsa from Steam once (see *On Linux*): when it doesn't start there either, its Proton is the problem. |
 | The page doesn't open / port in use | Map2Lap is already running – use that window, or close it and start again (http://localhost:8800). |
+| A build stays at "Downloading map data" | **Settings → General → Map data server**: choose the other server (Amazon or Microsoft, both have the same data). **Auto** switches by itself when one is too slow. |
 | A build fails | See the build log. Usually the map data couldn't be downloaded: check the connection and try again. |
 | A new track is missing in Content Manager | Restart Content Manager. |
 

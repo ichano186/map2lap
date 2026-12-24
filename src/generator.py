@@ -987,6 +987,7 @@ def main():
     system.trust_windows_certificates()
     pts = [tuple(map(float, p.split(","))) for p in a.points]
     parallel.SHARE = a.cores / 100.0
+    os.environ.setdefault(overture.SERVER_ENV, settings.map_server())     # (its worker processes read it)
     progress = None
     if a.result:                # (for server.py: one line PROGRESS <json> per step, not into the log)
         def progress(phase, done, total, downloaded=None):

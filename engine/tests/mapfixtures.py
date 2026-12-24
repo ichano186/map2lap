@@ -459,19 +459,26 @@ def rasters(cells=(CELL,)):
 
 class Transport:
     """netfetch transport serving {url: bytes} with Range support; unknown URLs are 404.
-    fail: {host: status} answered instead (e.g. 503 to test the mirror failover)."""
+    fail: {host: status} answered instead (e.g. 503 to test the mirror failover).
+    slow: {host: MB/s}: a hurried request (netfetch.Fetcher.get) to it is dropped as too slow."""
 
     def __init__(self, files):
         self.files = dict(files)
         self.fail = {}
+        self.slow = {}
+        self.hurried = []               # urls asked in a hurry
         self.log = []                   # (url, range header)
         self.lock = threading.Lock()
 
-    def request(self, url, headers, timeout):
+    def request(self, url, headers, timeout, hurry=False):
         rng = headers.get("Range")
         with self.lock:
             self.log.append((url, rng))
+            if hurry:
+                self.hurried.append(url)
         host = netfetch.host_of(url)
+        if hurry and host in self.slow:
+            raise netfetch.Slow(self.slow[host])
         if host in self.fail:
             return self.fail[host], {}, b""
         data = self.files.get(url)

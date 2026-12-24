@@ -8,6 +8,8 @@
     car      car for "Play" (folder under content/cars); None: the one driven last (race.ini, server.play_car)
     track_debug the CSP app "Track Debug" in AC (debugapp); on by default. Its former name debug_app stands in older files
              with the former default, off, and is not read
+    map_server the server the roads, buildings and water come from (MAP_SERVERS): "auto" starts with Amazon and moves on when
+             it is slow (engine/overture.py server_order)
     weather_effects Map2Lap's extra rain/snow/windscreen script and weather helper on Play; off allows native CSP effects
 """
 import json
@@ -22,8 +24,10 @@ from app.paths import ROOT
 FILE = os.path.join(ROOT, "settings.json")
 LOCK = threading.RLock()
 DEFAULTS = {"ac_path": None, "clean": False, "cores": 75, "cache_gb": 20,     # (20 GB: BeamNG.Earth's default)
-            "car": None, "track_debug": True, "weather_effects": True,
+            "car": None, "track_debug": True, "weather_effects": True, "map_server": "auto",
             "feedback_key": None, "feedback_seen": {}}
+MAP_SERVERS = ("auto", "amazon", "microsoft")
+MAP_SERVER_ENV = "BNGE_MAP_SERVER"          # (overture.SERVER_ENV: how the engine hears of the choice)
 
 
 def _read():
@@ -72,6 +76,17 @@ def save(values):
             if os.path.exists(tmp.name):
                 os.unlink(tmp.name)
         return s
+
+
+def map_server(values=None):
+    """The map data server chosen (one of MAP_SERVERS); "auto" for anything else in a settings.json edited by hand."""
+    chosen = (values if values is not None else load())["map_server"]
+    return chosen if chosen in MAP_SERVERS else "auto"
+
+
+def use_map_server(values=None):
+    """Hand the map data server chosen to the engine in this process and in the processes it starts."""
+    os.environ[MAP_SERVER_ENV] = map_server(values)
 
 
 def is_ac(path):

@@ -9,6 +9,7 @@ parquet through the fsspec filesystem below, whose reads land here.
 
   * RemoteFile(urls, size, cache_dir, fetcher): the file at the first URL (later URLs are mirrors of
     the same bytes, asked in turn when a host cannot deliver: Overture's AWS bucket, then Azure).
+    switch=True also moves on from a host that is only slow, and remembers it for SLOW_FOR_S (_turns).
     read(start, end, kind) returns bytes [start, end). The file is split into BLOCK-byte blocks; a
     read fetches the blocks it lacks, consecutive ones in one Range request (at most MAX_RUN
     blocks), and keeps each block as its own file <cache_dir>/<block index>.blk (written atomically,
@@ -29,6 +30,7 @@ import logging
 import os
 import re
 import threading
+import time
 from collections import OrderedDict
 
 import netfetch
@@ -44,7 +46,9 @@ MEM_BYTES = 64 * 1024 * 1024    # in-memory block LRU shared by every RemoteFile
 CONTENT_RANGE = re.compile(r"bytes\s+(\d+)-(\d+)/(\d+|\*)")
 # Errors after which the next mirror is asked (the same bytes from another host); NotFound is not
 # one of them: a release file that is missing on one mirror is missing.
-_FAILOVER = (netfetch.HostUnavailable, netfetch.RateLimited, netfetch.FetchFailed)
+_FAILOVER = (netfetch.HostUnavailable, netfetch.RateLimited, netfetch.FetchFailed, netfetch.TooSlow)
+SLOW_FOR_S = 600.0          # a slow host comes after its mirrors for this long, then it gets another chance: a busy
+                            # evening line recovers, and each new try costs a build process at most netfetch.HURRY_S
 
 
 class RangeError(IOError):
@@ -100,16 +104,49 @@ def clear_memory():
         _mem_used = 0
 
 
+# --- slow hosts ---------------------------------------------------------------------------------
+_slow = {}                      # host -> (time.monotonic() it was noted, MB/s it gave; 0: no answer)
+_slow_lock = threading.Lock()
+
+
+def note_slow(url, mbps):
+    """Remember that url's host gave only mbps (MB/s) for this process's next requests."""
+    with _slow_lock:
+        _slow[netfetch.host_of(url)] = (time.monotonic(), mbps)
+
+
+def forget_speeds():
+    """No host counts as slow any more."""
+    with _slow_lock:
+        _slow.clear()
+
+
+def _turns(urls):
+    """[(url, hurry)] in the order to ask the mirrors `urls`: those not known as slow first, then the faster ones. One
+    is hurried only while a mirror not known as slow comes after it, and is asked again without hurry at the end: on a
+    slow line every server is slow, and slow data is better than none."""
+    now = time.monotonic()
+    with _slow_lock:
+        slow = {h: mbps for h, (t, mbps) in _slow.items() if now - t < SLOW_FOR_S}
+    speed = [slow.get(netfetch.host_of(u), float("inf")) for u in urls]
+    order = sorted(range(len(urls)), key=lambda i: -speed[i])       # (stable: equal ones as given)
+    hurried = [n + 1 < len(order) and speed[order[n + 1]] == float("inf") for n in range(len(order))]
+    return ([(urls[i], h) for i, h in zip(order, hurried)]
+            + [(urls[i], False) for i, h in zip(order, hurried) if h])
+
+
 class RemoteFile:
     """See the module docstring. size: the file's length in bytes (from an index, e.g. the STAC
     item's file:size), or None to learn it from the first answer's Content-Range (then kept in
     <cache_dir>/size, so a later session can check the length of every cached block too). cache_dir
     is the file's own directory (it also keys its blocks in the shared memory LRU). if_match: the ETag of the
     version the blocks must come from (a file that is rewritten in place: put the ETag into cache_dir too); a request
-    the server answers for another version raises Changed."""
+    the server answers for another version raises Changed. switch: move on from a slow server too, not only from one
+    that fails."""
 
-    def __init__(self, urls, size, cache_dir, fetcher, if_match=None, block=None):
+    def __init__(self, urls, size, cache_dir, fetcher, if_match=None, block=None, switch=False):
         self.if_match = if_match
+        self.switch = switch
         self.block = block or BLOCK         # bytes per cached block (smaller for many small reads of many files)
         self.urls = (urls,) if isinstance(urls, str) else tuple(urls)
         self.cache_dir = cache_dir
@@ -176,6 +213,13 @@ class RemoteFile:
         self._write(self._path(i), b)
         self._remember(i, b)
 
+    @staticmethod
+    def _leave(url, mbps):
+        """Ask url's mirrors first from now on (a warning, so that the build's log says which server was slow)."""
+        note_slow(url, mbps)
+        log.warning("map data: %s %s, asking another server for the next %.0f min", netfetch.host_of(url),
+                    f"gives only {mbps * 1000:.0f} kB/s" if mbps else "does not answer", SLOW_FOR_S / 60)
+
     def _fetch_run(self, i0, i1, kind):
         """Blocks i0..i1-1 in one Range request (mirrors in turn); stores and returns them."""
         start = i0 * self.block
@@ -184,16 +228,18 @@ class RemoteFile:
         if self.fetcher.miss_alive(marker, self.urls[0]):
             raise Missing(f"{self.urls[0]}: not found (remembered)")
         err = None
-        for url in self.urls:
+        for url, hurry in _turns(self.urls) if self.switch else [(u, False) for u in self.urls]:
             hd = {"Range": f"bytes={start}-{end - 1}"}
             if self.if_match:
                 hd["If-Match"] = self.if_match
             try:
-                r = self.fetcher.get(url, kind=kind, headers=hd)
+                r = self.fetcher.get(url, kind=kind, headers=hd, **({"hurry": True} if hurry else {}))
             except netfetch.FetchFailed as e:
                 if self.if_match and getattr(e, "status", None) == 412:
                     raise Changed(f"{url}: no longer {self.if_match}") from e
                 err = e
+                if hurry:
+                    self._leave(url, 0.0)
                 continue
             except netfetch.NotFound as e:
                 os.makedirs(self.cache_dir, exist_ok=True)
@@ -201,8 +247,12 @@ class RemoteFile:
                 raise Missing(f"{url}: not found") from e
             except _FAILOVER as e:
                 err = e
+                if isinstance(e, netfetch.TooSlow):
+                    self._leave(url, e.mbps)
                 continue
             body = r.body
+            if self.switch and r.elapsed >= netfetch.HURRY_S and len(body) / r.elapsed / 1e6 < netfetch.HURRY_MBPS:
+                note_slow(url, len(body) / r.elapsed / 1e6)     # (unhurried, so it came: the faster one goes first now)
             if self.if_match and r.headers.get("etag", self.if_match).strip() != self.if_match:
                 raise Changed(f"{url}: {r.headers.get('etag')} is not {self.if_match}")
             if r.status == 206:

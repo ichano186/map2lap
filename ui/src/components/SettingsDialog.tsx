@@ -115,6 +115,21 @@ function useStoredBytes(url: string, clearUrl: string) {
   return {bytes, line, clearing, clear};
 }
 
+const MAP_SERVERS = [["auto", "Auto"], ["amazon", "Amazon"], ["microsoft", "Microsoft"]] as const;
+
+/** Which of the two servers with the same files the roads, buildings and water come from (engine/overture.py). */
+function MapServer({settings: s}: {settings: ReturnType<typeof useSettings>}) {
+  return (
+    <Group title="Map data server">
+      <div role="group" aria-label="Map data server">
+        <Seg choices={MAP_SERVERS} value={s.settings?.map_server ?? "auto"} onChoose={map_server => void s.save({map_server})} />
+      </div>
+      <p className="small muted">Both servers have the same roads, buildings and water. Auto starts with Amazon and switches
+        when it is too slow. If the server you choose fails, the other one is used. Applies to the next build.</p>
+    </Group>
+  );
+}
+
 function Storage({settings: s, busy}: {settings: ReturnType<typeof useSettings>; busy: boolean}) {
   const cache = useStoredBytes("/api/cache", "/api/cache/clear");
   const cap = s.settings?.cache_gb ?? 20;
@@ -327,6 +342,7 @@ export function SettingsDialog({settings, release, patch, focusTarget, busy, con
         <div className={styles.tab} role="tabpanel" id="settings-panel-general" aria-labelledby="set-general" hidden={tab !== "general"}>
           <Installation settings={settings} release={release} patch={patch} />
           <BuildSpeed settings={settings} />
+          <MapServer settings={settings} />
           <Storage settings={settings} busy={busy} />
           <Testing settings={settings} />
         </div>

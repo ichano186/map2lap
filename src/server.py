@@ -250,7 +250,7 @@ def settings_view(s=None):
     path = settings.ac_path(s)
     return {"ac_path": path, "ac_ok": settings.is_ac(path), "clean": s["clean"], "cores": s["cores"],
             "cache_gb": s["cache_gb"], "car": s["car"], "track_debug": s["track_debug"], "weather_effects": s["weather_effects"],
-            "threads": os.cpu_count() or 2, "version": version.VERSION}
+            "map_server": settings.map_server(s), "threads": os.cpu_count() or 2, "version": version.VERSION}
 
 
 def saved_in_editor(name):
@@ -2760,6 +2760,10 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                     if not isinstance(body['weather_effects'], bool):
                         return self._send(400, {"error": "Weather effects must be on or off"})
                     new['weather_effects'] = body['weather_effects']
+                if "map_server" in body:
+                    if body["map_server"] not in settings.MAP_SERVERS:
+                        return self._send(400, {"error": "Unknown map data server"})
+                    new["map_server"] = body["map_server"]
                 try:
                     s = settings.save(new)
                 except PermissionError:
@@ -2768,6 +2772,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                     return self._send(500, {"error": f"Could not save settings.json in the Map2Lap folder. {e.strerror or e}"})
                 except ValueError:
                     return self._send(500, {"error": "Cannot read settings.json in the Map2Lap folder. Check the file format."})
+                if "map_server" in new:
+                    settings.use_map_server(s)
                 if "track_debug" in new or ("ac_path" in new and s["track_debug"]):   # (into a newly set AC folder too)
                     try:
                         debugapp.sync(settings.ac_path(s), s["track_debug"])
@@ -2867,6 +2873,7 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
 
 if __name__ == "__main__":
     system.trust_windows_certificates()
+    settings.use_map_server()
     srv = Server(("127.0.0.1", PORT), Handler)
     tidy_interrupted()
     _retire_route_layouts(settings.ac_path())

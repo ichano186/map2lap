@@ -24,6 +24,8 @@ hosts get DEFAULT_POLICY):
     a late success of a request sent before it opened does not), failure re-opens it for twice as
     long (up to breaker_max). Callers fail over along their own chains (imagery usgs -> eox2023 ->
     eox2016 -> palette; DEM Mapterhorn -> AWS);
+  * hurried requests (get(hurry=True)), for a file another server has too: one attempt, dropped (TooSlow) once the
+    server has been silent or below HURRY_MBPS for HURRY_S; slow is not down, so the breaker does not count it;
   * daily budgets (soft: at 80 % prefetch / background stop with one warning, at 100 % demand runs
     at half rate with a warning per hour; hard: BudgetExceeded), counted per UTC day and persisted
     in <stats_dir>/<YYYY-MM-DD>.json (every STATS_FLUSH_S and at close), so a restart keeps them;
@@ -331,8 +333,9 @@ class FetchError(IOError):
     def __init__(self, msg, url=None, host=None, retry_after=0.0, status=None):
         super().__init__(msg)
         self.url, self.host, self.retry_after, self.status = url, host, retry_after, status
-        # (no data there, a dropped prefetch: as it should be; a saved area's download ahead: no build waited on it)
-        if not isinstance(self, (NotFound, Deferred)) and not getattr(_quiet, "on", False):
+        # (no data there, a dropped prefetch, another server asked instead: as it should be; a saved area's download
+        # ahead: no build waited on it)
+        if not isinstance(self, (NotFound, Deferred, TooSlow)) and not getattr(_quiet, "on", False):
             import revisit
             revisit.fault()             # (a build that goes on without it is not kept)
 
@@ -367,6 +370,14 @@ class Deferred(FetchError):
 
 class FetchFailed(FetchError):
     """Network errors or bad statuses after every attempt."""
+
+
+class TooSlow(FetchError):
+    """A hurried request dropped because the server trickled (mbps: MB/s it gave): the caller asks another server."""
+
+    def __init__(self, msg, url=None, host=None, mbps=0.0):
+        super().__init__(msg, url, host)
+        self.mbps = mbps
 
 
 class BadResponse(FetchFailed):
@@ -606,20 +617,54 @@ def windows_ssl_context():
     return truststore.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 
 
+# A hurried request (Fetcher.get): the socket's timeout counts silence only, so a server that sends a few bytes now and
+# then holds a request for good (Overture's Amazon bucket from one player's network: "Downloading map data" never moved).
+HURRY_S = 10.0          # s without an answer, or below HURRY_MBPS on average since the request, until it is dropped
+HURRY_MBPS = 0.05       # MB/s: a 16 MiB range (rangeread.MAX_RUN) would take over 5 min. A slow line shared by a build's
+                        # many requests can be below it at every server: rangeread then keeps the faster one, unhurried
+READ_BYTES = 64 * 1024  # read at once at most, between two looks at the clock
+
+
+class Slow(Exception):
+    """The transport dropped a hurried request; mbps: MB/s it had come in at. Not an OSError: the host is not down."""
+
+    def __init__(self, mbps):
+        super().__init__(f"{mbps:.3f} MB/s")
+        self.mbps = mbps
+
+
 class HttpsTransport:
     """GET over one persistent HTTP(S) connection per thread and host (a fresh TLS handshake per tile
     roughly doubled the latency). No redirects are followed."""
 
-    def __init__(self):
+    def __init__(self, clock=time.monotonic):
+        self.clock = clock
         self._local = threading.local()
         self._tls_context = windows_ssl_context()
 
-    def request(self, url, headers, timeout):
-        """(status, {lower-case header: value}, body)."""
+    def _read_hurried(self, r, t0):
+        """The body of answer r to a request sent at t0; Slow once it is below HURRY_MBPS after HURRY_S."""
+        parts, got = [], 0
+        while True:
+            b = r.read1(READ_BYTES)
+            if not b:
+                break
+            parts.append(b)
+            got += len(b)
+            took = self.clock() - t0
+            if took >= HURRY_S and got / took / 1e6 < HURRY_MBPS and r.length != 0:
+                raise Slow(got / took / 1e6)
+        if r.length:                    # (read1 ends quietly when the connection breaks off, read() raises)
+            raise http.client.IncompleteRead(b"".join(parts), r.length)
+        r.close()                       # (the answer only: the connection stays open for the next request)
+        return b"".join(parts)
+
+    def request(self, url, headers, timeout, hurry=False):
+        """(status, {lower-case header: value}, body). hurry: Slow is raised when the body trickles (HURRY_S)."""
         u = urlsplit(url)
         conns = self._local.__dict__.setdefault("conns", {})
         path = (u.path or "/") + (f"?{u.query}" if u.query else "")
-        key = (u.scheme, u.netloc)
+        key = (u.scheme, u.netloc, timeout)     # (a connection keeps the timeout it was made with)
         while True:
             conn = conns.get(key)
             reused = conn is not None
@@ -631,11 +676,16 @@ class HttpsTransport:
                     conn = conns[key] = http.client.HTTPSConnection(u.netloc, **kwargs)
                 else:
                     conn = conns[key] = http.client.HTTPConnection(u.netloc, timeout=timeout)
+            t0 = self.clock()
             try:
                 conn.request("GET", path, headers=dict(headers, Connection="keep-alive"))
                 r = conn.getresponse()
-                body = r.read()
+                body = self._read_hurried(r, t0) if hurry else r.read()
                 return r.status, {k.lower(): v for k, v in r.getheaders()}, body
+            except Slow:                # (the rest of the answer is still on its way in this connection)
+                conn.close()
+                del conns[key]
+                raise
             except (http.client.HTTPException, OSError):
                 conn.close()
                 del conns[key]
@@ -869,23 +919,24 @@ class Fetcher:
         with self._rng_lock:
             return self.rng.uniform(0.0, min(p.max_delay, p.base_delay * 2 ** attempt))
 
-    def get(self, url, *, kind="demand", headers=None, lane=None):
+    def get(self, url, *, kind="demand", headers=None, lane=None, hurry=False):
         """GET url under its host's policy: a Response with status 2xx, or one of the errors above. lane: a name of
         its own (its own rate bucket, breaker and day's count under the host's policy): one kind of request whose
-        failures must not shut another out (the status bar's town lookups and the map's search)."""
+        failures must not shut another out (the status bar's town lookups and the map's search). hurry: another server
+        has the same file: one attempt, and TooSlow when this one trickles (HURRY_S, HURRY_MBPS)."""
         if kind != "predownload":
-            return self._get(url, kind, headers, lane)
+            return self._get(url, kind, headers, lane, hurry)
         prev = getattr(_quiet, "on", False)
         _quiet.on = True        # (its failures mark no build incomplete: revisit.fault)
         try:
-            return self._get(url, kind, headers, lane)
+            return self._get(url, kind, headers, lane, hurry)
         finally:
             _quiet.on = prev
 
-    def _get(self, url, kind, headers, lane):
+    def _get(self, url, kind, headers, lane, hurry):
         h, probe = self._admit(url, kind, lane)
         p = h.policy
-        attempts = 1 if probe else max(1, p.max_attempts)
+        attempts = 1 if probe or hurry else max(1, p.max_attempts)
         hd = self.headers(h.name, headers)
         err = None
         try:
@@ -904,7 +955,12 @@ class Fetcher:
                     self._count(h, "requests")
                     t0 = self.clock()
                     try:
-                        status, rh, body = self.transport.request(url, hd, p.timeout)
+                        if hurry:
+                            status, rh, body = self.transport.request(url, hd, min(HURRY_S, p.timeout), hurry=True)
+                        else:
+                            status, rh, body = self.transport.request(url, hd, p.timeout)
+                    except Slow as e:
+                        raise TooSlow(f"{url}: only {e.mbps:.3f} MB/s", url, h.name, e.mbps) from e
                     except (http.client.HTTPException, OSError) as e:
                         self._count(h, "errors")
                         self._failed(h)

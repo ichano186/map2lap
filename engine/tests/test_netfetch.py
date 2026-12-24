@@ -69,12 +69,13 @@ class FakeTransport:
     def __init__(self, clock=None, script=None, real_latency=False):
         self.clock, self.real_latency = clock, real_latency
         self.script = dict(script or {})
-        self.calls = []
+        self.calls, self.timeouts = [], []
         self.inflight = self.max_inflight = 0
         self.lock = threading.Lock()
 
-    def request(self, url, headers, timeout):
+    def request(self, url, headers, timeout, hurry=False):
         with self.lock:
+            self.timeouts.append(timeout)
             self.calls.append((self.clock() if self.clock else time.monotonic(), url, dict(headers)))
             self.inflight += 1
             self.max_inflight = max(self.max_inflight, self.inflight)
@@ -336,6 +337,85 @@ class TransportTest(unittest.TestCase):
         self.assertEqual(tr.request(url(), {}, 20.0)[0], 200)
         self.assertEqual(tr.request(url(), {}, 20.0)[0], 200)      # reused, closed by the server: reopened
         self.assertEqual((len(made), [c.sent for c in made]), (2, [2, 1]))
+
+
+class HurryTest(unittest.TestCase):
+    """A hurried request is dropped when its server trickles, so the caller can ask a mirror: the socket's timeout only
+    counts silence, and a few bytes now and then kept a build at "Downloading map data" for good."""
+
+    def transport(self, chunks, length=None, step=1.0):
+        """HttpsTransport whose answer comes in `chunks`, `step` s apart, with Content-Length `length`."""
+        clock, chunks, made = FakeClock(), list(chunks), []
+
+        class Resp:
+            status = 200
+            closed = False
+
+            def __init__(self):
+                self.length = sum(map(len, chunks)) if length is None else length
+
+            def getheaders(self):
+                return []
+
+            def read1(self, n):
+                clock.advance(step)
+                b = chunks.pop(0) if chunks else b""
+                self.length -= len(b)
+                return b
+
+            def close(self):
+                self.closed = True
+
+        class Conn:
+            def __init__(self, netloc, timeout=None, context=None):
+                self.timeout, self.closed = timeout, False
+                made.append(self)
+
+            def request(self, method, path, headers=None):
+                pass
+
+            def getresponse(self):
+                return Resp()
+
+            def close(self):
+                self.closed = True
+        patch = mock.patch.object(nf.http.client, "HTTPSConnection", Conn)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return nf.HttpsTransport(clock=clock), made, chunks
+
+    def test_a_trickle_is_dropped(self):
+        tr, made, left = self.transport([b"x" * 100] * 1000)
+        with self.assertRaises(nf.Slow) as e:
+            tr.request(url(), {}, 30.0, hurry=True)
+        self.assertLess(e.exception.mbps, nf.HURRY_MBPS)
+        self.assertEqual(1000 - len(left), nf.HURRY_S)          # dropped after HURRY_S of 1 s chunks, not at its end
+        self.assertTrue(made[0].closed)                         # (the rest of the answer is still on its way in it)
+
+    def test_a_fast_answer_is_whole_however_long_it_takes(self):
+        big = [b"x" * 200_000] * 60
+        tr, made, _ = self.transport(big)
+        self.assertEqual(len(tr.request(url(), {}, 30.0, hurry=True)[2]), 60 * 200_000)
+        self.assertFalse(made[0].closed)
+
+    def test_a_cut_off_answer_is_an_error(self):
+        tr, _, _ = self.transport([b"x" * 100], length=500)
+        with self.assertRaises(nf.http.client.IncompleteRead):
+            tr.request(url(), {}, 30.0, hurry=True)
+
+    def test_one_attempt_and_the_breaker_stays_closed(self):
+        f, _, sleep, tr = fetcher({".": [nf.Slow(0.01)]})
+        for _ in range(10):                                     # (slow is not down: other requests still go there)
+            with self.assertRaises(nf.TooSlow) as e:
+                f.get(url(), hurry=True)
+        self.assertEqual((e.exception.mbps, len(tr.calls), sleep.sleeps), (0.01, 10, []))
+        self.assertFalse(f.host(nf.host_of(url())).breaker.is_open())
+
+    def test_a_silent_server_costs_one_short_timeout(self):
+        f, _, sleep, tr = fetcher({".": [TimeoutError("timed out")]})
+        with self.assertRaises(nf.FetchFailed):
+            f.get(url(), hurry=True)
+        self.assertEqual((len(tr.calls), tr.timeouts), (1, [nf.HURRY_S]))
 
 
 class RetryTest(unittest.TestCase):

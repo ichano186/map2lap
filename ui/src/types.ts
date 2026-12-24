@@ -124,6 +124,7 @@ export interface Settings {
   car: string | null;
   track_debug: boolean;
   weather_effects: boolean;
+  map_server: "auto" | "amazon" | "microsoft";
   threads: number;
   version: string;
 }

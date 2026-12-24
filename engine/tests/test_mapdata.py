@@ -400,6 +400,65 @@ class RangeTest(SmallBlocks, unittest.TestCase):
         self.assertEqual(r.read(0, 100), self.data[:100])
         self.assertTrue(any(u == self.MIRROR for u, _ in self.t.log))
 
+    def switching(self, name="f", clock=None):
+        """A file that moves on from a slow server, with no speeds remembered from another test."""
+        rangeread.forget_speeds()
+        self.addCleanup(rangeread.forget_speeds)
+        return rangeread.RemoteFile([self.URL, self.MIRROR], len(self.data), os.path.join(self.tmp, name), self.f,
+                                    switch=True)
+
+    def asked(self):
+        return ["first" if u == self.URL else "mirror" for u, _ in self.t.log]
+
+    def test_a_slow_server_is_left_for_its_mirror(self):
+        self.t.slow[netfetch.host_of(self.URL)] = 0.01
+        r = self.switching()
+        self.assertEqual(r.read(0, 100), self.data[:100])
+        self.assertEqual(self.asked(), ["first", "mirror"])
+        self.assertEqual(r.read(20000, 20100), self.data[20000:20100])
+        self.assertEqual(self.asked(), ["first", "mirror", "mirror"])    # remembered: not tried again for each block
+        self.assertEqual(self.t.hurried, [self.URL], "the last server left is never dropped")
+
+    def test_the_slow_server_gets_another_chance_later(self):
+        self.t.slow[netfetch.host_of(self.URL)] = 0.01
+        r = self.switching()
+        r.read(0, 100)
+        self.t.slow.clear()
+        with mock.patch.object(rangeread, "SLOW_FOR_S", 0.0):
+            r.read(20000, 20100)
+        self.assertEqual(self.asked(), ["first", "mirror", "first"])
+
+    def test_two_slow_servers_still_deliver(self):
+        """A slow connection makes both servers slow: the data comes from the faster one, never an error."""
+        rangeread.forget_speeds()
+        r = self.switching()
+        rangeread.note_slow(self.URL, 0.01)
+        rangeread.note_slow(self.MIRROR, 0.02)
+        self.t.slow = {netfetch.host_of(u): 0.01 for u in (self.URL, self.MIRROR)}
+        self.assertEqual(r.read(0, 100), self.data[:100])
+        self.assertEqual((self.asked(), self.t.hurried), (["mirror"], []))
+
+    def test_a_slow_server_is_asked_patiently_when_its_mirror_is_down(self):
+        self.t.slow[netfetch.host_of(self.URL)] = 0.01
+        self.t.fail[netfetch.host_of(self.MIRROR)] = 503
+        r = self.switching()
+        self.assertEqual(r.read(0, 100), self.data[:100])
+        self.assertEqual((self.asked()[0], self.asked()[-1]), ("first", "first"))
+
+    def test_a_chosen_server_is_kept_though_slow(self):
+        self.t.slow[netfetch.host_of(self.URL)] = 0.01
+        r = self.remote()                                                # (switch off: the user chose the server)
+        self.assertEqual(r.read(0, 100), self.data[:100])
+        self.assertEqual((self.asked(), self.t.hurried), (["first"], []))
+
+    def test_map_server_choice(self):
+        urls = [self.URL, self.MIRROR]
+        self.assertEqual(overture.server_order(urls, "auto"), (urls, True))
+        self.assertEqual(overture.server_order(urls, "amazon"), (urls, False))
+        self.assertEqual(overture.server_order(urls, "microsoft"), (urls[::-1], False))
+        self.assertEqual(overture.server_order(urls, "nonsense"), (urls, True))    # (a settings.json edited by hand)
+        self.assertEqual(overture.server_order(urls[:1], "microsoft"), (urls[:1], False))
+
     def test_missing_marker(self):
         r = rangeread.RemoteFile("https://esa-worldcover.s3.eu-central-1.amazonaws.com/none.tif", None,
                                  os.path.join(self.tmp, "none"), self.f)
@@ -414,9 +473,9 @@ class RangeTest(SmallBlocks, unittest.TestCase):
         gate = threading.Event()
         inner = self.t.request
 
-        def slow(url, headers, timeout):
+        def slow(url, headers, timeout, hurry=False):
             gate.wait(2)
-            return inner(url, headers, timeout)
+            return inner(url, headers, timeout, hurry)
         self.t.request = slow
         r = self.remote()
         out = []
@@ -435,9 +494,9 @@ class RangeTest(SmallBlocks, unittest.TestCase):
         gate = threading.Event()
         inner = self.t.request
 
-        def slow(url, headers, timeout):
+        def slow(url, headers, timeout, hurry=False):
             gate.wait(2)
-            return inner(url, headers, timeout)
+            return inner(url, headers, timeout, hurry)
         self.t.request = slow
         a, b = self.remote(), self.remote()
         out = {}

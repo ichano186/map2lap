@@ -46,6 +46,11 @@ log = logging.getLogger("earthd.mapdata")
 # pinned release that is gone raises ReleaseGone for cells not cached yet.
 from overturebuild import RELEASE
 STAC_ROOT = "https://stac.overturemaps.org"
+# The two servers Overture publishes a release on, the same files on both (its other mirrors are BigQuery, Snowflake and
+# the like: accounts and queries, no plain files). SERVER_ENV: the one to use, or "auto" (Settings, "Map data server").
+SERVERS = {"amazon": "overturemaps-us-west-2.s3.us-west-2.amazonaws.com",
+           "microsoft": "overturemapswestus2.blob.core.windows.net"}
+SERVER_ENV = "BNGE_MAP_SERVER"
 DUCKDB_THREADS = 2              # DuckDB worker threads per query (the server is niced; the game comes first)
 REMOTE_FILES = 32               # open RemoteFiles kept (their blocks share rangeread's memory LRU)
 # DuckDB's own prefetching reads whole row groups one after the other; Reader._plan fetches what the
@@ -202,6 +207,15 @@ def _bundle(release):
     return data.get("collections", {}) if data.get("release") == release else {}
 
 
+def server_order(urls, server):
+    """(the mirrors `urls` of a file in the order to ask them, whether to move on from a slow one) for the server chosen:
+    a key of SERVERS goes first and is kept though slow (the other one only when it fails); anything else is "auto":
+    as the index lists them, Amazon first. Pure."""
+    if server not in SERVERS:
+        return list(urls), True
+    return sorted(urls, key=lambda u: netfetch.host_of(u) != SERVERS[server]), False
+
+
 class StacIndex:
     """The release's per-file index: which parquet files of a theme/type intersect a box."""
 
@@ -296,12 +310,14 @@ class Reader:
         self.pool.shutdown(wait=False)
 
     def _remote(self, theme, typ, name, urls, size):
-        key = (theme, typ, name)
+        server = os.environ.get(SERVER_ENV, "auto")
+        key = (theme, typ, name, server)        # (a running server process takes a changed setting)
         with self._lock:
             r = self._remotes.get(key)
             if r is None:
+                urls, switch = server_order(urls, server)
                 r = rangeread.RemoteFile(urls, size, os.path.join(self.raw_dir, "overture", self.release, theme,
-                                                                  typ, name), self.fetcher)
+                                                                  typ, name), self.fetcher, switch=switch)
                 self._remotes[key] = r
                 while len(self._remotes) > REMOTE_FILES:
                     self._remotes.popitem(last=False)

@@ -20,6 +20,24 @@ test("Map2Lap weather effects can be disabled persistently in the Map2Lap settin
   await expect.poll(async () => (await saved(page)).weather_effects).toBe(true);
 });
 
+test("The map data server is chosen in General and kept", async ({page}) => {
+  await page.goto("/");
+  await openSettings(page);
+  const servers = page.getByRole("group", {name: "Map data server"});
+  const choice = (name: string) => servers.getByRole("button", {name, exact: true});
+  await expect(servers.getByRole("button")).toHaveText(["Auto", "Amazon", "Microsoft"]);
+  await expect(choice("Auto")).toHaveAttribute("aria-pressed", "true");
+  await choice("Microsoft").click();
+  await expect.poll(async () => (await saved(page)).map_server).toBe("microsoft");
+  await page.reload();
+  await openSettings(page);
+  await expect(choice("Microsoft")).toHaveAttribute("aria-pressed", "true");
+  await servers.scrollIntoViewIfNeeded();
+  await page.getByRole("dialog", {name: "Settings"}).screenshot({path: test.info().outputPath("settings-map-server.png")});
+  await choice("Auto").click();
+  await expect.poll(async () => (await saved(page)).map_server).toBe("auto");
+});
+
 test("Editor settings put build files and view first, with enough room for the grouped keyboard reference", async ({page}) => {
   await page.goto("/");
   await openSettings(page, "Editor");
