@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import {add, blank} from "../layout";
 import {addObjects, poseOf} from "./objects";
-import {along, footprints, held, pickUp, put, turnedBy, UNCHANGED} from "./stamp";
+import {along, held, pickUp, put, turnedBy, UNCHANGED} from "./stamp";
 
 const house = {id: "a".repeat(64), name: "House"}, tree = {id: "b".repeat(64), name: "Tree"};
 const at = (x: number, y: number, more = {}) => ({x, y, turn: 0, raise: 0, scale: 1, ...more});
@@ -36,15 +36,6 @@ test("the wheel turns by 5°, raises by 10 cm and sizes by 5 %, as in the Editor
   expect(turnedBy("ctrl", -1)!(at(0, 0))).toEqual(at(0, 0, {raise: -.1}));
   expect(turnedBy("alt", 1)!(at(0, 0))).toEqual(at(0, 0, {scale: 1.05}));
   expect(turnedBy("ctrlAlt", 1)).toBeNull();
-});
-
-test("with the terrain off an object shows as its footprint, turned and sized", () => {
-  const boxes = new Map([[house.id, [-1, -2, 3, 2]]]), {objects} = put(plan, [{ref: house, pose: at(0, 0)}], {x: 100, y: 50}, {turn: 90, raise: 0, scale: 2})!;
-  const [first, second] = footprints(objects!, boxes);
-  expect(first).toHaveLength(4);
-  // The tree has no known size yet, so the second one is the new house. Its long side runs north now.
-  expect(footprints(objects!, boxes)).toHaveLength(2);
-  expect(second.map(p => [Math.round(p.x), Math.round(p.y)])).toEqual([[96, 52], [96, 44], [104, 44], [104, 52]]);
 });
 
 test("the delete brush takes what its path passes, also between two places of a fast stroke", () => {

@@ -58,13 +58,3 @@ export function along(objects: Objects | undefined, path: readonly Vec[], radius
   const inside = near(path, radius);
   return (objects?.rows ?? []).filter(([,, x, y]) => inside({x, y})).map(r => r[0]);
 }
-
-/** The ground that each object covers, for a view without terrain. boxes: x0, y0, x1, y1 of each known model around its foot. Pure. */
-export function footprints({models, rows}: Objects, boxes: ReadonlyMap<string, readonly number[]>): Vec[][] {
-  return rows.flatMap(row => {
-    const box = boxes.get(models[row[1]].id), {x, y, turn, scale} = poseOf(row), angle = turn*Math.PI/180, c = Math.cos(angle)*scale, s = Math.sin(angle)*scale;
-    if (!box) return [];
-    const [x0, y0, x1, y1] = box;
-    return [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([u, v]) => ({x: x+c*u+s*v, y: y-s*u+c*v}))];
-  });
-}

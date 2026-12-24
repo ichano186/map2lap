@@ -1,5 +1,5 @@
 import {expect, test} from "bun:test";
-import {brushFields} from "./BrushSettings";
+import {brushFields, objectFields} from "./BrushSettings";
 import type {Studio} from "./useStudio";
 
 const setLook = () => {};
@@ -29,4 +29,14 @@ test("the brushes for objects show their size across, like all others, and keep 
   expect(told).toEqual(["radius", 15]);
   wipe.set!(3);
   expect(told).toEqual(["remove", 1.5]);
+});
+
+test("an object shows its values, and without one they stay in view and are off", () => {
+  let set: unknown[] = [];
+  const [turn, raise, size] = objectFields({values: {turn: 15, raise: 30, scale: 1.5}, set: (...args) => { set = args; }});
+  expect([turn.value, raise.value, size.value]).toEqual([15, 30, 150]);
+  size.set!(200, true);
+  expect(set).toEqual(["scale", 2, true]);
+  const none = objectFields({values: null, set: () => {}});
+  expect(none.map(f => [f.label, f.value, !!f.set])).toEqual([["Turn", 0, false], ["Raise", 0, false], ["Size", 100, false]]);
 });

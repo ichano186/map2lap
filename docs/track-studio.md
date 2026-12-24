@@ -90,7 +90,9 @@ whole track. In Design the left panel holds the tools, **Shape terrain**, **Grou
 **Kerb & barrier** of the section clicked there. Values to read are in Layout and Fast Design.
 Below the view, Design has **Brush** where Layout and Fast Design have the elevation graph. The graph only hides, so it keeps its state. **Steepest** above the elevation graph selects the steepest place.
 All five brushes share it (`BrushSettings.tsx`): Shape terrain, Runoff, Ground textures, Groups and Delete. Each keeps its own values, and what a brush does not have
-is off. The block opens by itself when a brush is taken up. Sizes there are across the brush; Groups and Delete keep a radius. `ObjectLibrary` holds the keys of the object tools and the window of the library.
+is off. Beside the values are the textures, their mix and the colour of Ground textures (`ground/GroundLook.tsx`), off for the other brushes. With no brush in the hand
+the block is called **Transform** and has **Turn**, **Raise** and **Size** instead. A drag of a slider there counts from the saved layout, so several objects
+keep their differences and it is one undo step. The block opens by itself when a tool is taken up. It is as high as the elevation graph at first, so the view stays in place between the tabs. Sizes there are across the brush; Groups and Delete keep a radius. `ObjectLibrary` holds the keys of the object tools and the window of the library.
 `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A selected height mark has its field above the elevation graph.
 
 **Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
@@ -223,7 +225,7 @@ The layout tools carry the values with their stretch of road, and Reverse swaps 
   to the road: it has its width on the whole of its section and runs out at 1:3 beside the neighbours. Between two entered ones the wider
   holds. For the runoff and everything automatic the narrower strip applies at a joint, so a wider one grows at 1:3 inside its own
   section. Terrain, plan and export all use these rows.
-- `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands and marks in
+- `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands (in Layout only the shoulder; painted runoff, kerbs, barriers and objects show in Design) and marks in
   red where the entered width does not fit. That is not the taper, but a lack of room beside another leg or inside a bend.
 - The automatic shoulder is asphalt, 1.8 m wide in a design and none elsewhere. Choosing a surface for it lays one of 1.8 m. An entered surface starts behind the shoulder, or behind the kerb
   where that is wider. It uses the design's own ground where that suits the
@@ -259,9 +261,10 @@ stroke covers an earlier one.
 
 ## Objects
 
-**Objects** in Design holds what the author places by hand from the library of the [Editor](editor.md): **Select** (V), **Insert** (Q), **Transform** (T),
-**Copy** (C), **Delete** (X) and **Groups**, in 3D and in 2D. Shift, Ctrl and Alt with the wheel turn, raise and size. One click, drag or turn of the wheel is one undo step.
-A drag with Select draws a rectangle in both views, so in the plan the ground moves with the middle button, WASD or Pan.
+**Objects** in Design holds what the author places by hand from the library of the [Editor](editor.md): **Transform** (T or V), **Insert** (Q),
+**Copy** (C), **Delete** (X) and **Groups**, in 3D and in 2D. One click, drag or turn of the wheel is one undo step.
+Transform is in the hand whenever no other tool is (`tool === "select"`). A click selects, Ctrl adds more, and a drag moves an object. A drag beside one draws a rectangle,
+so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl and Alt with the wheel turn, raise and size the selection. A click still reaches the road and painted runoff.
 
 - `objects/objects.ts` keeps them as `objects` in the project: the library models once, and a row per object with its place on the map, turn, raise and size. A layout
   holds at most 20,000. The browser drew and exported that many of 40 models without a slow picture (Radeon 8060S).
@@ -274,7 +277,7 @@ A drag with Select draws a rectangle in both views, so in the plan the ground mo
   The export names it and stops.
 - In AC the models stream with the scenery. A model imported with collision adds its faces to `1WALL_studio` at each place, which `export/scene.ts` limits.
 - `terrain.worker.ts` answers a change of objects alone without planning the scenery again. The view asks for the next one after the answer, so a drag never queues.
-- With the terrain off, both views show their outlines.
+- With the terrain off, as Layout starts, they are not drawn.
 - `objects/generated.ts` lets the same tools take up single objects of a Fast Design. A click finds them by a negative number. Moving, turning, raising
   or sizing one makes it the author's in the same undo step, under the key of its model. A redwood with its trunk and an oil pump with its moving parts are one object.
 - `cleared` in the project lists the places of objects that were taken up or deleted. `clearOf` leaves them out after planning, together with what would stand in a
@@ -296,8 +299,8 @@ A drag with Select draws a rectangle in both views, so in the plan the ground mo
 
 ## Ground textures
 
-**Ground textures** in Design paints on the land: the six grounds of **Base ground**, or any texture of the Library, each in its own colour or another. **Texture** opens the
-same window as Base ground. They change the look only. Grip and shape stay with Runoff and the
+**Ground textures** in Design paints on the land: the six grounds of **Base ground**, or any texture of the Library, each in its own colour or another. They are chosen
+below the view. A new colour shows on the tile of its texture. They change the look only. Grip and shape stay with Runoff and the
 terrain.
 
 - A stroke names a ground (`sand`) or the id of a Library texture, and `#rrggbb` behind it for another colour (`textureOf` in `ground/strokes.ts`). `groundPictures` in

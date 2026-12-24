@@ -7,7 +7,7 @@ import type {DesignLayer} from "./fastDesign";
 import {EdgeGrips} from "./EdgeBands";
 import {PreviewHeights} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
-import {ObjectRing, Footprints, SelectFrame} from "./objects/ObjectMarks";
+import {ObjectRing, SelectFrame} from "./objects/ObjectMarks";
 import {BrushMarks, BrushRing} from "./brush/BrushMarks";
 import {useCameraKeys} from "./useCameraKeys";
 import {gripping, pixel, usePlanGesture} from "./usePlanGesture";
@@ -23,7 +23,6 @@ const hints: Partial<Record<Tool,string>> = {
   cut:"Click the road to cut it · "+camera,
   brush:"Drag to paint · "+camera,
   insert:"Click the ground to place it · "+camera,
-  transform:"Drag an object to move it · "+camera,
   copy:"Click an object, then where to place its copy · "+camera,
   remove:"Click an object to delete it · "+camera,
   group:"Click to plant the group, or drag to paint it · "+camera,
@@ -86,7 +85,6 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
   return <div className={styles.tools} data-tool={tool} onPointerDownCapture={begin} {...gestures.events}>
     {children}
     {on && !design && <svg className={styles.marks} data-testid="studio-marks">
-      <Footprints model={model} trail={points=>text(points.map(p=>shown(p,height(p))))}/>
       {gripping(tool) && <EdgeGrips strips={own} width={12} trail={points=>text(points.map(p=>shown(p,p.h)))}/>}
       {gestures.ink && <Sketch plan={gestures.ink.plan ?? plan} ink={gestures.ink} smoothing={model.smoothing} view={view}/>}
       {model.start && <StartMarks shape={model.start} pen={model.pen} lane={model.lane} view={view} named={!model.closed}/>}
@@ -181,7 +179,7 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
     {!inPlan && <>
     <PreviewHeights model={model} screen={screen}/>
     {(model.design || section<0 || hints[tool]) && <span>{hints[tool] ||
-      "Click to select · "+camera}</span>}
+      (model.workspace==="design" ? "Click to select, or drag an object to move it · " : "Click to select · ")+camera}</span>}
     </>}
   </div>;
 }

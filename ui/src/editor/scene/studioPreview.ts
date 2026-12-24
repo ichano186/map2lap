@@ -5,9 +5,6 @@ import type {Ribbon, RoadGuide} from "../../studio/road";
 import type {Surroundings} from "../../studio/import/surroundings";
 import type {Gone} from "../../studio/objects/generated";
 import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
-import {facesOf} from "../../studio/brush/faces";
-import {colourOf} from "../../studio/brush/layers";
-import {edgeField, roadBoundary} from "../../studio/terrainField";
 import type {GroundStroke} from "../../studio/ground/strokes";
 import type {Relief} from "../../studio/sculpt/relief";
 import type {SculptStroke} from "../../studio/sculpt/sculpt";
@@ -217,7 +214,8 @@ export function boreLines(surface:Ribbon) {
 }
 
 const BAND = {asphalt:0x67757c,gravel:0xbfa470,grass:0x64964c};
-/** The entered road edges and the painted ground as flat bands, the sides of the bridges and the ribs of the tunnels, while no terrain shows the real ones. Pure. */
+/** The shoulders as flat bands, the sides of the bridges and the ribs of the tunnels, while no terrain shows the real ones. That is only in Layout,
+ * so runoff, kerbs and barriers are left out. They belong to Design. Pure. */
 export function edgeGeometry(strips:EdgeStrip[],surface?:Ribbon) {
   const position:number[]=[],colours:number[]=[];
   function band(a:EdgePoint[],b:EdgePoint[],colour:number,rise=0,lift=0) {
@@ -229,29 +227,7 @@ export function edgeGeometry(strips:EdgeStrip[],surface?:Ribbon) {
       }
     }
   }
-  for (const {surface="asphalt",shoulderSurface="asphalt",barrier,inner,shoulder,outer,kerb} of strips) {
-    band(inner,shoulder,BAND[shoulderSurface]);
-    band(shoulder,outer,BAND[surface]);
-    // A pale line where the runoff begins keeps two strips of one surface apart.
-    band(shoulder,shoulder.map((p,i)=>{
-      const q=outer[i],room=inner[i] && Math.hypot(p.x-inner[i].x,p.y-inner[i].y)>.01 ? Math.hypot(q.x-p.x,q.y-p.y) : 0,t=room>.01 ? Math.min(1,.3/room) : 0;
-      return {...p,x:p.x+(q.x-p.x)*t,y:p.y+(q.y-p.y)*t,h:p.h+(q.h-p.h)*t};
-    }),0xe8ecec,0,.03);
-    // The line of a kerb is its middle, 40 cm off the road.
-    for (const line of kerb) band(line,line,0xd5422f,.15);
-    if (barrier) band(outer,outer,0xc9ced0,1);
-  }
-  if (surface?.paint.length) {
-    const {edges}=roadBoundary(surface),height=edgeField(edges);
-    for (const area of surface.paint) {
-      const {r,g,b}=new THREE.Color(colourOf(area.layer,area.fill)),at=new Map<Vec,number>();
-      for (const face of facesOf(area)) for (const p of face) {
-        if (!at.has(p)) at.set(p,height(p.x,p.y,true).h-.04);
-        position.push(p.x,at.get(p)!,p.y);
-        colours.push(r,g,b);
-      }
-    }
-  }
+  for (const {shoulderSurface="asphalt",inner,shoulder} of strips) band(inner,shoulder,BAND[shoulderSurface]);
   for (const {rows,bridge} of surface?.parts ?? []) if (bridge) for (const side of ["left","right"] as const) {
     const line=rows.map(r=>({...r[side],h:r.h+(side==="left" ? r.rise : -r.rise)}));
     band(line,line,0x9aa3a6,-DECK);

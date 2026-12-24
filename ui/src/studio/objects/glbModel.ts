@@ -2,8 +2,8 @@ import {normals} from "../terrainSkin";
 import type {Kit, Paint, Part} from "../model";
 
 /** A model of the library on its way to a worker. metres: metres per unit of the file. anchor: the point of the file that stands on the
- * ground. box: x0, z0, x1, z1 of its footprint around that point in metres. solid: cars hit it. building: it gets a foundation on a slope. Without glb the library has no such model any more. */
-export interface Guest {id: string; name: string; glb?: ArrayBuffer; metres: number; anchor: number[]; solid: boolean; building: boolean; box?: number[]}
+ * ground. solid: cars hit it. building: it gets a foundation on a slope. Without glb the library has no such model any more. */
+export interface Guest {id: string; name: string; glb?: ArrayBuffer; metres: number; anchor: number[]; solid: boolean; building: boolean}
 /** The name of a library model among the models of the Studio kit. */
 export const guestKey = (id: string) => "own/"+id;
 

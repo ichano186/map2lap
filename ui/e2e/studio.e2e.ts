@@ -2265,6 +2265,8 @@ test("Fast Design lets you revisit a scenery variation without losing roadside s
 const objectsPanel = (page: Page) => page.getByRole("region",{name:"Objects",exact:true});
 /** The values of all brushes of Design, below the view. */
 const brushDock = (page: Page) => page.getByRole("region",{name:"Brush",exact:true});
+/** The values of the objects in hand, in the same place. */
+const objectDock = (page: Page) => page.getByRole("region",{name:"Transform",exact:true});
 const preview = (page: Page) => page.getByTestId("studio-preview").locator("canvas");
 /** The author's objects are on the ground and in the picture. */
 const placedObjects = (page: Page,count: number) => expect(preview(page)).toHaveAttribute("data-objects",String(count),{timeout:15000});
@@ -2305,11 +2307,11 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
   await stock(page,ROCK);
   const at = await designView(page,view), group = objectsPanel(page), metrics = (text: string) => expect(group).toContainText(text);
   // Every tool is there from the start. What needs an object is off.
-  for (const name of ["Select","Insert","Transform","Copy","Delete"]) await expect(group.getByRole("button",{name,exact:true})).toBeVisible();
-  await expect(group.getByLabel("Object turn",{exact:true})).toBeDisabled();
+  for (const name of ["Transform","Insert","Copy","Delete"]) await expect(group.getByRole("button",{name,exact:true})).toBeVisible();
+  await expect(objectDock(page).getByLabel("Object turn",{exact:true})).toBeDisabled();
   await choose(page,ROCK);
   await expect(group.getByRole("button",{name:"Insert",exact:true})).toHaveAttribute("aria-pressed","true");
-  await group.getByLabel("Object size",{exact:true}).fill("600");
+  await objectDock(page).getByLabel("Object size",{exact:true}).fill("600");
   await page.keyboard.press("Enter");
   // A change of objects alone never plans the land or the scenery again.
   await page.getByTestId("studio-preview").locator("canvas").evaluate(canvas=>new MutationObserver(()=>{ document.body.dataset.replanned = "true"; }).observe(canvas,{attributeFilter:["data-terrain"]}));
@@ -2343,7 +2345,6 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
   expect(await rowsOf(page)).toEqual([first,second]);
 
   // One drag and one turn of the wheel are one step each.
-  await page.keyboard.press("t");
   const moved = spot([.38,.47],[.36,.56]);
   await dragMouse(page,one,moved);
   await expect.poll(async()=>(await rowsOf(page))[0]?.[2]).not.toBe(first[2]);
@@ -2353,12 +2354,48 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
   for (let i=0;i<3;i++) await page.mouse.wheel(0,-100);
   await page.keyboard.up("Shift");
   await expect.poll(async()=>(await rowsOf(page))[0][4]).toBe(15);
-  await expect(group.getByLabel("Object turn",{exact:true})).toHaveValue("15");
+  await expect(objectDock(page).getByLabel("Object turn",{exact:true})).toHaveValue("15");
   await page.keyboard.press("Control+z");
   expect(await rowsOf(page)).toEqual(dragged);
   await page.keyboard.press("Control+z");
   expect(await rowsOf(page)).toEqual([first,second]);
   await placedObjects(page,2);
+
+  // A drag of a slider is one step for all that is selected. Their differences outlast its end.
+  await page.keyboard.press("v");
+  await page.mouse.click(one.x,one.y);
+  await page.keyboard.down("Control");
+  await page.mouse.click(two.x,two.y);
+  await page.keyboard.up("Control");
+  await metrics("2 objects selected");
+  const high = objectDock(page).getByLabel("Object raise",{exact:true});
+  await high.fill("90");
+  await high.press("Enter");
+  await page.keyboard.press("Control+z");
+  expect(await rowsOf(page)).toEqual([first,second]);
+  await page.mouse.click(one.x,one.y);
+  await objectDock(page).getByLabel("Object size",{exact:true}).fill("300");
+  await page.keyboard.press("Enter");
+  const apart = await rowsOf(page);
+  await page.keyboard.down("Control");
+  await page.mouse.click(two.x,two.y);
+  await page.keyboard.up("Control");
+  await metrics("2 objects selected");
+  const size = (await objectDock(page).getByRole("slider",{name:"Adjust object size"}).boundingBox())!, along = (share: number) => size.x+share*size.width;
+  await page.mouse.move(along(.99),size.y+size.height/2);
+  await page.mouse.down();
+  await page.mouse.move(along(.01),size.y+size.height/2,{steps:5});
+  await page.mouse.move(along(.6),size.y+size.height/2,{steps:5});
+  expect(await rowsOf(page)).toEqual(apart);
+  await page.mouse.up();
+  await expect.poll(async()=>(await rowsOf(page))[0][6]).not.toBe(apart[0][6]);
+  const [big,small] = await rowsOf(page);
+  expect(big[6]/small[6]).toBeCloseTo(apart[0][6]/apart[1][6],2);
+  await page.keyboard.press("Control+z");
+  expect(await rowsOf(page)).toEqual(apart);
+  await page.keyboard.press("Control+z");
+  expect(await rowsOf(page)).toEqual([first,second]);
+  await page.keyboard.press("t");
 
   // Esc drops a drag that has begun.
   await page.mouse.move(two.x,two.y);
@@ -2421,8 +2458,6 @@ test("an object under the road is hidden and comes back, and one without its mod
   const plan = await saved(page), [row] = plan.objects!.rows;
   const load = (layout: Layout) => page.getByTestId("studio-file").setInputFiles({name:"objects.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(layout))});
   await load({...plan,nodes:plan.nodes.map(n=>({...n,y:row[3]}))});
-  // In Layout the grid takes the place of the land, and the object shows as an outline.
-  await expect(page.getByTestId("studio-footprints").filter({visible:true})).toHaveCount(1);
   await page.getByRole("tab",{name:"Design",exact:true}).click();
   await placedObjects(page,0);
   await expect(group).toContainText("1 object, 1 hidden");
@@ -2499,7 +2534,6 @@ test("the grandstand has a style in Start & pit, and is moved and deleted like a
     throw new Error("The grandstand was not hit");
   };
   const at = await find();
-  await page.keyboard.press("t");
   await dragMouse(page,at,{x:at.x+40,y:at.y-60});
   await expect.poll(async()=>(await saved(page)).objects?.rows.length).toBe(1);
   expect((await saved(page)).looks).toEqual({stand:"alpine",noStand:true});
@@ -2573,7 +2607,6 @@ for (const view of ["3D","2D"]) test("objects of Fast Design are taken up, moved
   expect((await saved(page)).objects).toBeUndefined();
 
   // Moving makes it the author's. One Undo gives it back.
-  await page.keyboard.press("t");
   await dragMouse(page,at,{x:at.x+30,y:at.y+12});
   await expect.poll(async()=>(await saved(page)).objects?.rows.length).toBe(1);
   await expect(group).toContainText("1 object selected");
@@ -2601,7 +2634,7 @@ for (const view of ["3D","2D"]) test("objects of Fast Design are taken up, moved
   await page.mouse.click(at.x,at.y);
   await expect(group).toContainText("1 object selected");
   await page.keyboard.press("t");
-  const turn = Number(await group.getByLabel("Object turn",{exact:true}).inputValue());
+  const turn = Number(await objectDock(page).getByLabel("Object turn",{exact:true}).inputValue());
   expect(Math.abs(turn)).toBeLessThanOrEqual(180);
   // Three notches before React draws once are still one step on one object.
   await canvas.evaluate((c,{x,y})=>{
@@ -2645,7 +2678,6 @@ for (const view of ["3D","2D"] as const) test("a group is painted in "+view+", a
   test.slow();
   await stock(page,ROCK);
   const at = await designView(page,view), group = objectsPanel(page), dock = brushDock(page), size = dock.getByLabel("Group brush size",{exact:true});
-  await expect(dock.getByLabel("Group density",{exact:true})).toBeDisabled();
   await takeGroup(page);
   await expect(size).toHaveValue("20");
   await expect(group.getByRole("button",{name:"Groups",exact:true})).toHaveAttribute("aria-pressed","true");
@@ -2736,23 +2768,25 @@ for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",d
     await page.getByRole("tab",{name:"Design",exact:true}).click();
     const canvas=page.getByLabel("3D layout preview");
     await expect(canvas).toHaveAttribute("data-terrain","ready",{timeout:40000});
-    const panel=page.getByRole("region",{name:"Ground textures"}),dock=page.getByRole("region",{name:"Brush",exact:true}),window=page.getByRole("dialog",{name:"Texture",exact:true});
-    const choose=async (texture:string)=>{ await panel.getByTitle("Choose what the brush paints").click(); await button(window,texture).click(); };
-    // The values of the brush open below the view as soon as one is in hand.
+    const panel=page.getByRole("region",{name:"Ground textures"}),dock=page.getByRole("region",{name:"Brush",exact:true}),textures=dock.getByRole("group",{name:"Textures",exact:true});
+    const choose=(texture:string)=>button(textures,texture).click();
+    // The textures are in view and off without their brush, and the block opens as soon as one is in hand.
+    await button(page,"Raise").click();
+    await expect(button(textures,"Snow")).toBeDisabled();
     await button(dock,"Brush").click();
-    await expect(page.getByLabel("Terrain brush size",{exact:true})).toHaveCount(0);
+    await expect(textures).toBeHidden();
+    await button(panel,"Paint").click();
     await choose("Snow");
     await expect(button(panel,"Paint")).toHaveAttribute("aria-pressed","true");
     const box=(await canvas.boundingBox())!,at=(x:number,y:number)=>({x:box.x+x*box.width,y:box.y+y*box.height});
     await page.getByLabel("Texture brush size",{exact:true}).fill("20");
     await page.getByLabel("Texture brush size",{exact:true}).press("Enter");
     const strokes=async ()=>(await saved(page)).ground ?? [];
-    const textures=["snow","sand","sand#cc1122"];
-    for (const i of textures.keys()) {
+    const painted=["snow","sand","sand#cc1122"];
+    for (const i of painted.keys()) {
       if (i===1) await choose("Sand");
       if (i===2) {
-        await panel.getByTitle("Choose what the brush paints").click();
-        await window.getByRole("textbox",{name:/hex/i}).fill("#CC1122");
+        await dock.getByRole("textbox",{name:/hex/i}).fill("#CC1122");
         await page.keyboard.press("Enter");
       }
       const from=at(.5,.58+.05*i),to=at(.7,.56+.05*i),before=await canvas.screenshot();
@@ -2764,17 +2798,15 @@ for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",d
       await expect.poll(async ()=>before.equals(await canvas.screenshot())).toBe(false);
       expect(await strokes()).toHaveLength(i+1);
       await page.mouse.up();
-      expect((await strokes()).map(s=>s.texture)).toEqual([meadow,...textures.slice(0,i+1)]);
+      expect((await strokes()).map(s=>s.texture)).toEqual([meadow,...painted.slice(0,i+1)]);
     }
     await page.mouse.move(box.x+5,box.y+5);
     await page.screenshot({path:"../out/e2e/painted-"+name+".png"});
     await button(page,"Undo").click();
     expect(await strokes()).toHaveLength(3);
     await button(page,"Redo").click();
-    // What is on the track stays at hand in the window.
-    await panel.getByTitle("Choose what the brush paints").click();
-    await expect(button(window,"Natural meadow")).toBeVisible();
-    await button(window,"Done").click();
+    // What is on the track stays at hand.
+    await expect(button(textures,"Natural meadow")).toBeVisible();
     await button(page,"Export").click();
     await button(page,/Assetto Corsa/).click();
     await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();

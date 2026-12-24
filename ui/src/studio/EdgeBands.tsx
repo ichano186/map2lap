@@ -6,15 +6,18 @@ import styles from "./EdgeBands.module.css";
 const line = (points: Vec[]) => points.map(p => p.x.toFixed(3)+","+p.y.toFixed(3)).join(" ");
 const lines = (parts: Vec[][]) => parts.map(part => "M"+line(part)).join("");
 
-/** The entered road edges under the road: runoff in the colour of its surface, kerb, barrier, and red where it does not fit. */
-export const EdgeBands = memo(function EdgeBands({strips}: {strips: EdgeStrip[]}) {
+/** The entered road edges under the road: the shoulder, and red where the width does not fit. dressed: also the runoff in the colour of its surface,
+ * the kerb and the barrier, which belong to Design. */
+export const EdgeBands = memo(function EdgeBands({strips,dressed}: {strips: EdgeStrip[]; dressed: boolean}) {
   return <g className={styles.bands}>{strips.map(({section,side,surface,shoulderSurface,barrier,inner,shoulder,outer,kerb,tight}) =>
     <g key={section+side} data-testid="studio-edge" data-surface={surface ?? "automatic"} data-shoulder={shoulderSurface ?? "automatic"}>
       <polygon points={line(inner)+" "+line([...shoulder].reverse())} className={styles.shoulder}/>
-      <polygon points={line(shoulder)+" "+line([...outer].reverse())} className={styles.strip}/>
-      {apart(inner,shoulder,.01) && apart(shoulder,outer,.01) && <polyline points={line(shoulder)} className={styles.divide} vectorEffect="non-scaling-stroke"/>}
-      {kerb.length>0 && <><path d={lines(kerb)} className={styles.kerb}/><path d={lines(kerb)} className={styles.stripes}/></>}
-      {barrier && <polyline points={line(outer)} className={styles.barrier} vectorEffect="non-scaling-stroke"/>}
+      {dressed && <>
+        <polygon points={line(shoulder)+" "+line([...outer].reverse())} className={styles.strip}/>
+        {apart(inner,shoulder,.01) && apart(shoulder,outer,.01) && <polyline points={line(shoulder)} className={styles.divide} vectorEffect="non-scaling-stroke"/>}
+        {kerb.length>0 && <><path d={lines(kerb)} className={styles.kerb}/><path d={lines(kerb)} className={styles.stripes}/></>}
+        {barrier && <polyline points={line(outer)} className={styles.barrier} vectorEffect="non-scaling-stroke"/>}
+      </>}
       {tight.length>0 && <path d={lines(tight)} data-testid="studio-edge-tight" className={styles.tight} vectorEffect="non-scaling-stroke"/>}
     </g>)}</g>;
 });

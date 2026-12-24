@@ -6,7 +6,7 @@ import type {Layout} from "../layout";
 import type {Selection, Tool} from "../useStudio";
 import {clear, grasp, LANDSCAPE, type Picked} from "./generated";
 import {forgetGuest} from "./modelStore";
-import {changeObjects, MAX_OBJECTS, poseOf, removeObjects, type ModelRef, type Pose} from "./objects";
+import {changeObjects, MAX_OBJECTS, poseOf, removeObjects, type ModelRef} from "./objects";
 import {held, near, pickUp, put, turnedBy, UNCHANGED, type Look, type Stamp} from "./stamp";
 import {useGroupBrush, type Mixture} from "./useGroupBrush";
 
@@ -16,12 +16,13 @@ const NONE: ReadonlySet<number> = new Set();
 
 export type ObjectView = Pick<ReturnType<typeof studioPreview>, "objectAt" | "objectsIn" | "outline" | "picked" | "wildAt" | "strew" | "unstrew">;
 interface Session {
-  plan: Layout; tool: Tool; selection: Selection; select: (s: Selection) => void; setTool: (t: Tool) => void;
+  /** saved: the layout without the change that is being dragged. */
+  plan: Layout; saved: Layout; tool: Tool; selection: Selection; select: (s: Selection) => void; setTool: (t: Tool) => void;
   change: (draft: Layout, preview?: boolean) => boolean; notice: (title: string, message: string) => void;
 }
 
 /** The objects that the author places by hand: what is chosen, what is in the hand, and every change to them. */
-export function useObjects({plan, tool, selection, select, setTool, change, notice}: Session) {
+export function useObjects({plan, saved, tool, selection, select, setTool, change, notice}: Session) {
   const [stamp, setStamp] = useState<Stamp | null>(null), [look, setLook] = useState<Look>(UNCHANGED), [at, setAt] = useState<Vec | null>(null);
   const [library, setLibrary] = useState<"objects" | "groups" | null>(null), [brush, setBrush] = useState(false), [radius, setRadius] = useState(5), [doomed, setDoomed] = useState<readonly number[]>([]);
   const [status, setStatus] = useState<{hidden: ReadonlySet<number>; missing: string[]; landscape: number}>({hidden: NONE, missing: [], landscape: 0});
@@ -84,17 +85,20 @@ export function useObjects({plan, tool, selection, select, setTool, change, noti
     const next = clear(ids.some(id => id > 0) ? removeObjects(plan, new Set(ids)) : plan, view.current?.picked(ids.filter(id => id < 0)) ?? []);
     if (next) change(next); else full();
   };
-  const alter = (to: (p: Pose) => Pose) => {
-    const got = own(plan, selected);
-    if (got && change(changeObjects(got.plan, new Set(got.ids), to))) choose(got.ids);
-  };
   const first = plan.objects?.rows.find(r => r[0] === selected[0]), values: Look | null = inHand ? look : first ? poseOf(first) : lead && lead.number === selected[0] ? lead.pose : null;
-  /** Set one value. A group changes by as much as its first object, so its parts keep their differences. */
-  const set = (key: keyof Look, value: number) => {
+  /** What a slider started from. Every step counts from there, so a group that reaches a limit gets its differences back. */
+  const grip = useRef<{saved: Layout; plan: Layout; ids: number[]; values: Look} | null>(null);
+  /** Set one value. A group changes by as much as its first object, so its parts keep their differences. live: a slider is being dragged. */
+  const set = (key: keyof Look, value: number, live = false) => {
     if (inHand) return setLook({...look, [key]: value});
     if (!values) return;
-    const was = values[key];
-    alter(p => ({...p, [key]: key === "scale" ? p.scale*value/was : p[key]+value-was}));
+    const same = (ids: readonly number[]) => ids.length === selected.length && ids.every((id, i) => id === selected[i]);
+    let from = grip.current?.saved === saved && same(grip.current.ids) ? grip.current : null;
+    if (!from) { const got = own(saved, selected); from = got && {...got, saved, values}; }
+    grip.current = live ? from : null;
+    if (!from) return;
+    const was = from.values[key], next = changeObjects(from.plan, new Set(from.ids), p => ({...p, [key]: key === "scale" ? p.scale*value/was : p[key]+value-was}));
+    if (change(next, live) && !same(from.ids)) choose(from.ids);
   };
   /** One notch of the wheel with a key held. from: the layout after the last notch. Returns the next one, true where nothing has to be kept, and null for the camera. */
   const wheel = (keys: WheelKeys, by: number, from: Layout): Layout | true | null => {
@@ -103,7 +107,7 @@ export function useObjects({plan, tool, selection, select, setTool, change, noti
     const to = turnedBy(keys, by);
     if (!to) return null;
     if (inHand) { setLook(to); return true; }
-    if (tool !== "transform" || !selected.length) return null;
+    if (tool !== "select" || !selected.length) return null;
     const last = taken.current?.of === selected && taken.current.ids.every(id => from.objects?.rows.some(r => r[0] === id)) ? taken.current.ids : null;
     const got = last ? {plan: from, ids: last} : own(from, selected);
     if (!got) return true;

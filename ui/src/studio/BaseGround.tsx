@@ -26,21 +26,24 @@ export function ChoiceWindow({title, hint, face, own, children}: {title: string;
   </div>;
 }
 
-/** Such a window with ready choices above any colour. name, shades: what is chosen now.
- * own: why there is no choice, where the land brings its own. face: what the button shows instead of the one choice. more: further choices below the ready ones. */
-export function LandChoice({title, hint, note, name, shades, ready, colour, paint, own, face, more}: {title: string; hint: string; note: string; name: string; shades: string[];
-  ready: Ready[]; colour: string; paint: (colour: Colour, preview: boolean) => void; own?: string; face?: ReactNode; more?: ReactNode}) {
+/** Any colour. What it paints follows while a colour is dragged or typed, and letting go makes it one step for Undo. */
+export function OwnColour({colour, paint, className, title}: {colour: string; paint: (colour: Colour, preview: boolean) => void; className?: string; title?: string}) {
   const picked = useRef<Colour | null>(null);
-  // The land follows while a colour is dragged or typed. Letting go makes it one step for Undo.
   const settle = () => { if (picked.current) paint(picked.current, false); picked.current = null; };
-  return <ChoiceWindow title={title} hint={hint} own={own} face={face ?? <><Swatch shades={shades}/>{name}</>}>
+  return <div role="group" aria-label="Own colour" className={className} title={title} onPointerUp={settle} onClick={settle} onKeyUp={settle} onBlur={settle}>
+    <GarageColour color={colour.toUpperCase()} set={hex => { picked.current = hex.toLowerCase() as Colour; paint(picked.current, true); }}/>
+  </div>;
+}
+
+/** Such a window with ready choices above any colour. name, shades: what is chosen now.
+ * own: why there is no choice, where the land brings its own. */
+export function LandChoice({title, hint, note, name, shades, ready, colour, paint, own}: {title: string; hint: string; note: string; name: string; shades: string[];
+  ready: Ready[]; colour: string; paint: (colour: Colour, preview: boolean) => void; own?: string}) {
+  return <ChoiceWindow title={title} hint={hint} own={own} face={<><Swatch shades={shades}/>{name}</>}>
       <div className={panel.picker} role="group" aria-label={title+" ready to use"}>{ready.map(r =>
         <Pick key={r.name} name={r.name} on={r.on} icon={<Swatch shades={r.shades}/>} onClick={r.pick}/>)}</div>
-      {more}
       <p className={panel.note}>{note}</p>
-      <div role="group" aria-label="Own colour" onPointerUp={settle} onClick={settle} onKeyUp={settle} onBlur={settle}>
-        <GarageColour color={colour.toUpperCase()} set={hex => { picked.current = hex.toLowerCase() as Colour; paint(picked.current, true); }}/>
-      </div>
+      <OwnColour colour={colour} paint={paint}/>
   </ChoiceWindow>;
 }
 

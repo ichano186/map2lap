@@ -2,11 +2,8 @@
 .planting { fill: color-mix(in srgb,#72b96a 14%,transparent); stroke: #72b96a; stroke-width: 2; pointer-events: none; }
 .frames { position: absolute; inset: 0; pointer-events: none; }
 .frame { position: fixed; border: 1px solid var(--accent); background: color-mix(in srgb,var(--accent) 14%,transparent); }
-.footprint { fill: color-mix(in srgb,var(--muted) 22%,transparent); stroke: var(--muted); stroke-width: 1.2; pointer-events: none; }
-/* Three to a row, with their key at the right. */
+/* Three to a row, with their key at the right. The last of five fills its row. */
 .tools { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
 .tools button { gap: 5px; min-width: 0; padding: 4px 6px; font-size: 13px; }
 .tools svg { width: 14px; }
-.values { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 6px; }
-.values > div { display: grid; gap: 4px; }
-.values span { justify-self: start; }
+.tools.tools button:last-child:nth-child(odd) { grid-column: span 2; }

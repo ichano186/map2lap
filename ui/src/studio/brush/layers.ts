@@ -11,4 +11,3 @@ export const LAYERS = {
 } as const satisfies Record<string, BrushLayer>;
 export type LayerId = keyof typeof LAYERS;
 export const layerOf = (id: LayerId): BrushLayer => LAYERS[id];
-export const colourOf = (id: LayerId, fill: string) => layerOf(id).fills.find(f => f.id === fill)?.colour ?? 0x808080;

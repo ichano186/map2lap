@@ -7,7 +7,7 @@ import {EdgeBands, EdgeGrips} from "./EdgeBands";
 import {HeightBands, HeightLabels} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
 import type {Ribbon} from "./road";
-import {ObjectRing, Footprints, ObjectWheel, SelectFrame} from "./objects/ObjectMarks";
+import {ObjectRing, ObjectWheel, SelectFrame} from "./objects/ObjectMarks";
 import {BrushMarks, BrushRing, PaintedAreas} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {NORMAL_SPEED} from "../editor/scene/controls";
@@ -103,9 +103,9 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <path d="M-7 0H7 M0 -7V7" transform={"translate("+tx+" "+ty+")"} className={styles.origin}/>
       <g transform={"translate("+tx+" "+ty+") scale("+zoom+")"}>
         {showHeights && heightScale && <HeightBands surface={surface} range={heightScale}/>}
-        <PaintedAreas areas={surface.paint}/>
-        <EdgeBands strips={model.strips}/>
-        <Footprints model={model} trail={points=>points.map(coords).join(" ")}/>
+        {/* Layout shows the road alone. What Design adds beside it shows there. */}
+        {model.design && <PaintedAreas areas={surface.paint}/>}
+        <EdgeBands strips={model.strips} dressed={model.design}/>
         {/* A tunnel lies under the other road and a bridge over it. */}
         {[-1,0,1].flatMap(level => road.sections.map((part,i) => Number(surface.parts[i].bridge)-Number(surface.parts[i].tunnel)===level &&
           <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]} index={i} active={i===section} zoom={zoom} width={plan.width}/>))}

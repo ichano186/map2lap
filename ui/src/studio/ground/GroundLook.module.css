@@ -1,0 +1,23 @@
+/* Fills the block below the view and never makes it higher: more textures than fit scroll. */
+.look { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr); gap: 18px; min-width: 0; min-height: 0; height: 100%; margin: 0; padding: 0; border: 0; }
+.look:disabled > * { opacity: .5; }
+/* The colour field is no form control, so being disabled does not stop it. */
+.look:disabled .colour { pointer-events: none; }
+.choose { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.choose .tiles { min-height: 0; overflow: auto; grid-template-columns: repeat(auto-fill,minmax(102px,1fr)); }
+.choose .tiles button:last-child:nth-child(odd) { grid-column: auto; }
+/* The field takes the height that hue, numbers and ready colours leave. */
+.colour { display: grid; grid-template-rows: minmax(0,1fr) auto auto auto; grid-template-columns: minmax(0,1fr); gap: 6px; min-height: 0; }
+.colour > :first-child:first-child { height: auto; margin: 0; }
+.colour > :first-child + input[type=range] { margin: 3px 0; }
+.colour > :nth-child(3) button { border: 0; background: transparent; }
+.colour > :last-child:last-child { margin: 2px 0 0; gap: 5px; justify-items: center; }
+.colour > :last-child:last-child button { width: 100%; max-width: 18px; padding: 0; }
+@container (max-width: 860px) {
+  .look { grid-template-columns: minmax(0,1fr) minmax(168px,1.3fr); gap: 14px; }
+  .choose > :last-child { grid-template-columns: minmax(0,1fr) auto; gap: 4px; }
+  .choose > :last-child button { min-width: 0; padding-inline: 6px; font-size: 12px; }
+  .choose > :last-child svg { display: none; }
+  .colour > :nth-child(3) { gap: 2px; }
+  .colour > :nth-child(3) input { padding-inline: 0; font-size: 11px; }
+}

@@ -35,7 +35,7 @@ export function historyKey(event: KeyboardEvent) {
 }
 
 export type Selection = {point: number} | {section: number; t: number} | {level: Level} | {stroke: number} | {lane: PitEnd; piece: number} | {objects: number[]} | null;
-export type Tool = "select" | "move" | "points" | "freehand" | "start" | "pan" | "cut" | "brush" | "insert" | "transform" | "copy" | "remove" | "group" | "texture" | "sculpt";
+export type Tool = "select" | "move" | "points" | "freehand" | "start" | "pan" | "cut" | "brush" | "insert" | "copy" | "remove" | "group" | "texture" | "sculpt";
 /** An empty plan starts with its start straight. An existing road is only changed on purpose. */
 const restingTool = (plan: Layout): Tool => plan.nodes.length ? "select" : "start";
 export const metres = (length: number) => length < 1000 ? Math.round(length)+" m" : (length/1000).toFixed(2)+" km";
@@ -206,7 +206,7 @@ export function useStudio(active: boolean,controls:Controls) {
 
   const brush = useBrush("runoff",{plan,road,change,selected:stroke,select:index=>select(index===null ? null : {stroke:index}),
     full:()=>notice("Brush limit reached","Delete some painted ground first.")});
-  const objects = useObjects({plan,tool,selection,select,setTool,change,notice});
+  const objects = useObjects({plan,saved:timeline.saved,tool,selection,select,setTool,change,notice});
   const ground = useGround({plan,change,full:message=>notice("Brush limit reached",message)});
   const sculpt = useSculpt({plan,change,possible:!land && terrain.form!=="space",full:()=>notice("Brush limit reached","The shaped land is too large. Shape a smaller part of it.")});
   const clearSelection = () => { select(null); setCursor(null); };

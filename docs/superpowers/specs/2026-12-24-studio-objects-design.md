@@ -53,7 +53,7 @@ without a selection.
 
 All five tools work in both views from the first step, with the same keys. 2D already draws terrain and models from above on the same canvas
 (`StudioPreview` with `planCamera`), below the SVG that takes the clicks. A click there asks for the object under the pointer from above. Raise works
-through the wheel and its field, though its effect only shows in 3D. While the terrain is switched off, the author's objects show as outlines in both views.
+through the wheel and its field, though its effect only shows in 3D. While the terrain is switched off, the author's objects are not drawn.
 
 ### Controls, taken from the Editor
 

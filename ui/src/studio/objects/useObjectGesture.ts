@@ -59,11 +59,10 @@ export function useObjectGesture(model: Studio, space: Space) {
     const hit = objects.objectAt(e, tool === "remove"), more = !!(e.ctrlKey || e.metaKey);
     if (tool === "copy") return hit ? {do: "source", id: hit.id} : {do: "none"};
     if (tool === "remove") return hit ? {do: "remove", id: hit.id} : {do: "none"};
-    if (tool === "transform") {
-      const from = hit && space.world(e, hit.h);
-      if (!hit || !from) return null;
-      const ids = objects.selected.includes(hit.id) ? objects.selected : more ? [...objects.selected, hit.id] : [hit.id], foot = objects.placeOf(hit.id);
-      if (!foot) return null;
+    // In the hand by itself: a drag moves an object, and beside one it draws a rectangle.
+    const from = hit && space.world(e, hit.h), foot = hit && objects.placeOf(hit.id);
+    if (hit && from && foot) {
+      const ids = objects.selected.includes(hit.id) ? objects.selected : more ? [...objects.selected, hit.id] : [hit.id];
       return {do: "drag", id: hit.id, more, ids, from, h: hit.h, lift: level(foot), plan};
     }
     return hit ? {do: "pick", id: hit.id, more} : {do: "frame", a: {clientX: e.clientX, clientY: e.clientY}, more, otherwise};
