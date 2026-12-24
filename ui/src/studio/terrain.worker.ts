@@ -5,19 +5,25 @@ import {reflectionLights} from "./glints";
 import type {TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {openedGround} from "./import/placing";
-import type {Surroundings} from "./import/surroundings";
+import type {Floor,Surroundings} from "./import/surroundings";
 import {placedDesign, previewCapacity, sceneryPreview, type Ground} from "./scenery";
-import {previewLayers} from "./sceneryBatches";
+import {packScenery,previewLayers,shadowField} from "./sceneryBatches";
 import {modelParts,type Kit,type ModelBank,type Part} from "./model";
 import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
 import {panorama} from "./terrainPalette";
 import type {RoadTile,TerrainSkin} from "./terrainSkin";
 import {workerKit,type StudioPacks} from "./workerKit";
+import type {OwnObjects} from "../editor/scene/studioObjects";
+import {admit,guestKey,type Guest} from "./objects/glbModel";
+import type {Objects} from "./objects/objects";
+import {objectPlacer} from "./objects/place";
 
 const library=workerKit<Kit>();
 
 /** opened: the land of an installed track, when it changed. on: whether the drawing lies on one. */
 export interface TerrainJob {on?:boolean; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign}
+/** The author's objects. guests: their models, once each. turn: counts the requests. floor: the land of an opened track below them, when it changed. */
+export interface ObjectJob {objects:Objects|undefined; guests:Guest[]; turn:number; floor?:Floor}
 export type TerrainMesh = Omit<Ground,"verges"|"opened"> & {verges?:Shell[]};
 export type TerrainResult = TerrainMesh & ReturnType<typeof previewLayers> & {
   sources:{layer?:DesignLayer;lights:number[][]}[];
@@ -30,6 +36,48 @@ let cached:{key:string;mesh:Ground;preview:ReturnType<typeof sceneryPreview>}|un
 const sentModels=new Set<string>(),sentSheets=new Set<string>();
 let world:FastDesign["world"]|undefined;
 let fixedLights:number[][]=[];
+let own:Pick<ObjectJob,"objects"|"turn">|undefined, floor:Floor|undefined, placer:{mesh:Ground;place:ReturnType<typeof objectPlacer>}|undefined;
+const sentOwn=new Set<string>(), sentPictures=new Set<string>();
+
+/** Stand the author's objects on the finished land. They have models and pictures of their own, which outlive a change of the design. */
+async function placeOwn() {
+  if (!own || !cached) return;
+  const kit=await library(), {mesh}=cached, objects=own.objects ?? {models:[],rows:[]};
+  if (placer?.mesh!==mesh) placer={mesh,place:objectPlacer(sites!,mesh,kit.models,land && floor)};
+  const {items,poses,hidden}=placer.place(objects), packet=packScenery(items,kit.models), names=objects.models.map(m=>guestKey(m.id));
+  const shade=land ? undefined : shadowField(items,sites!.bounds).pixels, models:ModelBank={}, shapes:OwnObjects["shapes"]={}, scans:OwnObjects["scans"]={}, needed=new Set<string>();
+  const ids=Int32Array.from(objects.rows,r=>r[0]), transfer:Transferable[]=[ids.buffer,poses.buffer,hidden.buffer,...packet.batches.map(b=>b.matrices.buffer)];
+  if (shade) transfer.push(shade.buffer);
+  for (const key of new Set([...names,...packet.batches.map(b=>b.key)])) if (!sentOwn.has(key)) {
+    const parts=modelParts(kit,key,"preview");
+    for (const {position,normal,uv,indices,material:{texture}} of parts) {
+      if (texture && !sentPictures.has(texture)) needed.add(texture);
+      transfer.push(position.buffer,normal.buffer,uv.buffer,indices.buffer);
+    }
+    models[key]={parts};
+    if (key) { const {size,middle,bottom}=kit.models[key]; shapes[key]={size,middle,bottom}; }
+    sentOwn.add(key);
+  }
+  await Promise.all([...needed].map(async name=>{
+    scans[name]=await createImageBitmap(kit.sheets[name],{premultiplyAlpha:"none"});
+    transfer.push(scans[name]);
+    sentPictures.add(name);
+  }));
+  self.postMessage({own:{turn:own.turn,ids,keys:objects.rows.map(r=>r[1]),names,poses,hidden,packet,shade,models,shapes,scans} satisfies OwnObjects},{transfer});
+}
+
+async function furnish({objects,guests,turn,floor:below}:ObjectJob) {
+  const kit=await library();
+  if (below) { floor=below; placer=undefined; }
+  for (const guest of guests) {
+    // A model that cannot be read stands there as a box, like one that is gone.
+    try { await admit(kit,guest); } catch { await admit(kit,{...guest,glb:undefined}); }
+    sentOwn.delete(guestKey(guest.id));
+    placer=undefined;
+  }
+  own={objects,turn};
+  await placeOwn();
+}
 
 async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob) {
   const kit=await library();
@@ -131,9 +179,12 @@ async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob)
   delete shaped.opened;
   const drawn:typeof shaped=land ? {...shaped,positions:new Float32Array(),distances:new Float32Array(),triangles:none,verges:[]} : shaped;
   self.postMessage({...drawn,streets,verges,packet,shadows,layers,models,reset,skin,road,sky,lane,scans,shells,sources} satisfies TerrainResult,{transfer});
+  if (previous!==cached) await placeOwn();
 }
 
-self.onmessage=({data}:MessageEvent<TerrainJob|StudioPacks>)=>{
+let last:Promise<unknown>=Promise.resolve();
+self.onmessage=({data}:MessageEvent<TerrainJob|ObjectJob|StudioPacks>)=>{
   if ("models" in data) { library(data); return; }
-  generate(data).catch(()=>self.postMessage(null));
+  // One after the other: the objects stand on the land that was asked for before them.
+  last=last.then(()=>"guests" in data ? furnish(data) : generate(data)).catch(()=>self.postMessage(null));
 };

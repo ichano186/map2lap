@@ -4,7 +4,9 @@ import {OptionSwitch} from "../components/OptionSwitch";
 import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import {useStored} from "../hooks/useStored";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
-import type {ExportJob, ExportMessage} from "./export.worker";
+import {fetchGuests} from "./objects/modelStore";
+import type {Guest} from "./objects/glbModel";
+import type {ExportJob, ExportMessage, GuestJob} from "./export.worker";
 import {slug} from "./export/archive";
 import {pitOf} from "./startPit";
 import {blenderFile} from "./import/blenderFile";
@@ -35,7 +37,7 @@ async function install(file:Blob,name:string,onInstalled:()=>void) {
 }
 
 function useExport(onInstalled:()=>void) {
-  const running=useRef<Worker|null>(null);
+  const running=useRef<Pick<Worker,"terminate">|null>(null);
   const [busy,setBusy]=useState(false);
   useEffect(()=>()=>{ running.current?.terminate(); toasts.remove(id); },[]);
   function stop() {
@@ -81,9 +83,15 @@ function useExport(onInstalled:()=>void) {
       fail(error instanceof Error && !(error instanceof TypeError) ? error.message : "The installed track changed or could not be read. Open it again from My tracks.");
     } finally { shop.close(); }
   }
-  function start(job:ExportJob,direct:boolean) {
+  async function start(job:ExportJob,direct:boolean) {
     setBusy(true);
     progress("Preparing "+(job.plan.name.trim() || "Untitled track"),null);
+    let guests:Guest[], stopped=false;
+    // Until the worker runs, Cancel only has to end the wait.
+    running.current={terminate:()=>{ stopped=true; }};
+    try { guests=await fetchGuests(job.plan.objects); }
+    catch { if (!stopped) fail("The object library could not be read. Check that Map2Lap is still running and try again."); return; }
+    if (stopped) return;
     try {
       const worker=studioWorker("export",typeof STUDIO_EXPORT_WORKER==="undefined" ? undefined : STUDIO_EXPORT_WORKER);
       running.current=worker;
@@ -96,6 +104,7 @@ function useExport(onInstalled:()=>void) {
         running.current=null;
         await deliver(data.file,data.name,direct,data.count);
       };
+      if (guests.length) worker.postMessage({guests} satisfies GuestJob);
       worker.postMessage(job);
     } catch { fail("Could not start the export worker. Reload Track Studio and try again."); }
   }

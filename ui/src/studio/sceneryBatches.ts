@@ -11,8 +11,9 @@ const SHADE_LIMIT=190;
 export function shadeMap(items:Placement[],pixels:Uint8Array,{x0,z0,x1,z1}:Bounds,width=Math.sqrt(pixels.length)) {
   const height=pixels.length/width,sx=width/(x1-x0),sz=height/(z1-z0);
   pixels.fill(0);
-  for (const {x,z,shade:r} of items) {
+  for (const {shade:r,shadeAt,...p} of items) {
     if (!r) continue;
+    const [x,z]=shadeAt ?? [p.x,p.z];
     const cx=(x-x0+r*.19)*sx,cz=(z-z0+r*.13)*sz;
     const rx=Math.max(1,r*sx*1.35),rz=Math.max(1,r*sz*1.24);
     const coverage=Math.min(1,r*r*sx*sz);
@@ -94,11 +95,12 @@ function write(m:Float32Array,k:number,p:Placement,base:boolean,bank:ModelSizes)
   const [width,,depth]=bank[p.key].size;
   const w=base ? width*scale*.92 : scale*stretch;
   const y=base ? foundation : scale,d=base ? depth*scale*.92 : scale;
+  const [a,,b]=base && bank[p.key].middle || [0,0,0];
   const c=Math.cos(yaw),s=Math.sin(yaw),u=Math.cos(tilt),v=Math.sin(tilt);
   m[k]=c*u*w; m[k+1]=v*w; m[k+2]=-s*u*w;
   m[k+4]=-c*v*y; m[k+5]=u*y; m[k+6]=s*v*y;
   m[k+8]=s*d; m[k+10]=c*d;
-  m[k+12]=x; m[k+13]=h-(base ? foundation/2 : 0); m[k+14]=z; m[k+15]=1;
+  m[k+12]=x+(c*a+s*b)*scale; m[k+13]=h-(base ? foundation/2 : 0); m[k+14]=z+(c*b-s*a)*scale; m[k+15]=1;
 }
 
 function batch(key:string,groups:Map<string,Placement[]>,bank:ModelSizes):InstanceBatch {

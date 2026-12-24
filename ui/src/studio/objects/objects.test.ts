@@ -1,0 +1,56 @@
+import {expect, test} from "bun:test";
+import {add, blank, type Layout} from "../layout";
+import {decode, validate} from "../project";
+import {addObjects, changeObjects, MAX_OBJECTS, poseOf, removeObjects, type ObjectRow, type Pose} from "./objects";
+
+const house = {id: "a".repeat(64), name: "House"}, tree = {id: "b".repeat(64), name: "Tree"};
+const road = () => add(blank(), [{x: 0, y: 0}, {x: 400, y: 0}]);
+const at = (x: number, y: number, more: Partial<Pose> = {}): Pose => ({x, y, turn: 0, raise: 0, scale: 1, ...more});
+const some = () => addObjects(addObjects(road(), house, [at(10, 20), at(30, 40)])!, tree, [at(50, 60, {turn: 90})])!;
+
+test("placed objects get numbers of their own and share the entry of their model", () => {
+  const plan = addObjects(some(), house, [at(1, 2)])!, {models, rows} = plan.objects!;
+  expect(models).toEqual([house, tree]);
+  expect(rows.map(r => r[1])).toEqual([0, 0, 1, 0]);
+  const ids = [...plan.nodes.map(n => n.id), ...rows.map(r => r[0])];
+  expect(new Set(ids).size).toBe(ids.length);
+  expect(Math.max(...ids)).toBeLessThan(plan.nextId);
+  expect(poseOf(rows[2])).toEqual(at(50, 60, {turn: 90}));
+});
+
+test("only the chosen objects change, within what an object can have", () => {
+  const plan = some(), [first] = plan.objects!.rows[0], change = (to: Partial<Pose>) => poseOf(changeObjects(plan, new Set([first]), p => ({...p, ...to})).objects!.rows[0]);
+  const moved = changeObjects(plan, new Set([first]), p => ({...p, x: p.x+1.23456, turn: p.turn+190}));
+  expect(poseOf(moved.objects!.rows[0])).toEqual(at(11.235, 20, {turn: -170}));
+  expect(moved.objects!.rows.slice(1)).toEqual(plan.objects!.rows.slice(1));
+  expect(change({raise: 500}).raise).toBe(100);
+  expect(change({raise: -500}).raise).toBe(-100);
+  expect(change({scale: 0}).scale).toBe(.1);
+  expect(change({scale: 99}).scale).toBe(10);
+  expect(plan).toEqual(some());
+});
+
+test("deleting drops models that nothing uses, and the whole list with the last object", () => {
+  const plan = some(), ids = plan.objects!.rows.map(r => r[0]), left = removeObjects(plan, new Set(ids.slice(0, 2)));
+  expect(left.objects!.models).toEqual([tree]);
+  expect(left.objects!.rows.map(r => r[1])).toEqual([0]);
+  expect("objects" in removeObjects(plan, new Set(ids))).toBe(false);
+});
+
+test("a layout takes a limited number of objects", () => {
+  const many = (n: number) => Array.from({length: n}, (_, i) => at(i, 0)), full = addObjects(road(), house, many(MAX_OBJECTS))!;
+  expect(full.objects!.rows).toHaveLength(MAX_OBJECTS);
+  expect(validate(full)).toBe(full);
+  expect(addObjects(full, house, many(1))).toBeNull();
+});
+
+test("a layout file keeps its objects, and a damaged list is refused", () => {
+  const plan = some(), {rows, models} = plan.objects!;
+  expect(decode(JSON.stringify(plan))).toEqual(plan);
+  expect(decode(JSON.stringify(road()))).toEqual(road());
+  const row = (k: number, v: unknown) => [...rows.slice(0, 2), rows[2].map((old, i) => i === k ? v : old)] as ObjectRow[];
+  const broken: unknown[] = [null, [], {models, rows: "x"}, {models, rows: []}, {models: [{id: "xyz", name: "House"}, tree], rows}, {models: [{id: house.id}, tree], rows},
+    {models: [house, house], rows}, {models, rows: [...rows, rows[0]]}, ...[[0, plan.nextId], [0, .5], [0, plan.nodes[0].id], [1, 2], [1, -1], [2, null], [3, 1e9], [4, 181], [5, 101], [6, 0], [6, 11]]
+      .map(([k, v]) => ({models, rows: row(k!, v)})), {models, rows: [[...rows[0], 1]]}];
+  for (const objects of broken) expect(() => validate({...plan, objects} as Layout), JSON.stringify(objects)?.slice(-160)).toThrow();
+});

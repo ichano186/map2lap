@@ -15,7 +15,8 @@ import {paintShop} from "../../studio/import/paints";
 import {paintsOf} from "../../studio/import/shells";
 import {studioMaterials} from "./studioMaterials";
 import {proceed,type Slices} from "../../studio/import/slices";
-import type {Surroundings} from "../../studio/import/surroundings";
+import type {Floor,Surroundings} from "../../studio/import/surroundings";
+import type {ObjectRow} from "../../studio/objects/objects";
 import {studioShells} from "./studioShells";
 import {makeTexture} from "./texture";
 import {TrackTextures} from "./trackTextures";
@@ -209,6 +210,8 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
   let work:Slices<unknown>|null=null, waiting:{course:Course; then:()=>void}|null=null, pause:number|undefined;
   /** What a design asks about the land. Its answer waits for the last edit. */
   let asked:{width:number; then:(land:Surroundings)=>void}|null=null;
+  /** What the author's objects ask about it, in the same way. */
+  let below:{rows:readonly ObjectRow[]; then:(land:Floor)=>void}|null=null;
   /** Do some work in slices, then the next that waits. */
   function run<T>(slices:Slices<T>,then:(value:T)=>void) {
     work=slices;
@@ -238,6 +241,10 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
       const {width,then}=asked;
       asked=null;
       run(track.surveying(width),then);
+    } else if (below) {
+      const {rows,then}=below;
+      below=null;
+      run(track.flooring(rows),then);
     }
   }
   function show(moved:Set<ImportedMesh>|null) {
@@ -280,6 +287,11 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
     },
     survey(width:number,then:(land:Surroundings)=>void) {
       asked={width,then};
+      if (!work) begin();
+    },
+    /** The land below the author's objects, after the last edit. */
+    floor(rows:readonly ObjectRow[],then:(land:Floor)=>void) {
+      below={rows,then};
       if (!work) begin();
     },
     /** Before each picture: what is drawn from eye, and the shadows for camera at a height over the ground in metres. */

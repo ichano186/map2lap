@@ -7,6 +7,7 @@ export interface ModelSize {
   size: [number,number,number];
   bottom: number;
   origin?: [number,number,number];
+  middle?: number[]; // centre of its box, where that is not above the foot
 }
 export type ModelSizes=Record<string,ModelSize>;
 export interface Layer {

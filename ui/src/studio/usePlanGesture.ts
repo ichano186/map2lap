@@ -8,6 +8,7 @@ import type {Side} from "./edges";
 import {edgeShoulder, edgeWidth, setEdgeWidth, setShoulder} from "./roadEdges";
 import {useBrushGesture, type BrushPress} from "./brush/useBrushGesture";
 import {addVia, bendWay, closeCircuit, drawPit, dropVia, movePit, onWay, pitOf, type PitEnd, type PitPart, type PitShape} from "./startPit";
+import {useObjectGesture, type ObjectPress} from "./objects/useObjectGesture";
 import type {Studio, Tool} from "./useStudio";
 
 type Place = {clientX: number; clientY: number};
@@ -26,6 +27,7 @@ type Action =
   | {kind:"bend" | "move"; index: number; t: number; linked: boolean; part: Section}
   | {kind:"edge"; index: number; side: Side; line: "shoulder" | "runoff"; part: Section}
   | {kind:"brush"; press: BrushPress}
+  | {kind:"object"; press: ObjectPress}
   | {kind:"handle"; index: number; side: "out" | "in"; linked: boolean; part: Section};
 // The height of the level plane that the pointer moves on. The plan ignores it.
 type Gesture = Action & {id: number; plan: Layout; start: Vec; screen: Vec; h: number; moved: boolean};
@@ -39,6 +41,7 @@ export interface Space {
   plan?: {camera: Camera; move: (v: Camera) => void}; // a drag of the ground moves the drawing
   land?: (e: Place) => Vec & {h: number} | null | undefined; // the terrain under the pointer, null beside it and undefined without one
   ground?: (e: Place) => Vec | null; // finished land under the pointer, where new road is drawn onto it
+  level?: (p: Vec) => number | null; // height of the terrain at a place
   station?: (e: Place) => number | null; // the road under the pointer, where it is no SVG of its own
   rim?: (e: Place, index: number, side: Side) => number; // height of the strip under the pointer
 }
@@ -85,7 +88,7 @@ function reshape(g: Gesture, delta: Vec) {
 export function usePlanGesture(model: Studio, space: Space) {
   const current = useRef<Gesture | null>(null);
   const [ink, setInk] = useState<{stroke: Vec[]; zoom: number; plan?: Layout} | null>(null);
-  const {plan,road,elevation,tool,select,change,setCursor,design} = model, painter = useBrushGesture(model,space);
+  const {plan,road,elevation,tool,select,change,setCursor,design} = model, painter = useBrushGesture(model,space), objects = useObjectGesture(model,space);
   /** The road under the pointer as a section and the place on it. */
   const onRoad = (e: PlanEvent | MouseEvent) => {
     const {section,node,handle,edge} = (e.target as SVGElement).dataset;
@@ -116,7 +119,10 @@ export function usePlanGesture(model: Studio, space: Space) {
       const {pull} = (e.target as SVGElement).dataset;
       const press = pull ? painter.pull(e,pull as "from" | "to" | "rim") : tool === "brush" ? painter.press(e) : null;
       if (press) return {action:{kind:"brush",press},h:press.h};
-      const stroke = at || model.workspace !== "design" ? -1 : painter.tap(e), chosen: Tapped = stroke < 0 ? at : {stroke};
+      const tapped = (): Tapped => { const stroke = at || model.workspace !== "design" ? -1 : painter.tap(e); return stroke < 0 ? at : {stroke}; };
+      const held = objects.press(e,()=>pick(tapped()));
+      if (held) return {action:{kind:"object",press:held},h:0};
+      const chosen = tapped();
       return {action:view && !chosen ? {kind:"pan",origin:view.camera} : {kind:"tap",at:chosen},h};
     }
     const mark = pitted(e), lane = model.start?.pit, {pen} = model;
@@ -178,7 +184,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     if (!wanted) return false;
     const {action,h} = wanted, drawn = action.kind === "add" || action.kind === "start" || action.kind === "lane" && !space.plan && !onRoad(e) || action.kind === "sketch", start = drawn ? spot(e) : space.world(e,h);
     // Above the horizon there is only the camera to move.
-    if (!start && action.kind !== "tap") return false;
+    if (!start && action.kind !== "tap" && action.kind !== "object") return false;
     if (e.button === 1) e.preventDefault();
     if (action.kind === "point") select({point:action.index});
     if (action.kind === "bend" || action.kind === "move") select({section:action.index,t:action.t});
@@ -200,7 +206,8 @@ export function usePlanGesture(model: Studio, space: Space) {
     const g = current.current;
     if (!g) {
       // While the camera turns, the road only passes under the pointer.
-      if (e.buttons) return painter.hide();
+      if (e.buttons) { objects.hide(); return painter.hide(); }
+      if (design && objects.hovering) objects.hover(e);
       if (design && tool === "brush" && !(e.target as SVGElement).dataset.pull) painter.hover(e);
       else if (painter.ghost) painter.hide();
       const {node} = (e.target as SVGElement).dataset, hit = onRoad(e);
@@ -229,6 +236,7 @@ export function usePlanGesture(model: Studio, space: Space) {
         setInk(null);
       } else setInk({stroke:[...g.stroke],zoom:g.zoom});
     } else if (g.kind === "brush") painter.move(e,g.press,g.moved,finish);
+    else if (g.kind === "object") objects.move(e,g.press,g.moved,finish);
     else if (CLICKS.has(g.kind)) {
       if (!finish || g.moved) return;
       if (g.kind === "add" && change(model.onLand(add(g.plan,[g.start]),g.plan.nodes.length))) select({point:g.plan.nodes.length});
@@ -255,9 +263,10 @@ export function usePlanGesture(model: Studio, space: Space) {
     current.current = null;
     setInk(null);
     painter.hide();
+    objects.hide();
     model.cancel();
   };
-  const hide = useEffectEvent(painter.hide);
+  const hide = useEffectEvent(() => { painter.hide(); objects.hide(); });
   useEffect(() => {
     const interrupt = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -292,7 +301,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     setCursor(null);
   };
 
-  return {ink, ghost:painter.ghost, current, begin, events:{onPointerMove:(e:PlanEvent)=>update(e),
+  return {ink, ghost:painter.ghost, marks:objects.marks, current, begin, events:{onPointerMove:(e:PlanEvent)=>update(e),
     onPointerUp:(e:PlanEvent)=>update(e,true),onLostPointerCapture:abort,onPointerCancel:abort,
-    onDoubleClick:doubleClick,onContextMenu:contextMenu,onPointerLeave:()=>{ setCursor(null); if (!current.current) painter.hide(); }}};
+    onDoubleClick:doubleClick,onContextMenu:contextMenu,onPointerLeave:()=>{ setCursor(null); if (!current.current) { painter.hide(); objects.hide(); } }}};
 }

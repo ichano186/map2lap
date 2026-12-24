@@ -6,6 +6,7 @@ import type {Textures} from "../export/scene";
 import type {Paint} from "../model";
 import {distance, unit, minus, type Vec} from "../curves";
 import {isLap, trace, type Layout} from "../layout";
+import type {ObjectRow} from "../objects/objects";
 import {validate, WIDTH} from "../project";
 import {profile} from "../profile";
 import {ribbon, type Ribbon, type RoadGuide, type Row} from "../road";
@@ -33,7 +34,7 @@ import {FURNITURE, removingRoad, type Placed} from "./removal";
 import {layingRoad, pave, UNTOUCHED, type Bed, type Look} from "./roadbed";
 import {besideRoads, mappedRoads, structuresAlong, widthOf, widthsAlong, withStructures, type Beside, type MappedRoad, type Stretch} from "./roads";
 import {addShells, paintShells, paintsOf, roadShells} from "./shells";
-import {builtBoxes, roadBoxes, surveying, type Loose, type Surroundings} from "./surroundings";
+import {builtBoxes, flooring, floorSpots, roadBoxes, surveying, type Floor, type FloorSpots, type Loose, type Surroundings} from "./surroundings";
 import {worksOf, type Works} from "./works";
 import {carryModels, carryObjects, carryRows, carryTrees, rowPlaces, treePlaces, type Carry} from "./places";
 
@@ -266,6 +267,7 @@ export class ImportedTrack {
   /** The edited road with the places of the timing lines, as the design of the drawing sees it. */
   guide:RoadGuide={parts:[],length:0};
   private around:{width:number; land:Surroundings}|undefined;
+  private floored:{spots:FloorSpots; land:Floor}|undefined;
   /** Counts the edits. unseen: what changed for those that were not finished. */
   private turn=0;
   private unseen=new Set<ImportedMesh>();
@@ -472,12 +474,22 @@ export class ImportedTrack {
   /** The same in slices. */
   *surveying(width:number):Slices<Surroundings> {
     if (this.around?.width===width) return this.around.land;
-    const all=[...this.meshes,...this.covers].map(({source:{name,material},vertices,indices}):Part=>({name,material,vertices,indices})), out=[0,0,0];
+    const all=this.finished(), out=[0,0,0];
     const loose=this.loose.flatMap(({at:[x,y,z],r}):Loose[]=>this.gone(x,z) ? [] : [this.at(x,y,z,out) ? [x+out[0],z+out[2],r] : [x,z,r]]);
     const land=yield* surveying(all,roadBoxes(this.guide),width,this.objects,this.besides,loose);
     this.around={width,land};
     return land;
   }
+
+  /** The land below the author's objects, wherever they stand. The same object as long as it did not move and holds all of them. */
+  *flooring(rows:readonly ObjectRow[]):Slices<Floor> {
+    const spots=floorSpots(rows,this.floored?.spots);
+    if (this.floored?.spots!==spots) this.floored={spots,land:yield* flooring(this.finished(),spots)};
+    return this.floored.land;
+  }
+
+  /** All meshes of the edited track, those of the original first. */
+  private finished() { return [...this.meshes,...this.covers].map(({source:{name,material},vertices,indices}):Part=>({name,material,vertices,indices})); }
 
   private get besides() { return this.others ??= besideRoads(this.roads,this.frame.rows,ROW,this.find); }
 
@@ -573,7 +585,7 @@ export class ImportedTrack {
       }
     }
     this.unseen=new Set();
-    this.around=undefined;
+    this.around=this.floored=undefined;
     this.built={course,surface};
     return changed;
   }
@@ -738,10 +750,11 @@ export class ImportedTrack {
       : path==="data/map2lap_models/compiled.json" ? text=>carryModels(text,this.carry,anchorOf) : null;
   }
 
-  /** What the design of the drawing needs to know about the land, after follow. Null without one. */
+  /** What the design of the drawing and the author's objects need to know about the land, after follow. Null without both. */
   private dressing(plan:Layout):Dressing|null {
     const design=generatedTerrain(plan.fastDesign) ? undefined : plan.fastDesign, {width}=terrainFor(plan), {parts,length,paint,line,looks}=this.guide;
-    return design && this.lays ? {design,guide:{parts,length,paint,line,looks},width,opened:this.surroundings(width)} : null;
+    return (design || plan.objects) && this.lays ? {design,objects:plan.objects,guide:{parts,length,paint,line,looks},width,opened:this.surroundings(width),
+      floor:plan.objects && finish(this.flooring(plan.objects.rows))} : null;
   }
 
   private get signals() { return this.meshes.some(m=>SIGNAL.test(m.source.name)); }

@@ -50,6 +50,26 @@ export function shellWalls(meshes:Mesh[],material:Paint):Part[] {
   }));
 }
 
+/** Every face of a placed model at all its places, for cars from both sides. Pure. */
+function solidWalls({matrices:m,parts}:Mesh,material:Paint):Part[] {
+  const n=m!.length/16;
+  return parts.map(({position:p,normal:q,indices:t})=>{
+    const position=new Float32Array(n*p.length),normal=new Float32Array(n*p.length),indices=new Uint32Array(2*n*t.length);
+    for (let i=0;i<n;i++) {
+      const k=16*i,first=i*p.length;
+      for (let v=0;v<p.length;v+=3) for (let d=0;d<3;d++) {
+        position[first+v+d]=m![k+d]*p[v]+m![k+4+d]*p[v+1]+m![k+8+d]*p[v+2]+m![k+12+d];
+        normal[first+v+d]=m![k+d]*q[v]+m![k+4+d]*q[v+1]+m![k+8+d]*q[v+2];
+      }
+      for (let j=0;j<t.length;j+=3) {
+        const [a,b,c]=[t[j],t[j+1],t[j+2]].map(v=>v+first/3);
+        indices.set([a,b,c,a,c,b],2*(i*t.length+j));
+      }
+    }
+    return {position,normal,uv:new Float32Array(position.length/3*2),indices,material};
+  });
+}
+
 /** Everything along the road that is fitted to it, by the name that tells AC what a car feels there. Pure. */
 export const fittedMeshes=(meshes:readonly Mesh[]):Mesh[]=>meshes.filter(m=>m.collision!==undefined).map(({name,surface,parts})=>
   ({name:name.startsWith("KS_START_LIGHT_") ? name : (surface ? "1"+surface.toUpperCase()+"_studio_edge_" : "nocol_")+name,parts}));
@@ -109,6 +129,7 @@ export function designWalls({meshes,guardKeys,guardLinks}:Pick<Scene,"meshes"|"g
   const walls=meshes.filter(m=>m.matrices && m.barrier && !guardKeys.has(m.name) && !(guardLinks.length && m.name.endsWith("_cap")))
     .flatMap(model=>barriers(model,material).parts);
   if (guardLinks.length) walls.push(guardWalls(guardLinks,material));
+  walls.push(...meshes.filter(m=>m.solid).flatMap(m=>solidWalls(m,material)));
   return [...walls,...shellWalls(meshes,material)];
 }
 

@@ -7,6 +7,7 @@ import type {DesignLayer} from "./fastDesign";
 import {EdgeGrips} from "./EdgeBands";
 import {PreviewHeights} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
+import {DeleteRing, Footprints, SelectFrame} from "./objects/ObjectMarks";
 import {BrushMarks} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {useCameraKeys} from "./useCameraKeys";
@@ -22,6 +23,10 @@ const hints: Partial<Record<Tool,string>> = {
   freehand:"Drag to sketch the road · "+camera,
   cut:"Click the road to cut it · "+camera,
   brush:"Drag to paint · "+camera,
+  insert:"Click the ground to place it · "+camera,
+  transform:"Drag an object to move it · "+camera,
+  copy:"Click an object, then where to place its copy · "+camera,
+  remove:"Click an object to delete it · "+camera,
 };
 
 /** Screen position of a place at a height, or null behind the camera and far outside the view. Pure. */
@@ -58,6 +63,7 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
     ground:finished ? e=>scene.current?.land(e) ?? null : undefined,
     station:e=>scene.current?.station(e) ?? null,
     land:e=>design ? scene.current?.land(e) : undefined,
+    level:p=>scene.current?.landHeight(p) ?? null,
     rim:(e,i,side)=>{
       // Pull at the height of the strip, not of the ground far behind it.
       const at = pixel(e,canvas.current!);
@@ -79,6 +85,7 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
   return <div className={styles.tools} data-tool={tool} onPointerDownCapture={begin} {...gestures.events}>
     {children}
     {on && !design && <svg className={styles.marks} data-testid="studio-marks">
+      <Footprints model={model} trail={points=>text(points.map(p=>shown(p,height(p))))}/>
       {gripping(tool) && <EdgeGrips strips={own} width={12} trail={points=>text(points.map(p=>shown(p,p.h)))}/>}
       {gestures.ink && <Sketch plan={gestures.ink.plan ?? plan} ink={gestures.ink} smoothing={model.smoothing} view={view}/>}
       {model.start && <StartMarks shape={model.start} pen={model.pen} lane={model.lane} view={view} named={!model.closed}/>}
@@ -89,7 +96,9 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
     {on && design && <svg className={styles.marks}>
       <BrushMarks land={p=>scene.current?.landHeight(p) ?? null} surface={model.surface} brush={model.brush} ghost={gestures.ghost} trail={points=>text(points.map(p=>shown(p,p.h)))}
         pin={p=>{ const at = shown(p,p.h); return at ? "translate("+at.x.toFixed(1)+" "+at.y.toFixed(1)+")" : undefined; }}/>
+      <DeleteRing ring={gestures.marks.ring} trail={points=>text(points.map(p=>shown(p,p.h)))}/>
     </svg>}
+    <SelectFrame frame={gestures.marks.frame}/>
   </div>;
 }
 
@@ -99,12 +108,12 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   const [screen,setScreen] = useState<ProjectedHeights|null>(null);
   const {surface,section,road,elevation,heightScale,showHeights,showGrid,terrain,showTerrain,strips,tool} = model;
   const design=model.plan.fastDesign,memoryGb=model.controls.memoryGb;
-  const inPlan = !!planCamera;
+  const inPlan = !!planCamera, {objects} = model, own = objects.shown;
   useCameraKeys(model.active && !inPlan,(held,seconds)=>scene.current?.fly(held,seconds));
   const cursor = model.location ?? model.pointStation;
   // PlanView mounts a fresh view per opened track. The limit counts from when it opens.
   const track=model.imported, limit=useRef(memoryGb);
-  const speeds=useEffectEvent(()=>model.controls);
+  const speeds=useEffectEvent(()=>model.controls), attach=useEffectEvent(objects.attach);
   useEffect(()=>{
     const view = studioPreview(ref.current!,
       // In the same picture as the scene. A step later the marks would swim over the road while the camera turns.
@@ -112,8 +121,9 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
       ()=>notice("Terrain unavailable","Reopen the terrain preview to try again."),
       track ? {track,memoryGb:limit.current,failed:message=>notice("Part of the track is not shown",message)} : undefined);
     scene.current = view;
+    attach(view);
     view.controls(speeds());
-    return () => { view.dispose(); scene.current=null; };
+    return () => { view.dispose(); scene.current=null; attach(null); };
   },[track]);
   useEffect(()=>{ scene.current?.controls(model.controls); },[model.controls]);
   useEffect(()=>{ scene.current?.rename(model.plan.name); },[model.plan.name]);
@@ -122,6 +132,9 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   const shaped=showTerrain && !model.land;
   useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design); },
     [track,surface,terrain,shaped,memoryGb,design]);
+  const placed=useEffectEvent(objects.placed);
+  useEffect(()=>{ scene.current?.objects(own,(hidden,missing)=>placed(hidden,missing)); },[track,own]);
+  useEffect(()=>{ scene.current?.outline(objects.selected,objects.doomed); },[track,objects.selected,objects.doomed]);
   useEffect(()=>{ scene.current?.landed(showTerrain); },[track,showTerrain]);
   useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);
   useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid,track]);
@@ -129,8 +142,10 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   // Finished geometry moves with the road's own shape, a landform, and what a design cuts into the land. Its density or variation does not.
   const cuts=!!fastDesign?.roadside && [fastDesign.world,looks?.gate,looks?.pit,...["pits","gates","tunnels"].filter(l=>fastDesign.hidden?.includes(l as DesignLayer))].join();
   const follow=useEffectEvent(()=>{ if (track) scene.current?.follow({plan,road,elevation}); });
+  const dressed=!!design || !!own;
   useEffect(()=>{ follow(); },[track,nodes,levels,closed,surface,plan.terrain,cuts]);
-  useEffect(()=>{ if (track) scene.current?.dress(design ? {settings:terrain,memoryGb,design} : null); },[track,terrain,memoryGb,design]);
+  useEffect(()=>{ if (track) scene.current?.dress(dressed ? {settings:terrain,memoryGb,design} : null); },[track,terrain,memoryGb,design,dressed]);
+  // Objects stand on the land of an opened track without a design as well.
   const night=model.night && !inPlan && showTerrain && !!(design || model.land);
   useEffect(()=>{ scene.current?.night(night); },[night]);
   useEffect(()=>{

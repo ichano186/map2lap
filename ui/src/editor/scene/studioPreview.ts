@@ -18,6 +18,7 @@ import {studioCamera} from "./studioCamera";
 import {studioImport} from "./studioImport";
 import {studioRoadLights} from "./studioRoadLights";
 import {reflectionLights} from "../../studio/glints";
+import type {Objects} from "../../studio/objects/objects";
 import type {ImportedTrack} from "../../studio/import/track";
 import type {Course} from "../../studio/import/deform";
 
@@ -505,6 +506,15 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     ray.setFromCamera(new THREE.Vector2((e.clientX-rect.left)*2/rect.width-1,1-(e.clientY-rect.top)*2/rect.height),camera);
     return ray;
   };
+  /** The author's objects, kept for when the terrain is shown again. */
+  let own:{objects:Objects|undefined; placed:(hidden:ReadonlySet<number>,missing:string[])=>void}|null=null;
+  let outlined:[ids:readonly number[],doomed:readonly number[]]=[[],[]];
+  /** The line of sight through a pixel of either view. */
+  const sight=(e:{clientX:number;clientY:number})=>{
+    if (!plan) return aim(e).ray;
+    const rect=canvas.getBoundingClientRect(), {x,y,zoom}=plan;
+    return new THREE.Ray(new THREE.Vector3(x+(e.clientX-rect.left-rect.width/2)/zoom,20000,y+(e.clientY-rect.top-rect.height/2)/zoom),new THREE.Vector3(0,-1,0));
+  };
   const observer = new ResizeObserver(resize);
   observer.observe(canvas);
   const manual=()=>{ autoFit=false; };
@@ -581,9 +591,15 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     render();
   };
   /** The design on an opened track. It is placed on the land as the last edit left it. */
-  let dress:{settings:TerrainOptions; memoryGb:number; design:FastDesign}|null=null;
+  let dress:{settings:TerrainOptions; memoryGb:number; design?:FastDesign}|null=null;
   const clothe=()=>{
     if (dress && opened?.track.guide.parts.length) built!.survey(dress.settings.width,around=>{ if (dress) terrain(opened.track.guide,dress.settings,dress.memoryGb,dress.design,around); });
+  };
+  /** Show the author's objects. On an opened track they stand on its land, which has to be read below them. */
+  const stand=()=>{
+    if (!own || !land) return;
+    if (built) built.floor(own.objects?.rows ?? [],floor=>{ if (own) land?.objects(own.objects,own.placed,floor); });
+    else land.objects(own.objects,own.placed);
   };
   function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings) {
     if (!settings) {
@@ -605,6 +621,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       land.night(dark);
       land.rename(title);
       land.plan(!!plan);
+      stand();
+      land.own.outline(...outlined);
       lay();
       // A slope-dependent offset pushes asphalt behind its bed at overview zoom.
       // Keep only the single depth unit needed for the white edge lines.
@@ -638,7 +656,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     },
     terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign)=>terrain(surface,settings,memoryGb,design),
     /** Bring an opened track to the edited road, and what a design placed on its land with it. */
-    follow(course:Course) { built?.follow(course,clothe); },
+    follow(course:Course) { built?.follow(course,()=>{ clothe(); stand(); }); },
     /** Show the land of an opened track, or only the drawing and its grid. */
     landed(show:boolean) {
       if (!opened || show===landed) return;
@@ -650,6 +668,34 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     dress(next:typeof dress) {
       dress=next;
       if (next) clothe(); else if (opened) terrain({parts:[],length:0},null,0);
+    },
+    /** Show the objects that the author placed. placed: hears which of them are hidden and which models are gone. */
+    objects(objects:Objects|undefined,placed:(hidden:ReadonlySet<number>,missing:string[])=>void) {
+      own={objects,placed};
+      stand();
+    },
+    /** The object of the author under the pointer, with the height at which it is hit. */
+    objectAt(e:{clientX:number;clientY:number}) {
+      if (!land?.group.visible) return null;
+      const through=(dx:number,dy:number)=>{
+        const ray=sight({clientX:e.clientX+dx,clientY:e.clientY+dy}), below=seenAlong(ray);
+        // The foot of an object may stand a little in the ground.
+        return land!.own.at(ray,(below?.distance ?? Infinity)+.3);
+      };
+      let found=through(0,0);
+      // From afar an object is a few pixels small and full of gaps. Look around the pointer as well.
+      for (let i=0;i<8 && !found;i++) found=through(5*Math.cos(i*Math.PI/4),5*Math.sin(i*Math.PI/4));
+      return found;
+    },
+    /** The objects with their middle in the rectangle between two pixels. */
+    objectsIn(a:{clientX:number;clientY:number},b:{clientX:number;clientY:number}) {
+      const rect=canvas.getBoundingClientRect(), at=(e:typeof a)=>({x:(e.clientX-rect.left)*2/rect.width-1,y:1-(e.clientY-rect.top)*2/rect.height});
+      return land?.group.visible ? land.own.within(plan ? overhead : camera,at(a),at(b)) : [];
+    },
+    outline(ids:readonly number[],doomed:readonly number[]) {
+      outlined=[ids,doomed];
+      land?.own.outline(ids,doomed);
+      render();
     },
     /** Distance along the road under the pointer, or null beside it. */
     station(e:{clientX:number;clientY:number}) {

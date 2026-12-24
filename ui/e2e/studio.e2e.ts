@@ -1,3 +1,5 @@
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
 import type {Page} from "@playwright/test";
 import {button, centre, dragMouse, expect, openSettings, startDriving, test} from "./fixtures";
 import {worlds} from "../src/designCatalog";
@@ -2246,4 +2248,215 @@ test("Fast Design lets you revisit a scenery variation without losing roadside s
   await variation.press("Enter");
   await button(page,"Shuffle scenery").click();
   expect((await saved(page)).fastDesign).toEqual({...base,seed:1});
+});
+
+const objectsPanel = (page: Page) => page.getByRole("region",{name:"Objects",exact:true});
+const preview = (page: Page) => page.getByTestId("studio-preview").locator("canvas");
+/** The author's objects are on the ground and in the picture. */
+const placedObjects = (page: Page,count: number) => expect(preview(page)).toHaveAttribute("data-objects",String(count),{timeout:15000});
+type Rows = NonNullable<Layout["objects"]>["rows"];
+const rowsOf = async (page: Page): Promise<Rows> => (await saved(page)).objects?.rows ?? [];
+
+/** A straight road seen in the Design tab, and a place in the view as a share of its size. */
+async function designView(page: Page,view: "2D"|"3D") {
+  await open(page);
+  await click(page,.2,.35);
+  await click(page,.8,.35);
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  if (view==="2D") await button(page,"2D").click();
+  await expect(preview(page)).toHaveAttribute("data-terrain","ready",{timeout:20000});
+  const box = (await preview(page).boundingBox())!;
+  return (x: number,y: number) => ({x:Math.round(box.x+x*box.width),y:Math.round(box.y+y*box.height)});
+}
+/** Put one of the shipped models into the empty library of the test server. */
+async function stock(page: Page,name: string,collision = "none") {
+  const glb = readFileSync(join(import.meta.dirname,"../../assets/library/objects/0ac89b4b21853d518fef11af9ef00ae0fcdff3e8717ec9fa8b47d8af32def6b2/original/model.glb"));
+  const ready = await page.request.post("/api/library/model-imports?filename=rock.glb",{headers:{"Content-Type":"application/x-map2lap-glb"},data:glb});
+  await expect(ready).toBeOK();
+  await expect(await page.request.post("/api/library/models",{data:{token:(await ready.json()).token,filename:"rock.glb",name,category:"other",metres_per_unit:1,collision,
+    material_colours:"linear",material_lighting:"model",texture_side:1024,simplify_level:100}})).toBeOK();
+}
+async function choose(page: Page,name: string) {
+  await page.keyboard.press("q");
+  const library = page.getByRole("dialog",{name:"Models",exact:true});
+  await library.getByRole("searchbox",{name:"Search objects"}).fill(name);
+  await library.getByRole("button",{name:new RegExp(name)}).first().click({timeout:8000});
+  await library.getByRole("button",{name:"Place on ground"}).click();
+  await expect(library).toHaveCount(0);
+}
+const ROCK = "Rock Path Round Wide";
+
+for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turned, copied and deleted by hand in "+view,async ({page})=>{
+  test.setTimeout(90000);
+  await stock(page,ROCK);
+  const at = await designView(page,view), group = objectsPanel(page), metrics = (text: string) => expect(group).toContainText(text);
+  // Every tool is there from the start. What needs an object is off.
+  for (const name of ["Select","Insert","Transform","Copy","Delete"]) await expect(group.getByRole("button",{name,exact:true})).toBeVisible();
+  await expect(group.getByLabel("Object turn",{exact:true})).toBeDisabled();
+  await expect(group).toContainText("Finish your road first.");
+  await choose(page,ROCK);
+  await expect(group.getByRole("button",{name:"Insert",exact:true})).toHaveAttribute("aria-pressed","true");
+  await group.getByLabel("Object size",{exact:true}).fill("600");
+  await page.keyboard.press("Enter");
+  // A change of objects alone never plans the land or the scenery again.
+  await page.getByTestId("studio-preview").locator("canvas").evaluate(canvas=>new MutationObserver(()=>{ document.body.dataset.replanned = "true"; }).observe(canvas,{attributeFilter:["data-terrain"]}));
+  // Places on the land beside the road, which each view shows from its own side.
+  const flat = view==="2D", spot = (plan: [number,number],space: [number,number]) => at(...(flat ? plan : space));
+  const one = spot([.45,.45],[.45,.58]), two = spot([.6,.45],[.62,.66]);
+  await page.mouse.move(one.x,one.y);
+  await placedObjects(page,1);
+  expect(await rowsOf(page)).toEqual([]);
+  await page.mouse.click(one.x,one.y);
+  await page.mouse.click(two.x,two.y);
+  await expect.poll(async()=>(await rowsOf(page)).length).toBe(2);
+  const [first,second] = await rowsOf(page);
+  expect(first[6]).toBe(6);
+  await page.keyboard.press("Escape");
+  await placedObjects(page,2);
+  await metrics("2 objects");
+
+  // Select by a click, by Ctrl and by a rectangle.
+  await page.mouse.click(one.x,one.y);
+  await metrics("1 object selected");
+  await page.keyboard.down("Control");
+  await page.mouse.click(two.x,two.y);
+  await page.keyboard.up("Control");
+  await metrics("2 objects selected");
+  const empty = spot([.72,.5],[.72,.7]);
+  await page.mouse.click(empty.x,empty.y);
+  await expect(group).not.toContainText("selected");
+  await dragMouse(page,spot([.38,.4],[.38,.53]),spot([.53,.52],[.52,.64]));
+  await metrics("1 object selected");
+  expect(await rowsOf(page)).toEqual([first,second]);
+
+  // One drag and one turn of the wheel are one step each.
+  await page.keyboard.press("t");
+  const moved = spot([.38,.47],[.36,.56]);
+  await dragMouse(page,one,moved);
+  await expect.poll(async()=>(await rowsOf(page))[0]?.[2]).not.toBe(first[2]);
+  const dragged = await rowsOf(page);
+  expect(dragged[1]).toEqual(second);
+  await page.keyboard.down("Shift");
+  for (let i=0;i<3;i++) await page.mouse.wheel(0,-100);
+  await page.keyboard.up("Shift");
+  await expect.poll(async()=>(await rowsOf(page))[0][4]).toBe(15);
+  await expect(group.getByLabel("Object turn",{exact:true})).toHaveValue("15");
+  await page.keyboard.press("Control+z");
+  expect(await rowsOf(page)).toEqual(dragged);
+  await page.keyboard.press("Control+z");
+  expect(await rowsOf(page)).toEqual([first,second]);
+  await placedObjects(page,2);
+
+  // Esc drops a drag that has begun.
+  await page.mouse.move(two.x,two.y);
+  await page.mouse.down();
+  await page.mouse.move(two.x-40,two.y+20,{steps:4});
+  await page.keyboard.press("Escape");
+  await page.mouse.up();
+  expect(await rowsOf(page)).toEqual([first,second]);
+  await placedObjects(page,2);
+
+  await page.keyboard.press("c");
+  await page.mouse.click(two.x,two.y);
+  const third = spot([.25,.45],[.26,.52]);
+  await page.mouse.move(third.x,third.y);
+  await placedObjects(page,3);
+  await page.mouse.click(third.x,third.y);
+  await expect.poll(async()=>(await rowsOf(page)).length).toBe(3);
+  expect((await saved(page)).objects!.models).toHaveLength(1);
+  await page.keyboard.press("Escape");
+  await placedObjects(page,3);
+
+  // Undo of an object that is selected leaves nothing selected.
+  await page.mouse.click(third.x,third.y);
+  await metrics("1 object selected");
+  await page.keyboard.press("Control+z");
+  await placedObjects(page,2);
+  await expect(group).not.toContainText("selected");
+
+  await page.keyboard.press("x");
+  await expect(group.getByRole("button",{name:"Delete",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.mouse.click(two.x,two.y);
+  await expect.poll(()=>rowsOf(page)).toEqual([first]);
+  await page.keyboard.press("Shift");
+  await expect(group.getByRole("button",{name:"Brush",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.mouse.move(one.x,one.y);
+  await expect(page.getByTestId("studio-delete-ring").filter({visible:true})).toHaveCount(1);
+  await page.mouse.click(one.x,one.y);
+  await expect.poll(async()=>(await saved(page)).objects).toBeUndefined();
+  await page.keyboard.press("Control+z");
+  await expect.poll(()=>rowsOf(page)).toEqual([first]);
+
+  await expect(page.locator("body")).not.toHaveAttribute("data-replanned");
+
+  // They are part of the draft.
+  await page.reload();
+  await page.getByTestId("nav-studio").click();
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await placedObjects(page,1);
+  expect(await rowsOf(page)).toEqual([first]);
+});
+
+test("an object under the road is hidden and comes back, and one without its model is named",async ({page})=>{
+  await stock(page,ROCK);
+  const at = await designView(page,"2D"), group = objectsPanel(page);
+  await choose(page,ROCK);
+  const spot = at(.5,.45);
+  await page.mouse.click(spot.x,spot.y);
+  await page.keyboard.press("Escape");
+  await placedObjects(page,1);
+  const plan = await saved(page), [row] = plan.objects!.rows;
+  const load = (layout: Layout) => page.getByTestId("studio-file").setInputFiles({name:"objects.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(layout))});
+  await load({...plan,nodes:plan.nodes.map(n=>({...n,y:row[3]}))});
+  // In Layout the grid takes the place of the land, and the object shows as an outline.
+  await expect(page.getByTestId("studio-footprints").filter({visible:true})).toHaveCount(1);
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await placedObjects(page,0);
+  await expect(group).toContainText("1 object, 1 hidden");
+  await button(page,"Undo").click();
+  await placedObjects(page,1);
+  await load({...plan,objects:{models:[{id:"f".repeat(64),name:"Old barn"}],rows:[row]}});
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await placedObjects(page,1);
+  await expect(page.getByText("Missing from your object library")).toBeVisible();
+  await expect(page.getByText("Old barn",{exact:false}).first()).toBeVisible();
+});
+
+test("the exports hold the author's objects once each with every place, and walls where they are solid",async ({page})=>{
+  await stock(page,ROCK,"mesh");
+  const at = await designView(page,"2D");
+  await choose(page,ROCK);
+  for (const x of [.4,.5,.6]) { const p = at(x,.45); await page.mouse.click(p.x,p.y); }
+  await page.keyboard.press("Escape");
+  await placedObjects(page,3);
+  const plan = await saved(page);
+  const get = async (kind: RegExp,label: string) => {
+    await button(page,"Export").click();
+    await button(page,kind).click();
+    if (label==="Download ZIP") await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
+    const download = page.waitForEvent("download");
+    await button(page,label).click();
+    return Buffer.from(await Bun.file(await (await download).path()).arrayBuffer());
+  };
+  const glb = await get(/Blender/,"Download GLB"), doc = JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)).toString());
+  const mesh = doc.meshes.findIndex((m: {name: string})=>m.name===ROCK);
+  expect(mesh).toBeGreaterThan(0);
+  expect(doc.nodes.filter((n: {mesh?: number})=>n.mesh===mesh)).toHaveLength(3);
+  expect(doc.materials[doc.meshes[mesh].primitives[0].material].pbrMetallicRoughness.baseColorTexture).toBeDefined();
+  const {unzipSync} = await import("fflate"), archive = await get(/Assetto Corsa/,"Download ZIP"), files = unzipSync(archive);
+  const root = Object.keys(files)[0].split("/").slice(0,3).join("/"), read = (name: string) => Buffer.from(files[root+"/"+name]);
+  expect(read(root.split("/")[2]+".kn5").includes("1WALL_")).toBe(true);
+  const library = read("extension/map2lap_studio.kn5");
+  expect(library.includes("nocol_studio_0")).toBe(true);
+  expect(library.length).toBeGreaterThan(100000);
+  expect(JSON.parse(read("data/studio.m2l.json").toString())).toEqual(plan);
+  const installed = await page.request.post("/api/studio/install",{data:archive,headers:{"Content-Type":"application/zip"}});
+  await expect(installed).toBeOK();
+  // A model that the library no longer has is named instead of being left out.
+  await page.getByTestId("studio-file").setInputFiles({name:"gone.m2l.json",mimeType:"application/json",
+    buffer:Buffer.from(JSON.stringify({...plan,objects:{...plan.objects,models:[{id:"e".repeat(64),name:"Old barn"}]}}))});
+  await button(page,"Export").click();
+  await button(page,/Blender/).click();
+  await button(page,"Download GLB").click();
+  await expect(page.getByText(/no longer has Old barn/)).toBeVisible();
 });

@@ -13,7 +13,7 @@ import {densityBase,DEFAULT_DESIGN,DESIGN_LIMITS,SCENERY_NAMES,type DesignLayer,
 import {COPIES} from "../editor/scene/inspect";
 import {EXTRA_PREVIEW_ROWS, STRIPS} from "./pavement";
 import type {ModelSizes} from "./sceneryCatalog";
-import {PLACE,type Surroundings} from "./import/surroundings";
+import {PLACE,type Floor,type Surroundings} from "./import/surroundings";
 import type {shapeTerrain, TerrainSites} from "./terrain";
 import type {GroundPoint} from "./terrainField";
 import {soilAt,type RoadTile,type TerrainSkin} from "./terrainSkin";
@@ -56,17 +56,18 @@ export interface Placement extends GroundPoint {
   tilt?:number;
   stretch?:number;
   foundation?:number;
-  shade?:number;
+  shade?:number; shadeAt?:[x:number,z:number];
   guard?:GuardLink;
 }
 
 interface Soil {meadow:number;forest:number;slope:number;rock?:number}
 
 /** Include the actual kerbs, runoffs and walks when seating street furniture.
- * The terrain continues outside these bands and the bed is never a plot. Bridges, tunnels and painted ground are no place to stand. Pure. */
-export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges">>) {
+ * The terrain continues outside these bands and the bed is never a plot. Bridges, tunnels and painted ground are no place to stand.
+ * painted: the author may put things on painted ground. Pure. */
+export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges">>,painted=false) {
   const land=sampleFaces(mesh);
-  const strips=mesh.verges?.filter(m=>!/^(pit_\d+_)?(bridge|tunnel|painted)_/.test(m.name) && (m.surface || /^(pavement|coping|service)_/.test(m.name)))
+  const strips=mesh.verges?.filter(m=>!/^(pit_\d+_)?(bridge|tunnel|painted)_/.test(m.name) || painted && m.name.startsWith("painted_")).filter(m=> (m.surface || /^(pavement|coping|service)_/.test(m.name)))
     .flatMap(m=>m.parts);
   if (!strips?.length) return land;
   const positions=new Float32Array(strips.reduce((n,p)=>n+p.position.length,0));
@@ -219,12 +220,23 @@ function standing({taken}:Surroundings,...lists:ReturnType<typeof footprints>[])
 }
 
 /** The ground without the lakes and rivers that lie over it. Pure. */
-function dry(ground:Sample,{water}:Surroundings):Sample {
+function dry(ground:Sample,{water}:Pick<Floor,"water">):Sample {
   if (!water.triangles.length) return ground;
   const surface=sampleFaces(water);
   return (x,z,soil)=>{
     const y=ground(x,z,soil), level=y===null ? null : surface(x,z);
     return level!==null && level>=y! ? null : y;
+  };
+}
+
+/** Height of the land where the author may put something, painted ground included. Null in water, under the road and beside the land.
+ * read: on an opened track, the land around the objects themselves, since they may stand far beyond the width of a design. Pure. */
+export function landOf(mesh:Ground,read:Floor|undefined=mesh.opened):Sample {
+  const {bay,sea}=mesh,floor=read ? dry(sampleFaces(read),read) : terrainSampler(mesh,true);
+  return (x,z,soil)=>{
+    if (bay && radius(bay,x,z)<1) return null;
+    const y=floor(x,z,soil);
+    return y!==null && sea!==undefined && y<=sea ? null : y;
   };
 }
 

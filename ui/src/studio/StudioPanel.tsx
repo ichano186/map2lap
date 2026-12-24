@@ -12,6 +12,7 @@ import type {FastDesign} from "./fastDesign";
 import {SceneryControls} from "./SceneryControls";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
 import {worlds} from "../designCatalog";
+import {FINISH_ROAD, ObjectControls} from "./objects/ObjectControls";
 import {BrushControls} from "./brush/BrushControls";
 import {BOXES, closeCircuit, columnsOf, GAP, fitStart, gridOf, joinedPit, SLOTS, type Grid} from "./startPit";
 import {GATE_STYLES,PIT_STYLES,type Looks} from "./looks";
@@ -90,6 +91,7 @@ function FastDesignControls({model}:{model:Studio}) {
     </> : <p className={styles.note}>{model.road.length
       ? "Choose a design, then keep your terrain or generate a landscape around your road."
       : "Choose a design before or after generating your layout."}</p>}
+    <p className={styles.note}>{FINISH_ROAD}</p>
   </section>;
 }
 
@@ -298,7 +300,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <div role="tabpanel" className={styles.content} id={"studio-tools-"+workspace}
       aria-labelledby={"studio-tab-"+workspace}>
     <TrackGenerator model={model}/>
-    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><BrushControls model={model}/><LookControls model={model}/><TerrainControls model={model}/></> : <>
+    {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><ObjectControls model={model}/><BrushControls model={model}/><LookControls model={model}/><TerrainControls model={model}/></> : <>
     <TrackGroup model={model}/>
     <StartGroup model={model}/>
     <Tools model={model}/>

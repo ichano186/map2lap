@@ -1,0 +1,85 @@
+import {expect, test} from "bun:test";
+import * as THREE from "three";
+import type {Part} from "../../studio/model";
+import {packScenery} from "../../studio/sceneryBatches";
+import {studioObjects, type OwnObjects} from "./studioObjects";
+
+/** A wall of 4 × 3 m, 20 cm thick, whose left half is open. */
+function wall(): Part {
+  const box = new THREE.BoxGeometry(2, 3, .2).translate(1, 1.5, 0);
+  return {position: box.getAttribute("position").array as Float32Array, normal: box.getAttribute("normal").array as Float32Array, uv: box.getAttribute("uv").array as Float32Array,
+    indices: Uint32Array.from(box.getIndex()!.array), material: {name: "Wall", colour: [1, 1, 1, 1]}};
+}
+const shape = {size: [4, 3, .2] as [number, number, number], middle: [0, 1.5, 0], bottom: 0}, pole = {size: [.2, 6, .2] as [number, number, number], middle: [0, 3, 0], bottom: 0};
+/** id, x, height, z, degrees, size, and whether it is hidden. */
+function shown(...rows: [number, number, number, number, number, number, boolean?][]) {
+  const poses = Float32Array.from(rows.flatMap(([, x, h, z, turn, scale]) => [x, h, z, turn*Math.PI/180, scale])), bank = {wall: {...shape, parts: []}};
+  const items = rows.filter(r => !r[6]).map(([, x, h, z, turn, scale]) => ({key: "wall", x, h, z, yaw: turn*Math.PI/180, scale}));
+  const answer: OwnObjects = {turn: 1, ids: Int32Array.from(rows, r => r[0]), keys: rows.map(() => 0), names: ["wall"], poses, hidden: Uint8Array.from(rows, r => Number(!!r[6])),
+    packet: packScenery(items, bank), models: {wall: {parts: [wall()]}}, shapes: {wall: shape}, scans: {}};
+  const layer = studioObjects();
+  layer.show(answer);
+  return layer;
+}
+const ray = (x: number, y: number, z: number, dx = 0, dy = 0, dz = -1) => new THREE.Ray(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, dy, dz).normalize());
+
+test("a click takes the nearest object by its real shape", () => {
+  const layer = shown([7, 0, 0, 0, 0, 1], [8, 0, 0, -10, 0, 1]);
+  expect(layer.at(ray(1, 1, 20), Infinity)).toMatchObject({id: 7});
+  expect(layer.at(ray(1, 1, 20), Infinity)!.h).toBeCloseTo(1, 4);
+  // Through the open half of the first wall one sees nothing of either.
+  expect(layer.at(ray(-1, 1, 20), Infinity)).toBeNull();
+  expect(layer.at(ray(1, 1, -5), Infinity)).toMatchObject({id: 8});
+});
+
+test("a click follows turn, size and height as they are drawn", () => {
+  const layer = shown([3, 100, 50, 30, 90, 2]);
+  // Turned counter-clockwise, its solid half runs from the foot to the north.
+  expect(layer.at(ray(120, 52, 28, -1, 0, 0), Infinity)).toMatchObject({id: 3});
+  expect(layer.at(ray(120, 52, 32, -1, 0, 0), Infinity)).toBeNull();
+  expect(layer.at(ray(100, 500, 28, 0, -1, 0), Infinity)!.h).toBeCloseTo(56, 3);
+});
+
+test("neither land in front nor a hidden object lets a click through", () => {
+  expect(shown([7, 0, 0, 0, 0, 1]).at(ray(1, 1, 20), 10)).toBeNull();
+  expect(shown([7, 0, 0, 0, 0, 1, true]).at(ray(1, 1, 20), Infinity)).toBeNull();
+});
+
+test("the object that is still in the hand cannot be clicked", () => {
+  expect(shown([0, 0, 0, 0, 0, 1]).at(ray(1, 1, 20), Infinity)).toBeNull();
+});
+
+test("a pole can be clicked close beside it", () => {
+  const layer = studioObjects();
+  layer.show({turn: 1, ids: Int32Array.of(5), keys: [0], names: ["pole"], poses: Float32Array.of(0, 0, 0, 0, 1), hidden: new Uint8Array(1), packet: {batches: [], trees: 0, count: 1},
+    models: {pole: {parts: [wall()]}}, shapes: {pole}, scans: {}});
+  expect(layer.at(ray(.25, 4, 20), Infinity)).toMatchObject({id: 5});
+  expect(layer.at(ray(2, 4, 20), Infinity)).toBeNull();
+});
+
+test("a rectangle takes what has its middle inside, in both kinds of view", () => {
+  const layer = shown([1, 0, 0, 0, 0, 1], [2, 30, 0, 0, 0, 1], [3, 5, 0, 0, 0, 1, true], [4, 0, 0, 200, 0, 1]);
+  const above = new THREE.OrthographicCamera(-50, 50, 50, -50, .1, 1000), eye = new THREE.PerspectiveCamera(60, 1, .1, 1000);
+  above.position.set(0, 100, 0); above.lookAt(0, 0, 0);
+  eye.position.set(0, 1, 60); eye.lookAt(0, 1, 0);
+  for (const camera of [above, eye]) {
+    expect(layer.within(camera, {x: -.2, y: -.3}, {x: .2, y: .3})).toEqual([1]);
+    expect(layer.within(camera, {x: 1, y: 1}, {x: -1, y: -1})).toEqual([1, 2]);
+  }
+});
+
+test("chosen objects are outlined at their place, and hidden ones as well", () => {
+  const layer = shown([1, 10, 5, 0, 0, 1], [2, 50, 5, 0, 0, 1, true], [3, 90, 5, 0, 0, 1]), box = () => {
+    const lines = layer.group.getObjectByName("Outlines") as THREE.LineSegments;
+    lines.geometry.computeBoundingBox();
+    return {count: lines.geometry.getAttribute("position").count, min: lines.geometry.boundingBox!.min.toArray(), max: lines.geometry.boundingBox!.max.toArray()};
+  };
+  layer.outline([1]);
+  expect(box().count).toBe(24);
+  [8, 5, -.1].forEach((v, i) => expect(box().min[i]).toBeCloseTo(v, 4));
+  [12, 8, .1].forEach((v, i) => expect(box().max[i]).toBeCloseTo(v, 4));
+  layer.outline([1, 2]);
+  expect(box().count).toBe(48);
+  layer.outline([]);
+  expect((layer.group.getObjectByName("Outlines") as THREE.LineSegments).visible).toBe(false);
+});

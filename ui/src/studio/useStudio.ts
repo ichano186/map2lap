@@ -17,14 +17,15 @@ import {ImportedTrack} from "./import/track";
 import {reanchor} from "./brush/strokes";
 import {useBrush} from "./brush/useBrush";
 import {growStart, layStart, pitOf, reanchorPit, setLine, startShape, type PitEnd} from "./startPit";
+import {useObjects} from "./objects/useObjects";
 import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
 import {openedLand, terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
 
-export type Selection = {point: number} | {section: number; t: number} | {level: Level} | {stroke: number} | {lane: PitEnd; piece: number} | null;
-export type Tool = "select" | "move" | "points" | "freehand" | "start" | "pan" | "cut" | "brush";
+export type Selection = {point: number} | {section: number; t: number} | {level: Level} | {stroke: number} | {lane: PitEnd; piece: number} | {objects: number[]} | null;
+export type Tool = "select" | "move" | "points" | "freehand" | "start" | "pan" | "cut" | "brush" | "insert" | "transform" | "copy" | "remove";
 /** An empty plan starts with its start straight. An existing road is only changed on purpose. */
 const restingTool = (plan: Layout): Tool => plan.nodes.length ? "select" : "start";
 export const metres = (length: number) => length < 1000 ? Math.round(length)+" m" : (length/1000).toFixed(2)+" km";
@@ -131,7 +132,7 @@ export function useStudio(active: boolean,controls:Controls) {
     setCursor(null);
     if (design && next!=="layout") {
       setTool("select");
-      select(s=>s && "stroke" in s ? null : s);
+      select(s=>s && ("stroke" in s || "objects" in s) ? null : s);
     } else if (next!=="layout") {
       select(null);
       setTerrainVisible(true);
@@ -141,7 +142,7 @@ export function useStudio(active: boolean,controls:Controls) {
       // Back at the drawing: the grid takes the place of the ground that a design shows.
       if (design) { setTerrainVisible(false); setGridMode("on"); }
       setTool(restingTool(plan));
-      select(s=>s && "stroke" in s ? null : s);
+      select(s=>s && ("stroke" in s || "objects" in s) ? null : s);
     }
   };
   const stroke = selection && "stroke" in selection ? selection.stroke : -1;
@@ -190,6 +191,7 @@ export function useStudio(active: boolean,controls:Controls) {
 
   const brush = useBrush("runoff",{plan,road,change,selected:stroke,select:index=>select(index===null ? null : {stroke:index}),
     full:()=>notice("Brush limit reached","Delete some painted ground first.")});
+  const objects = useObjects({plan,tool,selection,select,setTool,change,notice});
   const clearSelection = () => { select(null); setCursor(null); };
   const travel = (by: "undo" | "redo") => {
     clearSelection();
@@ -259,10 +261,11 @@ export function useStudio(active: boolean,controls:Controls) {
     return heights.reduce((next:Layout,h,k)=>h===null ? next : setLevel(next,from+k,0,h),draft);
   };
   // Design only shows the selection. Nothing of the layout is deleted from there.
-  const erasable = !!level || brush.selected >= 0 || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
+  const erasable = !!level || brush.selected >= 0 || objects.selected.length > 0 || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
   const erase = () => {
     if (!erasable) return;
-    if (brush.selected >= 0) brush.remove();
+    if (objects.selected.length) objects.remove(objects.selected);
+    else if (brush.selected >= 0) brush.remove();
     else if (level) change(dropLevel(plan,level));
     else change(selectedNode >= 0 ? erasePoint(plan,selectedNode) : drop(plan,section));
     clearSelection();
@@ -383,7 +386,7 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {imported:linked, land, reading, onLand, openTrack, brush, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {imported:linked, land, reading, onLand, openTrack, brush, objects, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, workspace, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, resizeTube, show, closed:isLap(plan)};

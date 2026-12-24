@@ -6,7 +6,9 @@ import type {InstanceCell} from "./sceneryBatches";
 
 interface RoomStyle {grid:boolean;share:number}
 export interface Kit {
-  models:Record<string,ModelSize & {parts:PackedPart[];windows?:PackedPart & {id:number;windows:RoomStyle}}>;
+  /** ready, guest: a model of the library that the author placed. Its parts are unpacked already (objects/glbModel.ts). */
+  models:Record<string,ModelSize & {parts:PackedPart[];windows?:PackedPart & {id:number;windows:RoomStyle};
+    ready?:Part[];guest?:{name:string;solid:boolean;building:boolean;missing:boolean}}>;
   sheets:Record<string,Blob>;
   ground?:GroundKit;
   roads?:RoadKit;
@@ -35,6 +37,8 @@ export interface Mesh {
   /** Places of lamps within a fitted shell, each with an optional colour behind it. */
   reflections?:number[][];
   barrier?:boolean; collision?:boolean; surface?:Surface;
+  /** Cars hit every face of it at each of its places. */
+  solid?:boolean;
 }
 export interface PackedPart extends Paint {vertices:number; data:string}
 export function decodeBytes(data:string) {
@@ -93,6 +97,9 @@ function litRooms(part:Part,id:number,{grid,share}:RoomStyle):Part[] {
 /** Preview, Blender and AC use one original indexed mesh and material set per model. Pure. */
 export function modelParts(kit:Kit,key:string,format:"ac"|"glb"|"preview"="ac") {
   if (!key) return [podium()];
+  const {ready}=kit.models[key];
+  // The view hands its copy over to the page.
+  if (ready) return format!=="preview" ? ready : ready.map(p=>({...p,position:p.position.slice(),normal:p.normal.slice(),uv:p.uv.slice(),indices:p.indices.slice()}));
   const parts=kit.models[key].parts.map(decode);
   const glass=kit.models[key].windows;
   if (glass && format!=="ac") {

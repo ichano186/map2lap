@@ -7,6 +7,7 @@ import {EdgeBands, EdgeGrips} from "./EdgeBands";
 import {HeightBands, HeightLabels} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
 import type {Ribbon} from "./road";
+import {DeleteRing, Footprints, ObjectWheel, SelectFrame} from "./objects/ObjectMarks";
 import {BrushMarks, PaintedAreas} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {NORMAL_SPEED} from "../editor/scene/controls";
@@ -102,6 +103,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         {showHeights && heightScale && <HeightBands surface={surface} range={heightScale}/>}
         <PaintedAreas areas={surface.paint}/>
         <EdgeBands strips={model.strips}/>
+        <Footprints model={model} trail={points=>points.map(coords).join(" ")}/>
         {/* A tunnel lies under the other road and a bridge over it. */}
         {[-1,0,1].flatMap(level => road.sections.map((part,i) => Number(surface.parts[i].bridge)-Number(surface.parts[i].tunnel)===level &&
           <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]} index={i} active={i===section} zoom={zoom} width={plan.width}/>))}
@@ -113,10 +115,12 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         {!model.design && <BankMark model={model} view={marks}/>}
         {model.design && <BrushMarks surface={surface} brush={model.brush} ghost={gestures.ghost}
           trail={points=>points.map(coords).join(" ")} pin={p=>place(p,zoom)}/>}
+        <DeleteRing ring={gestures.marks.ring} trail={points=>points.map(coords).join(" ")}/>
         {marker && <circle data-testid="studio-location" transform={place(marker,zoom)} className={styles.cursor} r={5}/>}
       </g>
       <HeightLabels model={model} camera={camera} size={size}/>
     </svg>
+    <SelectFrame frame={gestures.marks.frame}/>
     {!model.design && !plan.nodes.length && !gestures.ink && <div className={styles.empty}>
       {tool === "start" ? "Click where the start line should be" : tool === "freehand" ? "Drag to sketch your track" : tool === "points" ? "Click to place the start" : "Choose Start line, Points or Freehand to draw"}
     </div>}
@@ -129,6 +133,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <button title="Fit layout (F)" aria-label="Fit layout" onClick={model.fitView}><Icon name="fit"/></button>
     </div>
     </div>
+    {model.workspace==="design" && <ObjectWheel model={model}/>}
     {model.workspace==="fast" && !model.road.length && <div className={styles.empty}>
       Generate a layout here or draw your track in Layout
     </div>}

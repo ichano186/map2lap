@@ -1,0 +1,168 @@
+import {beforeAll, expect, test} from "bun:test";
+import {courseSurface} from "../courseSurface";
+import {trackScene} from "../export/scene";
+import {designWalls} from "../export/assetto";
+import type {FastDesign} from "../fastDesign";
+import {DEFAULT_TERRAIN, terrainFor} from "../landscape";
+import {add, blank, trace, type Layout} from "../layout";
+import {setStructure} from "../bridges";
+import type {Kit} from "../model";
+import {profile, setLevel} from "../profile";
+import {packScenery, shadeMap} from "../sceneryBatches";
+import {worldModels} from "../sceneryCatalog";
+import {joinedPit} from "../startPit";
+import {shapeTerrain, terrainSites} from "../terrain";
+import {admit, guestKey} from "./glbModel";
+import {addObjects, changeObjects, type Pose} from "./objects";
+import {placeObjects} from "./place";
+
+const HOUSE = {id: "a".repeat(64), name: "House"}, TREE = {id: "b".repeat(64), name: "Tree"}, GONE = {id: "c".repeat(64), name: "Old barn"};
+const kit: Kit = {models: {}, sheets: {}};
+const model = (width: number, height: number, depth: number, building: boolean, name: string) => ({size: [width, height, depth] as [number, number, number], middle: [0, height/2, 0], bottom: 0, parts: [],
+  ready: [{position: Float32Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0), normal: Float32Array.of(0, 0, 1, 0, 0, 1, 0, 0, 1), uv: new Float32Array(6), indices: Uint32Array.of(0, 1, 2), material: {name, colour: [1, 1, 1, 1]}}],
+  guest: {name, solid: building, building, missing: false}});
+beforeAll(async () => {
+  kit.models[guestKey(HOUSE.id)] = model(8, 5, 6, true, "House");
+  kit.models[guestKey(TREE.id)] = model(2, 6, 2, false, "Tree");
+  await admit(kit, {...GONE, metres: 1, anchor: [0, 0, 0], solid: false, building: false});
+});
+const at = (x: number, y: number, more: Partial<Pose> = {}): Pose => ({x, y, turn: 0, raise: 0, scale: 1, ...more});
+// Without the gates and pits of Grand Prix, whose models are not part of these tests.
+const road = (more: Partial<Layout> = {}): Layout => ({...add(blank(), [{x: 0, y: 0}, {x: 300, y: 0}]), looks: {gate: "none", pit: "none"}, terrain: {...DEFAULT_TERRAIN, form: "flat"}, ...more});
+const hills = {...DEFAULT_TERRAIN, form: "ridges" as const, relief: 90, scale: 90, width: 150};
+function stand(plan: Layout) {
+  const line = trace(plan), settings = terrainFor(plan), sites = terrainSites(courseSurface(plan, line, profile(plan, line)), settings.width, plan.fastDesign), mesh = shapeTerrain(sites, settings);
+  const {items, poses, hidden} = placeObjects(plan.objects!, sites, mesh, kit.models);
+  return {items, hidden: [...hidden], pose: (i: number) => { const [x, h, z, yaw, scale] = poses.subarray(5*i, 5*i+5); return {x, h, z, yaw, scale}; }, mesh, sites};
+}
+const one = (plan: Layout, ref: typeof HOUSE, ...poses: Pose[]) => stand(addObjects(plan, ref, poses)!);
+
+test("an object keeps its height above the ground when the ground changes", () => {
+  const low = one(road(), TREE, at(150, 30), at(150, 30, {raise: 2, turn: 90, scale: 1.5}));
+  const lifted = one([0, 1].reduce((plan, i) => setLevel(plan, i, 0, 25), road()), TREE, at(150, 30));
+  expect(lifted.pose(0).h-low.pose(0).h).toBeCloseTo(25, 1);
+  expect(low.pose(1).h-low.pose(0).h).toBeCloseTo(2, 3);
+  expect(low.pose(1)).toMatchObject({x: 150, z: 30, scale: 1.5});
+  expect(low.pose(1).yaw).toBeCloseTo(Math.PI/2, 5);
+});
+
+test("on a slope a building stands on the high side with a foundation, and a tree on its foot", () => {
+  const spots = Array.from({length: 40}, (_, i) => at(20+6*i, 70)), plan = road({terrain: hills}), houses = one(plan, HOUSE, ...spots), trees = one(plan, TREE, ...spots);
+  let steep = 0;
+  houses.items.forEach((p, i) => {
+    const low = trees.pose(i).h;
+    expect(p.h).toBeGreaterThanOrEqual(low-.001);
+    if (!p.foundation) return;
+    steep++;
+    // The foundation reaches below the lowest ground under the house.
+    expect(p.h-p.foundation).toBeLessThan(low);
+  });
+  expect(steep).toBeGreaterThan(20);
+  expect(trees.items.every(p => !p.foundation)).toBe(true);
+  expect(one(road(), HOUSE, at(150, 40)).items[0].foundation).toBeUndefined();
+});
+
+test("an object on the asphalt, or beside the land, is hidden but keeps its place in the list", () => {
+  const {hidden, items} = one(road(), HOUSE, at(150, 0), at(150, 40), at(150, 7), at(150, 13), at(150, 5000), at(4000, 0));
+  expect(hidden).toEqual([1, 0, 1, 0, 1, 1]);
+  expect(items).toHaveLength(2);
+  const pits = joinedPit({...road({looks: {gate: "none", pit: "none"}}), ...add(blank(), [{x: 0, y: 0}, {x: 900, y: 0}]), looks: {gate: "none", pit: "none"}, terrain: {...DEFAULT_TERRAIN, form: "flat"}, grid: {slots: 6, gap: 16}}, "right");
+  const across = Array.from({length: 30}, (_, i) => at(120, i+8)), seen = one(pits, TREE, ...across).hidden;
+  expect(seen).toContain(1);
+  expect(seen.at(-1)).toBe(0);
+});
+
+test("below a bridge an object stays as long as it fits", () => {
+  const four = add(blank(), [{x: 0, y: 0}, {x: 300, y: 0}, {x: 420, y: 0}, {x: 720, y: 0}]);
+  const raised = [1, 2].reduce((plan, i) => setLevel(plan, i, 0, 14), setStructure({...four, looks: {gate: "none", pit: "none"}, terrain: {...DEFAULT_TERRAIN, form: "flat"}}, 1, "bridge"));
+  const {hidden, pose} = one(raised, TREE, at(360, 0, {scale: .6}), at(360, 0), at(360, 0, {scale: .6, raise: 5}));
+  // The land dips below the deck at 14 m. A tree of 3.6 m fits there, one of 6 m does not.
+  expect(pose(0).h).toBeCloseTo(8.3, 1);
+  expect(hidden).toEqual([0, 1, 1]);
+});
+
+test("in the sea of a design an object is hidden, and on its shore it is not", () => {
+  const fastDesign: FastDesign = {world: "halong", seed: 1, density: 0, roadside: false, generated: {form: "halong", enabled: true, width: 160, relief: 60, scale: 120, blend: 26, seed: 1}};
+  const plan = addObjects(add({...blank(), fastDesign}, [{x: 0, y: 0}, {x: 500, y: 100}, {x: 1000, y: 0}]), TREE, Array.from({length: 60}, (_, i) => at(500, -190+6*i)))!;
+  const {hidden, mesh, pose} = stand(plan);
+  expect(mesh.sea).toBeDefined();
+  hidden.forEach((off, i) => { if (!off) expect(pose(i).h).toBeGreaterThan(mesh.sea!); });
+  expect(hidden).toContain(1);
+  expect(hidden).toContain(0);
+});
+
+test("the exports hold the same places as the view, with one mesh for all copies", () => {
+  const plan = addObjects(addObjects(road(), HOUSE, [at(100, 40, {turn: 30}), at(200, 40), at(150, 0)])!, TREE, [at(120, -30, {raise: 1})])!, view = packScenery(stand(plan).items, kit.models);
+  for (const format of ["ac", "glb"] as const) {
+    const scene = trackScene(plan, kit, 2, format), placed = scene.meshes.filter(m => m.matrices);
+    expect(placed.map(m => m.name)).toEqual(["House", "Tree"]);
+    expect(placed.map(m => [...m.matrices!])).toEqual(view.batches.map(b => [...b.matrices]));
+    expect(placed[0].matrices).toHaveLength(32);
+    expect(placed[0].parts).toHaveLength(1);
+    expect(scene.count).toBe(3);
+  }
+});
+
+test("the soft shadow lies below the middle of a model, wherever its foot is", () => {
+  const key = guestKey(TREE.id), before = kit.models[key];
+  kit.models[key] = {...before, middle: [10, 3, 0]};
+  const [plain, turned] = one(road(), TREE, at(100, 60), at(200, 60, {turn: 90, scale: 2})).items;
+  kit.models[key] = before;
+  expect(plain.shadeAt!.map(Math.round)).toEqual([110, 60]);
+  expect(turned.shadeAt!.map(Math.round)).toEqual([200, 40]);
+  const pixels = new Uint8Array(100*100), box = {x0: 60, z0: 10, x1: 160, z1: 110};
+  shadeMap([plain], pixels, box);
+  expect(pixels[50*100+50]).toBeGreaterThan(0);
+  expect(pixels[50*100+39]).toBe(0);
+});
+
+test("on an opened track an object stands on the land read around it, however far from the road, but not in water", () => {
+  const plan = addObjects(road(), HOUSE, [at(150, 900), at(150, 700), at(150, 0)])!, {sites, mesh} = stand(plan);
+  const field = (z0: number, z1: number, h: number) => ({positions: Float32Array.of(0, h, z0, 300, h, z0, 0, h, z1, 300, h, z1), triangles: Uint32Array.of(0, 2, 1, 1, 2, 3)});
+  expect([...placeObjects(plan.objects!, sites, mesh, kit.models).hidden]).toEqual([1, 1, 1]);
+  const {hidden, poses} = placeObjects(plan.objects!, sites, mesh, kit.models, {...field(-50, 1000, 2), water: field(650, 750, 3)});
+  // The road still hides what stands on it.
+  expect([...hidden]).toEqual([0, 1, 1]);
+  expect(poses[1]).toBeCloseTo(2, 3);
+});
+
+test("cars hit what the library calls solid, at every place and from both sides", () => {
+  const paint = {name: "Any"}, walls = (ref: typeof HOUSE, ...poses: Pose[]) => designWalls(trackScene(addObjects(road(), ref, poses)!, kit, 2), paint);
+  const [wall, ...none] = walls(HOUSE, at(100, 40), at(200, 40, {turn: 90}));
+  expect(none).toEqual([]);
+  expect(wall.position).toHaveLength(18);
+  expect(wall.indices).toHaveLength(12);
+  expect([...wall.position.subarray(0, 3)]).toEqual([100, expect.any(Number), 40]);
+  // Turned counter-clockwise, its first wall runs north.
+  expect(wall.position[12]).toBeCloseTo(200, 4);
+  expect(wall.position[14]).toBeCloseTo(39, 4);
+  expect(walls(TREE, at(100, 40))).toEqual([]);
+});
+
+test("too many detailed solid objects are refused with a way out, and others are not", () => {
+  const key = guestKey(HOUSE.id), before = kit.models[key], [part] = before.ready!, many = 60_000;
+  kit.models[key] = {...before, ready: [{...part, position: new Float32Array(3*many), normal: new Float32Array(3*many), uv: new Float32Array(2*many), indices: new Uint32Array(3*many)}]};
+  const plan = addObjects(road(), HOUSE, Array.from({length: 400}, (_, i) => at(5+i/2, 60)))!, build = () => trackScene(plan, kit, 2).count;
+  try {
+    expect(build).toThrow(/without collision/);
+    kit.models[key].guest!.solid = false;
+    expect(build()).toBe(400);
+  } finally { before.guest!.solid = true; kit.models[key] = before; }
+});
+
+test("a model that is gone shows a box, and the export names it", () => {
+  const plan = addObjects(road(), GONE, [at(100, 40)])!;
+  expect(stand(plan).items).toHaveLength(1);
+  for (const format of ["ac", "glb"] as const) expect(() => trackScene(plan, kit, 2, format)).toThrow(/Old barn/);
+});
+
+test("own objects leave Fast Design as it is", () => {
+  const models: Kit["models"] = {...kit.models};
+  for (const key of worldModels("norway")) models[key] = {size: [4, 3, 2], bottom: 0, parts: [], origin: [0, 0, 0]};
+  const plan = road({looks: undefined, fastDesign: {world: "norway", seed: 1, density: 60, roadside: true}}), dressed = addObjects(plan, HOUSE, [at(150, 60)])!;
+  const list = (p: Layout) => trackScene(p, {models, sheets: {}}, 2).meshes.filter(m => m.matrices && m.name !== "House").map(m => [m.name, m.matrices!.length]);
+  expect(list(plan).length).toBeGreaterThan(3);
+  expect(list(dressed)).toEqual(list(plan));
+  expect(changeObjects(dressed, new Set(), p => p).objects).toEqual(dressed.objects!);
+});
+

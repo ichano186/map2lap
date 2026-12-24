@@ -1,4 +1,5 @@
 import type {Ribbon} from "../road";
+import type {ObjectRow} from "../objects/objects";
 import {FLOATS,GROUND,facesNear,Raster,type Part} from "./cutting";
 import type {Box} from "./hills";
 import type {Placed} from "./removal";
@@ -8,7 +9,9 @@ import {finish,type Slices} from "./slices";
 /** The finished land as the design of a drawing sees it: the ground its objects stand on, the water where none do, and the places that are
  * taken by what the track already has. taken: per place its middle x, z, half its length and depth, and the direction of its length; a round
  * one has no length. All in plain arrays, since a worker places the objects. */
-export interface Surroundings {positions:Float32Array; triangles:Uint32Array; water:{positions:Float32Array; triangles:Uint32Array}; taken:Float32Array}
+export interface Surroundings extends Floor {taken:Float32Array}
+/** Some land of an opened track with the water on it. */
+export interface Floor {positions:Float32Array; triangles:Uint32Array; water:{positions:Float32Array; triangles:Uint32Array}}
 /** How many numbers a taken place has. */
 export const PLACE=6;
 /** Something that stands on its own, with the room it needs around its middle in metres. */
@@ -94,4 +97,31 @@ export function* surveying(parts:readonly Part[],road:readonly Box[],width:numbe
   }
   for (const [x,z,r] of loose) if (near.touches(x,x,z,z)) taken.push(x,z,0,r,1,0);
   return {...yield* joined(parts.filter(p=>GROUND.test(p.name) && !PAVED.test(p.name)),near),water:yield* joined(parts.filter(p=>WATER.test(p.name)),near),taken:Float32Array.from(taken)};
+}
+
+/** Metres around the foot of an object in which its land is read: the corners of a hall of 80 by 80 m lie 57 m from its middle. A corner
+ * beyond has no say in how deep the foundation goes. */
+const FLOOR_M=60, CELL=32;
+/** Where the author's objects stand, as cells with the number of cells around each that their size needs. */
+export type FloorSpots=ReadonlySet<number>;
+/** known: the places read before. They are given back while no object has left them, so dragging one rarely reads the land again. Pure. */
+export function floorSpots(rows:readonly ObjectRow[],known?:FloorSpots):FloorSpots {
+  const spots=new Set<number>();
+  for (const [,,x,z,,,scale] of rows) spots.add(((Math.floor(x/CELL)+32768)*65536+Math.floor(z/CELL)+32768)*64+Math.ceil(FLOOR_M*Math.max(1,scale)/CELL));
+  return known && [...spots].every(s=>known.has(s)) ? known : spots;
+}
+/** Read the land below the author's objects. They may stand anywhere on an opened track, on its other roads as well, while a design keeps to the
+ * width beside the road and to open ground. parts: all meshes. Pure. */
+export function* flooring(parts:readonly Part[],spots:FloorSpots):Slices<Floor> {
+  const near=new Raster<true>(CELL), filled=new Set<number>();
+  for (const spot of spots) {
+    const n=spot%64, cell=Math.floor(spot/64), i=Math.floor(cell/65536)-32768, j=cell%65536-32768;
+    for (let a=i-n;a<=i+n;a++) for (let b=j-n;b<=j+n;b++) {
+      const key=(a+32768)*65536+b+32768;
+      if (filled.has(key)) continue;
+      filled.add(key);
+      near.add(true,a*CELL,a*CELL,b*CELL,b*CELL);
+    }
+  }
+  return {...yield* joined(parts.filter(p=>GROUND.test(p.name)),near),water:yield* joined(parts.filter(p=>WATER.test(p.name)),near)};
 }

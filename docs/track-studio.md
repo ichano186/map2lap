@@ -240,6 +240,25 @@ stroke covers an earlier one.
 - The strips and rails of a design end where painted ground lies beside the road, and scenery stays off it. Only the feet of a gate may stand there.
 - `useBrushGesture.ts` serves both views. In 3D it paints on the land under the pointer. A press beside the land moves the camera.
 
+## Objects
+
+**Objects** in Design holds what the author places by hand from the library of the [Editor](editor.md): **Select** (V), **Insert** (Q), **Transform** (T),
+**Copy** (C) and **Delete** (X), in 3D and in 2D. Shift, Ctrl and Alt with the wheel turn, raise and size. One click, drag or turn of the wheel is one undo step.
+A drag with Select draws a rectangle in both views, so in the plan the ground moves with the middle button, WASD or Pan.
+
+- `objects/objects.ts` keeps them as `objects` in the project: the library models once, and a row per object with its place on the map, turn, raise and size. A layout
+  holds at most 20,000. The browser drew and exported that many of 40 models without a slow picture (Radeon 8060S).
+- An object stays at its place on the map when the road moves, and its height counts from the ground. A building stands on the high side of a slope with a foundation below.
+- `objects/place.ts` puts them on the finished land for the preview and both exports alike. It hides an object that the asphalt runs through, that stands in water or
+  beside the land. Hidden objects stay in the project, count in the panel and come back when their place is free. Below a bridge and above a tunnel they stay if they fit.
+- On an opened track, `flooring` in `import/surroundings.ts` reads the land around each object, since it may stand far beyond the width that a design knows.
+- `objects/glbModel.ts` turns a library model into the parts of the Studio kit, so all copies share one mesh. A model that the library no longer has shows as a box.
+  The export names it and stops.
+- In AC the models stream with the scenery. A model imported with collision adds its faces to `1WALL_studio` at each place, which `export/scene.ts` limits.
+- `terrain.worker.ts` answers a change of objects alone without planning the scenery again. The view asks for the next one after the answer, so a drag never queues.
+- With the terrain off, both views show their outlines.
+- The scenery of a design keeps its own places and does not make room for them.
+
 ## Bridges and tunnels
 
 A section lies on the ground, on a bridge or in a tunnel (`structure` on its first point). **Ground**, **Bridge** and **Tunnel** under **Structure** switch

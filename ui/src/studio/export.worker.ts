@@ -6,11 +6,14 @@ import {dressScene, trackScene, type Dressing, type Kit, type Textures} from "./
 import {finishes, textures} from "./export/textures";
 import {dressed, type Dress} from "./export/dress";
 import type {Layout} from "./layout";
+import {admit, type Guest} from "./objects/glbModel";
 import type {Mesh, Paint} from "./model";
 import {workerKit,type StudioPacks} from "./workerKit";
 
 const library=workerKit<Kit & AcFiles>();
 export interface ExportJob {plan:Layout; format:"ac"|"glb"; memoryGb:number}
+/** Models of the library that the author placed. They come before the job that needs them. */
+export interface GuestJob {guests:Guest[]}
 export type ExportMessage={label:string; value:number} | {error:string} | {file:Blob; name:string; count:number};
 
 /** The pictures of a few materials: ready to draw, or as the files that a KN5 holds. */
@@ -59,7 +62,16 @@ async function build({plan,format,memoryGb}:ExportJob) {
   self.postMessage({file,name:name+(format==="ac" ? ".zip" : ".glb"),count:scene.count} satisfies ExportMessage);
 }
 
-self.onmessage=({data}:MessageEvent<ExportJob|PaintJob|DressJob|BlendJob|StudioPacks>)=>{
+let ready:Promise<unknown>=Promise.resolve();
+async function welcome(guests:Guest[]) {
+  const kit=await library();
+  for (const guest of guests) {
+    try { await admit(kit,guest); } catch { throw new Error("The object "+guest.name+" could not be read. Import it again or delete it before exporting."); }
+  }
+}
+
+self.onmessage=({data}:MessageEvent<ExportJob|PaintJob|DressJob|BlendJob|GuestJob|StudioPacks>)=>{
   if ("models" in data) { library(data); return; }
-  ("blend" in data ? blend(data) : "paints" in data ? pictures(data) : "dressing" in data ? dress(data) : build(data)).catch(e=>self.postMessage({error:e instanceof Error ? e.message : "Could not export this layout."}));
+  if ("guests" in data) { ready=welcome(data.guests); ready.catch(()=>{}); return; }
+  ready.then(()=>"blend" in data ? blend(data) : "paints" in data ? pictures(data) : "dressing" in data ? dress(data) : build(data)).catch(e=>self.postMessage({error:e instanceof Error ? e.message : "Could not export this layout."}));
 };

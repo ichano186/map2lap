@@ -8,8 +8,12 @@ import type {TerrainOptions} from "../../studio/landscape";
 import {roadFinish} from "./studioMaterials";
 import {roadGroups,type Paving} from "../../studio/streetPaving";
 import type {RoadGuide} from "../../studio/road";
-import type {Surroundings} from "../../studio/import/surroundings";
-import type {TerrainJob,TerrainMesh,TerrainResult} from "../../studio/terrain.worker";
+import type {Floor,Surroundings} from "../../studio/import/surroundings";
+import type {ObjectJob,TerrainJob,TerrainMesh,TerrainResult} from "../../studio/terrain.worker";
+import {guestKey,type Guest} from "../../studio/objects/glbModel";
+import {fetchGuests} from "../../studio/objects/modelStore";
+import type {Objects} from "../../studio/objects/objects";
+import {studioObjects,type OwnObjects} from "./studioObjects";
 import {worlds} from "../../designCatalog";
 import {colours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
 import {studioShells} from "./studioShells";
@@ -184,7 +188,7 @@ function soilGeometry({positions,rim,hull,tint}:TerrainMesh,bottom:number) {
 export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRenderer,changed:()=>void,failed:()=>void) {
   const worker=studioWorker("terrain",typeof STUDIO_TERRAIN_WORKER==="undefined" ? undefined : STUDIO_TERRAIN_WORKER);
   const group=new THREE.Group(), detail=grassDetail();
-  const scenery=studioScenery(renderer);
+  const scenery=studioScenery(renderer), own=studioObjects(renderer);
   let sky:THREE.Texture|null=null;
   const road=new THREE.MeshPhongMaterial({side:THREE.DoubleSide,polygonOffset:true,polygonOffsetUnits:1});
   const finishes=[road];
@@ -199,10 +203,11 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const lane=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshPhongMaterial({side:THREE.DoubleSide}));
   const shells=studioShells(scenery.paints);
   const verges=studioShells(scenery.paints);
-  group.add(top,soil,lane,scenery.group,shells.group,verges.group);
+  group.add(top,soil,lane,scenery.group,own.group,shells.group,verges.group);
   group.visible=false;
   type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
+  let ownShade:Uint8Array|undefined;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
   const layout=(d?:FastDesign)=>d?.roadside ?
@@ -216,7 +221,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   }
   function showLayers() {
     const hidden=last?.design?.hidden;
-    const {count,trees}=visibleLayers(layers,shadowPixels,hidden);
+    const {count,trees}=visibleLayers(ownShade?.length===shadowPixels.length ? [...layers,{trees:0,count:0,shade:ownShade}] : layers,shadowPixels,hidden);
     top.material.uniforms.shade.value.needsUpdate=true;
     scenery.hide(hidden);
     verges.hide(hidden);
@@ -246,8 +251,41 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     last=next;
     busy=true;
   }
-  worker.onmessage=({data}:MessageEvent<TerrainResult|null>)=>{
+  /** The author's objects, as the view was last asked to show them. placed: hears which of them are hidden. */
+  type Furnish={objects:Objects|undefined;placed:(hidden:ReadonlySet<number>,missing:string[])=>void;floor?:Floor};
+  let sentFloor:Floor|undefined;
+  let wanted:Furnish|null=null, asked=0, answered=0, stale=false;
+  const lent=new Map<string,Guest>();
+  /** Ask for them once the last answer is in and all models are here, so a drag never builds up a queue. */
+  async function furnish() {
+    if (asked!==answered || !wanted) { stale=true; return; }
+    stale=false;
+    const {objects,floor}=wanted, turn=++asked;
+    canvas.dataset.objects="pending";
+    let guests:Guest[];
+    try { guests=await fetchGuests(objects); }
+    catch { guests=(objects?.models ?? []).map(m=>lent.get(m.id) ?? {...m,metres:1,anchor:[0,0,0],solid:false,building:false}); }
+    if (closed) return;
+    const fresh=guests.filter(g=>lent.get(g.id)!==g);
+    for (const guest of fresh) lent.set(guest.id,guest);
+    worker.postMessage({objects,guests:fresh,turn,floor:floor===sentFloor ? undefined : floor} satisfies ObjectJob);
+    sentFloor=floor;
+  }
+  let closed=false;
+  function furnished(data:OwnObjects) {
+    own.show(data);
+    ownShade=data.shade;
+    if (shadowPixels.length) showLayers();
+    const hidden=new Set([...data.ids].filter((_,i)=>data.hidden[i]));
+    wanted?.placed(hidden,[...lent.values()].filter(g=>!g.glb && data.names.includes(guestKey(g.id))).map(g=>g.name));
+    if (data.turn===asked) answered=asked;
+    canvas.dataset.objects=stale || answered!==asked ? "pending" : String(data.packet.count);
+    if (stale) void furnish();
+    changed();
+  }
+  worker.onmessage=({data}:MessageEvent<TerrainResult|{own:OwnObjects}|null>)=>{
     if (!data) { failed(); return; }
+    if ("own" in data) { furnished(data.own); return; }
     // The worker sends each model once. Retain the assets even when a newer edit supersedes this frame.
     if (data.reset) {
       shells.clear();
@@ -373,10 +411,21 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     return picked!.tree.raycastFirst(ray,THREE.DoubleSide)?.point ?? null;
   }
   return {
-    group,top,pick,follow:scenery.follow,rename:scenery.paints.rename,
+    group,top,pick,own,
+    objects(objects:Objects|undefined,placed:Furnish["placed"],floor?:Floor) {
+      if (wanted?.objects===objects && wanted?.floor===floor || !wanted && !objects) { if (wanted) wanted.placed=placed; return; }
+      wanted={objects,placed,floor};
+      void furnish();
+    },
+    follow(camera:THREE.PerspectiveCamera|THREE.OrthographicCamera,time?:number) {
+      const moving=scenery.follow(camera,time);
+      return own.follow(camera,time) || moving;
+    },
+    rename:scenery.paints.rename,
     night(value:boolean) {
       top.material.uniforms.night.value=value;
       scenery.night(value);
+      own.night(value);
       glows.night(value);
     },
     get sky() { return sky; },
@@ -403,6 +452,9 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       else send(next);
     },
     dispose() {
+      closed=true;
+      delete canvas.dataset.objects;
+      own.dispose();
       worker.onmessage=worker.onerror=null;
       worker.terminate();
       delete canvas.dataset.terrain;

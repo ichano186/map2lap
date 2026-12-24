@@ -16,6 +16,9 @@ stores the plan, width, banking, elevation, terrain and optional Fast Design in 
 **Fast Design**
 A [Track Studio](docs/track-studio.md#fast-design) recipe that fits Song Track scenery to an authored road. Each design can keep the manual terrain or generate its own landscape with a separate variation seed.
 
+**Own object**
+A library model that the author placed by hand in [Track Studio](docs/track-studio.md#objects). It keeps its place when the road or the Fast Design changes.
+
 **Editor**:
 The generator page’s 3D tab for inspecting and editing an installed KN5 track. Draft edits become track files on
 **Save**, without rebuilding from map data; see [editor.md](docs/editor.md).

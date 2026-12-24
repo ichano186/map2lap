@@ -1,0 +1,4 @@
+.ring { fill: color-mix(in srgb,#e5484d 14%,transparent); stroke: #e5484d; stroke-width: 2; pointer-events: none; }
+.frames { position: absolute; inset: 0; pointer-events: none; }
+.frame { position: fixed; border: 1px solid var(--accent); background: color-mix(in srgb,var(--accent) 14%,transparent); }
+.footprint { fill: color-mix(in srgb,var(--muted) 22%,transparent); stroke: var(--muted); stroke-width: 1.2; pointer-events: none; }
