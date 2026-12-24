@@ -4,7 +4,8 @@ tests; measure.py --build stops before them). Failures listed in KNOWN don't fai
 KNOWN one that passes again is reported so its entry can go.
 
     .venv\\Scripts\\python.exe tools\\check.py                      # unit tests and the kn5 build
-    .venv\\Scripts\\python.exe tools\\check.py --fast               # unit tests only (the pre-commit hook)
+    .venv\\Scripts\\python.exe tools\\check.py --fast               # unit tests except the files in SLOW
+    .venv\\Scripts\\python.exe tools\\check.py --staged             # only the tests of the staged files (the pre-commit hook)
     .venv\\Scripts\\python.exe tools\\check.py --fast --times       # ... and the slowest test files and tests
     .venv\\Scripts\\python.exe tools\\check.py test_roads test_grading   # only these test files, no build
 
@@ -13,6 +14,7 @@ stay in out/tracks/check_<track> to compare against. It needs the map services (
 grading is cached (revisit.code_key): after a change to engine/ the first one runs cold, a few minutes.
 """
 import argparse
+import ast
 import json
 import os
 import subprocess
@@ -32,8 +34,14 @@ BUILD_TIMEOUT_S = 1800
 # Failures that are there on main too: a test file, class or test id (all tests under it) -> why. An entry goes once
 # it passes; one starting "flaky:" fails only sometimes and is never reported as passing again.
 KNOWN = {}
-# Test files that take minutes (they compute, no network): left out by --fast
-SLOW = ("test_mapdata",)
+# Test files that took over 30 s beside the others on 16 cores (--times): left out by --fast and --staged, so that a commit
+# waits half a minute, not eight. The full check runs them.
+SLOW = ("test_fastlane", "test_server_music", "test_songalien", "test_songalpine", "test_songalpinefarm",
+        "test_songalpinepaving", "test_songalpineroad", "test_songalpinevillage", "test_songamalfi",
+        "test_songatlas", "test_songcliffs", "test_songgp", "test_songhalong", "test_songice",
+        "test_songjungle", "test_songlive", "test_songmars", "test_songnorway", "test_songredwood",
+        "test_songredwoodlife", "test_songredwoodroad", "test_songroute", "test_songtouge", "test_songtrack",
+        "test_studio_scenery")
 
 
 def test_files(names=None, fast=False):
@@ -43,6 +51,75 @@ def test_files(names=None, fast=False):
         return [n[:-3] if n.endswith(".py") else n for n in names]
     return sorted(f[:-3] for f in os.listdir(TESTS) if f.startswith("test_") and f.endswith(".py")
                   and not (fast and f[:-3] in SLOW))
+
+
+IMPORT_ROOTS = ("engine/tests/", "engine/", "src/", "tools/")      # (the folders on the tests' sys.path)
+
+
+def staged():
+    """The Python files of the staged change, relative to HERE: deleted ones too, and both names of a moved one."""
+    out = subprocess.run(["git", "diff", "--cached", "--name-only", "--no-renames", "-z"], cwd=HERE,
+                         capture_output=True, text=True, encoding="utf-8", check=True).stdout
+    return [f for f in out.split("\0") if f.endswith(".py")]
+
+
+def test_sources():
+    """{module name: source} of every test file."""
+    out = {}
+    for name in test_files():
+        with open(os.path.join(TESTS, name + ".py"), encoding="utf-8-sig") as f:
+            out[name] = f.read()
+    return out
+
+
+def module_names(path):
+    """The names a test imports the file `path` (relative to HERE) by. A part of a package whose __init__ brings its
+    parts' names out (roads.road_specs is in roads/specs.py) has the package's name too."""
+    root = next((r for r in IMPORT_ROOTS if path.startswith(r)), "")
+    parts = path[len(root):-3].split("/")
+    if parts[-1] == "__init__":
+        return {".".join(parts[:-1])}
+    names = {".".join(parts)}
+    init = os.path.join(HERE, os.path.dirname(path), "__init__.py")
+    if len(parts) > 1 and os.path.exists(init):
+        with open(init, encoding="utf-8-sig") as f:
+            if "\nfrom ." in f.read():
+                names.add(".".join(parts[:-1]))
+    return names
+
+
+def used(source):
+    """(the modules a test's source imports anywhere in it, the .py files it names in a text: a tool it runs). Pure."""
+    modules, files = set(), set()
+    for n in ast.walk(ast.parse(source)):
+        if isinstance(n, ast.Import):
+            modules.update(a.name for a in n.names)
+        elif isinstance(n, ast.ImportFrom) and n.module:
+            modules.add(n.module)
+            modules.update(f"{n.module}.{a.name}" for a in n.names)
+        elif isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value.endswith(".py"):
+            files.add(n.value.replace("\\", "/").rsplit("/", 1)[-1])
+    return modules, files
+
+
+def tests_for(changed, sources):
+    """The test files of `sources` (test_sources) that are among the changed files or import one of them themselves.
+    Tests that reach one only through other modules are left to the full check: that is nearly every test for most
+    files (generator.py and server.py import everything)."""
+    names = set().union(*map(module_names, changed))
+    files = {os.path.basename(f) for f in changed} - {"__init__.py"}
+    out = []
+    for test, source in sources.items():
+        modules, named = used(source)
+        if test + ".py" in files or modules & names or named & files:
+            out.append(test)
+    return out
+
+
+def staged_tests():
+    """(the test files to run for the staged change, those of SLOW that belong to it too)."""
+    names = tests_for(staged(), test_sources())
+    return [n for n in names if n not in SLOW], [n for n in names if n in SLOW]
 
 
 def known(tid):
@@ -174,7 +251,8 @@ def build_child(track, ac):
 def main():
     ap = argparse.ArgumentParser(description="unit tests and a kn5 build: pass or fail")
     ap.add_argument("files", nargs="*", help="only these test files (no build)")
-    ap.add_argument("--fast", action="store_true", help="unit tests only")
+    ap.add_argument("--fast", action="store_true", help="unit tests except the files in SLOW, no kn5 build")
+    ap.add_argument("--staged", action="store_true", help="only the unit tests that import a staged file")
     ap.add_argument("--times", action="store_true", help="the slowest test files and tests too")
     ap.add_argument("--child", help=argparse.SUPPRESS)
     ap.add_argument("--build-child", nargs=2, help=argparse.SUPPRESS)
@@ -183,8 +261,14 @@ def main():
         return run_child(a.child)
     if a.build_child:
         return build_child(*a.build_child)
-    ok, _ = unit_tests(test_files(a.files, a.fast), a.times)
-    if not (a.fast or a.files):
+    names, left = staged_tests() if a.staged else (test_files(a.files, a.fast), [])
+    if left:
+        print("Slow tests of this change, not run. Before a push: check.py " + " ".join(left))
+    if not names:
+        print("No other unit test imports the staged files." if left else "No unit test imports the staged files.")
+        return
+    ok, _ = unit_tests(names, a.times)
+    if not (a.fast or a.files or a.staged):
         ok = build_kn5(TRACK) and ok
     print("PASSED" if ok else "FAILED")
     sys.exit(0 if ok else 1)
