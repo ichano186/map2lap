@@ -11,6 +11,12 @@ from app import studiodesign
 
 
 class StudioEffects(unittest.TestCase):
+    def test_energy_reader_ships_with_its_effects_as_a_module_only(self):
+        for world in studiodesign.SCRIPTS:
+            with self.subTest(world=world):
+                self.assertEqual("map2lap_energy.lua" in studiodesign.files(world), world in ("norway", "redwood", "lava"))
+                self.assertNotIn("SCRIPT=map2lap_energy.lua", studiodesign.config(world))
+
     def test_sand_is_shared_by_the_dunes_and_the_medina_only(self):
         from track import make_track_folder, songtrack
         bundle = studiodesign.bundle()

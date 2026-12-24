@@ -43,26 +43,7 @@ float4 main(PS_IN pin) {
 }
 ]]}
 
-local clock = ac.connect({ac.StructItem.key('M2LCanyonSongTime2'),
-  position=ac.StructItem.float(), song=ac.StructItem.float(), upcoming=ac.StructItem.float(), active=ac.StructItem.boolean()}, false, ac.SharedNamespace.TrackScript)
-local orbit = JSON.parse(io.load(io.relative('map2lap_orbit.json')) or '{}') or {}
-local original = orbit.music
-local music, song = original, 0
-orbit = nil
-local function songEnergy()
-  if (clock.song or 0) ~= song then
-    song, music = clock.song, original
-    if song > 0 then music = JSON.parse(io.load(io.relative('map2lap_shuffle/'..song..'.json')) or '{}') end
-  end
-  if not clock.active or not music or not music.energy or #music.energy == 0 then return 0 end
-  local dt = music.energy_dt or music.window_dt
-  if not dt or dt <= 0 then return 0 end
-  local t = clock.position
-  if not music.bass and music.duration and music.duration > 0 then t = t%music.duration end
-  local at = t/dt
-  local i = math.min(#music.energy, 1+math.floor(at))
-  return math.max(0, math.min(1, math.lerp(music.energy[i], music.energy[math.min(#music.energy,i+1)], at%1)))
-end
+local songEnergy = require(package.relative('map2lap_energy'))((JSON.parse(io.load(io.relative('map2lap_orbit.json')) or '{}') or {}).music, 0, true)
 
 local function corner(k, x, y, z, v)
   local p = raw[k]

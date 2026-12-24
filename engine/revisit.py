@@ -21,7 +21,6 @@ folds the files into one and drops the lines whose zip is gone."""
 import hashlib
 import json
 import os
-import re
 import threading
 import time
 import zipfile
@@ -37,7 +36,6 @@ SUBDIR = "revisit"
 CACHE_DIR = None            # the server's cache folder (blockworker._State, earthd.Server): stores without one at hand
 
 WHERE_DIR = "where"
-NEAR_KINDS = ("roads", "roadsg", "plans")    # the drivable world (the road geotiles too); the others the distant view
 _where = {}                             # cache dir -> this process's open sidecar fd
 _START = int(time.time())
 
@@ -199,12 +197,3 @@ def swap(text, tokens):
     for a, b in tokens:
         text = text.replace(a, b)
     return text
-
-
-SHAPE_RE = re.compile(r'"shape":"([^"]+)"')
-
-
-def shapes_in(text, vfs_dir):
-    """The file names of the shapes a tile's JSON points to in vfs_dir."""
-    pre = vfs_dir.rstrip("/") + "/"
-    return sorted({s[len(pre):] for s in SHAPE_RE.findall(text) if s.startswith(pre) and "/" not in s[len(pre):]})

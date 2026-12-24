@@ -325,9 +325,11 @@ def catalogue(root):
     if options.get("version") != 1:
         raise ValueError("Unknown built-in object catalogue")
     from app import songobjects
-    songs = songobjects.entries() if options.get("songs") else []
-    return songs + [r for r, _ in _packages().values() if r["category"] != "vehicle" and r["builtin"]["name"] != "legacy_giveway"
-            ] + [vehicle(key)[0] for key in parkedcars.KEYS]
+    # Concurrent lru_cache misses would build multiple copies of the same models at startup.
+    with _gate:
+        songs = songobjects.entries() if options.get("songs") else []
+        props = [r for r, _ in _packages().values() if r["category"] != "vehicle" and r["builtin"]["name"] != "legacy_giveway"]
+        return songs + props + [vehicle(key)[0] for key in parkedcars.KEYS]
 
 
 def folder(root, id):

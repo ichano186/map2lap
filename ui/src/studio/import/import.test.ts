@@ -1,7 +1,7 @@
 import {expect,test} from "bun:test";
 import {ribbon} from "../road";
 import {add,reverse,trace,split,patch,patchSection,type Layout} from "../layout";
-import {validate} from "../project";
+import {MAX_FILE,validate} from "../project";
 import {pull} from "../bends";
 import {cut, drop} from "../cut";
 import {troubles} from "../joints";
@@ -158,7 +158,7 @@ function installed(gates=false):TrackSource {
 }
 
 /** The files of an export. The pictures of the map are left blank: Bun has no canvas. */
-async function exported(track:ImportedTrack,plan:Layout) {
+async function exported(track:ImportedTrack,plan:Layout,dress?:Parameters<ImportedTrack["export"]>[5]) {
   const nothing=()=>{}, before=globalThis.OffscreenCanvas;
   class Canvas {
     constructor(readonly width:number,readonly height:number) {}
@@ -167,7 +167,7 @@ async function exported(track:ImportedTrack,plan:Layout) {
   }
   globalThis.OffscreenCanvas=Canvas as never;
   try {
-    const {road,elevation}=course(plan), {file,name}=await track.export(plan,ribbon(plan,road,elevation),elevation,nothing,paints=>Promise.resolve(new Map(paints.flatMap(p=>[p.texture,p.normalMap].flatMap(key=>key ? [[key,new Uint8Array(3)] as const] : [])))));
+    const {road,elevation}=course(plan), {file,name}=await track.export(plan,ribbon(plan,road,elevation),elevation,nothing,paints=>Promise.resolve(new Map(paints.flatMap(p=>[p.texture,p.normalMap].flatMap(key=>key ? [[key,new Uint8Array(3)] as const] : [])))),dress);
     return {name,out:unzipSync(new Uint8Array(await file.arrayBuffer())),root:"content/tracks/"+name.replace(".zip","")+"/"};
   } finally { globalThis.OffscreenCanvas=before; }
 }
@@ -587,6 +587,12 @@ test("a track that was drawn in Studio opens as its own drawing, unless its file
   expect(await drawingOf(source({[path]:text,"data/map2lap_editor/edits.json":"{}"}))).toBeNull();
   expect(await drawingOf(source({[path]:"{}"}))).toBeNull();
   expect(await drawingOf(source({}))).toBeNull();
+  // The installed file can have been replaced by anything. Check its size before asking for the bytes.
+  const large=source({[path]:text}), original=large.files.get(path)!;
+  let read=false;
+  large.files.set(path,{size:MAX_FILE+1,slice:()=>original,arrayBuffer:()=>{ read=true; return original.arrayBuffer(); }});
+  expect(await drawingOf(large)).toBeNull();
+  expect(read).toBe(false);
 });
 
 test("an opened track goes to Blender with its trees and cars as objects of their own",async()=>{
@@ -605,4 +611,30 @@ test("an opened track goes to Blender with its trees and cars as objects of thei
   expect(meshes[2].matrices![5]).toBe(2);
   expect([...sheets].map(([key,{alpha}])=>[key,alpha])).toContainEqual(["studio_leaf.png",true]);
   expect(sheets.has(meshes[2].parts[0].material.texture!)).toBe(true);
+});
+
+test("a later preview edit cannot change the road, lists or shells already being exported",async()=>{
+  const track=await ImportedTrack.open(installed()), {layout}=track;
+  const edited=setEdge(pull(layout,0,.7,{x:0,y:14}),0,"left",{shoulder:2,surface:"gravel",width:5});
+  for (const [from,to] of [[edited,layout],[layout,edited]]) {
+    const expected=await exported(track,from);
+    const writing=exported(track,from);
+    track.follow(course(to));
+    const {out,root}=await writing;
+    for (const path of ["m2l_studio_hill.kn5","data/map2lap_route.txt","data/studio.m2l.json","data/map2lap_objects.json",
+      "extension/map2lap_parked_cars.lua","extension/trees/trees.txt"]) {
+      expect([path,Buffer.from(out[root+path]).equals(Buffer.from(expected.out[root+path]))]).toEqual([path,true]);
+    }
+    expect(track.guide.length).toBeCloseTo(trace(to).length);
+  }
+});
+
+test("export uses the current grandstand choice even when the opened road is reused",async()=>{
+  const track=await ImportedTrack.open(installed());
+  for (const hidden of [false,true,false]) {
+    const plan:Layout={...track.layout,fastDesign:alpine,looks:{stand:"alpine",...hidden && {noStand:true}}};
+    let shown:boolean|undefined;
+    await exported(track,plan,async dressing=>{ shown=!dressing.noStand; return null; });
+    expect(shown).toBe(!hidden);
+  }
 });

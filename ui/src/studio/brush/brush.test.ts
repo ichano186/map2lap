@@ -1,9 +1,10 @@
+import {drop} from "../cut";
 import {expect, test} from "bun:test";
 import {trackScene} from "../export/scene";
 import {DEFAULT_DESIGN, type FastDesign} from "../fastDesign";
 import {setEdge} from "../edges";
 import {worldDefaults} from "../landscape";
-import {add, blank, movePoint, remove, reverse, setStart, split, trace, type Layout} from "../layout";
+import {add, blank, movePoint, remove, reverse, setClosed, setStart, split, trace, type Layout} from "../layout";
 import {profile, setLevel} from "../profile";
 import {validate} from "../project";
 import {ribbon} from "../road";
@@ -236,4 +237,34 @@ test("beyond a pointed corner is outside", () => {
   const ring = areaField([{layer: "runoff", fill: "gravel", loops: [points([[0,-9],[70,-9],[70,9],[0,9]]), points(hole)]}]);
   expect(ring(25, 0).on).toBe(-1);
   for (const [x, y] of [[52, 0], [55, .5], [55, -.5], [10, 0]]) expect(ring(x, y).on).toBe(0);
+});
+
+test("opening a lap keeps the original anchors on surviving automatic bends",()=>{
+  const plan=along(lap,{from:250,to:340});
+  const opened=reanchor(plan,setClosed(plan,false));
+  expect(opened.strokes).toEqual(plan.strokes!);
+});
+
+test("opening a lap through a painted strip retains both pieces on the remaining road",()=>{
+  const ring={...lap,nodes:lap.nodes.map(p=>({...p,curve:{kind:"line" as const}}))};
+  for (const i of [0,1,3]) {
+    const cutAt=i*200, paint=(from:number,to:number)=>along(ring,{from:cutAt+from,to:cutAt+to});
+    const left=(plan:Layout)=>{
+      const kept=validate(reanchor(plan,drop(plan,i)));
+      return kept.strokes ? places(kept) : [];
+    };
+    expect(left(paint(-40,240))).toEqual(expect.arrayContaining([["left",560,600],["left",0,40]]));
+    expect(left(paint(30,240))).toEqual([["left",0,40]]);
+    expect(left(paint(-40,150))).toEqual([["left",560,600]]);
+    expect(left(paint(20,150))).toEqual([]);
+  }
+});
+
+test("extending asphalt leaves later gravel on top of the original stretch",()=>{
+  const asphalt=along(road,{from:10,to:100},{fill:"asphalt"});
+  for (const gravel of [along(asphalt),free(asphalt,[[45,-20]])]) {
+    const extended=along(gravel,{from:95,to:150},{fill:"asphalt"});
+    expect(fillAt(extended,45,-20)).toBe("gravel");
+    expect(fillAt(extended,120,-20)).toBe("asphalt");
+  }
 });

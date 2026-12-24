@@ -1,4 +1,3 @@
-import {encode} from "../project";
 import {effect} from "../designEffects";
 import {CELL_M} from "../../editor/scene/instanceCells";
 import type {InstanceCell} from "../sceneryBatches";
@@ -146,7 +145,7 @@ export const SCRIPT="extension/map2lap_studio.lua", CONFIG="extension/ext_config
 
 /** A complete Content Manager ZIP. Its single track folder can also be installed locally by Map2Lap.
  * team: packs it on several cores. */
-export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:string,team?:Team) {
+export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:string,project:Uint8Array,team?:Team) {
   const {plan,meshes,closed,surface}=scene;
   const grid=markers(scene), {nodes,slots}=grid;
   const {add,finish}=archive(name,undefined,team);
@@ -169,7 +168,7 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   worldFiles(scene,kit.effects,models.length ? kit.files["extension/ext_config.ini"] : "",add,kit.files["data/surfaces.ini"]);
   const title=plan.name.trim() || "Untitled track";
   const length=Math.round(surface.length);
-  add("data/studio.m2l.json",encode(plan));
+  add("data/studio.m2l.json",project);
   add("data/map2lap.json",JSON.stringify({studio:true,title,version:kit.version,track_version:kit.trackVersion,
     built:Date.now()/1000,kind:closed ? "circuit" : "route",length_m:length,width:plan.width,
     points:[],line:null,area:null,area_m:null,tiles:1}));

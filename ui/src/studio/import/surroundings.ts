@@ -4,7 +4,7 @@ import {FLOATS,GROUND,facesNear,Raster,type Part} from "./cutting";
 import type {Box} from "./hills";
 import type {Placed} from "./removal";
 import type {Beside} from "./roads";
-import {finish,type Slices} from "./slices";
+import type {Slices} from "./slices";
 
 /** The finished land as the design of a drawing sees it: the ground its objects stand on, the water where none do, and the places that are
  * taken by what the track already has. taken: per place its middle x, z, half its length and depth, and the direction of its length; a round
@@ -83,8 +83,6 @@ function* joined(parts:readonly Part[],near:Raster<true>):Slices<{positions:Floa
 }
 
 /** Read the land within a width of the road as it lies now. parts: all meshes, those of the track first. loose: trees and parked cars. Pure. */
-export const surroundingsOf=(...all:Parameters<typeof surveying>)=>finish(surveying(...all));
-/** The same in slices. */
 export function* surveying(parts:readonly Part[],road:readonly Box[],width:number,objects:readonly Placed[],others:readonly Beside[],loose:readonly Loose[]):Slices<Surroundings> {
   const near=new Raster<true>(32);
   for (const [x0,x1,z0,z1] of road) near.add(true,x0-width,x1+width,z0-width,z1+width);

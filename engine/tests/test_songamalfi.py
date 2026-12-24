@@ -372,7 +372,7 @@ class AmalfiTest(unittest.TestCase):
                     ["stack", 0., 2., 1500., *identity, 260, 900], ["vespa1", 0., 5., 3000., *identity, 45, 180]]
             (folder/"map2lap_amalfi.json").write_text(json.dumps({"rows": rows, "music": {"energy": [0., 1.], "energy_dt": 1.},
                                                                   "sea": 2., "bounds": [-600., -600., 1200., 1200.]}))
-            result = subprocess.run(["luajit", str(ROOT/"engine/tests/songamalfi.lua"), str(ROOT/"src/track/map2lap_amalfi.lua"), str(folder)],
+            result = subprocess.run(["luajit", str(ROOT/"engine/tests/songcoast.lua"), str(ROOT/"src/track/map2lap_amalfi.lua"), str(folder)],
                                     capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
 

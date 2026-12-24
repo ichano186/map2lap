@@ -21,6 +21,29 @@ class SongObjects(Base):
         Path(self.ac, "assets").mkdir()
         Path(self.ac, "assets/builtin-objects.json").write_text('{"version":1,"songs":true}')
 
+    def test_browsing_a_cold_catalogue_never_assembles_song_models(self):
+        songobjects._catalogue.cache_clear()
+        with mock.patch.object(songobjects, "_render", side_effect=AssertionError("rendered a model while browsing")):
+            result = objectlibrary.listing("Alpine fence")
+        self.assertTrue(result["items"][0]["native_song"])
+
+    def test_library_gate_ids_do_not_depend_on_the_local_font_renderer(self):
+        songobjects._grandprix_sheet.cache_clear()
+        for world in ("grandprix", "norway", "redwood"):
+            kit = songobjects._gate_kit(world+"_gate")
+            with mock.patch.object(kit, "_board", side_effect=AssertionError("Drew the sign again")):
+                for role in ("start", "finish"):
+                    item = next(a for a in songobjects.entries() if a["builtin"]["name"] == f"song_{world}_gate_{role}")
+                    self.assertTrue(objectlibrary.original(item["id"]))
+
+    def test_shipped_index_covers_the_current_kit_selectors(self):
+        import json
+        baked = json.loads(songobjects.INDEX.read_bytes())
+        actual = [[asset, key, list(roles), *labels] for asset, key, roles, *labels in songobjects.selectors()]
+        self.assertEqual([row[:6] for row in baked], actual, "Run tools/studio_scenery.py --catalogue")
+        cards = songobjects.entries()
+        self.assertEqual(len(cards), len({card["builtin"]["name"] for card in cards}))
+
     def test_world_search_keeps_source_kits_and_does_not_import_or_cache_glbs(self):
         for query in ("Alpine farmhouse", "Kirche", "Alpine cow", "Traktor", "Alpine fence",
                       "Favelas house", "Favelas balcony", "Favelas kiosk", "Morocco tower", "Morocco rugs",

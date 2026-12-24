@@ -46,7 +46,6 @@ CONDITION = NIGHT_SMOOTH
 """)
 
 # Straight pieces of rail and wall. Eight metres on an 85 m bend leave the line by 9 cm.
-SHORT, LONG = 4., 8.
 # songalpine.raised_verge lets the hillside rise at one in one from about 8 m behind the line on a long song's 5 m grid.
 # The models' shoulders meet that slope 14 m behind a wall and 17 m behind a framed cut: the ground there must be at
 # least this high, or their backs would stand free.
@@ -174,40 +173,15 @@ def kinds(pit, sides, plan, sign):
     return kind
 
 
-def _piece(role, a, b, sign, right):
-    """A straight model between two points of the collision line, its front to the road. Pure."""
-    side = songstructures._unit(b-a)
-    out = sign*right*[1., 0., 1.]
-    out = songstructures._unit(out-(out @ side)*side)
-    if np.cross(UP, out) @ side < 0:
-        side = -side
-    rows = []
-    songtown.put(rows, role, .5*(a+b), np.stack((side, np.cross(out, side), out)))
-    return rows[0]
-
-
 def edges(pit, left, right, plan):
     """Rails on the valley side, walls and framed cuts where the hillside climbs, end to end on both lines. Pure."""
     deck, rows = pit.deck, []
     curve = np.abs(songtougesites.bends(pit))
     for sign, line in ((-1, left), (1, right)):
         kind, free = kinds(pit, (left, right), plan, sign), _open(pit, sign)
-        along = np.r_[0., np.linalg.norm(np.diff(line, axis=0), axis=1).cumsum()]
-
-        def at(s):
-            return np.array([np.interp(s, along, c) for c in line.T])
-        s = 0.
-        while s < along[-1]-SHORT:
-            i, j = np.searchsorted(along, [s, min(s+LONG, along[-1]-1e-6)])
-            if not free[i]:
-                s += 1.
-                continue
-            span = slice(max(0, i-1), j+1)
-            long = s+LONG <= along[-1] and free[span].all() and np.ptp(kind[span]) == 0 and curve[span].max() < 1/90.
-            step = LONG if long else SHORT
-            role = ("rail", "wall", "frame")[kind[i]]+("long" if long else "")
-            rows.append(_piece(role, at(s), at(s+step), sign, deck.right[i]))
-            s += step
+        for i, length, a, b in songtown.panels(line, np.where(free, kind+1, 0), curve, pit.circuit, join=True):
+            role = ("rail", "wall", "frame")[kind[i]]+("long" if length == songtown.LONG else "")
+            songtown.piece(rows, role, a, b, sign, deck.right[i], length)
     return rows
 
 

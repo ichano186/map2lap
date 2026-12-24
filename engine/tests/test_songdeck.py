@@ -19,7 +19,7 @@ def deck(distance, height, bank):
 
 def sample(d, h, bank):
     """Real exported row layout for a ten-metre-wide straight in plan. Pure."""
-    pos, uv, faces = songtrack._race_surface(*deck(d, h, bank))
+    pos, uv, faces = songdeck.Deck(*deck(d, h, bank)).sample()
     return pos.reshape(-1, 17, 3), uv.reshape(-1, 17, 2), faces
 
 
@@ -134,7 +134,7 @@ class SongDeckTest(unittest.TestCase):
     def test_sparse_route_guide_survives_split_meshes_and_both_extra_straights(self):
         d = np.r_[-800., np.arange(0., 40., 1.98), 200.]
         guide, uv = deck(d, np.clip(d, 1, 21)**2/1200, np.clip(d, 1, 21)*.002)
-        pos, _, faces = songtrack._race_surface(guide, uv)
+        pos, _, faces = songdeck.Deck(guide, uv).sample()
         meshes = {}
         for i, patch in enumerate(np.split(faces, [5, 9145, 80013])):
             used, idx = np.unique(patch.ravel(), return_inverse=True)

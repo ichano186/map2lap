@@ -189,21 +189,7 @@ for axis = 1,3 do
   end
 end
 
--- The song clock and energy as the other landscapes read them, Shuffle included.
-local clock = ac.connect({ac.StructItem.key('M2LCanyonSongTime2'), position=ac.StructItem.float(), song=ac.StructItem.float(),
-  upcoming=ac.StructItem.float(), active=ac.StructItem.boolean()}, false, ac.SharedNamespace.TrackScript)
-local music, song = data.music, 0
-local function songEnergy()
-  if (clock.song or 0) ~= song then
-    song, music = clock.song, data.music
-    if song > 0 then music = JSON.parse(io.load(io.relative('map2lap_shuffle/'..song..'.json')) or '{}') end
-  end
-  local list, dt = music and music.energy, music and (music.energy_dt or music.window_dt)
-  if not clock.active or not list or #list == 0 or not dt or dt <= 0 then return .5 end
-  local at = math.max(0, clock.position)/dt
-  local i = math.min(#list, 1+math.floor(at))
-  return math.max(0, math.min(1, math.lerp(list[i], list[math.min(#list,i+1)], at%1)))
-end
+local songEnergy = require(package.relative('map2lap_energy'))(data.music, .5)
 
 local function smooth(t)
   t = math.max(0,math.min(1,t))

@@ -18,6 +18,12 @@ import generator  # noqa: E402,F401  (sets the engine's import path)
 from track import kn5, obj_to_kn5, route_race  # noqa: E402
 
 
+def crosses_once(route_xy, a, b):
+    """Whether the segment a–b crosses the closed ENU lap exactly once. Pure."""
+    vertices, edges = obj_to_kn5._path_crossings(obj_to_kn5._lap_vertices(route_xy), a, b)
+    return len(vertices) + len(edges) == 1
+
+
 def road(depth=400):
     """A sloping drivable plane covering east- and north-going test routes. Pure."""
     p = np.array([[-4, 9.8, 5], [400, 30, 5], [400, 30, -depth], [-4, 9.8, -depth]], float)
@@ -372,7 +378,7 @@ class CircuitStartTest(unittest.TestCase):
 
     def test_crossing_the_same_point_on_two_passes_counts_twice(self):
         route = [[0, 0], [2, 2], [2, 0], [0, 2], [0, 0]]
-        self.assertFalse(obj_to_kn5.crosses_once(route, [1, 0.5], [1, 1.5]))
+        self.assertFalse(crosses_once(route, [1, 0.5], [1, 1.5]))
 
     def test_float32_line_moves_off_the_fold_at_pin_1(self):
         objs, anchor = folded_circuit()
@@ -380,7 +386,7 @@ class CircuitStartTest(unittest.TestCase):
         p = positions(nodes)
         # KN5 packs every empty's transform into float32. Inspect the endpoints that the game uses.
         ends = np.array([p[name][[0, 2]] for name in ("AC_TIME_0_L", "AC_TIME_0_R")], np.float32) * [1, -1]
-        self.assertTrue(obj_to_kn5.crosses_once(anchor["route"], *ends))
+        self.assertTrue(crosses_once(anchor["route"], *ends))
         self.assertGreater(line, 0.0)
 
     def test_given_line_cannot_count_a_crossing_away_from_its_own_place(self):
@@ -602,7 +608,7 @@ class CircuitSectorsTest(unittest.TestCase):
         self.assertNotAlmostEqual(metres[0], under)
         p = positions(nodes)
         left, right = p["AC_TIME_1_L"], p["AC_TIME_1_R"]
-        self.assertTrue(obj_to_kn5.crosses_once(anchor["route"], left[[0, 2]] * [1, -1], right[[0, 2]] * [1, -1]))
+        self.assertTrue(crosses_once(anchor["route"], left[[0, 2]] * [1, -1], right[[0, 2]] * [1, -1]))
         x = float(np.interp(metres[0], lengths, np.array([a, b, c, d, a])[:, 0]))
         y = left[1]
         self.assertAlmostEqual(y, 10 + .05 * x + obj_to_kn5.START_LIFT)

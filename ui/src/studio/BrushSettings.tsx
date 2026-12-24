@@ -7,8 +7,8 @@ import {GROUP} from "./objects/useGroupBrush";
 import {WIPE} from "./objects/useObjects";
 import {NumberBox, Slider} from "./StudioFields";
 import {Icon} from "./StudioIcons";
-import dock from "./BrushSettings.module.css";
-import styles from "./StudioPanel.module.css";
+import styles from "./BrushSettings.module.css";
+import panel from "./StudioPanel.module.css";
 import type {Studio, Tool} from "./useStudio";
 
 /** The tools of Design that work with a brush. */
@@ -69,13 +69,13 @@ export function BrushSettings({model}: {model: Studio}) {
   const held = brush.stroke ? "brush" : brushes.includes(now) ? now as Held : last;
   if (held !== last) setLast(held);
   const off = held === "texture" ? !!model.land : held === "sculpt" && !sculpt.possible;
-  return <section className={dock.dock} data-open={open} aria-label="Brush">
-    <div className={dock.head}><button type="button" onClick={() => setOpen(!open)} aria-expanded={open}><Icon name={open ? "unfold" : "fold"} size={16}/>Brush</button>
-      <span className={styles.metrics}>{held === "brush" ? layerOf(brush.layer).title : names[held]}</span>
-      <p className={styles.note}>{hint(model, held, now === held)}</p></div>
-    {open && <fieldset disabled={off} className={dock.fields}>
-      {brushFields(model, held).map(({label, name, value, limits: [min, max], step, slide = max, suffix, title, set}) => <fieldset key={label} className={styles.stack} disabled={!set} title={title}>
-        <div className={styles.row}>{label}<NumberBox label={name} value={value} min={min} max={max} step={step} suffix={suffix} set={v => set?.(v)}/></div>
+  return <section className={styles.dock} data-open={open} aria-label="Brush">
+    <div className={styles.head}><button type="button" onClick={() => setOpen(!open)} aria-expanded={open}><Icon name={open ? "unfold" : "fold"} size={16}/>Brush</button>
+      <span className={panel.metrics}>{held === "brush" ? layerOf(brush.layer).title : names[held]}</span>
+      <p className={panel.note}>{hint(model, held, now === held)}</p></div>
+    {open && <fieldset disabled={off} className={styles.fields}>
+      {brushFields(model, held).map(({label, name, value, limits: [min, max], step, slide = max, suffix, title, set}) => <fieldset key={label} className={panel.stack} disabled={!set} title={title}>
+        <div className={panel.row}>{label}<NumberBox label={name} value={value} min={min} max={max} step={step} suffix={suffix} set={v => set?.(v)}/></div>
         <Slider label={"Adjust "+name.toLowerCase()} value={Math.min(value, slide)} min={min} max={slide} step={step} set={(v, live) => set?.(v, live)}/>
       </fieldset>)}
     </fieldset>}

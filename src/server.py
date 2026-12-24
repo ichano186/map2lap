@@ -10,6 +10,7 @@ Editor data, library and road-tool HTTP handlers live in server_editor.py, serve
 
     .venv\\Scripts\\python.exe server.py
 """
+from concurrent.futures.process import BrokenProcessPool
 import configparser
 import json
 import gzip
@@ -1813,13 +1814,15 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
         if not self._own_page("application/x-map2lap-textures"):
             return self._send(403, {"error": "Only the page itself can prepare a Studio track."})
         length = self.headers.get("Content-Length", "")
-        if not length.isdecimal() or not 0 < int(length) <= studiotextures.MAX_BYTES:
+        if not length.isdecimal() or len(length) > 10 or not 0 < int(length) <= studiotextures.MAX_BYTES:
             self.close_connection = True
             return self._send(413, {"error": "The pictures of this track are too large."})
         try:
             return self._send(200, studiotextures.compress(self.rfile.read(int(length))), "application/octet-stream")
         except ValueError as error:
             return self._send(400, {"error": str(error)})
+        except (BrokenProcessPool, MemoryError):
+            return self._send(500, {"error": "Texture compression ran out of resources. Try fewer pictures or lower the CPU share."})
         except OSError:
             return self._send(500, {"error": "Could not store the pictures of this track. Check the free space."})
 
@@ -1853,6 +1856,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             return self._send(409, {"error": str(error)})
         except ValueError as error:
             return self._send(400, {"error": str(error)})
+        except MemoryError:
+            return self._send(500, {"error": "Insufficient memory to install this track. Close other programs and try again."})
         except OSError:
             return self._send(500, {"error": "Could not install this track. Check the AC folder and free space."})
         finally:
@@ -2451,7 +2456,9 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                     return self._send(200, garagesidewall.preview(body), "image/png")
                 if self.path.endswith("/preview"):
                     return self._send(200, garage.preview(settings.ac_path(), body))
-                with play_lock:
+                if not play_lock.acquire(blocking=False):
+                    return self._send(409, {"error": "Wait for the current installation, save or game launch to finish."})
+                try:
                     deleting = self.path.endswith("/delete")
                     if system.running("acs.exe"):
                         action = "deleting" if deleting else "exporting"
@@ -2464,6 +2471,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                     if deleting:
                         return self._send(200, garage.delete(settings.ac_path(), body.get("model")))
                     return self._send(200, garage.install(settings.ac_path(), body))
+                finally:
+                    play_lock.release()
             except garage.InstallConflict as error:
                 return self._send(409, {"error": str(error)})
             except garage.GarageError as error:
@@ -2865,6 +2874,7 @@ if __name__ == "__main__":
     if settings.ac_path() and multiplayer.pending(Path(race_ini())):
         multiplayer.watch(Path(race_ini()))
     try:
+        studioinstall.tidy(settings.ac_path())
         trackcopy.tidy(settings.ac_path() or "")
     except OSError:
         pass                            # (AC folder not reachable: the next try makes its own room)

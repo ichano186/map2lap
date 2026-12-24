@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -39,6 +40,38 @@ def lanes(circuit=False):
 
 
 class StreetRailsTest(unittest.TestCase):
+    def test_circuit_panels_meet_at_the_seam_and_keep_the_pit_clear(self):
+        from track import songnorwayside, songredwoodside, songtougeside
+
+        angle = np.linspace(0., 2*np.pi, 521)
+        radial = np.column_stack((np.cos(angle), 0*angle, np.sin(angle)))
+        # The outside edge leaves almost seven metres after the last whole eight-metre snow bank.
+        left = (1039./(2*np.pi))*radial
+        middle, right = left-6*radial, left-12*radial
+        pit = songpit.PitLane(np.stack((left, middle, right), axis=1), True)
+        plan = {"ground": (None,)*4, "places": []}
+        free = np.column_stack((np.ones(len(left), bool), pit.width(pit.deck.distance) == 0))
+        for world, kind in (("norway", 1), ("norway", 2), ("norway", 3), ("redwood", 1), ("touge", 0), ("touge", 1)):
+            with self.subTest(world=world, kind=kind):
+                if world == "norway":
+                    place = songnorwayside.Place(pit, left, right, plan)
+                    with patch.object(songnorwayside, "edges", return_value=kind*free):
+                        songnorwayside.roadside(place, 17)
+                    rows = [r for r in place.rows if r[0] != "stake"]
+                elif world == "redwood":
+                    with patch.object(songredwoodside, "fenced", return_value=np.ones_like(free)):
+                        rows = songredwoodside.rails(pit, left, right, plan)
+                else:
+                    with patch.object(songtougeside, "kinds", return_value=np.full(len(left), kind)):
+                        rows = songtougeside.edges(pit, left, right, plan)
+                ends = []
+                for r in rows:
+                    half = 4 if r[0].endswith("long") or r[0].startswith("bank") else 2
+                    ends.extend(np.array(r[1:4])+np.array([[-half], [half]])*r[4:7])
+                seam = left[0]+([.45, -.06, 0.] if world == "norway" and kind == 1 else np.zeros(3))
+                self.assertEqual(sum(np.linalg.norm(ends-seam, axis=1) < .001), 2)
+                self.assertGreater(min(np.linalg.norm(ends-right[0], axis=1)), 10.)
+
     def test_only_local_barriers_follow_the_banked_pit_and_merge_shoulders(self):
         rows, pit = lanes()
         for world in songscenery.DAYLIGHT:
@@ -108,6 +141,28 @@ class StreetRailsTest(unittest.TestCase):
 
 
 class NightTest(unittest.TestCase):
+    def test_refresh_updates_the_shared_room_script_on_both_coasts(self):
+        from track import songrooms
+        from unittest.mock import patch
+        for world in ("halong", "amalfi"):
+            with self.subTest(world=world), tempfile.TemporaryDirectory() as folder:
+                ext = Path(folder)
+                (ext/f"map2lap_{world}.kn5").touch()
+                rows = [["house", *range(12)]]
+                (ext/f"map2lap_{world}.json").write_text(json.dumps({"rows": rows, "sea": 1}))
+                module = ext/"map2lap_rooms.lua"
+                module.write_bytes(b"old")
+                for suffix in ("json", "kn5"):
+                    (ext/f"map2lap_rooms.{suffix}").touch()
+                changed = {}
+                songrooms.refresh(ext, changed)
+                self.assertEqual(changed, {module: (ROOT/"src/track/map2lap_rooms.lua").read_bytes()})
+                (ext/"map2lap_rooms.kn5").unlink()
+                with patch.object(songrooms, "_files", return_value={"map2lap_rooms.json": b"{}"}) as build:
+                    songrooms.refresh(ext, {})
+                    build.assert_called_once_with(rows, world)
+
+
     def night_emitter(self, scene, mats, nodes, name, first=0):
         """Verify both a night-switched CSP source and a physical diffuser."""
         for prefix in ("[LIGHT_SERIES_...]", "[MATERIAL_ADJUSTMENT_...]"):

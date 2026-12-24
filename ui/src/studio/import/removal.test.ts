@@ -3,9 +3,12 @@ import {setClosed,trace,type Layout} from "../layout";
 import {profile} from "../profile";
 import {cut,drop} from "../cut";
 import {frameOf,missing,moved,type Course} from "./deform";
-import {removeRoad} from "./removal";
+import {removingRoad} from "./removal";
 import type {Part} from "./cutting";
 import type {MappedRoad} from "./roads";
+import {finish} from "./slices";
+
+const removeRoad=(...args:Parameters<typeof removingRoad>)=>finish(removingRoad(...args));
 
 const UV=.96875/256;
 const course=(plan:Layout):Course=>{ const road=trace(plan); return {plan,road,elevation:profile(plan,road)}; };
@@ -122,4 +125,10 @@ test("a circuit opened by a removed piece keeps all of its other road, wherever 
   expect(to/ring.length).toBeCloseTo(.5,2);
   const rowsNow=moved(ring,course(open))!;
   rowsNow.forEach((v,i)=>expect(Math.abs(v-ring.rows[i])).toBeLessThan(.02));
+});
+
+test("a single displaced row can take its sign with it",()=>{
+  const objects=[{kind:"road sign",at:[120,50,-55],faces:[[4,0,1]]}];
+  const result=removeRoad({frame,parts,materials:["ground_0_0"],roads:[],objects},[[100,100]]);
+  expect(result.hidden.get(4)?.has(0)).toBe(true);
 });

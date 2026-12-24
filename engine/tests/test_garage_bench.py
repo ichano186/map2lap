@@ -418,7 +418,7 @@ class Practice(unittest.TestCase):
         self.assertEqual(server.cars(), before)
         self.assertEqual(garage.read_data(copy),garage.read_data(root.parent/saved["id"]))
         self.assertTrue((copy/"sfx"/(copy.name+".bank")).is_file())
-        self.assertEqual(garage.build_titles(root.parent), {saved["id"]:saved["name"]})
+        self.assertEqual({key: entry["name"] for key, entry in garage.build_entries(root.parent).items()}, {saved["id"]: saved["name"]})
         # As in multiplayer_cleanup.py, use a fresh process without a server or a polling page.
         subprocess.run([sys.executable, "-B", "-c",
                         "from pathlib import Path; from app import multiplayer; import sys; multiplayer.restore(Path(sys.argv[1]))",

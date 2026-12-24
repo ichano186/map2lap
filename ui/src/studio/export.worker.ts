@@ -7,6 +7,7 @@ import {compressed} from "./export/dds";
 import {finishes, textures} from "./export/textures";
 import {dressed, type Dress} from "./export/dress";
 import type {Layout} from "./layout";
+import {projectFile} from "./project";
 import {admit, type Guest} from "./objects/glbModel";
 import type {Mesh, Paint} from "./model";
 import {startWorker} from "./startWorker";
@@ -19,11 +20,11 @@ const library=workerKit<Kit & AcFiles>();
 export interface ExportJob {plan:Layout; format:"ac"|"glb"; memoryGb:number; painted?:Kit["paints"]; helper?:string; cores?:number}
 /** Models of the library that the author placed. They come before the job that needs them. */
 export interface GuestJob {guests:Guest[]}
-export type ExportMessage={label:string; value:number} | {error:string} | {file:Blob; name:string; count:number; packed:boolean};
+export type ExportMessage={label:string; value:number} | {error:string} | {file:Blob; name:string; count:number; warning?:string};
 
 /** The pictures of a few materials: ready to draw, or as the files that a KN5 holds. */
 export interface PaintJob {paints:Paint[]; drawn:boolean}
-export type PaintResult={scans:Record<string,ImageBitmap>} | {files:Map<string,Uint8Array<ArrayBuffer>>} | {error:string};
+export type PaintResult={scans:Record<string,ImageBitmap>} | {files:Textures; warning?:string} | {error:string};
 
 /** The design of an opened track: what stands on its land, ready for the files that the page writes. */
 export interface DressJob {dressing:Dressing; title:string; memoryGb:number}
@@ -47,7 +48,11 @@ async function blend({blend:{meshes,images,shells},dressing,signals,title,memory
 
 async function pictures({paints,drawn}:PaintJob) {
   const kit=await library();
-  if (!drawn) { self.postMessage({files:(await compressed(await finishes(paints.map(material=>({material})),kit,true))).images} satisfies PaintResult); return; }
+  if (!drawn) {
+    const {images:files,warning}=await compressed(await finishes(paints.map(material=>({material})),kit,true));
+    self.postMessage({files,warning} satisfies PaintResult);
+    return;
+  }
   const keys=[...new Set(paints.flatMap(p=>[p.source ?? p.texture,p.normalMap]).filter(key=>key!==undefined))];
   const scans=Object.fromEntries(await Promise.all(keys.map(async key=>[key,await createImageBitmap(kit.sheets[key],{premultiplyAlpha:"none"})] as const)));
   self.postMessage({scans} satisfies PaintResult,{transfer:Object.values(scans)});
@@ -55,6 +60,7 @@ async function pictures({paints,drawn}:PaintJob) {
 
 /** Export uses its own worker so it can be cancelled independently of the preview. */
 async function build({plan,format,memoryGb,painted,helper,cores=1}:ExportJob) {
+  const project=format==="ac" ? projectFile(plan) : null;
   const kit={...await library(),paints:painted};
   const progress=(label:string,value:number)=>self.postMessage({label,value} satisfies ExportMessage);
   progress("Building road and landscape",.08);
@@ -63,11 +69,11 @@ async function build({plan,format,memoryGb,painted,helper,cores=1}:ExportJob) {
   progress("Preparing textures",.34);
   const drawn=await textures(scene,kit,format==="ac",done=>progress("Preparing textures",.34+.16*done),team);
   if (format==="ac") progress("Compressing textures",.5);
-  const {images,packed}=format==="ac" ? await compressed(drawn) : {images:drawn,packed:true};
+  const {images,warning}=format==="ac" ? await compressed(drawn) : {images:drawn};
   progress(format==="ac" ? "Packing Assetto Corsa files" : "Writing Blender scene",.68);
   const name=format==="ac" ? acFolder(plan.name) : slug(plan.name);
-  const file=format==="ac" ? await assetto(scene,images,kit,name,team) : glb(scene,images);
-  self.postMessage({file,name:name+(format==="ac" ? ".zip" : ".glb"),count:scene.count,packed} satisfies ExportMessage);
+  const file=project ? await assetto(scene,images,kit,name,project,team) : glb(scene,images);
+  self.postMessage({file,name:name+(format==="ac" ? ".zip" : ".glb"),count:scene.count,warning} satisfies ExportMessage);
 }
 
 let ready:Promise<unknown>=Promise.resolve();

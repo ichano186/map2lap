@@ -148,9 +148,10 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   // The planet shader multiplies a pale detail map by the terrain colours.
   // The runoff has no vertex colours. Export its unmodified scan separately.
   if (land.tint) for (const mesh of visible) if (mesh.surface==="gravel") {
-    for (const {material} of mesh.parts) if (material.texture) {
-      material.source=material.texture;
-      material.texture=material.name;
+    // Several facets of a kerb can share one material.
+    for (const part of mesh.parts) {
+      const {material}=part;
+      if (material.texture) part.material={...material,source:material.texture,texture:material.name};
     }
   }
   const rims=format==="ac" ? paintedRunoffs(visible,plan.ground,sites.bounds,kit.paints ?? {}) : undefined;

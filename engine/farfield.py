@@ -388,7 +388,6 @@ def skirt_depth(size, err=0.0):
 
 # --- global far tiles (geotiles phase 3b: docs/V1_4_SPEC.md 3.7 M6 on the geotiles grid) ------------------------
 GLOBAL_MAX_LAT = 84.5          # deg: the selection's whole radius must stay within Web Mercator
-GLOBAL_NEED = 109               # earthfast farglobal.rs
 GLOBAL_GEO_VERSION = 1          # bump: every global tile's cached geometry / texture is built again
 GLOBAL_PROTO = 1                # hello.globalFar: the mod places global far tiles (farfield.lua GLOBAL_FAR)
 
@@ -435,39 +434,6 @@ class Piece:
     def distance(self, x, y):
         x0, y0, x1, y1 = self.bbox
         return math.hypot(max(x0 - x, 0.0, x - x1), max(y0 - y, 0.0, y - y1))
-
-
-def global_frame_ll(z, x, y):
-    """(lat, lon) of a global tile's frame (its centre)."""
-    fast.require(GLOBAL_NEED, "global far tiles")
-    cl, cn = fast._ef.geo_tile_info(int(z), int(x), int(y))[:2]
-    return float(cl), float(cn)
-
-
-def build_global(dem, z, x, y, zoom, ref_zoom, layout=V131):
-    """A global tile's Built (pos (0, 0, pz) and positions in its own frame, the world convention; planar: its
-    Mercator position, u east, v north; grid: its surface's world z on the Mercator vertex grid, [j north, i east]):
-    the DEM at `zoom` on its (cells + 1)^2 Mercator grid, the 2x reference at ref_zoom, simplified like the anchor's far
-    levels (rtin within ADAPT_EPS of the spacing)."""
-    fast.require(GLOBAL_NEED, "global far tiles")
-    n = layout.cells
-
-    def ll(steps):
-        f = np.arange(steps + 1) / steps
-        X, Y = np.meshgrid(x + f, (y + 1) - f)          # [j north, i east]
-        w = float(2 ** z)
-        lon = X / w * 360.0 - 180.0
-        lat = np.degrees(np.arctan(np.sinh(np.pi * (1.0 - 2.0 * Y / w))))
-        return lat, lon
-    lat, lon = ll(n)
-    elev = np.ascontiguousarray(np.asarray(dem.sample(lat, lon, zoom), np.float64))
-    rlat, rlon = ll(2 * n)
-    ref = np.ascontiguousarray(np.asarray(dem.sample(rlat, rlon, ref_zoom), np.float64))
-    eps = ADAPT_EPS if layout.cells == 64 else 0.0
-    P, nrm, uv, planar, tris, grid, pz, err, skirt, size = fast._ef.far_global_mesh(int(z), int(x), int(y), elev,
-                                                                                    ref, float(eps))
-    return Built([0.0, 0.0, float(pz)], P, nrm, uv, planar, tris, grid.astype(np.float32), float(err), None,
-                 float(skirt), float(size))
 
 
 # --- horizon mode (M1h) ------------------------------------------------------------------

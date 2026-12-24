@@ -129,54 +129,7 @@ local chart = {txChart=io.relative('map2lap_halong.png'), txWet=io.relative('map
 
 -- The bay's own haze: pale and low over the water, so each row of towers stands lighter behind the last. It thickens in
 -- the quiet parts of the song and lifts in the loud ones.
-local haze = [[
-float4 main(PS_IN pin) {
-  float depth = pin.GetDepth();
-  float4 at = mul(float4(pin.Tex,depth,1),gTexToCamera);
-  float3 ray = at.xyz/at.w;
-  float away = length(ray);
-  float3 dir = ray/away;
-  if (depth >= 1) away = 9000;
-  float base = max(gCameraPosition.y-gSea,0);
-  // Exact thickness of an exponential layer along the ray.
-  float k = dir.y/gDepth;
-  float path = exp(-base/gDepth)*(abs(k*away) < 1e-3 ? away : (1-exp(-min(k*away,60)))/k);
-  float veil = 1-exp(-max(0,path-60)*gThick);
-  float sun = pow(saturate(dot(dir,gSun)),6);
-  float3 colour = lerp(float3(.70,.80,.85),float3(.98,.92,.80),.55*sun);
-  veil = min(veil,.90);
-  return float4(1.75*colour*gLight*gWhiteRefPoint*veil,veil);
-}
-]]
-local sea
-local veil = {blendMode=render.BlendMode.BlendPremultiplied, depthMode=render.DepthMode.Off, async=true,
-  values={gSea=data.sea,gDepth=70,gThick=.0004,gSun=vec3(0,1,0),gLight=1}, shader=haze}
+local air = {depth=70, thick=.00052, lift=.00022, colour='lerp(float3(.70,.80,.85),float3(.98,.92,.80),.55*sun)'}
 local field = {blendMode=render.BlendMode.BlendPremultiplied, depthMode=render.DepthMode.Off, async=true, textures=chart,
   values={gHeights=vec2(data.heights[1],data.heights[2]),gGust=0,gWind=0,gLight=1,gBounds=bounds}, shader=fields}
-
-function script.draw3D()
-  if sea == nil then
-    local mesh = ac.findMeshes('nocol_halong_sea?')
-    sea = #mesh > 0 and {mesh=mesh, transform='original', async=true, textures=chart, shader=surface,
-      values={gTime=0,gSun=vec3(0,1,0),gLight=1,gWind=.5,gBounds=bounds}} or false
-  end
-  local sun = ac.getSkyFeatureDirection(ac.SkyFeature.Sun)
-  local light, time, wind, gust = coast.light(sun), coast.time, coast.wind, coast.gust
-  if sea then
-    local v = sea.values
-    v.gSun:set(sun)
-    v.gLight, v.gTime, v.gWind = light, time, wind
-    render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
-    render.setBlendMode(render.BlendMode.AlphaBlend)
-    render.setCullMode(render.CullMode.None)
-    render.mesh(sea)
-  end
-  local v = field.values
-  v.gGust, v.gLight, v.gWind = gust, light, math.max(0, math.min(1, (wind-.12)/.7))
-  render.fullscreenPass(field)
-  v = veil.values
-  v.gSun:set(sun)
-  v.gLight, v.gThick = light, .00052-.00022*wind
-  render.fullscreenPass(veil)
-  if coast.windows then coast.windows.draw() end
-end
+script.draw3D = coast.draw(surface, chart, bounds, air, field)

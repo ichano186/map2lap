@@ -51,7 +51,7 @@ function installedCourse(tracks: Track[], course: MapCourse | undefined) {
   return course && tracks.find(t => t.name === course.name && t.kn5_bytes && (course.version == null || t.official?.version === course.version));
 }
 
-const TrackStudio = lazy(async () => {
+const loadStudio = () => lazy(async () => {
   const [studio] = await Promise.all([import("./studio/TrackStudio"), prepareStudio()]);
   return studio;
 });
@@ -85,6 +85,8 @@ const songStartHour = (world?: string | null) =>
 export function App() {
   const [tab, setTab] = useStored<Tab>("map2lap.tab", "new", TABS);
   const studio = tab === "studio";
+  // React.lazy remembers a failed download. Retrying needs a fresh lazy component and boundary.
+  const [{TrackStudio,attempt},setStudio] = useState(()=>({TrackStudio:loadStudio(),attempt:0}));
   const [studioSeen, setStudioSeen] = useState(studio);
   const [studioTrack, setStudioTrack] = useState<{name: string} | null>(null);
   const [studioHost, setStudioHost] = useState<HTMLDivElement | null>(null);
@@ -502,7 +504,8 @@ export function App() {
           {tab === "music" && <div ref={setMusicView} />}
           {tab === "garage" && <div ref={setGarageView} />}
           <div role="region" aria-label="Track Studio" className={styles.studio} hidden={!studio}>
-            {studioSeen && studioHost && <ErrorBoundary message="Track Studio could not start">
+            {studioSeen && studioHost && <ErrorBoundary key={attempt} message="Track Studio could not start"
+              retry={()=>setStudio({TrackStudio:loadStudio(),attempt:attempt+1})}>
               <Suspense fallback={<div className="empty">Loading Track Studio…</div>}>
                 <TrackStudio active={studio && !settingsOpen && !feedbackOpen} panel={studioHost} controls={controls} open={studioTrack}
                   acReady={!!settings.settings?.ac_ok} onInstalled={reload} />

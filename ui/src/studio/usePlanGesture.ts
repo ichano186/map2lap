@@ -11,7 +11,7 @@ import {useGroundGesture, type GroundPress} from "./ground/useGround";
 import {useSculptGesture, type SculptPress} from "./sculpt/useSculpt";
 import {addVia, bendWay, closeCircuit, drawPit, dropVia, movePit, onWay, pitOf, type PitEnd, type PitPart, type PitShape} from "./startPit";
 import {useObjectGesture, type ObjectPress} from "./objects/useObjectGesture";
-import type {Studio, Tool} from "./useStudio";
+import {historyKey, type Studio, type Tool} from "./useStudio";
 
 type Place = {clientX: number; clientY: number};
 type Tapped = {point: number} | {section: number; t: number} | {stroke: number} | null;
@@ -168,7 +168,7 @@ export function usePlanGesture(model: Studio, space: Space) {
       return {action:{kind:"cut",...("point" in at ? {section:last ? at.point-1 : at.point,t:last ? 1 : 0} : at)},h};
     }
     if (tool === "freehand" && (node === undefined || +node === plan.nodes.length-1)) {
-      const p = spot(e), h = p && model.onLand(add(plan,[p]),plan.nodes.length).levels.at(-1)?.h;
+      const p = spot(e), h = p && model.onLand(add(plan,[p]),plan.nextId).levels.at(-1)?.h;
       return p && {action:{kind:"sketch",stroke:[p],zoom:space.scale(p,space.ground && h || 0)},h:0};
     }
     if (handle === "out" || handle === "in") {
@@ -247,7 +247,10 @@ export function usePlanGesture(model: Studio, space: Space) {
         if (drawn.length) change([...fresh ? [g.stroke[0]] : [],...drawn].reduce((value:Layout,q) => pitOf(value)![end].on ? value : drawPit(value,road,end,q,reach),g.plan));
       } else if (finish) {
         const draft = drawStroke(g.plan,g.stroke,g.zoom,model.smoothing);
-        if (draft !== g.plan && change(model.onLand(draft,g.plan.nodes.length))) select({point:draft.nodes.length-1});
+        if (draft !== g.plan && change(model.onLand(draft,g.plan.nextId))) {
+          if (draft.closed) { select(null); model.setTool("select"); }
+          else select({point:draft.nodes.length-1});
+        }
         setInk(null);
       } else setInk({stroke:[...g.stroke],zoom:g.zoom});
     } else if (g.kind === "texture") coat.move(e,g.press,finish);
@@ -256,7 +259,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     else if (g.kind === "object") objects.move(e,g.press,g.moved,finish);
     else if (CLICKS.has(g.kind)) {
       if (!finish || g.moved) return;
-      if (g.kind === "add" && change(model.onLand(add(g.plan,[g.start]),g.plan.nodes.length))) select({point:g.plan.nodes.length});
+      if (g.kind === "add" && change(model.onLand(add(g.plan,[g.start]),g.plan.nextId))) select({point:g.plan.nodes.length});
       if (g.kind === "cut") model.divide(g.section,g.t);
       if (g.kind === "line") model.placeLine(g.section,g.t);
       if (g.kind === "start") model.placeStart(g.start);
@@ -286,11 +289,12 @@ export function usePlanGesture(model: Studio, space: Space) {
   const hide = useEffectEvent(() => { lift(); chisel.drop(); });
   useEffect(() => {
     const interrupt = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      const history = historyKey(e);
+      if (e.key !== "Escape" && !(history && current.current)) return;
       hide();
       const {current:held} = current;
       // Escape drops a stroke of the group brush and leaves the brush in the hand.
-      if (held?.kind === "object" && held.press.do === "strew") e.preventDefault();
+      if (!history && held?.kind === "object" && held.press.do === "strew") e.preventDefault();
       if (held) { current.current = null; setInk(null); }
     };
     // Before the Studio's own key, which puts the tool down.

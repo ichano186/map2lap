@@ -6,7 +6,7 @@ import {jungle} from "./jungleScenery";
 import {medinaTowns} from "./medinaScenery";
 import {smooth} from "./landscape";
 import {SCENERY,treeKey} from "./sceneryCatalog";
-import {band,downhill,frontage,house,pick,plant,quota,type Site,type WorldScene} from "./scenerySites";
+import {band,downhill,frontage,house,pick,plant,quota,treeGrid,type Site,type WorldScene} from "./scenerySites";
 
 /** A busy district spans several blocks. Use the same activity at both ends of a
  * plot for the Song shop/flat mix and the height of the skyline behind it. Pure. */
@@ -211,14 +211,9 @@ export function coastalForest(scene:WorldScene,sea?:number) {
   const amalfi=design.world==="amalfi";
   const seaward=sites.coast && sea!==undefined ? coastalBank(sites.coast,scene.settings.seed) : undefined;
   const coastalWeight=plants.reduce((sum,p)=>sum+p.shore,0);
-  const {x0,x1,z0,z1}=sites.bounds;
-  // Spacing of the macchia and jungle in songcostiera.trees and songkarst.trees.
-  const pitch=Math.max((amalfi ? 4.6 : 5.4)/Math.sqrt(design.density/100),Math.sqrt((x1-x0)*(z1-z0)/(12*scene.left())));
-  const nx=Math.ceil((x1-x0)/pitch),nz=Math.ceil((z1-z0)/pitch);
   const soil={rock:0,meadow:0,forest:0,slope:0};
-  for (let i=0;i<nx*nz && scene.left()>0;i++) {
-    const row=Math.floor(i/nx),j=row%2 ? nz-(row+1)/2 : row/2;
-    const x=x0+(i%nx+roll())*pitch,z=z0+(j+roll())*pitch;
+  // Spacing of the macchia and jungle in songcostiera.trees and songkarst.trees.
+  for (const {x,z,pitch} of treeGrid(scene,amalfi ? 4.6 : 5.4,12*scene.left(),()=>scene.left()<=0)) {
     const h=ground(x,z,soil);
     if (h===null || sea!==undefined && h<=sea+(amalfi ? 3 : 1) || soil.rock>=(amalfi ? .75 : .45)) continue;
     const {d,row:station}=sites.nearest(x,z);
@@ -247,17 +242,11 @@ export function coastalForest(scene:WorldScene,sea?:number) {
 /** Use the exact finished triangle and surface mask for roots. Tijuca trees grow
  * above moist ground. Date palms concentrate along the dry river's fertile banks. */
 function trees(scene:WorldScene) {
-  const {settings,design,sites,roll,ground,add,reserve}=scene;
-  const {x0,x1,z0,z1}=sites.bounds;
+  const {settings,sites,roll,ground,add,reserve}=scene;
   const rio=settings.form==="favelas";
-  // A date palm needs five metres of trunk spacing. The Tijuca crowns need seven.
-  const pitch=Math.max((rio ? 7 : 5)/Math.sqrt(design.density/100),
-    Math.sqrt((x1-x0)*(z1-z0)/(12*scene.left())));
-  const nx=Math.ceil((x1-x0)/pitch),nz=Math.ceil((z1-z0)/pitch);
   const soil={rock:0,meadow:0,forest:0,slope:0};
-  for (let i=0;i<nx*nz && scene.left()>0;i++) {
-    const row=Math.floor(i/nx),j=row%2 ? nz-(row+1)/2 : row/2;
-    const x=x0+(i%nx+roll())*pitch,z=z0+(j+roll())*pitch;
+  // A date palm needs five metres of trunk spacing. The Tijuca crowns need seven.
+  for (const {x,z} of treeGrid(scene,rio ? 7 : 5,12*scene.left(),()=>scene.left()<=0)) {
     const h=ground(x,z,soil);
     if (h===null || soil.rock>=(rio ? .12 : .01) || soil.slope>=(rio ? 1 : .32)) continue;
     const {d}=sites.nearest(x,z);

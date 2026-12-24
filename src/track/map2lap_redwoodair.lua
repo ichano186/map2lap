@@ -58,27 +58,7 @@ local values = {gFloor=0, gReach=320, gMist=.004, gHaze=.001, gDepth=9, gWind=ve
 local pass = {blendMode=render.BlendMode.BlendPremultiplied, depthMode=render.DepthMode.Off, async=true,
   textures={txNoise='dynamic::noise'}, values=values, shader=shader}
 
--- The song clock and energy, as the lava reads them, including Shuffle.
-local clock = ac.connect({ac.StructItem.key('M2LCanyonSongTime2'),
-  position=ac.StructItem.float(), song=ac.StructItem.float(), upcoming=ac.StructItem.float(), active=ac.StructItem.boolean()}, false, ac.SharedNamespace.TrackScript)
-local original = (JSON.parse(io.load(io.relative('map2lap_redwoodair.json')) or '{}') or {}).music
-local music, song = original, 0
-
-local function sample(list, dt, t)
-  if not list or #list == 0 or not dt or dt <= 0 then return .5 end
-  local at = math.max(0,t)/dt
-  local i = math.min(#list, 1+math.floor(at))
-  return math.lerp(list[i], list[math.min(#list,i+1)], at%1)
-end
-
-local function songEnergy()
-  if (clock.song or 0) ~= song then
-    song, music = clock.song, original
-    if song > 0 then music = JSON.parse(io.load(io.relative('map2lap_shuffle/'..song..'.json')) or '{}') end
-  end
-  if not clock.active or not music then return .5 end
-  return math.max(0, math.min(1, sample(music.energy, music.energy_dt or music.window_dt, clock.position)))
-end
+local songEnergy = require(package.relative('map2lap_energy'))((JSON.parse(io.load(io.relative('map2lap_redwoodair.json')) or '{}') or {}).music, .5)
 
 local energy, floor, wind = .5, nil, 0
 function script.update(dt)

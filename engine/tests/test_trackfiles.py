@@ -1,5 +1,6 @@
 """Track Studio reads the files of installed tracks, and nothing beside them."""
 import http.client
+import io
 import json
 import os
 import sys
@@ -13,7 +14,7 @@ ENGINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.abspath(os.path.join(ENGINE, "..", "src")))
 
 import server  # noqa: E402
-from app import settings, trackfiles, trackview  # noqa: E402
+from app import settings, studioconvert, trackfiles, trackview  # noqa: E402
 
 
 class TrackFilesTest(unittest.TestCase):
@@ -44,6 +45,28 @@ class TrackFilesTest(unittest.TestCase):
         with file:
             self.assertEqual(size, 2048)
             self.assertEqual(b"".join(trackfiles.blocks(file, 255, 258)), bytes([255, 0, 1]))
+
+    def test_only_links_within_the_track_can_be_handed_on(self):
+        root = Path(self.ac, "content/tracks/hill")
+        try:
+            (root / "inside.ini").symlink_to("data/map2lap.json")
+            (root / "outside.ini").symlink_to("../secret.txt")
+        except OSError:
+            self.skipTest("File links require permission on Windows")
+        listed = {f["path"] for f in trackfiles.listing(self.ac, "hill")["files"]}
+        self.assertIn("inside.ini", listed)
+        self.assertNotIn("outside.ini", listed)
+        _, known = studioconvert.original(self.ac, {"source": "hill"}, set())
+        self.assertEqual(known, listed - {"hill.kn5"})
+        copied = Path(self.ac, "copied.ini")
+        studioconvert.take(root, "inside.ini", lambda: io.BytesIO(b"{}"), copied)
+        self.assertEqual(copied.read_bytes(), b"{}")
+        # A link can change after the list was made.
+        (root / "inside.ini").unlink()
+        (root / "inside.ini").symlink_to("../secret.txt")
+        with self.assertRaisesRegex(ValueError, "original track"):
+            studioconvert.take(root, "inside.ini", lambda: io.BytesIO(b"no"), copied)
+        self.assertEqual(copied.read_bytes(), b"{}")
 
     def test_refuses_other_folders_and_a_rebuilt_track(self):
         with self.assertRaises(FileNotFoundError):

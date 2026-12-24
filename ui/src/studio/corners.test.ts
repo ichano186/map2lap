@@ -131,3 +131,10 @@ test("a layout file with a damaged corner is refused", () => {
   }
   expect(distance(plan.nodes[1],plan.nodes[2])).toBeGreaterThan(0);
 });
+
+test("dissolving a corner keeps the width and bank of the outgoing band",()=>{
+  const corner=makeCorner(bend(),1)!;
+  const span={width:12,bank:3};
+  const nodes=corner.nodes.map((p,i)=>i===2 ? {...p,span,curve:{kind:"band" as const,rows:[[p.x,p.y,0,0],[0,150,0,150]] as const}} : p);
+  expect(dissolve({...corner,nodes},1).nodes[1].span).toEqual(span);
+});

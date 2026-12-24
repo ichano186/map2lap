@@ -42,6 +42,9 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Morocco, Favelas, Ha Long and Amalfi at night | `track/songlamps.py` (fixed fittings), `songrooms.py` + `map2lap_rooms.lua` (house windows and nearby light sources) |
 | Road paint, wear, wet look, cassettes | `track/songwear.py` + `map2lap_roadwear.lua` + `map2lap_markings.hlsl`, `songwet.py` + `map2lap_wet.hlsl`, `songcassette.py` |
 | Scenery placement, clearances | `track/songscenery.py` |
+| Jointed rails and snowbanks | `track/songtown.py` (`panels` fits the final model to the start line on circuits and leaves openings clear) |
+| Norway, Redwood and Grand Prix road and pit textures | `track/songpaving.py` (grain, repairs, concrete and material helpers), the individual road modules choose the finishes |
+| Ha Long and Amalfi model builds | `tools/data/music/coastal_models.py` builds the common Blender scene from the kit selected by either build script |
 | Traffic: lanes, upgrade at launch, the CSP traffic mode | `track/songtraffic.py`, `src/acapp/map2lap-traffic/` (`mode`, `bends`, `merge`, `lamps`, `incidents`) |
 | AI line on song tracks | `track/songline.py`; generic AI line: [ac-rules.md](ac-rules.md#ai-line) |
 | Soundtrack, Shuffle | `src/track/map2lap_soundtrack.lua`, staging in `app/musictrack.py`, `extension/map2lap_shuffle` |
@@ -82,6 +85,9 @@ same file at build time. The browser never has to request a recipe for a world s
 - `effects` lists trusted scripts, with an optional Song override for different assemblies. Only layout-derived
   numeric data travels in the named effect source. `modelEffects` gives socket motion and lamps in the units
   defined by `ui/src/studio/designEffects.ts`. Studio shares those transforms between preview, GLB and AC.
+  `songdesign.modules` adds Lua dependencies when building, exporting or refreshing installed tracks.
+  `map2lap_energy.lua` reads the playback clock and Shuffle selection. Each effect supplies its own idle value and
+  loop setting. Load the module with `require` and keep it out of the config's script list.
 - The `song` section holds world-specific parameters. [Track Studio](track-studio.md#fast-design) reads the
   farm and herd settings, forest species, neighbourhood palettes, village footprints, outcrop bands and
   school sizes from the same catalogue. The two generators keep their own geometry, sampling and random

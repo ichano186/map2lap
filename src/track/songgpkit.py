@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 from app import paths
-from track import kn5, songalpinepit, songcache, songgpcolours, songkit, songpit, songredwoodroad, songstructures, textures
+from track import kn5, songalpinepit, songcache, songgpcolours, songkit, songpaving, songpit, songstructures, textures
 
 SHEET, PALETTE = "grandprix_signs.jpg", "grandprix_palette.dds"
 COLUMN, TALL = 16, 128          # Pixels per colour across, and up its shades.
@@ -73,12 +73,12 @@ def _rail():
     """Hot-dip galvanised steel, four metres of beam by the 0.66 m its wave measures: DDS. Pure."""
     shape, density = (256, 1024), (256/.66, 1024/TILE["rail"])
     rng = np.random.default_rng(1950)
-    grey = 1.+.05*songredwoodroad._clouds(shape, density, .012, rng)+.04*songredwoodroad._clouds(shape, density, .25, rng)
+    grey = 1.+.05*songpaving.clouds(shape, density, .012, rng)+.04*songpaving.clouds(shape, density, .25, rng)
     # The two valleys of the wave see less sky, and splashes dry under its lower half.
     v = 1.-(np.arange(shape[0])+.5)/shape[0]
     groove = np.exp(-((v-.5)/.13)**2)+.7*np.exp(-(v/.07)**2)+.7*np.exp(-((1.-v)/.07)**2)
     grey *= (1.-.34*groove)[:, None]
-    dirt = np.clip(.10+.22*np.clip(v-.35, 0., 1.)[:, None]+.07*songredwoodroad._clouds(shape, density, .09, rng), 0., .5)[..., None]
+    dirt = np.clip(.10+.22*np.clip(v-.35, 0., 1.)[:, None]+.07*songpaving.clouds(shape, density, .09, rng), 0., .5)[..., None]
     colour = grey[..., None]*np.array(songgpcolours.MEAN["rail"])
     return _dds(Image.fromarray((colour*(1.-dirt)+np.array([84., 74., 62.])*dirt).clip(0, 255).astype("uint8")))
 
@@ -95,10 +95,10 @@ def _block():
     shape, density = grey.shape, (size/2., 2*size/TILE["block"])
     rng = np.random.default_rng(1951)
     down = 2.*(1.-(np.arange(shape[0])+.5)/shape[0])
-    run = songredwoodroad._soft(rng.standard_normal(shape, dtype="f"), (.35*density[0], .008*density[1]))
+    run = songpaving.soft(rng.standard_normal(shape, dtype="f"), (.35*density[0], .008*density[1]))
     run = np.clip(run/run.std(), 0., 2.)*np.exp(-down/.45)[:, None]
     grey = grey*(1.-.10*run)
-    splash = np.exp(-abs(1.02-down)/.13)[:, None]*(.55+.25*songredwoodroad._clouds(shape, density, .15, rng))
+    splash = np.exp(-abs(1.02-down)/.13)[:, None]*(.55+.25*songpaving.clouds(shape, density, .15, rng))
     colour = grey[..., None]*np.array(songgpcolours.MEAN["block"])
     colour += (np.array([96., 88., 74.])-colour)*np.clip(.65*splash, 0., .8)[..., None]
     marks = Image.new("L", (shape[1], shape[0]))
@@ -110,7 +110,7 @@ def _block():
         row = (1.-y/2.)*shape[0]
         pen.line([(x+t*long, row+rise*np.sin(1.6*t)) for t in np.linspace(0, 1, 12)], fill=int(rng.uniform(70, 190)), width=wide)
     marks = np.asarray(marks.filter(ImageFilter.GaussianBlur(3)), float)/255.
-    marks = marks*np.clip(.75+.35*songredwoodroad._clouds(shape, density, .03, rng), 0., 1.)
+    marks = marks*np.clip(.75+.35*songpaving.clouds(shape, density, .03, rng), 0., 1.)
     colour += (np.array([34., 33., 33.])-colour)*marks[..., None]
     return _dds(Image.fromarray(colour.clip(0, 255).astype("uint8")))
 

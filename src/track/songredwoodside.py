@@ -15,7 +15,6 @@ from app import paths
 from track import (kn5, songalpine, songalpinefarm, songalpinepit, songbuild, songorbit, songplaces, songredwood, songredwoodlife, songscenery,
                    songstructures, songtown, songwear)
 
-UP = songtown.UP
 ASSET, RINGS = "redwood", "redwood_rings.jpg"
 # The forest's own kit, then the places (build_redwood_life.py) and the elk (build_redwood_elk.py).
 KITS = (ASSET, "redwood_life", "redwood_elk")
@@ -35,7 +34,6 @@ GLOW = {"neonred": ((255, 60, 40), (11., 1.1, .6)), "neonteal": ((110, 255, 235)
         "ember": ((255, 110, 30), (9., 2.4, .3)), "flame": ((255, 170, 60), (12., 4.8, .8))}
 ELK = ("elkgraze", "elkstand", "elklie", "bullgraze", "bullstand")
 RUST = (74, 50, 36)
-SHORT, LONG = 4., 8.    # Straight pieces of rail. Eight metres on an 85 m bend leave the line by 9 cm.
 # A rail stands outside bends tighter than BEND metres of radius from LEAD metres before to LEAD metres after them, on the
 # approaches to a bridge and where the ground falls by more than DROP metres. Openings below twice CLOSE metres close.
 BEND, LEAD, BRIDGE_LEAD, DROP, CLOSE = 260., 22., 26., 3., 18.
@@ -126,27 +124,6 @@ def library(ext, rows):
     songplaces.write(ext, "redwood", list(images.items()), materials, root, rows)
 
 
-def _piece(role, a, b, sign, right):
-    """A straight model between two points of the collision line, its front to the road. Pure."""
-    side = songstructures._unit(b-a)
-    out = sign*right*[1., 0., 1.]
-    out = songstructures._unit(out-(out @ side)*side)
-    if np.cross(UP, out) @ side < 0:
-        side = -side
-    rows = []
-    songtown.put(rows, role, .5*(a+b), np.stack((side, np.cross(out, side), out)))
-    return rows[0]
-
-
-def _near(mask, distance, reach):
-    """mask with every row that lies within reach metres of a set one. Pure."""
-    at = distance[mask]
-    if not len(at):
-        return mask.copy()
-    k = np.searchsorted(at, distance).clip(1, len(at)-1) if len(at) > 1 else np.zeros(len(distance), int)
-    return np.minimum(abs(at[k]-distance), abs(at[np.maximum(k-1, 0)]-distance)) <= reach
-
-
 def fenced(pit, left, right, items, height):
     """Whether a rail stands on the left and right of each row of the road, (rows, 2). Pure.
 
@@ -161,9 +138,9 @@ def fenced(pit, left, right, items, height):
         out /= np.linalg.norm(out, axis=1)[:, None]
         drop = np.any([line[:, 1]-height(*(line[:, ::2]+reach*out).T) > DROP for reach in (5., 11.)], axis=0)
         # Positive curvature turns to the right, so the left side is outside.
-        need = _near(-sign*bend > 1./BEND, deck.distance, LEAD) | drop | bridge
+        need = songtown.near(-sign*bend > 1./BEND, deck.distance, LEAD) | drop | bridge
         # Short openings between two rails close; a rail ends only where the road is calm again.
-        result.append(~_near(~_near(need, deck.distance, CLOSE), deck.distance, CLOSE))
+        result.append(~songtown.near(~songtown.near(need, deck.distance, CLOSE), deck.distance, CLOSE))
     return np.column_stack(result)
 
 
@@ -183,22 +160,9 @@ def rails(pit, left, right, plan):
         for station, half, own in gaps:
             if own in (0, sign):
                 free = free & (abs(deck.distance-station) > half)
-        along = np.r_[0., np.linalg.norm(np.diff(line, axis=0), axis=1).cumsum()]
-
-        def at(s):
-            return np.array([np.interp(s, along, c) for c in line.T])
-        s = 0.
-        while s < along[-1]-SHORT:
-            i, j = np.searchsorted(along, [s, min(s+LONG, along[-1]-1e-6)])
-            k = np.searchsorted(along, s+SHORT)
-            if not free[max(0, i-1):k+1].all():
-                s += 1.
-                continue
-            span = slice(max(0, i-1), j+1)
-            long = s+LONG <= along[-1] and free[span].all() and curve[span].max() < 1/90.
-            step = LONG if long else SHORT
-            rows.append(_piece("raillong" if long else "rail", at(s), at(s+step), sign, deck.right[i]))
-            s += step
+        for i, length, a, b in songtown.panels(line, free, curve, pit.circuit):
+            role = "raillong" if length == songtown.LONG else "rail"
+            songtown.piece(rows, role, a, b, sign, deck.right[i], length)
     return rows
 
 

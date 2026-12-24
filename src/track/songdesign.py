@@ -162,6 +162,15 @@ def runoff(world):
             for role, (count, _) in layer.get("runoff", {}).items() for number in range(1, count+1)]
 
 
+ENERGY = "map2lap_energy.lua"
+ENERGY_READERS = {f"map2lap_{name}.lua" for name in ("coast", "norway", "norwaysky", "redwoodair", "magma", "embers")}
+
+
+def modules(scripts):
+    """Additional Lua files loaded with require, without a SCRIPT entry in ext_config.ini. Pure."""
+    return (ENERGY,) if ENERGY_READERS.intersection(scripts) else ()
+
+
 def scripts(world):
     """Song effect scripts in execution order. The player supplies the shared moon separately. Pure."""
     fx = WORLDS[world]["effects"]

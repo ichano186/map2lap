@@ -124,6 +124,9 @@ export function validate(value: unknown): Layout {
         (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges)) || (p.clear !== undefined && !valid(p.clear, ...CLEARS)) ||
         (p.span !== undefined && !(p.span && (p.span.width === undefined || valid(p.span.width, ...WIDTH)) && (p.span.bank === undefined || valid(p.span.bank, -BANK, BANK)))) ||
         (p.structure !== undefined && !STRUCTURES.includes(p.structure)) || (p.gap !== undefined && p.gap !== true)) throw invalid;
+    // Both endpoints must remain distinct when the road is reversed.
+    if (p.taper !== undefined && !(Array.isArray(p.taper) && p.taper.length === 2 && p.taper.every(t => valid(t, 0, 1))
+      && p.taper[0] < p.taper[1] && 1-p.taper[0] > 1-p.taper[1])) throw invalid;
     ids.add(p.id);
   }
   for (let i=0; i<count(plan); i++) {
@@ -149,6 +152,19 @@ export function validate(value: unknown): Layout {
 
 /** A layout as the text of its file. Undone by decode. Pure. */
 export const encode = <T extends Layout>(plan: T) => JSON.stringify(plan.sculpt ? {...plan, sculpt: packRelief(plan.sculpt)} : plan);
+
+/** The same byte budget for files on disk and inside AC archives (studioinstall.MAX_PROJECT). Pure. */
+export function checkProjectSize(bytes: number) {
+  if (bytes > MAX_FILE) throw new Error(`The Studio project exceeds ${MAX_FILE / 1024**2} MiB.`);
+}
+
+/** Encode the plan once before an AC export spends time building scenery and textures. Pure. */
+export function projectFile<T extends Layout>(plan: T) {
+  const bytes = new TextEncoder().encode(encode(plan));
+  checkProjectSize(bytes.byteLength);
+  return bytes;
+}
+
 export function decode(text: string) {
   const {sculpt, ...plan} = JSON.parse(text) as Omit<Layout, "sculpt"> & {sculpt?: {tiles: Record<string, string>} | SculptStroke[]};
   const ground = Array.isArray(plan.ground) && plan.ground.every(s => s) ? {ground: withIds(plan.ground)} : {};

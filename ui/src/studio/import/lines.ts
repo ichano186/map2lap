@@ -1,7 +1,7 @@
 import type {Ribbon,Row} from "../road";
 import {FLOATS,Pieces,type Corner,type Cover,type Part} from "./cutting";
 import type {Kept} from "./roadbed";
-import {finish,type Slices} from "./slices";
+import type {Slices} from "./slices";
 import {ROW,type Frame,type locator,type origins} from "./deform";
 
 /** What lies flat on the asphalt: lines, the dirt at its edges, starting boxes. It is laid this far above it, in metres, as in a build. */
@@ -61,8 +61,6 @@ function between(polygon:Corner[],from:number,to:number) {
  * continues. kept: pieces where the road still is what was built.
  * skip: meshes that are placed in another way. level: the height of the land beside the road.
  * hidden: by mesh number, the triangles they take the place of. Pure. */
-export const relayLines=(...all:Parameters<typeof relayingLines>)=>finish(relayingLines(...all));
-/** The same in slices. */
 export function* relayingLines({parts,byRow}:Lines,surface:Ribbon,frame:Frame,was:ReturnType<typeof origins>,kept:Kept,level:(x:number,z:number,h:number,a:Row,b:Row)=>number|null,skip:(mesh:number)=>boolean=()=>false):Slices<{hidden:Map<number,Set<number>>; covers:Cover[]}> {
   interface Cell {a:Row; b:Row; from:number; to:number; same:boolean; turn:number}
   const cells:Cell[]=[], hidden=new Map<number,Set<number>>(), pieces=new Pieces(), {step,count}=frame;

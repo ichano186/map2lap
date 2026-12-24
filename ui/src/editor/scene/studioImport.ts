@@ -94,12 +94,12 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
   }
   /** Parked cars that made room for road, as the view names what it leaves out. */
   let towed:ReadonlySet<string>=NONE;
-  function carryModels() {
+  function carryModels(first=false) {
     const moved:Record<string,number[]>={}, away=new Set<string>();
     for (const [id,base] of Object.entries(data?.model_matrices ?? {})) {
       if (track.gone(base[12],base[14],track.anchorOf(base[12],base[14]))) away.add(id+"#0");
       const next=carryPlaced(id,base);
-      if (next.moved) moved[id]=next.matrix;
+      if (first || next.moved) moved[id]=next.matrix;
     }
     towed=away;
     models.transforms(moved);
@@ -196,8 +196,10 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
       if (!data!.models?.length) return;
       light=modelLight(renderer);
       models.setEnvironment(light.texture);
-      const matrices=Object.fromEntries(Object.entries(data!.model_matrices ?? {}).map(([id,base])=>[id,carryPlaced(id,base).matrix]));
-      await models.sync(data!.models,data!.model_assets ?? {},matrices);
+      await models.sync(data!.models,data!.model_assets ?? {},data!.model_matrices ?? {});
+      if (signal.aborted) return;
+      // The road can already be in place, or change again while the models load.
+      carryModels(true);
       changed();
     };
     await Promise.all([vegetation(),cars(),carryWindows(true),textures.settled()]);
@@ -316,7 +318,7 @@ export function studioImport(track:ImportedTrack,{scene,renderer,memoryGb,change
     },
     dispose() {
       loading.abort();
-      window.clearTimeout(pause);
+      if (pause!==undefined) window.clearTimeout(pause);
       for (const part of parts.values()) part.geometry.dispose();
       textures.clear();
       built.clear();

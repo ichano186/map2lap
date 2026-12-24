@@ -24,14 +24,14 @@ import styles from "./ExportDialog.module.css";
 declare const STUDIO_EXPORT_WORKER:string, STUDIO_HELPER_WORKER:string;
 const id="studio-export", label="Install directly in Assetto Corsa";
 
-async function install(file:Blob,name:string,onInstalled:()=>void) {
+async function install(file:Blob,name:string,onInstalled:()=>void,warning?:string) {
   toasts.post({id,tone:"info",title:"Installing track",message:"Adding a new track to Assetto Corsa",
     progress:{value:null,label:"Install track"},dismissible:false});
   try {
     const response=await fetch("/api/studio/install",{method:"POST",body:file});
     const result=await response.json();
     if (!response.ok || !result.name) throw new Error(result.error || "Could not install this track.");
-    toasts.post({id,tone:"success",title:"Track installed",message:result.title+" is now in My tracks.",duration:BRIEF_TOAST_MS});
+    toasts.post({id,tone:"success",title:"Track installed",message:result.title+" is now in My tracks.",detail:warning,duration:BRIEF_TOAST_MS});
     onInstalled();
   } catch (error) {
     const message=error instanceof Error && !(error instanceof TypeError || error instanceof SyntaxError)
@@ -54,13 +54,13 @@ function useExport(onInstalled:()=>void) {
   const fail=(message:string)=>{ stop(); toasts.post({id,tone:"error",title:"Could not export track",message}); };
   const progress=(message:string,value:number|null,cancel=true)=>toasts.post({id,tone:"info",title:"Exporting track",message,
     progress:{label:"Export track",value},...cancel && {action:{label:"Cancel",run:stop}},dismissible:false});
-  async function deliver(file:Blob,name:string,direct:boolean,count=0,packed=true) {
-    if (direct) await install(file,name,onInstalled);
+  async function deliver(file:Blob,name:string,direct:boolean,count=0,warning?:string) {
+    if (direct) await install(file,name,onInstalled,warning);
     else {
       saveFile(file,name);
       const details=[(file.size/1024**2).toFixed(1)+" MB"];
       if (count) details.push(count.toLocaleString()+" scenery objects");
-      if (!packed) details.push("textures not compressed, Map2Lap could not be reached");
+      if (warning) details.push(warning);
       toasts.post({id,tone:"success",title:"Track exported",message:name,detail:details.join(" · "),duration:BRIEF_TOAST_MS});
     }
     setBusy(false);
@@ -84,7 +84,7 @@ function useExport(onInstalled:()=>void) {
         if (share<shown+.01) return;
         progress("Writing the track",shown=share,false);
       },shop.files,(dressing,title)=>shop.dress(dressing,title,controls.memoryGb).then(made=>{ placed=made.count; return made; }));
-      await deliver(file,name,direct,placed);
+      await deliver(file,name,direct,placed,shop.warning);
     } catch (error) {
       fail(error instanceof Error && !(error instanceof TypeError) ? error.message : "The installed track changed or could not be read. Open it again from My tracks.");
     } finally { shop.close(); }
@@ -108,7 +108,7 @@ function useExport(onInstalled:()=>void) {
         if ("label" in data) return progress(data.label,data.value);
         worker.terminate();
         running.current=null;
-        await deliver(data.file,data.name,direct,data.count,data.packed);
+        await deliver(data.file,data.name,direct,data.count,data.warning);
       };
       // Blender gets the land without paint.
       const used=job.format==="ac" ? paletteOf(job.plan.ground ?? []) : [];

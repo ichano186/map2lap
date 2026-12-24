@@ -701,11 +701,6 @@ def build_entries(cars):
     return entries
 
 
-def build_titles(cars):
-    """Give older exports the same short Garage names without rewriting their installed files."""
-    return {key: entry["name"] for key, entry in build_entries(cars).items()}
-
-
 def _write_copy(ac, root, stage, skin, keys, data, title, info, number):
     """Populate and verify a new staging folder only. No hard links back to stock files."""
     def skip(folder, names):

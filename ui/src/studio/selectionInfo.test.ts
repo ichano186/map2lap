@@ -66,3 +66,11 @@ test("without a selection the panel reads out the whole track",()=>{
   expect(read(blank())).toEqual({Length:"–",Sections:"–","Tightest bend":"–",Width:"–",Height:"–","Climb / descent":"–"});
   expect(read(applyCurve(add(blank(),[{x:0,y:0},{x:100,y:0}]),0,{kind:"line"}))).toMatchObject({Length:"100 m","Tightest bend":"Straight",Width:"10 m",Height:"0 m"});
 });
+
+test("the track and selection panels read a long imported band without spreading every row into a call",()=>{
+  const plan=plan3(),road=trace(plan),elevation=profile(plan,road),surface=ribbon(plan,road,elevation);
+  const first=surface.parts[0], row=first.rows[0];
+  first.rows=[...Array<typeof row>(700000).fill(row), ...first.rows];
+  expect(Object.fromEntries(trackInfo({plan,surface})).Width).toBe("10 m");
+  expect(selectionInfo({plan,road,elevation,surface,selectedNode:-1,section:0,level:null}).title).toMatch(/Section/);
+});

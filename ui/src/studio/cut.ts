@@ -1,7 +1,7 @@
 import {angle, biarc, curveAt, distance, dot, minus, mul, norm, point, sectionAt, spiral, station, sweepOf, type Curve, type Route, type Section, type Vec} from "./curves";
 import {settle} from "./arcs";
 import {bandLine, joinBands, type BandRow} from "./band";
-import {cornerOf, count, crossSection, dressed, handles, isLap, next, remove, split, tidy, trace, without, type Knot, type Layout} from "./layout";
+import {cornerOf, count, crossSection, dressed, handles, isLap, levelFraction, next, remove, split, tidy, trace, without, type Knot, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 
 // A cut this close to a point in metres would leave a stub of road behind.
@@ -28,7 +28,7 @@ export function drop(plan: Layout, i: number): Layout {
   const {id} = plan.nodes[i], end = plan.nodes[j].id;
   const beside = [before(plan, i), j];
   let nodes = plan.nodes.map((node, k): Knot => {
-    if (k === i) return {...without(without(without(without(node, "edges"), "structure"), "clear"), "span"), curve: {kind: "auto"}, gap: true};
+    if (k === i) return {...without(without(without(without(node, "edges"), "structure"), "clear"), "span"), curve: {kind: "auto"}, taper: undefined, gap: true};
     // An automatic neighbour would bend towards its new neighbour.
     return beside.includes(k) && node.curve.kind === "auto" && road.sections[k] ? {...node, curve: handles(road.sections[k])} : node;
   });
@@ -107,9 +107,11 @@ function fuse(plan: Layout, i: number): Layout {
     [point.width, point.bank].every(v => v === undefined);
   const {curve, t} = "line" in a || "line" in b ? {curve: alike ? joinBands(a.line, b.line) : joinBands(banded(plan, k, a, base), banded(plan, i, b, base)), t: a.length/(a.length+b.length)} :
     joined(a, b, first.curve, point.curve);
-  const levels = plan.levels.map(key => key.node === point.id ? {...key, node: first.id, t: t+key.t*(1-t)} :
+  const levels = plan.levels.map(key => key.node === point.id ? {...key, node: first.id, t: levelFraction(t+key.t*(1-t))} :
     key.node === first.id && key.t ? {...key, t: key.t*t} : key);
-  const nodes = plan.nodes.map((node, n) => n === k ? {...alike ? node : without(node, "span"), curve} : node).filter((_, n) => n !== i);
+  const taper: Knot["taper"] = first.taper && point.taper && first.taper[1] === point.taper[0] ?
+    [first.taper[0], point.taper[1]] : undefined;
+  const nodes = plan.nodes.map((node, n) => n === k ? {...alike ? node : without(node, "span"), curve, taper} : node).filter((_, n) => n !== i);
   return settle({...plan, nodes, levels, datum: plan.datum === point.id ? undefined : plan.datum});
 }
 

@@ -1,3 +1,4 @@
+import {layStart} from "./startPit";
 import {expect, test} from "bun:test";
 import {add, applyCurve, blank, trace} from "./layout";
 import {drawStroke, fitCamera, toWorld, zoomAt} from "./drawing";
@@ -26,4 +27,12 @@ test("finishing a sketch near its first point closes it once without a duplicate
   expect(drawStroke(route,stroke.slice(1),1,4)).toEqual(lap);
   expect(drawStroke(route,[stroke[1],stroke[1]],1,4)).toEqual(route);
   expect(drawStroke(blank(),stroke,4,4).closed).toBe(false);
+});
+
+test("freehand closes a route at its laid start line",()=>{
+  const plan=layStart(blank(),{x:500,y:0})!;
+  const lap=drawStroke(plan,[plan.nodes.at(-1)!,{x:800,y:200},{x:500,y:400},{x:100,y:200},plan.nodes[0]],1,4);
+  expect(lap.closed).toBe(true);
+  expect(lap.nodes[0].x).toBeCloseTo(500);
+  expect(lap.grid!.laid).toBeUndefined();
 });

@@ -1,0 +1,39 @@
+"""Studio HTTP errors during direct installation and texture preparation."""
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+import server
+
+
+class StudioServerTest(unittest.TestCase):
+    def setUp(self):
+        self.handler = object.__new__(server.Handler)
+        self.handler.headers = {"Content-Length": "4"}
+        self.handler._send = lambda *args: args
+        self.handler._own_page = lambda *_: True
+        self.handler.rfile = Mock()
+
+    def test_failed_texture_worker_returns_an_explanation(self):
+        from concurrent.futures.process import BrokenProcessPool
+        with patch.object(server.studiotextures, "compress", side_effect=BrokenProcessPool()):
+            status, body = self.handler._studio_textures()
+        self.assertEqual(status, 500)
+        self.assertIn("compress", body["error"])
+
+    def test_insufficient_memory_releases_the_installation_and_explains_the_failure(self):
+        with (patch.object(server.route_race, "ac_running", return_value=False),
+              patch.object(server, "_build_blocker", return_value=None),
+              patch.object(server.settings, "ac_path", return_value=""),
+              patch.object(server.studioinstall, "install", side_effect=MemoryError)):
+            status, body = self.handler._install_studio()
+        self.assertEqual(status, 500)
+        self.assertIn("memory", body["error"])
+        self.assertFalse(server.trackcopy._making.locked())
+        self.assertFalse(server.play_lock.locked())
+
+
+if __name__ == "__main__":
+    unittest.main()

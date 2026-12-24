@@ -16,7 +16,6 @@ class RevisitTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             text = json.dumps({"road": {"shape": "/temp/s1/road_3_1_-2.cdae"},
                                "bld": {"shape": "/temp/s1/bld_3_1_-2.cdae"}}, separators=(",", ":"))
-            self.assertEqual(revisit.shapes_in(text, "/temp/s1"), ["bld_3_1_-2.cdae", "road_3_1_-2.cdae"])
             mine = [("/temp/s1/", "@V@/"), ("_3_1_-2", "_@A@_1_-2")]
             k = revisit.key("roads", 39.28, -76.56, 1, -2)
             self.assertTrue(revisit.store(d, "roads", k, {revisit.swap("roads_3_1_-2.json", mine):
@@ -30,6 +29,7 @@ class RevisitTest(unittest.TestCase):
             self.assertEqual(revisit.swap("roads_@A@_1_-2.json", back), "roads_7_1_-2.json")
             tile = json.loads(revisit.swap(blobs["roads_@A@_1_-2.json"].decode(), back))
             self.assertEqual(tile["road"]["shape"], "/temp/s2/road_7_1_-2.cdae")
+            self.assertEqual(tile["bld"]["shape"], "/temp/s2/bld_7_1_-2.cdae")
             self.assertIsNone(revisit.load(d, "roads", revisit.key("roads", 0, 0, 1, -2)))
 
     def test_failed_fetches_mark_builds_incomplete_but_missing_data_does_not(self):

@@ -203,7 +203,7 @@ def make_track(*args, **kwargs):
         return _make_track(*args, **kwargs)
 
 
-def _make_track(name, title, files=True, built=None, track_version=None, north=42.902, with_trees=True, car=None, house=False, pole=False, hill=False, verge=False, grass=False, ground_material=None, ground_split=False, ground_materials=0, ground_brightness=None, tree_height=30.0, ground_specular=None, walls=False, tree_model='spruce', terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, tree_positions=None, corridor_width=100, structure=None, roof_material=None, ground_quality="sd", circuit=None, ai_moves=False, margin_profile=False, margin_redraw=False, hairpin=False, timing_nodes=(), auto_stitch=False, generate_ai_line=True, infer_sidewalks=True):
+def _make_track(name, title, files=True, built=None, track_version=None, north=42.902, with_trees=True, car=None, house=False, pole=False, hill=False, verge=False, grass=False, ground_material=None, ground_split=False, ground_materials=0, ground_brightness=None, tree_height=30.0, ground_specular=None, walls=False, tree_model='spruce', terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, tree_positions=None, corridor_width=100, structure=None, roof_material=None, ground_quality="sd", circuit=None, ai_moves=False, margin_profile=False, margin_redraw=False, hairpin=False, timing_nodes=(), auto_stitch=False, generate_ai_line=True, infer_sidewalks=True, asphalt=False):
     """A track of two ground tiles, a road along x = 128, trees on it and distant terrain behind, as a build leaves it.
     ground_specular: (ksSpecular, ksSpecularEXP) of its ground tiles, which then shine (else they have none).
     north: where its route ends (two tracks with the same route count as copies of one track: mytracks.listing). car: a parked
@@ -335,6 +335,9 @@ def _make_track(name, title, files=True, built=None, track_version=None, north=4
             offset += len(node.indices) // 3
         tree.children[-1:-1] = nodes
         listed["t_0_0"] = entry
+    if asphalt:
+        # Studio recognises a built road by the asphalt it can lay back onto its ground tiles.
+        materials.append(material("asphalt", "ground_far.dds"))
     if structure:
         # A real separate collision floor inside a ground road, with the same hill as the ordinary smoothing fixture.
         faces = road.indices.reshape(-1, 3)
@@ -1086,7 +1089,7 @@ class Handler(server.Handler):
                        ground_materials=body.get("ground_materials", 0), ground_brightness=body.get("ground_brightness"),
                        tree_height=body.get("tree_height", 30.0), ground_specular=body.get("ground_specular"), walls=body.get("walls", False),
                        tree_model=body.get('tree_model', 'spruce'), terrain_cell_m=body.get('terrain_cell_m', 2),
-                       parked_cars=body.get('parked_cars', True), tree_spacing_m=body.get('tree_spacing_m', 0), tree_positions=body.get('tree_positions'), structure=body.get('structure'), roof_material=body.get('roof_material'), ground_quality=body.get('ground_quality', 'sd'), ai_moves=body.get('ai_moves', False),
+                       parked_cars=body.get('parked_cars', True), tree_spacing_m=body.get('tree_spacing_m', 0), tree_positions=body.get('tree_positions'), structure=body.get('structure'), asphalt=body.get("asphalt", False), roof_material=body.get('roof_material'), ground_quality=body.get('ground_quality', 'sd'), ai_moves=body.get('ai_moves', False),
                        hairpin=body.get('hairpin', False), margin_profile=body.get('margin_profile', False), margin_redraw=body.get('margin_redraw', False))
         elif self.path == "/__test/recording-track":
             nodes = [obj_to_kn5.empty("AC_TIME_0_" + side, (x, 0, -96), (0, 0, 1))

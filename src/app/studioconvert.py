@@ -31,6 +31,14 @@ def handed_on(path):
     return path not in REMADE and not path.startswith(RECIPE) and not path.endswith(".uv2")
 
 
+def track_files(root):
+    """Files Studio can read and hand on. A link can refer to another file inside this track only."""
+    base = root.resolve()
+    for path in root.rglob("*"):
+        if path.is_file() and path.resolve().is_relative_to(base):
+            yield path
+
+
 def original(ac, project, replaced):
     """The folder of the track that a Studio project was opened from, and its files to hand on. replaced: files that Studio draws anew."""
     name = project["source"]
@@ -40,7 +48,7 @@ def original(ac, project, replaced):
         root = raceview.installed_path(ac, name).parent
     except (trackview.NotOurs, OSError) as error:
         raise ValueError("The original track is no longer installed. Install it again to use this export.") from error
-    files = {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file() and not path.is_symlink()}
+    files = {path.relative_to(root).as_posix() for path in track_files(root)}
     return root, {path for path in files if handed_on(path) and path not in replaced and path != name + ".kn5"}
 
 
@@ -116,7 +124,9 @@ def _same(first, second):
 
 def take(root, path, entry, target):
     """Write one uploaded file that the original in root vouches for. entry: opens the upload."""
-    source = root / path
+    source = (root / path).resolve()
+    if not source.is_relative_to(root.resolve()) or not source.is_file():
+        raise ValueError("The original track was changed since it was opened. Open it again.")
     if _reader(path):
         with entry() as upload:
             text = upload.read()

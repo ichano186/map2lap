@@ -111,3 +111,25 @@ test("Merge lays new road across a gap, from the gap or from either side of it",
   expect(makeCorner(open,1)).toBeNull();
   expect(()=>validate(patch(open,1,{gap:false as never}))).toThrow();
 });
+
+test("a height just before the end of a merged section stays within that section",()=>{
+  const plan=setLevel(add(blank(),[0,100,200].map(x=>({x,y:0}))),1,1-Number.EPSILON/2,7);
+  const joined=validate(merge(plan,{point:1})!.plan);
+  expect(joined.levels).toHaveLength(1);
+  expect(joined.levels[0].t).toBeLessThan(1);
+  expect(joined.levels[0].t).toBeCloseTo(1,10);
+});
+
+test("the reverse of an interior height is still on the same road when subtraction rounds to one",()=>{
+  const plan=setLevel(setLevel(route(),1,0,9),1,1e-18,8);
+  const turned=validate(reverse(plan));
+  expect(turned.levels).toHaveLength(2);
+  expect(turned.levels[1].t).toBeLessThan(1);
+  expect(turned.levels[1].t).toBeCloseTo(1,10);
+});
+
+test("a saved width transition must span a distinct interval in both directions",()=>{
+  for (const taper of [[0,0],[.5,.1],[0,1e-200]] as [number,number][]) {
+    expect(()=>validate(patch(route(),1,{taper}))).toThrow();
+  }
+});

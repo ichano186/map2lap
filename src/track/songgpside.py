@@ -81,18 +81,6 @@ def kinds(pit, runoff, sites, sign):
     return _merged(d, kind)
 
 
-def _piece(role, a, b, sign, right):
-    """A straight model between two points of the collision line, its front to the road. Pure."""
-    side = songstructures._unit(b-a)
-    out = sign*right*[1., 0., 1.]
-    out = songstructures._unit(out-(out @ side)*side)
-    if np.cross(UP, out) @ side < 0:
-        side = -side
-    rows = []
-    songtown.put(rows, role, .5*(a+b), np.stack((side, np.cross(out, side), out)))
-    return rows[0]
-
-
 def edges(pit, left, right, runoff, sites):
     """The barriers of both sides, end to end on the collision lines. Pure."""
     deck, rows = pit.deck, []
@@ -127,7 +115,7 @@ def edges(pit, left, right, runoff, sites):
             count += 1
             # The last piece of a line overlaps the one before it.
             s = min(s, along[-1]-step)
-            rows.append(_piece(role, at(s), at(s+step), sign, deck.right[i]))
+            songtown.piece(rows, role, at(s), at(s+step), sign, deck.right[i])
             s += step
     return rows
 

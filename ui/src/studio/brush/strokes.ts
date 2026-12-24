@@ -95,7 +95,7 @@ export function spotsOf(plan: TrackShape, road: Route, line: Vec[], width: numbe
 const alike = (a: AlongStroke, b: AlongStroke) => a.layer === b.layer && a.fill === b.fill && a.width === b.width && !a.ease === !b.ease && !a.drape === !b.drape && a.side === b.side;
 type AlongLook = Pick<AlongStroke, "layer" | "fill" | "width" | "ease" | "drape">;
 
-/** Lay a stroke along the road. It grows together with one alike that it touches, unless something was erased since. `instead` is the
+/** Lay a stroke along the road. It grows together with one alike that it touches, unless another surface or an eraser came between. `instead` is the
  * stroke that it replaces. Returns the plan and the index of the new one, or null where it is too short. Pure. */
 export function layAlong(plan: Layout, road: Route, look: AlongLook, wanted: Stretch, instead = -1): {plan: Layout; index: number} | null {
   const {length} = road, lap = plan.closed, strokes = plan.strokes ?? [];
@@ -113,7 +113,7 @@ export function layAlong(plan: Layout, road: Route, look: AlongLook, wanted: Str
       to: anchorAt(plan, road, b > length ? b-length : b), ...look.ease && {ease: true}, ...look.drape && {drape: true}};
   };
   const mine = make(), gone = new Set(instead < 0 ? [] : [instead]);
-  const since = instead < 0 ? strokes.reduce((last, s, i) => s.kind === "free" && s.erase && s.layer === look.layer ? i : last, -1) : strokes.length;
+  const since = instead < 0 ? strokes.reduce((last, s, i) => s.layer === look.layer && (s.fill !== look.fill || !!s.drape !== !!look.drape || s.kind === "free" && s.erase) ? i : last, -1) : strokes.length;
   strokes.forEach((old, i) => {
     if (i <= since || i === instead || old.kind !== "along" || !alike(old, mine)) return;
     const at = stretchOf(plan, road, old);
@@ -169,8 +169,23 @@ export function reanchor(before: Layout, after: Layout): Layout {
   if (!strokes?.length || after.strokes !== strokes || after.nodes === before.nodes && after.closed === before.closed) return after;
   const {stays, move, old, road} = tracker(before, after);
   const anchors = (s: Stroke) => s.kind === "along" ? [s.from, s.to] : s.spots;
-  if (strokes.every(s => anchors(s).every(stays))) return after;
+  // The surviving sections of an opened lap start at a new seam. Their lengths can change with the end tangents.
+  const start = before.closed && !after.closed && road.length ? before.nodes.findIndex(p => p.id === after.nodes[0].id) : -1;
+  if (start < 0 && strokes.every(s => anchors(s).every(stays))) return after;
   return withStrokes(after, strokes.flatMap((stroke): Stroke[] => {
+    if (start >= 0 && stroke.kind === "along") {
+      // Intersect in section order, preserving both original anchors unless the cut clips one.
+      const n = old.sections.length, end = road.sections.length;
+      const order = (p: Anchor) => (indexOf(before, p)-start+n)%n+p.t;
+      const from = order(stroke.from), to = order(stroke.to), last = to > from ? to : to+n;
+      return [-n, 0].flatMap(turn => {
+        if (from+turn >= end || last+turn <= 0) return [];
+        const part = {...stroke, from: from+turn <= 0 ? {node: after.nodes[0].id, t: 0} : stroke.from,
+          to: last+turn >= end ? {node: after.nodes[end-1].id, t: 1} : stroke.to};
+        const at = stretchOf(after, road, part);
+        return at && at.to-at.from >= SHORT ? [part] : [];
+      });
+    }
     if (anchors(stroke).every(stays)) return [stroke];
     if (stroke.kind === "free") {
       const path = pathOf(before, old, stroke);

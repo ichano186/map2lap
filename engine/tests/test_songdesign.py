@@ -12,6 +12,13 @@ from track import songbarriers, songcliffs, songdesign, songground, songmars, so
 
 
 class SongDesign(unittest.TestCase):
+    def test_fresh_clone_fetches_all_daylight_ground_scans_with_normals(self):
+        import get_textures
+        for world in songdesign.DAYLIGHT:
+            for scan, *_ in songdesign.WORLDS[world]["terrain"]["layers"].values():
+                with self.subTest(world=world, scan=scan):
+                    self.assertTrue(scan in get_textures.SCANS or scan in get_textures.ALPINE, scan)
+
     def test_selectable_worlds_and_auto_order(self):
         self.assertEqual(set(songdesign.WORLDS), set(studiodesign.SCRIPTS))
         self.assertEqual(set(songdesign.WORLDS), {"space", "city", *songmars.LANDSCAPES})

@@ -7,7 +7,7 @@ import {CLEARS, COVER, DECK, HEADROOM, ROOF} from "./bridges";
 import {angle, clamp, curveAt, distance, dot, minus, mul, nearest, norm, plus, point, right, sectionAt, unit, type Curve, type Route, type Vec} from "./curves";
 import {cut} from "./cut";
 import type {Side} from "./edges";
-import {add, crossSection, isLap, movePoint, remove, reversed, setClosed, setStart, split, STRUCTURES, trace, type Deck, type Layout, type Structure, type TrackShape} from "./layout";
+import {add, crossSection, isLap, movePoint, remove, reverseWay, setClosed, setStart, split, STRUCTURES, trace, type Deck, type Layout, type Structure, type TrackShape} from "./layout";
 import {profile, type Elevation} from "./profile";
 import {CLEAR, type GridGuide} from "./road";
 
@@ -611,8 +611,7 @@ export function reanchorPit(before: Layout, after: Layout): Layout {
   const at = stays(middle) ? {anchor: middle, back: false} : move(middle);
   if (!at || !road.length) { const bare = {...plan}; delete bare.pit; return bare; }
   const access = (old: Access): Access => {
-    const via = at.back ? {...old.via && {via: [...old.via].reverse()}, ...old.curves && {curves: old.curves.map(reversed).reverse()},
-      ...old.structures && {structures: [...old.structures].reverse()}, ...old.decks && {decks: old.decks.map(d => d && {...d, ...d.slope && {slope: -d.slope}}).reverse()}}
+    const via = at.back ? reverseWay(old)
       : {...old.via && {via: old.via}, ...old.curves && {curves: old.curves}, ...old.structures && {structures: old.structures}, ...old.decks && {decks: old.decks}};
     if (!old.on) return {...old, ...via};
     if (stays(old.on)) return {...old, ...via};

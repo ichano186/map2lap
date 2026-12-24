@@ -521,12 +521,42 @@ def inputs():
     return dict(files={p: digest(p) for p in sorted(files)}, folders={p: sorted(os.listdir(p)) for p in sorted(folders)})
 
 
+def write_boards():
+    """Bake the exact start and finish lettering that enters the model hashes, independent of the player's font setup."""
+    for world in ("grandprix", "norway", "redwood"):
+        kit = songobjects._gate_kit(world+"_gate")
+        for key in ("start", "finish"):
+            dest = songobjects.board(world, key)
+            dest.parent.mkdir(exist_ok=True)
+            # Each painted sign fills its gate's own UV rectangle.
+            dest.write_bytes(kit._board([(songdesign.gate(world)[key], .58)], (2048, 540 if world == "norway" else 400)))
+
+
+def catalogue():
+    """Measure Library models once for the release. Preserve the hash of each exact GLB and keep no mesh data."""
+    from app import modeldata, objectlibrary
+    entries = []
+    for selector in songobjects.selectors():
+        raw = songobjects._render(*selector[:3])
+        facts = objectlibrary._summary(modeldata.load(raw), cost=False)
+        row = (*selector, hashlib.sha256(raw).hexdigest(), len(raw), facts)
+        entries.append(json.dumps(row, separators=(",", ":"), allow_nan=False, ensure_ascii=False))
+    return "[\n" + ",\n".join(entries) + "\n]\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("models", nargs="+", help="Kit, kit:role or kit#instance from the Studio presets")
+    parser.add_argument("--catalogue", action="store_true", help="Refresh the Library index and its gate signs in assets/music")
+    parser.add_argument("models", nargs="*", help="Kit, kit:role or kit#instance from the Studio presets")
     parser.add_argument("--export", action="store_true", help="Keep the full indexed meshes for export")
     parser.add_argument("--record", type=Path, help="Write the files that the result depends on to this JSON file")
     args = parser.parse_args()
+    if args.catalogue:
+        write_boards()
+        songobjects.INDEX.write_text(catalogue(), encoding="utf-8", newline="\n")
+        return
+    if not args.models:
+        parser.error("Choose at least one model or --catalogue")
     result = (export_pack if args.export else pack)(args.models)
     result["shells"] = shell_kit(result["sheets"], args.export)
     result["ground"] = ground_kit(result["sheets"], args.export)

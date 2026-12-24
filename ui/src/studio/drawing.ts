@@ -1,6 +1,7 @@
 import {folded, roundOff} from "./bends";
 import {clamp, distance, minus, mul, plus, type Route, type Vec} from "./curves";
 import {add, type Layout} from "./layout";
+import {closeCircuit} from "./startPit";
 import {simplify} from "./project";
 
 export interface Camera extends Vec {zoom: number}
@@ -21,7 +22,7 @@ export function zoomAt(camera: Camera, pixel: Vec, size: Size, factor: number) {
 /** Fit all samples, including large sweeps beyond the plan points. Allow for the controls at the edges
  * and keep the bar at the bottom clear of the road. Pure. */
 export function fitCamera(route: Route, nodes: Vec[], size: Size): Camera {
-  if (nodes.length < 2) return {x:nodes[0]?.x ?? 0, y:nodes[0]?.y ?? 0, zoom:1};
+  if (!route.sections.length) return {x:nodes[0]?.x ?? 0, y:nodes[0]?.y ?? 0, zoom:1};
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   for (const {samples} of route.sections) {
     for (const p of samples) {
@@ -48,9 +49,11 @@ export function drawStroke(plan: Layout, stroke: Vec[], zoom: number, smoothing:
   };
   const fine = draw(smoothing/zoom), from = plan.nodes.length;
   // Rounding waits for the end of the stroke, because it is too slow for every move of the pointer.
-  if (!finish || !folded(fine).some(i => i >= from-1)) return fine;
+  if (!finish) return fine;
   // A road cannot follow a tremor that is much smaller than its own width.
-  return roundOff(draw(Math.max(smoothing/zoom,plan.width/20)),from);
+  const drawn = folded(fine).some(i => i >= from-1) ? roundOff(draw(Math.max(smoothing/zoom,plan.width/20)),from) : fine;
+  // Closing can rotate the points and split the grid straight. Round the new points first.
+  return drawn.closed && !plan.closed ? closeCircuit({...drawn,closed:false}) : drawn;
 }
 
 /** Readable ruler steps at any magnification. Pure. */

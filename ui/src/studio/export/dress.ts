@@ -11,17 +11,17 @@ import {finishes} from "./textures";
  * a car. pictures: of these two. models: the library of everything that is placed, and the lists of its places. script, config: what
  * Custom Shaders Patch needs to place them. lights: the start lights that its gate brings, for AC. count: placed objects. */
 export interface Dress {shells:Shell[]; walls:Part[]; pictures:Textures; models:[path:string,data:string|Uint8Array<ArrayBuffer>][];
-  script:string; config:string; lights:string; count:number}
+  script:string; config:string; lights:string; count:number; warning?:string}
 
 const LIGHTS="data/startinglights.ini";
 
 export async function dressed(dressing:Dressing,title:string,kit:Kit & AcFiles,memoryGb:number):Promise<Dress> {
   const scene=dressScene(dressing,kit,memoryGb), models=scene.meshes.filter(m=>m.matrices);
   const shells=scene.meshes.filter(m=>!m.matrices).map(({name,parts,...rest}):Shell=>name==="Pit lane" ? {name:"pit",parts,collision:false,surface:"road"} : {...rest,name,parts,collision:rest.collision ?? false} as Shell);
-  const {images:all}=await compressed(await finishes(scene.meshes.flatMap(m=>m.parts),kit,true,new Map(),key=>board(key,title))), out:Dress["models"]=[];
+  const {images:all,warning}=await compressed(await finishes(scene.meshes.flatMap(m=>m.parts),kit,true,new Map(),key=>board(key,title))), out:Dress["models"]=[];
   placeModels(models,all,kit.files[SCRIPT],(path,data)=>out.push([path,data]));
   const material=(shells[0] ?? models[0])?.parts[0].material, walls=material ? designWalls(scene,material) : [];
   const keys=new Set([...shells.flatMap(s=>s.parts),...walls].flatMap(p=>[textureKey(p.material),...Object.values(shader(p.material).maps)]));
   return {shells,walls,pictures:new Map([...all].filter(([key])=>keys.has(key))),models:out.filter(([path])=>path!==SCRIPT),script:models.length ? kit.files[SCRIPT] : "",
-    config:models.length ? kit.files[CONFIG] : "",lights:shells.some(s=>s.name.startsWith("KS_START_LIGHT_")) ? kit.files[LIGHTS] : "",count:scene.count};
+    config:models.length ? kit.files[CONFIG] : "",lights:shells.some(s=>s.name.startsWith("KS_START_LIGHT_")) ? kit.files[LIGHTS] : "",count:scene.count,warning};
 }

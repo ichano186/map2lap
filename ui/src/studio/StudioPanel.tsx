@@ -1,6 +1,6 @@
 import {useRef, type ReactNode} from "react";
 import {Seg} from "../components/Seg";
-import {add, applyCurve, blank, closable, reverse, setClosed} from "./layout";
+import {add, applyCurve, blank, closable, next as nextPoint, reverse, setClosed, type Layout} from "./layout";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
 import {NumberBox, Slider} from "./StudioFields";
@@ -205,9 +205,22 @@ const pitSides = [["auto","Auto"],["left","Left"],["right","Right"],["none","Non
 /** The start line, the starting places and the pits. The last line says what is missing, in the order it is best solved. */
 function StartGroup({model}: {model:Studio}) {
   const {plan,road,tool,start,pit,change} = model, on = !!road.length, grid = gridOf(plan,road);
-  const setGrid = (value:Partial<Grid>) => change(fitStart(plan,{...plan,grid:{...grid,...value}}));
+  // The grid can insert a point before the selection, or split its section in two.
+  const fit = (draft: Layout) => {
+    const next = fitStart(plan,draft), {selection,select} = model;
+    if (!change(next) || !selection || next.nodes === plan.nodes) return;
+    const find = (i:number) => next.nodes.findIndex(p=>p.id===plan.nodes[i].id);
+    if ("point" in selection) {
+      const point = find(selection.point);
+      select(point<0 ? null : {point});
+    } else if ("section" in selection) {
+      const section = find(selection.section);
+      select(section>=0 && find(nextPoint(plan,selection.section))===nextPoint(next,section) ? {...selection,section} : null);
+    }
+  };
+  const setGrid = (value:Partial<Grid>) => fit({...plan,grid:{...grid,...value}});
   const choose = (side:typeof pitSides[number][0]) => {
-    change(fitStart(plan,side==="auto" ? {...plan,pit:undefined} : side==="none" ? {...plan,pit:"none"} : pit ? {...plan,pit:{...pit,side}} : joinedPit(plan,side)));
+    fit(side==="auto" ? {...plan,pit:undefined} : side==="none" ? {...plan,pit:"none"} : pit ? {...plan,pit:{...pit,side}} : joinedPit(plan,side));
   };
   const problem = start?.problems[0], step = "Click where the start line should be. Grid and pits come with it.";
   const note = model.pen ? "Click to draw the pit "+model.pen+" point by point. Click the road to connect it." : tool==="start" ? on ? "Click the road where the start line should be." : step : problem?.text ??
@@ -226,10 +239,10 @@ function StartGroup({model}: {model:Studio}) {
     </fieldset>
     <fieldset className={styles.stack} disabled={!on || !pit} title={pit ? undefined : "For a pit lane on the left or right"}>
       <div className={styles.row}><span className={styles.name}>Pit boxes</span>
-        <Reset title="As many as there are grid places" disabled={pit?.count===undefined} onClick={()=>pit && change(fitStart(plan,{...plan,pit:{...pit,count:undefined}}))}/>
-        <NumberBox label="Pit boxes" value={pit?.count ?? grid.slots} min={BOXES[0]} max={BOXES[1]} step={1} suffix="" set={v=>pit && change(fitStart(plan,{...plan,pit:{...pit,count:Math.round(v)}}))}/></div>
+        <Reset title="As many as there are grid places" disabled={pit?.count===undefined} onClick={()=>pit && fit({...plan,pit:{...pit,count:undefined}})}/>
+        <NumberBox label="Pit boxes" value={pit?.count ?? grid.slots} min={BOXES[0]} max={BOXES[1]} step={1} suffix="" set={v=>pit && fit({...plan,pit:{...pit,count:Math.round(v)}})}/></div>
       <div className={styles.row}><span className={styles.name}>Box position</span>
-        <Reset title="Back beside the start line" disabled={!pit?.place} onClick={()=>pit && change(fitStart(plan,{...plan,pit:{...pit,place:undefined}}))}/>
+        <Reset title="Back beside the start line" disabled={!pit?.place} onClick={()=>pit && fit({...plan,pit:{...pit,place:undefined}})}/>
         <span className={styles.metrics}>{pit?.place ? "Moved" : "At the start line"}</span></div>
     </fieldset>
     <p className={styles.note+" "+styles.steady} data-warning={tool!=="start" && !model.pen && !!problem || undefined}>{note}</p>

@@ -1,5 +1,5 @@
 import {clamp} from "./curves";
-import type {Pit} from "./designCourse";
+import {rowBefore,type Pit} from "./designCourse";
 import type {Row} from "./road";
 import {STRIPS} from "./pavement";
 import {placementRandom} from "./scenerySites";
@@ -64,11 +64,7 @@ export function paving(rows:Row[],open:boolean,zones:Zone[],seed:number,pit?:Pit
   const climb=new Float64Array(rows.length);
   for (let i=1;i<rows.length;i++) climb[i]=climb[i-1]+Math.abs(rows[i].h-rows[i-1].h);
   function gain(s:number) {
-    let a=0,b=rows.length-1;
-    while (b>a+1) {
-      const m=(a+b)>>1;
-      if (rows[m].s<=s) a=m; else b=m;
-    }
+    const a=rowBefore(rows,s),b=a+1;
     const t=(s-rows[a].s)/(rows[b].s-rows[a].s || 1);
     return climb[a]+(climb[b]-climb[a])*t;
   }

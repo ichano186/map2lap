@@ -1,7 +1,7 @@
 import {steepest} from "./grades";
 import {heightText} from "./heightMap";
 import {pointNumber} from "./layout";
-import {ROWS, selectionInfo} from "./selectionInfo";
+import {ROWS, selectionInfo, trackStats} from "./selectionInfo";
 import {Icon} from "./StudioIcons";
 import {Equipment, SelectionPanel} from "./SelectionPanel";
 import {metres, type Studio} from "./useStudio";
@@ -26,11 +26,9 @@ function DesignPanel({model,collapse}: {model:Studio; collapse:()=>void}) {
 
 /** Values to read: the selection first, then the whole track. */
 function Statistics({model,collapse}: {model:Studio; collapse:()=>void}) {
-  const {plan,road,surface,elevation,heightScale} = model;
+  const {plan,surface,elevation,heightScale} = model;
   const {title,rows} = selectionInfo(model), top = steepest(surface);
-  const widths = surface.parts.flatMap(p=>p.gap ? [] : p.rows.map(({left,right})=>Math.hypot(right.x-left.x,right.y-left.y)));
-  const narrow = widths.reduce((a,b)=>Math.min(a,b),widths[0] ?? plan.width);
-  const wide = widths.reduce((a,b)=>Math.max(a,b),widths[0] ?? plan.width);
+  const {narrow,wide,length,sections} = trackStats(model);
   const format = (n:number)=>Number(n.toFixed(2));
   const flat = elevation.keys[0]?.h ?? plan.levels[0]?.h ?? 0;
   const low = heightScale?.low.h ?? flat, high = heightScale?.high.h ?? flat;
@@ -49,9 +47,9 @@ function Statistics({model,collapse}: {model:Studio; collapse:()=>void}) {
     <section className={styles.section} aria-label="Track statistics">
       <h3>Track</h3>
       <dl className={styles.stats}>
-        <dt>Length</dt><dd>{metres(surface.parts.reduce((sum,{gap,rows})=>gap ? sum : sum+rows.at(-1)!.s-rows[0].s,0))}</dd>
+        <dt>Length</dt><dd>{metres(length)}</dd>
         <dt>Points</dt><dd>{pointNumber(plan,plan.nodes.length)-1}</dd>
-        <dt>Sections</dt><dd>{road.sections.length-model.missing.length}</dd>
+        <dt>Sections</dt><dd>{sections}</dd>
         <dt>Width</dt><dd>{format(narrow)}{format(wide)!==format(narrow) && "–"+format(wide)} m</dd>
       </dl>
     </section>

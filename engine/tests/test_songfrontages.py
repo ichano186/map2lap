@@ -10,7 +10,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/"src"))
-from track import kn5, songcity, songline, songpit, songscenery, songtrack
+from track import kn5, songcity, songdeck, songline, songpit, songscenery, songtrack
 
 
 class CityStreetsTest(unittest.TestCase):
@@ -18,7 +18,7 @@ class CityStreetsTest(unittest.TestCase):
         # A two-metre step on a 30 m road changing bank by .08 degrees per metre.
         rows = np.array([[[x,x*s,z] for x in (-15,0,15)] for s,z in ((0,0),(.0028,-2))])
         uv = np.array([[x,v] for v in (0,.125) for x in (0,.5,1.)])
-        pos, tex, faces = songtrack._race_surface(rows.reshape(-1,3), uv)
+        pos, tex, faces = songdeck.Deck(rows.reshape(-1,3), uv).sample()
         diagonal = pos[faces[::2,1:]].mean(axis=1)
         # A 1.875 m strip and a 10 cm row shorten the diagonal error to 0.066 mm.
         self.assertLess(np.max(abs(diagonal[:,1]+.0014*diagonal[:,2]*diagonal[:,0])), .000066)

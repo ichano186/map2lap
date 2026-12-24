@@ -54,7 +54,11 @@ their `.bin` filename. A Song plant uses its finest mesh with cutout leaves in t
 These are static props with collision off by default. World animations, light scripts and driving surfaces
 belong to the song generator.
 
-Browsing keeps the catalogue metadata and resolves geometry from the kit in memory. The first placement freezes
+Browsing reads the selectors, bounds, sizes and GLB hashes in `assets/music/objects.json`. The start and finish
+lettering in `assets/music/objects/` keeps gate hashes independent of the installed font renderer. Refresh both
+with `tools/studio_scenery.py --catalogue` when a kit, paint or assembly changes. Only a model request assembles and
+verifies the GLB. Groups keep the assembly name alongside the model id so a new kit revision can supply it.
+An older group can recover that name from its cached Library card. The first placement freezes
 one portable GLB per used model in the draft and Save includes it in the track bundle. All placements of that
 model share the resource. The Editor instances opaque and alpha-tested parts in each spatial cell and sorts
 transparent parts separately. Save applies the same transforms through CSP, including anchor and scale exactly once.

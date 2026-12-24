@@ -23,8 +23,8 @@ function server(sent: number[][]) {
 test("pictures come back compressed under their own names, and one whose sides are no blocks of four stays as it is", async () => {
   const images: Textures = new Map([["a", picture(8, 4)], ["dot", picture(1, 1)], ["b", picture(16, 16)]]), sent: number[][] = [];
   server(sent);
-  const {images: made, packed} = await compressed(images);
-  expect(packed).toBe(true);
+  const {images: made, warning} = await compressed(images);
+  expect(warning).toBeUndefined();
   expect(sent).toEqual([[images.get("a")!.length, images.get("b")!.length]]);
   expect([...made.keys()]).toEqual(["a", "dot", "b"]);
   expect([made.get("a")![9], made.get("b")![9]]).toEqual([1, 2]);
@@ -35,8 +35,19 @@ test("without Map2Lap the export keeps its PNGs", async () => {
   const images: Textures = new Map([["a", picture(8, 4)]]);
   for (const answer of [() => Promise.reject(new TypeError("offline")), () => Promise.resolve(new Response("{}", {status: 500})), () => Promise.resolve(new Response("short"))]) {
     globalThis.fetch = answer as unknown as typeof fetch;
-    expect(await compressed(images)).toEqual({images, packed: false});
+    const result = await compressed(images);
+    expect(result.images).toBe(images);
+    expect(result.warning).toContain("PNG");
   }
+});
+
+test("a compression failure keeps the PNGs and explains the server response", async () => {
+  const images: Textures = new Map([["a", picture(8, 4)]]);
+  const error = "Texture compression ran out of resources.";
+  globalThis.fetch = (async () => Response.json({error}, {status: 500})) as unknown as typeof fetch;
+  const result = await compressed(images);
+  expect(result.images).toBe(images);
+  expect(result.warning).toContain(error);
 });
 
 test("a track file names each picture by what it is", () => {

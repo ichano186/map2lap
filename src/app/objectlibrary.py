@@ -210,14 +210,16 @@ def add(settings):
 def remove(id):
     """Delete an imported package, or hide a shipped one (libraryfolders). Placed copies keep their own snapshot (trackmodels.snapshot),
     so no track loses the model."""
+    from app import builtinobjects
+    id = _key(id)
+    builtin = any(a["id"] == id for a in builtinobjects.catalogue(ROOT))
     with _gate:
-        from app import builtinobjects
-        if any(a["id"] == _key(id) for a in builtinobjects.catalogue(ROOT)):
+        if builtin:
             if id in libraryfolders.hidden(ROOT, "objects"):
                 return False
             libraryfolders.hide(ROOT, "objects", id)
             return True
-        return libraryfolders.remove(ROOT, "objects", _key(id), shutil.rmtree)
+        return libraryfolders.remove(ROOT, "objects", id, shutil.rmtree)
 
 
 def get(id):
@@ -356,15 +358,17 @@ def catalogue_category(asset):
 
 def listing(query="", category="", offset=0, limit=40):
     """A small filtered/paged catalogue; geometry and image payloads are never returned here."""
+    from app import builtinobjects
     query = materiallibrary._text(query, 100, "the search").casefold()
     if category and category not in CATEGORIES:
         raise ValueError("Choose a model category")
     offset, limit = max(0, int(offset)), max(1, min(100, int(limit)))
     items = []
+    # The shipped models are immutable. Preparing them must not hold up previews of user imports.
+    shipped = builtinobjects.catalogue(ROOT)
     with _gate:
-        from app import builtinobjects
         gone = libraryfolders.hidden(ROOT, "objects")
-        assets = [a for a in builtinobjects.catalogue(ROOT) if a["id"] not in gone]
+        assets = [a for a in shipped if a["id"] not in gone]
         for name, _path in libraryfolders.names(ROOT, "objects"):
             if not materiallibrary.KEY.fullmatch(name):
                 continue

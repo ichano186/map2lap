@@ -1,5 +1,4 @@
-"""Shorelines for the shore sound (earthfast.shore_lines, seacarve.cell_shores; the mod lays "Waves" ribbons along
-them): a lake's whole edge as one loop, a pond under min_px none, the sea always, only the edges of a cell's own
+"""Shorelines from earthfast.shore_lines, a lake's whole edge as one loop, a pond under min_px none, the sea always, only the edges of a cell's own
 pixels (its neighbour has the rest)."""
 import sys
 import unittest

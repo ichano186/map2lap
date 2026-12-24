@@ -5,7 +5,10 @@ import {profile,setLevel} from "../profile";
 import {ribbon} from "../road";
 import type {Part} from "./cutting";
 import {comparison,frameOf,locator,origins,type Course} from "./deform";
-import {readLines,relayLines} from "./lines";
+import {readLines,relayingLines} from "./lines";
+import {finish} from "./slices";
+
+const relayLines=(...args:Parameters<typeof relayingLines>)=>finish(relayingLines(...args));
 
 /** A straight road of 200 m along x at 10 m, 8 m wide, and 100 m of new road behind it. */
 const plan=(longer:boolean):Layout=>({version:1,name:"t",closed:false,width:8,nextId:4,levels:[],nodes:[

@@ -12,7 +12,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from app import paths
 from track import songalpinepit as alpine
-from track import songpit, songpresets, songredwoodside, songscenery, songstructures
+from track import songpit, songpresets, songredwoodside
 
 SOLID = {key: songredwoodside.SOLID[key] for key in ("brown", "cream")}
 NOMINAL = 20.           # Metres between the legs for which build_redwood_pit models a beam.
@@ -91,41 +91,14 @@ def fittings(pit, first_material, line_material):
     return shop.materials, list(shop.images.items()), nodes
 
 
-def _gate(pit, role, station, right_out, slim, shop):
-    """The gate role at a deck station, its right leg right_out metres from the race edge and slim times as wide.
-    Returns its meshes and the lenses' (index, points, uv, triangles, normals)."""
-    centre, right, _ = pit.deck.frame(np.asarray(station, float))
-    up = np.array([0., 1., 0.])
-    left = -songstructures._unit(right*[1., 0., 1.])
-    axis = np.stack((left, up, np.cross(left, up)))
-    rim = float(np.interp(station, pit.deck.distance, pit.deck.rim))
-    a, b = -(rim+right_out), rim+songscenery.SHOULDER_WIDTH+1.4
-    places = {"Leg": [(slim, a), (1., b)], "Beam": [((b-a)/NOMINAL, .5*(a+b))], "Sign": [(1., 0.)]}
-    nodes, lenses = [], []
-    for name, key, p, n, uv, triangles in _parts("redwood_gate"):
-        kind, _, part = name.partition(" ")
-        if kind == "Lens":
-            if role == "start":
-                lenses.append((int(part), centre+p @ axis, uv, triangles, n @ axis))
-            continue
-        if kind not in (role.title(), "Lamps") or kind == "Lamps" and role != "start":
-            continue
-        material = shop.index["sign_"+role] if key == "sign" else shop.get(key)
-        for scale, shift in places.get(part, [(1., 0.)]):
-            world = centre+(p*[scale, 1., 1.]+[shift, 0., 0.]) @ axis
-            turned = songstructures._unit(n/[scale, 1., 1.]) @ axis
-            nodes += alpine._mesh(f"nocol_redwood_gate_{role}_{(part or kind).lower()}_{key}", material, world, uv, triangles, turned)
-    return nodes, lenses
-
-
 def gates(pit, title, data, first_material):
     """The start gate with AC's start lights and, on an open stage, the park entrance as finish: (materials, images,
     nodes). Writes data/startinglights.ini."""
     shop = _Shop("redwood_gate", first_material)
     shop.board("sign_start", _board([("START", .44), (title, .24)]))
-    nodes, lenses = _gate(pit, "start", pit.station(alpine.START_AHEAD), alpine.PIT_WALL, alpine.SLIM, shop)
+    nodes, lenses = alpine.gate(pit, "start", shop, "redwood_gate", _parts("redwood_gate"), NOMINAL)
     nodes += alpine._start_lights(lenses, shop, data)
     if not pit.circuit:
         shop.board("sign_finish", _board([("FINISH", .44), (title, .24)]))
-        nodes += _gate(pit, "finish", pit.deck.distance[-1]-songpit.RUNOUT, songscenery.SHOULDER_WIDTH+1.4, 1., shop)[0]
+        nodes += alpine.gate(pit, "finish", shop, "redwood_gate", _parts("redwood_gate"), NOMINAL)[0]
     return shop.materials, list(shop.images.items()), nodes

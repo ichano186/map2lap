@@ -1,5 +1,6 @@
 import {alpineFarms,cowPoses,worlds} from "../designCatalog";
 import {clamp} from "./curves";
+import {treeGrid} from "./scenerySites";
 import type {Landscape} from "./scenery";
 
 type Plot={x:number;z:number;yaw:number};
@@ -136,7 +137,7 @@ function pasture(scene:Valley) {
 /** Give isolated broadleaf trees room near the road. Conifers then fill the forest soil
  * on a jittered six-metre grid, with smaller trees at the edge and near the tree line. */
 function woods(scene:Valley,room:number) {
-  const {sites,design,roll,ground,add,reserve,full}=scene;
+  const {sites,roll,ground,add,reserve,full}=scene;
   const soil={meadow:0,forest:0,slope:0};
   plots(scene,34,150,150,150,p=>{
     const h=ground(p.x,p.z,soil);
@@ -144,18 +145,10 @@ function woods(scene:Valley,room:number) {
     add({...p,key:roll()<.35 ? "tree/ash" : "tree/maple",h,yaw:circle*roll(),scale:.8+.3*roll(),shade:8});
     return true;
   });
-  const {x0,x1,z0,z1}=sites.bounds;
-  // A sparse view samples the whole valley. Budget several candidates for each surviving
-  // tree since rock, meadow, bare high ground and the empty corners all reject most sites.
-  const pitch=Math.max(6/Math.sqrt(design.density/100),Math.sqrt((x1-x0)*(z1-z0)/(6*room)));
-  const nx=Math.ceil((x1-x0)/pitch),nz=Math.ceil((z1-z0)/pitch);
   let valley=0;
   for (const p of sites.points) valley+=p.h;
   valley/=sites.points.length;
-  for (let i=0;i<nx*nz && !full();i++) {
-    // Visit both flanks from the outside in, including when a dense stand fills the budget.
-    const row=Math.floor(i/nx),j=row%2 ? nz-(row+1)/2 : row/2;
-    const x=x0+(i%nx+roll())*pitch,z=z0+(j+roll())*pitch;
+  for (const {x,z} of treeGrid(scene,6,6*room,full)) {
     const h=ground(x,z,soil);
     if (h===null || soil.slope>=1 || soil.forest+soil.meadow<=.6) continue;
     const above=h-valley,chance=roll();

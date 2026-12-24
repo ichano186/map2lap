@@ -651,3 +651,21 @@ test("a dyed scan has the chosen colour on average and keeps its light and dark 
   dyed(pixels,{colour:[64,96,160],mean:100});
   expect([...pixels]).toEqual([32,48,80,255, 96,144,240,255]);
 });
+
+test("every gravel facet beside a kerb uses the original scan on tinted land",()=>{
+  for (const world of ["alien","desert","ice","jungle","lava","ocean"] as const) {
+    const fastDesign={world,generated:{...worldDefaults(world),width:250},seed:1,density:0,roadside:true};
+    const bank:Kit={models:{},sheets:{},ground:{[world]:{layers:[{texture:world+"_soil",metres:16}]}}};
+    for (const key of worldModels(world)) bank.models[key]={parts:[],size:[4,3,2],bottom:0};
+    const layout=add({...blank(),fastDesign},[{x:0,y:0},{x:240,y:0}]);
+    for (const edge of [{shoulder:.3},{shoulder:2,shoulderSurface:"gravel" as const}]) {
+      const road=patch(layout,0,{edges:{left:{kerb:true,...edge}}});
+      for (const format of ["ac","glb"] as const) {
+        const {meshes}=trackScene(road,bank,2,format);
+        const gravel=meshes.filter(m=>m.surface==="gravel" && m.name.endsWith("_left")).flatMap(m=>m.parts);
+        expect(gravel.length).toBeGreaterThan(1);
+        for (const {material} of gravel) expect([world+"_soil","alpine_scree"]).toContain(material.source!);
+      }
+    }
+  }
+});

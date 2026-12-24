@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 from test_modeldata import encode, fixture
-from app import objectlibrary
+from app import builtinobjects, objectlibrary
 
 
 class LibraryTest(unittest.TestCase):
@@ -23,6 +23,26 @@ class LibraryTest(unittest.TestCase):
     def prepare(self):
         raw = encode(*fixture())
         return raw, objectlibrary.prepare("tree.glb", raw)
+
+    def test_prepared_preview_does_not_wait_for_the_first_catalogue(self):
+        raw, prepared = self.prepare()
+        loading, release = threading.Event(), threading.Event()
+
+        def catalogue(root):
+            loading.set()
+            if not release.wait(10):
+                raise TimeoutError("catalogue was not released")
+            return []
+
+        with mock.patch.object(builtinobjects, "catalogue", catalogue), ThreadPoolExecutor(2) as pool:
+            listing = pool.submit(objectlibrary.listing)
+            try:
+                self.assertTrue(loading.wait(5))
+                preview = pool.submit(objectlibrary.prepared_model, prepared["token"])
+                self.assertEqual(preview.result(timeout=3), raw)
+            finally:
+                release.set()
+            self.assertEqual(listing.result()["total"], 0)
 
     def test_concurrent_original_preview_and_geometry_info_share_one_sized_file(self):
         raw, prepared = self.prepare()

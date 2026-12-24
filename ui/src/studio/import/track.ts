@@ -7,7 +7,7 @@ import type {Paint} from "../model";
 import {distance, unit, minus, type Vec} from "../curves";
 import {isLap, trace, type Layout} from "../layout";
 import type {ObjectRow} from "../objects/objects";
-import {encode, validate, WIDTH} from "../project";
+import {projectFile, validate, WIDTH} from "../project";
 import {profile} from "../profile";
 import {ribbon, type Ribbon, type RoadGuide, type Row} from "../road";
 import {acMap, routeText} from "../export/acMap";
@@ -37,6 +37,13 @@ import {addShells, paintShells, paintsOf, roadShells} from "./shells";
 import {brushing, builtBoxes, flooring, floorSpots, roadBoxes, surveying, type Floor, type FloorSpots, type Loose, type Surroundings} from "./surroundings";
 import {worksOf, type Works} from "./works";
 import {carryModels, carryObjects, carryRows, carryTrees, rowPlaces, treePlaces, type Carry} from "./places";
+
+interface Placement {
+  rows:Float64Array|null;
+  lift:Bed["carry"];
+  taken:Bed["taken"];
+  lost:ReadonlySet<string>;
+}
 
 const FLOATS=STRIDE/4;
 /** Between its saved points the driven line follows an edited road in steps of this many metres. */
@@ -276,10 +283,8 @@ export class ImportedTrack {
   private built:Built|null=null;
   /** How far the land rises to meet the road. */
   private rise:Bed["rise"]=()=>0;
-  private lift:Bed["carry"]=()=>0;
-  /** Where road was built, and the houses that had to go for it, by their anchors. */
-  private taken:Bed["taken"]=()=>false;
-  private lost:ReadonlySet<string>=new Set();
+  // Every follow replaces these together. A running export keeps the previous rows and placement rules.
+  private placement:Placement={rows:null,lift:()=>0,taken:()=>false,lost:new Set()};
   private readonly standing:ReturnType<typeof standing>;
   /** What Studio builds along the edited road, as on a drawn track: strips, bridges and tunnels. Another list after every edit of them. */
   shells:readonly Shell[]=[];
@@ -301,7 +306,6 @@ export class ImportedTrack {
   readonly layout:Layout;
   private frame:Frame;
   private find:ReturnType<typeof locator>;
-  private rows:Float64Array|null=null;
   private readonly buildings:Building[];
   private readonly anchors:Record<string,([number,number]|null)[]>;
   private half:number;
@@ -414,23 +418,23 @@ export class ImportedTrack {
   }
 
   /** How far the last follow moves what belongs to the road at x, z, into out. False when it stays. */
-  private ride(x:number,z:number,out:number[]) {
+  private ride(x:number,z:number,out:number[],{rows}=this.placement) {
     const hit=this.find(x,z);
-    return !!hit && !!this.rows && shift(this.frame.rows,this.rows,hit[0],hit[1],x,z,this.half,out);
+    return !!hit && !!rows && shift(this.frame.rows,rows,hit[0],hit[1],x,z,this.half,out);
   }
 
   /** How far the last follow moves what stands at x, z and this height, into out: only in height with the land, unless it stands there for the road.
    * False when it stays. */
-  at(x:number,h:number,z:number,out:number[]) {
-    if (!this.rows) return false;
-    if (!this.lays || this.riding.has(x+"/"+z)) return this.ride(x,z,out);
+  at(x:number,h:number,z:number,out:number[],placement=this.placement) {
+    if (!placement.rows) return false;
+    if (!this.lays || this.riding.has(x+"/"+z)) return this.ride(x,z,out,placement);
     out[0]=out[2]=0;
-    out[1]=this.lift(x,z,h);
+    out[1]=placement.lift(x,z,h);
     return Math.abs(out[1])>1e-4;
   }
 
   /** Whether something that stands on its own had to make room for road. at: its place, or the anchor of the house it hangs on. */
-  gone(x:number,z:number,at:readonly [number,number]=[x,z]) { return this.lost.has(at.join("/")) || at[0]===x && at[1]===z && this.taken(x,z); }
+  gone(x:number,z:number,at:readonly [number,number]=[x,z],{lost,taken}=this.placement) { return lost.has(at.join("/")) || at[0]===x && at[1]===z && taken(x,z); }
 
   /** A mesh as it was installed, as far as a removal needs it: empty where it lies away from the removed stretches. */
   private installed(mesh:ImportedMesh,stretches:[number,number][]):Part {
@@ -531,13 +535,13 @@ export class ImportedTrack {
   /** The same in slices. Another edit may begin before this one is through: then it stops, and the other one brings everything to its road. */
   *following(course:Course):Slices<Set<ImportedMesh>|null> {
     const turn=++this.turn, changed=this.unseen, stale=()=>turn!==this.turn;
-    if (!this.owns(course.plan)) { this.rows=this.built=null; return null; }
+    if (!this.owns(course.plan)) { this.placement={...this.placement,rows:null}; this.built=null; return null; }
     const {frame}=this, surface=ribbon(course.plan,course.road,course.elevation), {fastDesign,looks}=course.plan;
     if (this.built && sameRoad(this.built,{course,surface},frame)) return new Set();
     yield;
     if (stale()) return null;
     this.built=null;
-    const rows=this.rows=moved(frame,course);
+    const rows=moved(frame,course);
     const was=comparison(frame,this.opened,course), line=timingOf({points:this.kn5.points,frame,find:this.find},course);
     const guide:RoadGuide={...surface,...line && {line},looks}, works=worksOf(guide,was,this.structures,this.lays && !generatedTerrain(fastDesign) ? fastDesign : undefined);
     yield;
@@ -553,15 +557,14 @@ export class ImportedTrack {
     const bed=this.lays ? yield* layingRoad(this.parts(),works,beside,this.besides,{paint:surface.paint,hills:this.hills(course,surface)}) : UNTOUCHED, stays=(a:Row)=>kept[piece.get(a)!];
     if (stale()) return null;
     this.rise=bed.rise;
-    this.lift=bed.carry;
     // Beside a strip, on a bridge and in a tunnel there is no land of the track to lie on.
     const level=(x:number,z:number,h:number,a:Row)=>{ const i=piece.get(a)!; return bare[i] && !kept[i] || verges?.rows[2*i].outer || verges?.rows[2*i+1].outer ? null : bed.level(x,z,h); };
     const lines=this.lays ? yield* relayingLines(this.lines,surface,frame,from,stays,level,i=>gates.moves.has(i) || gates.gone.has(i)) : {hidden:new Map<number,Set<number>>(),covers:[]};
     if (stale()) return null;
     // Where the old road lay nothing stood in the way.
-    this.taken=(x,z)=>{ if (!bed.taken(x,z)) return false; const hit=this.find(x,z); return !hit || hit[1]>frame.rows[Math.min(frame.count-1,Math.round(hit[0]))*ROW+5]; };
-    const cleared=clearing(this.standing,this.taken,bed.near);
-    this.lost=cleared.lost;
+    const taken:Bed["taken"]=(x,z)=>{ if (!bed.taken(x,z)) return false; const hit=this.find(x,z); return !hit || hit[1]>frame.rows[Math.min(frame.count-1,Math.round(hit[0]))*ROW+5]; };
+    const cleared=clearing(this.standing,taken,bed.near);
+    this.placement={rows,lift:bed.carry,taken,lost:cleared.lost};
     const shells=[...roadShells(works,bed,this.besides),...paintShells(bed.painted,design?.world)];
     if (shells.length || this.shells.length) this.shells=shells;
     for (const mesh of this.leaveOut(this.hidden,bed.hidden,lines.hidden,this.rails(surface,from),cleared.hidden,new Map([...gates.gone].map(i=>[i,new Set(Array.from({length:this.meshes[i].indices.length/3},(_,k)=>k))])))) changed.add(mesh);
@@ -692,11 +695,17 @@ export class ImportedTrack {
     });
   }
 
-  private readonly carry:Carry=([x,y,z],at=[x,z])=>{
-    if (this.gone(x,z,at)) return "gone";
-    const out=[0,0,0];
-    return this.at(at[0],y,at[1],out) ? [x+out[0],y+out[1],z+out[2]] : null;
-  };
+  /** Capture all mutable preview data before the first wait for pictures or file reads. */
+  private snapshot(course:Course & {plan:Layout}) {
+    this.follow(course);
+    const {placement,shells,signals}=this;
+    const carry:Carry=([x,y,z],at=[x,z])=>{
+      if (this.gone(x,z,at,placement)) return "gone";
+      const out=[0,0,0];
+      return this.at(at[0],y,at[1],out,placement) ? [x+out[0],y+out[1],z+out[2]] : null;
+    };
+    return {track:this.converted(),shells,signals,dressing:this.dressing(course.plan),placement,carry};
+  }
 
   /** The track as the parts that every Studio track is written from. Whatever did not move is the original's own. */
   converted():Kn5Track {
@@ -708,7 +717,7 @@ export class ImportedTrack {
     track.meshes.forEach((packed,i)=>{
       const mesh=this.meshes[i], {bound,vertices:v,indices}=mesh;
       // The list of objects counts triangles. A mesh in it keeps an empty one in place of each that is gone.
-      if (this.full.has(mesh)) packed.indices=listed.has(i) ? indices : filled(indices);
+      if (this.full.has(mesh)) packed.indices=listed.has(i) ? indices.slice() : filled(indices);
       if (!bound) return;
       let most=0;
       for (let k=0;k<bound.ids.length;k++) {
@@ -725,14 +734,14 @@ export class ImportedTrack {
 
   /** The driven line. After an edit it also passes through the middle of every starting slot, where the AI line looks for them.
    * Where all of the old road is still there, it is the saved line with that road's shift. Otherwise it is the middle of the drawn one. */
-  private async route(points:Kn5Track["points"],course:Course,surface:Ribbon) {
+  private async route(points:Kn5Track["points"],course:Course,surface:Ribbon,placement:Placement) {
     const text=await readText(this.source.files.get("data/map2lap_route.txt")), saved=routeOf(text), out=[0,0,0], {start,finish}=ends(this.frame,course);
     const old=start && finish && !missing(this.frame,course).length && origins(this.frame,course);
     const same=old && course.road.sections.every(({s,length})=>old(s+length/2).own);
     // A saved segment can be longer than a bend that was drawn into it. s: numbers the saved points, with fractions between them.
     const between=(same ? saved : []).flatMap((a,i)=>{
       const b=saved[i+1] ?? a, n=Math.max(1,Math.ceil(distance(a,b)/ROUTE_M));
-      return Array.from({length:n},(_,k)=>{ const t=k/n, x=a.x+t*(b.x-a.x), y=a.y+t*(b.y-a.y), moves=this.ride(x,y,out); return {s:i+t,moves,at:moves ? {x:x+out[0],y:y+out[2]} : {x,y}}; });
+      return Array.from({length:n},(_,k)=>{ const t=k/n, x=a.x+t*(b.x-a.x), y=a.y+t*(b.y-a.y), moves=this.ride(x,y,out,placement); return {s:i+t,moves,at:moves ? {x:x+out[0],y:y+out[2]} : {x,y}}; });
     });
     if (same && !between.some(p=>p.moves)) return {text,line:saved};
     const line=same ? saved : middleOf(surface), path=same ? between.filter(({s},i)=>Number.isInteger(s) || between.slice(i-1,i+2).some(p=>p.moves)) : line.map((at,i)=>({s:i,at}));
@@ -753,17 +762,17 @@ export class ImportedTrack {
   }
 
   /** How a list of placed things follows the edited land, or null for any other file. */
-  private mover(path:string):((text:string)=>string)|null {
+  private mover(path:string,carry:Carry):((text:string)=>string)|null {
     const anchorOf=(x:number,z:number)=>this.anchorOf(x,z);
-    return TREES.test(path) ? text=>carryTrees(text,this.carry) : SCRIPTS.test(path) ? text=>carryRows(text,this.carry,anchorOf)
-      : path==="data/map2lap_objects.json" ? text=>carryObjects(text,this.carry,this.anchors)
-      : path==="data/map2lap_models/compiled.json" ? text=>carryModels(text,this.carry,anchorOf) : null;
+    return TREES.test(path) ? text=>carryTrees(text,carry) : SCRIPTS.test(path) ? text=>carryRows(text,carry,anchorOf)
+      : path==="data/map2lap_objects.json" ? text=>carryObjects(text,carry,this.anchors)
+      : path==="data/map2lap_models/compiled.json" ? text=>carryModels(text,carry,anchorOf) : null;
   }
 
   /** What the design of the drawing and the author's objects need to know about the land, after follow. Null without both. */
   private dressing(plan:Layout):Dressing|null {
     const design=generatedTerrain(plan.fastDesign) ? undefined : plan.fastDesign, {width}=terrainFor(plan), {parts,length,paint,line,looks}=this.guide;
-    return (design || plan.objects) && this.lays ? {design,objects:plan.objects,cleared:plan.cleared,noStand:looks?.noStand,guide:{parts,length,paint,line,looks},width,opened:this.surroundings(width),
+    return (design || plan.objects) && this.lays ? {design,objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand,guide:{parts,length,paint,line,looks},width,opened:this.surroundings(width),
       floor:plan.objects && finish(this.flooring(plan.objects.rows))} : null;
   }
 
@@ -771,10 +780,10 @@ export class ImportedTrack {
 
   /** The edited track for Blender: its meshes with everything that is placed on them, what Studio built, and what its design needs. */
   async blender(course:Course & {plan:Layout},trees:TreeSource) {
-    this.follow(course);
+    const {track,shells,dressing,signals,carry}=this.snapshot(course);
     const {files}=this.source, text=new Map<string,string>();
-    for (const [path,file] of files) if (path==="extension/trees/trees.txt" || SCRIPTS.test(path)) text.set(path,this.mover(path)!(await readText(file)));
-    return {...await blenderParts(this.converted(),files,text,trees),shells:this.shells,dressing:this.dressing(course.plan),signals:this.signals};
+    for (const [path,file] of files) if (path==="extension/trees/trees.txt" || SCRIPTS.test(path)) text.set(path,this.mover(path,carry)!(await readText(file)));
+    return {...await blenderParts(track,files,text,trees),shells,dressing,signals};
   }
 
   /** The same files as of a track drawn in Studio, with everything of the original that Studio does not draw.
@@ -783,13 +792,13 @@ export class ImportedTrack {
   async export(plan:Layout,surface:Ribbon,elevation:Course["elevation"],progress:(share:number)=>void,pictures:(paints:Paint[])=>Promise<Textures>,
     dress:(dressing:Dressing,title:string)=>Promise<Dress|null>=()=>Promise.resolve(null)) {
     const {name:source,files,handedOn}=this.source, name=acFolder(plan.name);
-    const course={plan,road:surface.road,elevation};
-    this.follow(course);
-    const dressing=this.dressing(plan), added=dressing && await dress(dressing,plan.name);
-    const paints=paintsOf(this.shells), own=paints.length ? await pictures(paints) : new Map(), {signals}=this;
+    const project=projectFile({...plan,source}), course={plan,road:surface.road,elevation};
+    const {track,shells:built,signals,dressing,placement,carry}=this.snapshot(course);
+    const added=dressing && await dress(dressing,plan.name);
+    const paints=paintsOf(built), own=paints.length ? await pictures(paints) : new Map();
     // Two sets of start lights would switch each other. Those of the track stay.
-    const shells=[...this.shells,...(added?.shells ?? []).filter(s=>!signals || !SIGNAL.test(s.name))];
-    const kn5=addShells(this.converted(),shells,new Map([...own,...added?.pictures ?? []]),added?.walls), route=await this.route(kn5.points,course,surface), rows=surface.parts.flatMap(({rows},i)=>i ? rows.slice(1) : rows);
+    const shells=[...built,...(added?.shells ?? []).filter(s=>!signals || !SIGNAL.test(s.name))];
+    const kn5=addShells(track,shells,new Map([...own,...added?.pictures ?? []]),added?.walls), route=await this.route(kn5.points,course,surface,placement), rows=surface.parts.flatMap(({rows},i)=>i ? rows.slice(1) : rows);
     const drawn=new Set([source+".kn5","data/map2lap.json","data/studio.m2l.json","data/map2lap_route.txt","data/map.ini","map.png",
       "ui/outline.png","ui/preview.png","ui/ui_track.json"]);
     const extra=added ? await joinDesign(files,added,signals) : [];
@@ -800,7 +809,7 @@ export class ImportedTrack {
     const zip=archive(name,bytes=>progress(Math.min(1,(done+=bytes)/total)));
     await zip.kn5(name+".kn5",kn5);
     for (const [path,file] of rest) {
-      const change=this.mover(path);
+      const change=this.mover(path,carry);
       if (change) zip.add(path,change(await readText(file)));
       else await zip.stream(path,[file]);
     }
@@ -812,7 +821,7 @@ export class ImportedTrack {
       return ends[0] && ends[1] && {x:(ends[0][12]+ends[1][12])/2,y:(ends[0][14]+ends[1][14])/2};
     };
     const slots=kn5.points.filter(p=>p.name.startsWith("AC_START_")).length;
-    zip.add("data/studio.m2l.json",encode({...plan,source}));
+    zip.add("data/studio.m2l.json",project);
     zip.add("data/map2lap.json",JSON.stringify({studio:true,title,version:info.version,track_version:info.track_version,
       built:Date.now()/1000,kind:closed ? "circuit" : "route",length_m:length,width:plan.width,
       points:[],line:null,area:null,area_m:null,tiles:1}));

@@ -1,5 +1,7 @@
 """A browser export can only install one complete Studio track in a new AC folder."""
 import io
+import os
+from unittest import mock
 import json
 from pathlib import Path
 import sys
@@ -56,6 +58,13 @@ class StudioInstall(unittest.TestCase):
             studioinstall.install(self.ac, io.BytesIO(), studioinstall.MAX_UPLOAD+1)
         self.assertEqual(list(self.tracks.iterdir()), [self.existing])
 
+    def test_only_the_top_level_drawing_supplies_installation_metadata(self):
+        # A converted track can carry other layouts in folders of its own.
+        with zipfile.ZipFile(io.BytesIO(), "w") as archive:
+            for sub, title in (("layout/", "Secondary"), ("", "Main")):
+                archive.writestr(f"content/tracks/{self.name}/{sub}data/studio.m2l.json", json.dumps({"name": title}))
+            self.assertEqual(studioinstall._project(archive)["name"], "Main")
+
     def archive(self, scenery=False, road_faces=1, pits=False, lights=0, verges=(), **replace):
         matrix = tuple(np.eye(4).ravel())
         points = ["AC_START_0", "AC_PIT_0", "AC_HOTLAP_START_0",
@@ -102,6 +111,36 @@ class StudioInstall(unittest.TestCase):
                 archive.writestr(f"content/tracks/{self.name}/{path}", value)
         binary.seek(0)
         return binary, len(binary.getvalue())
+
+    def test_a_large_painted_layout_installs_without_raising_other_metadata_limits(self):
+        plan = dict(name="Paint", closed=False, width=9, version=1, nodes=[{}, {}],
+                    ground=[dict(texture=None, size=6, strength=1, soft=.2, path=[[123.45, 456.78]] * 1000)] * 500)
+        text = json.dumps(plan)
+        self.assertGreater(len(text), 8 * 1024**2)
+        result = studioinstall.install(self.ac, *self.archive(**{"data/studio.m2l.json": text}))
+        self.assertEqual((self.tracks / result["name"] / "data/studio.m2l.json").read_text(), text)
+        with self.assertRaisesRegex(ValueError, "metadata"):
+            studioinstall.install(self.ac, *self.archive(**{"data/map2lap.json": text}))
+        self.assertEqual(studioinstall.MAX_PROJECT, 256 * 1024**2)
+        with mock.patch.object(studioinstall, "MAX_PROJECT", len(text) - 1), self.assertRaisesRegex(ValueError, "project"):
+            studioinstall.install(self.ac, *self.archive(**{"data/studio.m2l.json": text}))
+
+    def test_zip_stays_on_the_track_volume_and_tidy_only_removes_abandoned_work(self):
+        with mock.patch.object(tempfile, "TemporaryFile", wraps=tempfile.TemporaryFile) as create:
+            studioinstall.install(self.ac, *self.archive())
+        where = Path(create.call_args.kwargs["dir"])
+        self.assertEqual(where.parent, self.tracks)
+        self.assertFalse(where.exists())
+        active = self.tracks / f".studio-map2lap-{os.getpid()}-12345678"
+        stale = self.tracks / ".studio-map2lap-99999-87654321"
+        other = self.tracks / ".studio-private"
+        for folder in (active, stale, other):
+            (folder / "track").mkdir(parents=True)
+        with mock.patch.object(studioinstall.system, "is_python", side_effect=lambda pid: int(pid) == os.getpid()):
+            studioinstall.tidy(self.ac)
+        self.assertFalse(stale.exists())
+        for folder in (active, other, self.existing):
+            self.assertTrue(folder.is_dir())
 
     def test_a_drawn_grid_may_be_as_large_as_track_studio_allows(self):
         gates = [f"AC_{gate}_{side}" for gate in ("AB_START", "AB_FINISH") for side in "LR"]

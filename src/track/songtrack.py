@@ -56,11 +56,6 @@ def _deck(d, centre, side, forward, texture_length=4., circuit=False, slots=1):
     return vertices, uv, faces.reshape(-1, 3)
 
 
-def _race_surface(vertices, uv):
-    """Refine the installed racing deck and lane atlas independently of the scenery. Pure."""
-    return songdeck.Deck(vertices, uv).sample()
-
-
 def _marker(name, position, right, up, forward):
     """AC spawn or timing matrix on a banked road frame. Pure."""
     matrix = np.eye(4)
@@ -667,6 +662,8 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 scripts.append("map2lap_roadwear.lua")
                 say(f"Road wear: {sum(p.kind != 'slow' for p in patches)} patches, "
                     f"{len({p.start for p in patches if p.kind == 'slow'})} {options.get('warning', 'SLOW') or 'words'}")
+            for module in songdesign.modules(scripts):
+                (folder / "extension" / module).write_bytes(Path(__file__).with_name(module).read_bytes())
             for name_lua in scripts:
                 player = Path(__file__).with_name(name_lua)
                 (folder / "extension" / player.name).write_bytes(player.read_bytes())

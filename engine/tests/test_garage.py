@@ -202,8 +202,8 @@ class GarageTest(unittest.TestCase):
         old = "BMW M3 E30 · Club / GT / 3.73 / Gloss #123456 / Springs / red"
         card.write_text(json.dumps({"name": old}))
         before = path.read_bytes()
-        titles = garage.build_titles(self.root.parent)
-        self.assertEqual(titles[first["id"]], "BMW M3 E30 · Custom 01")
+        entries = garage.build_entries(self.root.parent)
+        self.assertEqual(entries[first["id"]]["name"], "BMW M3 E30 · Custom 01")
         self.assertEqual(json.loads(card.read_text())["name"], old)
         second = garage.install(self.ac, self.choice | dict(saveAs=True))
         self.assertEqual(second["name"], "BMW M3 E30 · Custom 02")

@@ -3,12 +3,15 @@ import {reverse,trace,type Layout} from "../layout";
 import {profile} from "../profile";
 import {ribbon} from "../road";
 import {frameOf,origins} from "./deform";
-import {layRoad,pave} from "./roadbed";
+import {layingRoad,pave} from "./roadbed";
 import {worksOf} from "./works";
 import {roadShells} from "./shells";
 import type {Edges} from "../edges";
 import type {Structure} from "../layout";
 import {inside,plates,type Cover,type Part} from "./cutting";
+import {finish} from "./slices";
+
+const layRoad=(...args:Parameters<typeof layingRoad>)=>finish(layingRoad(...args));
 
 /** A straight road along x at z=-60 from x=20 to 220, 8 m wide, at this height and slope. */
 const road=(h:number,slope=0)=>{

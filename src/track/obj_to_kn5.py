@@ -422,12 +422,6 @@ def _path_crossings(xy, a, b, *, closed=True):
     return np.flatnonzero(vertices), np.flatnonzero(through)[(crossing >= 0) & (crossing <= span)]
 
 
-def crosses_once(route_xy, a, b):
-    """Whether ENU segment a–b crosses the closed ENU lap exactly once. Pure."""
-    vertices, edges = _path_crossings(_lap_vertices(route_xy), a, b)
-    return len(vertices) + len(edges) == 1
-
-
 def _line_crosses_at(xy, s, metre, centre, left, right, *, closed=True):
     """Whether the ENU timing segment crosses only the intended metre's part of the path. Pure."""
     n = len(xy) - 1

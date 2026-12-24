@@ -192,3 +192,16 @@ test("layout sampling reserves detail for bends and bounds a large imported proj
   const long = add(blank(),Array.from({length:512},(_,i)=>({x:i*5000,y:0})));
   expect(trace(long).sections.reduce((sum,p)=>sum+p.samples.length,0)).toBeLessThan(135000);
 });
+
+test("subdivision preserves a smooth transition of width and banking through repeated cuts and reversal",()=>{
+  const plan=patchSection(add(blank(),[a,b,c]),1,{width:20,bank:10});
+  const two=split(plan,0,.7), three=split(two,0, .4), back=reverse(three);
+  for (const [i,from,to] of [[0,0,.28],[1,.28,.7],[2,.7,1]]) {
+    for (const t of [.1,.5,.9]) {
+      const expected=crossSection(plan,0,from+(to-from)*t), actual=crossSection(three,i,t);
+      expect(actual.width).toBeCloseTo(expected.width,6);
+      expect(actual.bank).toBeCloseTo(expected.bank,6);
+      expect(crossSection(back,3-i,1-t).bank).toBeCloseTo(-expected.bank,6);
+    }
+  }
+});

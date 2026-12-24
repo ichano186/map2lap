@@ -8,10 +8,10 @@ import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
 import type {Looks} from "./looks";
 import type {Objects} from "./objects/objects";
-import type {Stroke} from "./brush/strokes";
+import type {Anchor, Stroke} from "./brush/strokes";
 import type {GroundStroke} from "./ground/strokes";
 import type {Relief} from "./sculpt/relief";
-import type {Grid, PitLane} from "./startPit";
+import type {Access, Grid, PitLane} from "./startPit";
 
 /** What the author has set of a bridge or a tunnel of the pit lane: the free height below or inside it in metres, its climb in driving
  * direction and the steepest grade of its ramps, both in percent. */
@@ -25,6 +25,7 @@ export interface Knot extends Vec {
   curve: Curve; // outgoing segment
   width?: number;
   bank?: number;
+  taper?: [number, number]; // interval on the original smooth width and bank transition after a cut
   span?: Span; // of the whole outgoing segment where that is a band, in place of the road's own
   edges?: Edges; // beside the outgoing segment
   structure?: Structure; // under the outgoing segment, which lies on the ground without one
@@ -34,6 +35,9 @@ export interface Knot extends Vec {
 }
 /** Anchor to the section's stable start ID, so editing earlier corners never moves this mark to a different bend. */
 export interface Level {node: number; t: number; h: number}
+/** A level inside a section stays there when its new fraction rounds to 1, which belongs to the next point. Pure. */
+export const levelFraction = (t: number) => Math.min(1-Number.EPSILON/2, t);
+
 export interface TrackShape {
   closed: boolean;
   width: number;
@@ -184,7 +188,7 @@ export function dissolve(plan: Layout, i: number): Layout {
   if (from < 0) return plan;
   const to = next(plan, from), a = plan.nodes[from], b = plan.nodes[to];
   if (a.curve.kind !== "corner") return plan;
-  const point: Knot = {...a, ...a.curve.at, curve: b.curve, edges: b.edges, structure: b.structure, clear: b.clear, gap: b.gap};
+  const point: Knot = {...a, ...a.curve.at, curve: b.curve, span: b.span, taper: b.taper, edges: b.edges, structure: b.structure, clear: b.clear, gap: b.gap};
   // Across the timing line the merged point takes the place of the first one.
   const nodes = plan.nodes.map((node, k) => k === Math.min(from, to) ? point : node);
   nodes.splice(Math.max(from, to), 1);
@@ -274,10 +278,19 @@ export function setRoadWidth(plan: Layout, width: number): Layout {
     {...p, curve: {...p.curve, rows: p.curve.rows.map(r => [r[0], r[1], r[2], r[3], width, r[5]] as const)}})};
 }
 
+/** Part of a smoothstep between two cuts. Restarting at zero slope at each cut would move both edges of the road. Pure. */
+function transition(t: number, taper?: Knot["taper"]) {
+  if (!taper) return t*t*(3-2*t);
+  const [a,b] = taper;
+  // Factor the difference to keep short intervals near the end accurate.
+  const rise = (x: number) => x*(6*a*(1-a)+x*(3-6*a-2*x));
+  return rise(t*(b-a))/rise(b-a);
+}
+
 /** Smooth change of road width and bank between authored cross sections. An opened road has its own along the way. What was entered at
  * either end runs out beside it, over a stretch that grows with the change of the edge, since its sections can be kilometres long. Pure. */
 export function crossSection(plan: TrackShape, i: number, t: number) {
-  const j = next(plan, i), a = plan.nodes[i], b = plan.nodes[j], u = t*t*(3-2*t), start = sectionAtPoint(plan, i), end = sectionAtPoint(plan, j);
+  const j = next(plan, i), a = plan.nodes[i], b = plan.nodes[j], u = transition(t, a.taper), start = sectionAtPoint(plan, i), end = sectionAtPoint(plan, j);
   if (a.curve.kind === "band") {
     const line = bandLine(a.curve, a, b), own = ownAt(plan, i, line, t), from = ownAt(plan, i, line, 0), to = ownAt(plan, i, line, 1);
     const part = (change: number, share: number, edge = 0) => change ? change*fade(share*line.length/Math.min(line.length, reach(Math.abs(edge)))) : 0;
@@ -312,7 +325,10 @@ export function split(plan: Layout, i: number, t: number): Layout {
   const shape: Curve = a.curve.kind === "corner" ? {kind: "arc", sweep: cornerTurn(a, a.curve.at, b)} : a.curve;
   let left: Curve = shape, end: Curve = shape;
   const {width, bank} = crossSection(plan,i,t), id = plan.nextId;
-  let across: Partial<Knot> = {width: a.width || b.width ? width : undefined, bank}, span: Span | undefined;
+  const start = sectionAtPoint(plan, i), finish = sectionAtPoint(plan, next(plan, i));
+  const [lo,hi] = a.taper ?? [0,1], mid = lo+t*(hi-lo);
+  const taper = !("line" in section) && (start.width !== finish.width || start.bank !== finish.bank);
+  let across: Partial<Knot> = {width: a.width || b.width || width !== plan.width ? width : undefined, bank}, span: Span | undefined;
   if ("line" in section) {
     const own = ownAt(plan, i, section.line, t), plain = Math.abs(own.width-width) < 1e-9 && Math.abs(own.bank-bank) < 1e-9;
     // Where a change runs out the pieces keep what the road has there as their own.
@@ -333,9 +349,9 @@ export function split(plan: Layout, i: number, t: number): Layout {
     end = {kind:"bezier", out: minus(mix(cd,db,t),p), in: minus(db,b)};
   }
   const nodes = plan.nodes.slice(), given = span && {span};
-  nodes.splice(i, 1, {...without(a, "span"), curve:left, ...given}, {...p, id, curve:end, ...across, ...given, edges: a.edges, ...a.structure && {structure: a.structure}, ...a.clear && {clear: a.clear}, ...a.deck && {deck: a.deck}});
+  nodes.splice(i, 1, {...without(a, "span"), curve:left, ...given, ...taper && {taper:[lo,mid]}}, {...p, id, curve:end, ...taper && {taper:[mid,hi]}, ...across, ...given, edges: a.edges, ...a.structure && {structure: a.structure}, ...a.clear && {clear: a.clear}, ...a.deck && {deck: a.deck}});
   const levels = plan.levels.map(k => k.node !== a.id ? k : k.t < t ?
-    {...k, t: k.t/t} : {...k, node:id, t:(k.t-t)/(1-t)});
+    {...k, t: levelFraction(k.t/t)} : {...k, node:id, t:levelFraction((k.t-t)/(1-t))});
   return {...plan, nextId:id+1, nodes, levels};
 }
 
@@ -360,7 +376,7 @@ export function remove(plan: Layout, i: number): Layout {
     } else levels.push(k);
   }
   const gap = nodes[previous]?.gap || sections[i] && nodes[i].gap;
-  if (previous >= 0) nodes[previous] = {...nodes[previous], curve:{kind:"auto"}, ...gap && {gap}};
+  if (previous >= 0) nodes[previous] = {...nodes[previous], curve:{kind:"auto"}, taper:undefined, ...gap && {gap}};
   const datum = nodes[i].id===plan.datum ? undefined : plan.datum;
   nodes.splice(i, 1);
   return tidy({...plan, nodes, levels, datum});
@@ -433,19 +449,33 @@ export function reversed(curve: Curve): Curve {
   }
 }
 
+/** The ways to and from the boxes exchange ends when the direction of travel changes. Pure. */
+export function reverseWay(old: Access) {
+  return {...old.via && {via: [...old.via].reverse()}, ...old.curves && {curves: old.curves.map(reversed).reverse()},
+    ...old.structures && {structures: [...old.structures].reverse()}, ...old.decks && {decks: old.decks.map(d => d && {...d, ...d.slope && {slope: -d.slope}}).reverse()}};
+}
+
 /** Reverse travel, keeping the circuit start, elevations and physical banking in place. Pure. */
 export function reverse(plan: Layout): Layout {
   const nodes = plan.nodes.map((p, i) => {
     const before = plan.nodes[(i+plan.nodes.length-1)%plan.nodes.length];
     const span = before.span && {...before.span, ...before.span.bank !== undefined && {bank: -before.span.bank}};
-    return {...p, bank: p.bank && -p.bank, span, curve: reversed(before.curve), edges: mirrored(before.edges), structure: before.structure, clear: before.clear, gap: before.gap};
+    const taper: Knot["taper"] = before.taper && [1-before.taper[1],1-before.taper[0]];
+    return {...p, bank: p.bank && -p.bank, span, taper, curve: reversed(before.curve), edges: mirrored(before.edges), structure: before.structure, clear: before.clear, gap: before.gap};
   }).reverse();
   if (isLap(plan)) nodes.unshift(nodes.pop()!);
-  const levels = plan.levels.map(k => {
-    if (!k.t) return k;
-    const i = plan.nodes.findIndex(p => p.id === k.node);
-    return {...k, node:plan.nodes[next(plan,i)].id, t:1-k.t};
-  });
+  // On a lap of one or two bands even the ordered pair of point IDs stays the same.
+  // Change anchors here, where the direction is known, before the usual search for a nearby road.
+  const ends = new Map(plan.nodes.map((p, i) => [p.id, plan.nodes[next(plan, i)].id]));
+  const turn = ({node, t}: Anchor) => ({node: ends.get(node)!, t: 1-t});
+  const levels = plan.levels.map(k => k.t ? {...k, node: ends.get(k.node)!, t: levelFraction(1-k.t)} : k);
+  const strokes = plan.strokes?.map((s): Stroke => s.kind === "along"
+    ? {...s, side: s.side === "left" ? "right" : "left", from: turn(s.to), to: turn(s.from)}
+    : {...s, spots: s.spots.map(p => ({...turn(p), along: -p.along, off: -p.off}))});
+  const access = (end: Access) => ({...end, ...reverseWay(end), ...end.on && {on: turn(end.on)}});
+  const {pit} = plan;
+  const boxes: Layout["pit"] = pit && pit !== "none" ? {...pit, side: pit.side === "left" ? "right" : "left",
+    ...pit.place && {place: turn(pit.place)}, entry: access(pit.exit), exit: access(pit.entry)} : pit;
   // The line of a route now lies at the other end.
-  return {...plan, nodes, levels, ...plan.grid && !isLap(plan) && {grid: {...plan.grid, line: undefined, laid: undefined}}};
+  return {...plan, nodes, levels, ...strokes && {strokes}, ...boxes && {pit: boxes}, ...plan.grid && !isLap(plan) && {grid: {...plan.grid, line: undefined, laid: undefined}}};
 }

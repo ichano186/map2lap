@@ -128,13 +128,15 @@ def write(ext, rows, world="morocco"):
 
 
 def refresh(ext, changed):
-    """Stage only missing night assets on Play. The module is required by the existing town script."""
-    for world in ("morocco", "favelas"):
+    """Refresh the shared script on Play and rebuild missing night assets. The module is required by the existing town script."""
+    for world in ("morocco", "favelas", "halong", "amalfi"):
         path = ext/f"map2lap_{world}.json"
         if not path.is_file() or not (ext/f"map2lap_{world}.kn5").is_file():
             continue
         if not all((ext/("map2lap_rooms."+suffix)).is_file() for suffix in ("kn5", "json")):
-            rows = json.loads(path.read_bytes() or b"[]")
+            data = json.loads(path.read_bytes() or b"[]")
+            # The coast keeps its sea level, bounds and other scene settings beside the placements.
+            rows = data.get("rows") if isinstance(data, dict) else data
             if not rows or len(rows[0]) < 13:
                 return
             for name, data in _files(rows, world).items():

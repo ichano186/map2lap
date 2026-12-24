@@ -8,8 +8,13 @@ scenery and export files locally. The editable layout recipe remains the source 
 
 `ui/src/studio/useStudio.ts` owns the session. `project.ts` validates the version 1 recipe on file open, local restore and
 commit. Pointer moves preview a change against the layout at gesture start. Release makes one undo step and replaces the
-local draft under `map2lap.studio.layout.v1`. Cancel restores the last commit. Opening another file or starting a new
-layout can also be undone in the current session. Only the current draft survives a page reload.
+local draft under `map2lap.studio.layout.v1`. Cancel restores the last commit. Undo and redo end any active drag before
+moving through history. Opening another file or starting a new layout supersedes a pending track open and can also
+be undone in the current session. Only the current draft survives a page reload.
+
+`project.MAX_FILE` and `studioinstall.MAX_PROJECT` allow 256 MiB for one layout, including shaped land and painted paths.
+AC export checks the UTF-8 byte count before building the scenery. Browser storage has its own smaller quota. If the
+draft no longer fits, **Save layout** writes the full drawing to a file.
 
 ## Generated layouts
 
@@ -40,9 +45,10 @@ the place under the pointer, a right drag carries the ground along, the wheel zo
 there, for both. In the plan `useCameraKeys.ts` pans with WASD along its axes. Camera movement leaves history unchanged.
 
 Save downloads the same JSON recipe as a `.m2l.json` file. The draft belongs to this browser and origin.
-On the first Studio visit after a page load, `offline.ts` gets both asset packs from the local Map2Lap app
-and keeps them in memory for the page lifetime. The production build divides the two packs into files of
-at most 64 MiB. The browser joins them in manifest order before sharing the blobs with the two workers.
+On the first Studio visit after a page load, `offline.ts` loads the models, textures and ground picture index
+from the local Map2Lap app. The release includes the files referenced by the built page for all three.
+The browser joins parts of at most 64 MiB in manifest order, keeps the index and shares the model and texture
+blobs with both workers for the lifetime of the page.
 Drawing, switching designs, previewing and exporting GLB or
 AC ZIP then work with the connection closed. A page reload needs the local app again. Direct installation
 sends the finished ZIP to the local app so it can write to the game's tracks directory.
@@ -121,6 +127,8 @@ gets the change in the heights of its rows (`moveHeights`), since a mark only ch
 - `cut.ts` divides, deletes and joins sections. A project is one chain of points, so a gap is a section with the `gap` mark. It keeps
   its place in the numbering, course and profile, and `road.ts` passes the mark on so that no view draws road there. Delete freezes
   automatic neighbours and pins the heights at both ends. `tidy` joins gaps that meet and removes those at the ends of a route.
+  `Knot.taper` keeps each piece's interval of the original width and banking transition through repeated cuts and reversal.
+  Opening a circuit keeps the parts of each painted strip that still have road underneath.
   Merge restores the curve of a section that was cut. Any other pair becomes one Bézier with the same directions at both ends.
   With terrain or a design on, the ground and scenery still follow the missing stretch until it is closed.
 - `arcs.ts` fits an arc to its neighbours, which keep their shape. An automatic neighbour, a gap or the end of a route leaves the
@@ -344,7 +352,8 @@ terrain.
 
 The export worker draws PNGs and sends them to `/api/studio/textures` (`export/dds.ts`, `src/app/studiotextures.py`), which returns them as BC7
 DDS with all mip levels: a quarter of the graphics memory. Finished ones stay in `cache/studio-textures`, part of the build cache and its limit.
-A picture whose sides are not multiples of four stays a PNG, and so do all of them when Map2Lap cannot be reached, as in an offline export.
+A picture whose sides are not multiples of four stays a PNG. If compression fails, the export keeps the original PNGs
+and includes the reason in the result.
 
 ## Bridges and tunnels
 
@@ -600,6 +609,8 @@ starts enabled when the configured AC folder is available.
   The manual ground keeps its grass contact. Desert dust plumes follow the placed scree.
 - `POST /api/studio/install` shares the launch and save locks. `app/studioinstall.py` checks the single-folder
   archive, bundled scripts and settings, meshes, markers and map files before publishing a new directory.
+  The ZIP and unpacked track share a temporary folder on the AC volume. At startup `studioinstall.tidy` removes
+  interrupted `.studio-map2lap-<pid>-…` installs whose owning process has exited.
   The folder, KN5 and display title receive matching suffixes on a name collision. `app/mytracks.py` treats
   a Studio project as an independent track without a geographic route to rebuild.
 
@@ -611,13 +622,14 @@ starts enabled when the configured AC folder is available.
 
 It exports through the same dialog into the same kind of folder. `import/track.ts` takes the installed KN5 apart (`import/convert.ts`),
 replaces what moved and adds the files that every Studio track has: map, outline, preview, route and project. `source` in
-`data/studio.m2l.json` names the original.
+`data/studio.m2l.json` names the original. Each export captures the road, displaced objects and placement lists
+before the first asynchronous read, so later edits apply to the next export.
 
 - **Places move along.** `import/places.ts` carries TreeFX trees, parked cars, windows, the object list with the corners of its houses and
   the Editor's placed models. The route also passes through the middle of each starting slot, because the AI line looks for them there.
 - **The original vouches.** `app/studioconvert.py` compares the upload with the installed original: scripts, settings and models have to be the
   same bytes. In the lists above only places may differ, and entries may be missing where road was built. The original has to be installed for a
-  direct installation.
+  direct installation. Studio reads linked files only when their targets are inside the track directory.
 - **Left behind.** `studioconvert.handed_on` is the one rule for which files come along. The AI line belongs to the old road and
   Map2Lap makes a new one before a race. The Editor's recipe of a saved copy stays behind too, its result lies in the KN5.
 - **Bound anew.** The installer writes the stamps of the object list, model list and Editor facts for the new KN5.

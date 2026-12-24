@@ -175,3 +175,11 @@ test("individual scenery densities persist with layouts and exclude infrastructu
     expect(()=>validate({...plan,fastDesign:{...base,layerDensity:bad}})).toThrow();
   }
 });
+
+test("the Studio archive checks its project in bytes before building the track", async () => {
+  const {MAX_FILE,checkProjectSize,projectFile}=await import("./project");
+  const plan={...blank(),name:"Río • 峠"};
+  expect(decode(new TextDecoder().decode(projectFile(plan)))).toEqual(plan);
+  expect(()=>checkProjectSize(MAX_FILE)).not.toThrow();
+  expect(()=>checkProjectSize(MAX_FILE+1)).toThrow("256 MiB");
+});

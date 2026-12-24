@@ -11,7 +11,7 @@ import navgraph
 
 from .architecture import architecture_values
 from .looks import (
-    BRIDGE_CLASSES, CHURCH_CLASSES, CHURCH_OVER, FLOOR_M, FOUNDATION_M, INDUSTRIAL_CLASSES, MIN_AREA_M2, SHED_CLASSES, STEEL_MATERIALS,
+    BRIDGE_CLASSES, CHURCH_CLASSES, CHURCH_OVER, FLOOR_M, FOUNDATION_M, MIN_AREA_M2, STEEL_MATERIALS,
     _hash01
 )
 from .styles import _area2, clean_ring, oriented_box, tree_line_m
@@ -668,6 +668,3 @@ def write_objects(path, mesh, listed):
     keep = ("item", "house", "at", "details")
     with open(os.path.splitext(path)[0] + ".objects.json", "w", encoding="utf-8") as f:
         json.dump({"buildings": [{k: b[k] for k in keep if k in b} for b in listed], "pieces": pieces, "runs": runs}, f)
-
-
-DOOR_CLASSES_SKIP = SHED_CLASSES | INDUSTRIAL_CLASSES

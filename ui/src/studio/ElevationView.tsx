@@ -11,7 +11,7 @@ import {dropLevel, setLevel, type HeightKey} from "./profile";
 import {NumberBox} from "./StudioFields";
 import {Icon} from "./StudioIcons";
 import {pixel} from "./usePlanGesture";
-import {metres, notice, useSize, type Studio} from "./useStudio";
+import {historyKey, metres, notice, useSize, type Studio} from "./useStudio";
 import styles from "./ElevationView.module.css";
 
 type Drag = {id:number; base:Layout; start:Vec; key?:HeightKey; distance:number; section:number;
@@ -150,7 +150,7 @@ function Chart({model,scope,setScope,hint,tall}: {model: Studio; scope:Scope; se
   };
   useEffect(() => {
     const interrupt = (e:KeyboardEvent) => {
-      if (drag.current && e.key==="Escape") { drag.current=null; setFrozen(null); }
+      if (drag.current && (e.key==="Escape" || historyKey(e))) { drag.current=null; setFrozen(null); }
     };
     window.addEventListener("keydown",interrupt);
     return () => window.removeEventListener("keydown",interrupt);

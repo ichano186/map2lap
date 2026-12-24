@@ -13,12 +13,11 @@ def listing(ac, name):
     handed_on: the file goes into Studio's export of the track."""
     root = _root(ac, name)
     files = []
-    for path in sorted(root.rglob("*")):
-        if path.is_file():
-            stat = path.stat()
-            relative = path.relative_to(root).as_posix()
-            files.append({"path": relative, "size": stat.st_size, "revision": trackview._revision(stat),
-                          "handed_on": studioconvert.handed_on(relative)})
+    for path in sorted(studioconvert.track_files(root)):
+        stat = path.stat()
+        relative = path.relative_to(root).as_posix()
+        files.append({"path": relative, "size": stat.st_size, "revision": trackview._revision(stat),
+                      "handed_on": studioconvert.handed_on(relative)})
     return {"files": files, "objects": trackview._view_objects(trackview.list_of(str(root / (name + ".kn5"))))}
 
 

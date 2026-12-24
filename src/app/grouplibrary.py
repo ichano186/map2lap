@@ -31,7 +31,7 @@ def _checked(body, assets=False):
     entries = body.get("entries")
     if not isinstance(entries, list) or not 1 <= len(entries) <= 32:
         raise ValueError("Choose between 1 and 32 different objects")
-    seen, out = set(), []
+    seen, out, songs = set(), [], {}
     for e in entries:
         if (not isinstance(e, dict) or not isinstance(e.get("model"), str) or not re.fullmatch(r"[a-f0-9]{64}", e["model"])
                 or e["model"] in seen or not _number(e.get("weight"), 0, 1000)
@@ -41,7 +41,9 @@ def _checked(body, assets=False):
             raise ValueError("Choose distinct objects, non-negative weights and ordered size ranges (10–1000%)")
         seen.add(e["model"])
         if assets:
-            objectlibrary.get(e["model"])
+            card = objectlibrary.get(e["model"])
+            if card.get("native_song"):
+                songs[e["model"]] = card["builtin"]["name"]
         # random: a size between the two and a random turn; off, the smaller size and the model's own direction (groups saved before: on)
         out.append({**{k: e[k] for k in ("model", "weight", "minScale", "maxScale")}, "random": e.get("random", True)})
     if not any(e["weight"] > 0 for e in out):
@@ -49,7 +51,39 @@ def _checked(body, assets=False):
     # randomPosition: scattered by the brush; off, in rows at the brush's spacing (groups saved before: scattered)
     if type(body.get("randomPosition", True)) is not bool:
         raise ValueError("Random position is on or off")
-    return {"schema": 1, "name": body["name"].strip(), "entries": out, "randomPosition": body.get("randomPosition", True)}
+    record = {"schema": 1, "name": body["name"].strip(), "entries": out, "randomPosition": body.get("randomPosition", True)}
+    if songs:
+        record["songs"] = songs
+    return record
+
+
+def _previous_song(model):
+    """Groups saved before selectors used the model id alone. Their prepared card can still name the assembly."""
+    path = Path(objectlibrary.ROOT, "cache/builtin-objects", model, "asset.json")
+    try:
+        card = json.loads(path.read_bytes())
+        if card.get("native_song") and card.get("id") == model:
+            return card["builtin"]["name"]
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
+        pass
+    return None
+
+
+def _current_songs(entries, songs):
+    """Follow named Song assemblies across kit updates, leaving absent models visible for repair."""
+    from app import songobjects
+    current = None
+    ids = {e["model"] for e in entries}
+    for entry in entries:
+        model = entry["model"]
+        name = songs.get(model) if isinstance(songs, dict) else _previous_song(model)
+        if not isinstance(name, str):
+            continue
+        if current is None:
+            current = {item["builtin"]["name"]: item["id"] for item in songobjects.entries()}
+        if name in current and current[name] not in ids:
+            entry["model"] = current[name]
+            ids.add(current[name])
 
 
 def get(id):
@@ -61,7 +95,9 @@ def get(id):
         raise ValueError("This group is no longer in the library") from error
     if record.get("schema") != 1:
         raise ValueError("Unsupported group format")
-    return {**_checked(record), "id": id}
+    checked = _checked(record)
+    _current_songs(checked["entries"], record.get("songs"))
+    return {**checked, "id": id}
 
 
 def listing():
@@ -96,6 +132,7 @@ def save(body):
         finally:
             if temporary is not None:
                 temporary.unlink(missing_ok=True)
+    record.pop("songs", None)
     return {**record, "id": id}
 
 

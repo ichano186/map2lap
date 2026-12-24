@@ -1,3 +1,6 @@
+import {fitCamera} from "./drawing";
+import {layAlong, reanchor, stretchOf} from "./brush/strokes";
+import {pitOf, reanchorPit} from "./startPit";
 import {expect, test} from "bun:test";
 import {pull} from "./bends";
 import {bandLine, bandRows, pullBand, type BandRow} from "./band";
@@ -254,4 +257,39 @@ test("cutting, merging and reversing a road with a wide piece changes no width",
   same(merge(merge(wide,{point:1})!.plan,{point:1})!.plan);
   same(reverse(reverse(wide)));
   across(reverse(wide)).forEach((now,k)=>{ const old=before.at(-1-k)!; expect(now.width).toBeCloseTo(old.width,6); expect(now.bank).toBeCloseTo(-old.bank,6); });
+});
+
+test("reversing a lap of one or two bands keeps the pits and the painted strip in place",()=>{
+  for (const base of [ring(),cut(ring(),0,.5)!]) {
+    const road=trace(base);
+    const painted=layAlong(base,road,{layer:"runoff",fill:"gravel",width:5},{side:"left",from:120,to:330})!.plan;
+    const plan:Layout={...painted,pit:{side:"right",place:{node:1,t:.25},entry:{on:{node:1,t:.15}},exit:{on:{node:1,t:.35}}}};
+    const back=validate(reanchorPit(plan,reanchor(plan,reverse(plan))));
+    const strip=back.strokes![0], pit=pitOf(back)!;
+    expect(strip.kind==="along" && stretchOf(back,trace(back),strip)).toEqual({side:"right",from:expect.closeTo(road.length-330,3),to:expect.closeTo(road.length-120,3)});
+    expect(pit.side).toBe("left");
+    expect(pit.place).toEqual({node:plan.nodes.at(-1)!.id,t:expect.closeTo(.75,5)});
+    expect(pit.entry.on!.t).toBeCloseTo(.65,5);
+    expect(pit.exit.on!.t).toBeCloseTo(.85,5);
+  }
+});
+
+test("a cut in new road next to a band keeps the inherited width and slope",()=>{
+  const base=route([[0,0,10,0,16,.04],[100,0,10,100,16,.04]]);
+  const plan:Layout={...base,nextId:4,nodes:[base.nodes[0],{...base.nodes[1],curve:{kind:"line"}},{id:3,x:200,y:0,curve:{kind:"auto"}}]};
+  const divided=validate(cut(plan,1,.5)!);
+  expect(crossSection(divided,1,1).width).toBeCloseTo(12);
+  for (const t of [.125,.33,.5,.75,.9]) {
+    const actual=crossSection(divided,t<.5 ? 1 : 2,t<.5 ? t*2 : t*2-1);
+    expect(actual.width).toBeCloseTo(crossSection(plan,1,t).width,5);
+    expect(actual.bank).toBeCloseTo(crossSection(plan,1,t).bank,5);
+  }
+});
+
+test("fit view includes a whole opened lap with one point",()=>{
+  const lap=ring(), road=trace(lap), camera=fitCamera(road,lap.nodes,{width:700,height:350});
+  for (const p of road.sections[0].samples) {
+    expect(Math.abs(p.x-camera.x)*camera.zoom).toBeLessThan(350);
+    expect(Math.abs(p.y-camera.y)*camera.zoom).toBeLessThan(175);
+  }
 });

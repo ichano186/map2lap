@@ -25,6 +25,18 @@ class GarageServerTest(unittest.TestCase):
         self.handler._send = Mock(side_effect=lambda *args, **kw: (args,kw))
         self.handler._own_page = lambda: True
 
+    def test_busy_installation_returns_a_conflict_without_waiting(self):
+        self.handler._body = lambda: {}
+        with patch.object(server, "play_lock") as busy:
+            busy.acquire.return_value = False
+            for action in ("delete", "export"):
+                self.handler.path = "/api/garage/" + action
+                reply, _ = self.handler.do_POST()
+                self.assertEqual(reply[0], 409)
+                self.assertIn("install", reply[1]["error"].lower())
+            busy.acquire.assert_called_with(blocking=False)
+            busy.release.assert_not_called()
+
     def test_validation_errors_reach_get_and_post_but_paths_stay_local(self):
         self.handler.path = "/api/garage/bmw_m3_e30/appearance?skin=missing"
         self.assertEqual(self.handler.do_GET()[0][1]["error"], "Unknown skin")

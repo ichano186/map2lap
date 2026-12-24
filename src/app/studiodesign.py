@@ -103,6 +103,8 @@ def files(world):
         raise ValueError("Unknown Studio design.")
     names = _scripts(world)
     result = {f"map2lap_{name}.lua": (TRACK / f"map2lap_{name}.lua").read_bytes() for name in names}
+    for module in songdesign.modules(result):
+        result[module] = (TRACK / module).read_bytes()
     if world in TOWNS:
         result.update(rooms(world))
     if world in WET:

@@ -10,6 +10,18 @@ export interface WorldScene extends Landscape {
   left:()=>number;
 }
 
+/** Jitter one site per cell, alternating the two flanks so a dense stand cannot take the whole budget.
+ * A sparse preview still covers the full area. Allow several candidates per tree on steep or bare ground. */
+export function* treeGrid({sites,design,roll}:Pick<WorldScene,"sites"|"design"|"roll">,spacing:number,candidates:number,full:()=>boolean) {
+  const {x0,x1,z0,z1}=sites.bounds;
+  const pitch=Math.max(spacing/Math.sqrt(design.density/100),Math.sqrt((x1-x0)*(z1-z0)/candidates));
+  const nx=Math.ceil((x1-x0)/pitch),nz=Math.ceil((z1-z0)/pitch);
+  for (let i=0;i<nx*nz && !full();i++) {
+    const row=Math.floor(i/nx),j=row%2 ? nz-(row+1)/2 : row/2;
+    yield {x:x0+(i%nx+roll())*pitch,z:z0+(j+roll())*pitch,pitch};
+  }
+}
+
 /** Each independently seeded group owns its sequence of layout samples. Pure. */
 export function placementRandom(seed:number) {
   let state=Math.imul(seed,0x9e3779b1);

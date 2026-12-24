@@ -11,7 +11,7 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 from app import paths
-from track import kn5, obj_to_kn5, songalpinepit, songdesign, songjet, songnorwaykit, songpit, songpresets, songscenery, songstructures
+from track import kn5, obj_to_kn5, songalpinepit, songdesign, songjet, songnorwaykit, songpit, songpresets, songscenery
 
 NOMINAL = 20.           # Metres between the legs for which build_norway_pit models a beam.
 # The box lamps of songscenery with a softer glass: the script brightens the dusk, and a tube as bright as elsewhere would
@@ -112,39 +112,12 @@ def fittings(pit, first_material, line_material):
     return shop.materials, list(shop.images.items()), nodes
 
 
-def _gate(pit, role, station, right_out, slim, shop):
-    """The gate role at a deck station, its right leg right_out metres from the race edge and slim times as wide.
-    Returns its meshes and the lenses' (index, points, uv, triangles, normals)."""
-    centre, right, _ = pit.deck.frame(np.asarray(station, float))
-    up = np.array([0., 1., 0.])
-    left = -songstructures._unit(right*[1., 0., 1.])
-    axis = np.stack((left, up, np.cross(left, up)))
-    rim = float(np.interp(station, pit.deck.distance, pit.deck.rim))
-    a, b = -(rim+right_out), rim+songscenery.SHOULDER_WIDTH+1.4
-    places = {"Leg": [(slim, a), (1., b)], "Beam": [((b-a)/NOMINAL, .5*(a+b))]}
-    nodes, lenses = [], []
-    for name, key, p, n, uv, triangles in _parts("norway_gate"):
-        kind, _, part = name.partition(" ")
-        if kind == "Lens":
-            if role == "start":
-                lenses.append((int(part), centre+p @ axis, uv, triangles, n @ axis))
-            continue
-        if kind != role.title() and not (kind == "Lamps" and role == "start"):
-            continue
-        material = shop.index["sign_"+role] if key == "sign" else shop.get(key)
-        for scale, shift in places.get(part, [(1., 0.)]):
-            world = centre+(p*[scale, 1., 1.]+[shift, 0., 0.]) @ axis
-            turned = songstructures._unit(n/[scale, 1., 1.]) @ axis
-            nodes += songalpinepit._mesh(f"nocol_norway_gate_{role}_{(part or kind).lower()}_{key}", material, world, uv, triangles, turned)
-    return nodes, lenses
-
-
 def gates(pit, title, data, first_material):
     """The start gate with AC's start lights and, on an open stage, the finish gate: (materials, images, nodes). Writes
     data/startinglights.ini."""
     shop, words = _Shop("norway_gate", first_material), songdesign.gate("norway")
     shop.add("sign_start", *_sign("start", [(words["start"], .44), (title, .24)], (2048, 539)))
-    nodes, lenses = _gate(pit, "start", pit.station(songalpinepit.START_AHEAD), songalpinepit.PIT_WALL, songalpinepit.SLIM, shop)
+    nodes, lenses = songalpinepit.gate(pit, "start", shop, "norway_gate", _parts("norway_gate"), NOMINAL)
     songjet.enable_start_lights(data)
     stream = io.BytesIO()
     Image.new("RGB", (4, 4), (70, 8, 8)).save(stream, "PNG")
@@ -155,7 +128,7 @@ def gates(pit, title, data, first_material):
         nodes += obj_to_kn5.mesh_nodes(f"KS_START_LIGHT_{k}", lamp, True, points, uv, triangles, normals=normals)
     if not pit.circuit:
         shop.add("sign_finish", *_sign("finish", [(words["finish"], .44), (title, .24)], (2048, 544)))
-        nodes += _gate(pit, "finish", pit.deck.distance[-1]-songpit.RUNOUT, songscenery.SHOULDER_WIDTH+1.4, 1., shop)[0]
+        nodes += songalpinepit.gate(pit, "finish", shop, "norway_gate", _parts("norway_gate"), NOMINAL)[0]
     return shop.materials, list(shop.images.items()), nodes
 
 

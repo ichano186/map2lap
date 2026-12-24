@@ -457,18 +457,6 @@ def _plan(ac, name, revision, paints, errors=None):
     return result
 
 
-@functools.lru_cache(maxsize=512)
-def _output_size(path, revision, i, offset, size):
-    """Exact full-mip BC1 size, or a conservative PNG/JPEG bound, from source headers without decoding pixels."""
-    raw = trackview._read(path, offset, size, revision)
-    with Image.open(io.BytesIO(raw)) as image:
-        width, height = image.size
-    if raw[:4] != b"DDS ":
-        return width * height * 4 + 65536  # RGB scanlines, filters and compression/container overhead.
-    from track.textures import dds_size
-    return dds_size(width, height)
-
-
 def descriptors(ac, name, revision, paints, reset=(), errors=None, progress=None):
     """Immutable versions and allocation bounds; never composite or encode a texture here. progress(phase, done, total): how
     many painted tiles are described ("preview")."""

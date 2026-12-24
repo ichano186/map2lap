@@ -1,6 +1,7 @@
 """Install a browser-built Studio ZIP as one new track, never over an existing directory."""
 import json
 import math
+import os
 from pathlib import Path
 import re
 import shutil
@@ -13,12 +14,15 @@ import zlib
 import numpy as np
 from PIL import Image
 
-from app import mytracks, settings, studioconvert, studiodesign, version
+from app import mytracks, settings, studioconvert, studiodesign, system, version
 from app.paths import SRC
 from track import kn5
 
 # An ordinary ZIP counts its bytes in 32 bits.
 MAX_UPLOAD = 2**32-1
+# Match MAX_FILE in ui/src/studio/project.ts. Sculpt tiles and long paint strokes can exceed 200 MB together.
+MAX_PROJECT = 256 * 1024**2
+WORK = re.compile(r"\.studio-map2lap-([0-9]+)-[a-z0-9_]{8}")
 # The most grid places of a drawn track: SLOTS in ui/src/studio/startPit.ts.
 SLOTS = 32
 ROOT = re.compile(r"content/tracks/(m2l_studio_[a-z0-9_]{1,48})/(.+)")
@@ -49,11 +53,17 @@ def static_files():
 def _project(archive):
     """The Studio project in an archive, {} without one."""
     for slot in archive.infolist():
-        if slot.filename.endswith("/data/studio.m2l.json"):
-            if slot.file_size > 8*1024**2 or slot.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+        match = ROOT.fullmatch(slot.filename)
+        if match and match[2] == "data/studio.m2l.json":
+            if slot.file_size > MAX_PROJECT:
+                raise ValueError(f"The Studio project exceeds {MAX_PROJECT // 1024**2} MiB.")
+            if slot.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
                 raise ValueError("Invalid Studio project.")
             project = json.loads(archive.read(slot))
-            return project if isinstance(project, dict) else {}
+            if not isinstance(project, dict):
+                raise ValueError("Invalid Studio project.")
+            # Keep only what installation reads. The full recipe is streamed unchanged into the track.
+            return {k: project[k] for k in ("name", "version", "nodes", "closed", "width", "source", "fastDesign") if k in project}
     return {}
 
 
@@ -345,7 +355,7 @@ def _check_grid(points, lap, slots, most=SLOTS):
         raise ValueError("Invalid grid or timing markers.")
 
 
-def _finish(ac, stage, source, original=None):
+def _finish(ac, stage, layout, source, original=None):
     """Resolve the free name after validation, including the matching KN5 filename and display title. original: the folder of the opened track."""
     own = kn5.scan(original / (original.name+".kn5")) if original else None
     known = {}
@@ -354,7 +364,6 @@ def _finish(ac, stage, source, original=None):
     points = _check_meshes(stage / (source+".kn5"), known=known)["points"]
     if (stage / INDEX).exists():
         _check_scenery(stage / "extension")
-    layout = _json(stage / "data/studio.m2l.json")
     meta = _json(stage / "data/map2lap.json")
     ui = _json(stage / "ui/ui_track.json")
     _check_map(stage, anchored=bool(original))
@@ -388,6 +397,16 @@ def _finish(ac, stage, source, original=None):
     return {"name": name, "title": title}
 
 
+def tidy(ac):
+    """Remove interrupted Studio installs at startup, leaving other servers and unrelated folders alone."""
+    if not ac:
+        return
+    for work in Path(ac, "content/tracks").glob(".studio-map2lap-*"):
+        match = WORK.fullmatch(work.name)
+        if match and not work.is_symlink() and not work.is_junction() and not system.is_python(int(match[1])):
+            shutil.rmtree(work, ignore_errors=True)
+
+
 def install(ac, stream, length, may_install=lambda: None):
     """Read exactly one bounded ZIP from stream. The caller serialises AC launches, builds and saves."""
     if not settings.is_ac(ac):
@@ -395,7 +414,9 @@ def install(ac, stream, length, may_install=lambda: None):
     if not 0 < length <= MAX_UPLOAD:
         raise ValueError("The Studio ZIP is empty or too large.")
     tracks = Path(ac, "content/tracks")
-    with tempfile.TemporaryFile() as temp, tempfile.TemporaryDirectory(dir=tracks, prefix=".studio-") as work:
+    # Keep the upload on the track volume. The system temporary directory can be a RAM disk.
+    with (tempfile.TemporaryDirectory(dir=tracks, prefix=f".studio-map2lap-{os.getpid()}-") as work,
+          tempfile.TemporaryFile(dir=work) as temp):
         stage = Path(work) / "track"
         stage.mkdir()
         while length:
@@ -408,7 +429,7 @@ def install(ac, stream, length, may_install=lambda: None):
             with zipfile.ZipFile(temp) as archive:
                 project = _project(archive)
                 parts = _converted(archive, stage, project, ac) if "source" in project else (_unpack(archive, stage, project),)
-            result = _finish(ac, stage, *parts)
+            result = _finish(ac, stage, project, *parts)
         except (zipfile.BadZipFile, zlib.error, struct.error, IndexError, KeyError, TypeError, AssertionError,
                 OverflowError, RecursionError, RuntimeError) as exc:
             raise ValueError("Invalid Studio archive. Export the track again.") from exc

@@ -87,32 +87,7 @@ local function collect()
   return parts
 end
 
--- The song clock and energy, as the neon city reads them, including Shuffle.
-local clock = ac.connect({ac.StructItem.key('M2LCanyonSongTime2'),
-  position=ac.StructItem.float(), song=ac.StructItem.float(), upcoming=ac.StructItem.float(), active=ac.StructItem.boolean()}, false, ac.SharedNamespace.TrackScript)
-local orbit = JSON.parse(io.load(io.relative('map2lap_orbit.json')) or '{}') or {}
-local original = orbit.music
-local music, song = original, 0
-orbit = nil
-
-local function sample(values, dt, t)
-  if not values or #values == 0 or not dt or dt <= 0 then return 0 end
-  local at = t/dt
-  local i = math.min(#values, 1+math.floor(at))
-  return math.lerp(values[i], values[math.min(#values,i+1)], at%1)
-end
-
-local function songEnergy()
-  if (clock.song or 0) ~= song then
-    song, music = clock.song, original
-    if song > 0 then music = JSON.parse(io.load(io.relative('map2lap_shuffle/'..song..'.json')) or '{}') end
-  end
-  if not clock.active or not music then return 0 end
-  local dt = music.energy_dt or music.window_dt
-  local t = clock.position
-  if not music.bass and music.duration and music.duration > 0 then t = t%music.duration end
-  return math.max(0, math.min(1, sample(music.energy, dt, t)))
-end
+local songEnergy = require(package.relative('map2lap_energy'))((JSON.parse(io.load(io.relative('map2lap_orbit.json')) or '{}') or {}).music, 0, true)
 
 local parts, flowTime, energy = nil, 0, 0
 -- Self-lit basalt brightness: full by day, a fifth at night as the old material reads

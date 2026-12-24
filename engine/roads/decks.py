@@ -634,20 +634,6 @@ def bridge_profile_mode():
     return "legacy" if os.environ.get("BNE_BRIDGE_PROFILE", "curve").lower() == "legacy" else "curve"
 
 
-def _upper_hull(s, z):
-    """Indices of the least concave majorant's vertices of points (s ascending, z). Pure."""
-    h = []
-    for i in range(len(s)):
-        while len(h) >= 2:
-            a, b = h[-2], h[-1]
-            if (s[b] - s[a]) * (z[i] - z[a]) - (z[b] - z[a]) * (s[i] - s[a]) >= 0:
-                h.pop()
-            else:
-                break
-        h.append(i)
-    return h
-
-
 def _simple_path(lines):
     """[(edge index, reversed)] in order along the chain if the parts form one open path, else None."""
     nodes, edges, adj = _chain_graph(lines)

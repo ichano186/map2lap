@@ -128,14 +128,16 @@ def library():
 
 
 def studio_packs():
-    """Track Studio's model and texture packs that the built page names (not in git: every change of a design makes new
-    ones): [(path, path in the release)]. Packs of another build stay out."""
+    """Track Studio packs referenced by the built page as (path, release path) pairs. Older builds' files stay out."""
     web = Path(HERE, "src", "web")
     names = {name for script in web.glob("*.js")
-             for name in re.findall(r"/(studio-(?:models|textures)-[a-z0-9]+\.bin)", script.read_text(encoding="utf-8"))}
+             for name in re.findall(r"/(studio-[a-z]+-[a-z0-9]+\.bin)", script.read_text(encoding="utf-8"))}
+    # offline.ts waits for all three before opening Studio, including the small index into the ground pictures.
+    kinds = ("models", "textures", "grounds")
     missing = sorted(name for name in names if not (web / name).is_file())
-    if missing or not all(any(name.startswith(f"studio-{kind}-") for name in names) for kind in ("models", "textures")):
-        raise SystemExit(f"Track Studio packs missing ({', '.join(missing) or 'the page names none'}): run bun run build in ui/ first")
+    missing.extend(kind for kind in kinds if not any(name.startswith(f"studio-{kind}-") for name in names))
+    if missing:
+        raise SystemExit(f"Track Studio packs missing ({', '.join(missing)}): run bun run build in ui/ first")
     return [(str(web / name), f"src/web/{name}") for name in sorted(names)]
 
 

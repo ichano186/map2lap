@@ -83,15 +83,24 @@ class MaterialUpdatesTest(unittest.TestCase):
             web.mkdir(parents=True)
             with self.assertRaisesRegex(SystemExit, "bun run build"):       # (a page that names no packs)
                 make_release.studio_packs()
-            (web / "chunk-a.js").write_text('x={models:["/studio-models-1a.bin","/studio-models-2b.bin"],textures:["/studio-textures-3c.bin"]},'
+            (web / "chunk-a.js").write_text('x={models:["/studio-models-1a.bin","/studio-models-2b.bin"],'
+                                            'textures:["/studio-textures-3c.bin"],grounds:["/studio-grounds-4d.bin"]},'
                                             'y={models:["/studio-models.bin"]}', encoding="utf-8")
-            for name in ("studio-models-1a.bin", "studio-models-2b.bin", "studio-models-0old.bin"):
+            for name in ("studio-models-1a.bin", "studio-models-2b.bin", "studio-models-0old.bin", "studio-grounds-0old.bin"):
                 (web / name).write_bytes(b"pack")
             with self.assertRaisesRegex(SystemExit, "studio-textures-3c.bin"):
                 make_release.studio_packs()
             (web / "studio-textures-3c.bin").write_bytes(b"pack")
-            self.assertEqual(["src/web/studio-models-1a.bin", "src/web/studio-models-2b.bin", "src/web/studio-textures-3c.bin"],
+            with self.assertRaisesRegex(SystemExit, "studio-grounds-4d.bin"):
+                make_release.studio_packs()
+            (web / "studio-grounds-4d.bin").write_bytes(b"index")
+            self.assertEqual(["src/web/studio-grounds-4d.bin", "src/web/studio-models-1a.bin",
+                              "src/web/studio-models-2b.bin", "src/web/studio-textures-3c.bin"],
                              [rel for _path, rel in make_release.studio_packs()])
+            (web / "chunk-a.js").write_text('x={models:["/studio-models-1a.bin"],textures:["/studio-textures-3c.bin"]}',
+                                            encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "grounds"):
+                make_release.studio_packs()
 
     def test_update_archives_with_a_library_are_refused_before_the_install_is_marked_ready(self):
         for zip_format in (True, False):

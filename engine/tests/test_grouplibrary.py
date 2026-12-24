@@ -15,6 +15,29 @@ class GroupsTest(unittest.TestCase):
         patch = mock.patch.object(objectlibrary, 'get', side_effect=lambda id: {'id': id, 'name': 'Oak'}); patch.start(); self.addCleanup(patch.stop)
         self.body = {'name': 'Waldrand', 'entries': [{'model': 'a' * 64, 'weight': 3, 'minScale': .8, 'maxScale': 1.2}]}
 
+    def test_a_song_model_follows_its_named_assembly_across_an_update(self):
+        from app import songobjects
+        old, new = 'a' * 64, 'b' * 64
+        card = {"id": old, "native_song": True, "builtin": {"name": "song_alpine_fence"}}
+        with mock.patch.object(objectlibrary, "get", return_value=card):
+            saved = grouplibrary.save(self.body)
+        with mock.patch.object(songobjects, "entries", return_value=[{**card, "id": new}]):
+            self.assertEqual(grouplibrary.get(saved["id"])["entries"], [{**saved["entries"][0], "model": new}])
+        with mock.patch.object(songobjects, "entries", return_value=[]):
+            self.assertEqual(grouplibrary.get(saved["id"]), saved)
+
+    def test_older_song_group_recovers_the_selector_from_its_previous_library_card(self):
+        import json
+        from app import songobjects
+        saved = grouplibrary.save(self.body)
+        old, new = 'a' * 64, 'b' * 64
+        card = {"id": old, "native_song": True, "builtin": {"name": "song_alpine_fence"}}
+        cache = Path(self.temp.name, "cache/builtin-objects", old)
+        cache.mkdir(parents=True)
+        (cache / "asset.json").write_text(json.dumps(card))
+        with mock.patch.object(songobjects, "entries", return_value=[{**card, "id": new}]):
+            self.assertEqual(grouplibrary.get(saved["id"])["entries"][0]["model"], new)
+
     def test_create_update_reload_and_delete(self):
         saved = grouplibrary.save(self.body)
         self.assertEqual([saved], grouplibrary.listing()['items'])

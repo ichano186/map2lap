@@ -25,7 +25,14 @@ import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
 import {openedLand, terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
-import {decode, edit, encode, history, MAX_FILE, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
+import {checkProjectSize, decode, edit, encode, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
+
+/** A held gesture must stop before the Studio moves through history. Pure. */
+export function historyKey(event: KeyboardEvent) {
+  if (!event.ctrlKey && !event.metaKey) return null;
+  const key = event.key.toLowerCase();
+  return key === "z" ? event.shiftKey ? "redo" : "undo" : key === "y" ? "redo" : null;
+}
 
 export type Selection = {point: number} | {section: number; t: number} | {level: Level} | {stroke: number} | {lane: PitEnd; piece: number} | {objects: number[]} | null;
 export type Tool = "select" | "move" | "points" | "freehand" | "start" | "pan" | "cut" | "brush" | "insert" | "transform" | "copy" | "remove" | "group" | "texture" | "sculpt";
@@ -203,13 +210,38 @@ export function useStudio(active: boolean,controls:Controls) {
   const ground = useGround({plan,change,full:message=>notice("Brush limit reached",message)});
   const sculpt = useSculpt({plan,change,possible:!land && terrain.form!=="space",full:()=>notice("Brush limit reached","The shaped land is too large. Shape a smaller part of it.")});
   const clearSelection = () => { select(null); setCursor(null); };
+  // A file or My tracks can replace the layout. Restoring its land follows the current track and road independently.
+  const pending=useRef<AbortController|null>(null);
+  const [reading,setReading]=useState<"opening"|"land"|null>(null);
+  const supersede=()=>{
+    pending.current?.abort();
+    pending.current=null;
+    setReading(null);
+    toasts.remove("studio-import");
+  };
+  const begin=(mode:"opening"|"land")=>{
+    supersede();
+    pending.current=new AbortController();
+    setReading(mode);
+    return pending.current.signal;
+  };
+  const finish=(signal:AbortSignal)=>{
+    // On success the installed files keep using this signal, including during later exports.
+    if (pending.current?.signal===signal) {
+      pending.current=null;
+      setReading(null);
+    }
+  };
   const travel = (by: "undo" | "redo") => {
     if (by === "undo" && objects.group.takeBack()) return;
+    if (reading==="opening") supersede();
     clearSelection();
     dispatch(by);
   };
   const replace = (value: Layout) => {
+    supersede();
     clearSelection();
+    lastCut.current=null;
     setTool(restingTool(value));
     setWorkspace("layout");
     setTerrainVisible(!!(value.terrain || value.fastDesign));
@@ -220,35 +252,39 @@ export function useStudio(active: boolean,controls:Controls) {
   };
   const save = () => download(timeline.saved);
   const open = async (file: File) => {
+    try { checkProjectSize(file.size); }
+    catch (error) { notice("Could not open layout",(error as Error).message); return; }
+    const signal=begin("opening");
     try {
-      if (file.size > MAX_FILE) throw new Error();
-      const value = decode(await file.text());
-      replace(value);
+      const text=await file.text();
+      if (!signal.aborted) replace(decode(text));
     } catch {
-      notice("Could not open layout", "Choose a Track Studio .m2l.json file. Your draft is unchanged.");
-    }
+      if (!signal.aborted) notice("Could not open layout", "Choose a Track Studio .m2l.json file. Your draft is unchanged.");
+    } finally { finish(signal); }
   };
   /** Read an installed track, or null when it failed or another one was asked for since.
    * before: the land that a drawing already has. */
-  const asked=useRef(0), [reading,setReading]=useState(false);
   const readTrack = async (name:string,before?:OpenedLand):Promise<{track:ImportedTrack|null;layout:Layout}|null> => {
-    const id="studio-import", mine=++asked.current;
+    const id="studio-import", signal=begin(before ? "land" : "opening");
     toasts.post({id,tone:"info",title:"Opening track",message:"Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
-    setReading(true);
     try {
-      const source=await installedTrack(name), drawn=before ? null : await drawingOf(source), track=drawn ? null : await ImportedTrack.open(source);
-      if (mine!==asked.current) return null;
+      const source=await installedTrack(name,signal);
+      if (signal.aborted) return null;
+      const drawn=before ? null : await drawingOf(source);
+      if (signal.aborted) return null;
+      const track=drawn ? null : await ImportedTrack.open(source);
+      if (signal.aborted) return null;
       if (before && before.road!==track?.road) {
         throw new Error("It was built again since this layout was opened. Open it from My tracks to start from the new road.");
       }
       toasts.remove(id);
       return {track,layout:drawn ?? track!.layout};
     } catch (error) {
-      if (mine===asked.current) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
+      if (!signal.aborted) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
         action:{label:"Try again",run:()=>void (before ? bring(before) : openTrack(name))}});
       return null;
     } finally {
-      if (mine===asked.current) setReading(false);
+      finish(signal);
     }
   };
   /** The track becomes the layout; undo returns to the drawing before it. */
@@ -262,16 +298,23 @@ export function useStudio(active: boolean,controls:Controls) {
   };
   // A draft after a reload, a layout file and an undone drawing name their land. Bring it back too.
   const bring=async (own:OpenedLand)=>{ const opened=await readTrack(own.track,own); if (opened) setImported(opened.track); };
-  const fetchLand=useEffectEvent((track:string,road:string)=>{ if (!imported?.owns({land:{track,road}})) void bring({track,road}); });
-  const {track:landTrack,road:landRoad}=land ?? {};
+  const fetchLand=useEffectEvent((track:string,road:string)=>{
+    if (!imported?.owns({land:{track,road}})) void bring({track,road});
+  });
+  const leaveLand=useEffectEvent(()=>{ if (reading==="land") supersede(); });
+  const {track:landTrack,road:landRoad}=land ?? {}, opening=reading==="opening";
   useEffect(()=>{
-    if (landTrack && landRoad) fetchLand(landTrack,landRoad);
-  },[landTrack,landRoad]);
+    if (opening || !landTrack || !landRoad) return;
+    fetchLand(landTrack,landRoad);
+    return ()=>leaveLand();
+  },[landTrack,landRoad,opening,layout]);
+  useEffect(()=>()=>{ pending.current?.abort(); },[]);
   /** New points on finished land take its height, as a road through a real place does. from: the first new one. */
   const onLand = (draft:Layout,from:number) => {
-    if (!linked || draft.nodes.length<=from) return draft;
-    const heights=linked.heightsAt(draft.nodes.slice(from),road.length ? elevation.at(road.length).height : 1e4);
-    return heights.reduce((next:Layout,h,k)=>h===null ? next : setLevel(next,from+k,0,h),draft);
+    if (!linked || draft.nextId<=from) return draft;
+    const added=draft.nodes.flatMap((p,i)=>p.id>=from ? [i] : []);
+    const heights=linked.heightsAt(added.map(i=>draft.nodes[i]),road.length ? elevation.at(road.length).height : 1e4);
+    return heights.reduce((next:Layout,h,k)=>h===null ? next : setLevel(next,added[k],0,h),draft);
   };
   // Design only shows the selection. Nothing of the layout is deleted from there.
   const erasable = !!level || brush.selected >= 0 || objects.selected.length > 0 || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
@@ -354,7 +397,7 @@ export function useStudio(active: boolean,controls:Controls) {
   /** A click with the start tool on the ground lays the whole start area with its line there. The points go on from its end. */
   const placeStart = (p:Vec) => {
     const laid = layStart(plan,p);
-    if (!laid || !change(onLand(laid,plan.nodes.length))) return;
+    if (!laid || !change(onLand(laid,plan.nextId))) return;
     setTool("points");
     select({point:laid.nodes.length-1});
   };
@@ -376,7 +419,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const keyboard = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target as HTMLElement;
     if (!active || event.defaultPrevented || target.closest("dialog,[contenteditable=true]")) return;
-    const mod = event.ctrlKey || event.metaKey, key = event.key.toLowerCase();
+    const mod = event.ctrlKey || event.metaKey, key = event.key.toLowerCase(), step = historyKey(event);
     const field = target.closest("input,textarea,select");
     if (field && !target.closest("[data-studio-controls]")) return;
     if (mod && key === "s" && field) {
@@ -385,8 +428,7 @@ export function useStudio(active: boolean,controls:Controls) {
       requestAnimationFrame(()=>saveAfterBlur());
     } else if (field && !target.matches("input[type=range]")) return;
     else if (mod && key === "s") save();
-    else if (mod && key === "z") travel(event.shiftKey ? "redo" : "undo");
-    else if (mod && key === "y") travel("redo");
+    else if (step) travel(step);
     else if (event.key === "Escape") { cancel(); clearSelection(); setTool(restingTool(plan)); }
     else if (!mod && !event.altKey && (key === "x" || key === "delete" || key === "backspace") && selection) erase();
     else if (!mod && !event.altKey && key === "f") fitView();
@@ -399,7 +441,7 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {imported:linked, land, reading, onLand, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {imported:linked, land, reading:!!reading, onLand, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, workspace, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, layout, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, resizeTube, show, closed:isLap(plan)};

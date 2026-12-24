@@ -2,7 +2,7 @@ import {locator,ROW,type Frame} from "./deform";
 import {boxOf,facesNear,carve,FLOATS,GROUND,readingGround,groundPictures,inside,PICTURE,Pieces,Raster,tileAt,upright,type Corner,type Cover,type Part,type Quad} from "./cutting";
 import {partsOf} from "./parts";
 import type {MappedRoad} from "./roads";
-import {finish,type Slices} from "./slices";
+import type {Slices} from "./slices";
 
 /** The land closes over the road in pieces of at most this length in metres. Longer ones would leave the bends of a hairpin. */
 const PIECE=4;
@@ -70,8 +70,6 @@ const SIDES=[-1,1] as const;
 /** Take the road out of the finished ground along stretches of the opened track. The land closes over it: grass to drive on, with the
  * picture of the land beside the road mirrored into it, so that both meet without a seam. Roads that cross it, tunnels and whatever
  * lies on another level stay. Pure. */
-export const removeRoad=(track:Finished,stretches:readonly [number,number][]):Removal=>finish(removingRoad(track,stretches));
-/** The same in slices. */
 export function* removingRoad(track:Finished,stretches:readonly [number,number][]):Slices<Removal> {
   const {frame,parts,materials,objects}=track, hidden=new Map<number,Set<number>>(), find=track.find ?? locator(frame);
   if (!stretches.length) return {hidden,covers:[]};
@@ -200,7 +198,9 @@ export function* removingRoad(track:Finished,stretches:readonly [number,number][
     if (!hit) return null;
     const s=hit[0]*frame.step, r=stretches.findIndex(([from,to])=>s>=from && s<=to);
     if (r<0 || roads.tunnel(s)) return null;
-    const run=runs[r], i=Math.min(run.length-2,Math.floor((s-run[0].s)/((run.at(-1)!.s-run[0].s)/(run.length-1)))), p=run[i];
+    // A single displaced row has two identical stations. Its sign still belongs to that row.
+    const run=runs[r], step=(run.at(-1)!.s-run[0].s)/(run.length-1);
+    const i=step ? Math.min(run.length-2,Math.floor((s-run[0].s)/step)) : 0, p=run[i];
     const side=(x-p.x)*p.nx+(z-p.z)*p.nz<0 ? 0 : 1;
     return hit[1]<=edges[r][i][side]-FADE+beside ? p.h : null;
   };

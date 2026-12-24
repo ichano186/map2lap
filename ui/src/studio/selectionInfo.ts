@@ -68,24 +68,46 @@ export function selectionInfo({plan, road, surface, elevation, selectedNode: poi
   const shape = plan.nodes[section].curve, a = strip.rows[0], b = strip.rows.at(-1)!;
   const radius = twoRadii(shape, part) ? metres(curveAt(part, 0).radius)+" → "+metres(curveAt(part, 1).radius) :
     shape.kind === "line" || strip.radius > 1e5 ? "Straight" : (shape.kind === "arc" ? "" : "min ")+metres(strip.radius);
-  const grades = strip.rows.map(row => row.grade), start = crossSection(plan, section, 0), end = crossSection(plan, section, 1);
+  let climb = 0, descent = 0;
+  for (const {grade} of strip.rows) { climb = Math.max(grade, climb); descent = Math.min(grade, descent); }
+  const start = crossSection(plan, section, 0), end = crossSection(plan, section, 1);
   return {title: (strip.bridge ? "Bridge" : strip.tunnel ? "Tunnel" : "Section")+name, rows: rows([...place, radius, turnText(turnOf(part)), change(heightText(a.h), heightText(b.h)),
-    gradeText(Math.max(0, ...grades)), gradeText(Math.min(0, ...grades)), change(width(start.width), width(end.width)), change(lean(start.bank), lean(end.bank))])};
+    gradeText(climb), gradeText(descent), change(width(start.width), width(end.width)), change(lean(start.bank), lean(end.bank))])};
+}
+
+/** Track figures shared by both panels. A long imported road can have more rows than a function can take as arguments. Pure. */
+export function trackStats({plan, surface}: Pick<Studio, "plan" | "surface">) {
+  let sections = 0, length = 0, radius = Infinity, narrow = Infinity, wide = 0;
+  let low = Infinity, high = -Infinity, climb = 0, descent = 0;
+  for (const part of surface.parts) {
+    if (part.gap || !part.rows.length) continue;
+    sections++;
+    length += part.rows.at(-1)!.s-part.rows[0].s;
+    radius = Math.min(radius, part.radius);
+    for (const {left, right, h, grade} of part.rows) {
+      const width = Math.hypot(left.x-right.x, left.y-right.y);
+      narrow = Math.min(width, narrow);
+      wide = Math.max(width, wide);
+      low = Math.min(h, low);
+      high = Math.max(h, high);
+      climb = Math.max(grade, climb);
+      descent = Math.min(grade, descent);
+    }
+  }
+  if (!sections) narrow = wide = plan.width;
+  return {sections, length, radius, narrow, wide, low, high, climb, descent};
 }
 
 /** The same kind of values for the whole track, for as long as nothing is selected. Gaps do not count. Pure. */
-export function trackInfo({surface}: Pick<Studio, "plan" | "surface">): Rows {
-  const parts = surface.parts.filter(part => !part.gap), rows = parts.flatMap(part => part.rows);
-  const range = (values: number[], digits: number) => {
-    const [low, high] = [Math.min(...values), Math.max(...values)].map(v => Number(v.toFixed(digits)));
-    return (low === high ? "" : low+" – ")+high+" m";
+export function trackInfo(model: Pick<Studio, "plan" | "surface">): Rows {
+  const {sections, length, radius, narrow, wide, low, high, climb, descent} = trackStats(model);
+  const range = (a: number, b: number) => {
+    const [first, last] = [a, b].map(v => Number(v.toFixed(1)));
+    return (first === last ? "" : first+" – ")+last+" m";
   };
   const labels = ["Length", "Sections", "Tightest bend", "Width", "Height", "Climb / descent"];
-  if (!rows.length) return labels.map(label => [label, NONE]);
-  const radius = Math.min(...parts.map(part => part.radius)), grades = rows.map(row => row.grade);
-  const widths = rows.map(({left, right}) => Math.hypot(left.x-right.x, left.y-right.y));
-  const values = [metres(parts.reduce((sum, part) => sum+part.rows.at(-1)!.s-part.rows[0].s, 0)), String(parts.length), radius > 1e5 ? "Straight" : metres(radius),
-    range(widths, 1), range(rows.map(row => row.h), 1),
-    gradeText(Math.max(0, ...grades)).replace("%", "")+" / "+gradeText(Math.min(0, ...grades))];
+  if (!sections) return labels.map(label => [label, NONE]);
+  const values = [metres(length), String(sections), radius > 1e5 ? "Straight" : metres(radius),
+    range(narrow, wide), range(low, high), gradeText(climb).replace("%", "")+" / "+gradeText(descent)];
   return labels.map((label, i) => [label, values[i]]);
 }

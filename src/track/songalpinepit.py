@@ -208,30 +208,53 @@ def grandstand(pit, left, right, first_material, title):
     return shop.materials, list(shop.images.items()), nodes
 
 
-def _gate(pit, role, station, right_out, slim, shop):
-    """One gate at a deck station; its right leg right_out metres from the race edge, slim times as wide. The kit's
-    x points left, y up and z forward. Returns its meshes and the lenses' (points, uv, triangles, normals)."""
+def _gate_frame(pit, role, nominal):
+    """Gate centre, axes and transforms of the supports and beam on the banked deck. Pure.
+
+    The kit's X points left, Y up and Z forward. The right foot of the start gate stands on the narrow pit wall.
+    Alpine repeats short spans, other kits stretch one beam from its nominal length.
+    """
+    if role == "start":
+        station, right_out, slim = pit.station(START_AHEAD), PIT_WALL, SLIM
+    else:
+        station, right_out, slim = pit.deck.distance[-1]-songpit.RUNOUT, songscenery.SHOULDER_WIDTH+1.4, 1.
     centre, right, _ = pit.deck.frame(np.asarray(station, float))
     up = np.array([0., 1., 0.])
     left = -songstructures._unit(right*[1., 0., 1.])
     axis = np.stack((left, up, np.cross(left, up)))
     rim = float(np.interp(station, pit.deck.distance, pit.deck.rim))
     a, b = -(rim+right_out), rim+songscenery.SHOULDER_WIDTH+1.4
-    count = max(1, round((b-a)/SPAN))
-    stretch = (b-a)/(count*SPAN)
-    places = {"Tower": [(slim, a), (1., b)], "Span": [(stretch, a+k*SPAN*stretch) for k in range(count)]}
+    if nominal:
+        places = {"Leg": [(slim, a), (1., b)], "Beam": [((b-a)/nominal, .5*(a+b))]}
+    else:
+        count = max(1, round((b-a)/SPAN))
+        stretch = (b-a)/(count*SPAN)
+        places = {"Tower": [(slim, a), (1., b)], "Span": [(stretch, a+k*SPAN*stretch) for k in range(count)]}
+    return centre, axis, places
+
+
+def gate(pit, role, shop, asset, parts, nominal=None, mesh=None):
+    """Fit the gate kit's parts to the track. Return its meshes and the numbered lenses of the start lights."""
+    centre, axis, places = _gate_frame(pit, role, nominal)
     nodes, lenses = [], []
-    for name, key, p, n, uv, triangles in _parts("alpine_gate"):
+    for name, key, p, n, uv, triangles in parts:
         if name.startswith("Lens"):
-            lenses.append((int(name.split()[1]), centre+p @ axis, uv, triangles, n @ axis))
+            if role == "start":
+                lenses.append((int(name[4:]), centre+p @ axis, uv, triangles, n @ axis))
             continue
-        if name == "Lamps" and role == "finish":
+        kind, _, part = name.partition(" ")
+        if kind == "Lamps" and role != "start" or nominal and kind not in (role.title(), "Lamps"):
             continue
-        material = shop.index["sign_"+role] if key == "sign" else shop.get(key)
-        for scale, shift in places.get(name, [(1., 0.)]):
+        label = (part or kind) if nominal else name
+        tag = f"nocol_{asset}_{role}_{label.lower()}_{key}"
+        for scale, shift in places.get(label, [(1., 0.)]):
             world = centre+(p*[scale, 1., 1.]+[shift, 0., 0.]) @ axis
             turned = songstructures._unit(n/[scale, 1., 1.]) @ axis
-            nodes += _mesh(f"nocol_alpine_gate_{role}_{name.lower()}_{key}", material, world, uv, triangles, turned)
+            if mesh:
+                nodes += mesh(tag, shop.get(key), key, world, uv, triangles, turned)
+            else:
+                material = shop.index["sign_"+role] if key == "sign" else shop.get(key)
+                nodes += _mesh(tag, material, world, uv, triangles, turned)
     return nodes, lenses
 
 
@@ -253,12 +276,11 @@ def gates(pit, title, data, first_material):
     Writes data/startinglights.ini."""
     shop = _Shop("alpine_gate", first_material)
     size, green = (1792, 332), (34, 74, 48)
-    gate = songdesign.gate("alpine")
-    shop.board("sign_start", _board_image([(gate["start"], .44), (title, .24)], size, green))
-    nodes, lenses = _gate(pit, "start", pit.station(START_AHEAD), PIT_WALL, SLIM, shop)
+    words = songdesign.gate("alpine")
+    shop.board("sign_start", _board_image([(words["start"], .44), (title, .24)], size, green))
+    nodes, lenses = gate(pit, "start", shop, "alpine_gate", _parts("alpine_gate"))
     nodes += _start_lights(lenses, shop, data)
     if not pit.circuit:
-        shop.board("sign_finish", _board_image([(gate["finish"], .44), (title, .24)], size, green))
-        nodes += _gate(pit, "finish", pit.deck.distance[-1]-songpit.RUNOUT, songscenery.SHOULDER_WIDTH+1.4, 1.,
-                       shop)[0]
+        shop.board("sign_finish", _board_image([(words["finish"], .44), (title, .24)], size, green))
+        nodes += gate(pit, "finish", shop, "alpine_gate", _parts("alpine_gate"))[0]
     return shop.materials, list(shop.images.items()), nodes

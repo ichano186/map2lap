@@ -453,7 +453,7 @@ class HalongTest(unittest.TestCase):
             (folder/"map2lap_halong.json").write_text(json.dumps({"rows": rows, "music": {"energy": [0., 1.], "energy_dt": 1.},
                                                                   "sea": 2., "heights": [3., 20.], "bounds": [-600., -600., 1200., 1200.]}))
             script = ROOT/"src/track/map2lap_halong.lua"
-            result = subprocess.run(["luajit", str(ROOT/"engine/tests/songhalong.lua"), str(script), str(folder)],
+            result = subprocess.run(["luajit", str(ROOT/"engine/tests/songcoast.lua"), str(script), str(folder)],
                                     capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stdout+result.stderr)
 

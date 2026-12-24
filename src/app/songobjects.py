@@ -3,6 +3,7 @@ from collections import defaultdict
 from functools import lru_cache
 import hashlib
 import io
+import json
 from pathlib import Path
 import re
 
@@ -348,6 +349,11 @@ def _touge(role):
     return None, 1., kit.PAINT.get(role) or kit.GLOW[role]
 
 
+def board(world, key):
+    """The sign on the Library gate. Use the same pixels as the catalogue regardless of the local font renderer. Pure."""
+    return MUSIC / "objects" / f"{world}_{key}.jpg"
+
+
 @lru_cache(maxsize=None)
 def _grandprix_sheet(role):
     """The race kit's diffuse map in a GLB image format, shared across all its models."""
@@ -357,8 +363,7 @@ def _grandprix_sheet(role):
     if role == "lens":
         return songkit.png(np.full((4, 4, 3), (64, 8, 8)))
     if role in ("sign_start", "sign_finish"):
-        from track import songgppit
-        return songgppit._board([(songdesign.gate("grandprix")[role[5:]], .58)])
+        return board("grandprix", role[5:]).read_bytes()
     material, images = kit.finish(role)
     raw = images[material.maps[0][2]]
     if not raw.startswith(b"DDS "):
@@ -458,20 +463,16 @@ def _render(asset, key, roles):
         p, uv, faces, normal = _geometry(asset, key, group, model)
         material = model.materials[group[0][1].material]
         paint, uv = _paint(asset, role, material, uv, images)
-        if role == "sign" and asset != "grandprix_gate" and (gate := _gate_kit(asset)):
-            word = songdesign.gate(asset.removesuffix("_gate"))[key]
-            picture = gate._board([(word, .58)], (2048, 400 if asset == "redwood_gate" else 540))
+        if role == "sign" and asset in ("norway_gate", "redwood_gate"):
+            picture = board(asset.removesuffix("_gate"), key).read_bytes()
             paint["pbrMetallicRoughness"] = {"baseColorTexture": {"index": images.setdefault(picture, len(images))}}
         parts.append((p, uv, faces, paint, normal))
     return builtinobjects._glb(parts, list(images), indexed=True)
 
 
-def _entry(asset, world, title, category, key, roles):
-    """Immutable Library description. Retain selectors and geometry facts only."""
-    raw = _render(asset, key, roles)
-    digest = hashlib.sha256(raw).hexdigest()
-    model = modeldata.load(raw)
-    low, high = model.bounds
+def _entry(asset, world, title, category, key, digest, size, geometry):
+    """Describe one selection of a shipped kit from its measured geometry. Pure."""
+    low, high = geometry["bounds"]
     # These kits sink roots, posts and foundations below their local ground.
     # Detached or flying objects stand on their lowest point instead.
     anchor = [(a+b)/2 for a, b in zip(low, high)]
@@ -490,29 +491,35 @@ def _entry(asset, world, title, category, key, roles):
             tags.extend(world+" "+name for name in names.split())
     return dict(schema=objectlibrary.SCHEMA, kind="model", id=ident, **meta, creator="Map2Lap (zabooz)",
                 license="MIT", source_url=version.REPO_URL, material_lighting="matte", native_song=True,
-                tags=tags, geometry=objectlibrary._summary(model, cost=False),
+                tags=tags, geometry=geometry,
                 builtin={"name": name, "source": "assets/music/"+source},
-                model=dict(file="original/model.glb", filename=name+".glb", sha256=digest, bytes=len(raw)))
+                model=dict(file="original/model.glb", filename=name+".glb", sha256=digest, bytes=size))
+
+
+INDEX = MUSIC / "objects.json"
+
+
+def selectors():
+    """Each distinct model in the kits, with its Library title and category. Used by the catalogue builder."""
+    for asset, world, title in _kits():
+        if asset.endswith(".bin"):
+            yield asset, "", (), world, title, "plant"
+            continue
+        model, groups = _source(asset)
+        if title:
+            yield asset, "", tuple(groups), world, title, _category(asset, asset.removeprefix("alpine_"))
+        else:
+            for key, roles in _modules(asset, model):
+                yield asset, key, tuple(roles), *_label(asset, world, key)
 
 
 @lru_cache(maxsize=1)
 def _catalogue():
-    """Index the supplied song scenery once per process, without retaining generated GLBs."""
+    """Only the selectors and geometry facts prepared by studio_scenery.py. Rendering waits for a model request."""
     result = {}
-    for asset, world, title in _kits():
-        if asset.endswith(".bin"):
-            record = _entry(asset, world, title, "plant", "", ())
-            result[record["id"]] = record, (asset, "", ())
-            continue
-        model, groups = _source(asset)
-        modules = [("", list(groups))] if title else _modules(asset, model)
-        for key, roles in modules:
-            if title:
-                label = world, title, _category(asset, asset.removeprefix("alpine_"))
-            else:
-                label = _label(asset, world, key)
-            record = _entry(asset, *label, key, roles)
-            result[record["id"]] = record, (asset, key, tuple(roles))
+    for asset, key, roles, world, title, category, digest, size, geometry in json.loads(INDEX.read_bytes()):
+        record = _entry(asset, world, title, category, key, digest, size, geometry)
+        result[record["id"]] = record, (asset, key, tuple(roles))
     return result
 
 

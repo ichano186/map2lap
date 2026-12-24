@@ -27,13 +27,19 @@ const unit=(x:number,y:number,z:number):Vec=>{
   return [x/n,y/n,z/n];
 };
 
-/** The shared road frame at a layout station, in metres. Local +X is right, -Z is forward. Pure. */
-export function roadAt(rows:Row[],s:number) {
+/** Start row of the interval containing a station in metres. Pure. */
+export function rowBefore(rows:Row[],s:number) {
   let i=0,j=rows.length-1;
   while (j>i+1) {
     const m=(i+j)>>1;
     if (rows[m].s<=s) i=m; else j=m;
   }
+  return i;
+}
+
+/** The shared road frame at a layout station, in metres. Local +X is right, -Z is forward. Pure. */
+export function roadAt(rows:Row[],s:number) {
+  const i=rowBefore(rows,s),j=i+1;
   const a=rows[i],b=rows[j],t=clamp((s-a.s)/(b.s-a.s || 1),0,1);
   const mix=(l:number,r:number)=>l+(r-l)*t;
   const x=mix(a.x,b.x),z=mix(a.y,b.y),h=mix(a.h,b.h);

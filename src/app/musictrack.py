@@ -12,10 +12,10 @@ from zipfile import ZipFile
 
 from app import debugapp, musicsource, mytracks, weather
 from app.paths import SRC
-from track import songalpine, songpresets, songscenery, songsky
+from track import songalpine, songdesign, songpresets, songscenery, songsky
 
 MARKER = Path(mytracks.MUSIC_FILE)
-MODULES = ("map2lap_coast.lua", "map2lap_places.lua")     # (a design's own script reads them: no scripts by themselves)
+MODULES = (songdesign.ENERGY, "map2lap_coast.lua", "map2lap_places.lua")     # (a design's own script reads them: no scripts by themselves)
 STEADY_LIGHT = "map2lap_steadylight.lua"    # (in a published song track: tools/publish_track.py)
 STATIONS = {
     "sunshine": ("Sunshine Live", "https://stream.sunshine-live.de/live/mp3-128/stream.sunshine-live.de/"),
@@ -645,6 +645,7 @@ def prepare_playback(folder, song_id=None, *, ac=None, preset="space", live=Fals
     if (ext / "map2lap_swim.json").is_file():
         names.append("map2lap_swim.lua")
     names.extend(street_visuals(ext, changed))
+    names[:0] = songdesign.modules(names)
     ai_model = ext / "map2lap_ai_marshal.kn5"
     needs_model = crew in names and not ai_model.is_file()
     for name in names:

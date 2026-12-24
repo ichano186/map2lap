@@ -31,21 +31,7 @@ local places = require(package.relative('map2lap_places'))(world, rows, {default
 local windows = io.fileExists and io.fileExists(io.relative('map2lap_rooms.json'))
   and require(package.relative('map2lap_rooms'))(rows, places.visible, true, options.rooms)
 
--- The song clock and energy as the other landscapes read them, Shuffle included.
-local clock = ac.connect({ac.StructItem.key('M2LCanyonSongTime2'), position=ac.StructItem.float(), song=ac.StructItem.float(),
-  upcoming=ac.StructItem.float(), active=ac.StructItem.boolean()}, false, ac.SharedNamespace.TrackScript)
-local music, song = data.music, 0
-local function songEnergy()
-  if (clock.song or 0) ~= song then
-    song, music = clock.song, data.music
-    if song > 0 then music = JSON.parse(io.load(io.relative('map2lap_shuffle/'..song..'.json')) or '{}') end
-  end
-  local list, dt = music and music.energy, music and (music.energy_dt or music.window_dt)
-  if not clock.active or not list or #list == 0 or not dt or dt <= 0 then return .5 end
-  local at = math.max(0, clock.position)/dt
-  local i = math.min(#list, 1+math.floor(at))
-  return math.max(0, math.min(1, math.lerp(list[i], list[math.min(#list,i+1)], at%1)))
-end
+local songEnergy = require(package.relative('map2lap_energy'))(data.music, .5)
 
 local coast = {wind=.5, time=0, gust=0, windows=windows}
 local function rock()
@@ -88,6 +74,62 @@ end
 -- Daylight on what a shader draws by itself: from full sun to a little moonlight, dimmed by rain.
 function coast.light(sun)
   return .03+.97*math.min(1,math.max(0,(sun.y+.085)/.31))*(1-.5*math.min(1,sim.rainIntensity*3))
+end
+
+local haze = [[
+float4 main(PS_IN pin) {
+  float depth = pin.GetDepth();
+  float4 at = mul(float4(pin.Tex,depth,1),gTexToCamera);
+  float3 ray = at.xyz/at.w;
+  float away = length(ray);
+  float3 dir = ray/away;
+  if (depth >= 1) away = 9000;
+  float base = max(gCameraPosition.y-gSea,0);
+  // Exact thickness of an exponential layer along the ray.
+  float k = dir.y/gDepth;
+  float path = exp(-base/gDepth)*(abs(k*away) < 1e-3 ? away : (1-exp(-min(k*away,60)))/k);
+  float veil = 1-exp(-max(0,path-60)*gThick);
+  float sun = pow(saturate(dot(dir,gSun)),6);
+  float3 colour = %s;
+  veil = min(veil,.90);
+  return float4(1.75*colour*gLight*gWhiteRefPoint*veil,veil);
+}
+]]
+
+-- The sea comes first, then any fields below the haze, with the windows on top.
+-- Each coast sets the colour, depth in metres and the reduction in density at full wind.
+function coast.draw(surface, chart, bounds, air, field)
+  local sea
+  local veil = {blendMode=render.BlendMode.BlendPremultiplied, depthMode=render.DepthMode.Off, async=true,
+    values={gSea=data.sea,gDepth=air.depth,gThick=air.thick,gSun=vec3(0,1,0),gLight=1}, shader=haze:format(air.colour)}
+  return function()
+    if sea == nil then
+      local mesh = ac.findMeshes('nocol_'..world..'_sea?')
+      sea = #mesh > 0 and {mesh=mesh, transform='original', async=true, textures=chart, shader=surface,
+        values={gTime=0,gSun=vec3(0,1,0),gLight=1,gWind=.5,gBounds=bounds}} or false
+    end
+    local sun = ac.getSkyFeatureDirection(ac.SkyFeature.Sun)
+    local light, wind = coast.light(sun), coast.wind
+    if sea then
+      local v = sea.values
+      v.gSun:set(sun)
+      v.gLight, v.gTime, v.gWind = light, coast.time, wind
+      render.setDepthMode(render.DepthMode.ReadOnlyLessEqual)
+      render.setBlendMode(render.BlendMode.AlphaBlend)
+      render.setCullMode(render.CullMode.None)
+      render.mesh(sea)
+    end
+    if field then
+      local v = field.values
+      v.gGust, v.gLight, v.gWind = coast.gust, light, math.max(0, math.min(1, (wind-.12)/.7))
+      render.fullscreenPass(field)
+    end
+    local v = veil.values
+    v.gSun:set(sun)
+    v.gLight, v.gThick = light, air.thick-air.lift*wind
+    render.fullscreenPass(veil)
+    if coast.windows then coast.windows.draw() end
+  end
 end
 
 return coast

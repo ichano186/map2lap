@@ -16,6 +16,27 @@ from app import musictrack, musicsource
 
 
 class SongPlaybackTest(unittest.TestCase):
+    def test_play_supplies_the_energy_reader_without_starting_it_as_an_effect(self):
+        for world, files in [("lava", []), ("redwood", ["redwoodair.json"]), ("norway", ["norwaysky.json"]),
+                             ("halong", ["halong.json", "halong.kn5"]), ("amalfi", ["amalfi.json", "amalfi.kn5"])]:
+            with self.subTest(world=world), tempfile.TemporaryDirectory() as temp:
+                folder = Path(temp)
+                ext = folder/"extension"
+                ext.mkdir()
+                (folder/"ui").mkdir()
+                (folder/"ui/ui_track.json").write_text(json.dumps({"map2lap_music_world": world}))
+                for name in [*files, "song.ogg"]:
+                    (ext/("map2lap_"+name)).touch()
+                musictrack.prepare_playback(folder, "stage")
+                module = "map2lap_energy.lua"
+                self.assertTrue((ext/module).is_file())
+                self.assertEqual((ext/module).read_bytes(), (ROOT/"src/track"/module).read_bytes())
+                self.assertNotIn("SCRIPT="+module, (ext/"ext_config.ini").read_text())
+
+    @unittest.skipUnless(shutil.which("luajit"), "requires LuaJIT")
+    def test_energy_follows_shuffle_and_uses_each_landscapes_idle_level(self):
+        subprocess.run(["luajit", Path(__file__).with_name("songenergy.lua"), ROOT/"src/track/map2lap_energy.lua"], check=True)
+
     def test_play_supplies_missing_night_conditions_for_standalone_box_lights(self):
         from track import songscenery
         with tempfile.TemporaryDirectory() as temp:

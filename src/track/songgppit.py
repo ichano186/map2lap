@@ -10,7 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from app import paths
 from track import songalpinepit as alpine
-from track import songgpkit, songpit, songpresets, songscenery, songstructures
+from track import songgpkit, songpit, songpresets
 
 NOMINAL = 20.               # Metres between the legs for which build_grandprix models a beam.
 # The teams' stands on the pit wall, one for each pair of garages. The gantry's leg at START_AHEAD stands between two.
@@ -81,35 +81,8 @@ def fittings(pit, first_material, line_material):
 
 @lru_cache(maxsize=1)
 def _gate_parts():
-    return songgpkit.pieces("grandprix_gate")
-
-
-def _gate(pit, role, station, right_out, slim, shop):
-    """The gantry role at a deck station, its right leg right_out metres from the race edge and slim times as wide.
-    Returns its meshes and the lenses' (index, points, uv, triangles, normals)."""
-    centre, right, _ = pit.deck.frame(np.asarray(station, float))
-    up = np.array([0., 1., 0.])
-    left = -songstructures._unit(right*[1., 0., 1.])
-    axis = np.stack((left, up, np.cross(left, up)))
-    rim = float(np.interp(station, pit.deck.distance, pit.deck.rim))
-    a, b = -(rim+right_out), rim+songscenery.SHOULDER_WIDTH+1.4
-    places = {"Leg": [(slim, a), (1., b)], "Beam": [((b-a)/NOMINAL, .5*(a+b))], "Sign": [(1., 0.)]}
-    nodes, lenses = [], []
-    for name, parts in _gate_parts().items():
-        if name.startswith("Lens"):
-            if role == "start":
-                p, n, uv, triangles = parts["lens"]
-                lenses.append((int(name[4:]), centre+p @ axis, uv, triangles, n @ axis))
-            continue
-        kind, _, part = name.partition(" ")
-        if kind == "Lamps" and role != "start" or kind != "Lamps" and kind != role.title():
-            continue
-        for key, (p, n, uv, triangles) in parts.items():
-            for scale, shift in places.get(part, [(1., 0.)]):
-                world = centre+(p*[scale, 1., 1.]+[shift, 0., 0.]) @ axis
-                turned = songstructures._unit(n/[scale, 1., 1.]) @ axis
-                nodes += songgpkit.mesh(f"nocol_grandprix_gate_{role}_{(part or kind).lower()}_{key}", shop.get(key), key, world, uv, triangles, turned)
-    return nodes, lenses
+    """Gantry pieces in the same order as the other gate kits. Pure."""
+    return [(name, key, *part) for name, pieces in songgpkit.pieces("grandprix_gate").items() for key, part in pieces.items()]
 
 
 def gates(pit, title, data, first_material):
@@ -117,9 +90,9 @@ def gates(pit, title, data, first_material):
     Writes data/startinglights.ini."""
     shop = songgpkit.Shop("grandprix_gate", first_material)
     shop.board("sign_start", _board([("START", .46), (title, .26)]))
-    nodes, lenses = _gate(pit, "start", pit.station(alpine.START_AHEAD), alpine.PIT_WALL, alpine.SLIM, shop)
+    nodes, lenses = alpine.gate(pit, "start", shop, "grandprix_gate", _gate_parts(), NOMINAL, songgpkit.mesh)
     nodes += alpine._start_lights(sorted(lenses, key=lambda lens: lens[0]), shop, data)
     if not pit.circuit:
         shop.board("sign_finish", _board([("FINISH", .46), (title, .26)]))
-        nodes += _gate(pit, "finish", pit.deck.distance[-1]-songpit.RUNOUT, songscenery.SHOULDER_WIDTH+1.4, 1., shop)[0]
+        nodes += alpine.gate(pit, "finish", shop, "grandprix_gate", _gate_parts(), NOMINAL, songgpkit.mesh)[0]
     return shop.materials, list(shop.images.items()), nodes

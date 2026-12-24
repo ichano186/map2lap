@@ -523,12 +523,6 @@ def join_walk_ends(runs, carriageways):
     return [r for r in runs if r is not None]
 
 
-def _left_normal(two):
-    d = two[1] - two[0]
-    n = math.hypot(*d)
-    return np.array([-d[1], d[0]]) / n if n > 1e-9 else np.array([0.0, 0.0])
-
-
 def _seg_dist_min(line, p):
     import fast
     fast.require(0, "seg_dist_min")

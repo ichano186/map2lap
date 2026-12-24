@@ -9,7 +9,7 @@ import type {Ribbon,Row} from "../road";
 import {BANK_RUN,COVER,DECK,HEADROOM} from "../bridges";
 import {edgeField,link,type GroundPoint} from "../terrainField";
 import type {Beside} from "./roads";
-import {finish,type Slices} from "./slices";
+import type {Slices} from "./slices";
 import type {Works} from "./works";
 import {boxOf,carve,facesNear,FLOATS,GROUND,groundOf,readingGround,inside,MOST,PICTURE,Pieces,plates,Raster,upright,type Cover,type Part,type Quad} from "./cutting";
 
@@ -95,8 +95,6 @@ function* cornersOn(parts:readonly Part[],roads:readonly Quad[]):Slices<Set<stri
 /** Cut a road into finished land. The land ends exactly at the outside of the road and its strips, meets them at their height and runs back
  * to its old level beside them. It opens at the ends of a tunnel, covers its tube and leaves room below a bridge, as on a drawn track.
  * was: the old road at a row, if the land lies beside it. That already rises as far as the road does. others: the other roads of the map. Pure. */
-export const layRoad=(...all:Parameters<typeof layingRoad>):Bed=>finish(layingRoad(...all));
-/** The same in slices. */
 export function* layingRoad(parts:readonly Part[],{side,bare,grounds}:Pick<Works,"side"|"bare"|"grounds">,was:(row:Row)=>Was|null=()=>null,others:readonly Beside[]=[],{paint,hills}:Shaping={}):Slices<Bed> {
   const {driving,points,mouth,deck,tube,verges,course}=side, {guide:rows}=driving, hidden=new Map<number,Set<number>>(), pieces=new Pieces(), painted=new Pieces();
   const near=new Raster<true>(8), cells=new Raster<Plate>(8), brushed=new Raster<Plate & {fill:string}>(8), old=new Raster<Plate>(8), levelled=new Raster<true>(32), stands=new Raster<Plate>(8);

@@ -15,7 +15,6 @@ from track import (songalpine, songalpinefarm, songalpinepit, songbuild, songnor
                    songpit, songstructures, songtown, songwear)
 
 UP = songtown.UP
-SHORT, LONG = 4., 8.    # Pieces of rail. Eight metres on an 85 m bend leave the line by 9 cm.
 # A rail stands outside bends tighter than BEND metres of radius from LEAD metres before to LEAD metres after them, before a
 # bridge or a tunnel and where the ground falls by more than DROP metres. Elsewhere the plough's snow is the only edge.
 BEND, LEAD, APPROACH, DROP, CLOSE = 240., 22., 28., 2.6, 18.
@@ -87,25 +86,6 @@ def turned(frame, degrees):
     return np.array([[c, 0., -s], [0., 1., 0.], [s, 0., c]]) @ frame
 
 
-def _piece(rows, role, a, b, sign, right):
-    """A straight model between two points beside the road, its front to it."""
-    side = songstructures._unit(b-a)
-    out = sign*right*[1., 0., 1.]
-    out = songstructures._unit(out-(out @ side)*side)
-    if np.cross(UP, out) @ side < 0:
-        side = -side
-    songtown.put(rows, role, .5*(a+b), np.stack((side, np.cross(out, side), out)))
-
-
-def _near(mask, distance, reach):
-    """mask with every row that lies within reach metres of a set one. Pure."""
-    at = distance[mask]
-    if len(at) < 2:
-        return abs(distance-at[0]) <= reach if len(at) else mask.copy()
-    k = np.searchsorted(at, distance).clip(1, len(at)-1)
-    return np.minimum(abs(at[k]-distance), abs(at[k-1]-distance)) <= reach
-
-
 def edges(place):
     """What stands on the collision line per deck row and side: 0 nothing, 1 ploughed snow, 2 a guardrail, 3 a parapet.
     (rows, 2). Pure."""
@@ -121,8 +101,8 @@ def edges(place):
         out = out/np.linalg.norm(out, axis=1)[:, None]
         drop = np.any([line[:, 1]-place.ground(*(line[:, ::2]+reach*out).T) > DROP for reach in (5., 10.)], axis=0)
         # Positive curvature turns to the right, so the left side is outside.
-        need = _near(-sign*bend > 1./BEND, d, LEAD) | drop | _near(bridge | tunnel, d, APPROACH)
-        need = ~_near(~_near(need, d, CLOSE), d, CLOSE)
+        need = songtown.near(-sign*bend > 1./BEND, d, LEAD) | drop | songtown.near(bridge | tunnel, d, APPROACH)
+        need = ~songtown.near(~songtown.near(need, d, CLOSE), d, CLOSE)
         kind = np.where(need, 2, 1)
         kind[bridge], kind[tunnel] = 3, 0
         if sign > 0:
@@ -138,32 +118,21 @@ def roadside(place, seed):
     for column, sign in enumerate((-1, 1)):
         songbuild.checkpoint()
         line, kind = place.lines[sign], kinds[:, column]
-        along = np.r_[0., np.linalg.norm(np.diff(line, axis=0), axis=1).cumsum()]
-
-        def at(s):
-            return np.array([np.interp(s, along, c) for c in line.T])
-        s = 0.
-        while s < along[-1]-SHORT:
-            i, k, j = (max(0, int(v)) for v in np.searchsorted(along, [s, s+SHORT, min(s+LONG, along[-1]-1e-6)]))
-            now = kind[i]
-            same = (kind[max(0, i-1):j+1] == now).all() and s+LONG <= along[-1]
-            if not now or not (kind[max(0, i-1):k+1] == now).all() or now == 1 and not same:
-                s += 1.
-                continue
-            step = LONG if now == 1 or now == 2 and same and curve[max(0, i-1):j+1].max() < 1/90. else SHORT
-            role = "bank"+"abc"[int(rng.integers(3))] if now == 1 else "parapet" if now == 3 else "raillong" if step == LONG else "rail"
-            a, b = at(s), at(s+step)
-            if now == 1:
-                # The plough throws the snow just past the line, so nobody drives through it.
-                shift = .45*songstructures._unit(sign*deck.right[i]*[1., 0., 1.])-[0., .06, 0.]
-                a, b = a+shift, b+shift
-            _piece(place.rows, role, a, b, sign, deck.right[i])
-            s += step
+        # The plough throws the snow just past the line. Offset each joint once, also in bends.
+        line = line.copy()
+        snow = kind == 1
+        line[snow] += .45*songstructures._unit(sign*deck.right[snow]*[1., 0., 1.])-[0., .06, 0.]
+        for i, length, a, b in songtown.panels(line, kind, curve, place.pit.circuit, long_only=1, short_only=3):
+            if kind[i] == 1:
+                role = "bank"+"abc"[int(rng.integers(3))]
+            else:
+                role = "parapet" if kind[i] == 3 else "raillong" if length == songtown.LONG else "rail"
+            songtown.piece(place.rows, role, a, b, sign, deck.right[i], length)
         for station in np.arange(12., deck.distance[-1], STAKES):
             k = min(int(np.searchsorted(deck.distance, station)), len(kind)-1)
             if kind[k] in (1, 2):
                 foot, frame = place.at(station, sign, .30)
-                foot[1] = line[k, 1]-.1
+                foot[1] = place.lines[sign][k, 1]-.1
                 lean = turned(frame, rng.uniform(0., 360.))
                 lean[1] = songstructures._unit(lean[1]+[rng.normal(0., .025), 0., rng.normal(0., .025)])
                 songtown.put(place.rows, "stake", foot, lean)
@@ -197,7 +166,7 @@ def harbour(place, p, rng, counts):
     for s in np.arange(0., along[-1]-8., 8.):
         a, b = (np.array([np.interp(t, along, c) for c in line.T]) for t in (s, s+8.))
         right = np.array([np.interp(np.interp(s+4., along, stations), deck.distance, c) for c in deck.right.T])
-        _piece(place.rows, "quay", a, b, sign, right)
+        songtown.piece(place.rows, "quay", a, b, sign, right)
     first, last = p.station-p.half+12., p.station+p.half-12.
     # Cabins on piles along one half of the edge, boats along the other.
     cabins = first+.50*(last-first) if p.role == "harbour" else first+.38*(last-first)

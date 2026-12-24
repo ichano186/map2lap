@@ -41,8 +41,8 @@ test("draw and reshape a section with fixed ends or move the whole curve offline
   await open(page);
   // Geometry and texture libraries must already be on hand before the first offline edit.
   const packs=await page.evaluate(()=>(performance.getEntriesByType("resource") as PerformanceResourceTiming[])
-    .filter(r=>/\/studio-(models|textures)-\w+\.bin$/.test(r.name)).map(r=>({name:r.name,size:r.decodedBodySize})));
-  for (const kind of ["models","textures"]) expect(packs.some(p=>p.name.includes("/studio-"+kind+"-"))).toBe(true);
+    .filter(r=>/\/studio-(models|textures|grounds)-\w+\.bin$/.test(r.name)).map(r=>({name:r.name,size:r.decodedBodySize})));
+  for (const kind of ["models","textures","grounds"]) expect(packs.some(p=>p.name.includes("/studio-"+kind+"-"))).toBe(true);
   expect(new Set(packs.map(p=>p.name)).size).toBe(packs.length);
   for (const pack of packs) expect(pack.size).toBeLessThanOrEqual(64*2**20);
   await page.context().setOffline(true);
@@ -1766,7 +1766,9 @@ test("install a Studio route directly into AC, keeping the previous track on a s
   await page.getByLabel("Layout name").fill("Studio Ridge");
   await click(page,.2,.6);
   await click(page,.8,.6);
+  const error="Texture compression ran out of resources.";
   for (const name of ["m2l_studio_studio_ridge","m2l_studio_studio_ridge_2"]) {
+    if (name.endsWith("_2")) await page.route("**/api/studio/textures",route=>route.fulfill({status:500,json:{error}}));
     await button(page,"Export").click();
     await expect(page.getByRole("switch",{name:"Install directly in Assetto Corsa"})).toBeChecked();
     const response=page.waitForResponse("**/api/studio/install");
@@ -1774,6 +1776,7 @@ test("install a Studio route directly into AC, keeping the previous track on a s
     // The browser may already have dropped the answer beside such a large request, so its name is read from the disk below.
     expect((await response).ok()).toBe(true);
     await expect(page.getByRole("status").filter({hasText:"Track installed"})).toBeVisible();
+    if (name.endsWith("_2")) await expect(page.getByTestId("toast-studio-export")).toContainText(error);
     expect((await (await page.request.get("/api/tracks")).json()).tracks.map((track:{name:string})=>track.name)).toContain(name);
   }
   const tracks=await (await page.request.get("/api/tracks")).json();
@@ -2780,3 +2783,154 @@ for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",d
     await (await download).saveAs("../out/e2e/painted-"+name+".zip");
   });
 }
+
+for (const target of ["point","section"]) test(`a longer grid keeps Delete on the selected ${target} when it inserts a straight`, async ({page})=>{
+  await open(page);
+  const plan=add({...blank(),grid:{slots:2,gap:16,line:2}},[0,60,220,400].map(x=>({x,y:0})));
+  await page.getByTestId("studio-file").setInputFiles({name:"route.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  const points=page.getByTestId("studio-point");
+  await expect(points).toHaveCount(4);
+  if (target==="point") await points.nth(2).click();
+  else {
+    // A horizontal SVG polyline has no height. Aim halfway between the two markers.
+    const [a,b]=await Promise.all([centre(points.nth(1)),centre(points.nth(2))]);
+    await page.mouse.click((a.x+b.x)/2,(a.y+b.y)/2);
+  }
+  const grid=page.getByLabel("Grid places",{exact:true});
+  await grid.fill("32");
+  await grid.press("Enter");
+  await expect(points).toHaveCount(5);
+  await button(page,"Delete").click();
+  const {nodes}=await saved(page);
+  if (target==="point") expect(nodes.map(p=>p.id)).toEqual([5,1,2,4]);
+  else expect(nodes.filter(p=>p.gap).map(p=>p.id)).toEqual([2]);
+});
+
+test("undo during a drag cannot be overwritten by the pointer release",async ({page})=>{
+  await open(page);
+  await click(page,.2,.6);
+  await click(page,.7,.6);
+  await button(page,"Select").click();
+  const p=await centre(page.getByTestId("studio-point").last());
+  await page.mouse.move(p.x,p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x,p.y-60,{steps:4});
+  await page.keyboard.press("Control+z");
+  await expect(page.getByTestId("studio-point")).toHaveCount(1);
+  await page.mouse.move(p.x,p.y-90);
+  await page.mouse.up();
+  expect((await saved(page)).nodes).toHaveLength(1);
+  await button(page,"Redo").click();
+  expect((await saved(page)).nodes).toHaveLength(2);
+});
+
+test("opening a file supersedes a pending My tracks request",async ({page})=>{
+  const slow=JSON.stringify({...blank(),name:"Earlier track"});
+  let release!:()=>void;
+  const wait=new Promise<void>(ok=>{ release=ok; });
+  await page.route("**/api/studio/track/*/file?*",async route=>{
+    await wait;
+    await route.fulfill({body:slow});
+  });
+  await page.route(/\/api\/studio\/track\/[^/]+$/,route=>route.fulfill({json:{objects:{},files:[
+    {path:"data/studio.m2l.json",size:slow.length,revision:"1",handed_on:true}]}}));
+  await page.goto("/");
+  await page.getByTestId("nav-my-tracks").click();
+  const pending=page.waitForRequest("**/api/studio/track/*/file?*");
+  await page.getByTestId("my-tracks-studio").click();
+  await pending;
+  await page.getByTestId("studio-file").setInputFiles({name:"new.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({...blank(),name:"Later layout"}))});
+  await expect(page.getByLabel("Layout name")).toHaveValue("Later layout");
+  release();
+  await expect(button(page,"Points")).toBeEnabled();
+  expect((await saved(page)).name).toBe("Later layout");
+});
+
+test("retry Track Studio after a failed pack download without reloading the page",async ({page,faultsAllowed})=>{
+  faultsAllowed.on=true; // React reports the load failure caught by the boundary.
+  await page.route("**/studio-grounds-*.bin",route=>route.fulfill({status:503}),{times:1});
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await expect(page.getByText(/Track Studio could not start/)).toBeVisible();
+  await expect(button(page,"Try again")).toBeVisible({timeout:3000});
+  await button(page,"Try again").click();
+  await expect(button(page,"2D")).toBeVisible();
+});
+
+test("undo during an elevation drag cancels the mark when the pointer leaves the chart",async ({page})=>{
+  await open(page);
+  await click(page,.2,.6);
+  await click(page,.5,.5);
+  await click(page,.8,.6);
+  const p=await centre(page.getByTestId("studio-elevation"));
+  await page.mouse.move(p.x,p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x,p.y-22,{steps:3});
+  await page.keyboard.press("Control+z");
+  await expect(page.getByTestId("studio-point")).toHaveCount(2);
+  await page.mouse.move(p.x,p.y+28);
+  await page.mouse.up();
+  expect((await saved(page)).nodes).toHaveLength(2);
+  expect((await saved(page)).levels).toHaveLength(0);
+});
+
+test("undo during a slider drag leaves the earlier value in the saved plan",async ({page})=>{
+  await open(page);
+  await button(page,/Try an example/).click();
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  const width=page.getByLabel("Adjust terrain width");
+  await width.press("ArrowRight");
+  const p=await centre(width);
+  await page.mouse.move(p.x,p.y);
+  await page.mouse.down();
+  await page.mouse.move(p.x+18,p.y,{steps:2});
+  await page.keyboard.press("Control+z");
+  await expect(width).toHaveValue("120");
+  await page.mouse.move(p.x+30,p.y);
+  await page.mouse.up();
+  expect((await saved(page)).terrain).toBeUndefined();
+});
+
+test("the project file limit is explained before reading the file",async ({page})=>{
+  await open(page);
+  await page.getByTestId("studio-file").evaluate(input=>{
+    const file=new File(["{}"],"large.m2l.json");
+    Object.defineProperty(file,"size",{value:256*1024**2+1});
+    Object.defineProperty(input,"files",{value:[file]});
+    input.dispatchEvent(new Event("change",{bubbles:true}));
+  });
+  await expect(page.getByText(/exceeds 256 MiB/)).toBeVisible({timeout:3000});
+});
+
+test("undoing a name change keeps loading the land belonging to the open file",async ({page})=>{
+  await open(page);
+  let release!:()=>void;
+  const wait=new Promise<void>(ok=>{ release=ok; });
+  await page.route("**/api/studio/track/hill",async route=>{
+    await wait;
+    await route.fulfill({json:{objects:{},files:[]}});
+  });
+  const pending=page.waitForRequest("**/api/studio/track/hill");
+  const plan={...blank(),name:"With land",land:{track:"hill",road:"3/ab"}};
+  await page.getByTestId("studio-file").setInputFiles({name:"land.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await pending;
+  const name=page.getByLabel("Layout name");
+  await name.fill("Rename");
+  await name.press("Enter");
+  await page.keyboard.press("Control+z");
+  await expect(name).toHaveValue("With land");
+  release();
+  // The missing KN5 must offer a retry. Dropping the read would leave the land missing without a way to restore it.
+  await expect(page.getByText("This track has no KN5 file.")).toBeVisible({timeout:3000});
+});
+
+test("retry Track Studio after its code download fails on the first visit",async ({page,faultsAllowed})=>{
+  faultsAllowed.on=true;
+  await page.goto("/");
+  await expect(page.getByTestId("nav-studio")).toBeVisible();
+  await page.route("**/chunk-*.js",route=>route.fulfill({status:503}),{times:1});
+  await page.getByTestId("nav-studio").click();
+  await expect(page.getByText(/Track Studio could not start/)).toBeVisible();
+  await button(page,"Try again").click();
+  await expect(button(page,"2D")).toBeVisible();
+});
