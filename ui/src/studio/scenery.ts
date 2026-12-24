@@ -367,7 +367,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     for (const p of structures(sites,design,bank,site)) {
       add(p,true);
       const [width,,depth]=bank[p.key].size;
-      if (p.key===worlds[world].stand) standWidth=width;
+      if (p.key===sites.facilities.stand) standWidth=width;
       reserve(p.x,p.z,Math.max(width,depth)*p.scale/2);
     }
     // Reserve the entire span before placing posts and shopfronts. The

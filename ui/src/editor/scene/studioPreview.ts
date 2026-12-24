@@ -3,7 +3,7 @@ import {lighting} from "./studioAtlas";
 import type {Vec} from "../../studio/curves";
 import type {Ribbon, RoadGuide} from "../../studio/road";
 import type {Surroundings} from "../../studio/import/surroundings";
-import type {Layout} from "../../studio/layout";
+import type {Gone} from "../../studio/objects/generated";
 import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
 import {facesOf} from "../../studio/brush/faces";
 import {colourOf} from "../../studio/brush/layers";
@@ -532,7 +532,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     return ray;
   };
   /** The author's objects, kept for when the terrain is shown again. */
-  let own:{objects:Objects|undefined; placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void; cleared:Layout["cleared"]}|null=null;
+  let own:{objects:Objects|undefined; placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void; gone:Gone|undefined}|null=null;
   let outlined:[ids:readonly number[],doomed:readonly number[]]=[[],[]];
   /** The line of sight through a pixel of either view. */
   const sight=(e:{clientX:number;clientY:number})=>{
@@ -623,8 +623,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   /** Show the author's objects. On an opened track they stand on its land, which has to be read below them. */
   const stand=()=>{
     if (!own || !land) return;
-    if (built) built.floor(own.objects?.rows ?? [],floor=>{ if (own) land?.objects(own.objects,own.cleared,own.placed,floor); });
-    else land.objects(own.objects,own.cleared,own.placed);
+    if (built) built.floor(own.objects?.rows ?? [],floor=>{ if (own) land?.objects(own.objects,own.gone,own.placed,floor); });
+    else land.objects(own.objects,own.gone,own.placed);
   };
   let coat:readonly GroundStroke[]=[];
   function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief,paving?:RoadLook) {
@@ -709,8 +709,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (next) clothe(); else if (opened) terrain({parts:[],length:0},null,0);
     },
     /** Show the objects that the author placed. placed: hears which of them are hidden and which models are gone. */
-    objects(objects:Objects|undefined,cleared:Layout["cleared"],placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void) {
-      own={objects,cleared,placed};
+    objects(objects:Objects|undefined,gone:Gone|undefined,placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void) {
+      own={objects,gone,placed};
       stand();
     },
     /** The object under the pointer, with the height at which it is hit. One that a design placed has a negative number. fixed: whether those

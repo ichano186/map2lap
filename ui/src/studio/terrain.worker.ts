@@ -18,8 +18,7 @@ import type {RoadTile,TerrainSkin} from "./terrainSkin";
 import {workerKit,type StudioPacks} from "./workerKit";
 import type {OwnObjects} from "../editor/scene/studioObjects";
 import {admit,guestKey,type Guest} from "./objects/glbModel";
-import {clearOf,isBuilding,LANDSCAPE,modelKey,sitesOf,type Site} from "./objects/generated";
-import type {Layout} from "./layout";
+import {clearOf,isBuilding,LANDSCAPE,modelKey,sitesOf,type Gone,type Site} from "./objects/generated";
 import type {Pickable,Shape} from "../editor/scene/studioPicker";
 import type {Objects} from "./objects/objects";
 import {objectPlacer,standings} from "./objects/place";
@@ -30,7 +29,7 @@ const library=workerKit<Kit>();
 /** surface and sculpt: only together, when one of them changed. opened: the land of an installed track, when it changed. on: whether the drawing lies on one. */
 export interface TerrainJob {on?:boolean; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook}
 /** The author's objects. guests: their models, once each. turn: counts the requests. floor: the land of an opened track below them, when it changed. */
-export interface ObjectJob {objects:Objects|undefined; cleared?:Layout["cleared"]; guests:Guest[]; turn:number; floor?:Floor}
+export interface ObjectJob {objects:Objects|undefined; gone?:Gone; guests:Guest[]; turn:number; floor?:Floor}
 /** A stroke of the group brush, with the models of its mixture that were not sent before. */
 export interface PaintJob {strew:StrewJob; guests:Guest[]; turn:number; floor?:Surroundings}
 export interface StrewnObjects {turn:number; objects:Objects; limited:boolean; packet:SceneryPacket; models:ModelBank; scans:Record<string,ImageBitmap>}
@@ -50,7 +49,7 @@ let cached:{key:string;mesh:Ground;preview:ReturnType<typeof sceneryPreview>}|un
 const sentModels=new Set<string>(),sentSheets=new Set<string>();
 let world:FastDesign["world"]|undefined;
 let fixedLights:number[][]=[];
-let own:Pick<ObjectJob,"objects"|"cleared"|"turn">|undefined, floor:Floor|undefined, placer:{mesh:Ground;place:ReturnType<typeof objectPlacer>}|undefined;
+let own:Pick<ObjectJob,"objects"|"gone"|"turn">|undefined, floor:Floor|undefined, placer:{mesh:Ground;place:ReturnType<typeof objectPlacer>}|undefined;
 /** The author's objects as the view shows them, for the brush, which stands its plants on the same land. brushed: that of an opened track around the brush. */
 let standing:Standing={hidden:[],wild:[],built:[]}, brushed:Surroundings|undefined, sower:typeof placer;
 /** The whole plan of the design, and what of it is shown. */
@@ -96,7 +95,7 @@ async function placeOwn() {
 
 /** Leave out what the author cleared, and pack the rest. Null while that is what the page already shows. */
 function sow(kit:Kit,again:boolean):Sown|null {
-  const {items,all,seen,turn,shown}=planted!, open=clearOf(items,all,{objects:own?.objects,cleared:own?.cleared},kit.models);
+  const {items,all,seen,turn,shown}=planted!, open=clearOf(items,all,{...own?.gone,objects:own?.objects},kit.models);
   if (!again && open.length===shown.length && open.every((p,i)=>p===shown[i])) return null;
   const left=new Set(open), there=all.map((_,i)=>i).filter(i=>left.has(items[all[i].from])), names=[...new Set(there.map(i=>modelKey(all[i].id)))], place=new Map(names.map((n,i)=>[n,i]));
   Object.assign(planted!,{shown:open,feet:there.map(i=>items[all[i].from]),built:open.filter(p=>isBuilding(kit.models,p.key))});
@@ -138,11 +137,11 @@ async function paint({strew:job,guests,turn,floor:below}:PaintJob) {
   self.postMessage({strewn:{turn,objects,limited,packet,models,scans} satisfies StrewnObjects},{transfer});
 }
 
-async function furnish({objects,cleared,guests,turn,floor:below}:ObjectJob) {
+async function furnish({objects,gone,guests,turn,floor:below}:ObjectJob) {
   const kit=await library();
   if (below) { floor=below; placer=undefined; }
   await welcome(kit,guests);
-  own={objects,cleared,turn};
+  own={objects,gone,turn};
   const sown=planted && cached && sow(kit,false);
   if (sown) self.postMessage({sown},{transfer:carried(sown)});
   await placeOwn();
@@ -230,7 +229,8 @@ async function generate({on,opened,surface,settings,memoryGb,design,sculpt,pavin
     request(material.texture);
     request(material.normalMap);
   }
-  for (const {key} of packet.batches) if (!sentModels.has(key)) {
+  // Also what the author has cleared. It can come back by a change of objects alone, which brings no models.
+  for (const key of new Set([...packet.batches,...items].map(p=>p.key))) if (!sentModels.has(key)) {
     const parts=modelParts(kit,key,"preview");
     geometry(parts);
     models[key]={parts};

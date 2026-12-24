@@ -763,7 +763,7 @@ export class ImportedTrack {
   /** What the design of the drawing and the author's objects need to know about the land, after follow. Null without both. */
   private dressing(plan:Layout):Dressing|null {
     const design=generatedTerrain(plan.fastDesign) ? undefined : plan.fastDesign, {width}=terrainFor(plan), {parts,length,paint,line,looks}=this.guide;
-    return (design || plan.objects) && this.lays ? {design,objects:plan.objects,cleared:plan.cleared,guide:{parts,length,paint,line,looks},width,opened:this.surroundings(width),
+    return (design || plan.objects) && this.lays ? {design,objects:plan.objects,cleared:plan.cleared,noStand:looks?.noStand,guide:{parts,length,paint,line,looks},width,opened:this.surroundings(width),
       floor:plan.objects && finish(this.flooring(plan.objects.rows))} : null;
   }
 

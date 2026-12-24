@@ -1,5 +1,5 @@
 import {designLayers} from "../designLayers";
-import {worlds, type SongDesign} from "../../designCatalog";
+import {stands, worlds, type SongDesign} from "../../designCatalog";
 import {SCENERY_NAMES} from "../fastDesign";
 import type {Layout} from "../layout";
 import type {Kit} from "../model";
@@ -11,10 +11,12 @@ import {guestKey} from "./glbModel";
 const ids = Object.keys(worlds) as SongDesign[];
 /** Models with moving parts, in whichever design. */
 const PARTS = new Map(ids.flatMap(world => Object.entries(worlds[world].assemblies ?? {})));
-const BUILDINGS = new Set(ids.flatMap(world => [...designLayers(world).models].filter(([, layer]) => layer === "buildings").map(([key]) => key)));
+/** Grandstands belong to the pits, but nothing holds them there, so they are handled like houses. */
+const STANDS: ReadonlySet<string> = new Set(Object.values(stands));
+const BUILDINGS = new Set([...STANDS, ...ids.flatMap(world => [...designLayers(world).models].filter(([, layer]) => layer === "buildings").map(([key]) => key))]);
 /** Houses that their design puts on a slab where the ground falls away. Those of all other designs go into the slope. */
 const ON_SLAB = new Set(ids.filter(world => worlds[world].terrain.foundations === "concrete").flatMap(world => [...worldModels(world)]));
-export const goesIntoSlope = (id: string, key: string) => modelKey(id) !== guestKey(id) && !ON_SLAB.has(key);
+export const goesIntoSlope = (id: string, key: string) => modelKey(id) !== guestKey(id) && (STANDS.has(key) || !ON_SLAB.has(key));
 
 /** The model that stands for an object: one of the library, or the first of those that the kit of Studio joins with "|". */
 export const modelKey = (id: string) => /^[0-9a-f]{64}$/.test(id) ? guestKey(id) : id.split("|")[0];
@@ -33,11 +35,13 @@ export function membersOf(id: string, base: Placement, bank: Kit["models"]): Pla
 
 /** One object that a design has placed: the placements from..to of its list. loose: whether it can be moved by hand. */
 export interface Site {id: string; from: number; to: number; loose: boolean}
-/** What stands in the landscape by itself. Rails, lamps, gates and pits follow the road and are left out. Pure. */
+/** What stands in the landscape by itself, and the grandstand. Rails, lamps, gates and pits follow the road and are left out. Pure. */
 export function sitesOf(items: readonly Placement[]): Site[] {
   const sites: Site[] = [];
   for (let i = 0; i < items.length;) {
     const from = i++, base = items[from], key = base.key;
+    // It leans a little with the road, and stands upright once it is the author's.
+    if (STANDS.has(key)) { sites.push({id: key, from, to: i, loose: true}); continue; }
     if (!base.layer || !Object.hasOwn(SCENERY_NAMES, base.layer)) continue;
     i += PARTS.get(key)?.length ?? 0;
     let id = key, loose = !base.pose && !base.tilt && !base.stretch;
@@ -90,17 +94,20 @@ export function indoors(objects: Objects, built: readonly Placement[], bank: Kit
   return covered.has;
 }
 
+/** What the author wants gone of a design: the places they cleared, and its grandstand. That one has no place in the list, because it moves along
+ * when the road changes and would come back. */
+export interface Gone {cleared?: Layout["cleared"]; noStand?: true}
 /** Leave out what the author cleared, and what would stand in a building of theirs. This comes after planning, since a place kept free
  * before it would shift every later roll and move the whole landscape. Returns the same list where nothing goes. Pure. */
-export function clearOf(items: Placement[], sites: readonly Site[], {objects, cleared}: Pick<Layout, "objects" | "cleared">, bank: Kit["models"]) {
+export function clearOf(items: Placement[], sites: readonly Site[], {objects, cleared, noStand}: Gone & Pick<Layout, "objects">, bank: Kit["models"]) {
   const covered = covers();
   for (const [x, z] of cleared ?? []) covered.circle(x, z, FREE);
   if (objects) ownHouses(covered, objects, bank);
-  if (covered.none) return items;
+  if (covered.none && !noStand) return items;
   const gone = new Set<number>();
   for (const {from, to} of sites) {
-    const {x, z} = items[from];
-    if (covered.has(x, z)) for (let i = from; i < to; i++) gone.add(i);
+    const {key, x, z} = items[from];
+    if (noStand && STANDS.has(key) || covered.has(x, z)) for (let i = from; i < to; i++) gone.add(i);
   }
   return gone.size ? items.filter((_, i) => !gone.has(i)) : items;
 }
@@ -110,7 +117,9 @@ export const LANDSCAPE = 1e6;
 /** A generated object that was clicked: its models and how it stands. */
 export interface Picked {id: string; pose: Pose}
 /** Keep the places of generated objects free. Null above the limit. Pure. */
-export function clear(plan: Layout, places: readonly Pick<Pose, "x" | "y">[]): Layout | null {
+export function clear(plan: Layout, picked: readonly Picked[]): Layout | null {
+  const places = picked.filter(p => !STANDS.has(p.id)).map(p => p.pose);
+  if (places.length < picked.length) plan = {...plan, looks: {...plan.looks, noStand: true}};
   const cleared = [...plan.cleared ?? [], ...places.map(({x, y}): [number, number] => [Math.round(1000*x)/1000, Math.round(1000*y)/1000])];
   return cleared.length > MAX_OBJECTS ? null : places.length ? {...plan, cleared} : plan;
 }
@@ -122,7 +131,7 @@ export function grasp(plan: Layout, ids: readonly number[], picked: readonly (Pi
 }
 /** Make generated objects the author's. ids: their new numbers, in the same order. Null above the limit. Pure. */
 export function adopt(plan: Layout, picked: readonly Picked[]): {plan: Layout; ids: number[]} | null {
-  let next = clear(plan, picked.map(p => p.pose));
+  let next = clear(plan, picked);
   for (const {id, pose} of picked) next = next && addObjects(next, {id, name: modelKey(id)}, [pose]);
   return next && {plan: next, ids: picked.map((_, i) => plan.nextId+i)};
 }

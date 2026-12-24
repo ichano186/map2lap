@@ -1,10 +1,10 @@
 import {expect, test} from "bun:test";
-import {gates, pits, worldIds, worlds} from "../designCatalog";
+import {gates, pits, standGround, stands, worldIds, worlds} from "../designCatalog";
 import {courseSurface} from "./courseSurface";
 import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
 import {DEFAULT_TERRAIN} from "./landscape";
 import {blank, trace, add, type Layout} from "./layout";
-import {GATE_STYLES, PIT_STYLES, type Looks} from "./looks";
+import {GATE_STYLES, PIT_STYLES, STAND_STYLES, type Looks} from "./looks";
 import type {Kit} from "./model";
 import {profile} from "./profile";
 import {validate} from "./project";
@@ -72,6 +72,27 @@ test("the switches of the design still hide a chosen style", () => {
   expect(dressed({gate: "alpine"}, design("norway", {roadside: false})).some(key => key.startsWith("alpine_gate"))).toBe(false);
 });
 
+test("the grandstand has a style of its own, also without a design, and does not hang on the style of the pits", () => {
+  const all = Object.values(stands) as string[], shown = (looks?: Looks, own?: FastDesign) => dressed(looks, own).filter(key => all.includes(key));
+  expect(STAND_STYLES.map(([key]) => key).sort()).toEqual((Object.keys(stands) as (keyof typeof stands)[]).sort());
+  expect(shown()).toEqual([]);
+  expect(shown({}, design("norway"))).toEqual([stands.standard]);
+  for (const own of [undefined, design("norway")]) for (const [stand] of STAND_STYLES) expect(shown({stand, pit: "none"}, own)).toEqual([stands[stand]]);
+  expect(shown({stand: "alpine", noStand: true}, design("norway"))).toEqual([]);
+  expect(shown({stand: "alpine"}, design("norway", {hidden: ["pits"]}))).toEqual([]);
+  // It stands beside a pit lane, so without one there is none.
+  expect(names({...drawn(), pit: undefined, looks: {stand: "alpine"}}).filter(key => all.includes(key))).toEqual([]);
+});
+
+test("the land is level below a chosen grandstand, so hills leave it its place", () => {
+  const sized = {...kit, models: {...models}};
+  for (const [stand] of STAND_STYLES) sized.models[stands[stand]] = {...models[stands[stand]], size: [standGround[stand][0], 15, standGround[stand][1]]};
+  for (const [stand] of STAND_STYLES) for (const form of ["hills", "ridges"] as const) for (const seed of [1, 2, 3]) {
+    const plan = {...drawn(), looks: {stand}, terrain: {...DEFAULT_TERRAIN, form, relief: 60, seed}};
+    expect(trackScene(plan, sized, 2).meshes.map(m => m.name), stand+" "+form+" "+seed).toContain(stands[stand]);
+  }
+});
+
 test("the board shows the words of its own gate, and the pit wall of the chosen style holds the cars", () => {
   const made = scene({...drawn(), looks: {gate: "amalfi", pit: "norway"}, fastDesign: design("grandprix")});
   expect(made.meshes.flatMap(m => m.parts.map(p => p.material.texture)).filter(key => key?.startsWith("title_"))).toEqual(["title_start_amalfi", "title_finish_amalfi"]);
@@ -87,8 +108,8 @@ test("an opened track keeps its own start and pits until it gets a design", () =
 });
 
 test("only known styles are read from a file", () => {
-  const plan: Layout = {...drawn(), looks: {gate: "touge", pit: "none"}};
+  const plan: Layout = {...drawn(), looks: {gate: "touge", pit: "none", stand: "alpine", noStand: true}};
   expect(validate(plan)).toBe(plan);
-  for (const looks of [{gate: "neon"}, {pit: 3}, [], null, {gate: "toString"}]) expect(() => validate({...plan, looks})).toThrow();
+  for (const looks of [{gate: "neon"}, {pit: 3}, [], null, {gate: "toString"}, {stand: "none"}, {noStand: 1}]) expect(() => validate({...plan, looks})).toThrow();
   expect(worlds.city.gate).toBe("jet");
 });

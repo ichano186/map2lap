@@ -12,14 +12,14 @@ import {DesignPicker} from "./DesignPicker";
 import type {FastDesign} from "./fastDesign";
 import {SceneryControls} from "./SceneryControls";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldDefaults,worldLimits,type TerrainSettings} from "./landscape";
-import {worlds} from "../designCatalog";
+import {stands,worlds} from "../designCatalog";
 import {FINISH_ROAD} from "./objects/ObjectControls";
 import {BrushControls} from "./brush/BrushControls";
 import {BrushSettings} from "./BrushSettings";
 import {GroundControls} from "./ground/GroundControls";
 import {SculptControls} from "./sculpt/SculptControls";
 import {BOXES, closeCircuit, columnsOf, GAP, fitStart, gridOf, joinedPit, SLOTS, type Grid} from "./startPit";
-import {GATE_STYLES,PIT_STYLES,type Looks} from "./looks";
+import {GATE_STYLES,PIT_STYLES,STAND_STYLES,type Looks} from "./looks";
 import {useShortcuts} from "./useShortcuts";
 import {type Studio, type Tool} from "./useStudio";
 import styles from "./StudioPanel.module.css";
@@ -104,12 +104,13 @@ export function LookControls({model}:{model:Studio}) {
   const {plan,change}=model,{looks={},fastDesign:design,land,pit}=plan;
   const hidden=(layer:"gates"|"pits")=>!!design && (!design.roadside || !!design.hidden?.includes(layer));
   const own=!!land && !design, laid=pit!=="none" && !!(pit || design);
-  const pick=<K extends keyof Looks>(key:K,name:string,list:readonly (readonly [string,string])[],standard:string,off:boolean)=>{
-    const usual=list.find(([style])=>style===standard)![1];
+  const pick=(key:"gate"|"pit"|"stand",name:string,list:readonly (readonly [string,string])[],standard:string|undefined,off:boolean)=>{
+    const usual=list.find(([style])=>style===standard)?.[1] ?? "None";
     return <label className={styles.row}><span className={styles.name}>{name}</span>
-      <select className={styles.look} value={looks[key] ?? ""} disabled={off} onChange={e=>{
-        const next={...looks,[key]:e.target.value || undefined} as Looks;
-        change({...plan,looks:next.gate || next.pit ? next : undefined});
+      <select className={styles.look} value={key==="stand" && looks.noStand ? "none" : looks[key] ?? ""} disabled={off} onChange={e=>{
+        const style=e.target.value || undefined;
+        const next=(key!=="stand" ? {...looks,[key]:style} : style==="none" ? {...looks,noStand:true} : {...looks,stand:style,noStand:undefined}) as Looks;
+        change({...plan,looks:Object.values(next).some(v=>v) ? next : undefined});
       }}>
         <option value="">{(design ? "Design" : "Default")+" ("+usual+")"}</option>
         {list.map(([style,label])=><option key={style} value={style}>{label}</option>)}
@@ -118,10 +119,12 @@ export function LookControls({model}:{model:Studio}) {
   };
   const recipe=worlds[design?.world ?? "grandprix"];
   const note=own ? "This track keeps its own start and pits until you choose a design." : hidden("gates") || hidden("pits") ? "Some of it is switched off in Fast Design."
-    : !laid ? "This track has no pit lane. Add one in Layout under Start & pit." : "The style of the start and finish, and of the garages and the pit wall.";
+    : !laid ? "This track has no pit lane. Add one in Layout under Start & pit." : "The style of the start and finish, of the garages and the pit wall, and of the grandstand across from them.";
   return <Group title="Start & pit" label="Start & pit style">
     {pick("gate","Gate",GATE_STYLES,recipe.gate,own || hidden("gates"))}
     {pick("pit","Pit",PIT_STYLES,recipe.pit,own || !laid || hidden("pits"))}
+    {/* Space has no ground beside the road that could carry one. */}
+    {pick("stand","Stand",STAND_STYLES,design && STAND_STYLES.find(([style])=>stands[style]===recipe.stand)?.[0],own || !laid || hidden("pits") || design?.world==="space")}
     <p className={styles.note+" "+styles.steady}>{note}</p>
   </Group>;
 }

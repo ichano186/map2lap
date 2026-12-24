@@ -1,6 +1,6 @@
 import type {Side} from "./edges";
 import type {DesignLayer} from "./fastDesign";
-import {dimensions,hasSpans,pits as kits,worlds,type SongDesign} from "../designCatalog";
+import {dimensions,hasSpans,pits as kits,stands,worlds,type SongDesign} from "../designCatalog";
 import {clamp} from "./curves";
 import {smooth} from "./landscape";
 import type {RoadGuide,Row} from "./road";
@@ -170,15 +170,25 @@ export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:Song
   const recipe=worlds[world],gate=looks?.gate ?? recipe.gate,look=looks?.pit ?? recipe.pit;
   const spans=covered && intervals ? tunnels(guide,nearest,pit,detailed,blocked) : [];
   return {guide,open,world,start,finish:line?.finish ?? (open ? length-4 : length),pit:hidden.includes("pits") && !own ? undefined : pit,
-    gate:signed && gate!=="none" ? gate : undefined,kit:!hidden.includes("pits") && look!=="none" ? kits[look] : undefined,stand:recipe.stand,
+    gate:signed && gate!=="none" ? gate : undefined,kit:!hidden.includes("pits") && look!=="none" ? kits[look] : undefined,stand:hidden.includes("pits") ? undefined : looks?.stand ? stands[looks.stand] : recipe.stand,
     spans,covered,signed,detailed,blocked,tunnel,barriers:!hidden.includes("barriers")};
 }
 
 /** What a drawing has at its start and its pits without a design: the gates, the garages and the pit wall of Grand Prix, on the pits of the author
- * only. Nothing else belongs to it, so the land around does not change. Pure. */
+ * only, and the grandstand if they chose one. Nothing else belongs to it, so the land around does not change. Pure. */
 export function bareCourse(guide:Row[],open:boolean,nearest:Nearest,blocked:Blocked|undefined,tunnel:boolean[]|undefined,surface:RoadGuide):Course {
   const course=designCourse(guide,open,nearest,"grandprix",["tunnels","barriers","lights"],false,blocked,tunnel,{...surface,pits:surface.pits ?? null});
-  return {...course,stand:undefined};
+  return {...course,stand:surface.looks?.stand && course.stand};
+}
+
+/** Where the grandstand goes: across the road from the middle of the boxes, 5 m beside the asphalt. samples: places below it, as metres along the road
+ * from its middle and across. Null where another leg of the road or the pit lane is too close. size: its length and depth. Pure. */
+export function standSite({guide,pit}:Pick<Course,"guide"|"pit">,nearest:(x:number,z:number)=>{d:number},[w,d]:readonly [number,number]) {
+  if (!pit) return null;
+  const right=!!pitSide(pit),f=pitAt(guide,pit,pit.centre),out=(right ? -1 : 1)*(f.half+5+d/2);
+  const at=(along:number,across:number)=>{ const p=f.at(out+across); return {x:p.x+along*f.forward[0],z:p.z+along*f.forward[2],h:p.h+along*f.forward[1]}; };
+  const samples=Array.from({length:27},(_,i)=>at((Math.floor(i/3)-4)*w/8,(i%3-1)*d/2));
+  return samples.some(p=>nearest(p.x,p.z).d<3) ? null : {f,out,reverse:right,at,samples};
 }
 
 /** The rows beside the boxes with their stations counted on from them, and one more row at each end. Pure. */

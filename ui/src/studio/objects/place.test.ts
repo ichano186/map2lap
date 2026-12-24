@@ -133,14 +133,18 @@ test("a generated object that became the author's stands where it stood, with it
   const own: Kit = {...kit, models: {...kit.models}};
   for (const key of worldModels("desert")) own.models[key] = {size, bottom: 0, origin: [0, 0, 0], parts: [], ready: kit.models[guestKey(TREE.id)].ready};
   const {sites, mesh} = stand({...plan, objects: {models: [], rows: []}}), items = scenery(sites, mesh, design, own.models), all = sitesOf(items);
-  const seen = standings(items, all, sites, mesh, own.models), i = seen.findIndex(s => s.loose);
+  const seen = standings(items, all, sites, mesh, own.models), total = trackScene(plan, own, 2).count;
   expect(seen.filter(s => s.loose).length).toBeGreaterThan(20);
-  const {plan: taken} = adopt(plan, [seen[i]])!, [again] = placeObjects(taken.objects!, sites, mesh, own.models).items, before = items[all[i].from];
-  expect(again.key).toBe(before.key);
-  for (const k of ["x", "h", "z", "scale"] as const) expect(again[k]).toBeCloseTo(before[k], 1);
-  const total = trackScene(plan, own, 2).count;
-  expect(trackScene(taken, own, 2).count).toBe(total);
-  expect(trackScene({...plan, cleared: taken.cleared}, own, 2).count).toBe(total-(all[i].to-all[i].from));
+  // The grandstand, which has no layer, and the first object of the landscape.
+  const picks = [false, true].map(layer => seen.findIndex((s, i) => s.loose && !!items[all[i].from].layer === layer));
+  expect(items[all[picks[0]].from].key).toBe("grandstand");
+  for (const i of picks) {
+    const {plan: taken} = adopt(plan, [seen[i]])!, [again] = placeObjects(taken.objects!, sites, mesh, own.models).items, before = items[all[i].from];
+    expect(again.key).toBe(before.key);
+    for (const k of ["x", "h", "z", "scale"] as const) expect(again[k]).toBeCloseTo(before[k], 1);
+    expect(trackScene(taken, own, 2).count).toBe(total);
+    expect(trackScene({...taken, objects: undefined}, own, 2).count).toBe(total-(all[i].to-all[i].from));
+  }
   // A model that this version of Studio does not have is named.
   expect(() => trackScene({...plan, objects: {models: [{id: "tree/none", name: "tree/none"}], rows: [[50, 0, 9, 40, 0, 0, 1]]}, nextId: 60}, own, 2)).toThrow(/tree\/none/);
 });

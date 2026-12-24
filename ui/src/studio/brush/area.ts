@@ -280,7 +280,7 @@ function insideOf(loops: Vec[][]) {
 }
 
 /** Distance to the nearest painted ground, negative on it, and what is painted there. Pure. */
-export function areaField(areas: Area[]) {
+export function areaField(areas: (Area | Pick<Area, "loops">)[]) {
   const inside = areas.map(({loops}) => insideOf(loops)), fields = areas.map(({loops}) => edgeField(loops.flatMap(loop => loop.map((p, i) => {
     const q = loop[(i+1)%loop.length];
     return link({x: p.x, z: p.y, h: 0}, {x: q.x, z: q.y, h: 0});

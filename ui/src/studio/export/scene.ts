@@ -13,7 +13,7 @@ import {openedGround} from "../import/placing";
 import type {Floor, Surroundings} from "../import/surroundings";
 import {placedDesign, previewCapacity, scenery, type Ground} from "../scenery";
 import type {Objects} from "../objects/objects";
-import {clearOf, sitesOf} from "../objects/generated";
+import {clearOf, sitesOf, type Gone} from "../objects/generated";
 import {missingModels, placeObjects} from "../objects/place";
 import {packScenery, shadowField} from "../sceneryBatches";
 import {railModel, worldModels} from "../sceneryCatalog";
@@ -66,13 +66,13 @@ function pitLane(sites:Sites,kit:Kit,tile?:RoadTile):Mesh[] {
 }
 
 /** Everything that a design and the author place on the ground, one mesh per model with all its places. Pure. */
-function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,cleared}:Pick<Layout,"objects"|"cleared">,kit:Kit,memoryGb:number,format:Format,floor?:Floor) {
-  const gone=objects ? missingModels(objects,kit.models) : [];
-  if (gone.length) throw new Error("The library no longer has "+gone.join(", ")+". Import it again or delete its objects before exporting.");
+function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,...gone}:Gone & Pick<Layout,"objects">,kit:Kit,memoryGb:number,format:Format,floor?:Floor) {
+  const lost=objects ? missingModels(objects,kit.models) : [];
+  if (lost.length) throw new Error("The library no longer has "+lost.join(", ")+". Import it again or delete its objects before exporting.");
   const skin=design && kit.ground?.[design.world], tile=design && kit.roads?.[design.world];
   const own=placedDesign(sites,design), wall=sites.facilities?.kit?.wall;
   const planned=own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [];
-  const items=clearOf(planned,sitesOf(planned),{objects,cleared},kit.models);
+  const items=clearOf(planned,sitesOf(planned),{objects,...gone},kit.models);
   if (objects) items.push(...placeObjects(objects,sites,land,kit.models,floor).items);
   const {batches,count}=packScenery(items,kit.models), guards=format==="ac" ? items.filter(p=>p.guard) : [];
   const meshes=batches.map(({key,matrices,cells}):Mesh=>{
@@ -100,12 +100,12 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,cle
 
 /** What the design of a drawing adds to the finished land of an opened track: its models with their places, what is fitted to the road, and the
  * pit lane. Its ground, asphalt, sky and weather are the track's own. guide: the edited road with its timing lines. Pure. */
-export function dressScene({design,objects,cleared,guide,width,opened,floor}:Dressing,kit:Kit,memoryGb:number,format:Format="ac") {
+export function dressScene({design,objects,cleared,noStand,guide,width,opened,floor}:Dressing,kit:Kit,memoryGb:number,format:Format="ac") {
   const sites=terrainSites(guide,width,design), tile=design && kit.roads?.[design.world];
-  const {meshes,...rest}=placed(sites,openedGround(sites,opened),design,{objects,cleared},kit,memoryGb,format,floor);
+  const {meshes,...rest}=placed(sites,openedGround(sites,opened),design,{objects,cleared,noStand},kit,memoryGb,format,floor);
   return {...rest,meshes:[...pitLane(sites,kit,tile),...fitted(sites.facilities,kit.shells),...meshes]};
 }
-export interface Dressing {design?:FastDesign; objects?:Objects; cleared?:Layout["cleared"]; guide:RoadGuide; width:number; opened:Surroundings; floor?:Floor}
+export interface Dressing extends Gone {design?:FastDesign; objects?:Objects; guide:RoadGuide; width:number; opened:Surroundings; floor?:Floor}
 
 /** Rebuild the saved recipe in world metres, independent of selection, view options and camera LOD. Pure. */
 export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac") {
@@ -123,7 +123,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const deck=roadMesh(surface,Infinity,tile?.metres,undefined,tile?.across);
   const skin=landSkin(kit.ground,design,settings);
   const sites=terrainSites(surface,settings.width,design,plan.sculpt), land=shapeTerrain(sites,settings,skin);
-  const {items,meshes:models,...rest}=placed(sites,land,design,plan,kit,memoryGb,format);
+  const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand},kit,memoryGb,format);
   const [top,...cliffs]=groundParts(land,sites.bounds,skin,format==="ac",plan.ground);
   // Blender has no shader that mixes textures by a picture, so the paint only goes to AC.
   const painted=format==="ac" ? paintedLand(top,plan.ground,sites.bounds,kit.paints ?? {},top.material.layers?.tiles) : undefined;

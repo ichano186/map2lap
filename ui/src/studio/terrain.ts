@@ -16,11 +16,12 @@ import {mouths,tunnelShells} from "./tunnelTube";
 import {steepness} from "./rockEdge";
 import {carveCliffs,type ShapedLand} from "./terrainCliffs";
 import {boundary,edgeField, joinedField, regionalHeight, type Field, type GroundPoint, type roadBoundary} from "./terrainField";
-import {apron} from "./designCourse";
+import {standGround} from "../designCatalog";
+import {apron,standSite,type Course} from "./designCourse";
 import {beside,edgesOf,laneLines,pitMesh,stripMesh,type PitWay} from "./pitWays";
 import {markets,vergePlan,walled} from "./vergePlan";
 import {vergeMeshes} from "./verges";
-import {areaField} from "./brush/area";
+import {areaField,type Area} from "./brush/area";
 import {liftPaint} from "./paintedGround";
 import {coastPaving,forestZones,paving,regionalPaving} from "./streetPaving";
 import {beach,harbour,water} from "./harbour";
@@ -152,6 +153,16 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   return {...stand,course,facilities,pit,generated,driving,roadField,groundField,site,space,forest,coast,streets,paint,sockets,verges,points,bay,edges:edges.concat(...lanes.map(l=>l.edges)),nearest,deck,tube,lanes};
 }
 export type Roadside=ReturnType<typeof roadside>;
+
+/** Metres of level ground around a grandstand. The land has a point only every few metres, and the triangle at its corner must not rise yet. */
+const LEVEL_AROUND=4;
+/** The ground of a grandstand that the author chose. Hills begin right beside a road, and without level ground it would find no place on most of them.
+ * That of a design keeps to the land as it is. Pure. */
+function standArea(looks:RoadGuide["looks"],course:Course|undefined,nearest:(x:number,z:number)=>{d:number}):Pick<Area,"loops">[] {
+  if (!looks?.stand || !course?.stand) return [];
+  const size=standGround[looks.stand],site=standSite(course,nearest,size),[w,d]=[size[0]/2+LEVEL_AROUND,size[1]/2+LEVEL_AROUND];
+  return site ? [{loops:[[[-w,-d],[w,-d],[w,d],[-w,d]].map(([along,across])=>{ const {x,z}=site.at(along,across); return {x,y:z}; })]}] : [];
+}
 
 /** Triangulate the shared land once for a road footprint and margin. Keep the samples for
  * subsequent hill, scale and slope edits, which only move vertices vertically. sculpt: the land shaped by hand. Pure. */
@@ -340,7 +351,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
   // Painted ground lies level with the road unless it is draped over the land. Trees and houses keep clear of it as they do of the road, and the slope begins behind it.
   const apart=<T extends {d:number}>(field:(x:number,z:number,blend?:boolean)=>T)=>paint ?
     (x:number,z:number,blend?:boolean)=>{ const at=field(x,z,blend); return {...at,d:Math.min(at.d,paint(x,z).d)}; } : field;
-  const levelled=surface.paint?.filter(a=>!a.drape),level=levelled?.length ? areaField(levelled) : undefined;
+  const levelled=[...surface.paint?.filter(a=>!a.drape) ?? [],...standArea(surface.looks,facilities,apart(treeless))],level=levelled.length ? areaField(levelled) : undefined;
   const banks=level && Float32Array.from(distances,(d,i)=>d>0 ? Math.max(0,Math.min(d,level(coords[2*i],coords[2*i+1]).d)) : d);
   return {width,sculpt,world:design?.world,course,facilities,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,bounds,forest,streets,bay,coast,
     coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,grid,bedStart,

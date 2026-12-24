@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import type {Kit} from "../model";
 import type {Placement} from "../scenery";
-import {adopt, clearOf, grasp, membersOf, replanned, sitesOf} from "./generated";
+import {adopt, clear, clearOf, grasp, membersOf, replanned, sitesOf} from "./generated";
 import {guestKey} from "./glbModel";
 import {addObjects, removeObjects} from "./objects";
 import {add, blank} from "../layout";
@@ -65,4 +65,19 @@ test("cleared places last until another variation or design is chosen", () => {
   expect(replanned(before, {...before, fastDesign: {...design, density: 50}}).cleared).toEqual([[10, 20]]);
   expect("cleared" in replanned(before, {...before, fastDesign: {...design, seed: 2}})).toBe(false);
   expect("cleared" in replanned(before, {...before, fastDesign: {...design, world: "norway"}})).toBe(false);
+});
+
+test("the grandstand of a design is taken up and deleted like a house, and no change of the road brings it back", () => {
+  const key = "alpine_grandstand", bank = {[key]: size(30, 8, 12), rail: size(4, 1, 1)}, at = (x: number, more = {}): Placement => ({key, x, z: 5, h: 0, yaw: 1, scale: 1, pose: Array(16).fill(0), ...more});
+  const items = [at(0, {key: "rail"}), at(10)], all = sitesOf(items);
+  expect(all).toEqual([{id: key, from: 1, to: 2, loose: true}]);
+  const plan = {...road(), looks: {pit: "alpine" as const}}, picked = {id: key, pose: {x: 10, y: 5, turn: 57, raise: 0, scale: 1}};
+  const gone = clear(plan, [picked])!, own = adopt(plan, [picked])!.plan;
+  expect(gone.looks).toEqual({pit: "alpine", noStand: true});
+  expect(gone.cleared).toBeUndefined();
+  expect(validate(own).objects!.rows).toHaveLength(1);
+  expect(own.looks?.noStand).toBe(true);
+  const moved = [items[0], at(300)];
+  expect(clearOf(moved, sitesOf(moved), {noStand: true}, bank)).toEqual([items[0]]);
+  expect(clearOf(moved, sitesOf(moved), {}, bank)).toBe(moved);
 });

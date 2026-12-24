@@ -81,7 +81,7 @@ export function useObjects({plan, tool, selection, select, setTool, change, noti
   const remove = (ids: readonly number[]) => {
     setDoomed([]);
     if (!ids.length) return;
-    const next = clear(ids.some(id => id > 0) ? removeObjects(plan, new Set(ids)) : plan, (view.current?.picked(ids.filter(id => id < 0)) ?? []).map(p => p.pose));
+    const next = clear(ids.some(id => id > 0) ? removeObjects(plan, new Set(ids)) : plan, view.current?.picked(ids.filter(id => id < 0)) ?? []);
     if (next) change(next); else full();
   };
   const alter = (to: (p: Pose) => Pose) => {

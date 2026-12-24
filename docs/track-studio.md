@@ -194,6 +194,8 @@ that is there, a click puts the line at that place.
 - `looks.ts` owns the styles of the gates and of the pit buildings, `plan.looks`. **Start & pit** in Design chooses each on its own from the styles of all
   designs, or none. Without a choice they follow the design. `RoadGuide.looks` carries them to `designCourse.ts`, and `designStructures.ts`, `designSigns.ts` and
   the collision of the pit wall ask the course (`gate`, `kit`), never the world. The texture key of a title board names its gate.
+- **Stand** there chooses the grandstand across from the boxes, `looks.stand`. A track without a design has one only if the author chose it. The land below a chosen
+  one is level with the road (`standArea` in `terrain.ts`), because hills begin right beside a road. Where another leg of the road is too close there is none.
 - A drawing without a design has the gates and pit buildings of Grand Prix (`bareCourse`), the latter only on pits of the author. They are the `facilities` of the
   terrain sites. `course` stays empty there, so strips, rails and land are those of a bare road. An opened track keeps its own start and pits until it has a design.
 - The start line of the export reaches over the boxes and the lane beside it. AC only counts a lap that crosses it between its two ends.
@@ -277,6 +279,8 @@ A drag with Select draws a rectangle in both views, so in the plan the ground mo
   and trees around the brush. Its railways are not among them.
 - `objects/requests.ts` has one stroke on its way at a time: a newer preview replaces a waiting one, and a finished stroke is always answered. Its plants stay in view as a
   preview until the author's objects are drawn with them. Undo before the answer takes the stroke back. `objects/useGroupBrush.ts` adds the answer to the layout as it is by then.
+- The grandstand is taken up and deleted like a house. That sets `looks.noStand` instead of a place in `cleared`, because the grandstand moves with the road and
+  would come back. Another choice under **Stand** brings a new one.
 - Rails, lamps, gates and pits follow the road and cannot be clicked. What floats, leans or stands over the road can only be deleted.
 - A house of another design than the chosen one gets panes that shine by themselves in AC, since the rooms behind windows belong to the design.
 

@@ -15,7 +15,7 @@ import type {ObjectJob,PaintJob,StrewnObjects,TerrainJob,TerrainMesh,TerrainResu
 import {guestKey,type Guest} from "../../studio/objects/glbModel";
 import {fetchGuests} from "../../studio/objects/modelStore";
 import type {Picked} from "../../studio/objects/generated";
-import type {Layout} from "../../studio/layout";
+import type {Gone} from "../../studio/objects/generated";
 import {studioPicker} from "./studioPicker";
 import {settled,type ModelRef,type Objects} from "../../studio/objects/objects";
 import {studioObjects,type OwnObjects} from "./studioObjects";
@@ -311,7 +311,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     busy=true;
   }
   /** The author's objects, as the view was last asked to show them. placed: hears which of them are hidden. */
-  type Furnish={objects:Objects|undefined;cleared:Layout["cleared"];placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void;floor?:Floor};
+  type Furnish={objects:Objects|undefined;gone:Gone|undefined;placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void;floor?:Floor};
   let sentFloor:Floor|undefined;
   let wanted:Furnish|null=null, asked=0, answered=0, stale=false;
   const lent=new Map<string,Guest>();
@@ -328,11 +328,11 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   async function furnish() {
     if (asked!==answered || !wanted) { stale=true; return; }
     stale=false;
-    const {objects,cleared,floor}=wanted, turn=++asked;
+    const {objects,gone,floor}=wanted, turn=++asked;
     canvas.dataset.objects="pending";
     const fresh=await lend(objects?.models);
     if (closed) return;
-    worker.postMessage({objects,cleared,guests:fresh,turn,floor:floor===sentFloor ? undefined : floor} satisfies ObjectJob);
+    worker.postMessage({objects,gone,guests:fresh,turn,floor:floor===sentFloor ? undefined : floor} satisfies ObjectJob);
     sentFloor=floor;
   }
   let closed=false;
@@ -577,9 +577,9 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       const off=last?.design?.hidden;
       return now ? [...now.ids].filter((_,i)=>!off?.includes(now!.layers[i]!) && inside({x:now!.poses[5*i],y:now!.poses[5*i+2]})) : [];
     },
-    objects(objects:Objects|undefined,cleared:Layout["cleared"],placed:Furnish["placed"],floor?:Floor) {
-      if (wanted?.objects===objects && wanted?.cleared===cleared && wanted?.floor===floor || !wanted && !objects && !cleared) { if (wanted) wanted.placed=placed; else wanted={objects,cleared,placed,floor}; return; }
-      wanted={objects,cleared,placed,floor};
+    objects(objects:Objects|undefined,gone:Gone|undefined,placed:Furnish["placed"],floor?:Floor) {
+      if (wanted?.objects===objects && wanted?.gone===gone && wanted?.floor===floor || !wanted && !objects && !gone) { if (wanted) wanted.placed=placed; else wanted={objects,gone,placed,floor}; return; }
+      wanted={objects,gone,placed,floor};
       void furnish();
     },
     strew(stroke:Stroke,keep:boolean) { return strokes.ask(stroke,keep); },

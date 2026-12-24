@@ -1,5 +1,5 @@
 import {dimensions,worlds} from "../designCatalog";
-import {BAY,besidePit,pitAt,pitSide,roadAt,type Course,type Frame,type Span} from "./designCourse";
+import {BAY,besidePit,pitAt,pitSide,roadAt,standSite,type Course,type Frame,type Span} from "./designCourse";
 import {gateSites,streetSpan} from "./designSigns";
 import rules from "./songRules.json";
 import type {FastDesign} from "./fastDesign";
@@ -63,19 +63,17 @@ function garages({guide,pit,kit}:Course,place:Put) {
 /** Check the whole seating block against the terrain and any adjacent leg before reserving it. */
 function stand(course:Course,bank:ModelSizes,ground:ReturnType<typeof terrainSampler>,sites:TerrainSites,put:Put) {
   const {stand:key}=course;
-  if (!course.pit || !course.kit || !key) return;
-  const across=pitSide(course.pit) ? 1 : -1,f=pitAt(course.guide,course.pit,course.pit.centre),[w,,d]=bank[key].size;
-  const out=-across*(f.half+5+d/2);
+  if (!course.pit || !key) return;
+  const [w,,d]=bank[key].size,site=standSite(course,sites.nearest,[w,d]);
+  if (!site) return;
   let low=Infinity,high=-Infinity;
-  for (let j=-4;j<=4;j++) for (const dz of [-d/2,0,d/2]) {
-    const p=f.at(out+dz),x=p.x+j*w/8*f.forward[0],z=p.z+j*w/8*f.forward[2];
+  for (const {x,z,h} of site.samples) {
     const y=ground(x,z);
-    if (y===null || sites.nearest(x,z).d<3) return;
-    const rise=y-p.h-j*w/8*f.forward[1];
-    low=Math.min(low,rise); high=Math.max(high,rise);
+    if (y===null) return;
+    low=Math.min(low,y-h); high=Math.max(high,y-h);
   }
   if (high-low>Math.max(3,-bank[key].bottom)) return;
-  put(key,f,{along:true,reverse:across>0,out,height:high});
+  put(key,site.f,{along:true,reverse:site.reverse,out:site.out,height:high});
 }
 
 function gates(course:Course,put:Put) {

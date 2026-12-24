@@ -6,9 +6,10 @@ import type {Page} from "@playwright/test";
 import {button, centre, dragMouse, expect, openSettings, startDriving, test} from "./fixtures";
 import {worlds} from "../src/designCatalog";
 import {designKey,SONG_DESIGNS} from "../src/musicSettings";
-import type {Layout} from "../src/studio/layout";
+import {add,blank,type Layout} from "../src/studio/layout";
 import {STORAGE_KEY} from "../src/studio/project";
-import {worldDefaults} from "../src/studio/landscape";
+import {DEFAULT_TERRAIN,worldDefaults} from "../src/studio/landscape";
+import {joinedPit} from "../src/studio/startPit";
 
 /** The right panel, which holds everything about the selection. */
 const side = (page: Page) => page.getByRole("complementary",{name:"Selection",exact:true});
@@ -2447,6 +2448,50 @@ test("the exports hold the author's objects once each with every place, and wall
   await button(page,/Blender/).click();
   await button(page,"Download GLB").click();
   await expect(page.getByText(/no longer has Old barn/)).toBeVisible();
+});
+
+test("the grandstand has a style in Start & pit, and is moved and deleted like a house",async ({page})=>{
+  await open(page);
+  const plan = {...joinedPit({...add(blank(),[{x:0,y:0},{x:600,y:0}]),grid:{slots:6,gap:16}},"right"),terrain:{...DEFAULT_TERRAIN,form:"flat"}};
+  await page.getByTestId("studio-file").setInputFiles({name:"a.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await button(page,"2D").click();
+  const canvas = preview(page), group = objectsPanel(page), stand = page.getByRole("region",{name:"Start & pit style"}).getByRole("combobox",{name:"Stand"});
+  const count = async () => Number(await canvas.getAttribute("data-instances"));
+  await expect(canvas).toHaveAttribute("data-terrain","ready",{timeout:20000});
+  await expect(stand.locator("option:checked")).toHaveText("Default (None)");
+  const before = await count();
+  await stand.selectOption("Alpine");
+  await expect.poll(count).toBe(before+1);
+  await page.keyboard.press("v");
+  /** Click over the land until the grandstand is chosen. Nothing else on it can be. */
+  const find = async () => {
+    const box = (await canvas.boundingBox())!;
+    for (let j=0;j<24;j++) for (let i=0;i<16;i++) {
+      const x = box.x+box.width*(.15+.7*i/15), y = box.y+box.height*(.3+.4*j/23);
+      await page.mouse.click(x,y);
+      if ((await group.innerText()).includes("1 object selected")) return {x,y};
+    }
+    throw new Error("The grandstand was not hit");
+  };
+  const at = await find();
+  await page.keyboard.press("t");
+  await dragMouse(page,at,{x:at.x+40,y:at.y-60});
+  await expect.poll(async()=>(await saved(page)).objects?.rows.length).toBe(1);
+  expect((await saved(page)).looks).toEqual({stand:"alpine",noStand:true});
+  await expect(stand.locator("option:checked")).toHaveText("None");
+  await expect.poll(count).toBe(before);
+  await page.keyboard.press("Control+z");
+  expect((await saved(page)).objects).toBeUndefined();
+  await expect.poll(count).toBe(before+1);
+  await page.keyboard.press("v");
+  await find();
+  await page.keyboard.press("Delete");
+  await expect.poll(count).toBe(before);
+  // Another choice brings one back.
+  await stand.selectOption("Grand Prix");
+  await expect.poll(count).toBe(before+1);
+  expect((await saved(page)).looks).toEqual({stand:"grandprix"});
 });
 
 test("a layout file keeps the cleared places of its Fast Design, and opens above four megabytes",async ({page})=>{

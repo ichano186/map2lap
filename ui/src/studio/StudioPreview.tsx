@@ -1,4 +1,4 @@
-import {useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type PointerEvent, type ReactNode, type Ref, type RefObject} from "react";
+import {useEffect, useEffectEvent, useImperativeHandle, useMemo, useRef, useState, type PointerEvent, type ReactNode, type Ref, type RefObject} from "react";
 import {flushSync} from "react-dom";
 import {studioPreview, type ProjectedHeights} from "../editor/scene/studioPreview";
 import {distance, sectionAt, type Vec} from "./curves";
@@ -113,7 +113,8 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   const [screen,setScreen] = useState<ProjectedHeights|null>(null);
   const {surface,section,road,elevation,heightScale,showHeights,showGrid,terrain,showTerrain,strips,tool} = model;
   useImperativeHandle(heights,()=>p=>scene.current?.landHeight(p) ?? null,[]);
-  const {fastDesign:design,sculpt,paving,cleared}=model.plan,memoryGb=model.controls.memoryGb;
+  const {fastDesign:design,sculpt,paving,cleared}=model.plan,memoryGb=model.controls.memoryGb,noStand=model.plan.looks?.noStand;
+  const gone=useMemo(()=>cleared || noStand ? {cleared,noStand} : undefined,[cleared,noStand]);
   const inPlan = !!planCamera, {objects} = model, own = objects.shown;
   useCameraKeys(model.active && !inPlan,(held,seconds)=>scene.current?.fly(held,seconds));
   const cursor = model.location ?? model.pointStation;
@@ -145,14 +146,14 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   const painted=model.plan.ground;
   useEffect(()=>{ scene.current?.paint(painted ?? []); },[track,painted]);
   const placed=useEffectEvent(objects.placed);
-  useEffect(()=>{ scene.current?.objects(own,cleared,(hidden,missing,landscape)=>placed(hidden,missing,landscape)); },[track,own,cleared]);
+  useEffect(()=>{ scene.current?.objects(own,gone,(hidden,missing,landscape)=>placed(hidden,missing,landscape)); },[track,own,gone]);
   useEffect(()=>{ scene.current?.outline(objects.selected,objects.doomed); },[track,objects.selected,objects.doomed]);
   useEffect(()=>{ scene.current?.landed(showTerrain); },[track,showTerrain]);
   useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);
   useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid,track]);
   const {plan}=model, {nodes,levels,closed,fastDesign,looks}=plan;
-  // Finished geometry moves with the road's own shape, a landform, and what a design cuts into the land. Its density or variation does not.
-  const cuts=!!fastDesign?.roadside && [fastDesign.world,looks?.gate,looks?.pit,...["pits","gates","tunnels"].filter(l=>fastDesign.hidden?.includes(l as DesignLayer))].join();
+  // Finished geometry moves with the road's own shape, a landform, and what a design or a grandstand cuts into the land. Its density or variation does not.
+  const cuts=!fastDesign ? looks?.stand : fastDesign.roadside && [fastDesign.world,looks?.gate,looks?.pit,looks?.stand,...["pits","gates","tunnels"].filter(l=>fastDesign.hidden?.includes(l as DesignLayer))].join();
   const follow=useEffectEvent(()=>{ if (track) scene.current?.follow({plan,road,elevation}); });
   const dressed=!!design || !!own || tool==="group";
   useEffect(()=>{ follow(); },[track,nodes,levels,closed,surface,plan.terrain,cuts]);
