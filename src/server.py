@@ -34,16 +34,19 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from app import buildoptions, drivername, named, personalbest
+from app import buildoptions, drivername, named, personalbest, startpage
 
+PORT = 8800
 if __name__ == "__main__":      # (before the engine loads: the python.exe left waiting stays small)
     named.restart_as("server")
+    # An update brings the code alone. Without its assets the imports below would fail.
+    page_opened = startpage.run(port=PORT, browser="--no-browser" not in sys.argv)
 
 import generator  # noqa: E402
 import numpy as np  # noqa: E402
 import plancache  # noqa: E402  (the engine's: generator put it on the path)
 
-from app import (acplugin, ailanejobs, builtroad, csp, debugapp, feedback, mapcache, materiallibrary, objectlibrary, modeldata, mytracks, railbridges, roadbend, roadnet, roadregion, roadseparation, settings, sidewalkcuts, system, trackband, trackcode, trackcopy, trackedits, trackheights, trackkerbs, tracknative, trackstitch, tracksource, tracksurfaces,  # noqa: E402
+from app import (acplugin, ailanejobs, assetloader, assetsync, builtroad, csp, debugapp, feedback, mapcache, materiallibrary, objectlibrary, modeldata, mytracks, railbridges, roadbend, roadnet, roadregion, roadseparation, settings, sidewalkcuts, system, trackband, trackcode, trackcopy, trackedits, trackheights, trackkerbs, tracknative, trackstitch, tracksource, tracksurfaces,  # noqa: E402
                  trackdetail, trackinspect, trackpaint, trackview, updater, version, weather)
 from app.paths import ROOT, SRC  # noqa: E402
 from track import songpresets  # noqa: E402
@@ -54,7 +57,6 @@ from server_library import LibraryHandlers, MATERIAL_UPLOADS  # noqa: E402
 from server_roadtools import RoadToolHandlers  # noqa: E402
 from track import ailinestate, dnfparking, fastlane, kn5, obj_to_kn5, route_race  # noqa: E402
 
-PORT = 8800
 job = {"state": "idle", "log": [], "result": None, "error": None,     # state: idle running stopping stopped done error
        "progress": None, "started": None, "ended": None}              # progress: generator.PHASES {phase, done, total}
 running = {"proc": None, "clearing": False}     # clearing: the map data cache is being cleared (no build)
@@ -95,6 +97,7 @@ STITCH_PATH = re.compile(r"/api/editor/([^/]+)/stitch/way")
 LOCAL_HOSTS = ("127.0.0.1", "localhost")
 TITLE_MAX = 80                  # (a track's name as Save in the Editor takes it: longer ones are cut)
 WEB = os.path.join(SRC, "web")      # the page as built from ui/ (bun run build)
+STUDIO = os.path.join(ROOT, "assets", "studio")     # Track Studio's models and pictures (bun run build)
 WEB_TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
              ".css": "text/css; charset=utf-8", ".png": "image/png", ".svg": "image/svg+xml"}
 
@@ -305,6 +308,10 @@ def start_music_build(song_id, kind="route", setting=None, mixed_lanes=False, pr
         return 400, {"error": "Mixed lanes must be true or false"}
     if not isinstance(generate_ai_line, bool):
         return 400, {"error": "AI line must be true or false"}
+    try:
+        assetsync.need("songs")
+    except assetsync.NotReady as error:
+        return 409, {"error": str(error)}
     song = next((entry for entry in musicsource.songs() if entry["id"] == song_id), None)
     if song is None:
         return 404, {"error": "Song not found"}
@@ -889,11 +896,15 @@ def _launch_remote(ac, ticket, still_open=lambda: None):
         try:
             with trackcopy.alone():
                 if ticket.get("source") != "kunos":
+                    if Path(ac, "content/tracks", ticket["track"], musictrack.MARKER).is_file():
+                        assetsync.need("songs")
                     weather.install_track(ac / "content/tracks" / ticket["track"], conditions, effects=effects)
                     musictrack.prepare_playback(ac / "content/tracks" / ticket["track"], ac=ac)
                 weather.install_controller(ac)
         except trackcopy.Busy:
             raise multiplayer.Refused("Wait for the Editor save before starting this race.") from None
+        except assetsync.NotReady as error:
+            raise multiplayer.Refused(str(error)) from None
         still_open()
         try:
             acplugin.install(ac)  # its green clock times the server's Map2Lap route as offline
@@ -1513,6 +1524,12 @@ def play(name, clock=None, weather_options=None, car=None, *, session=None, laps
             ai = _race_ai(ai, track_dir, installed, limit=options["max_opponents"] if stock else None)
         except ValueError as error:
             return 400, {"error": str(error)}
+    music_stage = bool(music_live) or (not stock and Path(track_dir, musictrack.MARKER).is_file())
+    if music_stage:
+        try:
+            assetsync.need("songs")         # (Play renews the song's scripts and sky)
+        except assetsync.NotReady as error:
+            return 409, {"error": str(error)}
     with lock:
         if error := _play_blocker():
             return 409, {"error": error}
@@ -1547,7 +1564,6 @@ def play(name, clock=None, weather_options=None, car=None, *, session=None, laps
     ini.set("RACE", "CARS", "1")
     ini.remove_option("RACE", "__CM_CUSTOM_MODE")
     ini.remove_section("MAP2LAP_TRAFFIC")
-    music_stage = bool(music_live) or (not stock and Path(track_dir, musictrack.MARKER).is_file())
     ini.remove_section("MAP2LAP_AUDIO")
     if music_stage:
         if music_off and not music_live:
@@ -1709,10 +1725,12 @@ def install_update():
 
 
 def _install(rel):
+    assetloader.pause()             # (one download at a time: its finished pieces count for the update)
     try:
         updater.download(rel)
     except Exception as e:
         updater.state.update(state="error", error=str(e))
+        assetloader.start()
         return
     updater.state["state"] = "restarting"
     time.sleep(2)                   # (the page's next poll sees "restarting")
@@ -2395,6 +2413,19 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                              **(rel or {})})
         elif self.path == "/api/update/progress":
             self._send(200, updater.state)
+        elif self.path == "/api/update/size":       # (what "Install" would load, in bytes)
+            self._send(200, updater.size(version.latest()))
+        elif urlsplit(self.path).path == "/api/assets":     # (song designs, library and Track Studio follow while Map2Lap is in use)
+            wanted = parse_qs(urlsplit(self.path).query).get("want", [""])[0]
+            if wanted in assetsync.GROUPS and not assetsync.ready(wanted):
+                assetsync.hurry[:] = [wanted]
+            self._send(200, assetloader.view())
+        elif self.path.startswith("/studio/"):      # (Track Studio's models and pictures: assets, not part of the page)
+            file = web_file(self.path[len("/studio"):], STUDIO) if assetsync.ready("studio") else None
+            if file is None:
+                return self._send(404 if assetsync.ready("studio") else 503, {"error": "Track Studio's models are not there"})
+            with open(file, "rb") as f:
+                self._send(200, f.read(), "application/octet-stream")
         elif self.path == "/api/cache":             # (counts every file: ~2 s for 170,000)
             size, files = mapcache.usage()
             self._send(200, {"bytes": size, "files": files})
@@ -2891,8 +2922,9 @@ if __name__ == "__main__":
     except OSError:
         pass
     print(f"Map2Lap: http://localhost:{PORT}  (stop with Ctrl+C)", flush=True)
-    if "--no-browser" not in os.sys.argv:
+    if "--no-browser" not in sys.argv and not page_opened:
         webbrowser.open(f"http://localhost:{PORT}")
+    assetloader.start()
     try:
         srv.serve_forever()
     finally:

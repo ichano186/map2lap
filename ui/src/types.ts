@@ -129,6 +129,12 @@ export interface Settings {
   version: string;
 }
 
+/** The parts of Map2Lap that load after its start (GET /api/assets). */
+export interface AssetGroups {
+  groups: Record<"songs" | "library" | "studio", {title: string; ready: boolean; percent: number}>;
+  error: string | null;
+}
+
 export interface Release {
   newer: boolean;
   can_install: boolean;

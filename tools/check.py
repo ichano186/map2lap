@@ -155,12 +155,19 @@ def run_child(name):
           flush=True)
 
 
+def clean_env(env=None):
+    """The environment without Git's own variables. In a commit hook GIT_DIR and GIT_INDEX_FILE name the real repository, and a
+    test that makes a repository of its own in a temporary folder would commit into it. Pure."""
+    return {k: v for k, v in (os.environ if env is None else env).items() if not k.startswith("GIT_")}
+
+
 def run_file(name):
     """One test file in its own process -> (name, {"run", "bad", "detail"} or None when it crashed, output tail, s)."""
     t0 = time.perf_counter()
     try:
         p = subprocess.run([sys.executable, os.path.abspath(__file__), "--child", name], capture_output=True,
-                           text=True, encoding="utf-8", errors="replace", timeout=FILE_TIMEOUT_S, cwd=TESTS)
+                           text=True, encoding="utf-8", errors="replace", timeout=FILE_TIMEOUT_S, cwd=TESTS,
+                           env=clean_env())
         out = p.stdout + p.stderr
     except subprocess.TimeoutExpired:
         return name, None, f"timed out after {FILE_TIMEOUT_S} s", time.perf_counter() - t0

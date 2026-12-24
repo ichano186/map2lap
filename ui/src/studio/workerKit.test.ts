@@ -2,14 +2,17 @@ import {test, expect} from "bun:test";
 import {workerKit} from "./workerKit";
 
 test("the two offline workers share identical full model data and slice just the requested image",async ()=>{
-  const kit={models:{hut:{parts:[{name:"wood"}]}},sheets:{wood:[0,3],glass:[3,5]}};
-  const models=new Blob([Bun.gzipSync(Buffer.from(JSON.stringify(kit)))]);
+  const pack=(part:object)=>new Blob([Bun.gzipSync(Buffer.from(JSON.stringify(part)))]);
+  const models=[pack({models:{hut:{parts:[{name:"wood"}]}}}),pack({models:{barn:{parts:[]}},effects:{assets:{a:"1"}}})];
+  const texts=new Blob([JSON.stringify({version:"1",effects:{assets:{b:"2"},worlds:{}}})]);
   const textures=new Blob([Uint8Array.of(2,3,7,9,10)]);
   for (let i=0;i<2;i++) {
-    const read=workerKit<{sheets:Record<string,Blob>;models:typeof kit.models}>();
-    read({models,textures});
+    const read=workerKit<{sheets:Record<string,Blob>;models:object;effects:object;version:string}>();
+    read({models,texts,textures,sheets:{wood:[0,3],glass:[3,5]}});
     const result=await read();
-    expect(result.models).toEqual(kit.models);
+    expect(result.models).toEqual({hut:{parts:[{name:"wood"}]},barn:{parts:[]}});
+    expect(result.effects).toEqual({assets:{a:"1",b:"2"},worlds:{}});
+    expect(result.version).toBe("1");
     expect(result.sheets.wood.type).toBe("image/webp");
     expect(new Uint8Array(await result.sheets.glass.arrayBuffer())).toEqual(Uint8Array.of(9,10));
   }

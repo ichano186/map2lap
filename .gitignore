@@ -40,8 +40,8 @@ assets/music/songs/Jupiter/*
 # The Editor's shipped object and texture library (too large for git; tools/make_release.py packs it, an update replaces it)
 assets/library/
 
-# Track Studio's model and texture packs (bun run build makes them; every design change makes new ones of up to 64 MB.
-# tools/make_release.py packs them)
+# Track Studio's models and pictures (bun run build makes them; tools/make_assets.py packs them)
+assets/studio/
 src/web/studio-*.bin
 
 # Single preview images in the project folder
@@ -49,6 +49,11 @@ src/web/studio-*.bin
 
 # A downloaded update on its way in (src/app/updater.py, "Start Map2Lap.bat")
 update/
+
+# Assets on their way in, packs a user put beside Map2Lap, and the note of what is installed (src/app/assetsync.py)
+/assets-new/
+/assets-*.pack
+/src/assets.installed*
 
 # The Rust module's build folder (tools/build_native.py)
 native/earthfast/target/

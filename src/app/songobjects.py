@@ -10,7 +10,7 @@ import re
 import numpy as np
 from PIL import Image
 
-from app import builtinobjects, modeldata, objectlibrary, paths, version
+from app import assetsync, builtinobjects, modeldata, objectlibrary, paths, version
 from track import songdesign
 
 MUSIC = Path(paths.ROOT, "assets/music")
@@ -563,5 +563,7 @@ def entries():
 
 @lru_cache(maxsize=16)
 def original(ident):
-    """Render a known immutable selector, never a path from the request. The last ones are kept: a model is placed again and again."""
+    """Render a known immutable selector, never a path from the request. The last ones are kept: a model is placed again and again.
+    ValueError while the song designs still load."""
+    assetsync.need("songs")
     return _render(*_catalogue()[ident][1])

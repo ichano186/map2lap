@@ -3,7 +3,7 @@ import {mkdirSync,readdirSync,readFileSync,renameSync,writeFileSync} from "node:
 import {join} from "node:path";
 import {designKey, SONG_DESIGNS} from "../src/musicSettings";
 import {COVERS,type Ground} from "../src/studio/landscape";
-import type {PackedGround} from "../src/studio/offline";
+import {splitKit,type Catalogue,type GroundNames} from "./studioPacks";
 import {worldModels} from "../src/studio/sceneryCatalog";
 import {groundTile} from "../src/studio/terrainPalette";
 
@@ -40,31 +40,21 @@ async function exported(keys:string[]):Promise<string> {
   return text;
 }
 
-/** Bake the shared Song kits once. Keep their compressed data outside the page scripts. */
+/** Bake the shared Song kits once, as files that an update can load one by one. The page paints with the grounds as well, so the index
+ * names their pictures and it never unpacks the catalogue. */
 async function scenery() {
-  const catalog=JSON.parse(await exported([...new Set(SONG_DESIGNS.flatMap(label=>[...worldModels(designKey(label))]))]));
-  // Random access to the original WebP sheets. Blob slices keep unused worlds compressed
-  // and avoid a second base64 copy of every image in each offline worker.
-  const images:Uint8Array<ArrayBuffer>[]=[];
-  let offset=0;
-  for (const [name,base64] of Object.entries<string>(catalog.sheets)) {
-    const data=Buffer.from(base64,"base64");
-    images.push(data);
-    catalog.sheets[name]=[offset,offset+data.length];
-    offset+=data.length;
-  }
-  const models=new Blob([Bun.gzipSync(Buffer.from(JSON.stringify(catalog)),{level:6})]);
-  // The page paints with the grounds as well, and cuts them out of the textures without unpacking the catalogue.
-  const grounds=Object.fromEntries(COVERS.map((ground):[Ground,PackedGround]=>{
-    const {tile}=groundTile(catalog.ground,ground)!;
-    return [ground,{colour:catalog.sheets[tile.texture],normal:tile.normal && catalog.sheets[tile.normal],repeat:[tile.metres,tile.along ?? tile.metres]}];
+  const worlds=Object.fromEntries(SONG_DESIGNS.map(label=>[designKey(label),worldModels(designKey(label))]));
+  const catalog:Catalogue=JSON.parse(await exported([...new Set(Object.values(worlds).flatMap(keys=>[...keys]))]));
+  const grounds=Object.fromEntries(COVERS.map((ground):[Ground,GroundNames]=>{
+    const {tile}=groundTile(catalog.ground as Parameters<typeof groundTile>[0],ground)!;
+    return [ground,{colour:tile.texture,normal:tile.normal,repeat:[tile.metres,tile.along ?? tile.metres]}];
   }));
-  return {models,textures:new Blob(images),grounds:new Blob([JSON.stringify(grounds)])};
+  return splitKit(catalog,worlds,grounds);
 }
 
-let pack:ReturnType<typeof scenery>|undefined;
+let kit:ReturnType<typeof scenery>|undefined;
 export function studioKit() {
-  return pack ??= scenery();
+  return kit ??= scenery();
 }
 
 export type StudioWorker="terrain"|"export"|"helper";

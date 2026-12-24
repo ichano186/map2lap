@@ -4,6 +4,7 @@ import {join} from "node:path";
 import {studioKit, studioWorker} from "./tools/studioWorker";
 
 const OUT = join(import.meta.dir, "..", "src", "web");
+const STUDIO = join(import.meta.dir, "..", "assets", "studio");
 
 // The lazy Track Studio bundle can edit and export even after going offline.
 const [terrain,exporter,helper,kit] = await Promise.all([
@@ -14,19 +15,11 @@ if (!helper.success) throw new AggregateError(helper.logs,"Could not build the S
 if (!terrain.success) throw new AggregateError(terrain.logs,"Could not build the Studio terrain worker");
 
 rmSync(OUT, {recursive: true, force: true});
-// GitHub refuses files over 100 MiB. The page joins the parts again (src/studio/offline.ts).
-const PART=64*2**20;
-async function saveKit(kind:string,kit:Blob) {
-  const names:string[]=[];
-  for (let at=0;at<kit.size;at+=PART) {
-    const part=kit.slice(at,at+PART);
-    const name="studio-"+kind+"-"+Bun.hash(await part.arrayBuffer()).toString(36)+".bin";
-    await Bun.write(join(OUT,name),part);
-    names.push("/"+name);
-  }
-  return names;
-}
-const sources={models:await saveKit("models",kit.models),textures:await saveKit("textures",kit.textures),grounds:await saveKit("grounds",kit.grounds)};
+// The models and pictures are assets, not part of the page: named by content, so an update loads only what changed. Emptied first,
+// since a file of an older build would get into a pack (tools/make_assets.py).
+rmSync(STUDIO, {recursive: true, force: true});
+for (const [name, data] of kit.files) await Bun.write(join(STUDIO, name), data);
+await Bun.write(join(OUT, kit.texts.name), kit.texts.data);
 const built = await Bun.build({
   entrypoints: [join(import.meta.dir, "index.html"), join(import.meta.dir, "src/editor/tools/scatter.worker.ts"),
                join(import.meta.dir, "src/editor/scene/geometry.worker.ts")],
@@ -34,7 +27,7 @@ const built = await Bun.build({
   minify: true,
   splitting: true,              // (the 3D view with three.js in a part of its own: loaded on the Editor tab's first visit)
   define: {"process.env.NODE_ENV": JSON.stringify("production"),
-    STUDIO_PACKS: JSON.stringify(sources),
+    STUDIO_PACKS: JSON.stringify(kit.sources),
     STUDIO_EXPORT_WORKER: JSON.stringify(await exporter.outputs[0].text()),
     STUDIO_HELPER_WORKER: JSON.stringify(await helper.outputs[0].text()),
     STUDIO_TERRAIN_WORKER: JSON.stringify(await terrain.outputs[0].text())},

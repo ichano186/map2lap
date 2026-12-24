@@ -43,9 +43,9 @@ _latest = {}
 
 
 def latest(fresh=False):
-    """The newest release on GitHub: {"version", "url", "archive"}, or None (offline, no release yet, the repo
+    """The newest release on GitHub: {"version", "url", "archive", "assets"}, or None (offline, no release yet, the repo
     private: GitHub answers 404 without a login). archive: this system's download (archive_name) {"name", "url",
-    "size", "digest"} for updater, None when the release has none. Asked once per run, again with fresh (Settings →
+    "size", "digest"} for updater, assets: the same for its list of assets (assets.json), None when the release has none. Asked once per run, again with fresh (Settings →
     "Check for updates")."""
     if fresh or "got" not in _latest:
         import json
@@ -56,11 +56,10 @@ def latest(fresh=False):
             with urllib.request.urlopen(req, timeout=5) as r:
                 rel = json.load(r)
             v = str(rel.get("tag_name") or "").lstrip("vV")
-            a = next((a for a in rel.get("assets") or () if a.get("name") == archive_name(v)), None)
-            a = a and {"name": a["name"], "url": a["browser_download_url"], "size": a["size"],
-                       "digest": a.get("digest")}
-            _latest["got"] = ({"version": v, "url": rel.get("html_url") or REPO_URL, "archive": a}
-                              if key(v) > (0,) else None)
+            files = {a.get("name"): {"name": a["name"], "url": a["browser_download_url"], "size": a["size"],
+                                     "digest": a.get("digest")} for a in rel.get("assets") or ()}
+            _latest["got"] = ({"version": v, "url": rel.get("html_url") or REPO_URL, "archive": files.get(archive_name(v)),
+                               "assets": files.get("assets.json")} if key(v) > (0,) else None)
         except Exception:
             _latest["got"] = None
     return _latest["got"]

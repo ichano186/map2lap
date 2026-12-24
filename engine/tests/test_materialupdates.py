@@ -77,29 +77,27 @@ class MaterialUpdatesTest(unittest.TestCase):
                 self.assertEqual(["assets/library/materials/b/preview.png", "assets/library/objects/a/asset.json",
                                   "assets/library/objects/a/original/model.glb"], sorted(rel for _path, rel in make_release.library()))
 
-    def test_the_studio_packs_the_page_names_go_into_the_release_and_a_missing_one_stops_it(self):
+    def test_the_studio_files_the_page_names_are_assets_and_a_missing_one_stops(self):
         with tempfile.TemporaryDirectory() as temporary, mock.patch.object(make_release, "HERE", temporary):
-            web = Path(temporary, "src/web")
+            web, studio = Path(temporary, "src/web"), Path(temporary, "assets/studio")
             web.mkdir(parents=True)
-            with self.assertRaisesRegex(SystemExit, "bun run build"):       # (a page that names no packs)
+            studio.mkdir(parents=True)
+            with self.assertRaisesRegex(SystemExit, "bun run build"):       # (a page that names no files)
                 make_release.studio_packs()
-            (web / "chunk-a.js").write_text('x={models:["/studio-models-1a.bin","/studio-models-2b.bin"],'
-                                            'textures:["/studio-textures-3c.bin"],grounds:["/studio-grounds-4d.bin"]},'
-                                            'y={models:["/studio-models.bin"]}', encoding="utf-8")
-            for name in ("studio-models-1a.bin", "studio-models-2b.bin", "studio-models-0old.bin", "studio-grounds-0old.bin"):
-                (web / name).write_bytes(b"pack")
-            with self.assertRaisesRegex(SystemExit, "studio-textures-3c.bin"):
+            page = 'x={models:["world-alpine-1a.bin","world-space-2b.bin","shared-3c.bin","parts-4d.bin"],index:"index-5e.json",texts:"studio-texts-6f.json"}'
+            (web / "chunk-a.js").write_text(page, encoding="utf-8")
+            for name in ("world-alpine-1a.bin", "world-space-2b.bin", "shared-3c.bin", "parts-4d.bin", "world-alpine-0old.bin", "picture-0old.webp"):
+                (studio / name).write_bytes(b"pack")
+            with self.assertRaisesRegex(SystemExit, "index-5e.json"):
                 make_release.studio_packs()
-            (web / "studio-textures-3c.bin").write_bytes(b"pack")
-            with self.assertRaisesRegex(SystemExit, "studio-grounds-4d.bin"):
+            (studio / "index-5e.json").write_text('{"sheets":{"wood":"picture-7g.webp","plank":"picture-7g.webp"}}', encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "picture-7g.webp"):
                 make_release.studio_packs()
-            (web / "studio-grounds-4d.bin").write_bytes(b"index")
-            self.assertEqual(["src/web/studio-grounds-4d.bin", "src/web/studio-models-1a.bin",
-                              "src/web/studio-models-2b.bin", "src/web/studio-textures-3c.bin"],
-                             [rel for _path, rel in make_release.studio_packs()])
-            (web / "chunk-a.js").write_text('x={models:["/studio-models-1a.bin"],textures:["/studio-textures-3c.bin"]}',
-                                            encoding="utf-8")
-            with self.assertRaisesRegex(SystemExit, "grounds"):
+            (studio / "picture-7g.webp").write_bytes(b"picture")
+            self.assertEqual(["assets/studio/index-5e.json", "assets/studio/parts-4d.bin", "assets/studio/picture-7g.webp", "assets/studio/shared-3c.bin",
+                              "assets/studio/world-alpine-1a.bin", "assets/studio/world-space-2b.bin"], [rel for _path, rel in make_release.studio_packs()])
+            (web / "chunk-a.js").write_text(page.replace('index:"index-5e.json",', ""), encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "index"):
                 make_release.studio_packs()
 
     def test_update_archives_with_a_library_are_refused_before_the_install_is_marked_ready(self):

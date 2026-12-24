@@ -98,7 +98,7 @@ line here (`engine/tests/test_tools.py`).
 | Build the shipped Shuffle audio player for Windows and Linux/Proton | `build_music_worker.py` |
 | Build the shipped native AC timing DLL and its hash receipt | `build_acplugin.py` |
 | Install or remove the native AC timing DLL with the game closed | `ac_plugin.py install\|remove [--ac <AC folder>]` |
-| Make a release, test its update | `make_release.py`, `test_update.py` |
+| Make a release, test its update | `make_assets.py` (the next pack of assets and their list), `make_release.py` (the archives), `test_update.py` |
 | Publish an installed track as a Map2Lap track (My tracks → Map2Lap): pack it, check it, upload after a yes | `publish_track.py <track> --id <id> [--title T --version N --description D] [--upload]` |
 | The fonts of sign names in other scripts (`engine/signfonts`) from the Noto fonts | `data/build_sign_fonts.py` (needs fontTools) |
 | The CC0 textures a clone lacks | `get_textures.py` |

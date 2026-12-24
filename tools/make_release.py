@@ -1,15 +1,16 @@
 """Build the release archives: dist/Map2Lap-<version>-win64.zip and dist/Map2Lap-<version>-linux-x64.tar.gz (one folder
 "Map2Lap" inside: a new version can be unpacked over an old one and keeps its map data cache and settings)
 
-Contents: Map2Lap's files (from git, without the developer tools and the other system's start files and Rust module),
-BeamNG.Earth (what its server reads at runtime), the CC0 textures (colour maps, and normal maps for the Alpine song
-design), the Editor's shipped object and texture library (assets/library: an update replaces it, the user's own imports
-in library/ stay), Track Studio's packs of the built page (src/web/studio-*.bin) and a Python of its own with the packages from requirements.txt. Users unpack it and double-click
-"Start Map2Lap.bat" (Windows) or Map2Lap.desktop (Linux, or run start.sh); nothing gets installed.
+Contents: Map2Lap's files (from git, without the assets, the developer tools and the other system's start files and Rust
+module) and a Python of its own with the packages from requirements.txt. The assets lie in packs beside the archives on
+GitHub: Map2Lap loads them by the committed list src/assets.json (tools/make_assets.py writes both, src/app/assetsync.py
+reads them). An archive with a folder assets/ would make the updater of 0.8.2 replace the user's. Users unpack it and
+double-click "Start Map2Lap.bat" (Windows) or Map2Lap.desktop (Linux, or run start.sh); nothing gets installed.
 
     .venv\\Scripts\\python.exe tools\\make_release.py [--win | --linux]
 
-Both are built on Windows. The Python has the same version as the one running this script: Windows python.org's
+The Windows archive is built on Windows, the Linux one on either. A machine that packs needs neither the textures nor the
+library nor Track Studio's files: a fresh clone does, where Git changed no line ending. The Python has the same version as the one running this script: Windows python.org's
 embeddable package (engine/earthfast.pyd is built for it), Linux python-build-standalone with the
 packages' manylinux wheels (earthfast.abi3.so needs any Python >= 3.10). The Linux archive is written by tarfile
 itself: the Windows folder can't hold its symlinks and execute bits.
@@ -32,7 +33,7 @@ import zipfile
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(HERE, "src"))
-from app import version  # noqa: E402
+from app import assetsync, version  # noqa: E402
 
 PY_VERSION = "%d.%d.%d" % sys.version_info[:3]
 PY_URL = f"https://www.python.org/ftp/python/{PY_VERSION}/python-{PY_VERSION}-embed-amd64.zip"
@@ -56,8 +57,10 @@ ONLY = {"win": ("Start Map2Lap.bat", "engine/earthfast.pyd", "src/bin/modelconve
         "linux": ("start.sh", "Map2Lap.desktop", "engine/earthfast.abi3.so", "src/bin/modelconvert-linux-x64")}
 EXECUTABLE = ("start.sh", "Map2Lap.desktop", "src/bin/modelconvert-linux-x64", "src/bin/weather-worker.exe",
               "src/bin/music-worker.exe")
+LARGEST = 200e6         # bytes: code and Python have 100 to 140 MB, so more means that something slipped in
 TEXTURES = os.path.join("assets", "textures")
 LIBRARY = os.path.join("assets", "library")
+STUDIO = os.path.join("assets", "studio")
 
 
 def _check_receipt(receipt, names, label, builder):
@@ -101,12 +104,52 @@ def release_asset(name):
 
 def files(system):
     """The project's files for system ("win", "linux"): tracked and new ones git doesn't ignore, without SKIP and
-    without the other system's ONLY."""
+    without the other system's ONLY. With those of assets/, which code() leaves out."""
     out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=HERE,
                          capture_output=True, check=True).stdout.decode("utf-8").split("\0")
     other = tuple(f for s, fs in ONLY.items() if s != system for f in fs)
     return sorted(f for f in set(out) if f and not f.startswith(SKIP) and f not in other
                   and release_asset(f) and os.path.isfile(os.path.join(HERE, f)))
+
+
+def code(system):
+    """What goes into the archive of system."""
+    return [f for f in files(system) if not f.startswith("assets/")]
+
+
+def check_assets():
+    """Stop unless the committed list of assets describes this folder and the page built here. What this machine does not have
+    (textures, library, Track Studio's files) is not compared."""
+    import make_assets
+    fix = "run tools/make_assets.py --write on the machine with all assets"
+    state = subprocess.run(["git", "status", "--porcelain", "--", assetsync.LIST], cwd=HERE, capture_output=True, text=True, check=True).stdout
+    path = Path(HERE, assetsync.LIST)
+    if state or not path.is_file():
+        raise SystemExit(f"{assetsync.LIST} is not there or not committed: {fix}, then commit it")
+    wanted = assetsync.read_list(path.read_bytes())
+    here = {f: Path(HERE, f) for system in ONLY for f in files(system) if f.startswith("assets/")}
+    for kind in (textures, library, studio_packs):
+        try:
+            here.update((rel, Path(p)) for p, rel in kind())
+        except SystemExit as note:
+            print(f"Not compared: {note}")
+    differ = [f"{p} ({why})" for p, why in make_assets.check(wanted, here)]
+    differ += [f"assets/studio/{n} (the page needs it)" for n in studio_names() if f"assets/studio/{n}" not in wanted["files"]]
+    if differ:
+        raise SystemExit(f"{assetsync.LIST} does not fit this folder: {fix}\n  " + "\n  ".join(differ[:20]))
+
+
+def check_archive(archive, names):
+    """Stop, without the archive, when it holds assets, lacks the list or is too large."""
+    size = os.path.getsize(archive)
+    lower = {n.strip("/").casefold() for n in names}
+    wrong = ("it holds assets/" if any(n == "map2lap/assets" or n.startswith("map2lap/assets/") for n in lower) else
+             "the list of assets is missing" if not {f"map2lap/{assetsync.LIST}", f"map2lap/{assetsync.DONE}"} <= lower else
+             f"it has {size/1e6:.0f} MB, more than {LARGEST/1e6:.0f} MB" if size > LARGEST else None)
+    if wrong:
+        os.remove(archive)
+        raise SystemExit(f"{os.path.basename(archive)} can't be published: {wrong}")
+    print(f"{archive}: {size/1e6:.0f} MB")
 
 
 def textures():
@@ -127,18 +170,27 @@ def library():
     return [(p, os.path.relpath(p, HERE).replace(os.sep, "/")) for p in paths if release_asset(p)]
 
 
+def studio_names():
+    """The names of Track Studio's files that the built page asks for: [name below assets/studio], without the pictures, which the index
+    names. The page's scripts hold them as {models:[...],index:"...",texts:"..."} (ui/tools/studioPacks.ts)."""
+    names = {name for script in Path(HERE, "src", "web").glob("*.js")
+             for name in re.findall(r"""["'`]((?:world-[a-z0-9_]+|shared|parts|index)-[a-z0-9]+\.(?:bin|json))["'`]""", script.read_text(encoding="utf-8"))}
+    lacking = [kind for kind in ("shared", "parts", "index") if not any(n.startswith(kind+"-") for n in names)]
+    if lacking:
+        raise SystemExit(f"The built page names no Track Studio files ({', '.join(lacking)}): run bun run build in ui/ first")
+    return sorted(names)
+
+
 def studio_packs():
-    """Track Studio packs referenced by the built page as (path, release path) pairs. Older builds' files stay out."""
-    web = Path(HERE, "src", "web")
-    names = {name for script in web.glob("*.js")
-             for name in re.findall(r"/(studio-[a-z]+-[a-z0-9]+\.bin)", script.read_text(encoding="utf-8"))}
-    # offline.ts waits for all three before opening Studio, including the small index into the ground pictures.
-    kinds = ("models", "textures", "grounds")
-    missing = sorted(name for name in names if not (web / name).is_file())
-    missing.extend(kind for kind in kinds if not any(name.startswith(f"studio-{kind}-") for name in names))
+    """Track Studio's files that the built page asks for, as (path, release path) pairs. Files of older builds stay out."""
+    folder = Path(HERE, STUDIO)
+    names = set(studio_names())
+    for index in [n for n in names if n.startswith("index-") and (folder / n).is_file()]:
+        names.update(json.loads((folder / index).read_text(encoding="utf-8"))["sheets"].values())
+    missing = sorted(name for name in names if not (folder / name).is_file())
     if missing:
-        raise SystemExit(f"Track Studio packs missing ({', '.join(missing)}): run bun run build in ui/ first")
-    return [(str(web / name), f"src/web/{name}") for name in sorted(names)]
+        raise SystemExit(f"Track Studio files missing ({', '.join(missing[:5])}): run bun run build in ui/ first")
+    return [(str(folder / name), f"assets/studio/{name}") for name in sorted(names)]
 
 
 def fetch(url, sha256=None):
@@ -185,24 +237,23 @@ def build_win():
     check_weather_worker()
     check_music_worker()
     check_acplugin()
+    check_assets()
     zname = f"Map2Lap-{version.VERSION}-win64"
     dst = os.path.join(DIST, NAME)
     shutil.rmtree(dst, ignore_errors=True)
-    fs = files("win")
+    fs = code("win")
     print(f"{zname}: {len(fs)} files", flush=True)
     for f in fs:
         os.makedirs(os.path.dirname(os.path.join(dst, f)) or dst, exist_ok=True)
         shutil.copy2(os.path.join(HERE, f), os.path.join(dst, f))
-    for p, rel in textures() + library() + studio_packs():
-        out = os.path.join(dst, rel)
-        os.makedirs(os.path.dirname(out), exist_ok=True)
-        shutil.copy2(p, out)
+    open(os.path.join(dst, assetsync.DONE), "wb").close()       # (unpacked by hand over an older one, the assets are compared again)
     embedded_python(dst)
     print("Zipping ...", flush=True)
     archive = shutil.make_archive(os.path.join(DIST, zname), "zip", root_dir=DIST, base_dir=NAME)
     longest = max((len(os.path.relpath(os.path.join(r, f), DIST)) for r, _, fs_ in os.walk(dst) for f in fs_))
     print(f"longest path in the zip: {longest} characters (Windows: 260 in all)")
-    print(f"{archive}: {os.path.getsize(archive) / 1e6:.0f} MB")
+    with zipfile.ZipFile(archive) as z:
+        check_archive(archive, z.namelist())
 
 
 def _add(tar, path, name, mode):
@@ -217,12 +268,13 @@ def build_linux():
     check_weather_worker()
     check_music_worker()
     check_acplugin()
+    check_assets()
     tname = f"Map2Lap-{version.VERSION}-linux-x64"
     if PY_VERSION not in PBS_SHA256:
         raise SystemExit(f"No python-build-standalone checksum for {PY_VERSION}: set PBS_TAG and PBS_SHA256")
     pbs = fetch(PBS_URL, PBS_SHA256[PY_VERSION])
     site = "python/lib/python%d.%d/site-packages" % sys.version_info[:2]
-    fs = files("linux")
+    fs = code("linux")
     print(f"{tname}: {len(fs)} files", flush=True)
     archive = os.path.join(DIST, tname + ".tar.gz")
     with tempfile.TemporaryDirectory(dir=DIST) as tmp:
@@ -230,8 +282,9 @@ def build_linux():
         with tarfile.open(archive + ".part", "w:gz", format=tarfile.PAX_FORMAT) as tar:
             for f in fs:
                 _add(tar, os.path.join(HERE, f), f"{NAME}/{f}", 0o755 if f in EXECUTABLE else 0o644)
-            for p, rel in textures() + library() + studio_packs():
-                _add(tar, p, f"{NAME}/{rel}", 0o644)
+            empty = tarfile.TarInfo(f"{NAME}/{assetsync.DONE}")     # (as in build_win)
+            empty.mode = 0o644
+            tar.addfile(empty)
             with tarfile.open(pbs) as src:          # (python/...: bin, lib with its symlinks and modes as built)
                 for m in src.getmembers():
                     data = src.extractfile(m) if m.isfile() else None
@@ -247,7 +300,8 @@ def build_linux():
                     if "/__pycache__/" not in f"/{rel}" and not rel.startswith("bin/"):   # (no console scripts)
                         _add(tar, p, f"{NAME}/{site}/{rel}", 0o644)
     os.replace(archive + ".part", archive)
-    print(f"{archive}: {os.path.getsize(archive) / 1e6:.0f} MB")
+    with tarfile.open(archive) as tar:
+        check_archive(archive, tar.getnames())
 
 
 def main():

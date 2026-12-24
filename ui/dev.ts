@@ -15,9 +15,11 @@ Bun.serve({
   port: 3000,
   development: {hmr: true, console: true},
   routes: {"/": page,
-    "/studio-models.bin": async () => new Response((await studioKit()).models),
-    "/studio-textures.bin": async () => new Response((await studioKit()).textures),
-    "/studio-grounds.bin": async () => new Response((await studioKit()).grounds),
+    "/studio-packs.json": async () => Response.json((await studioKit()).sources),
+    "/studio/:name": async request => {
+      const file = (await studioKit()).files.get(request.params.name);
+      return file ? new Response(file) : new Response("Not found", {status: 404});
+    },
     "/src/studio/export.worker.js": () => studio("export"),
     "/src/studio/terrain.worker.js": () => studio("terrain"),
     "/src/studio/helper.worker.js": () => studio("helper"),
@@ -32,6 +34,7 @@ Bun.serve({
     }},
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/studio-texts-")) return new Response((await studioKit()).texts.data);
     // (the body whole: a stream would come without the Content-Length server.py reads it by)
     const body = ["POST", "PUT"].includes(request.method) ? await request.arrayBuffer() : undefined;
     const headers = {"Content-Type": request.headers.get("Content-Type") ?? ""};

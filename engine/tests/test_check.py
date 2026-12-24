@@ -1,4 +1,5 @@
 """tools/check.py --staged: which test files a commit runs."""
+import os
 from pathlib import Path
 import sys
 import unittest
@@ -58,6 +59,15 @@ class StagedTest(unittest.TestCase):
         with (mock.patch.object(check, "SLOW", ("test_song",)), mock.patch.object(check, "test_sources", return_value=self.SOURCES),
               mock.patch.object(check, "staged", return_value=["src/track/songmars.py", "engine/rangeread.py"])):
             self.assertEqual(check.staged_tests(), (["test_map"], ["test_song"]))
+
+    def test_a_test_never_sees_the_repository_of_the_commit_hook(self):
+        with mock.patch.dict(os.environ, GIT_DIR="/nowhere/.git", GIT_INDEX_FILE="/nowhere/index"):
+            env = check.clean_env()
+            self.assertEqual([], [k for k in env if k.startswith("GIT_")])
+            self.assertIn("PATH", {k.upper() for k in env})
+            with mock.patch.object(check.subprocess, "run", return_value=mock.Mock(stdout="", stderr="", returncode=1)) as run:
+                check.run_file("test_none")
+            self.assertEqual(env, run.call_args.kwargs["env"])
 
     def test_slow_files_exist(self):
         self.assertLessEqual(set(check.SLOW), set(check.test_files()))

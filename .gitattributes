@@ -16,3 +16,6 @@ native/musicworker/* text eol=lf
 tools/build_music_worker.py text eol=lf
 src/bin/music-worker-LICENSES.txt text eol=lf
 src/bin/music-worker.exe binary
+# The list of the assets holds the hash of every file: no checkout may change a byte (tools/make_assets.py).
+assets/** -text
+src/assets.json -text

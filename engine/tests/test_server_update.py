@@ -6,7 +6,7 @@ from unittest import mock
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "../../src")))
 import server  # noqa: E402
-from app import trackcopy, updater  # noqa: E402
+from app import assetloader, assetsync, trackcopy, updater  # noqa: E402
 
 
 class UpdateSaveTest(unittest.TestCase):
@@ -42,6 +42,53 @@ class UpdateSaveTest(unittest.TestCase):
                     self.assertIn("update", handler._send.call_args.args[1]["error"])
                     self.assertFalse(trackcopy.busy())
             write.assert_not_called()
+
+    def test_a_failed_update_lets_the_background_download_go_on(self):
+        calls = []
+        with mock.patch.object(assetloader, "pause", lambda: calls.append("pause")), mock.patch.object(assetloader, "start", lambda: calls.append("start")), \
+             mock.patch.object(updater, "download", side_effect=lambda rel: (calls.append("download"), (_ for _ in ()).throw(OSError("offline")))):
+            server._install({})
+        self.assertEqual(["pause", "download", "start"], calls)
+        self.assertEqual("error", updater.state["state"])
+
+
+class LoadingAssetsTest(unittest.TestCase):
+    """Song designs, library and Track Studio say that they are still loading; tracks from the map do not wait."""
+    def setUp(self):
+        for obj, name, value in ((assetsync, "ready", lambda group, root=None: False), (assetsync, "hurry", []),
+                                 (assetsync, "state", {"group": "songs", "done": 45, "total": 100, "error": None})):
+            patch = mock.patch.object(obj, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def request(self, path):
+        handler = object.__new__(server.Handler)
+        handler.path, handler.command, handler.headers, handler._send = path, "GET", {}, mock.Mock()
+        handler.do_GET()
+        return handler._send.call_args.args[:2]
+
+    def test_a_song_track_waits_for_its_designs(self):
+        with mock.patch.object(server.settings, "is_ac", return_value=True), mock.patch.object(server.settings, "ac_path", return_value="unused"):
+            code, body = server.start_music_build("demo")
+        self.assertEqual((409, "Song designs are still loading (45 %). Try again in a moment."), (code, body["error"]))
+        self.assertEqual(["songs"], assetsync.hurry)
+
+    def test_the_library_says_so_instead_of_showing_half_of_it(self):
+        for path in ("/api/library/models", "/api/library/materials", "/api/library/groups"):
+            code, body = self.request(path)
+            self.assertEqual(503, code)
+            self.assertIn("The object library is still loading", body["error"])
+
+    def test_a_native_song_object_waits_for_the_song_designs(self):
+        from app import songobjects
+        with self.assertRaisesRegex(ValueError, "Song designs"):
+            songobjects.original(next(iter(songobjects._catalogue())))
+
+    def test_the_page_can_ask_how_far_the_groups_are(self):
+        code, body = self.request("/api/assets")
+        self.assertEqual(200, code)
+        self.assertEqual({"title": "Song designs", "ready": False, "percent": 45}, body["groups"]["songs"])
+        self.assertNotIn("starting", body)
 
 
 if __name__ == "__main__":

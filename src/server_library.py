@@ -3,7 +3,7 @@ import re
 import threading
 from urllib.parse import parse_qs, urlsplit
 
-from app import materiallibrary, modeldata, objectlibrary
+from app import assetsync, materiallibrary, modeldata, objectlibrary
 
 MODEL = r"/api/library/models/([a-f0-9]{64}|" + objectlibrary.OURS + r"[\w.-]+)"  # As a Studio layout names it (objectlibrary.current).
 MATERIAL_UPLOADS = threading.BoundedSemaphore(2)  # Bound queued input buffers as well as serialized image preparation.
@@ -16,6 +16,7 @@ class LibraryHandlers:
         """Material summaries, small previews and bounded same-page imports; no absolute file paths enter a request."""
         path = urlsplit(self.path)
         try:
+            assetsync.need("library")       # (a half-loaded library would look like one with models deleted)
             q = parse_qs(path.query)
             if path.path == "/api/library/groups" or path.path.startswith("/api/library/groups/"):
                 from app import grouplibrary
@@ -119,6 +120,8 @@ class LibraryHandlers:
                         MATERIAL_UPLOADS.release()
                 return self._send(200, materiallibrary.add(self._body()))
             self._send(404, {"error": "No material here"})
+        except assetsync.NotReady as error:
+            self._send(503, {"error": str(error)})
         except (ValueError, KeyError, TypeError) as error:
             self._send(400, {"error": str(error)})
         except ConnectionError:
