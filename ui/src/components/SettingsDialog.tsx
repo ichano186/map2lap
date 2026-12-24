@@ -2,6 +2,7 @@ import {Seg} from "./Seg";
 import {TOOLS} from "../editor/tools/toolDefs";
 import {useEffect, useRef, useState, type ReactNode} from "react";
 import {get, post} from "../api";
+import {coresOf} from "../cores";
 import {DEFAULT_CONTROLS, ELEVATION_SPEED_RANGE, MEMORY_RANGE, SPEED_RANGE, SPEEDS, type Controls} from "../editor/scene/controls";
 import {fmtBytes} from "../format";
 import type {useRelease} from "../hooks/useRelease";
@@ -71,8 +72,7 @@ function Installation({settings: s, release, patch}: {settings: ReturnType<typeo
 function BuildSpeed({settings: s}: {settings: ReturnType<typeof useSettings>}) {
   const [moving, setMoving] = useState<number | null>(null);
   const threads = s.settings?.threads ?? 2, pct = moving ?? s.settings?.cores ?? 75;
-  // as parallel.workers: the share of the threads, at most all but one
-  const n = Math.max(1, Math.min(threads - 1, Math.round(threads * pct / 100)));
+  const n = coresOf(threads, pct);
   const commit = () => {
     if (moving === null) return;
     void s.save({cores: moving}).then(() => setMoving(null));

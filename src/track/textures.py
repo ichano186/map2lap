@@ -16,7 +16,7 @@ def dds_size(width, height, alpha=False, *, uncompressed=False):
         width, height = max(1, width // 2), max(1, height // 2)
 
 
-def dds_mipmaps(image, alpha=False, smallest=4, *, independent=False, bc7=False):
+def dds_mipmaps(image, alpha=False, smallest=4, *, independent=False, bc7=False, linear=False):
     """RGB/RGBA as BC1/BC3 DDS, or as BC7 with bc7. Pure. Independent data channels are averaged without alpha association.
 
     smallest=4 preserves the build profile; 1 makes a full chain. For weight masks A is another weight,
@@ -24,14 +24,20 @@ def dds_mipmaps(image, alpha=False, smallest=4, *, independent=False, bc7=False)
     BC7 is for a ground tile image with roads: BC1 has two end colours a 4×4 block (50 cm, 1 m one mip down), so grey asphalt
     beside green verge and a white marking turned green in places (seen in AC, 2026-11-11). BC7 splits a block into parts with
     ends of their own, at twice BC1's size.
+    linear, with bc7: weigh the channels alike, for data such as masks and normals, and try fewer partitions. That took half the
+    time on Track Studio's pictures, with the same mean error for colours (2026-12-23).
     """
     im = image.convert("RGBA" if alpha else "RGB")
     w0, h0 = w, h = im.size
     fourcc = "DXT5" if alpha else "DXT1"
     levels = []
+    params = _bc7_params() if bc7 else None
+    if bc7 and linear:
+        params.init_linear_weights()
+        params.m_max_partitions = 16
     while True:
         if bc7:
-            levels.append(_bc7_level(np.asarray(im.convert("RGBA")), _bc7_params()))
+            levels.append(_bc7_level(np.asarray(im.convert("RGBA")), params))
         else:
             output = io.BytesIO()
             im.save(output, "DDS", pixel_format=fourcc)

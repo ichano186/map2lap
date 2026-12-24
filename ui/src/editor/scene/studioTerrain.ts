@@ -5,7 +5,9 @@ import {studioWorker} from "../../studio/offline";
 import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
 import type {FastDesign} from "../../studio/fastDesign";
 import type {TerrainOptions} from "../../studio/landscape";
-import {roadFinish} from "./studioMaterials";
+import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
+import {partGeometry,roadFinish} from "./studioMaterials";
+import {linesOf,lineStrips,type RoadLook} from "../../studio/roadLook";
 import {roadGroups,type Paving} from "../../studio/streetPaving";
 import type {RoadGuide} from "../../studio/road";
 import type {Floor,Surroundings} from "../../studio/import/surroundings";
@@ -22,23 +24,22 @@ import type {Vec} from "../../studio/curves";
 import {requests} from "../../studio/objects/requests";
 import type {Strewn} from "../../studio/objects/useGroupBrush";
 import {worlds} from "../../designCatalog";
-import {colours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
+import {brightness,landColours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
 import {studioShells} from "./studioShells";
 import {studioScenery} from "./studioScenery";
 import {studioRoadLights} from "./studioRoadLights";
+import {coat,PAINT_SHADER,studioGroundPaint} from "./studioGroundPaint";
+import type {GroundStroke} from "../../studio/ground/strokes";
+import {painter,relight,type Sculpted} from "../../studio/sculpt/painter";
+import type {Relief} from "../../studio/sculpt/relief";
+import {since,type SculptStroke} from "../../studio/sculpt/sculpt";
 import {dampness} from "../../studio/songRules.json";
 
 declare const STUDIO_TERRAIN_WORKER:string;
 
 /** Tileable detail at three real-world scales. Keep the shading stable when a bend moves. */
 function grassDetail() {
-  const values=new Uint8Array(256*256);
-  let state=42;
-  for (let i=0;i<values.length;i++) {
-    state=(Math.imul(state,1664525)+1013904223)>>>0;
-    values[i]=state>>>24;
-  }
-  const map=new THREE.DataTexture(values,256,256,THREE.RedFormat);
+  const map=new THREE.DataTexture(grains,SIDE,SIDE,THREE.RedFormat);
   map.magFilter=THREE.LinearFilter;
   map.minFilter=THREE.LinearMipmapLinearFilter;
   map.wrapS=map.wrapT=THREE.RepeatWrapping;
@@ -47,12 +48,12 @@ function grassDetail() {
   return map;
 }
 
-/** Warm grass on sunlit slopes, exposed rock on steep cuts and a gravel strip at the shoulder. */
-function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
+/** Warm grass on sunlit slopes, and exposed rock on steep cuts. It reaches the road as it is: a strip of another colour would look like a shoulder, with the grip of grass. */
+function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:ReturnType<typeof studioGroundPaint>["uniforms"]) {
   return new THREE.ShaderMaterial({
-    uniforms:{detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},night:{value:false},
-      palette:{value:colours.plain.map(()=>new THREE.Color())},pattern:{value:0},
-      tileCount:{value:0},metres:{value:new THREE.Vector4(1,1,1,1)},wallMetres:{value:0},
+    uniforms:{...paint,detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},night:{value:false},
+      palette:{value:landColours().map(()=>new THREE.Color())},pattern:{value:0},
+      tileCount:{value:0},metres:{value:new THREE.Vector4(1,1,1,1)},wallMetres:{value:0},wallDye:{value:new THREE.Vector3()},wallMean:{value:0},baseDye:{value:new THREE.Vector3()},baseMean:{value:0},
       soilR:{value:detail},soilG:{value:detail},soilB:{value:detail},soilA:{value:detail},wall:{value:detail},
       normalR:{value:detail},normalG:{value:detail},normalB:{value:detail},normalA:{value:detail},normalWall:{value:detail},
       shade:{value:shade},bounds:{value:new THREE.Vector4()}},
@@ -79,7 +80,8 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
       uniform sampler2D normalR,normalG,normalB,normalA,normalWall;
       uniform int tileCount;
       uniform vec4 metres;
-      uniform float wallMetres;
+      uniform float wallMetres,wallMean,baseMean;
+      uniform vec3 wallDye,baseDye;
       varying vec4 layers;
       uniform vec4 bounds;
       uniform vec3 palette[4];
@@ -90,6 +92,13 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
       varying vec3 p;
       varying vec3 n;
       varying float d;
+      ${PAINT_SHADER}
+      ${ROCK_SHADER}
+      /** A scan in another colour, or in its own without a mean. */
+      vec3 dyed(vec3 scan,vec3 dye,float mean) {
+        return mean>0. ? dye*dot(scan,vec3(${brightness([1,0,0])},${brightness([0,1,0])},${brightness([0,0,1])}))/mean : scan;
+      }
+      vec3 stone(vec2 uv) { return dyed(texture2D(wall,uv).rgb,wallDye,wallMean); }
       void main() {
         vec3 up=normalize(n);
         float level=clamp((p.y-heights.x)/heights.y,0.,1.);
@@ -99,7 +108,9 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
         vec3 relief=vec3(0.);
         float rock=1.-smoothstep(.59,.89,up.y+.12*(grain-.5));
         vec3 grass=mix(palette[0],palette[1],.52*level+.48*meadows);
-        vec3 colour=mix(grass,palette[2]*(.66+.7*grain),rock);
+        // Without a design the scans of its one ground and its rock follow further down.
+        bool rocky=tileCount==0 && wallMetres>0. && d>=0.;
+        vec3 colour=mix(grass,palette[2]*(.66+.7*grain),rocky ? 0. : rock);
         colour*=.87+.16*grain+.10*flecks;
         if (pattern==1) {
           float seam=abs(meadows+.13*(grain-.5)-.49);
@@ -115,8 +126,8 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
         } else if (pattern==4) {
           colour*=.95+.08*sin(.9*p.y+meadows*12.+.075*p.x);
         }
-        float gravel=1.-smoothstep(.28,1.35,d+.22*(grain-.5));
-        colour=mix(colour,palette[3]*(.8+.24*flecks),gravel);
+        // The underside is bare earth.
+        if (d<0.) colour=palette[3]*(.8+.24*flecks);
         if (tileCount>0 && d>=0.) {
           vec3 soil=sRGBTransferOETF(texture2D(soilR,p.xz/metres.r)).rgb;
           if (tileCount==4) {
@@ -131,22 +142,41 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture) {
           } else if (layers.a>0.) {
             soil=layers.rgb*mix(vec3(1.),soil,${PLANET_DETAIL});
           }
-          colour=soil*(.82+.14*level+.21*meadows+.12*(grain-.5));
-          if (wallMetres>0.) {
-            vec2 uvX=vec2(p.x*sign(up.z),-p.y)/wallMetres;
-            vec2 uvZ=vec2(-p.z*sign(up.x),-p.y)/wallMetres;
-            float axis=smoothstep(-.18,.18,abs(up.x)-abs(up.z));
-            float steep=1.-smoothstep(.51,.72,up.y);
-            vec3 face=mix(texture2D(wall,uvX).rgb,texture2D(wall,uvZ).rgb,axis);
-            vec2 dx=texture2D(normalWall,uvX).rg*2.-1.,dz=texture2D(normalWall,uvZ).rg*2.-1.;
-            vec3 bumps=mix(vec3(dx.x*sign(up.z),dx.y,0.),vec3(0.,dz.y,-dz.x*sign(up.x)),axis);
+          float light=.82+.14*level+.21*meadows+.12*(grain-.5);
+          colour=soil*light;
+        }
+        if (wallMetres>0. && d>=0.) {
+          vec2 uvX=vec2(p.x*sign(up.z),-p.y)/wallMetres;
+          vec2 uvZ=vec2(-p.z*sign(up.x),-p.y)/wallMetres;
+          float axis=smoothstep(-.18,.18,abs(up.x)-abs(up.z));
+          float steep=1.-smoothstep(rocky ? .6 : .51,rocky ? .76 : .72,up.y);
+          vec3 face=mix(stone(uvX),stone(uvZ),axis);
+          vec2 dx=texture2D(normalWall,uvX).rg*2.-1.,dz=texture2D(normalWall,uvZ).rg*2.-1.;
+          vec3 bumps=mix(vec3(dx.x*sign(up.z),dx.y,0.),vec3(0.,dz.y,-dz.x*sign(up.x)),axis);
+          if (rocky) {
+            // From above on slopes and from the side on walls.
+            // The ground is shifted from place to place as CSP does it in AC (kn5.ts, tilingFix), so its repeats do not show. Rock has shapes of
+            // many metres, which that would cut up.
+            vec2 px=dFdx(p.xz),py=dFdy(p.xz),flatter=texture2D(normalWall,p.xz/wallMetres).rg,blades;
+            vec3 soil;
+            m2lVaryPair(soilR,normalR,p.xz,p.xz/metres.r,px/metres.r,py/metres.r,soil,blades);
+            flatter=(flatter*2.-1.)*vec2(1.,-1.);
+            blades=(blades*2.-1.)*vec2(1.,-1.);
+            face=mix(stone(p.xz/wallMetres),face,steep);
+            bumps=mix(vec3(flatter.x,0.,flatter.y),bumps,steep);
+            float share=rockShare(layers.g,p.xz),light=.82+.14*level+.21*meadows+.12*(grain-.5);
+            soil=dyed(sRGBTransferOETF(vec4(soil,1.)).rgb,baseDye,baseMean)*light;
+            colour=mix(soil,face,share);
+            relief=mix(vec3(blades.x,0.,blades.y),bumps,share);
+          } else {
             relief=mix(relief,bumps,steep);
             colour=mix(colour,face,steep);
           }
         }
+        // Over ground and walls alike, and as bright as on the runoff beside it.
+        if (d>=0.) paint(p.xz,1.,colour,relief);
         vec3 lit=normalize(up+relief-up*dot(relief,up));
-        float sun=dot(lit,normalize(vec3(-.72,.74,-.45)));
-        colour*=vec3(.54,.60,.67)+vec3(.80,.76,.61)*max(0.,sun);
+        colour*=daylight(lit);
         colour*=1.-texture2D(shade,(p.xz-bounds.xy)/bounds.zw).r;
         if (night) {
           vec3 moonlight=colour*vec3(.19,.27,.46);
@@ -201,18 +231,38 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const finishes=[road];
   const glows=studioRoadLights();
   glows.bind(road);
+  const marks=new THREE.Group(), lines=new THREE.Group(), whites=new Map<string,THREE.MeshLambertMaterial>();
+  let drawnLines:{geometry:THREE.BufferGeometry|null;look:string}={geometry:null,look:""}, metric=false;
+  /** Bring the lines to the drawn road. */
+  function draw(geometry:THREE.BufferGeometry) {
+    const own=metric && !!geometry.userData.stations,style=linesOf((waiting ?? last)?.paving),look=own ? JSON.stringify(style) : "";
+    if (drawnLines.geometry===geometry && drawnLines.look===look) return;
+    drawnLines={geometry,look};
+    for (const mesh of lines.children) (mesh as THREE.Mesh).geometry.dispose();
+    lines.clear();
+    if (!own) return;
+    const {stations,ends,lap,gone}=geometry.userData as {stations:Float32Array;ends:number[];lap:boolean;gone:boolean[]};
+    const array=(name:string)=>geometry.getAttribute(name).array as Float32Array;
+    for (const part of lineStrips({position:array("position"),normal:array("normal"),stations,ends},style,lap,gone)) {
+      const {name,colour}=part.material;
+      if (!whites.has(name)) whites.set(name,new THREE.MeshLambertMaterial({color:new THREE.Color().fromArray(colour!),side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}));
+      lines.add(new THREE.Mesh(partGeometry(part),whites.get(name)));
+    }
+  }
   let sources:TerrainResult["sources"]=[], shining:number[][]=[];
   group.add(glows.bulbs);
   let streets:Paving[]|undefined,painted:Shell[]=[];
   const {scans}=scenery.paints;
-  const top=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(detail,new THREE.DataTexture()));
+  const paint=studioGroundPaint(changed);
+  const top=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(detail,new THREE.DataTexture(),paint.uniforms));
   const soil=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
   const lane=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshPhongMaterial({side:THREE.DoubleSide}));
   const shells=studioShells(scenery.paints);
-  const verges=studioShells(scenery.paints);
-  group.add(top,soil,lane,scenery.group,own.group,strewn.group,shells.group,verges.group);
+  const verges=studioShells(scenery.paints,material=>coat(material,paint.uniforms));
+  marks.add(lines);
+  group.add(top,soil,lane,marks,scenery.group,own.group,strewn.group,shells.group,verges.group);
   group.visible=false;
-  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign};
+  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
   let ownShade:Uint8Array|undefined;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
@@ -221,7 +271,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     [d.world,!!d.hidden?.includes("pits"),!!d.hidden?.includes("tunnels"),!!d.hidden?.includes("gates"),
       !!d.hidden?.includes("edges")].join() : undefined;
   function samePlacement(next:Request) {
-    return last && last.surface===next.surface && last.opened===next.opened && last.settings===next.settings && last.memoryGb===next.memoryGb &&
+    return last && last.surface===next.surface && last.opened===next.opened && last.settings===next.settings && last.memoryGb===next.memoryGb && last.sculpt===next.sculpt &&
+      last.paving?.surface===next.paving?.surface && last.paving?.colour===next.paving?.colour &&
       last.design?.world===next.design?.world && last.design?.seed===next.design?.seed &&
       last.design?.density===next.design?.density && last.design?.densityBase===next.design?.densityBase &&
       last.design?.layerDensity===next.design?.layerDensity && layout(last.design)===layout(next.design);
@@ -247,14 +298,14 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     changed();
   }
   function send(next:Request) {
-    const {surface,opened,settings,memoryGb,design}=next;
+    const {surface,opened,settings,memoryGb,design,sculpt,paving}=next;
     // The design also selects soil masks and forest clearings with Roadside off.
-    const reuse=last && last.design?.world===design?.world && surface===last.surface && last.settings.width===settings.width &&
+    const reuse=last && last.design?.world===design?.world && surface===last.surface && sculpt===last.sculpt && last.settings.width===settings.width &&
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
-    const {parts,length,paint,line,pits,looks,drawn}=surface, guide=reuse ? undefined : {parts,length,paint,line,pits,looks,drawn};
-    worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design} satisfies TerrainJob);
+    const {parts,length,paint,cleared,line,pits,looks,drawn}=surface, guide=reuse ? undefined : {parts,length,paint,cleared,line,pits,looks,drawn};
+    worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design,sculpt,paving} satisfies TerrainJob);
     top.visible=soil.visible=!opened;
     last=next;
     busy=true;
@@ -349,7 +400,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     wild.learn(data.shapes,data.models);
     if (data.verges) {
       verges.update(data.verges);
-      painted=data.verges.filter(v=>v.name.startsWith("painted_"));
+      painted=data.verges.filter(v=>v.paintable);
       canvas.dataset.verges=String(data.verges.length);
     }
     // A queued density edit can reuse this exact shell even if this landscape is superseded.
@@ -366,6 +417,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     sky=data.sky ? scans.get(data.sky) ?? null : null;
     canvas.dataset.sky=data.sky ?? "daylight";
     roadFinish(road,scans,data.road);
+    metric=!!data.road?.across;
     streets=data.road?.variants ? data.streets : undefined;
     const variants=streets ? data.road!.variants! : [];
     while (finishes.length>1+variants.length) finishes.pop()!.dispose();
@@ -402,8 +454,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     geometry.computeBoundingBox();
     const {min,max}=geometry.boundingBox!;
     const uniforms=top.material.uniforms;
-    const tiles=data.skin?.layers ?? [];
-    uniforms.tileCount.value=tiles.length;
+    const {base}=data.skin ?? {},tiles=base ? [base] : data.skin?.layers ?? [];
+    uniforms.tileCount.value=base ? 0 : tiles.length;
     const normalMaps=[uniforms.normalR,uniforms.normalG,uniforms.normalB,uniforms.normalA];
     [uniforms.soilR,uniforms.soilG,uniforms.soilB,uniforms.soilA].forEach((sampler,i)=>{
       normalMaps[i].value=scans.get(tiles[i]?.normal ?? "") ?? detail;
@@ -417,13 +469,24 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     uniforms.wallMetres.value=data.skin?.cliff?.metres ?? 0;
     uniforms.wall.value=data.skin?.cliff ? scans.get(data.skin.cliff.texture)! : detail;
     if (!last?.opened) uniforms.heights.value.set(min.y,Math.max(15,max.y-min.y));
-    colours[world].forEach((colour,i)=>uniforms.palette.value[i].setHex(colour,THREE.LinearSRGBColorSpace));
+    const settings=last?.settings;
+    for (const [dye,colour,mean] of [[data.skin?.cliff?.dye,uniforms.wallDye,uniforms.wallMean],[base?.dye,uniforms.baseDye,uniforms.baseMean]] as const) {
+      if (dye) colour.value.fromArray(dye.colour).divideScalar(255);
+      mean.value=dye ? dye.mean/255 : 0;
+    }
+    landColours(last?.design?.world,settings && !("enabled" in settings) ? settings : undefined).forEach((colour,i)=>uniforms.palette.value[i].setHex(colour,THREE.LinearSRGBColorSpace));
     const pattern=world==="plain" ? undefined : worlds[world].terrain.pattern;
     uniforms.pattern.value=pattern ? {lava:1,ocean:2,city:3,desert:4}[pattern] : 0;
     if (!last?.opened) uniforms.bounds.value.set(min.x,min.z,max.x-min.x,max.z-min.z);
     sow(data);
     top.geometry.dispose();
     top.geometry=geometry;
+    // A stroke that is still under the mouse goes on over the new land.
+    const under=live && hand?.relief();
+    hand=undefined;
+    ({sculpted}=data);
+    drawn=last?.sculpt ?? untouched;
+    if (under) redraw(brush()?.show(under));
     soil.geometry.dispose();
     // Finished land has no cut edge.
     soil.geometry=last?.opened ? new THREE.BufferGeometry() : soilGeometry(data,min.y-6);
@@ -435,26 +498,68 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     showLayers();
   };
   worker.onerror=failed;
-  /** The land with the painted ground in it, indexed for rays. Built when the brush first asks for it. */
-  let picked:{geometry:THREE.BufferGeometry;tree:MeshBVH}|undefined;
+  /** The brush works on the land in sight. The worker returns the same land with more vertices where it needs them, and sets the trees on it. drawn: the
+   * map that this land came with. laid: how much of the growing stroke is in it. */
+  const untouched:Relief={tiles:{}};
+  let sculpted:Sculpted|undefined, drawn=untouched, live:SculptStroke["path"]|null=null, laid={dabs:0,seconds:0};
+  let hand:ReturnType<typeof painter>|undefined, light:ReturnType<typeof relight>;
+  function brush() {
+    const {position,normal}=top.geometry.attributes;
+    if (!hand && position && sculpted) {
+      const index=top.geometry.getIndex()!.array;
+      hand=painter(sculpted,position.array as Float32Array,index,drawn);
+      light=relight(position.array as Float32Array,normal.array as Float32Array,index);
+    }
+    return hand;
+  }
+  /** Take over the finer land under the brush. What a vertex holds besides its place is the mean of both ends of the edge that it halves. */
+  function refine(finer?:ReturnType<NonNullable<typeof hand>["refine"]>) {
+    if (!finer) return;
+    const old=top.geometry,geometry=new THREE.BufferGeometry(),{positions,triangles,parents}=finer,total=positions.length/3,start=total-parents.length/2;
+    geometry.setAttribute("position",new THREE.BufferAttribute(positions,3));
+    geometry.setIndex(new THREE.BufferAttribute(triangles,1));
+    for (const [name,{array,itemSize:n,normalized}] of Object.entries(old.attributes as Record<string,THREE.BufferAttribute>)) if (name!=="position") {
+      const next=new (array.constructor as new(length:number)=>typeof array)(total*n);
+      next.set(array);
+      for (let i=start;i<total;i++) for (let c=0;c<n;c++) next[n*i+c]=(next[n*parents[2*(i-start)]+c]+next[n*parents[2*(i-start)+1]+c])/2;
+      geometry.setAttribute(name,new THREE.BufferAttribute(next,n,normalized));
+    }
+    geometry.boundingBox=old.boundingBox;
+    old.dispose();
+    top.geometry=geometry;
+    light=relight(positions,geometry.attributes.normal.array as Float32Array,triangles);
+    redraw(new Set([...parents,...Array.from({length:total-start},(_,i)=>start+i)]));
+  }
+  function redraw(moved?:Iterable<number>) {
+    if (!moved) return;
+    light(moved);
+    const {position,normal}=top.geometry.attributes;
+    position.needsUpdate=true;
+    normal.needsUpdate=true;
+    top.geometry.computeBoundingSphere();
+  }
+  /** What rays meet besides the land that a brush can shape: the runoff, and in space the deck. Built when it is first asked for. */
+  let picked:{key:unknown;tree:MeshBVH|null}|undefined;
   function pick(ray:THREE.Ray) {
     if (!group.visible) return null;
-    if (picked?.geometry!==top.geometry) {
-      const land=top.geometry.getAttribute("position").array as Float32Array,index=top.geometry.getIndex()!.array;
-      const parts=painted.flatMap(shell=>shell.parts),position=new Float32Array(parts.reduce((n,p)=>n+p.position.length,land.length));
-      const triangles=new Uint32Array(parts.reduce((n,p)=>n+p.indices.length,index.length));
-      position.set(land); triangles.set(index);
-      let vertex=land.length,corner=index.length;
+    const under=brush(), key=under ? painted : top.geometry;
+    if (picked?.key!==key) {
+      const parts:{position:ArrayLike<number>;indices:ArrayLike<number>}[]=painted.flatMap(shell=>shell.parts);
+      if (!under) parts.push({position:top.geometry.getAttribute("position").array,indices:top.geometry.getIndex()!.array});
+      const position=new Float32Array(parts.reduce((n,p)=>n+p.position.length,0)),triangles=new Uint32Array(parts.reduce((n,p)=>n+p.indices.length,0));
+      let vertex=0,corner=0;
       for (const part of parts) {
         position.set(part.position,vertex);
-        for (const i of part.indices) triangles[corner++]=i+vertex/3;
+        for (let i=0;i<part.indices.length;i++) triangles[corner++]=part.indices[i]+vertex/3;
         vertex+=part.position.length;
       }
       const geometry=new THREE.BufferGeometry().setAttribute("position",new THREE.BufferAttribute(position,3));
       geometry.setIndex(new THREE.BufferAttribute(triangles,1));
-      picked={geometry:top.geometry,tree:new MeshBVH(geometry)};
+      picked={key,tree:corner ? new MeshBVH(geometry) : null};
     }
-    return picked!.tree.raycastFirst(ray,THREE.DoubleSide)?.point ?? null;
+    const far=under?.cast(ray.origin.toArray(),ray.direction.toArray()) ?? Infinity, other=picked!.tree?.raycastFirst(ray,THREE.DoubleSide);
+    if (other && other.distance<far) return other.point;
+    return far<Infinity ? ray.at(far,new THREE.Vector3()) : null;
   }
   return {
     group,top,pick,own,wild,
@@ -494,14 +599,18 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     rename:scenery.paints.rename,
     night(value:boolean) {
       top.material.uniforms.night.value=value;
+      paint.uniforms.paintDay.value=!value;
       scenery.night(value);
       own.night(value);
       strewn.night(value);
       glows.night(value);
     },
     get sky() { return sky; },
+    /** The painted lines of a road that has no design's picture. */
+    lines,
     road(geometry:THREE.BufferGeometry) {
       const meta=geometry.userData;
+      draw(geometry);
       if (meta.streets!==streets) {
         geometry.clearGroups();
         if (streets && meta.stations) for (const {start,count,finish} of roadGroups(meta.stations,meta.ends,streets)) {
@@ -514,9 +623,26 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     },
     /** Place and colour of each lamp that the design shows. */
     get lamps() { return shining; },
-    plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=!value; },
-    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings) {
-      const next={surface,opened,settings,memoryGb,design};
+    /** Show the strokes of the texture brush. */
+    paint(strokes:readonly GroundStroke[]) { if (paint.update(strokes)) changed(); },
+    /** Lay what is new of a growing stroke. With null the land goes back to the map of the layout, which also shows an undo at once. The caller draws. */
+    sculpt(stroke:SculptStroke|null) {
+      if (stroke) {
+        if (live!==stroke.path) { live=stroke.path; laid={dabs:0,seconds:0}; }
+        const next={...stroke,path:since(stroke.path,laid)},under=brush();
+        refine(under?.refine(next));
+        redraw(under?.lay(next));
+        return;
+      }
+      live=null;
+      const map=(waiting ?? last)?.sculpt ?? untouched;
+      if (sculpted && (hand?.relief() ?? drawn)!==map) redraw(brush()?.show(map));
+    },
+    /** The map with all that was laid. */
+    shaped:()=>sculpted ? hand?.relief() ?? drawn : null,
+    plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=marks.visible=!value; },
+    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief,paving?:RoadLook) {
+      const next={surface,opened,settings,memoryGb,design,sculpt,paving};
       if (!busy && samePlacement(next)) { last=next; showLayers(); return; }
       canvas.dataset.terrain="pending";
       if (busy) waiting=next;
@@ -543,6 +669,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       delete canvas.dataset.trees;
       if (!last?.opened) delete canvas.dataset.roadLights;
       glows.dispose();
+      paint.dispose();
       group.removeFromParent();
       detail.dispose();
       top.material.uniforms.shade.value.dispose();
@@ -553,7 +680,9 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       top.material.dispose();
       lane.geometry.dispose();
       lane.material.dispose();
-      for (const material of finishes) material.dispose();
+      for (const material of finishes) { roadFinish(material,new Map()); material.dispose(); }
+      for (const mesh of lines.children) (mesh as THREE.Mesh).geometry.dispose();
+      for (const material of whites.values()) material.dispose();
       soil.geometry.dispose();
       soil.material.dispose();
     },

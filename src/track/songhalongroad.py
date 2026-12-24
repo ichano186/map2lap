@@ -137,8 +137,8 @@ def _bitumen(shape, scale, kind, rng):
     return colour, .0022*tar[..., 0]-.004*fill+.0008*dust, normal
 
 
-def surface(kind, panels, pitch):
-    """One TILE of road across all lanes of the atlas: colour and DirectX normal arrays. Pure."""
+def surface(kind, panels, pitch, lines=True):
+    """One TILE of road across all lanes of the atlas: colour and DirectX normal arrays. lines: with its paint. Pure."""
     rng = np.random.default_rng(2212+kind)
     shape, scale = _grid(panels, pitch)
     if kind == CONCRETE:
@@ -152,7 +152,7 @@ def surface(kind, panels, pitch):
     oil = np.exp(-.5*(across/.35)**2)
     colour = colour*(1.-.075*tyres-.045*oil)[None, :, None]
     flakes = np.clip(.80+.30*songasfalto._noise(shape, 5., rng)+.22*songasfalto._noise(shape, 26., rng)-.18*tyres[None, :], 0., .96)
-    for mask, pigment in zip(_paint(shape, scale, panels, pitch), (YELLOW, WHITE)):
+    for mask, pigment in zip(_paint(shape, scale, panels, pitch) if lines else (), (YELLOW, WHITE)):
         colour += (mask*flakes)[..., None]*(np.array(pigment, "f")-colour)
     v, u = np.gradient(relief, 1./scale[0], 1./scale[1])
     normal = normal-127.5*np.stack((u, v, 0.*u), axis=-1)

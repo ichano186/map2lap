@@ -7,7 +7,7 @@ import type {Paint} from "../model";
 import {distance, unit, minus, type Vec} from "../curves";
 import {isLap, trace, type Layout} from "../layout";
 import type {ObjectRow} from "../objects/objects";
-import {validate, WIDTH} from "../project";
+import {encode, validate, WIDTH} from "../project";
 import {profile} from "../profile";
 import {ribbon, type Ribbon, type RoadGuide, type Row} from "../road";
 import {acMap, routeText} from "../export/acMap";
@@ -812,7 +812,7 @@ export class ImportedTrack {
       return ends[0] && ends[1] && {x:(ends[0][12]+ends[1][12])/2,y:(ends[0][14]+ends[1][14])/2};
     };
     const slots=kn5.points.filter(p=>p.name.startsWith("AC_START_")).length;
-    zip.add("data/studio.m2l.json",JSON.stringify({...plan,source}));
+    zip.add("data/studio.m2l.json",encode({...plan,source}));
     zip.add("data/map2lap.json",JSON.stringify({studio:true,title,version:info.version,track_version:info.track_version,
       built:Date.now()/1000,kind:closed ? "circuit" : "route",length_m:length,width:plan.width,
       points:[],line:null,area:null,area_m:null,tiles:1}));
@@ -825,6 +825,6 @@ export class ImportedTrack {
     zip.add("map.png",map.map);
     zip.add("ui/preview.png",map.preview);
     zip.add("ui/outline.png",map.outline);
-    return {file:zip.finish(),name:name+".zip"};
+    return {file:await zip.finish(),name:name+".zip"};
   }
 }

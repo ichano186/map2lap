@@ -8,7 +8,12 @@ import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
 import {facesOf} from "../../studio/brush/faces";
 import {colourOf} from "../../studio/brush/layers";
 import {edgeField, roadBoundary} from "../../studio/terrainField";
-import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, STRIPS} from "../../studio/pavement";
+import type {GroundStroke} from "../../studio/ground/strokes";
+import type {Relief} from "../../studio/sculpt/relief";
+import type {SculptStroke} from "../../studio/sculpt/sculpt";
+import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, rowWidth, STRIPS} from "../../studio/pavement";
+import {isLap} from "../../studio/layout";
+import type {RoadLook} from "../../studio/roadLook";
 import {DECK} from "../../studio/bridges";
 import {tickStep, type Camera} from "../../studio/drawing";
 import type {TerrainOptions} from "../../studio/landscape";
@@ -133,6 +138,15 @@ export function courseGeometry(surface:Ribbon, selected:number, paint?:HeightPai
   geometry.setAttribute("position",new THREE.BufferAttribute(position,3));
   geometry.setAttribute("color",new THREE.BufferAttribute(new Uint8Array(position.length),3,true));
   geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
+  // The same in metres, for the scans that keep their size on a wider road.
+  const metres=new Float32Array(uv.length);
+  for (let row=0,k=0;row<stations.length;row++) {
+    const wide=rowWidth(position,row);
+    for (let j=0;j<=STRIPS;j++) { metres[k++]=(j/STRIPS-.5)*wide; metres[k++]=stations[row]; }
+  }
+  geometry.setAttribute("uv1",new THREE.BufferAttribute(metres,2));
+  geometry.userData.lap=isLap(surface.plan);
+  geometry.userData.gone=surface.parts.map(({gap})=>!!gap);
   // The paving of a design counts faces by their row. Collapse those of a gap instead of taking them out.
   let first=0;
   surface.parts.forEach(({gap},i)=>{
@@ -302,7 +316,10 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.84}));
   const course = new THREE.Mesh<THREE.BufferGeometry,THREE.Material|THREE.Material[]>(new THREE.BufferGeometry(),asphalt);
   function roadMaterial() {
-    course.material=current?.extrema ? heightPaint : terrained()?.road(course.geometry) ?? asphalt;
+    const land=terrained(),finish=land?.road(course.geometry);
+    course.material=current?.extrema ? heightPaint : finish ?? asphalt;
+    // The picture of the heights has lines of its own.
+    if (land) land.lines.visible=course.visible && !!finish && !current?.extrema;
   }
   /** The light of lamps on the road of an opened track. It lies over the finished asphalt, which has shaders of its own, just high
    * enough to clear the wheel tracks and joints that the drawn surface does not have. */
@@ -394,6 +411,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     }
     return Math.max(1,near);
   };
+  let shaping=false;
+  const seen=new THREE.Matrix4();
   function draw() {
     pending=undefined;
     if (animation!==undefined) { window.clearTimeout(animation); animation=undefined; }
@@ -427,8 +446,11 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     real?.frame(camera,camera.position,Math.max(0,pilot.height));
     if (design?.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
     renderer.render(view,camera);
-    if (current) annotate({width:canvas.clientWidth,height:canvas.clientHeight,
-      matrix:new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).toArray(),
+    const matrix=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+    // While the land is shaped the ring draws the marks anew by itself. Twice per frame would take time from the land.
+    const still=shaping && seen.equals(matrix);
+    seen.copy(matrix);
+    if (current && !still) annotate({width:canvas.clientWidth,height:canvas.clientHeight,matrix:matrix.toArray(),
       low:screen(current.extrema?.low),high:screen(current.extrema?.high),readout:screen(focus)});
   }
   /** Bring the drawn asphalt up to date once it is seen. It takes most of the time of an edit, and finished land has its own in its place. */
@@ -604,7 +626,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     if (built) built.floor(own.objects?.rows ?? [],floor=>{ if (own) land?.objects(own.objects,own.cleared,own.placed,floor); });
     else land.objects(own.objects,own.cleared,own.placed);
   };
-  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings) {
+  let coat:readonly GroundStroke[]=[];
+  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief,paving?:RoadLook) {
     if (!settings) {
       if (!land) return;
       removeTerrain();
@@ -626,12 +649,13 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       land.plan(!!plan);
       stand();
       for (const layer of [land.own,land.wild]) layer.outline(...outlined);
+      land.paint(coat);
       lay();
       // A slope-dependent offset pushes asphalt behind its bed at overview zoom.
       // Keep only the single depth unit needed for the white edge lines.
       if (!opened) asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=0;
     }
-    land.update(surface,settings,memoryGb,design,around);
+    land.update(surface,settings,memoryGb,design,around,sculpt,paving);
   }
   return {
     update,
@@ -657,7 +681,19 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (!plan && autoFit && current) fit();
       else render();
     },
-    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign)=>terrain(surface,settings,memoryGb,design),
+    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook)=>terrain(surface,settings,memoryGb,design,undefined,sculpt,paving),
+    /** The stroke under the mouse that shapes the land. */
+    shaped:()=>land?.shaped() ?? null,
+    sculpt(stroke:SculptStroke|null) {
+      land?.sculpt(stroke);
+      shaping=!!stroke;
+      if (!stroke) { render(); return; }
+      // The brush asks once per frame, so its land belongs into this one. The next would let the ring run ahead.
+      if (pending!==undefined) window.cancelAnimationFrame(pending);
+      draw();
+    },
+    /** Textures painted on the land. */
+    paint(strokes:readonly GroundStroke[]) { coat=strokes; land?.paint(strokes); },
     /** Bring an opened track to the edited road, and what a design placed on its land with it. */
     follow(course:Course) { built?.follow(course,()=>{ clothe(); stand(); }); },
     /** Show the land of an opened track, or only the drawing and its grid. */

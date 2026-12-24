@@ -5,12 +5,27 @@ import type {RoadTile} from "../../studio/terrainSkin";
 import type {Paint,Part} from "../../studio/model";
 import {surf,windowPass} from "./studioLighting";
 
+/** A scan that lies in metres is a copy, since the ground may show the same one at another size. Copies share their pixels. now: what the material has. */
+function own(now:THREE.Texture|null,scan:THREE.Texture|undefined,tile?:RoadTile) {
+  const mine=now?.userData.copy as THREE.Texture|undefined;
+  if (scan && tile?.across && mine===scan) return now;
+  if (mine) now!.dispose();
+  if (!scan || !tile?.across) return scan ?? null;
+  const copy=scan.clone();
+  copy.userData={copy:scan};
+  copy.channel=1; // In metres, from the middle of the road.
+  copy.repeat.set(1/tile.across,1/tile.metres);
+  copy.offset.set(.5,0);
+  copy.needsUpdate=true;
+  return copy;
+}
+
 /** Keep the song scan, relief and lighting together when a world changes. */
 export function roadFinish(surface:THREE.MeshPhongMaterial,scans:Map<string,THREE.Texture>,tile?:RoadTile) {
-  const map=tile ? scans.get(tile.texture) ?? null : null;
-  const normal=tile?.normal ? scans.get(tile.normal) ?? null : null;
+  const map=own(surface.map,tile && scans.get(tile.texture),tile);
+  const normal=own(surface.normalMap,tile?.normal ? scans.get(tile.normal) : undefined,tile);
   const glow=tile?.emissive ? map : null;
-  if (!!normal!==!!surface.normalMap || !!map!==!!surface.map || !!glow!==!!surface.emissiveMap)
+  if (!!normal!==!!surface.normalMap || !!map!==!!surface.map || map?.channel!==surface.map?.channel || !!glow!==!!surface.emissiveMap)
     surface.needsUpdate=true;
   surface.map=map;
   surface.normalMap=normal;
@@ -18,9 +33,11 @@ export function roadFinish(surface:THREE.MeshPhongMaterial,scans:Map<string,THRE
   surface.emissiveMap=glow;
   surface.emissive.setScalar(glow ? .4 : 0);
   surface.specular.setScalar(tile?.wet ? .22 : .035);
+  // The scans are nearly grey, so a factor gives the same as the export's new picture (dyed in export/textures.ts).
+  surface.color.setRGB(...([0,1,2].map(i=>tile?.dye && tile.mean ? (tile.dye.colour[i]/tile.mean[i])**2.2 : 1) as [number,number,number]));
   if (map && tile) {
     map.colorSpace=THREE.SRGBColorSpace;
-    map.repeat.y=PAINT_REPEAT/tile.metres;
+    if (!tile.across) map.repeat.y=PAINT_REPEAT/tile.metres;
     if (normal) normal.repeat.copy(map.repeat);
   }
 }
@@ -73,8 +90,9 @@ export function studioMaterials() {
       scans.set(key,map);
     }
   }
-  function finish(p:Paint) {
-    const id=JSON.stringify(p);
+  /** dress: changes a copy of the finish that only the parts with the same key share. */
+  function finish(p:Paint,key="",dress?:(material:THREE.Material)=>void) {
+    const id=key+JSON.stringify(p);
     let material=materials.get(id);
     if (!material) {
       const map=p.texture?.startsWith("title_") ? label(p.texture) : p.texture ? scans.get(p.texture) : null;
@@ -83,7 +101,9 @@ export function studioMaterials() {
       // The mip levels of a cutout atlas average thin leaves with transparent air.
       const options={side:THREE.DoubleSide,map:map ?? null,
         color:new THREE.Color().fromArray(colour),alphaTest:p.cutout ? .23 : 0,
-        opacity:colour[3] ?? 1,transparent:!!p.transparent,depthWrite:!p.transparent} as const;
+        opacity:colour[3] ?? 1,transparent:!!p.transparent,depthWrite:!p.transparent,
+        // A fringe lies close above the ground, and from afar the depth cannot tell them apart.
+        polygonOffset:!!p.fringe,polygonOffsetFactor:-2,polygonOffsetUnits:-4} as const;
       if (p.wet) {
         material=new THREE.MeshPhongMaterial({...options,specular:0x62697c,shininess:64});
         if (p.name==="morocco_water") surf(material,!!p.openSea);
@@ -105,6 +125,7 @@ export function studioMaterials() {
         material.emissive.fromArray(p.emissive);
         material.emissiveMap=map ?? null;
       }
+      dress?.(material);
       materials.set(id,material);
     }
     return material;

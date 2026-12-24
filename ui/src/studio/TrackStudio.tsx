@@ -3,7 +3,9 @@ import {createPortal} from "react-dom";
 import type {Controls} from "../editor/scene/controls";
 import type {Installation} from "./ExportDialog";
 import {ElevationView} from "./ElevationView";
+import {heightText} from "./heightMap";
 import {LayoutBar} from "./LayoutBar";
+import {ObjectControls} from "./objects/ObjectControls";
 import {PlanView} from "./PlanView";
 import {Icon} from "./StudioIcons";
 import {StudioInfoPanel} from "./StudioInfoPanel";
@@ -39,6 +41,8 @@ export default function TrackStudio({active,panel,controls,open,...installation}
       <div className={styles.stage}>
         <PlanView model={model}/>
         <StudioViewBar model={model}/>
+        {model.showHeights && model.heightScale && <div className={styles.legend} data-testid="studio-height-legend">
+          <span>{heightText(model.heightScale.low.h)}</span><span className={styles.ramp}/><span>{heightText(model.heightScale.high.h)}</span></div>}
         <div className={styles.bar}>
           {problem && <button className={styles.warning} onClick={visit}
             title="Select the next place to fix (N)">{issues.length} {issues.length===1 ? "problem" : "problems"}</button>}
@@ -47,11 +51,12 @@ export default function TrackStudio({active,panel,controls,open,...installation}
             <button aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={()=>travel("redo")}><Icon name="redo"/></button>
           </div>
           {!panelOpen && <button className={styles.show} aria-label="Show info panel" title="Show info panel"
-            onClick={()=>setPanelOpen(true)}><Icon name="panelOpen"/><span>Info</span></button>}
+            onClick={()=>setPanelOpen(true)}><Icon name="panelOpen"/><span>{model.workspace==="design" ? "Settings" : "Info"}</span></button>}
         </div>
         {!model.design && <LayoutBar model={model}/>}
       </div>
-      <ElevationView model={model}/>
+      <div className={styles.low} hidden={model.workspace==="design"}><ElevationView model={model}/></div>
+      {model.workspace==="design" && <ObjectControls model={model}/>}
     </div>
     {panelOpen && <StudioInfoPanel model={model} collapse={()=>setPanelOpen(false)}/>}
   </div>;

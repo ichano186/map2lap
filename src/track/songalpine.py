@@ -1202,14 +1202,15 @@ def _dashes(rows, per_metre, dash):
 
 @lru_cache(maxsize=8)
 @songcache.stored
-def road(panels, lane=4., length=16., *, centre=(PAINT, CENTRE_DASH), shade=1.):
+def road(panels, lane=4., length=16., *, centre=(PAINT, CENTRE_DASH), shade=1., lines=True):
     """The Alpine deck atlas: asphalt with white lines, as PNG colour and DirectX normal map bytes. Pure.
 
     Painted at power-of-two sides: stretched to them afterwards every few columns came out blurred, and JPEG's blocks
     left a grid in the normal map. Same layout as songtrack._neon_panels: panels lanes of lane metres side by side, repeating every length metres.
     The direction seam (panels // 2) carries the long dashed centre line, the other inner seams shorter lane lines.
     The road's edge lines are separate strips (songscenery), since a lane seam becomes the edge where the road narrows.
-    centre: colour and dash of the line between the directions. shade darkens the asphalt under the paint."""
+    centre: colour and dash of the line between the directions. shade darkens the asphalt under the paint.
+    lines: False for bare asphalt."""
     scale = min(128, 4096//int(panels*lane))
     shape = tuple(1 << (int(metres*scale)-1).bit_length() for metres in (length, panels*lane))
     along, per_metre = shape[0]/length, shape[1]/(panels*lane)
@@ -1220,7 +1221,7 @@ def road(panels, lane=4., length=16., *, centre=(PAINT, CENTRE_DASH), shade=1.):
     colour = shade*colour*(1.-POLISH*tracks)[None, :, None]
     paint, pigment = np.zeros(shape, "f"), np.full((shape[1], 3), PAINT, "f")
     pigment[abs(across-panels//2*lane) < LINE_WIDTH] = centre[0]
-    for seam in np.arange(1, panels)*lane:
+    for seam in np.arange(1, panels if lines else 1)*lane:
         dash = centre[1] if seam == panels//2*lane else LANE_DASH
         line = np.clip((LINE_WIDTH/2-abs(across-seam))*per_metre+.5, 0., 1.)
         paint = np.maximum(paint, line[None, :]*_dashes(shape[0], along, dash)[:, None])

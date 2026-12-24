@@ -95,8 +95,9 @@ function displace(p:Float32Array,triangles:number[],distances:number[],fixed:Uin
   }
 }
 
-/** Adapt Song Tracks' cliff subdivision and horizontal carving to Studio's irregular height field. Pure. */
-export function carveCliffs(land:ShapedLand,seed:number):ShapedLand {
+/** Adapt Song Tracks' cliff subdivision and horizontal carving to Studio's irregular height field.
+ * steepness: for land where rock blends into grass. Only faces that are rock all over become walls then, and the rest around them blends. Pure. */
+export function carveCliffs(land:ShapedLand,seed:number,steepness?:Float32Array):ShapedLand {
   const {positions:p,triangles:t,distances:d,rim}=land;
   const bed=d.indexOf(-1), ground:number[]=[], walls:number[]=[];
   const fixed=new Uint8Array(bed);
@@ -108,7 +109,7 @@ export function carveCliffs(land:ShapedLand,seed:number):ShapedLand {
     const u=p[3*c]-p[3*a],v=p[3*c+1]-p[3*a+1],w=p[3*c+2]-p[3*a+2];
     const area=Math.hypot(y*w-z*v,z*u-x*w,x*v-y*u);
     const reach=Math.min(d[a],d[b],d[c]);
-    if (reach>2 && z*u-x*w<steep*area) {
+    if (reach>2 && (steepness ? Math.min(steepness[a],steepness[b],steepness[c])===1 : z*u-x*w<steep*area)) {
       walls.push(a,b,c);
       cost+=.5*area/(4+Math.max(0,reach-220)/40)**2;
     } else {

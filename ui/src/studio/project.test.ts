@@ -92,13 +92,15 @@ test("terrain settings are optional in old layouts, validated on import and undo
   const settings = {...DEFAULT_TERRAIN, width:88, form:"ridges" as const, seed:43};
   const next = {...first, terrain:settings};
   expect(decode(JSON.stringify(next)).terrain).toEqual(settings);
+  for (const cover of ["snow","#a1b2c3","sand#a1b2c3"]) expect(decode(JSON.stringify({...next,terrain:{...settings,cover}})).terrain).toEqual({...settings,cover} as never);
+  for (const cliff of [{rock:"red"},{rock:"ice",colour:"#a1b2c3"}]) expect(decode(JSON.stringify({...next,terrain:{...settings,cliff}})).terrain).toEqual({...settings,cliff} as never);
   const moved = movePoint(next,1,stroke[80]);
   expect(moved.terrain).toBe(settings);
   const h = edit(edit(history(first),{preview:{...first,terrain:DEFAULT_TERRAIN}}),{commit:next});
   expect(edit(h,"undo").saved).toEqual(first);
   expect(edit(edit(h,"undo"),"redo").saved).toEqual(next);
   for (const bad of [null, {}, false, {...settings,width:-1},{...settings,form:"city"},{...settings,relief:Infinity},
-    {...settings,scale:0},{...settings,blend:-1},{...settings,seed:1.5}]) {
+    {...settings,scale:0},{...settings,cover:"lava"},{...settings,cover:""},{...settings,cover:"lava#a1b2c3"},{...settings,cliff:null},{...settings,cliff:{rock:"cheese"}},{...settings,cliff:{rock:"red",colour:"snow"}},{...settings,cover:"#12"},{...settings,cover:"#1234567"},{...settings,cover:["snow"]},{...settings,cover:null},{...settings,blend:-1},{...settings,seed:1.5}]) {
     expect(()=>validate({...first,terrain:bad})).toThrow();
   }
 });

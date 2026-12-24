@@ -159,6 +159,30 @@ test("the strips of a design make room for painted ground", () => {
   expect(sites.nearest(45, -40).d).toBeLessThan(6);
 });
 
+test("the eraser takes away the runoff of a design and of a section, up to the shoulder, and paint brings it back", () => {
+  const long = add(blank(), [0,100,200,300].map(x => ({x, y: 0}))), gravel = {edges: {left: {surface: "gravel", width: 12} as const}};
+  const rims = (plan: Layout, x: number) => {
+    const {verges} = terrainSites(surfaceOf(plan), 120, plan.fastDesign);
+    const row = (side: number) => verges!.rows.filter(r => r.side === side).reduce((a, b) => Math.abs(b.p.x-x) < Math.abs(a.p.x-x) ? b : a);
+    return [0, 1].map(side => { const r = row(side); return {field: r.rim-r.shoulder, shoulder: r.shoulder, walk: r.cap-r.rim}; });
+  };
+  for (const plan of [{...long, fastDesign: designed("alpine")}, {...long, nodes: long.nodes.map(p => ({...p, ...gravel}))}] as Layout[]) {
+    const before = rims(plan, 150), up = before[0].field > 2 ? 0 : 1;
+    // Anywhere on the strip will do. The other side and the rest of the road keep theirs.
+    const y = (up ? 1 : -1)*(5+before[up].shoulder+before[up].field*.7), bare = free(plan, [[130,y],[170,y]], {erase: true, width: 2});
+    expect(before[up].field).toBeGreaterThan(2);
+    expect(rims(bare, 150)[up].field).toBeCloseTo(0, 5);
+    expect(rims(bare, 150)[up].shoulder).toBeCloseTo(before[up].shoulder, 5);
+    expect(rims(bare, 150)[1-up]).toEqual(before[1-up]);
+    expect(rims(bare, 20)[up]).toEqual(rims(plan, 20)[up]);
+    expect(surfaceOf(bare).paint).toEqual([]);
+    expect(surfaceOf(along(bare, {side: up ? "right" : "left", from: 100, to: 200})).cleared).toEqual([]);
+  }
+  // A wall of the design is no runoff.
+  const city = {...long, fastDesign: designed("city")} as Layout;
+  expect(rims(free(city, [[130,-7],[170,-7]], {erase: true, width: 4}), 150)).toEqual(rims(city, 150));
+});
+
 test("files and AC carry strokes", () => {
   const plan = free(along(road), [[80,-20],[110,-24]]);
   expect(validate(JSON.parse(JSON.stringify(plan))).strokes).toEqual(plan.strokes!);

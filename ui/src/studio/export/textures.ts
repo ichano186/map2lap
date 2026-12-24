@@ -1,8 +1,16 @@
 import {board} from "../designSigns";
-import {colours,panorama,PLANET_DETAIL} from "../terrainPalette";
+import {brightness,channels,landColours,panorama,PLANET_DETAIL} from "../terrainPalette";
 import {shader,textureKey} from "./kn5";
 import {maskPng} from "./mask";
 import type {Kit, Part, Scene, Textures} from "./scene";
+import {groundGrid} from "../ground/pieces";
+import {bakeAll} from "../ground/bake";
+import type {Team} from "../team";
+import {sheetOf} from "../ground/strokes";
+import {frayedSheet} from "../fringe";
+import {joined} from "./terrain";
+import {rockShare} from "../rockEdge";
+import type {Dye} from "../terrainSkin";
 
 export function canvas(width:number,height:number) {
   const g=new OffscreenCanvas(width,height).getContext("2d");
@@ -39,17 +47,17 @@ function asphalt() {
 const mix=(a:number,b:number,t:number)=>a+(b-a)*t;
 const clamp=(t:number)=>Math.max(0,Math.min(1,t));
 
-/** Bake the preview palette, slope, shoulders and contact shadows onto the top triangles.
+/** Bake the preview palette, slope and contact shadows onto the top triangles.
  * The shorter axis follows the aspect ratio so a long route spends pixels along the road. */
-async function landscape(scene:Scene,result:Textures) {
-  const {bounds:{x0,x1,z0,z1},shadows,distances,plan}=scene;
-  const {position,uv,indices:t,normal,weights,material,tint}=scene.meshes[1].parts[0];
-  const palette=colours[plan.fastDesign?.world ?? "plain"].map(rgb=>[rgb>>16,(rgb>>8)&255,rgb&255]);
-  // Resolve the shoulder at about half a metre on ordinary circuits, bounded at 4 megapixels.
-  const scale=Math.min(2,2048/Math.max(x1-x0,z1-z0));
-  const w=Math.ceil((x1-x0)*scale), h=Math.ceil((z1-z0)*scale);
+async function landscape(scene:Scene,result:Textures,drawn:()=>void,team?:Team) {
+  const {bounds,shadows,plan,painted}=scene;
+  const {position,uv,indices,walls,normal,weights,material,tint}=painted?.whole ?? scene.meshes[1].parts[0],t=walls ? joined(indices,walls) : indices;
+  const palette=landColours(plan.fastDesign?.world,plan.terrain).map(channels);
+  const {w,h}=groundGrid(bounds);
   const g=canvas(w,h), image=g.createImageData(w,h), pixels=image.data;
-  const mask=weights ? new Uint8Array(w*h*4) : null;
+  // Without a design it is one ground, and rock where it is steep. AC mixes their scans, and Blender gets their colours.
+  const rocky=!!weights && !plan.fastDesign;
+  const mask=weights && material.layers ? new Uint8Array(w*h*4) : null;
   let low=Infinity,high=-Infinity;
   for (let i=1;i<position.length;i+=3) { low=Math.min(low,position[i]); high=Math.max(high,position[i]); }
   const span=Math.max(1,high-low);
@@ -58,7 +66,7 @@ async function landscape(scene:Scene,result:Textures) {
   for (let k=0;k<pixels.length;k+=4) {
     pixels.set(fill,k);
     pixels[k+3]=255;
-    if (mask) mask[k+1]=255;
+    if (mask) mask[k+(rocky ? 0 : 1)]=255;
   }
   for (let i=0;i<t.length;i+=3) {
     const a=t[i], b=t[i+1], c=t[i+2];
@@ -74,9 +82,9 @@ async function landscape(scene:Scene,result:Textures) {
       if (u<0 || v<0 || r<0) continue;
       const level=(u*position[3*a+1]+v*position[3*b+1]+r*position[3*c+1]-low)/span;
       const slope=u*normal[3*a+1]+v*normal[3*b+1]+r*normal[3*c+1];
-      const edge=u*distances[a]+v*distances[b]+r*distances[c];
       const noise=grain(x,y), shade=shadows.pixels[Math.floor(y*shadows.height/h)*shadows.width+Math.floor(x*shadows.width/w)];
       const offset=(y*w+x)*4;
+      const share=()=>rockShare(u*weights![4*a+1]+v*weights![4*b+1]+r*weights![4*c+1],bounds.x0+(x+.5)*(bounds.x1-bounds.x0)/w,bounds.z0+(y+.5)*(bounds.z1-bounds.z0)/h);
       if (material.layers) {
         if (tint) {
           const light=(1-shade/255)*(1+.07*noise);
@@ -85,7 +93,8 @@ async function landscape(scene:Scene,result:Textures) {
           }
           continue;
         }
-        if (mask && weights) {
+        if (mask && rocky) mask[offset]=255-(mask[offset+1]=Math.round(255*share()));
+        else if (mask && weights) {
           for (let j=0;j<4;j++) {
             mask[offset+j]=Math.round(255*clamp(u*weights[4*a+j]+v*weights[4*b+j]+r*weights[4*c+j]));
           }
@@ -99,10 +108,10 @@ async function landscape(scene:Scene,result:Textures) {
         continue;
       }
       const light=(1-shade/255)*(.98+.19*noise+.11*grain(x>>2,y>>2));
-      const rock=clamp((.9-slope+.09*noise)/.31),gravel=clamp(1.35-edge+.2*noise);
+      const rock=rocky ? share() : clamp((.9-slope+.09*noise)/.31);
       for (let j=0;j<3;j++) {
         const grass=mix(palette[0][j],palette[1][j],.2+.56*level+.16*noise);
-        pixels[(y*w+x)*4+j]=light*mix(mix(grass,palette[2][j],rock),palette[3][j],gravel);
+        pixels[(y*w+x)*4+j]=light*mix(grass,palette[2][j],rock);
       }
     }
   }
@@ -110,17 +119,33 @@ async function landscape(scene:Scene,result:Textures) {
   result.set("ground",await png(g));
   if (mask) result.set("ground_mask",maskPng(w,h,mask));
   else if (material.layers) result.set("ground_mask",maskPng(1,1,Uint8Array.of(255,0,0,0)));
+  if (!painted) return;
+  result.set("paint_white",maskPng(1,1,Uint8Array.of(255,255,255,255)));
+  const {pieces,strokes,palette:paints,grid}=painted;
+  (await bakeAll(pieces,{strokes,palette:paints,grid,pixels,mask},drawn,team)).forEach((baked,i)=>{
+    result.set("paint_ground_"+i,baked.light);
+    result.set("paint_mask_"+i,baked.mask);
+  });
+}
+
+/** Give a picture another colour and keep its light and dark places. Changes pixels. */
+export function dyed(pixels:Uint8ClampedArray,{colour,mean}:Dye) {
+  for (let i=0;i<pixels.length;i+=4) {
+    const light=brightness(pixels.subarray(i,i+3))/mean;
+    for (let j=0;j<3;j++) pixels[i+j]=colour[j]*light;
+  }
 }
 
 /** A scan's green channel points down in DirectX (AC) and up in glTF. Retain the original leaf alpha. */
-async function sheet(encoded:Blob,invertGreen:boolean,detail=false) {
+async function sheet(encoded:Blob,invertGreen:boolean,detail=false,dye?:Dye) {
   const image=await createImageBitmap(encoded);
   const g=canvas(image.width,image.height);
   g.drawImage(image,0,0);
   image.close();
-  if (invertGreen || detail) {
+  if (invertGreen || detail || dye) {
     const data=g.getImageData(0,0,g.canvas.width,g.canvas.height);
     if (invertGreen) for (let i=1;i<data.data.length;i+=4) data.data[i]=255-data.data[i];
+    if (dye) dyed(data.data,dye);
     // Keep every texel. The macro field in AC and the vertex colours in glTF
     // multiply this detail scan exactly as in the Studio shader.
     if (detail) for (let i=0;i<data.data.length;i+=4) for (let j=i;j<i+3;j++) {
@@ -131,11 +156,31 @@ async function sheet(encoded:Blob,invertGreen:boolean,detail=false) {
   return png(g);
 }
 
-/** Convert the packed WebP sheets to portable PNG, retaining leaf alpha. AC also needs solid swatches. */
-export async function textures(scene:Scene,kit:Kit,ac:boolean) {
-  const result:Textures=new Map();
+/** Convert the packed WebP sheets to portable PNG, retaining leaf alpha. AC also needs solid swatches.
+ * progress: told after each piece of painted ground which share of them is done.
+ * team: workers that draw those pieces. */
+export async function textures(scene:Scene,kit:Kit,ac:boolean,progress?:(done:number)=>void,team?:Team) {
+  const result:Textures=new Map(), all=(scene.painted?.pieces.length ?? 0)+(scene.rims?.pieces.length ?? 0);
+  let done=0;
+  const drawn=()=>progress?.(++done/all);
   if (scene.meshes[0].parts[0].material.texture==="road") result.set("road",await asphalt());
-  if (scene.meshes[1].parts[0].material.texture==="ground") await landscape(scene,result);
+  if (scene.meshes[1].parts[0].material.texture==="ground") await landscape(scene,result,drawn,team);
+  const {rims}=scene;
+  if (rims) {
+    result.set("paint_white",maskPng(1,1,Uint8Array.of(255,255,255,255)));
+    result.set("paint_whole",maskPng(1,1,Uint8Array.of(255,0,0,0)));
+    const {pieces,strokes,palette,grid}=rims;
+    (await bakeAll(pieces,{strokes,palette,grid,pixels:null,mask:null},drawn,team)).forEach((baked,i)=>{
+      result.set("paint_rim_"+i,baked.light);
+      result.set("paint_rim_mask_"+i,baked.mask);
+    });
+    // Their own scans may come from another sheet, which only the material before the paint names.
+    await finishes(rims.own.map(material=>({material})),kit,ac,result);
+  }
+  if (scene.painted || rims) for (const [id,{colour,normal}] of Object.entries(kit.paints ?? {})) {
+    result.set(sheetOf(id),await sheet(colour,false));
+    if (normal) result.set(sheetOf(id)+"_nm",await sheet(normal,true));
+  }
   if (ac) {
     const sky=panorama(scene.plan.fastDesign?.world);
     if (sky && sky!=="alpine_sky") result.set(sky,await sheet(kit.sheets[sky],false));
@@ -157,9 +202,10 @@ export async function finishes(parts:readonly Pick<Part,"material"|"tint">[],kit
     if (material.layers || material.normalMap) {
       for (const key of Object.values(shader(material).maps)) {
         if (result.has(key)) continue;
+        const own=material.layers?.tiles.find(t=>t.texture===key) ?? (key===material.texture ? material : undefined);
         result.set(key,key==="flat_normal" ? maskPng(1,1,Uint8Array.of(128,128,255,255))
-          : await sheet(kit.sheets[key===material.texture ? material.source ?? key : key],
-            !ac && key===material.normalMap,!!tint && key===material.layers?.tiles[0].texture));
+          : await sheet(kit.sheets[own?.source ?? key],
+            !ac && key===material.normalMap,!!tint && key===material.layers?.tiles[0].texture,own?.dye));
       }
       continue;
     }
@@ -169,6 +215,10 @@ export async function finishes(parts:readonly Pick<Part,"material"|"tint">[],kit
       result.set(key,await png(title(key)));
     } else if (key==="lens") {
       result.set(key,maskPng(1,1,Uint8Array.of(70,8,8,255)));
+    } else if (material.fringe) {
+      const {data,width,height}=await frayedSheet(kit.sheets[material.source!],material.fringe);
+      // Not over a canvas, which would lose the colour where nothing shows.
+      result.set(key,maskPng(width,height,new Uint8Array(data.buffer)));
     } else if (material.texture) {
       result.set(key,await sheet(kit.sheets[material.source ?? key],false,!!tint));
     } else if (ac) {

@@ -9,7 +9,8 @@ import {normals} from "./terrainSkin";
 
 type Source=(key:string)=>Part[];
 export type ShellKit=Record<string,PackedPart[]>;
-export interface Shell extends Mesh {collision:boolean;layer?:DesignLayer}
+/** paintable: runoff on the ground, which takes the texture brush as the land does. */
+export interface Shell extends Mesh {collision:boolean;layer?:DesignLayer;paintable?:boolean;fringe?:boolean}
 type Bay={s:number;scale:number;index:number;span:Span;reverse?:boolean};
 
 /** Reproduce the Song glacier and lava tube sections in road coordinates. The 20 m radius

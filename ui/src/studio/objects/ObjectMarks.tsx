@@ -9,7 +9,7 @@ import styles from "./Objects.module.css";
 import type {ObjectMarks as Marks} from "./useObjectGesture";
 
 /** The ring of the brush that deletes or plants, on the ground. trail: its points as an SVG list. */
-export const BrushRing = ({marks: {ring, plants}, trail}: {marks: Marks; trail: (points: NonNullable<Marks["ring"]>) => string}): ReactNode =>
+export const ObjectRing = ({marks: {ring, plants}, trail}: {marks: Marks; trail: (points: NonNullable<Marks["ring"]>) => string}): ReactNode =>
   ring && <polygon data-testid={plants ? "studio-group-ring" : "studio-delete-ring"} points={trail(ring)} className={plants ? styles.planting : styles.ring} vectorEffect="non-scaling-stroke"/>;
 
 /** Outlines of the author's objects while the terrain is off. trail: the points of one as an SVG list. */

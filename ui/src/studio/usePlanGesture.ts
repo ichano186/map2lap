@@ -5,8 +5,10 @@ import {pull} from "./bends";
 import {erasePoint} from "./cut";
 import {add, blank, closable, dragHandle, movePoint, translate, type Layout} from "./layout";
 import type {Side} from "./edges";
-import {edgeShoulder, edgeWidth, setEdgeWidth, setShoulder} from "./roadEdges";
+import {edgeShoulder, setShoulder} from "./roadEdges";
 import {useBrushGesture, type BrushPress} from "./brush/useBrushGesture";
+import {useGroundGesture, type GroundPress} from "./ground/useGround";
+import {useSculptGesture, type SculptPress} from "./sculpt/useSculpt";
 import {addVia, bendWay, closeCircuit, drawPit, dropVia, movePit, onWay, pitOf, type PitEnd, type PitPart, type PitShape} from "./startPit";
 import {useObjectGesture, type ObjectPress} from "./objects/useObjectGesture";
 import type {Studio, Tool} from "./useStudio";
@@ -25,9 +27,11 @@ type Action =
   | {kind:"sketch"; stroke: Vec[]; zoom: number; end?: PitEnd}
   | {kind:"point"; index: number}
   | {kind:"bend" | "move"; index: number; t: number; linked: boolean; part: Section}
-  | {kind:"edge"; index: number; side: Side; line: "shoulder" | "runoff"; part: Section}
+  | {kind:"edge"; index: number; side: Side; part: Section}
   | {kind:"brush"; press: BrushPress}
   | {kind:"object"; press: ObjectPress}
+  | {kind:"texture"; press: GroundPress}
+  | {kind:"sculpt"; press: SculptPress}
   | {kind:"handle"; index: number; side: "out" | "in"; linked: boolean; part: Section};
 // The height of the level plane that the pointer moves on. The plan ignores it.
 type Gesture = Action & {id: number; plan: Layout; start: Vec; screen: Vec; h: number; moved: boolean};
@@ -40,6 +44,7 @@ export interface Space {
   scale: (p: Vec, h: number) => number; // pixels per metre there
   plan?: {camera: Camera; move: (v: Camera) => void}; // a drag of the ground moves the drawing
   land?: (e: Place) => Vec & {h: number} | null | undefined; // the terrain under the pointer, null beside it and undefined without one
+  height?: (p: Vec) => number | null; // the terrain at a place of the plan, for a view that looks straight down
   ground?: (e: Place) => Vec | null; // finished land under the pointer, where new road is drawn onto it
   level?: (p: Vec) => number | null; // height of the terrain at a place
   station?: (e: Place) => number | null; // the road under the pointer, where it is no SVG of its own
@@ -72,8 +77,7 @@ function reshape(g: Gesture, delta: Vec) {
     case "edge": {
       // Half metres, as the wheel sets them. The road itself bends the direction of the pull.
       const pull = beside(g.part,plus(g.start,delta),g.side)-beside(g.part,g.start,g.side);
-      const [width,set] = g.line==="shoulder" ? [edgeShoulder,setShoulder] : [edgeWidth,setEdgeWidth];
-      return set(g.plan,g.index,g.side,Math.round(2*(width(g.plan,g.index,g.side)+pull))/2);
+      return setShoulder(g.plan,g.index,g.side,Math.round(2*(edgeShoulder(g.plan,g.index,g.side)+pull))/2);
     }
     case "handle": {
       const start = "c" in g.part ? (g.side==="out" ? g.part.c : g.part.d) : g.start;
@@ -88,7 +92,10 @@ function reshape(g: Gesture, delta: Vec) {
 export function usePlanGesture(model: Studio, space: Space) {
   const current = useRef<Gesture | null>(null);
   const [ink, setInk] = useState<{stroke: Vec[]; zoom: number; plan?: Layout} | null>(null);
-  const {plan,road,elevation,tool,select,change,setCursor,design} = model, painter = useBrushGesture(model,space), objects = useObjectGesture(model,space);
+  const {plan,road,elevation,tool,select,change,setCursor,design} = model, painter = useBrushGesture(model,space), coat = useGroundGesture(model.ground,space), chisel = useSculptGesture(model.sculpt,space), objects = useObjectGesture(model,space);
+  /** The brush in hand that works on the land. */
+  const landBrush = !design || model.land ? null : tool === "texture" ? coat : tool === "sculpt" && model.sculpt.possible ? chisel : null;
+  const lift = () => { painter.hide(); coat.hide(); chisel.hide(); objects.hide(); };
   /** The road under the pointer as a section and the place on it. */
   const onRoad = (e: PlanEvent | MouseEvent) => {
     const {section,node,handle,edge} = (e.target as SVGElement).dataset;
@@ -110,11 +117,17 @@ export function usePlanGesture(model: Studio, space: Space) {
   const nodeHeight = (i: number) => road.length ? elevation.at(road.sections[i]?.s ?? road.length).height : 0;
   /** What a press starts, and the height it happens at. */
   const intent = (e: PlanEvent): {action: Action; h: number} | null => {
-    const {node,handle,edge,strip,line} = (e.target as SVGElement).dataset, view = space.plan;
+    const {node,handle,edge,strip} = (e.target as SVGElement).dataset, view = space.plan;
     if (view && (e.button === 1 || tool === "pan")) return {action:{kind:"pan",origin:view.camera},h:0};
     if (e.button) return null;
     const hit = onRoad(e), h = hit ? elevation.at(station(road.sections[hit.i],hit.t)).height : node !== undefined ? nodeHeight(+node) : 0;
     const at: Tapped = node !== undefined ? {point:+node} : hit && {section:hit.i,t:hit.t};
+    if (design && (tool === "texture" || tool === "sculpt")) {
+      const paint = landBrush === coat ? coat.press(e) : null, dig = landBrush === chisel ? chisel.press(e) : null;
+      if (paint) return {action:{kind:"texture",press:paint},h:paint.h};
+      if (dig) return {action:{kind:"sculpt",press:dig},h:dig.h};
+      return {action:view ? {kind:"pan",origin:view.camera} : {kind:"tap",at:null},h:0};
+    }
     if (design) {
       const {pull} = (e.target as SVGElement).dataset;
       const press = pull ? painter.pull(e,pull as "from" | "to" | "rim") : tool === "brush" ? painter.press(e) : null;
@@ -165,8 +178,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     }
     if (edge === "left" || edge === "right") {
       const index = +strip!;
-      return {action:{kind:"edge",index,side:edge,line:line === "shoulder" ? line : "runoff",part:road.sections[index]},
-        h:space.rim?.(e,index,edge) ?? 0};
+      return {action:{kind:"edge",index,side:edge,part:road.sections[index]},h:space.rim?.(e,index,edge) ?? 0};
     }
     if (node !== undefined) return {action:{kind:"point",index:+node},h};
     if (hit) {
@@ -192,7 +204,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     if (action.kind === "edge") {
       const {index,part,side} = action;
       select(plan.nodes[index].curve.kind === "corner" ? {point:index} : {section:index,t:nearest(part,start!)});
-      model.setEdgeSide(action.line,side);
+      model.setEdgeSide("shoulder",side);
     }
     const mine = !!space.plan || !CLICKS.has(action.kind);
     if (mine) e.currentTarget.setPointerCapture(e.pointerId);
@@ -206,10 +218,13 @@ export function usePlanGesture(model: Studio, space: Space) {
     const g = current.current;
     if (!g) {
       // While the camera turns, the road only passes under the pointer.
-      if (e.buttons) { objects.hide(); return painter.hide(); }
+      if (e.buttons) return lift();
+      for (const brush of [coat,chisel]) if (brush === landBrush) brush.hover(e); else if (brush.ring) brush.hide();
       if (design && objects.hovering) objects.hover(e);
       if (design && tool === "brush" && !(e.target as SVGElement).dataset.pull) painter.hover(e);
       else if (painter.ghost) painter.hide();
+      // Design has no use for the mark of a station on the road. It would hide the land under a brush.
+      if (design) return setCursor(null);
       const {node} = (e.target as SVGElement).dataset, hit = onRoad(e);
       setCursor(hit ? station(road.sections[hit.i],hit.t) : node !== undefined && road.length ? road.sections[+node]?.s ?? road.length : null);
       return;
@@ -235,7 +250,9 @@ export function usePlanGesture(model: Studio, space: Space) {
         if (draft !== g.plan && change(model.onLand(draft,g.plan.nodes.length))) select({point:draft.nodes.length-1});
         setInk(null);
       } else setInk({stroke:[...g.stroke],zoom:g.zoom});
-    } else if (g.kind === "brush") painter.move(e,g.press,g.moved,finish);
+    } else if (g.kind === "texture") coat.move(e,g.press,finish);
+    else if (g.kind === "sculpt") chisel.move(e,g.press,finish);
+    else if (g.kind === "brush") painter.move(e,g.press,g.moved,finish);
     else if (g.kind === "object") objects.move(e,g.press,g.moved,finish);
     else if (CLICKS.has(g.kind)) {
       if (!finish || g.moved) return;
@@ -262,11 +279,11 @@ export function usePlanGesture(model: Studio, space: Space) {
     if (!current.current) return;
     current.current = null;
     setInk(null);
-    painter.hide();
-    objects.hide();
+    lift();
+    chisel.drop();
     model.cancel();
   };
-  const hide = useEffectEvent(() => { painter.hide(); objects.hide(); });
+  const hide = useEffectEvent(() => { lift(); chisel.drop(); });
   useEffect(() => {
     const interrupt = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -305,7 +322,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     setCursor(null);
   };
 
-  return {ink, ghost:painter.ghost, marks:objects.marks, current, begin, events:{onPointerMove:(e:PlanEvent)=>update(e),
+  return {ink, ghost:painter.ghost, marks:objects.marks, ring:landBrush?.ring ?? null, current, begin, events:{onPointerMove:(e:PlanEvent)=>update(e),
     onPointerUp:(e:PlanEvent)=>update(e,true),onLostPointerCapture:abort,onPointerCancel:abort,
-    onDoubleClick:doubleClick,onContextMenu:contextMenu,onPointerLeave:()=>{ setCursor(null); if (!current.current) { painter.hide(); objects.hide(); } }}};
+    onDoubleClick:doubleClick,onContextMenu:contextMenu,onPointerLeave:()=>{ setCursor(null); if (!current.current) lift(); }}};
 }

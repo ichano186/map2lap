@@ -1,6 +1,7 @@
 import {worlds,type SongDesign} from "../designCatalog";
 import type {Shell} from "./designShells";
 import type {EdgeSurface} from "./edges";
+import {fringe} from "./fringe";
 import rules from "./songRules.json";
 import type {TerrainSites} from "./terrain";
 import type {ShapedLand} from "./terrainCliffs";
@@ -14,13 +15,15 @@ export function brushFinish(type:EdgeSurface,world?:SongDesign,skin?:TerrainSkin
   return {material,metres:repeat ? [repeat,repeat] as const : [rules.shoulder,3.6] as const};
 }
 /** Its mesh. The name decides the grip in Assetto Corsa. Pure. */
-export const brushShell=(type:EdgeSurface,part:Shell["parts"][number]):Shell=>({name:"painted_"+type,collision:false,surface:type==="asphalt" ? "road" : type,parts:[part]});
+export const brushShell=(type:EdgeSurface,part:Shell["parts"][number]):Shell=>({name:"painted_"+type,collision:false,paintable:true,surface:type==="asphalt" ? "road" : type,parts:[part]});
 
 /** Take the painted triangles out of the land and give them the surface that the brush chose. The land already has the outlines as edges, so
- * both sides share their vertices. Every surface is a mesh of its own, since its name decides the grip in Assetto Corsa. Pure. */
-export function liftPaint(land:ShapedLand,{paint,course}:TerrainSites,skin?:TerrainSkin):{land:Pick<ShapedLand,"triangles"|"cliffStart"|"bedStart">;meshes:Shell[]} {
+ * both sides share their vertices. A strip of its own frays out over the ground outside. Every surface is a mesh of its own, since its name decides the grip in Assetto Corsa. Pure. */
+export function liftPaint(land:ShapedLand,{paint,course}:TerrainSites,skin?:TerrainSkin,normal?:Float32Array):{land:Pick<ShapedLand,"triangles"|"cliffStart"|"bedStart">;meshes:Shell[]} {
   const {positions:p,triangles:t,cliffStart,bedStart}=land;
   if (!paint) return {land:{triangles:t,cliffStart,bedStart},meshes:[]};
+  // Those of the whole land, so the light goes on across the edge without a line.
+  const light=normal ?? normals(p,t.subarray(0,bedStart));
   const rest:number[]=[],types=[...new Set(paint.areas.map(a=>a.fill))],own:number[][]=types.map(()=>[]);
   let cliffs=0;
   for (let i=0;i<t.length;i+=3) {
@@ -39,7 +42,8 @@ export function liftPaint(land:ShapedLand,{paint,course}:TerrainSites,skin?:Terr
     });
     const position=Float32Array.from(used.flatMap(i=>[p[3*i],p[3*i+1],p[3*i+2]]));
     const {material,metres:[u,v]}=brushFinish(type,course?.world,skin);
-    return [brushShell(type,{position,indices,normal:normals(position,indices),uv:Float32Array.from(used.flatMap(i=>[p[3*i]/u,p[3*i+2]/v])),material})];
+    const rim=course?.world==="space" ? undefined : fringe(p,light,own[k],rest.slice(0,cliffStart===t.length ? undefined : cliffs || undefined),type,material,[u,v]);
+    return [brushShell(type,{position,indices,normal:Float32Array.from(used.flatMap(i=>[light[3*i],light[3*i+1],light[3*i+2]])),uv:Float32Array.from(used.flatMap(i=>[p[3*i]/u,p[3*i+2]/v])),material}),...rim ? [rim] : []];
   });
   return {land:{triangles:Uint32Array.from(rest),cliffStart:cliffStart===t.length ? rest.length : cliffs,bedStart:bedStart-taken},meshes};
 }

@@ -47,7 +47,7 @@ from app import (acplugin, ailanejobs, builtroad, csp, debugapp, feedback, mapca
 from app.paths import ROOT, SRC  # noqa: E402
 from track import songpresets  # noqa: E402
 from app import garage, garagebench, garagebodydecals, garagesidewall, musicsource, musictrack, multiplayer, official, racecarassets, raceview, sitefeed  # noqa: E402
-from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh, studioinstall, trackfiles  # noqa: E402
+from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh, studioinstall, studiotextures, trackfiles  # noqa: E402
 from server_editor import EditorHandlers, IMAGE_TYPES  # noqa: E402
 from server_library import LibraryHandlers, MATERIAL_UPLOADS  # noqa: E402
 from server_roadtools import RoadToolHandlers  # noqa: E402
@@ -1808,6 +1808,21 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
         host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
         return host in LOCAL_HOSTS and (self.headers.get("Content-Type") or "").split(";", 1)[0].strip() == content_type
 
+    def _studio_textures(self):
+        """The pictures of a Studio export, compressed for AC."""
+        if not self._own_page("application/x-map2lap-textures"):
+            return self._send(403, {"error": "Only the page itself can prepare a Studio track."})
+        length = self.headers.get("Content-Length", "")
+        if not length.isdecimal() or not 0 < int(length) <= studiotextures.MAX_BYTES:
+            self.close_connection = True
+            return self._send(413, {"error": "The pictures of this track are too large."})
+        try:
+            return self._send(200, studiotextures.compress(self.rfile.read(int(length))), "application/octet-stream")
+        except ValueError as error:
+            return self._send(400, {"error": str(error)})
+        except OSError:
+            return self._send(500, {"error": "Could not store the pictures of this track. Check the free space."})
+
     def _install_studio(self):
         """One local upload. Serialize publishing with game launches and track saves."""
         if not self._own_page("application/zip"):
@@ -2411,6 +2426,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
     def do_POST(self):
         if self.path == "/api/studio/install":
             return self._install_studio()
+        if self.path == "/api/studio/textures":
+            return self._studio_textures()
         if self.path in ("/api/garage/preview", "/api/garage/export", "/api/garage/delete", "/api/garage/sidewall",
                          "/api/garage/decal", "/api/garage/caps", "/api/garage/bench", "/api/garage/bench/start", "/api/garage/bench/cancel"):
             if not self._own_page():

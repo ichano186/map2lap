@@ -1,7 +1,12 @@
+import {validGround, withIds} from "./ground/strokes";
+import {fromStrokes} from "./sculpt/convert";
+import {packRelief, unpackRelief, validRelief} from "./sculpt/relief";
+import type {SculptStroke} from "./sculpt/sculpt";
 import {MAX_ROWS, validBand} from "./band";
 import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
 import {count, next, STRUCTURES, type Layout} from "./layout";
-import {TERRAIN_LIMITS,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
+import {validLook} from "./roadLook";
+import {TERRAIN_LIMITS,validCliff,validCover,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
 import {worlds} from "../designCatalog";
 import {validEdges} from "./edges";
 import {CLEARS} from "./bridges";
@@ -88,7 +93,8 @@ export function validate(value: unknown): Layout {
       !Array.isArray(plan.levels) || plan.levels.length > MAX_LEVELS) throw invalid;
   if (plan.maxGrade !== undefined && !valid(plan.maxGrade, ...GRADE)) throw invalid;
   const land = plan.terrain;
-  if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) || !validLand(land,TERRAIN_LIMITS))) throw invalid;
+  if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) || land.cover!==undefined && !validCover(land.cover) || land.cliff!==undefined && !validCliff(land.cliff) || !validLand(land,TERRAIN_LIMITS))) throw invalid;
+  if (plan.paving !== undefined && !validLook(plan.paving)) throw invalid;
   const opened = plan.land;
   if (opened !== undefined && !(opened && /^[A-Za-z0-9_-]{1,200}$/.test(opened.track) && /^\d+\/[0-9a-f]{1,8}$/.test(opened.road))) throw invalid;
   const design=plan.fastDesign;
@@ -125,6 +131,8 @@ export function validate(value: unknown): Layout {
   if (plan.cleared !== undefined && !validCleared(plan.cleared)) throw invalid;
   if (plan.objects !== undefined && !validObjects(plan.objects,plan.nextId,ids)) throw invalid;
   if (plan.strokes !== undefined && !validStrokes(plan.strokes,ids)) throw invalid;
+  if (plan.ground !== undefined && !validGround(plan.ground)) throw invalid;
+  if (plan.sculpt !== undefined && !validRelief(plan.sculpt)) throw invalid;
   if (plan.grid !== undefined && !validGrid(plan.grid,ids) || plan.pit !== undefined && !validPit(plan.pit,ids,validShape)) throw invalid;
   const seen = new Set<string>();
   for (const k of plan.levels) {
@@ -136,8 +144,13 @@ export function validate(value: unknown): Layout {
   return plan;
 }
 
+/** A layout as the text of its file. Undone by decode. Pure. */
+export const encode = <T extends Layout>(plan: T) => JSON.stringify(plan.sculpt ? {...plan, sculpt: packRelief(plan.sculpt)} : plan);
 export function decode(text: string) {
-  return validate(JSON.parse(text));
+  const {sculpt, ...plan} = JSON.parse(text) as Omit<Layout, "sculpt"> & {sculpt?: {tiles: Record<string, string>} | SculptStroke[]};
+  const ground = Array.isArray(plan.ground) && plan.ground.every(s => s) ? {ground: withIds(plan.ground)} : {};
+  const layout = validate({...plan, ...ground}), shaped = Array.isArray(sculpt) ? sculpt.length ? fromStrokes(layout, sculpt) : undefined : sculpt && unpackRelief(sculpt);
+  return shaped ? validate({...layout, sculpt: shaped}) : layout;
 }
 
 export interface Timeline {past: Layout[]; saved: Layout; draft: Layout; future: Layout[]}

@@ -7,9 +7,9 @@ import {cornerInfo, CORNER_RADIUS, makeCorner, setCornerRadius} from "./corners"
 import {fitArc, twoRadii} from "./arcs";
 import {curveAt, distance, PHI} from "./curves";
 import {applyCurve, crossSection,sectionAtPoint, movePoint, next, patchPoint, patchSection, setRoadWidth, type Layout} from "./layout";
-import {edgeOf, EDGE_WIDTH, setEdge, SHOULDER_WIDTH, type Edge, type EdgeGroup} from "./edges";
+import {edgeOf, setEdge, SHOULDER_WIDTH, type Edge, type EdgeGroup} from "./edges";
 import {BANK, CORNER, WIDTH} from "./project";
-import {edgeShoulder, edgeWidth, edgeWorld} from "./roadEdges";
+import {edgeShoulder, edgeWorld} from "./roadEdges";
 import {worlds} from "../designCatalog";
 import {gradeText, selectionInfo, trackInfo} from "./selectionInfo";
 import {heightText} from "./heightMap";
@@ -173,26 +173,24 @@ export function Equipment({model}: {model:Studio}) {
     <SideChoice model={model} group="equipment"/>
     {toggle("kerb","Kerb","Red and white kerb along the road")}
     {toggle("barrier","Barrier","Guard rail or wall at the outside of the runoff")}
-    <p className={styles.note}>{on ? automatic(model) : "Click a section of the road to change its kerb and barrier."}</p>
+    <p className={styles.note}>{on ? selectionInfo(model).title+". "+automatic(model) : "Click a section of the road to change its kerb and barrier."}</p>
   </Block>;
 }
 
-/** One strip beside the road, with a side of its own to change. */
-function Strip({model,group,hint}: {model:Studio; group:"shoulder"|"runoff"; hint:string}) {
-  const {plan,section:i} = model, {on,side,edge,mixed,entered,set} = chosenEdge(model,group);
-  const [title,width,surface,value,[min,max]] = group==="shoulder" ? ["Shoulder","shoulder","shoulderSurface",on ? edgeShoulder(plan,i,side) : 0,SHOULDER_WIDTH] as const :
-    ["Runoff","width","surface",on ? edgeWidth(plan,i,side) : 0,EDGE_WIDTH] as const;
+/** The strip directly beside the road, with a side of its own to change. */
+function Shoulder({model}: {model:Studio}) {
+  const {plan,section:i} = model, {on,side,edge,mixed,entered,set} = chosenEdge(model,"shoulder");
   const tight = on && model.strips.some(s=>s.section===i && s.tight.length && (side==="both" || s.side===side));
-  return <Block title={title} off={!on}>
-    <SideChoice model={model} group={group}/>
-    <div className={styles.row} title={hint}><span className={styles.name}>Width</span>
-      <Reset title="Use the automatic width" disabled={!entered(width)} onClick={()=>set({[width]:undefined})}/>
-      <NumberBox label={title+" width"} value={value} min={min} max={max} step={.5} suffix="m" set={v=>set({[width]:v})}/></div>
-    <div className={styles.row} role="group" aria-label={title+" surface"}>
+  return <Block title="Shoulder" off={!on}>
+    <SideChoice model={model} group="shoulder"/>
+    <div className={styles.row} title="The strip directly beside the road"><span className={styles.name}>Width</span>
+      <Reset title="Use the automatic width" disabled={!entered("shoulder")} onClick={()=>set({shoulder:undefined})}/>
+      <NumberBox label="Shoulder width" value={on ? edgeShoulder(plan,i,side) : 0} min={SHOULDER_WIDTH[0]} max={SHOULDER_WIDTH[1]} step={.5} suffix="m" set={v=>set({shoulder:v})}/></div>
+    <div className={styles.row} role="group" aria-label="Shoulder surface">
       <span className={styles.name}>Surface</span>
-      <Seg className={styles.switch} choices={surfaces} value={!on || mixed(surface) ? null : edge[surface] ?? "auto"}
-        onChoose={v=>set({[surface]:v==="auto" ? undefined : v})}/></div>
-    {group==="runoff" && <p className={styles.note} data-tight={tight}>{tight ? "Too wide in places. The runoff narrows at the red line." : automatic(model)}</p>}
+      <Seg className={styles.switch} choices={surfaces} value={!on || mixed("shoulderSurface") ? null : edge.shoulderSurface ?? "auto"}
+        onChoose={v=>set({shoulderSurface:v==="auto" ? undefined : v})}/></div>
+    <p className={styles.note} data-tight={tight}>{tight ? "Too wide in places. It narrows at the red line." : automatic(model)}</p>
   </Block>;
 }
 
@@ -221,7 +219,7 @@ export function SelectionPanel({model,collapse}: {model:Studio; collapse:()=>voi
   const sub = laneModel(model), {lane} = model, free = !level && point<0 && section<0 && !sub;
   const pieces = lane ? model.start!.pit!.ways[lane.end] : [];
   const turn = (delta:number) => lane && select({lane:lane.end,piece:(lane.piece+delta+pieces.length)%pieces.length});
-  return <aside aria-label="Selection" className={styles.panel}>
+  return <aside aria-label="Selection" className={styles.panel} data-studio-controls="">
     <div className={styles.title}><h2>{level ? "Height mark" : lane ? "Pit "+lane.end+" "+(lane.piece+1)+" / "+pieces.length : free ? "Whole track" : title}</h2>
       <button type="button" className={styles.icon} title="Previous" aria-label="Previous" disabled={!n} onClick={()=>lane ? turn(-1) : step(-1)}><Icon name="left"/></button>
       <button type="button" className={styles.icon} title="Next" aria-label="Next" disabled={!n} onClick={()=>lane ? turn(1) : step(1)}><Icon name="right"/></button>
@@ -231,7 +229,6 @@ export function SelectionPanel({model,collapse}: {model:Studio; collapse:()=>voi
     <Road model={model} on={on} free={free}/>
     <Carrier model={sub ?? model} on={on || !!sub} lane={sub ? {deck:laneDeck(model)} : undefined}/>
     {onPoint ? <PointShape key="point" model={model}/> : <SectionShape key="section" model={sub ?? model} on={on || !!sub}/>}
-    <Strip model={model} group="shoulder" hint="The strip directly beside the road"/>
-    <Strip model={model} group="runoff" hint="The strip behind the shoulder"/>
+    <Shoulder model={model}/>
   </aside>;
 }

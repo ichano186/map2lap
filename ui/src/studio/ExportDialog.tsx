@@ -1,5 +1,8 @@
 import {useEffect, useId, useRef, useState} from "react";
 import {createPortal} from "react-dom";
+import {get} from "../api";
+import {coresOf} from "../cores";
+import type {Settings} from "../types";
 import {OptionSwitch} from "../components/OptionSwitch";
 import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import {useStored} from "../hooks/useStored";
@@ -14,9 +17,11 @@ import {paintShop} from "./import/paints";
 import {studioWorker} from "./offline";
 import {Icon} from "./StudioIcons";
 import {saveFile, type Studio} from "./useStudio";
+import {groundScan} from "./ground/library";
+import {paletteOf} from "./ground/strokes";
 import styles from "./ExportDialog.module.css";
 
-declare const STUDIO_EXPORT_WORKER:string;
+declare const STUDIO_EXPORT_WORKER:string, STUDIO_HELPER_WORKER:string;
 const id="studio-export", label="Install directly in Assetto Corsa";
 
 async function install(file:Blob,name:string,onInstalled:()=>void) {
@@ -49,12 +54,13 @@ function useExport(onInstalled:()=>void) {
   const fail=(message:string)=>{ stop(); toasts.post({id,tone:"error",title:"Could not export track",message}); };
   const progress=(message:string,value:number|null,cancel=true)=>toasts.post({id,tone:"info",title:"Exporting track",message,
     progress:{label:"Export track",value},...cancel && {action:{label:"Cancel",run:stop}},dismissible:false});
-  async function deliver(file:Blob,name:string,direct:boolean,count=0) {
+  async function deliver(file:Blob,name:string,direct:boolean,count=0,packed=true) {
     if (direct) await install(file,name,onInstalled);
     else {
       saveFile(file,name);
       const details=[(file.size/1024**2).toFixed(1)+" MB"];
       if (count) details.push(count.toLocaleString()+" scenery objects");
+      if (!packed) details.push("textures not compressed, Map2Lap could not be reached");
       toasts.post({id,tone:"success",title:"Track exported",message:name,detail:details.join(" · "),duration:BRIEF_TOAST_MS});
     }
     setBusy(false);
@@ -102,10 +108,21 @@ function useExport(onInstalled:()=>void) {
         if ("label" in data) return progress(data.label,data.value);
         worker.terminate();
         running.current=null;
-        await deliver(data.file,data.name,direct,data.count);
+        await deliver(data.file,data.name,direct,data.count,data.packed);
       };
+      // Blender gets the land without paint.
+      const used=job.format==="ac" ? paletteOf(job.plan.ground ?? []) : [];
+      let painted:ExportJob["painted"];
+      try { painted=Object.fromEntries(await Promise.all(used.map(async id=>[id,await groundScan(id)] as const))); }
+      catch {
+        if (worker===running.current) fail("A painted texture could not be read. Check that Map2Lap is running and that the texture is still in the Library.");
+        return;
+      }
+      // The CPU usage of the settings, or its default while Map2Lap cannot be reached.
+      const settings=await get<Partial<Settings>>("/api/settings"), cores=coresOf(settings?.threads ?? (navigator.hardwareConcurrency || 2),settings?.cores ?? 75);
+      if (worker!==running.current) return;
       if (guests.length) worker.postMessage({guests} satisfies GuestJob);
-      worker.postMessage(job);
+      worker.postMessage({...job,painted,cores,helper:typeof STUDIO_HELPER_WORKER==="undefined" ? undefined : STUDIO_HELPER_WORKER} satisfies ExportJob);
     } catch { fail("Could not start the export worker. Reload Track Studio and try again."); }
   }
   return {start,convert,busy};

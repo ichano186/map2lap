@@ -85,7 +85,8 @@ do
   if not streamingOcean then
     local sea = ac.findMeshes('nocol_aquarium_water')
     local water = sea:size()>0 and sea:getTextureSlotFilename(1,'txDiffuse')
-    local studioWater = water and water:find('studio_ocean_water.png', 1, true) and 'track::track::studio_ocean_water.png' or nil
+    local studioWater = water and water:match('studio_ocean_water%.%a+')
+    studioWater = studioWater and 'track::track::'..studioWater
     local group = {}
     for _,name in ipairs({'nocol_ocean_kelp?', 'nocol_ocean_seagrass?'}) do
       local plants = ac.findMeshes(name)

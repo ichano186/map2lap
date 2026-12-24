@@ -118,7 +118,7 @@ script.draw3D()
 assert(stages.shell and stages.floor and stages.shell~=stages.floor)
 """
         script = Path(__file__).resolve().parents[2]/"src/track/map2lap_ocean.lua"
-        for texture in ("music_deep_water.jpg", "studio_ocean_water.png"):
+        for texture in ("music_deep_water.jpg", "studio_ocean_water.png", "studio_ocean_water.dds"):
             with self.subTest(texture=texture):
                 subprocess.run(["luajit", "-", str(script), texture], input=host, text=True, check=True)
 

@@ -368,6 +368,36 @@ def road_kit(sheets, full):
     return {key: dict(result[w["road"]["material"]], wet=w["road"]["wet"]) for key, w in songdesign.WORLDS.items()}
 
 
+def surface_kit(sheets, full, grounds):
+    """The same surfaces without lines, for a road whose paving the author chooses. metres, across: the length and the width of
+    one repeat. grounds: of ground_kit, whose scans pave an unmade road."""
+    from track import songalpine, songasfalto, songgproad, songhalongroad, songtouge
+    old, repair, slabs = range(3)
+    result = {}
+    for name, make, along in (
+            ("asphalt", lambda: songalpine.road(2, lines=False), 16.),
+            ("dark", lambda: songalpine.road(2, shade=songtouge.SHADE, lines=False), 16.),
+            ("racing", lambda: songgproad.surface(songgproad.PLAIN, 2), songgproad.LENGTH),
+            ("bleached", lambda: songhalongroad.surface(old, 2, 4., lines=False), songhalongroad.TILE),
+            ("patched", lambda: songhalongroad.surface(repair, 2, 4., lines=False), songhalongroad.TILE),
+            ("concrete", lambda: songhalongroad.surface(slabs, 2, 4., lines=False), songhalongroad.TILE),
+            ("cracked", lambda: songasfalto.surface(0, 2, 4., lines=False), songasfalto.TILE)):
+        key = "paving_"+name
+        for suffix, raw in zip(("", "_nm"), make(), strict=True):
+            if full or not suffix:
+                tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
+                if not full:
+                    tile.thumbnail((512, 512), Image.Resampling.LANCZOS)
+                sheets[key+suffix] = _webp(tile, full)
+        result[name] = dict(texture=key, metres=along, across=8., **({"normal": key+"_nm"} if full else {}))
+    # Setts have no lines anyway.
+    result["setts"] = dict(texture="favelas_setts", metres=songasfalto.TILE, across=8., **({"normal": "favelas_setts_nm"} if full else {}))
+    for name, world, texture in (("gravel", "alpine", "alpine_scree"), ("dirt", "grandprix", "grandprix_earth")):
+        tile = next(t for t in grounds[world]["layers"] if t["texture"] == texture)
+        result[name] = dict(tile, across=tile["metres"])
+    return result
+
+
 def verge_kit(sheets, full):
     """Keep the original Song repeats for shoulders, grates, kerbs and masonry."""
     from track import songalpine, songamalfiroad, songasfalto, songcassette, songgproad, songhalongroad, songmars, songmasonry, songnorwayroad, songredwoodroad, songscenery
@@ -501,6 +531,7 @@ def main():
     result["shells"] = shell_kit(result["sheets"], args.export)
     result["ground"] = ground_kit(result["sheets"], args.export)
     result["roads"] = road_kit(result["sheets"], args.export)
+    result["surfaces"] = surface_kit(result["sheets"], args.export, result["ground"])
     verge_kit(result["sheets"], args.export)
     panoramas(result["sheets"], args.export)
     if args.export:

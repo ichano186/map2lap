@@ -1,3 +1,4 @@
+import {pictureName} from "./dds";
 import {STRIPS} from "../pavement";
 import {kn5Pieces, kn5Size, type Kn5Track} from "./kn5Pack";
 import type {Marker} from "./markers";
@@ -64,13 +65,13 @@ export function shader(paint:Paint) {
   if (paint.wet) Object.assign(props,{ksAmbient:.32,ksDiffuse:.22,ksSpecular:.42,ksSpecularEXP:64});
   if (paint.emissive) props.ksEmissive=[0,0,0,...paint.emissive];
   if (layers) {
-    maps.txMask="ground_mask";
+    maps.txMask=layers.mask ?? "ground_mask";
     const channels=Array.from("RGBA"), tile=(i:number)=>layers.tiles[i] ?? layers.tiles[0];
     channels.forEach((c,i)=>{
       maps["txDetail"+c]=tile(i).texture;
-      const {metres}=tile(i), u=layers.width/metres;
-      props["mult"+c]=[u,u,layers.height/metres];
-      props["tilingFix"+c]=props["m2lVariation"+c]=1;
+      const {metres,along=metres}=tile(i), u=layers.width/metres;
+      props["mult"+c]=[u,u,layers.height/along];
+      props["tilingFix"+c]=props["m2lVariation"+c]=tile(i).whole ? 0 : 1;
     });
     channels.forEach((c,i)=>{ maps["txNormal"+c]=tile(i).normal ?? "flat_normal"; });
     props.magicMult=props.multTilingFix=1;
@@ -83,7 +84,7 @@ export function shader(paint:Paint) {
 /** The drawn meshes as the parts of a track file, which an installed track is converted into as well. Pure. */
 export function kn5Track(meshes:Mesh[],textures:Textures,markers:Marker[]=[]):Kn5Track {
   const paints=[...new Set(meshes.flatMap(m=>m.parts.map(p=>p.material)))], shaders=paints.map(shader);
-  const maps=[...new Set(shaders.flatMap(m=>Object.values(m.maps)))], file=(key:string)=>"studio_"+key+".png";
+  const maps=[...new Set(shaders.flatMap(m=>Object.values(m.maps)))], file=(key:string)=>pictureName(key,textures.get(key));
   return {root:"Root",points:markers,
     textures:maps.map(key=>({name:file(key),data:textures.get(key)!})),
     materials:paints.map((paint,i)=>({name:"studio_"+i+"_"+paint.name,shader:shaders[i].name,blend:Number(!!paint.transparent),alphaTest:!!paint.cutout,depth:0,

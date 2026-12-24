@@ -1,11 +1,14 @@
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {maskPng} from "../src/studio/export/mask";
+import {STARTERS} from "../src/studio/ground/strokes";
 import type {Page} from "@playwright/test";
 import {button, centre, dragMouse, expect, openSettings, startDriving, test} from "./fixtures";
 import {worlds} from "../src/designCatalog";
 import {designKey,SONG_DESIGNS} from "../src/musicSettings";
 import type {Layout} from "../src/studio/layout";
 import {STORAGE_KEY} from "../src/studio/project";
+import {worldDefaults} from "../src/studio/landscape";
 
 /** The right panel, which holds everything about the selection. */
 const side = (page: Page) => page.getByRole("complementary",{name:"Selection",exact:true});
@@ -343,7 +346,7 @@ test("a folded bend is repaired with one key, also while the right panel is clos
 
 test("deleting a section of a lap opens it, and every group of the panel stays in its place", async ({page}) => {
   await open(page);
-  const groups=["Track","Start & pit","Draw","Edit","Road","Structure","Shape","Shoulder","Runoff"];
+  const groups=["Track","Start & pit","Draw","Edit","Road","Structure","Shape","Shoulder"];
   for (const name of groups) await expect(page.getByRole("region",{name,exact:true})).toBeVisible();
   await expect(button(page,"Straight")).toBeDisabled();
   await expect(button(page,"Close circuit")).toBeDisabled();
@@ -553,21 +556,22 @@ test("every layout tool works in the 3D view", async ({page}) => {
   await dragMouse(page,point,{x:point.x+30,y:point.y-30});
   const dragged=await centre(points.nth(3));
   expect(Math.hypot(dragged.x-point.x-30,dragged.y-point.y+30)).toBeLessThan(3);
-  // Bend the road and pull the runoff out.
+  // Bend the road and pull the shoulder out.
   await page.keyboard.press("Escape");
   const bend=await between(2);
   await dragMouse(page,bend,{x:bend.x+10,y:bend.y+35});
   await expect(button(page,"Bézier")).toHaveAttribute("aria-pressed","true");
   await expect(page.getByTestId("studio-marks").getByTestId("studio-handle")).toHaveCount(2);
-  await button(page.getByRole("region",{name:"Runoff",exact:true}),"Right").click();
-  await button(page.getByRole("group",{name:"Runoff surface"}),"Gravel").click();
-  const grip=page.getByTestId("studio-marks").getByTestId("studio-edge-grip");
+  await button(page.getByRole("region",{name:"Shoulder",exact:true}),"Right").click();
+  await page.getByLabel("Shoulder width",{exact:true}).fill("3");
+  await page.getByLabel("Shoulder width",{exact:true}).press("Enter");
+  const grip=page.getByTestId("studio-marks").getByTestId("studio-shoulder-grip");
   const edge=await grip.evaluate((line:SVGPolylineElement)=>{
     const p=line.points.getItem(Math.floor(line.points.numberOfItems/2)), q=new DOMPoint(p.x,p.y).matrixTransform(line.getScreenCTM()!);
     return {x:q.x,y:q.y};
   });
   await dragMouse(page,edge,{x:edge.x,y:edge.y+25});
-  expect((await saved(page)).nodes[2].edges!.right!.width!).toBeGreaterThan(7);
+  expect((await saved(page)).nodes[2].edges!.right!.shoulder!).toBeGreaterThan(4);
   // Freehand continues from the last point.
   await page.keyboard.press("h");
   const count=(await saved(page)).nodes.length, end=await centre(points.last());
@@ -596,53 +600,32 @@ test("every layout tool works in the 3D view", async ({page}) => {
   expect((await saved(page)).nodes).toHaveLength(drawn.nodes.length-1);
 });
 
-test("runoff, kerb and barrier belong to one side of a section, and the runoff can be pulled out in the plan",async ({page})=>{
+test("shoulder, kerb and barrier belong to one side of a section, and the shoulder can be pulled out in the plan",async ({page})=>{
   await open(page);
   await click(page,.25,.5);
   await click(page,.7,.5);
   await page.keyboard.press("v");
   const road = await onPlan(page,.45,.5);
   await page.mouse.click(road.x,road.y);
-  const strip = (name:string)=>page.getByRole("region",{name,exact:true}), edges = strip("Runoff"), first = async ()=>(await saved(page)).nodes[0].edges;
-  await expect(button(edges,"Both")).toHaveAttribute("aria-pressed","true");
-  await button(edges,"Right").click();
-  await button(page.getByRole("group",{name:"Runoff surface"}),"Gravel").click();
-  expect(await first()).toEqual({right:{surface:"gravel"}});
-  await expect(page.getByLabel("Runoff width",{exact:true})).toHaveValue("6");
-  await expect(page.getByTestId("studio-edge")).toHaveAttribute("data-surface","gravel");
-  // The bar has the same width, and Ctrl and Alt with the wheel turn it.
-  const bar = page.getByRole("toolbar",{name:"Selection"});
-  await expect(bar).toContainText("Right runoff 6 m");
-  await page.mouse.move(road.x,road.y-120);
-  await page.keyboard.down("Control");
-  await page.keyboard.down("Alt");
-  await page.mouse.wheel(0,-100);
-  await page.keyboard.up("Alt");
-  await page.keyboard.up("Control");
-  await expect.poll(first).toEqual({right:{surface:"gravel",width:6.5}});
+  const strip = page.getByRole("region",{name:"Shoulder",exact:true}), first = async ()=>(await saved(page)).nodes[0].edges;
+  await expect(button(strip,"Both")).toHaveAttribute("aria-pressed","true");
+  await button(strip,"Right").click();
+  await button(page.getByRole("group",{name:"Shoulder surface"}),"Gravel").click();
+  const shoulder = page.getByLabel("Shoulder width",{exact:true});
+  await shoulder.fill("2");
+  await shoulder.press("Enter");
+  expect(await first()).toEqual({right:{shoulderSurface:"gravel",shoulder:2}});
   // Pull the outer line away from the road.
-  const grip = await page.getByTestId("studio-edge-grip").evaluate((line:SVGPolylineElement)=>{
+  const grip = await page.getByTestId("studio-shoulder-grip").evaluate((line:SVGPolylineElement)=>{
     const p = line.points.getItem(Math.floor(line.points.numberOfItems/2)), at = new DOMPoint(p.x,p.y).matrixTransform(line.getScreenCTM()!);
     return {x:at.x,y:at.y};
   });
   await dragMouse(page,grip,{x:grip.x,y:grip.y+30});
-  const pulled = (await first())!.right!.width!;
-  expect(pulled).toBeGreaterThan(8);
+  const pulled = (await first())!.right!.shoulder!;
+  expect(pulled).toBeGreaterThan(3);
   expect(pulled*2).toBe(Math.round(pulled*2));
   await button(page,"Undo").click();
-  expect(await first()).toEqual({right:{surface:"gravel",width:6.5}});
-  await page.mouse.click(road.x,road.y);
-  // The asphalt shoulder pushes the runoff outward.
-  // It has a side of its own, which the choice for the runoff leaves alone.
-  await expect(button(strip("Shoulder"),"Both")).toHaveAttribute("aria-pressed","true");
-  await button(strip("Shoulder"),"Right").click();
-  const shoulder = page.getByLabel("Shoulder width",{exact:true});
-  await shoulder.fill("2");
-  await shoulder.press("Enter");
-  expect(await first()).toEqual({right:{surface:"gravel",width:6.5,shoulder:2}});
-  await expect(page.getByTestId("studio-shoulder-grip")).toHaveCount(1);
-  await button(edges,"Both").click();
-  await expect(button(page.getByRole("group",{name:"Runoff surface"}),"Gravel")).toHaveAttribute("aria-pressed","false");
+  expect(await first()).toEqual({right:{shoulderSurface:"gravel",shoulder:2}});
   // Kerb and barrier belong to Design, for the section that is clicked there.
   await expect(page.getByRole("group",{name:"Kerb"})).toHaveCount(0);
   await page.getByRole("tab",{name:"Design",exact:true}).click();
@@ -653,7 +636,7 @@ test("runoff, kerb and barrier belong to one side of a section, and the runoff c
   await expect(button(equipment,"Both")).toHaveAttribute("aria-pressed","true");
   await kerb.click();
   await equipment.getByRole("group",{name:"Barrier"}).getByRole("button",{name:"On"}).click();
-  expect(await first()).toEqual({left:{kerb:true,barrier:true},right:{surface:"gravel",width:6.5,shoulder:2,kerb:true,barrier:true}});
+  expect(await first()).toEqual({left:{kerb:true,barrier:true},right:{shoulderSurface:"gravel",shoulder:2,kerb:true,barrier:true}});
   await button(page,"3D").click();
   // The 3D view builds the same edges without any design.
   await expect.poll(()=>page.getByTestId("studio-preview").locator("canvas").getAttribute("data-verges"),{timeout:15000}).not.toBeNull();
@@ -665,7 +648,7 @@ test("runoff, kerb and barrier belong to one side of a section, and the runoff c
   const {unzipSync} = await import("fflate");
   const files = unzipSync(new Uint8Array(await Bun.file(await (await archive).path()).arrayBuffer()));
   const track = Buffer.from(files[Object.keys(files).find(name=>/tracks\/(\w+)\/\1\.kn5$/.test(name))!]);
-  for (const name of ["1GRAVEL_studio_edge_gravel_right","1ROAD_studio_edge_shoulder_right","1KERB_studio_edge_kerb_left","1WALL_studio","nocol_barrier_left"])
+  for (const name of ["1GRAVEL_studio_edge_shoulder_gravel_right","1KERB_studio_edge_kerb_left","1WALL_studio","nocol_barrier_left"])
     expect(track.includes(name)).toBe(true);
 });
 
@@ -1608,10 +1591,14 @@ test("changing the elevation reshapes the terrain and the 3D height grid returns
   await button(page,"Flat").click();
   await expect(canvas).toHaveAttribute("data-terrain","ready");
   const before=await canvas.screenshot();
+  // Design has Objects where Layout has the graph.
+  await expect(page.getByTestId("studio-elevation")).toBeHidden();
+  await page.getByRole("tab",{name:"Layout",exact:true}).click();
   const at=await centre(page.getByTestId("studio-elevation"));
   await page.mouse.click(at.x,at.y-28);
   await page.mouse.move(0,0);
   await page.keyboard.press("Escape");
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
   await expect(canvas).toHaveAttribute("data-terrain","ready");
   expect((await canvas.screenshot()).equals(before)).toBe(false);
   await page.getByRole("tab",{name:"Layout",exact:true}).click();
@@ -1763,9 +1750,10 @@ test("install a Studio route directly into AC, keeping the previous track on a s
     await expect(page.getByRole("switch",{name:"Install directly in Assetto Corsa"})).toBeChecked();
     const response=page.waitForResponse("**/api/studio/install");
     await button(page,"Install track").click();
-    const installed=await response;
-    expect(await installed.json()).toMatchObject({name});
-    expect(installed.ok()).toBe(true);
+    // The browser may already have dropped the answer beside such a large request, so its name is read from the disk below.
+    expect((await response).ok()).toBe(true);
+    await expect(page.getByRole("status").filter({hasText:"Track installed"})).toBeVisible();
+    expect((await (await page.request.get("/api/tracks")).json()).tracks.map((track:{name:string})=>track.name)).toContain(name);
   }
   const tracks=await (await page.request.get("/api/tracks")).json();
   expect(tracks.tracks.filter((track:{studio?:boolean})=>track.studio)).toMatchObject([
@@ -2613,7 +2601,8 @@ for (const view of ["3D","2D"] as const) test("a group is painted in "+view+", a
   await group.getByLabel("Group radius",{exact:true}).press("Enter");
   const [a,b] = (await saved(page)).nodes;
   expect(a.y).toBeCloseTo(b.y,0);
-  const road = at(.5,.35);
+  // The bottom of the view moved when Objects took the place of the elevation graph, so the road is where the page draws it.
+  const line = view==="2D" ? (await page.locator("[data-section]").filter({visible:true}).first().boundingBox())! : null, road = line ? {x:line.x+line.width/2,y:line.y+line.height/2} : at(.5,.35);
   if (view==="2D") { await page.mouse.click(road.x,road.y); await expect(group).toContainText("Nothing fits here."); }
   expect(await rowsOf(page)).toEqual(first);
 
@@ -2630,3 +2619,58 @@ for (const view of ["3D","2D"] as const) test("a group is painted in "+view+", a
   await page.getByRole("tab",{name:"Design",exact:true}).click();
   await placedObjects(page,(await rowsOf(page)).length);
 });
+
+for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",density:20,seed:1,roadside:true,generated:worldDefaults("alpine")}]] as const) {
+  test("textures painted on "+name+" land show while dragging, undo in one step and reach the AC file",async ({page})=>{
+    await page.addInitScript(([key,design])=>{
+      if (localStorage.getItem(key!)) return;
+      const node=(id:number,x:number,y:number)=>({id,x,y,curve:{kind:"auto"}});
+      localStorage.setItem(key!,JSON.stringify({version:1,name:"Painted",closed:false,width:8,nextId:3,levels:[],nodes:[node(1,-90,0),node(2,90,0)],...design ? {fastDesign:JSON.parse(design)} : {}}));
+    },[STORAGE_KEY,fastDesign ? JSON.stringify(fastDesign) : ""]);
+    // The library of these tests is empty, so the first three textures of the brush come from here.
+    const textures=["Grass - natural meadow","Soil - dry and stony","Gravel - grey crushed stone"];
+    await page.route("**/api/library/materials/**",route=>{
+      const [id,file]=new URL(route.request().url()).pathname.split("/").slice(4), i=STARTERS.indexOf(id);
+      if (i<0) return route.fallback();
+      if (!file) return route.fulfill({json:{id,name:textures[i],repeat:[4,4],maps:{colour:true}}});
+      const rgba=Uint8Array.from({length:64*64*4},(_,k)=>k%4===3 ? 255 : [[60,140,40],[150,95,40],[150,150,155]][i][k%4]+k*7919%40);
+      return route.fulfill({contentType:"image/png",body:Buffer.from(maskPng(64,64,rgba))});
+    });
+    await page.goto("/");
+    await page.getByTestId("nav-studio").click();
+    await page.getByRole("tab",{name:"Design",exact:true}).click();
+    const canvas=page.getByLabel("3D layout preview");
+    await expect(canvas).toHaveAttribute("data-terrain","ready",{timeout:40000});
+    // The brush has a size once a texture is in hand.
+    await button(page.getByRole("region",{name:"Ground textures"}),textures[0]).click();
+    const box=(await canvas.boundingBox())!,at=(x:number,y:number)=>({x:box.x+x*box.width,y:box.y+y*box.height});
+    await page.getByLabel("Texture brush size",{exact:true}).fill("20");
+    await page.getByLabel("Texture brush size",{exact:true}).press("Enter");
+    const strokes=async ()=>(await saved(page)).ground ?? [];
+    for (const [i,texture] of textures.entries()) {
+      const tool=button(page.getByRole("region",{name:"Ground textures"}),texture);
+      if (await tool.getAttribute("aria-pressed")!=="true") await tool.click();
+      const from=at(.5,.58+.05*i),to=at(.7,.56+.05*i),before=await canvas.screenshot();
+      await page.mouse.move(from.x,from.y);
+      await expect(page.getByTestId("studio-brush-ring")).toBeVisible();
+      await page.mouse.down();
+      await page.mouse.move(to.x,to.y,{steps:8});
+      // In sight before the mouse is released, and not saved until then.
+      await expect.poll(async ()=>before.equals(await canvas.screenshot())).toBe(false);
+      expect(await strokes()).toHaveLength(i);
+      await page.mouse.up();
+      expect(await strokes()).toHaveLength(i+1);
+    }
+    await page.mouse.move(box.x+5,box.y+5);
+    await page.screenshot({path:"../out/e2e/painted-"+name+".png"});
+    await button(page,"Undo").click();
+    expect(await strokes()).toHaveLength(2);
+    await button(page,"Redo").click();
+    await button(page,"Export").click();
+    await button(page,/Assetto Corsa/).click();
+    await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
+    const download=page.waitForEvent("download",{timeout:50000});
+    await button(page,"Download ZIP").click();
+    await (await download).saveAs("../out/e2e/painted-"+name+".zip");
+  });
+}

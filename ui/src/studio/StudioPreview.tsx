@@ -1,4 +1,4 @@
-import {useEffect, useEffectEvent, useRef, useState, type PointerEvent, type ReactNode, type RefObject} from "react";
+import {useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type PointerEvent, type ReactNode, type Ref, type RefObject} from "react";
 import {flushSync} from "react-dom";
 import {studioPreview, type ProjectedHeights} from "../editor/scene/studioPreview";
 import {distance, sectionAt, type Vec} from "./curves";
@@ -7,8 +7,8 @@ import type {DesignLayer} from "./fastDesign";
 import {EdgeGrips} from "./EdgeBands";
 import {PreviewHeights} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
-import {BrushRing, Footprints, SelectFrame} from "./objects/ObjectMarks";
-import {BrushMarks} from "./brush/BrushMarks";
+import {ObjectRing, Footprints, SelectFrame} from "./objects/ObjectMarks";
+import {BrushMarks, BrushRing} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
 import {useCameraKeys} from "./useCameraKeys";
 import {gripping, pixel, usePlanGesture} from "./usePlanGesture";
@@ -28,6 +28,7 @@ const hints: Partial<Record<Tool,string>> = {
   copy:"Click an object, then where to place its copy · "+camera,
   remove:"Click an object to delete it · "+camera,
   group:"Click to plant the group, or drag to paint it · "+camera,
+  texture:"Drag to paint · "+camera,
 };
 
 /** Screen position of a place at a height, or null behind the camera and far outside the view. Pure. */
@@ -95,21 +96,25 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
       <BankMark model={model} view={view}/>
     </svg>}
     {on && design && <svg className={styles.marks}>
+      {gestures.ring && <BrushRing {...gestures.ring} land={p=>scene.current?.landHeight(p) ?? null} trail={points=>text(points.map(p=>shown(p,p.h)))}/>}
       <BrushMarks land={p=>scene.current?.landHeight(p) ?? null} surface={model.surface} brush={model.brush} ghost={gestures.ghost} trail={points=>text(points.map(p=>shown(p,p.h)))}
         pin={p=>{ const at = shown(p,p.h); return at ? "translate("+at.x.toFixed(1)+" "+at.y.toFixed(1)+")" : undefined; }}/>
-      <BrushRing marks={gestures.marks} trail={points=>text(points.map(p=>shown(p,p.h)))}/>
+      <ObjectRing marks={gestures.marks} trail={points=>text(points.map(p=>shown(p,p.h)))}/>
     </svg>}
     <SelectFrame frame={gestures.marks.frame}/>
   </div>;
 }
 
-export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Camera|null}) {
+/** Height of the land in sight at a place in the plan, null beside it. */
+export type LandHeight=(p:Vec)=>number|null;
+export function StudioPreview({model,planCamera,heights}: {model:Studio; planCamera:Camera|null; heights:Ref<LandHeight>}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof studioPreview> | null>(null);
   const [screen,setScreen] = useState<ProjectedHeights|null>(null);
   const {surface,section,road,elevation,heightScale,showHeights,showGrid,terrain,showTerrain,strips,tool} = model;
-  const design=model.plan.fastDesign,memoryGb=model.controls.memoryGb;
-  const inPlan = !!planCamera, {objects} = model, own = objects.shown, {cleared} = model.plan;
+  useImperativeHandle(heights,()=>p=>scene.current?.landHeight(p) ?? null,[]);
+  const {fastDesign:design,sculpt,paving,cleared}=model.plan,memoryGb=model.controls.memoryGb;
+  const inPlan = !!planCamera, {objects} = model, own = objects.shown;
   useCameraKeys(model.active && !inPlan,(held,seconds)=>scene.current?.fly(held,seconds));
   const cursor = model.location ?? model.pointStation;
   // PlanView mounts a fresh view per opened track. The limit counts from when it opens.
@@ -131,8 +136,14 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   useEffect(()=>{ scene.current?.plan(planCamera); },[planCamera]);
   // Opened land that is still being read leaves its place empty.
   const shaped=showTerrain && !model.land;
-  useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design); },
-    [track,surface,terrain,shaped,memoryGb,design]);
+  useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design,sculpt,paving); },
+    [track,surface,terrain,shaped,memoryGb,design,sculpt,paving]);
+  // After the terrain, so that the land keeps its shape under a finished stroke until the new one arrives.
+  useEffect(()=>{ scene.current?.sculpt(null); },[sculpt]);
+  const watch=useEffectEvent(model.sculpt.watch);
+  useEffect(()=>{ watch({show:stroke=>scene.current?.sculpt(stroke),shaped:()=>scene.current?.shaped() ?? null}); return ()=>watch(null); },[]);
+  const painted=model.plan.ground;
+  useEffect(()=>{ scene.current?.paint(painted ?? []); },[track,painted]);
   const placed=useEffectEvent(objects.placed);
   useEffect(()=>{ scene.current?.objects(own,cleared,(hidden,missing,landscape)=>placed(hidden,missing,landscape)); },[track,own,cleared]);
   useEffect(()=>{ scene.current?.outline(objects.selected,objects.doomed); },[track,objects.selected,objects.doomed]);

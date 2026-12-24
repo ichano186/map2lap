@@ -1,5 +1,6 @@
 .shell { --height-low: #2b60c2; --height-mid: #008b85; --height-high: #c36300; --height-ink: white;
   position: absolute; inset: 0; display: flex; background: var(--bg); }
+.low { flex: none; }
 .work { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 [data-theme=dark] .shell { --height-low: #62a3ff; --height-mid: #40d6be; --height-high: #ffc257; --height-ink: #0c2024; }
 .stage { --help-toggle-width: 0px; flex: 1; position: relative; min-height: 0; overflow: hidden; container-type: inline-size; }
@@ -15,10 +16,14 @@
 .history button { background: transparent; padding: 6px 9px; display: flex; align-items: center;
   height: 31px; border: 0; border-radius: 7px; color: var(--text); }
 .history button:enabled:hover { color: var(--accent); background: var(--raised); }
+.legend { position: absolute; top: 60px; left: 14px; display: flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 9px; font-size: 12px; font-weight: 550;
+  font-variant-numeric: tabular-nums; background: var(--panel); border: 1px solid var(--line); pointer-events: none; }
+.ramp { width: 110px; height: 8px; border-radius: 5px; background: linear-gradient(to right, var(--height-low), var(--height-mid), var(--height-high)); }
 @container (max-width: 695px) {
   .warning { position: absolute; top: 48px; right: 50px; height: 30px; white-space: nowrap; }
 }
 @container (max-width: 510px) {
+  .legend { top: 108px; }
   .bar { top: 9px; right: 9px; gap: 4px; }
   .history button { padding: 6px; }
 }

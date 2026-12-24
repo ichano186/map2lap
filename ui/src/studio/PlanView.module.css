@@ -24,7 +24,7 @@
 .canvas:is([data-tool=select],[data-tool=move],[data-tool=cut]) { cursor: default; }
 .canvas[data-tool=cut] :is(.target,.asphalt) { cursor: crosshair; }
 .canvas[data-tool=pan], .canvas[data-tool=pan] * { cursor: grab; }
-.canvas[data-tool=brush], .canvas[data-tool=brush] :is(.target,.asphalt),
+.canvas:is([data-tool=brush],[data-tool=texture]), .canvas:is([data-tool=brush],[data-tool=texture]) :is(.target,.asphalt),
 .canvas[data-tool=freehand] :is(.target,.asphalt) { cursor: crosshair; }
 .canvas[data-tool=pan]:active, .target:active { cursor: grabbing; }
 .empty { position: absolute; top: calc(50% + 24px); inset-inline: 8px; text-align: center; font-size: 14px;

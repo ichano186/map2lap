@@ -54,8 +54,7 @@ Freehand, **Edit** the tools Select, Move and Cut beside the actions Merge and D
 `LayoutBar.tsx` repeats sizes, repairs and quick actions for the current selection at the bottom middle of both views.
 `useShortcuts.ts` gives each control its key, which the button names. `useShapeKeys.ts` holds the number keys for the shapes, so they
 work with the right panel closed too. As in the Editor, the wheel turns the values of the bar
-while Shift, Ctrl or Alt is held: length or radius, width and banking. Ctrl and Alt together turn the runoff of the side chosen in
-**Runoff**. One turn is one undo step.
+while Shift, Ctrl or Alt is held: length or radius, width and banking. One turn is one undo step.
 **Select** is the resting tool as soon as a road exists: a click on empty ground clears the selection and a drag moves the plan. Only
 **Points** and **Freehand** draw, and with either a click on the start closes the circuit, as **Close circuit** does. A section's width and banking set both of its ends, so its neighbours taper to their own values.
 
@@ -80,8 +79,11 @@ takes its press before the camera controls see it. The left button never moves t
 The Studio starts in 3D. `StudioViewBar.tsx` above the view chooses 3D or 2D and switches heights, terrain, height grid and night
 preview. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
 The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Structure**,
-**Shape**, **Shoulder** and **Runoff**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
-whole track. In Design `StudioInfoPanel.tsx` reads values out and holds **Kerb & barrier** of the section clicked there. A click on its **Max grade** selects the steepest place.
+**Shape** and **Shoulder**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
+whole track. In Design the left panel paints and the right one sets (`DesignPanel` in `StudioInfoPanel.tsx`): **Road**, **Start & pit**, **Terrain**, **Relief**, and
+**Kerb & barrier** of the section clicked there. Values to read are in Layout and Fast Design.
+Below the view, Design has [Objects](#objects) where Layout and Fast Design have the elevation graph. The graph only hides, so it keeps its state. **Steepest** above the elevation graph selects the steepest place.
+The three brushes share one **Brush** block below them (`BrushSettings.tsx`). Each keeps its own values, and what a brush does not have is off.
 `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A selected height mark has its field above the elevation graph.
 
 **Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
@@ -202,7 +204,8 @@ that is there, a click puts the line at that place.
 
 A section can hold `edges` for its left and right side: a shoulder directly beside the road and the runoff behind it, each with a
 surface and a width, a kerb and a barrier. `edges.ts` owns these values. A missing one is automatic: a design with generated terrain supplies its own, any other track has none.
-**Shoulder**, **Runoff** and, in Design, **Kerb & barrier** each choose Left, Right or Both on their own.
+**Shoulder** in Layout and **Kerb & barrier** in Design each choose Left, Right or Both on their own. The outer line of the shoulder can be pulled
+in Layout (`EdgeGrips`). Runoff has one tool, the **Runoff** brush. `width` and `surface` of a section come from older layouts. They hold until they are painted over or erased.
 The layout tools carry the values with their stretch of road, and Reverse swaps the sides.
 
 - `roadBoundary` hands the entered edges to `vergePlan.ts` per stretch between two rows. An entered shoulder belongs
@@ -235,9 +238,12 @@ stroke covers an earlier one.
   equally near, so the side of the nearest one says nothing.
 - `terrain.ts` lays the outlines into the triangulation, and `paintedGround.ts` takes the painted triangles out into a mesh for each surface.
   Both sides share their vertices, so there is no gap. The meshes go to the preview and the export.
-- **Terrain** belongs to each stroke. Flatten puts the ground level with the nearest road edge and begins the slope behind it. Keep (`drape`) leaves the heights
+- **Height** belongs to each stroke. Road level puts the ground level with the nearest road edge and begins the slope behind it. Follow terrain (`drape`) leaves the heights
   of the land as they are.
 - The strips and rails of a design end where painted ground lies beside the road, and scenery stays off it. Only the feet of a gate may stand there.
+- **Erase** also ends the strip that a design or an older section lays beside the road (`clearedAreas`). The strip goes in its whole width wherever the
+  eraser touches it. Shoulder, kerb, walls and footways stay. Bridges have a shoulder and no painted runoff. Painted runoff ends in a ragged strip
+  over the ground outside (`fringe.ts`), which has no grip of its own.
 - `useBrushGesture.ts` serves both views. In 3D it paints on the land under the pointer. A press beside the land moves the camera.
 
 ## Objects
@@ -272,6 +278,64 @@ A drag with Select draws a rectangle in both views, so in the plan the ground mo
   preview until the author's objects are drawn with them. Undo before the answer takes the stroke back. `objects/useGroupBrush.ts` adds the answer to the layout as it is by then.
 - Rails, lamps, gates and pits follow the road and cannot be clicked. What floats, leans or stands over the road can only be deleted.
 - A house of another design than the chosen one gets panes that shine by themselves in AC, since the rooms behind windows belong to the design.
+
+## Ground textures
+
+**Ground textures** in Design paints textures of the Library on the land. They change the look only. Grip and shape stay with Runoff and the
+terrain.
+
+- Studio keeps no copies. `ground/library.ts` reads a texture from the server (`/api/library/materials/<id>/colour` and `/normal`) when it is
+  chosen, so imported ones work too. The project holds only the ids. A track can have 16 of them, about 11 MB each on the graphics card.
+- `ground/strokes.ts` keeps the strokes in the project as `ground`, in world metres. They stay where they are when the road moves.
+- With **Mix** a stroke spreads two or three textures (`mix`) in patches of about `patch` metres. `ground/patches.ts` works them out from the place in
+  the world alone, so preview and export agree and strokes beside each other fit together. More than three would leave no room for the land in AC.
+- Repeats do not show. AC shifts every texture from place to place by CSP's tiling fix (`tilingFix*` in `export/kn5.ts`), and the preview does the
+  same with `stackedVariationShader`. CSP has a noise of its own, so the shifts lie elsewhere in AC.
+- `ground/mask.ts` holds the preview's picture of the shares. While a stroke grows, only the ground beside its newest bit is laid afresh. Up to 512 m of painted land have 8 pixels per metre, more has fewer. The export does not use this picture.
+- `ground/pieces.ts` cuts the land for AC only on export. Its ground shader mixes four textures per material, those of the design included.
+  Only faces under the brush leave the land. They go into squares of 256 m, the size of a Map2Lap tile, which halve down to 32 m where that leaves
+  out enough unpainted land. Where more than four textures meet in a square, the faces with the same ones share a piece (`grouped`). A texture
+  counts on a face from 1 m², or a tenth of a small face. A face that shows more than four on its own is cut in two first, together with its
+  neighbour across the longest edge, until its sides have 8 m (`refined`). So the land stays closed and keeps its shape. An edge on the rim of a
+  mesh is never cut, since the mesh beside it would not know. What still does not fit is dropped, the weakest first.
+- Helpers (`helper.worker.ts`, shared out by `team.ts`) draw the pictures of the pieces (`ground/bake.ts`) and pack large files (`export/squeeze.ts`).
+  The export worker starts them and they end with it. As many work at once as **CPU usage** in the settings allows (`cores.ts`, as in a build). If
+  none can start, the export worker does it all. Every packed part is unpacked again and compared, because fflate 0.8.3 gets some data wrong.
+- Each piece has a picture of its shares with 25 cm per pixel (`PX_PER_M`). It only says which texture lies where. The scans repeat over it at
+  their own size and bring the sharpness. Over the scans of a design the light is a second picture with the pixels of the land. A runoff, and land
+  with colours only, need the light as finely as the paint. All pictures repeat from the corner of the land, so the scans lie in the same phase in
+  every piece and around it.
+- The brush paints the runoff too, that of the design and of the **Runoff** brush. It keeps its name and so its grip. Road, shoulder,
+  kerbs and the strips of bridges stay as they are. In the preview `coat` adds the paint to the material of such a mesh (`paintable`). For AC
+  `paintedRunoffs` cuts it like the land, and the unpainted rest takes the same shader, so no seam shows.
+- Upright cliffs, opened tracks and the Blender export do not take painted textures yet.
+
+## Shaped terrain
+
+**Shape terrain** in Design raises, lowers, smooths and flattens the land for as long as the mouse is held. The project holds the result as a height map
+(`sculpt`, see `sculpt/relief.ts`), not the strokes, so an edit costs the same after five minutes of shaping as after five hours.
+
+- The map has a node at every metre a brush has touched, in tiles of 64 m. A node holds how much of the land is shaped there and the height that belongs
+  to this share. The rest follows the landform. Shaped land stays as it is when the road or the landform changes, and runs out into the rest at its rim.
+- Tiles are never changed in place, so undo steps share them. In the file a tile is compressed text, about 2 to 3 KB.
+- `painter` lays a stroke straight into the map and shows it at the vertices in sight. Release puts the same map into the layout, so nothing is worked
+  out again. `shapeTerrain` only reads the map, before the water, tunnels and bridges take what they need.
+- Under the mouse the page first cuts the shown land finer around the brush (`finer.ts`). On its own triangles of ten metres a brush would drag the land
+  beside it along, and that would jump back on release.
+  The mouse finds this land by its squares of 16 m (`cast`), since a search tree would have to be built anew after each cut.
+- `finePoints` gives the mesh more vertices where the shaped land bends, 60,000 at most. The worker returns this finer land with the trees on it.
+- Raise and Lower move the land by metres per second. Smooth and Flatten bring it closer to their aim by time and by the way of the brush, so one fast
+  pass leaves an even strip.
+- The road and its first two metres never move. From there shaped land differs from the landform by at most 3 m per metre (`liftOf`). A road that is
+  moved into a hill cuts through it. A road in a tunnel is no limit, so a hill can go over it.
+- Layouts from the first brushes hold strokes. `convert.ts` lays them once on opening.
+- Space has no land to shape, and an opened track keeps its own.
+
+## Pictures for AC
+
+The export worker draws PNGs and sends them to `/api/studio/textures` (`export/dds.ts`, `src/app/studiotextures.py`), which returns them as BC7
+DDS with all mip levels: a quarter of the graphics memory. Finished ones stay in `cache/studio-textures`, part of the build cache and its limit.
+A picture whose sides are not multiples of four stays a PNG, and so do all of them when Map2Lap cannot be reached, as in an offline export.
 
 ## Bridges and tunnels
 
@@ -317,9 +381,19 @@ The Terrain switch in Layout hides the ground and restores the height grid prefe
 starts with the grid and without the ground. The plan projects the same
 landscape beneath the drawing with five-metre contours.
 
+- **Road** in the Design tab sets `plan.paving` (`roadLook.ts`): one of ten surfaces, a tint, and the lines. Without a choice a design paves the road with
+  its own picture, which has the lines in it and is stretched over the whole width. The author's surfaces come from `surface_kit` in
+  `tools/studio_scenery.py` without lines and lie in metres from the middle of the road (`RoadTile.across`; `uv1` in the preview). `lineStrips` lays the lines
+  as strips of paint two centimetres above the deck, in the preview and in the export (`road_lines`). They keep their width and have no grip of their own.
+  Every surface drives like asphalt. An opened track keeps its road.
 - `landscape.ts` defines the optional version 1 terrain settings. They include the margin around the road, the width
   of the transition to natural ground, the landform, hill height, hill size and variation seed. Opening Design
-  uses the defaults without editing the project. Changing a setting participates in undo, local storage and file I/O.
+  uses the defaults without editing the project. `cover` (**Base ground**) and `cliff` (**Cliffs**) are the ground and
+  the rock of land without a design, both in `BaseGround.tsx`: scans of the designs (`landSkin` in `terrainPalette.ts`), tinted by `dye`. Rock begins at about
+  40 degrees with a ragged border (`rockEdge.ts`), whose noise is the same in the shader and in the exported mask. `carveCliffs` makes walls only of faces that are rock
+  at every corner, so no single steep face stands out. The texture brush covers walls
+  too: in AC the painted faces of a wall join the ground (`reached` in `ground/pieces.ts`). Neither changes the grip, and
+  a design and an opened track keep their own. Changing a setting participates in undo, local storage and file I/O.
 - `terrainField.ts` samples both banked road edges, closes the ends of routes and blends the facing slopes of a
   hairpin. A smoothed reference height follows long climbs. Local peaks need embankments and dips need cuttings.
   Flat omits the added relief. Hills and ridges use repeatable noise anchored in world coordinates.
@@ -336,8 +410,9 @@ landscape beneath the drawing with five-metre contours.
 ## Fast Design
 
 Fast Design can start with an empty layout. Its generator uses the selected design and keeps Fast Design open after creation.
-The tab beside Design holds the song world, the terrain source, scenery densities and group switches. Design keeps the runoff
-brush and the terrain controls, also those of a generated landscape. Both tabs show the same view, and only Design paints on it
+The tab beside Design holds the song world, the terrain source, scenery densities and group switches. Design has
+**Shape terrain**, **Runoff** and **Ground textures** on the left and **Terrain** and **Relief**, also those of a generated landscape, on the right. **Distance to hills**
+(`blend`) is the way from the road into the landform, so it is off on Flat and leaves land shaped by hand alone. Both tabs show the same view, and only Design paints on it
 (`workspace` in `useStudio.ts`).
 
 A version 1 layout may have a `fastDesign` with a song world, scenery density in percent, a variation seed,

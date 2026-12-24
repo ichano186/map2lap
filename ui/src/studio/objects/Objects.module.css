@@ -3,3 +3,19 @@
 .frames { position: absolute; inset: 0; pointer-events: none; }
 .frame { position: fixed; border: 1px solid var(--accent); background: color-mix(in srgb,var(--accent) 14%,transparent); }
 .footprint { fill: color-mix(in srgb,var(--muted) 22%,transparent); stroke: var(--muted); stroke-width: 1.2; pointer-events: none; }
+/* Below the view in Design, where Layout has its elevation graph. */
+.dock { flex: none; container-type: inline-size; border-top: 1px solid var(--line); background: var(--panel); font-size: 13px; user-select: none; }
+/* As high as the graph stands there at first, so the view keeps its place from one tab to the other. */
+.dock[data-open=true] { min-height: calc(73px + clamp(100px,18vh,230px)); }
+.head { display: flex; align-items: center; gap: 12px; height: 42px; padding: 0 18px 0 12px; white-space: nowrap; }
+.head > button { display: flex; align-items: center; gap: 6px; padding: 4px; border: 0; background: transparent; color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }
+.head > button:hover { color: var(--accent); }
+.column div { white-space: nowrap; }
+.head p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
+.columns { display: grid; grid-template-columns: minmax(0,1.55fr) minmax(0,1fr) minmax(0,1.2fr); gap: 8px 18px; align-items: start; padding: 0 18px 8px; }
+.column { display: grid; gap: 5px; }
+.wipe { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.wipe button { padding-block: 4px; }
+.columns > p { grid-column: span 2; }
+.column h4 { margin: 0; color: var(--muted); font-size: 12px; font-weight: 550; }
+@container (min-width: 1000px) { .columns { grid-template-columns: minmax(0,1.5fr) minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr) minmax(0,1.1fr); } .columns > p { grid-column: auto; } }

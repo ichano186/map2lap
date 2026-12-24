@@ -23,7 +23,8 @@ test("Test bench keeps a running measurement tied to the launch draft after relo
   }
   await adjust("40");
   await button("Start").click();
-  await expect(button("Cancel run")).toBeVisible();
+  // It can be cancelled once the run has its token, which the reload needs as well.
+  await expect(button("Cancel run")).toBeEnabled();
   await page.reload();
   finish=true;
   await adjust("18");

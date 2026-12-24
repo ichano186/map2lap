@@ -37,7 +37,7 @@ export function previewCapacity(memoryGb:number,sites:TerrainSites,mesh:Ground,s
   // sheet size for smaller tiles too. Several layers may share the same normal map.
   const scans=new Set<string>();
   const variants=sites.streets ? tile?.variants : undefined;
-  for (const scan of [...(skin?.layers ?? []),skin?.cliff,tile,...variants ?? []]) if (scan) {
+  for (const scan of [...(skin?.layers ?? []),skin?.cliff,skin?.base,tile,...variants ?? []]) if (scan) {
     scans.add(scan.texture);
     if (scan.normal) scans.add(scan.normal);
   }

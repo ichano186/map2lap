@@ -8,5 +8,5 @@ import type {Surroundings} from "./surroundings";
 export function openedGround({verges}:Pick<TerrainSites,"verges">,opened:Surroundings):Ground {
   const {positions,triangles}=opened, end=triangles.length;
   return {positions,triangles,distances:new Float32Array(positions.length/3),rim:new Uint32Array(),bedStart:end,cliffStart:end,
-    normal:undefined,weights:undefined,tint:undefined,hull:undefined,seed:1,verges:verges ? vergeMeshes(verges) : [],bay:undefined,sea:undefined,opened};
+    normal:undefined,weights:undefined,tint:undefined,hull:undefined,seed:1,verges:verges ? vergeMeshes(verges) : [],bay:undefined,sea:undefined,sculpted:undefined,opened};
 }

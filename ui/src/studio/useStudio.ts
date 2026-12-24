@@ -16,6 +16,8 @@ import {drawingOf,installedTrack} from "./import/files";
 import {ImportedTrack} from "./import/track";
 import {reanchor} from "./brush/strokes";
 import {useBrush} from "./brush/useBrush";
+import {useGround} from "./ground/useGround";
+import {useSculpt} from "./sculpt/useSculpt";
 import {growStart, layStart, pitOf, reanchorPit, setLine, startShape, type PitEnd} from "./startPit";
 import {replanned} from "./objects/generated";
 import {useObjects} from "./objects/useObjects";
@@ -23,10 +25,10 @@ import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
 import {openedLand, terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
-import {decode, edit, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
+import {decode, edit, encode, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
 
 export type Selection = {point: number} | {section: number; t: number} | {level: Level} | {stroke: number} | {lane: PitEnd; piece: number} | {objects: number[]} | null;
-export type Tool = "select" | "move" | "points" | "freehand" | "start" | "pan" | "cut" | "brush" | "insert" | "transform" | "copy" | "remove" | "group";
+export type Tool = "select" | "move" | "points" | "freehand" | "start" | "pan" | "cut" | "brush" | "insert" | "transform" | "copy" | "remove" | "group" | "texture" | "sculpt";
 /** An empty plan starts with its start straight. An existing road is only changed on purpose. */
 const restingTool = (plan: Layout): Tool => plan.nodes.length ? "select" : "start";
 export const metres = (length: number) => length < 1000 ? Math.round(length)+" m" : (length/1000).toFixed(2)+" km";
@@ -59,7 +61,7 @@ export function useSize(ref: RefObject<HTMLElement | null>) {
 }
 
 function download(plan: Layout) {
-  saveFile(new Blob([JSON.stringify(plan)], {type:"application/json"}),
+  saveFile(new Blob([encode(plan)], {type:"application/json"}),
     (plan.name.trim().replace(/[^\p{L}\p{N} _-]/gu, "") || "Track") + ".m2l.json");
 }
 
@@ -85,7 +87,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const [penAt, setPenAt] = useState<PitEnd | null>(null);
   const setTool = (next: Tool) => { setPenAt(null); takeTool(next); };
   // Which side of the road each group of fields changes.
-  const [edgeSides, setEdgeSides] = useState<Record<EdgeGroup,Sides>>({shoulder:"both",runoff:"both",equipment:"both"});
+  const [edgeSides, setEdgeSides] = useState<Record<EdgeGroup,Sides>>({shoulder:"both",equipment:"both"});
   const setEdgeSide = (group:EdgeGroup,side:Sides) => setEdgeSides(now=>({...now,[group]:side}));
   // The point that the last cut made, so the piece between two cuts can be picked.
   const lastCut = useRef<number | null>(null);
@@ -165,7 +167,7 @@ export function useStudio(active: boolean,controls:Controls) {
   useEffect(() => {
     if (lastSaved.current === timeline.saved) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(timeline.saved));
+      localStorage.setItem(STORAGE_KEY, encode(timeline.saved));
       lastSaved.current = timeline.saved;
     } catch {
       toasts.post({id:"studio-storage", title:"Local autosave unavailable", tone:"warning",
@@ -193,6 +195,8 @@ export function useStudio(active: boolean,controls:Controls) {
   const brush = useBrush("runoff",{plan,road,change,selected:stroke,select:index=>select(index===null ? null : {stroke:index}),
     full:()=>notice("Brush limit reached","Delete some painted ground first.")});
   const objects = useObjects({plan,tool,selection,select,setTool,change,notice});
+  const ground = useGround({plan,change,full:message=>notice("Brush limit reached",message)});
+  const sculpt = useSculpt({plan,change,possible:!land && terrain.form!=="space",full:()=>notice("Brush limit reached","The shaped land is too large. Shape a smaller part of it.")});
   const clearSelection = () => { select(null); setCursor(null); };
   const travel = (by: "undo" | "redo") => {
     if (by === "undo" && objects.group.takeBack()) return;
@@ -388,7 +392,7 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {imported:linked, land, reading, onLand, openTrack, brush, objects, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {imported:linked, land, reading, onLand, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, workspace, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, resizeTube, show, closed:isLap(plan)};

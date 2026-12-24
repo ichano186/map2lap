@@ -1,14 +1,14 @@
 import {areaField} from "./brush/area";
 import {bareCourse, designCourse} from "./designCourse";
 import {edgesOf} from "./pitWays";
-import {edgeOf, EDGE_WIDTH, setEdge, SHOULDER_WIDTH, type Edge, type EdgeSurface, type Side, type Sides} from "./edges";
+import {edgeOf, setEdge, SHOULDER_WIDTH, type Edge, type EdgeSurface, type Side, type Sides} from "./edges";
 import type {FastDesign} from "./fastDesign";
 import {clamp, type Vec} from "./curves";
 import type {Layout} from "./layout";
 import {generatedTerrain} from "./landscape";
 import type {RoadGuide} from "./road";
 import {boundary, edgeField, joinedField, roadBoundary} from "./terrainField";
-import {atRow, automaticWidths, paves, vergePlan, type VergeRow, type VergeSite} from "./vergePlan";
+import {atRow, automaticShoulder, paves, vergePlan, type VergeRow, type VergeSite} from "./vergePlan";
 
 /** The road and pit boundary with the structures that a design puts beside it. whole: the road with all its bridges and tunnels, where the
  * surface leaves out those that stand already. Pure. */
@@ -65,20 +65,12 @@ export function edgeWorld(design?: FastDesign) {
 }
 
 const entry = (plan: Layout, i: number, sides: Sides): Edge => edgeOf(plan, i, sides === "both" ? "left" : sides);
-/** The entered runoff width, or the one that applies while none is entered. Both sides together show the left one. Pure. */
-export function edgeWidth(plan: Layout, i: number, sides: Sides) {
-  const edge = entry(plan, i, sides);
-  return edge.width ?? automaticWidths(edge, edgeWorld(plan.fastDesign), !!plan.nodes[i].structure).field;
-}
-/** The same for the asphalt shoulder. Pure. */
+/** The entered width of the shoulder, or the one that applies while none is entered. Both sides together show the left one. Pure. */
 export function edgeShoulder(plan: Layout, i: number, sides: Sides) {
   const edge = entry(plan, i, sides);
-  return edge.shoulder ?? automaticWidths(edge, edgeWorld(plan.fastDesign), !!plan.nodes[i].structure).shoulder;
+  return edge.shoulder ?? automaticShoulder(edge, edgeWorld(plan.fastDesign), !!plan.nodes[i].structure);
 }
 
-/** Pure. */
-export const setEdgeWidth = (plan: Layout, i: number, sides: Sides, width: number) =>
-  setEdge(plan, i, sides, {width: clamp(width, ...EDGE_WIDTH)});
 /** Pure. */
 export const setShoulder = (plan: Layout, i: number, sides: Sides, shoulder: number) =>
   setEdge(plan, i, sides, {shoulder: clamp(shoulder, ...SHOULDER_WIDTH)});
@@ -124,8 +116,9 @@ export function edgeStrips(surface: RoadGuide, design?: FastDesign): EdgeStrip[]
   // The tunnels do not move the edges and take the longest to place.
   const {driving, site, groundField, deckField, tubeField} = edgeSite(surface, design && {...design, hidden: [...design.hidden ?? [], "tunnels"]});
   const paint = surface.paint?.length ? areaField(surface.paint) : undefined;
+  const gone = surface.cleared?.length ? areaField(surface.cleared) : undefined;
   const {rows} = vergePlan(site, driving.points, groundField, [], {beside: driving.beside, bridge: driving.bridge, tunnel: driving.tunnel, deck: deckField, tube: tubeField,
-    painted: paint && ((x, z) => paint(x, z).d < 0)});
+    painted: paint && ((x, z) => paint(x, z).d < 0), cleared: gone && ((x, z) => gone(x, z).d < 0)});
   const point = (d: (r: VergeRow) => number) => (r: VergeRow): EdgePoint => {
     const {x, z, h} = atRow(r, d(r));
     return {x, y: z, h};

@@ -1,3 +1,4 @@
+import type {RoadLook} from "./roadLook";
 import {INSIDE, makeRoom} from "./autoCurve";
 import {bandLine, cutBand, dressBand, fade, ownSection, pullBand, reach, reverseBand, shiftBand, type BandLine} from "./band";
 import {angle, biarc, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
@@ -8,6 +9,8 @@ import type {FastDesign} from "./fastDesign";
 import type {Looks} from "./looks";
 import type {Objects} from "./objects/objects";
 import type {Stroke} from "./brush/strokes";
+import type {GroundStroke} from "./ground/strokes";
+import type {Relief} from "./sculpt/relief";
 import type {Grid, PitLane} from "./startPit";
 
 /** What the author has set of a bridge or a tunnel of the pit lane: the free height below or inside it in metres, its climb in driving
@@ -48,7 +51,10 @@ export interface Layout extends TrackShape {
   maxGrade?: number; // percent, while the grade is locked
   grid?: Grid; // starting places, chosen by the length of the road without it
   pit?: PitLane | "none"; // without it a design adds pits of its own where they fit
+  ground?: GroundStroke[]; // textures painted on the land, in the order they were painted
   terrain?: TerrainSettings;
+  paving?: RoadLook; // the surface and lines of the road
+  sculpt?: Relief; // the land shaped by hand
   land?: OpenedLand; // takes the place of the terrain
   fastDesign?: FastDesign;
   looks?: Looks;
