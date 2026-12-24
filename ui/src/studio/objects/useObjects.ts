@@ -4,15 +4,16 @@ import type {WheelKeys} from "../../editor/types";
 import type {Vec} from "../curves";
 import type {Layout} from "../layout";
 import type {Selection, Tool} from "../useStudio";
+import {clear, grasp, LANDSCAPE, type Picked} from "./generated";
 import {forgetGuest} from "./modelStore";
 import {changeObjects, MAX_OBJECTS, poseOf, removeObjects, type ModelRef, type Pose} from "./objects";
-import {held, pickUp, put, turnedBy, UNCHANGED, type Look, type Stamp} from "./stamp";
+import {held, near, pickUp, put, turnedBy, UNCHANGED, type Look, type Stamp} from "./stamp";
 
 /** Radius of the delete brush in metres. */
 export const WIPE = [.5, 100] as const;
 const NONE: ReadonlySet<number> = new Set();
 
-export type ObjectView = Pick<ReturnType<typeof studioPreview>, "objectAt" | "objectsIn" | "outline">;
+export type ObjectView = Pick<ReturnType<typeof studioPreview>, "objectAt" | "objectsIn" | "outline" | "picked" | "wildAt">;
 interface Session {
   plan: Layout; tool: Tool; selection: Selection; select: (s: Selection) => void; setTool: (t: Tool) => void;
   change: (draft: Layout, preview?: boolean) => boolean; notice: (title: string, message: string) => void;
@@ -22,16 +23,27 @@ interface Session {
 export function useObjects({plan, tool, selection, select, setTool, change, notice}: Session) {
   const [stamp, setStamp] = useState<Stamp | null>(null), [look, setLook] = useState<Look>(UNCHANGED), [at, setAt] = useState<Vec | null>(null);
   const [library, setLibrary] = useState(false), [brush, setBrush] = useState(false), [radius, setRadius] = useState(5), [doomed, setDoomed] = useState<readonly number[]>([]);
-  const [status, setStatus] = useState<{hidden: ReadonlySet<number>; missing: string[]}>({hidden: NONE, missing: []});
+  const [status, setStatus] = useState<{hidden: ReadonlySet<number>; missing: string[]; landscape: number}>({hidden: NONE, missing: [], landscape: 0});
+  /** The first generated object that is chosen, for the fields. */
+  const [lead, setLead] = useState<(Picked & {number: number}) | null>(null);
   const view = useRef<ObjectView | null>(null), named = useRef("");
+  /** What the last change made of generated objects, until React has drawn the new selection. */
+  const taken = useRef<{of: readonly number[]; ids: number[]} | null>(null);
   const chosen = selection && "objects" in selection ? selection.objects : null;
-  // Undo, redo and the brush may take away what was chosen.
-  const selected = useMemo(() => { const there = new Set(plan.objects?.rows.map(r => r[0])); return chosen?.filter(id => there.has(id)) ?? []; }, [plan.objects, chosen]);
+  // Undo, redo and the brush may take away what was chosen, and a new landscape has other objects.
+  const selected = useMemo(() => { const there = new Set(plan.objects?.rows.map(r => r[0])); return chosen?.filter(id => id < 0 ? Math.floor((-id-1)/LANDSCAPE) === status.landscape : there.has(id)) ?? []; }, [plan.objects, chosen, status.landscape]);
   const inHand = tool === "insert" || tool === "copy" ? stamp : null;
   const shown = useMemo(() => held(plan, inHand, at, look), [plan, inHand, at, look]);
 
-  const choose = (ids: readonly number[]) => select(ids.length ? {objects: [...new Set(ids)]} : null);
-  const pickCopy = (ids: readonly number[]) => { setStamp(pickUp(plan, ids)); setLook(UNCHANGED); setAt(null); select(null); };
+  const choose = (ids: readonly number[]) => { setLead(ids[0] < 0 ? view.current?.picked([ids[0]])[0] ?? null : null); select(ids.length ? {objects: [...new Set(ids)]} : null); };
+  const full = () => notice("Object limit reached", "A layout holds "+MAX_OBJECTS.toLocaleString("en")+" objects of your own.");
+  /** A layout in which all these objects are the author's, with their numbers there. */
+  const own = (from: Layout, ids: readonly number[]) => {
+    const got = ids.some(id => id < 0) ? grasp(from, ids, view.current?.picked(ids) ?? []) : {plan: from, ids: [...ids]};
+    if (!got) full();
+    return got;
+  };
+  const pickCopy = (ids: readonly number[]) => { const got = own(plan, ids); if (!got?.ids.length) return; setStamp(pickUp(got.plan, got.ids)); setLook(UNCHANGED); setAt(null); select(null); };
   /** Take up a tool. The same button puts it down again. */
   const take = (next: Tool) => {
     setAt(null);
@@ -54,12 +66,21 @@ export function useObjects({plan, tool, selection, select, setTool, change, noti
   const place = (where: Vec) => {
     if (!inHand) return;
     const next = put(plan, inHand, where, look);
-    if (!next) return notice("Object limit reached", "A layout holds "+MAX_OBJECTS.toLocaleString("en")+" objects of your own.");
+    if (!next) return full();
     change(next);
   };
-  const remove = (ids: readonly number[]) => { setDoomed([]); if (ids.length) change(removeObjects(plan, new Set(ids))); };
-  const alter = (to: (p: Pose) => Pose) => change(changeObjects(plan, new Set(selected), to));
-  const first = plan.objects?.rows.find(r => r[0] === selected[0]), values: Look | null = inHand ? look : first ? poseOf(first) : null;
+  /** Take objects away. The place of a generated one stays free. */
+  const remove = (ids: readonly number[]) => {
+    setDoomed([]);
+    if (!ids.length) return;
+    const next = clear(ids.some(id => id > 0) ? removeObjects(plan, new Set(ids)) : plan, (view.current?.picked(ids.filter(id => id < 0)) ?? []).map(p => p.pose));
+    if (next) change(next); else full();
+  };
+  const alter = (to: (p: Pose) => Pose) => {
+    const got = own(plan, selected);
+    if (got && change(changeObjects(got.plan, new Set(got.ids), to))) choose(got.ids);
+  };
+  const first = plan.objects?.rows.find(r => r[0] === selected[0]), values: Look | null = inHand ? look : first ? poseOf(first) : lead && lead.number === selected[0] ? lead.pose : null;
   /** Set one value. A group changes by as much as its first object, so its parts keep their differences. */
   const set = (key: keyof Look, value: number) => {
     if (inHand) return setLook({...look, [key]: value});
@@ -74,19 +95,29 @@ export function useObjects({plan, tool, selection, select, setTool, change, noti
     if (!to) return null;
     if (inHand) { setLook(to); return true; }
     if (tool !== "transform" || !selected.length) return null;
-    const next = changeObjects(from, new Set(selected), to);
-    return change(next, true) ? next : null;
+    const last = taken.current?.of === selected && taken.current.ids.every(id => from.objects?.rows.some(r => r[0] === id)) ? taken.current.ids : null;
+    const got = last ? {plan: from, ids: last} : own(from, selected);
+    if (!got) return true;
+    const next = changeObjects(got.plan, new Set(got.ids), to);
+    if (!change(next, true)) return null;
+    if (!last && selected.some(id => id < 0)) { taken.current = {of: selected, ids: got.ids}; choose(got.ids); }
+    return next;
   };
   /** The view tells what it could not show. Models that are gone are named once. */
-  const placed = (hidden: ReadonlySet<number>, missing: string[]) => {
-    setStatus({hidden, missing});
+  const placed = (hidden: ReadonlySet<number>, missing: string[], landscape: number) => {
+    setStatus({hidden, missing, landscape});
     const names = missing.join(", ");
     if (names && names !== named.current) notice("Missing from your object library", names+". A box marks each place until you import the model again.");
     named.current = names;
   };
   const count = plan.objects?.rows.length ?? 0, hidden = plan.objects?.rows.filter(r => status.hidden.has(r[0])).length ?? 0;
   type Point = {clientX: number; clientY: number};
-  return {attach: (next: ObjectView | null) => { view.current = next; }, objectAt: (e: Point) => view.current?.objectAt(e) ?? null, objectsIn: (a: Point, b: Point) => view.current?.objectsIn(a, b) ?? [],
+  return {attach: (next: ObjectView | null) => { view.current = next; }, own,
+    /** The view may still show for a moment what Undo has taken away. */
+    objectAt: (e: Point, fixed = false) => { const hit = view.current?.objectAt(e, fixed); return hit && (hit.id < 0 || plan.objects?.rows.some(r => r[0] === hit.id)) ? hit : null; },
+    /** Where an object stands on the map. */
+    placeOf: (id: number): Vec | null => { const row = plan.objects?.rows.find(r => r[0] === id); return row ? {x: row[2], y: row[3]} : view.current?.picked([id])[0]?.pose ?? null; },
+    wildAlong: (path: readonly Vec[]) => view.current?.wildAt(near(path, radius)) ?? [], objectsIn: (a: Point, b: Point) => view.current?.objectsIn(a, b) ?? [],
     stamp: inHand, shown, at, setAt, look, selected, count, hidden, isHidden: (id: number) => status.hidden.has(id), choose, take, insert, library, closeLibrary: () => setLibrary(false), place, pickCopy, remove, values, set, wheel,
     brush, setBrush, radius, setRadius, doomed, setDoomed, placed};
 }

@@ -296,7 +296,7 @@ export interface Landscape {
 
 /** Restore moving parts in the assembly's local frame after centring each original mesh.
  * Only the base casts a contact shadow and receives a foundation. Pure. */
-function assembly(base:Placement,bank:ModelSizes,parts:string[]) {
+export function assembly(base:Placement,bank:ModelSizes,parts:string[]) {
   const {x,h,z,scale,yaw,layer}=base,c=Math.cos(yaw),s=Math.sin(yaw);
   return parts.map(key=>{
     const [dx,dy,dz]=bank[key].origin ?? [0,0,0];

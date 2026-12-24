@@ -32,7 +32,7 @@ export function useObjectGesture(model: Studio, space: Space) {
     return at;
   };
   /** What the brush would take: only what can be seen. */
-  const under = (path: Vec[]) => along(plan.objects, path, objects.radius).filter(id => !objects.isHidden(id));
+  const under = (path: Vec[]) => [...along(plan.objects, path, objects.radius).filter(id => !objects.isHidden(id)), ...objects.wildAlong(path)];
   /** Where a dragged object goes. The pointer keeps hold of the same point of it, also uphill. */
   const shift = (e: Place, g: Extract<ObjectPress, {do: "drag"}>) => {
     let p = space.world(e, g.h);
@@ -49,14 +49,15 @@ export function useObjectGesture(model: Studio, space: Space) {
     if (model.workspace !== "design" || tool === "brush" || tool === "pan") return null;
     if (tool === "insert" || tool === "copy" && objects.stamp) return {do: "place"};
     if (tool === "remove" && objects.brush) { const at = ringAt(e); return at ? {do: "wipe", path: [at]} : null; }
-    const hit = objects.objectAt(e), more = !!(e.ctrlKey || e.metaKey);
+    const hit = objects.objectAt(e, tool === "remove"), more = !!(e.ctrlKey || e.metaKey);
     if (tool === "copy") return hit ? {do: "source", id: hit.id} : {do: "none"};
     if (tool === "remove") return hit ? {do: "remove", id: hit.id} : {do: "none"};
     if (tool === "transform") {
       const from = hit && space.world(e, hit.h);
       if (!hit || !from) return null;
-      const ids = objects.selected.includes(hit.id) ? objects.selected : more ? [...objects.selected, hit.id] : [hit.id], row = plan.objects!.rows.find(r => r[0] === hit.id)!;
-      return {do: "drag", id: hit.id, more, ids, from, h: hit.h, lift: level({x: row[2], y: row[3]}), plan};
+      const ids = objects.selected.includes(hit.id) ? objects.selected : more ? [...objects.selected, hit.id] : [hit.id], foot = objects.placeOf(hit.id);
+      if (!foot) return null;
+      return {do: "drag", id: hit.id, more, ids, from, h: hit.h, lift: level(foot), plan};
     }
     return hit ? {do: "pick", id: hit.id, more} : {do: "frame", a: {clientX: e.clientX, clientY: e.clientY}, more, otherwise};
   };
@@ -66,6 +67,11 @@ export function useObjectGesture(model: Studio, space: Space) {
       if (!moved) { if (finish) objects.choose(toggled(g.id, g.more)); return; }
       const by = shift(e, g);
       if (!by) { if (finish) model.cancel(); return; }
+      if (g.ids.some(id => id < 0)) {
+        const got = objects.own(g.plan, g.ids);
+        if (!got) { model.cancel(); return; }
+        g.plan = got.plan; g.ids = got.ids;
+      }
       if (!g.ids.every(id => objects.selected.includes(id))) objects.choose(g.ids);
       model.change(changeObjects(g.plan, new Set(g.ids), p => ({...p, x: p.x+by.x, y: p.y+by.y})), !finish);
     } else if (g.do === "wipe") {

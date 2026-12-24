@@ -3,6 +3,7 @@ import {lighting} from "./studioAtlas";
 import type {Vec} from "../../studio/curves";
 import type {Ribbon, RoadGuide} from "../../studio/road";
 import type {Surroundings} from "../../studio/import/surroundings";
+import type {Layout} from "../../studio/layout";
 import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
 import {facesOf} from "../../studio/brush/faces";
 import {colourOf} from "../../studio/brush/layers";
@@ -507,7 +508,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     return ray;
   };
   /** The author's objects, kept for when the terrain is shown again. */
-  let own:{objects:Objects|undefined; placed:(hidden:ReadonlySet<number>,missing:string[])=>void}|null=null;
+  let own:{objects:Objects|undefined; placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void; cleared:Layout["cleared"]}|null=null;
   let outlined:[ids:readonly number[],doomed:readonly number[]]=[[],[]];
   /** The line of sight through a pixel of either view. */
   const sight=(e:{clientX:number;clientY:number})=>{
@@ -598,8 +599,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   /** Show the author's objects. On an opened track they stand on its land, which has to be read below them. */
   const stand=()=>{
     if (!own || !land) return;
-    if (built) built.floor(own.objects?.rows ?? [],floor=>{ if (own) land?.objects(own.objects,own.placed,floor); });
-    else land.objects(own.objects,own.placed);
+    if (built) built.floor(own.objects?.rows ?? [],floor=>{ if (own) land?.objects(own.objects,own.cleared,own.placed,floor); });
+    else land.objects(own.objects,own.cleared,own.placed);
   };
   function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings) {
     if (!settings) {
@@ -622,7 +623,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       land.rename(title);
       land.plan(!!plan);
       stand();
-      land.own.outline(...outlined);
+      for (const layer of [land.own,land.wild]) layer.outline(...outlined);
       lay();
       // A slope-dependent offset pushes asphalt behind its bed at overview zoom.
       // Keep only the single depth unit needed for the white edge lines.
@@ -670,17 +671,19 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (next) clothe(); else if (opened) terrain({parts:[],length:0},null,0);
     },
     /** Show the objects that the author placed. placed: hears which of them are hidden and which models are gone. */
-    objects(objects:Objects|undefined,placed:(hidden:ReadonlySet<number>,missing:string[])=>void) {
-      own={objects,placed};
+    objects(objects:Objects|undefined,cleared:Layout["cleared"],placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void) {
+      own={objects,cleared,placed};
       stand();
     },
-    /** The object of the author under the pointer, with the height at which it is hit. */
-    objectAt(e:{clientX:number;clientY:number}) {
+    /** The object under the pointer, with the height at which it is hit. One that a design placed has a negative number. fixed: whether those
+     * count that can only be deleted. */
+    objectAt(e:{clientX:number;clientY:number},fixed=false) {
       if (!land?.group.visible) return null;
       const through=(dx:number,dy:number)=>{
         const ray=sight({clientX:e.clientX+dx,clientY:e.clientY+dy}), below=seenAlong(ray);
         // The foot of an object may stand a little in the ground.
-        return land!.own.at(ray,(below?.distance ?? Infinity)+.3);
+        const reach=(below?.distance ?? Infinity)+.3, own=land!.own.at(ray,reach);
+        return land!.wild.at(ray,Math.min(reach,own?.way ?? Infinity),fixed) ?? own;
       };
       let found=through(0,0);
       // From afar an object is a few pixels small and full of gaps. Look around the pointer as well.
@@ -690,11 +693,16 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     /** The objects with their middle in the rectangle between two pixels. */
     objectsIn(a:{clientX:number;clientY:number},b:{clientX:number;clientY:number}) {
       const rect=canvas.getBoundingClientRect(), at=(e:typeof a)=>({x:(e.clientX-rect.left)*2/rect.width-1,y:1-(e.clientY-rect.top)*2/rect.height});
-      return land?.group.visible ? land.own.within(plan ? overhead : camera,at(a),at(b)) : [];
+      const eye=plan ? overhead : camera;
+      return land?.group.visible ? [land.own,land.wild].flatMap(l=>l.within(eye,at(a),at(b))) : [];
     },
+    /** Generated objects as the author would take them up. */
+    picked:(ids:readonly number[])=>land?.picked(ids) ?? [],
+    wildAt:(inside:(p:{x:number;y:number})=>boolean)=>land?.group.visible ? land.wildAt(inside) : [],
     outline(ids:readonly number[],doomed:readonly number[]) {
       outlined=[ids,doomed];
       land?.own.outline(ids,doomed);
+      land?.wild.outline(ids,doomed);
       render();
     },
     /** Distance along the road under the pointer, or null beside it. */

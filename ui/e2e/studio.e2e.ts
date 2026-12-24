@@ -2460,3 +2460,87 @@ test("the exports hold the author's objects once each with every place, and wall
   await button(page,"Download GLB").click();
   await expect(page.getByText(/no longer has Old barn/)).toBeVisible();
 });
+
+for (const view of ["3D","2D"]) test("objects of Fast Design are taken up, moved, copied and deleted in "+view,async ({page})=>{
+  test.slow();
+  await open(page);
+  const plan: Layout = {version:1,width:10,name:"Taken up",closed:false,levels:[],nextId:3,nodes:[{id:1,x:0,y:0,curve:{kind:"auto"}},{id:2,x:260,y:0,curve:{kind:"auto"}}],
+    fastDesign:{world:"alpine",seed:1,density:100,roadside:true}};
+  await page.getByTestId("studio-file").setInputFiles({name:"a.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  if (view==="2D") await button(page,"2D").click();
+  const canvas = preview(page), group = objectsPanel(page);
+  await expect(canvas).toHaveAttribute("data-terrain","ready",{timeout:20000});
+  const count = async () => Number(await canvas.getAttribute("data-instances")), all = await count();
+  expect(all).toBeGreaterThan(100);
+  await canvas.evaluate(c=>new MutationObserver(()=>{ document.body.dataset.replanned = "true"; }).observe(c,{attributeFilter:["data-terrain"]}));
+  const box = (await canvas.boundingBox())!;
+  /** Click until something of the design is chosen. */
+  const find = async () => {
+    for (let k=0;k<200;k++) {
+      const x = box.x+box.width*(.25+.5*((k*.381966)%1)), y = box.y+box.height*(.3+.4*((k*.618034)%1));
+      await page.mouse.click(x,y);
+      if ((await group.innerText()).includes("1 object selected")) return {x,y};
+    }
+    throw new Error("No object of the design was hit");
+  };
+  await page.keyboard.press("v");
+  const at = await find();
+  expect((await saved(page)).objects).toBeUndefined();
+
+  // Moving makes it the author's. One Undo gives it back.
+  await page.keyboard.press("t");
+  await dragMouse(page,at,{x:at.x+30,y:at.y+12});
+  await expect.poll(async()=>(await saved(page)).objects?.rows.length).toBe(1);
+  await expect(group).toContainText("1 object selected");
+  const taken = await saved(page);
+  expect(taken.cleared).toHaveLength(1);
+  await placedObjects(page,taken.objects!.models[0].id.includes("|") ? 2 : 1);
+  await expect.poll(count).toBeLessThan(all);
+  expect(all-await count()).toBeLessThan(6);
+  await page.keyboard.press("Control+z");
+  await expect.poll(count).toBe(all);
+  expect((await saved(page)).objects).toBeUndefined();
+  expect((await saved(page)).cleared).toBeUndefined();
+
+  // A copy leaves the original to the design.
+  await page.keyboard.press("c");
+  await page.mouse.click(at.x,at.y);
+  await page.mouse.click(at.x+24,at.y+10);
+  await expect.poll(async()=>(await saved(page)).objects?.rows.length).toBe(1);
+  expect((await saved(page)).cleared).toBeUndefined();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Control+z");
+
+  // Turning by the wheel takes it up as well.
+  await page.keyboard.press("v");
+  await page.mouse.click(at.x,at.y);
+  await expect(group).toContainText("1 object selected");
+  await page.keyboard.press("t");
+  const turn = Number(await group.getByLabel("Object turn",{exact:true}).inputValue());
+  expect(Math.abs(turn)).toBeLessThanOrEqual(180);
+  // Three notches before React draws once are still one step on one object.
+  await canvas.evaluate((c,{x,y})=>{
+    for (let i=0;i<3;i++) c.dispatchEvent(new WheelEvent("wheel",{deltaY:-100,shiftKey:true,clientX:x,clientY:y,bubbles:true,cancelable:true}));
+  },at);
+  await expect.poll(async()=>(await saved(page)).objects?.rows.length).toBe(1);
+  const [turned] = await rowsOf(page);
+  expect((turned[4]-turn+720)%360).toBeCloseTo(15,1);
+  expect((await saved(page)).cleared).toHaveLength(1);
+  await page.keyboard.press("Control+z");
+  await expect.poll(async()=>(await saved(page)).objects).toBeUndefined();
+  await expect.poll(count).toBe(all);
+  await expect(canvas).toHaveAttribute("data-objects","0");
+
+  // Deleting keeps the place free until another variation.
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("x");
+  await page.mouse.click(at.x,at.y);
+  await expect.poll(async()=>(await saved(page)).cleared?.length).toBe(1);
+  await expect.poll(count).toBeLessThan(all);
+  expect((await saved(page)).objects).toBeUndefined();
+  await expect(page.locator("body")).not.toHaveAttribute("data-replanned");
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Shuffle scenery").click();
+  await expect.poll(async()=>(await saved(page)).cleared).toBeUndefined();
+});

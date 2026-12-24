@@ -1,4 +1,5 @@
 import type {Guest} from "./glbModel";
+import {kitKeys} from "./generated";
 import type {ModelRef, Objects} from "./objects";
 
 interface Description {category: string; collision: string; metres_per_unit: number; anchor: number[]; geometry: {bounds: number[][]}}
@@ -23,6 +24,7 @@ export function fetchGuest(ref: ModelRef) {
   }
   return guest;
 }
-export const fetchGuests = (objects?: Objects) => Promise.all((objects?.models ?? []).map(fetchGuest));
+/** Models of a design come with the kit of Studio. */
+export const fetchGuests = (objects?: Objects) => Promise.all((objects?.models ?? []).filter(m => !kitKeys(m.id).length).map(fetchGuest));
 /** Ask the library again, since a model may have been imported anew. */
 export const forgetGuest = (id: string) => known.delete(id);

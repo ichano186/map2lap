@@ -45,13 +45,18 @@ export function turnedBy(keys: WheelKeys, by: number): (<T extends Look>(p: T) =
   return null;
 }
 
-/** The objects whose place lies within a radius of a path. Pure. */
-export function along(objects: Objects | undefined, path: readonly Vec[], radius: number) {
+/** Tells whether a place lies within a radius of a path. Pure. */
+export function near(path: readonly Vec[], radius: number) {
   const far = (p: Vec, a: Vec, b: Vec) => {
     const dx = b.x-a.x, dy = b.y-a.y, length = dx*dx+dy*dy, t = length ? Math.max(0, Math.min(1, ((p.x-a.x)*dx+(p.y-a.y)*dy)/length)) : 0;
     return Math.hypot(p.x-a.x-t*dx, p.y-a.y-t*dy);
   };
-  return (objects?.rows ?? []).filter(([,, x, y]) => path.some((b, i) => far({x, y}, path[Math.max(0, i-1)], b) <= radius)).map(r => r[0]);
+  return (p: Vec) => path.some((b, i) => far(p, path[Math.max(0, i-1)], b) <= radius);
+}
+/** The objects whose place lies within a radius of a path. Pure. */
+export function along(objects: Objects | undefined, path: readonly Vec[], radius: number) {
+  const inside = near(path, radius);
+  return (objects?.rows ?? []).filter(([,, x, y]) => inside({x, y})).map(r => r[0]);
 }
 
 /** The ground that each object covers, for a view without terrain. boxes: x0, y0, x1, y1 of each known model around its foot. Pure. */

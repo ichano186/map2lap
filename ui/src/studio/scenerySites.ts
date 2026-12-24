@@ -75,12 +75,21 @@ export function downhill({ground}:WorldScene,{x,z,yaw}:Site) {
   return Math.hypot(a-b,c-d)>1 ? Math.atan2(a-b,c-d) : yaw;
 }
 
+/** How far a house may go into a slope. wall: metres of its base below the floor, less a tenth that stays underground.
+ * sink: metres of the ground floor that the hill may cover. Pure. */
+export function burial({size:[,height],bottom}:{size:number[];bottom:number},scale:number) {
+  const wall=Math.max(0,-bottom*scale-.1);
+  // A city podium reaches two floors. The deep morro houses can lose up to
+  // 1.6 m of their ground floor against the hill, narrow shopfronts much less.
+  return {wall,sink:Math.min(1.6,wall*.2,(height+bottom)*scale*.3)};
+}
+
 /** Sink the authored foundation into the uphill side. Leave a tenth of a metre
  * of wall underground on the low side. A shallow kit can request a level platform. */
 export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1,platform=0) {
   const {bank,ground,settings,reserve,sites,add}=scene;
   if (scene.left()<=0) return false;
-  const {size:[w,height,d],bottom}=bank[key],width=w*scale/2,depth=d*scale/2;
+  const {size:[w,,d]}=bank[key],width=w*scale/2,depth=d*scale/2;
   const radius=Math.hypot(width,depth);
   const h=ground(x,z);
   if (h===null) return false;
@@ -94,10 +103,7 @@ export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1,platfor
   const pad=range(ground,x,z,h,width,depth,yaw,pitch,margin<radius ? (u,v)=>sites.nearest(u,v).d>=2 : undefined);
   if (!pad) return false;
   const depthLimit=worlds[settings.form].terrain.foundations==="concrete" ? 8 : platform,rise=pad.high-pad.low;
-  const wall=Math.max(0,-bottom*scale-.1);
-  // A city podium reaches two floors. The deep morro houses can lose up to
-  // 1.6 m of their ground floor against the hill, narrow shopfronts much less.
-  const sink=Math.min(1.6,wall*.2,(height+bottom)*scale*.3);
+  const {wall,sink}=burial(bank[key],scale);
   if (rise>(depthLimit ? Math.min(depthLimit,.46*radius) : wall+sink+.04)) return false;
   if (!reserve(x,z,radius,{w:width,d:depth,c:Math.cos(yaw),s:Math.sin(yaw)})) return false;
   const base=depthLimit ? pad.high : Math.max(pad.high-sink,Math.min(pad.low+wall,h+.15));

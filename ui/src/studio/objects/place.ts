@@ -1,10 +1,11 @@
 import type {Kit} from "../model";
 import type {Floor} from "../import/surroundings";
 import {landOf, type Ground, type Placement} from "../scenery";
+import {burial} from "../scenerySites";
 import type {TerrainSites} from "../terrain";
 import type {GroundPoint} from "../terrainField";
-import {guestKey} from "./glbModel";
-import {poseOf, type ObjectRow, type Objects} from "./objects";
+import {goesIntoSlope, isBuilding, kitKeys, membersOf, modelKey, type Picked, type Site} from "./generated";
+import {poseOf, RAISE, SCALE, type ObjectRow, type Objects} from "./objects";
 
 /** Metres above the asphalt that stay free for a truck, and what a bridge takes below its asphalt. */
 const HEADROOM = 4.5, DECK = 1.2;
@@ -40,37 +41,47 @@ function asphalt({points, lanes}: TerrainSites) {
  * others are looked up from the time before. floor: on an opened track, the land around the objects. */
 export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["models"], floor?: Floor) {
   const ground = landOf(mesh, floor), roads = asphalt(sites);
-  type Stood = {row: ObjectRow; item: Placement; hidden: boolean};
+  type Stood = {row: ObjectRow; id: string; item: Placement; members: Placement[]; hidden: boolean};
   let before = new Map<number, Stood>();
-  function stand(row: ObjectRow, key: string): Stood {
-    const {x, y: z, turn, raise, scale} = poseOf(row), {size, middle = [0, 0, 0], bottom, guest} = bank[key];
-    const yaw = turn*Math.PI/180, c = Math.cos(yaw), s = Math.sin(yaw), w = size[0]*scale/2, d = size[2]*scale/2;
+  function stand(row: ObjectRow, id: string): Stood {
+    const {x, y: z, turn, raise, scale} = poseOf(row), key = modelKey(id), yaw = turn*Math.PI/180;
+    if (!bank[key] || kitKeys(id).some(k => !bank[k])) return {row, id, item: {key, x, z, h: 0, yaw, scale}, members: [], hidden: true};
+    const {size, middle = [0, 0, 0], bottom} = bank[key], building = isBuilding(bank, key);
+    const c = Math.cos(yaw), s = Math.sin(yaw), w = size[0]*scale/2, d = size[2]*scale/2;
     // Three metres find the narrowest road below a hall, and a house needs its corners and the middle of its walls.
     const across = Math.min(24, 2*Math.ceil(w/3)), along = Math.min(24, 2*Math.ceil(d/3)), foot = ground(x, z);
     const heights: number[] = [], over: number[] = [];
     for (let j = 0; j <= across; j++) for (let k = 0; k <= along; k++) {
-      const a = middle[0]*scale+(across ? 2*j/across-1 : 0)*w, b = middle[2]*scale+(along ? 2*k/along-1 : 0)*d, u = x+c*a+s*b, v = z-s*a+c*b, h = guest?.building ? ground(u, v) : null;
+      const a = middle[0]*scale+(across ? 2*j/across-1 : 0)*w, b = middle[2]*scale+(along ? 2*k/along-1 : 0)*d, u = x+c*a+s*b, v = z-s*a+c*b, h = building ? ground(u, v) : null;
       if (h !== null) heights.push(h);
       over.push(...roads(u, v));
     }
     let h = foot ?? 0, foundation: number | undefined;
     if (foot !== null && heights.length) {
-      const high = Math.max(foot, ...heights), rise = high-Math.min(foot, ...heights);
+      const high = Math.max(foot, ...heights), low = Math.min(foot, ...heights), rise = high-low;
+      if (goesIntoSlope(id, key)) {
+        // As Fast Design does it, but on a steeper slope the house goes in deeper instead of hanging over the low side.
+        const {wall, sink} = burial(bank[key], scale);
+        h = Math.min(low+wall, Math.max(high-sink, foot+.15));
       // A lawn is never quite flat. Ten centimetres disappear below the walls.
-      if (rise > .1) { h = high; foundation = rise+.3; }
+      } else if (rise > .1) {
+        h = high;
+        // Some houses bring a base that reaches into the slope, and others were lowered into it.
+        if (rise+bottom*scale+Math.min(0, raise) > .1) foundation = rise+.3;
+      }
     }
     h += raise;
     const base = h+bottom*scale, top = base+size[1]*scale;
-    return {row, item: {key, x, z, h, yaw, scale, foundation, shade: Math.hypot(w, d),
-      shadeAt: [x+(c*middle[0]+s*middle[2])*scale, z+(c*middle[2]-s*middle[0])*scale]}, hidden: foot === null || over.some(road => base < road+HEADROOM && top > road-DECK)};
+    const item: Placement = {key, x, z, h, yaw, scale, foundation, shade: Math.hypot(w, d), shadeAt: [x+(c*middle[0]+s*middle[2])*scale, z+(c*middle[2]-s*middle[0])*scale]};
+    return {row, id, item, members: membersOf(id, item, bank), hidden: foot === null || over.some(road => base < road+HEADROOM && top > road-DECK)};
   }
   return ({models, rows}: Objects) => {
     const items: Placement[] = [], poses = new Float32Array(5*rows.length), hidden = new Uint8Array(rows.length), now: typeof before = new Map();
     rows.forEach((row, i) => {
-      const key = guestKey(models[row[1]].id), last = before.get(row[0]);
-      const stood = last?.item.key === key && last.row.every((v, k) => k === 1 || v === row[k]) ? last : stand(row, key), {x, h, z, yaw, scale} = stood.item;
+      const {id} = models[row[1]], last = before.get(row[0]);
+      const stood = last?.id === id && last.row.every((v, k) => k === 1 || v === row[k]) ? last : stand(row, id), {x, h, z, yaw, scale} = stood.item;
       now.set(row[0], stood);
-      if (stood.hidden) hidden[i] = 1; else items.push(stood.item);
+      if (stood.hidden) hidden[i] = 1; else items.push(...stood.members);
       poses.set([x, h, z, yaw, scale], 5*i);
     });
     before = now;
@@ -81,4 +92,16 @@ export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["model
 export const placeObjects = (objects: Objects, sites: TerrainSites, mesh: Ground, bank: Kit["models"], floor?: Floor) => objectPlacer(sites, mesh, bank, floor)(objects);
 
 /** The names of placed models that the library no longer has. Pure. */
-export const missingModels = ({models}: Objects, bank: Kit["models"]) => models.filter(({id}) => bank[guestKey(id)]?.guest?.missing ?? true).map(m => m.name);
+export const missingModels = ({models}: Objects, bank: Kit["models"]) => models.filter(({id}) => { const keys = kitKeys(id); return keys.length ? keys.some(k => !bank[k]) : bank[modelKey(id)]?.guest?.missing ?? true; }).map(m => m.name);
+
+/** Every object that a design placed, as the author would have placed it. loose: one that stays as it is when it becomes the author's; what
+ * hangs over the road, floats or leans does not. Pure. */
+export function standings(items: readonly Placement[], all: readonly Site[], sites: TerrainSites, mesh: Ground, bank: Kit["models"]): (Picked & {loose: boolean})[] {
+  const models = [...new Set(all.map(s => s.id))].map(id => ({id, name: id})), number = new Map(models.map((m, i) => [m.id, i]));
+  const rows = all.map(({id, from}, i): ObjectRow => { const {x, z, yaw, scale} = items[from]; return [i+1, number.get(id)!, x, z, yaw*180/Math.PI, 0, scale]; });
+  const {poses, hidden} = placeObjects({models, rows}, sites, mesh, bank);
+  return all.map(({id, from, loose}, i) => {
+    const {x, z, h, scale} = items[from], raise = h-poses[5*i+1];
+    return {id, pose: {x, y: z, turn: rows[i][4], raise, scale}, loose: loose && !hidden[i] && Math.abs(raise) <= RAISE && scale >= SCALE[0] && scale <= SCALE[1]};
+  });
+}

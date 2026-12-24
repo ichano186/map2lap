@@ -17,6 +17,7 @@ import {ImportedTrack} from "./import/track";
 import {reanchor} from "./brush/strokes";
 import {useBrush} from "./brush/useBrush";
 import {growStart, layStart, pitOf, reanchorPit, setLine, startShape, type PitEnd} from "./startPit";
+import {replanned} from "./objects/generated";
 import {useObjects} from "./objects/useObjects";
 import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
@@ -175,7 +176,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const cancel = () => dispatch("cancel");
   const change = (draft: Layout, preview = false) => {
     // The one place every tool passes through, so no edit can leave a corner behind its legs.
-    const value = reanchorPit(timeline.saved,reanchor(timeline.saved,settle(draft)));
+    const value = reanchorPit(timeline.saved,reanchor(timeline.saved,settle(replanned(timeline.saved,draft))));
     if (value.nodes.length > MAX_NODES || value.levels.length > MAX_LEVELS) {
       notice("Layout limit reached", "Remove some points or use more freehand smoothing.");
       cancel();

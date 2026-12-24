@@ -3,7 +3,7 @@ import type {Layout} from "../layout";
 /** Saving stays far below the 5 million characters that a browser keeps for the draft. */
 export const MAX_OBJECTS = 20_000;
 export const RAISE = 100, SCALE = [.1, 10] as const;
-/** A model of the library, by the hash of its package. The name tells the author what is missing when it is gone. */
+/** A model of the library, by the hash of its package, or of a design, by its keys (objects/generated.ts). The name tells the author what is missing when it is gone. */
 export interface ModelRef {id: string; name: string}
 /** Number, place in the list of models, place on the map in metres, turn in degrees counter-clockwise, metres above the ground, and size. */
 export type ObjectRow = [id: number, model: number, x: number, y: number, turn: number, raise: number, scale: number];
@@ -44,11 +44,17 @@ export function removeObjects(plan: Layout, ids: ReadonlySet<number>): Layout {
   return {...plan, objects: {models: used.map(i => objects.models[i]), rows: rows.map(([id, model, ...pose]) => [id, used.indexOf(model), ...pose])}};
 }
 
+/** A model of the library by its hash, or models of the kit of Studio, which a design had placed. */
+const MODEL = /^[\w:./-]+(\|[\w:./-]+)*$/;
+/** Pure. */
+export const validCleared = (places: Layout["cleared"]) => Array.isArray(places) && places.length > 0 && places.length <= MAX_OBJECTS &&
+  places.every(p => Array.isArray(p) && p.length === 2 && p.every(v => Number.isFinite(v) && Math.abs(v) <= 1e7));
+
 /** Whether a list from a file can be used. taken: the numbers of the points, which share one count with the objects. Pure. */
 export function validObjects(objects: Objects, nextId: number, taken: ReadonlySet<number>) {
   if (!objects || !Array.isArray(objects.models) || !Array.isArray(objects.rows) || !objects.rows.length || objects.rows.length > MAX_OBJECTS) return false;
   const {models, rows} = objects, seen = new Set<number>(), number = (v: number, low: number, high: number) => Number.isFinite(v) && v >= low && v <= high;
-  return models.every(m => m && /^[0-9a-f]{64}$/.test(m.id) && typeof m.name === "string" && m.name.length <= 200) && new Set(models.map(m => m.id)).size === models.length &&
+  return models.every(m => m && typeof m.id === "string" && m.id.length <= 200 && MODEL.test(m.id) && typeof m.name === "string" && m.name.length <= 200) && new Set(models.map(m => m.id)).size === models.length &&
     rows.every(r => {
       if (!Array.isArray(r) || r.length !== 7) return false;
       const [id, model, x, y, turn, raise, scale] = r;

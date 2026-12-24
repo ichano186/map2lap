@@ -1,6 +1,6 @@
 # Objects in Track Studio
 
-Status: approved. Step 1 is built. Steps 2 and 3 are open.
+Status: approved. Steps 1 and 2 are built. Step 3 is open.
 
 ## Intent
 
@@ -82,7 +82,7 @@ The dialog of the Editor with its models and the author's imports (GLB, FBX, OBJ
 
 - They can be selected like the author's own. Moving, turning, raising or sizing one makes it the author's: it is saved, and its old place stays free.
 - Deleting one saves only that its place stays free. After a change of the road another one may stand right beside it.
-- Placing an object removes generated ones in its footprint **after** they were planned. Reserving the footprint before would shift every later roll and
+- Placing a building removes generated ones in its footprint **after** they were planned. Reserving the footprint before would shift every later roll and
   make the whole landscape jump at each click.
 
 ### The note
@@ -95,7 +95,7 @@ Fixed in Fast Design and in the Objects group, so nothing jumps:
 `Layout` gets two optional lists, checked in `project.ts`. Older files open unchanged.
 
 - `objects`: the names of the used models once, and one row per object with its number, model, x, y, turn, raise and scale. A model is an id of the library, or the key of a model of the Studio kit for a former Fast Design object.
-- `cleared` (step 2): `{x, y, r}`, places without generated objects. Another seed or world empties the list.
+- `cleared` (step 2): `[x, y]`, places without a generated object within half a metre. Another seed or world empties the list.
 
 **At most 20,000 own objects per layout.** Measured in Chrome: the browser keeps 5.18 million characters. With the 64-character model id in every object, one
 takes 154 characters, and 40,000 no longer fit. With the ids listed once it takes about 50:

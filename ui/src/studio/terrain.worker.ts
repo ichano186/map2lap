@@ -6,7 +6,7 @@ import type {TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {openedGround} from "./import/placing";
 import type {Floor,Surroundings} from "./import/surroundings";
-import {placedDesign, previewCapacity, sceneryPreview, type Ground} from "./scenery";
+import {placedDesign, previewCapacity, sceneryPreview, type Ground, type Placement} from "./scenery";
 import {packScenery,previewLayers,shadowField} from "./sceneryBatches";
 import {modelParts,type Kit,type ModelBank,type Part} from "./model";
 import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
@@ -15,19 +15,26 @@ import type {RoadTile,TerrainSkin} from "./terrainSkin";
 import {workerKit,type StudioPacks} from "./workerKit";
 import type {OwnObjects} from "../editor/scene/studioObjects";
 import {admit,guestKey,type Guest} from "./objects/glbModel";
+import {clearOf,LANDSCAPE,modelKey,sitesOf,type Site} from "./objects/generated";
+import type {Layout} from "./layout";
+import type {Pickable,Shape} from "../editor/scene/studioPicker";
 import type {Objects} from "./objects/objects";
-import {objectPlacer} from "./objects/place";
+import {objectPlacer,standings} from "./objects/place";
 
 const library=workerKit<Kit>();
 
 /** opened: the land of an installed track, when it changed. on: whether the drawing lies on one. */
 export interface TerrainJob {on?:boolean; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign}
 /** The author's objects. guests: their models, once each. turn: counts the requests. floor: the land of an opened track below them, when it changed. */
-export interface ObjectJob {objects:Objects|undefined; guests:Guest[]; turn:number; floor?:Floor}
+export interface ObjectJob {objects:Objects|undefined; cleared?:Layout["cleared"]; guests:Guest[]; turn:number; floor?:Floor}
 export type TerrainMesh = Omit<Ground,"verges"|"opened"> & {verges?:Shell[]};
-export type TerrainResult = TerrainMesh & ReturnType<typeof previewLayers> & {
-  sources:{layer?:DesignLayer;lights:number[][]}[];
-  models:ModelBank; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Record<string,ImageBitmap>;
+/** Objects of the design that the author can take up. turn: counts the landscapes, and is part of every number. raise: metres above the
+ * place that the ground gives one of the author's. */
+export interface Wild extends Pickable {turn:number; models:string[]; layers:(DesignLayer|undefined)[]; raise:Float32Array; fixed:Uint8Array}
+/** What a design placed, without what the author cleared. */
+export type Sown = ReturnType<typeof previewLayers> & {sources:{layer?:DesignLayer;lights:number[][]}[]; wild:Wild};
+export type TerrainResult = TerrainMesh & Sown & {
+  models:ModelBank; shapes:Record<string,Shape>; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Record<string,ImageBitmap>;
   shells?:Shell[]; lane?:ReturnType<typeof pitSurface>; streets?:TerrainSites["streets"]};
 
 let sites:TerrainSites | undefined;
@@ -36,7 +43,9 @@ let cached:{key:string;mesh:Ground;preview:ReturnType<typeof sceneryPreview>}|un
 const sentModels=new Set<string>(),sentSheets=new Set<string>();
 let world:FastDesign["world"]|undefined;
 let fixedLights:number[][]=[];
-let own:Pick<ObjectJob,"objects"|"turn">|undefined, floor:Floor|undefined, placer:{mesh:Ground;place:ReturnType<typeof objectPlacer>}|undefined;
+let own:Pick<ObjectJob,"objects"|"cleared"|"turn">|undefined, floor:Floor|undefined, placer:{mesh:Ground;place:ReturnType<typeof objectPlacer>}|undefined;
+/** The whole plan of the design, and what of it is shown. */
+let planted:{turn:number;items:Placement[];all:Site[];seen:ReturnType<typeof standings>;shown:Placement[]}|undefined;
 const sentOwn=new Set<string>(), sentPictures=new Set<string>();
 
 /** Stand the author's objects on the finished land. They have models and pictures of their own, which outlive a change of the design. */
@@ -44,14 +53,14 @@ async function placeOwn() {
   if (!own || !cached) return;
   const kit=await library(), {mesh}=cached, objects=own.objects ?? {models:[],rows:[]};
   if (placer?.mesh!==mesh) placer={mesh,place:objectPlacer(sites!,mesh,kit.models,land && floor)};
-  const {items,poses,hidden}=placer.place(objects), packet=packScenery(items,kit.models), names=objects.models.map(m=>guestKey(m.id));
+  const {items,poses,hidden}=placer.place(objects), packet=packScenery(items,kit.models), names=objects.models.map(m=>modelKey(m.id));
   const shade=land ? undefined : shadowField(items,sites!.bounds).pixels, models:ModelBank={}, shapes:OwnObjects["shapes"]={}, scans:OwnObjects["scans"]={}, needed=new Set<string>();
   const ids=Int32Array.from(objects.rows,r=>r[0]), transfer:Transferable[]=[ids.buffer,poses.buffer,hidden.buffer,...packet.batches.map(b=>b.matrices.buffer)];
   if (shade) transfer.push(shade.buffer);
-  for (const key of new Set([...names,...packet.batches.map(b=>b.key)])) if (!sentOwn.has(key)) {
+  for (const key of new Set([...names,...packet.batches.map(b=>b.key)])) if (!sentOwn.has(key) && (!key || kit.models[key])) {
     const parts=modelParts(kit,key,"preview");
-    for (const {position,normal,uv,indices,material:{texture}} of parts) {
-      if (texture && !sentPictures.has(texture)) needed.add(texture);
+    for (const {position,normal,uv,indices,material:{texture,normalMap}} of parts) {
+      for (const name of [texture,normalMap]) if (name && !sentPictures.has(name) && kit.sheets[name]) needed.add(name);
       transfer.push(position.buffer,normal.buffer,uv.buffer,indices.buffer);
     }
     models[key]={parts};
@@ -66,7 +75,30 @@ async function placeOwn() {
   self.postMessage({own:{turn:own.turn,ids,keys:objects.rows.map(r=>r[1]),names,poses,hidden,packet,shade,models,shapes,scans} satisfies OwnObjects},{transfer});
 }
 
-async function furnish({objects,guests,turn,floor:below}:ObjectJob) {
+/** Leave out what the author cleared, and pack the rest. Null while that is what the page already shows. */
+function sow(kit:Kit,again:boolean):Sown|null {
+  const {items,all,seen,turn,shown}=planted!, open=clearOf(items,all,{objects:own?.objects,cleared:own?.cleared},kit.models);
+  if (!again && open.length===shown.length && open.every((p,i)=>p===shown[i])) return null;
+  planted!.shown=open;
+  const left=new Set(open), there=all.map((_,i)=>i).filter(i=>left.has(items[all[i].from])), names=[...new Set(there.map(i=>modelKey(all[i].id)))], place=new Map(names.map((n,i)=>[n,i]));
+  const {packet,shadows,layers}=previewLayers(open,kit.models,sites!.bounds), sources:Sown["sources"]=[];
+  if (fixedLights.length) sources.push({layer:"tunnels",lights:fixedLights});
+  // Lamps in a tunnel of the layout belong to the road, whatever layers the design shows.
+  const lamps=reflectionLights(cached!.mesh.verges.filter(v=>v.reflections));
+  if (lamps.length) sources.push({lights:lamps});
+  for (const {key:name,layer,matrices} of packet.batches) {
+    const parts=name==="tunnel_lit:glass" ? modelParts(kit,name) : [], lights=reflectionLights([{name,matrices,parts}]);
+    if (lights.length) sources.push({layer,lights});
+  }
+  const wild:Wild={turn,ids:Int32Array.from(there,i=>-(turn*LANDSCAPE+i+1)),keys:Uint16Array.from(there,i=>place.get(modelKey(all[i].id))!),names,
+    poses:Float32Array.from(there.flatMap(i=>{ const {x,h,z,yaw,scale}=items[all[i].from]; return [x,h,z,yaw,scale]; })),hidden:new Uint8Array(there.length),
+    fixed:Uint8Array.from(there,i=>Number(!seen[i].loose)),raise:Float32Array.from(there,i=>seen[i].pose.raise),layers:there.map(i=>items[all[i].from].layer),models:there.map(i=>all[i].id)};
+  return {packet,shadows,layers,sources,wild};
+}
+/** The buffers of a landscape's objects, handed over instead of copied. */
+const carried=({packet,shadows,layers}:Sown):Transferable[]=>[shadows.pixels.buffer,...packet.batches.map(b=>b.matrices.buffer),...layers.flatMap(l=>l.shade ? [l.shade.buffer] : [])];
+
+async function furnish({objects,cleared,guests,turn,floor:below}:ObjectJob) {
   const kit=await library();
   if (below) { floor=below; placer=undefined; }
   for (const guest of guests) {
@@ -75,7 +107,9 @@ async function furnish({objects,guests,turn,floor:below}:ObjectJob) {
     sentOwn.delete(guestKey(guest.id));
     placer=undefined;
   }
-  own={objects,turn};
+  own={objects,cleared,turn};
+  const sown=planted && cached && sow(kit,false);
+  if (sown) self.postMessage({sown},{transfer:carried(sown)});
   await placeOwn();
 }
 
@@ -110,18 +144,13 @@ async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob)
   // layers ready for local visibility changes, including those hidden in a reopened layout.
   const placed=placedDesign(sites!,design);
   const items=placed ? cached.preview({...placed,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : [];
-  const {packet,shadows,layers}=previewLayers(items,bank,sites!.bounds);
   if (shells) fixedLights=reflectionLights(shells,course);
-  const sources:TerrainResult["sources"]=fixedLights.length ? [{layer:"tunnels",lights:fixedLights}] : [];
-  // Lamps in a tunnel of the layout belong to the road, whatever layers the design shows.
-  const lamps=reflectionLights(mesh.verges.filter(v=>v.reflections));
-  if (lamps.length) sources.push({lights:lamps});
-  for (const {key:name,layer,matrices} of packet.batches) {
-    const parts=name==="tunnel_lit:glass" ? modelParts(kit,name) : [];
-    const lights=reflectionLights([{name,matrices,parts}]);
-    if (lights.length) sources.push({layer,lights});
+  if (planted?.items!==items) {
+    const all=sitesOf(items);
+    planted={turn:(planted?.turn ?? 0)+1,items,all,seen:standings(items,all,sites!,mesh,bank),shown:[]};
   }
-  const models:ModelBank={};
+  const sown=sow(kit,true)!, {packet}=sown;
+  const models:ModelBank={}, shapes:TerrainResult["shapes"]={};
   const sky=panorama(design?.world);
   const needed=new Set<string>();
   const request=(key?:string)=>{
@@ -143,8 +172,7 @@ async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob)
   }
   // Only new meshes and their original full-sized sheets cross to the renderer. The placement
   // matrices and masks change with a layer switch, the model data is shared across edits.
-  const transfer:Transferable[]=[shadows.pixels.buffer,...packet.batches.map(b=>b.matrices.buffer)];
-  for (const layer of layers) if (layer.shade) transfer.push(layer.shade.buffer);
+  const transfer=carried(sown);
   function geometry(parts:Part[]) {
     for (const {position,normal,uv,indices,material} of parts) {
       request(material.texture);
@@ -163,6 +191,7 @@ async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob)
     const parts=modelParts(kit,key,"preview");
     geometry(parts);
     models[key]={parts};
+    if (key) { const {size,middle,bottom}=bank[key]; shapes[key]={size,middle,bottom}; }
   }
   const scans:Record<string,ImageBitmap>={};
   await Promise.all([...needed].map(async name=>{
@@ -178,7 +207,7 @@ async function generate({on,opened,surface,settings,memoryGb,design}:TerrainJob)
   const shaped={...mesh}, none=new Uint32Array();
   delete shaped.opened;
   const drawn:typeof shaped=land ? {...shaped,positions:new Float32Array(),distances:new Float32Array(),triangles:none,verges:[]} : shaped;
-  self.postMessage({...drawn,streets,verges,packet,shadows,layers,models,reset,skin,road,sky,lane,scans,shells,sources} satisfies TerrainResult,{transfer});
+  self.postMessage({...drawn,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,shells} satisfies TerrainResult,{transfer});
   if (previous!==cached) await placeOwn();
 }
 

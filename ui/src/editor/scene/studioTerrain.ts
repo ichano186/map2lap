@@ -9,10 +9,13 @@ import {roadFinish} from "./studioMaterials";
 import {roadGroups,type Paving} from "../../studio/streetPaving";
 import type {RoadGuide} from "../../studio/road";
 import type {Floor,Surroundings} from "../../studio/import/surroundings";
-import type {ObjectJob,TerrainJob,TerrainMesh,TerrainResult} from "../../studio/terrain.worker";
+import type {ObjectJob,TerrainJob,TerrainMesh,TerrainResult,Sown,Wild} from "../../studio/terrain.worker";
 import {guestKey,type Guest} from "../../studio/objects/glbModel";
 import {fetchGuests} from "../../studio/objects/modelStore";
-import type {Objects} from "../../studio/objects/objects";
+import type {Picked} from "../../studio/objects/generated";
+import type {Layout} from "../../studio/layout";
+import {studioPicker} from "./studioPicker";
+import {settled,type Objects} from "../../studio/objects/objects";
 import {studioObjects,type OwnObjects} from "./studioObjects";
 import {worlds} from "../../designCatalog";
 import {colours,PLANET_DETAIL,rimColours} from "../../studio/terrainPalette";
@@ -224,6 +227,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const {count,trees}=visibleLayers(ownShade?.length===shadowPixels.length ? [...layers,{trees:0,count:0,shade:ownShade}] : layers,shadowPixels,hidden);
     top.material.uniforms.shade.value.needsUpdate=true;
     scenery.hide(hidden);
+    if (now) wild.show({...now,hidden:Uint8Array.from(now.layers,l=>Number(!!l && !!hidden?.includes(l)))});
     verges.hide(hidden);
     const lights=sources.filter(s=>!s.layer || !hidden?.includes(s.layer)).flatMap(s=>s.lights);
     const design=last?.design;
@@ -252,7 +256,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     busy=true;
   }
   /** The author's objects, as the view was last asked to show them. placed: hears which of them are hidden. */
-  type Furnish={objects:Objects|undefined;placed:(hidden:ReadonlySet<number>,missing:string[])=>void;floor?:Floor};
+  type Furnish={objects:Objects|undefined;cleared:Layout["cleared"];placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void;floor?:Floor};
   let sentFloor:Floor|undefined;
   let wanted:Furnish|null=null, asked=0, answered=0, stale=false;
   const lent=new Map<string,Guest>();
@@ -260,7 +264,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   async function furnish() {
     if (asked!==answered || !wanted) { stale=true; return; }
     stale=false;
-    const {objects,floor}=wanted, turn=++asked;
+    const {objects,cleared,floor}=wanted, turn=++asked;
     canvas.dataset.objects="pending";
     let guests:Guest[];
     try { guests=await fetchGuests(objects); }
@@ -268,24 +272,44 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if (closed) return;
     const fresh=guests.filter(g=>lent.get(g.id)!==g);
     for (const guest of fresh) lent.set(guest.id,guest);
-    worker.postMessage({objects,guests:fresh,turn,floor:floor===sentFloor ? undefined : floor} satisfies ObjectJob);
+    worker.postMessage({objects,cleared,guests:fresh,turn,floor:floor===sentFloor ? undefined : floor} satisfies ObjectJob);
     sentFloor=floor;
   }
   let closed=false;
+  let report={hidden:new Set<number>() as ReadonlySet<number>,missing:[] as string[]};
+  const tell=()=>wanted?.placed(report.hidden,report.missing,now?.turn ?? 0);
+  /** What the design placed, for clicking. */
+  let now:Wild|null=null;
+  const wild=studioPicker();
+  group.add(wild.lines);
+  function sow({packet,layers:masks,shadows,sources:lit,wild:next}:Sown) {
+    const {pixels,width,height}=shadows, {shade}=top.material.uniforms;
+    shade.value.dispose();
+    const map=new THREE.DataTexture(pixels,width,height,THREE.RedFormat);
+    map.magFilter=map.minFilter=THREE.LinearFilter;
+    layers=masks; sources=lit; shadowPixels=pixels; shade.value=map;
+    scenery.place(packet);
+    const other=now?.turn!==next.turn;
+    now=next;
+    if (other) tell();
+  }
   function furnished(data:OwnObjects) {
     own.show(data);
     ownShade=data.shade;
     if (shadowPixels.length) showLayers();
     const hidden=new Set([...data.ids].filter((_,i)=>data.hidden[i]));
-    wanted?.placed(hidden,[...lent.values()].filter(g=>!g.glb && data.names.includes(guestKey(g.id))).map(g=>g.name));
+    report={hidden,missing:[...lent.values()].filter(g=>!g.glb && data.names.includes(guestKey(g.id))).map(g=>g.name)};
+    tell();
     if (data.turn===asked) answered=asked;
     canvas.dataset.objects=stale || answered!==asked ? "pending" : String(data.packet.count);
     if (stale) void furnish();
     changed();
   }
-  worker.onmessage=({data}:MessageEvent<TerrainResult|{own:OwnObjects}|null>)=>{
+  worker.onmessage=({data}:MessageEvent<TerrainResult|{own:OwnObjects}|{sown:Sown}|null>)=>{
     if (!data) { failed(); return; }
     if ("own" in data) { furnished(data.own); return; }
+    // A landscape on its way already leaves out the same places.
+    if ("sown" in data) { if (!busy) { sow(data.sown); showLayers(); } return; }
     // The worker sends each model once. Retain the assets even when a newer edit supersedes this frame.
     if (data.reset) {
       shells.clear();
@@ -293,6 +317,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       scenery.reset();
     }
     scenery.load(data.models,data.scans,data.sky);
+    wild.learn(data.shapes,data.models);
     if (data.verges) {
       verges.update(data.verges);
       painted=data.verges.filter(v=>v.name.startsWith("painted_"));
@@ -367,15 +392,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const pattern=world==="plain" ? undefined : worlds[world].terrain.pattern;
     uniforms.pattern.value=pattern ? {lava:1,ocean:2,city:3,desert:4}[pattern] : 0;
     if (!last?.opened) uniforms.bounds.value.set(min.x,min.z,max.x-min.x,max.z-min.z);
-    const {pixels,width,height}=data.shadows;
-    uniforms.shade.value.dispose();
-    const shade=new THREE.DataTexture(pixels,width,height,THREE.RedFormat);
-    shade.magFilter=shade.minFilter=THREE.LinearFilter;
-    layers=data.layers;
-    sources=data.sources;
-    shadowPixels=pixels;
-    uniforms.shade.value=shade;
-    scenery.place(data.packet);
+    sow(data);
     top.geometry.dispose();
     top.geometry=geometry;
     soil.geometry.dispose();
@@ -411,10 +428,24 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     return picked!.tree.raycastFirst(ray,THREE.DoubleSide)?.point ?? null;
   }
   return {
-    group,top,pick,own,
-    objects(objects:Objects|undefined,placed:Furnish["placed"],floor?:Floor) {
-      if (wanted?.objects===objects && wanted?.floor===floor || !wanted && !objects) { if (wanted) wanted.placed=placed; return; }
-      wanted={objects,placed,floor};
+    group,top,pick,own,wild,
+    /** What the author would take up: the models of generated objects and how they stand. Those of an earlier landscape are left out. */
+    picked(ids:readonly number[]):(Picked & {number:number})[] {
+      return ids.flatMap(number=>{
+        const i=now?.ids.indexOf(number) ?? -1;
+        if (i<0) return [];
+        const [x,,y,yaw,scale]=now!.poses.subarray(5*i,5*i+5);
+        return [{number,id:now!.models[i],pose:settled({x,y,turn:yaw*180/Math.PI,raise:now!.raise[i],scale})}];
+      });
+    },
+    /** The generated objects at a place that a test accepts, but those of a layer that is switched off. */
+    wildAt(inside:(p:{x:number;y:number})=>boolean) {
+      const off=last?.design?.hidden;
+      return now ? [...now.ids].filter((_,i)=>!off?.includes(now!.layers[i]!) && inside({x:now!.poses[5*i],y:now!.poses[5*i+2]})) : [];
+    },
+    objects(objects:Objects|undefined,cleared:Layout["cleared"],placed:Furnish["placed"],floor?:Floor) {
+      if (wanted?.objects===objects && wanted?.cleared===cleared && wanted?.floor===floor || !wanted && !objects && !cleared) { if (wanted) wanted.placed=placed; else wanted={objects,cleared,placed,floor}; return; }
+      wanted={objects,cleared,placed,floor};
       void furnish();
     },
     follow(camera:THREE.PerspectiveCamera|THREE.OrthographicCamera,time?:number) {
@@ -455,6 +486,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       closed=true;
       delete canvas.dataset.objects;
       own.dispose();
+      wild.dispose();
       worker.onmessage=worker.onerror=null;
       worker.terminate();
       delete canvas.dataset.terrain;

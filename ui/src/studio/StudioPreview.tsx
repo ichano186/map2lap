@@ -108,7 +108,7 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   const [screen,setScreen] = useState<ProjectedHeights|null>(null);
   const {surface,section,road,elevation,heightScale,showHeights,showGrid,terrain,showTerrain,strips,tool} = model;
   const design=model.plan.fastDesign,memoryGb=model.controls.memoryGb;
-  const inPlan = !!planCamera, {objects} = model, own = objects.shown;
+  const inPlan = !!planCamera, {objects} = model, own = objects.shown, {cleared} = model.plan;
   useCameraKeys(model.active && !inPlan,(held,seconds)=>scene.current?.fly(held,seconds));
   const cursor = model.location ?? model.pointStation;
   // PlanView mounts a fresh view per opened track. The limit counts from when it opens.
@@ -133,7 +133,7 @@ export function StudioPreview({model,planCamera}: {model:Studio; planCamera:Came
   useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design); },
     [track,surface,terrain,shaped,memoryGb,design]);
   const placed=useEffectEvent(objects.placed);
-  useEffect(()=>{ scene.current?.objects(own,(hidden,missing)=>placed(hidden,missing)); },[track,own]);
+  useEffect(()=>{ scene.current?.objects(own,cleared,(hidden,missing,landscape)=>placed(hidden,missing,landscape)); },[track,own,cleared]);
   useEffect(()=>{ scene.current?.outline(objects.selected,objects.doomed); },[track,objects.selected,objects.doomed]);
   useEffect(()=>{ scene.current?.landed(showTerrain); },[track,showTerrain]);
   useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);

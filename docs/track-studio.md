@@ -257,7 +257,14 @@ A drag with Select draws a rectangle in both views, so in the plan the ground mo
 - In AC the models stream with the scenery. A model imported with collision adds its faces to `1WALL_studio` at each place, which `export/scene.ts` limits.
 - `terrain.worker.ts` answers a change of objects alone without planning the scenery again. The view asks for the next one after the answer, so a drag never queues.
 - With the terrain off, both views show their outlines.
-- The scenery of a design keeps its own places and does not make room for them.
+- `objects/generated.ts` lets the same tools take up single objects of a Fast Design. A click finds them by a negative number. Moving, turning, raising
+  or sizing one makes it the author's in the same undo step, under the key of its model. A redwood with its trunk and an oil pump with its moving parts are one object.
+- `cleared` in the project lists the places of objects that were taken up or deleted. `clearOf` leaves them out after planning, together with what would stand in a
+  building of the author. Reserving a place before planning would shift every later roll and move the whole landscape. Another design or variation empties the list.
+- A taken-up house goes into a slope by the rule of `scenerySites.ts` and gets no slab, wherever it is moved. Only City puts its houses on one. A house of the
+  library has no base of its own and keeps its foundation.
+- Rails, lamps, gates and pits follow the road and cannot be clicked. What floats, leans or stands over the road can only be deleted.
+- A house of another design than the chosen one gets panes that shine by themselves in AC, since the rooms behind windows belong to the design.
 
 ## Bridges and tunnels
 

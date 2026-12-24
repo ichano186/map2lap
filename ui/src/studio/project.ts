@@ -10,7 +10,7 @@ import {DESIGN_LIMITS,LAYER_NAMES,SCENERY_NAMES} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {validStrokes} from "./brush/strokes";
 import {validLooks} from "./looks";
-import {validObjects} from "./objects/objects";
+import {validCleared,validObjects} from "./objects/objects";
 import {validGrid, validPit} from "./startPit";
 
 export const STORAGE_KEY = "map2lap.studio.layout.v1";
@@ -122,6 +122,7 @@ export function validate(value: unknown): Layout {
   }
   if (plan.nodes.reduce((n,{curve})=>n+(curve.kind==="band" ? curve.rows.length : 0),0) > MAX_ROWS) throw invalid;
   if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
+  if (plan.cleared !== undefined && !validCleared(plan.cleared)) throw invalid;
   if (plan.objects !== undefined && !validObjects(plan.objects,plan.nextId,ids)) throw invalid;
   if (plan.strokes !== undefined && !validStrokes(plan.strokes,ids)) throw invalid;
   if (plan.grid !== undefined && !validGrid(plan.grid,ids) || plan.pit !== undefined && !validPit(plan.pit,ids,validShape)) throw invalid;

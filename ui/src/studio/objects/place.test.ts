@@ -14,7 +14,9 @@ import {joinedPit} from "../startPit";
 import {shapeTerrain, terrainSites} from "../terrain";
 import {admit, guestKey} from "./glbModel";
 import {addObjects, changeObjects, type Pose} from "./objects";
-import {placeObjects} from "./place";
+import {adopt, sitesOf} from "./generated";
+import {placeObjects, standings} from "./place";
+import {scenery} from "../scenery";
 
 const HOUSE = {id: "a".repeat(64), name: "House"}, TREE = {id: "b".repeat(64), name: "Tree"}, GONE = {id: "c".repeat(64), name: "Old barn"};
 const kit: Kit = {models: {}, sheets: {}};
@@ -126,6 +128,57 @@ test("on an opened track an object stands on the land read around it, however fa
   expect(poses[1]).toBeCloseTo(2, 3);
 });
 
+test("a generated object that became the author's stands where it stood, with its parts, and makes its old place free in the export", () => {
+  const design: FastDesign = {world: "desert", seed: 1, density: 100, roadside: true}, plan = road({fastDesign: design}), size = [5, 8, 4] as [number, number, number];
+  const own: Kit = {...kit, models: {...kit.models}};
+  for (const key of worldModels("desert")) own.models[key] = {size, bottom: 0, origin: [0, 0, 0], parts: [], ready: kit.models[guestKey(TREE.id)].ready};
+  const {sites, mesh} = stand({...plan, objects: {models: [], rows: []}}), items = scenery(sites, mesh, design, own.models), all = sitesOf(items);
+  const seen = standings(items, all, sites, mesh, own.models), i = seen.findIndex(s => s.loose);
+  expect(seen.filter(s => s.loose).length).toBeGreaterThan(20);
+  const {plan: taken} = adopt(plan, [seen[i]])!, [again] = placeObjects(taken.objects!, sites, mesh, own.models).items, before = items[all[i].from];
+  expect(again.key).toBe(before.key);
+  for (const k of ["x", "h", "z", "scale"] as const) expect(again[k]).toBeCloseTo(before[k], 1);
+  const total = trackScene(plan, own, 2).count;
+  expect(trackScene(taken, own, 2).count).toBe(total);
+  expect(trackScene({...plan, cleared: taken.cleared}, own, 2).count).toBe(total-(all[i].to-all[i].from));
+  // A model that this version of Studio does not have is named.
+  expect(() => trackScene({...plan, objects: {models: [{id: "tree/none", name: "tree/none"}], rows: [[50, 0, 9, 40, 0, 0, 1]]}, nextId: 60}, own, 2)).toThrow(/tree\/none/);
+});
+
+test("a house keeps its live windows in AC only while its own design is there to light them", () => {
+  const key = "alpine_farmhouse", windows = {id: 0, windows: {grid: true, share: .5}} as never, models: Kit["models"] = {...kit.models};
+  for (const world of ["alpine", "norway"] as const) for (const k of worldModels(world)) models[k] = {size: [4, 3, 2], bottom: 0, parts: [], origin: [0, 0, 0], ready: kit.models[guestKey(TREE.id)].ready};
+  models[key] = {...models[key], windows};
+  const live = (world: FastDesign["world"]) => trackScene({...road({looks: undefined, fastDesign: {world, seed: 1, density: 0, roadside: false}}), objects: {models: [{id: key, name: key}], rows: [[50, 0, 150, 60, 0, 0, 1]]}, nextId: 60},
+    {models, sheets: {}}, 2).meshes.find(m => m.name === key)!.windows;
+  expect(live("alpine")).toBeDefined();
+  expect(live("norway")).toBeUndefined();
+});
+
+test("a house whose own base reaches into the slope gets no foundation below it", () => {
+  const key = guestKey(HOUSE.id), before = kit.models[key], plan = road({terrain: hills}), spots = Array.from({length: 40}, (_, i) => at(20+6*i, 70));
+  const slabs = (bottom: number, raise = 0) => { kit.models[key] = {...before, bottom}; return one(plan, HOUSE, ...spots.map(p => ({...p, raise}))).items.filter(p => p.foundation).length; };
+  const all = slabs(0), deep = slabs(-30), sunk = slabs(0, -30), raised = slabs(0, 2);
+  kit.models[key] = before;
+  expect(all).toBeGreaterThan(20);
+  expect([deep, sunk, raised]).toEqual([0, 0, all]);
+});
+
+test("a house of a design goes into the slope without a slab, and only those of City stand on one", () => {
+  const plan = road({terrain: hills}), spots = Array.from({length: 40}, (_, i) => at(20+6*i, 70)), trees = one(plan, TREE, ...spots);
+  const placed = (id: string, bottom: number) => {
+    kit.models[id] = {...kit.models[guestKey(HOUSE.id)], guest: undefined, bottom};
+    try { return one(plan, {id, name: id}, ...spots).items; } finally { delete kit.models[id]; }
+  };
+  const [key] = [...worldModels("city")].filter(k => k.startsWith("shophouses#"));
+  expect(placed(key, 0).filter(p => p.foundation).length).toBeGreaterThan(20);
+  const farm = placed("alpine_farmhouse", -2);
+  expect(farm).toHaveLength(40);
+  expect(farm.some(p => p.foundation)).toBe(false);
+  // Its base of two metres reaches the ground under the middle and never hangs over the low side.
+  farm.forEach((p, i) => expect(p.h-2).toBeLessThan(trees.pose(i).h));
+});
+
 test("cars hit what the library calls solid, at every place and from both sides", () => {
   const paint = {name: "Any"}, walls = (ref: typeof HOUSE, ...poses: Pose[]) => designWalls(trackScene(addObjects(road(), ref, poses)!, kit, 2), paint);
   const [wall, ...none] = walls(HOUSE, at(100, 40), at(200, 40, {turn: 90}));
@@ -156,13 +209,15 @@ test("a model that is gone shows a box, and the export names it", () => {
   for (const format of ["ac", "glb"] as const) expect(() => trackScene(plan, kit, 2, format)).toThrow(/Old barn/);
 });
 
-test("own objects leave Fast Design as it is", () => {
+test("an own house leaves Fast Design as it is, apart from what would stand in it", () => {
   const models: Kit["models"] = {...kit.models};
   for (const key of worldModels("norway")) models[key] = {size: [4, 3, 2], bottom: 0, parts: [], origin: [0, 0, 0]};
   const plan = road({looks: undefined, fastDesign: {world: "norway", seed: 1, density: 60, roadside: true}}), dressed = addObjects(plan, HOUSE, [at(150, 60)])!;
-  const list = (p: Layout) => trackScene(p, {models, sheets: {}}, 2).meshes.filter(m => m.matrices && m.name !== "House").map(m => [m.name, m.matrices!.length]);
+  const list = (p: Layout) => trackScene(p, {models, sheets: {}}, 2).meshes.filter(m => m.matrices && m.name !== "House" && m.name !== "Tree").map(m => [m.name, m.matrices!.length]);
   expect(list(plan).length).toBeGreaterThan(3);
-  expect(list(dressed)).toEqual(list(plan));
+  const count = (p: Layout) => list(p).reduce((n, [, length]) => n+Number(length)/16, 0);
+  expect(count(plan)-count(dressed)).toBeLessThan(8);
+  expect(list(addObjects(plan, TREE, [at(150, 60)])!)).toEqual(list(plan));
   expect(changeObjects(dressed, new Set(), p => p).objects).toEqual(dressed.objects!);
 });
 

@@ -49,7 +49,7 @@ test("a layout file keeps its objects, and a damaged list is refused", () => {
   expect(decode(JSON.stringify(plan))).toEqual(plan);
   expect(decode(JSON.stringify(road()))).toEqual(road());
   const row = (k: number, v: unknown) => [...rows.slice(0, 2), rows[2].map((old, i) => i === k ? v : old)] as ObjectRow[];
-  const broken: unknown[] = [null, [], {models, rows: "x"}, {models, rows: []}, {models: [{id: "xyz", name: "House"}, tree], rows}, {models: [{id: house.id}, tree], rows},
+  const broken: unknown[] = [null, [], {models, rows: "x"}, {models, rows: []}, {models: [{id: "x z<", name: "House"}, tree], rows}, {models: [{id: house.id}, tree], rows},
     {models: [house, house], rows}, {models, rows: [...rows, rows[0]]}, ...[[0, plan.nextId], [0, .5], [0, plan.nodes[0].id], [1, 2], [1, -1], [2, null], [3, 1e9], [4, 181], [5, 101], [6, 0], [6, 11]]
       .map(([k, v]) => ({models, rows: row(k!, v)})), {models, rows: [[...rows[0], 1]]}];
   for (const objects of broken) expect(() => validate({...plan, objects} as Layout), JSON.stringify(objects)?.slice(-160)).toThrow();

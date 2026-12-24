@@ -13,9 +13,10 @@ import {openedGround} from "../import/placing";
 import type {Floor, Surroundings} from "../import/surroundings";
 import {placedDesign, previewCapacity, scenery, type Ground} from "../scenery";
 import type {Objects} from "../objects/objects";
+import {clearOf, sitesOf} from "../objects/generated";
 import {missingModels, placeObjects} from "../objects/place";
 import {packScenery, shadowField} from "../sceneryBatches";
-import {railModel} from "../sceneryCatalog";
+import {railModel, worldModels} from "../sceneryCatalog";
 import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
 
@@ -62,16 +63,19 @@ function pitLane(sites:Sites,kit:Kit,tile?:RoadTile):Mesh[] {
 }
 
 /** Everything that a design and the author place on the ground, one mesh per model with all its places. Pure. */
-function placed(sites:Sites,land:Ground,design:FastDesign|undefined,objects:Objects|undefined,kit:Kit,memoryGb:number,format:Format,floor?:Floor) {
+function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,cleared}:Pick<Layout,"objects"|"cleared">,kit:Kit,memoryGb:number,format:Format,floor?:Floor) {
   const gone=objects ? missingModels(objects,kit.models) : [];
   if (gone.length) throw new Error("The library no longer has "+gone.join(", ")+". Import it again or delete its objects before exporting.");
   const skin=design && kit.ground?.[design.world], tile=design && kit.roads?.[design.world];
   const own=placedDesign(sites,design), wall=sites.facilities?.kit?.wall;
-  const items=own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [];
+  const planned=own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [];
+  const items=clearOf(planned,sitesOf(planned),{objects,cleared},kit.models);
   if (objects) items.push(...placeObjects(objects,sites,land,kit.models,floor).items);
   const {batches,count}=packScenery(items,kit.models), guards=format==="ac" ? items.filter(p=>p.guard) : [];
   const meshes=batches.map(({key,matrices,cells}):Mesh=>{
-    const parts=modelParts(kit,key,format);
+    // The rooms behind windows belong to the design. A house of another one gets panes that shine by themselves, as in Blender.
+    const model=kit.models[key], live=!!design && worldModels(design.world).has(key);
+    const parts=modelParts(kit,key,model?.windows && !live ? "glb" : format);
     if (format==="ac" && key.startsWith("orbit/")) {
       // These landmarks can lie far beyond the terrain. A small rock at the edge of a
       // kilometre-wide belt would never load at its normal prop draw distance.
@@ -80,8 +84,7 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,objects:Obje
         cell.minRange=Math.hypot(d,h-cell.h)+300;
       }
     }
-    const model=kit.models[key];
-    const windows=model?.windows && model.origin ? {id:model.windows.id,origin:model.origin} : undefined;
+    const windows=live && model?.windows && model.origin ? {id:model.windows.id,origin:model.origin} : undefined;
     return {name:model?.guest?.name || key || "Foundation",solid:model?.guest?.solid,matrices,cells,parts,windows,barrier:key===wall || !!design && railModel(key,design.world)};
   });
   // AC needs every face of a solid object at each of its places: 32 bytes per corner and 24 per triangle seen from both sides.
@@ -94,12 +97,12 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,objects:Obje
 
 /** What the design of a drawing adds to the finished land of an opened track: its models with their places, what is fitted to the road, and the
  * pit lane. Its ground, asphalt, sky and weather are the track's own. guide: the edited road with its timing lines. Pure. */
-export function dressScene({design,objects,guide,width,opened,floor}:Dressing,kit:Kit,memoryGb:number,format:Format="ac") {
+export function dressScene({design,objects,cleared,guide,width,opened,floor}:Dressing,kit:Kit,memoryGb:number,format:Format="ac") {
   const sites=terrainSites(guide,width,design), tile=design && kit.roads?.[design.world];
-  const {meshes,...rest}=placed(sites,openedGround(sites,opened),design,objects,kit,memoryGb,format,floor);
+  const {meshes,...rest}=placed(sites,openedGround(sites,opened),design,{objects,cleared},kit,memoryGb,format,floor);
   return {...rest,meshes:[...pitLane(sites,kit,tile),...fitted(sites.facilities,kit.shells),...meshes]};
 }
-export interface Dressing {design?:FastDesign; objects?:Objects; guide:RoadGuide; width:number; opened:Surroundings; floor?:Floor}
+export interface Dressing {design?:FastDesign; objects?:Objects; cleared?:Layout["cleared"]; guide:RoadGuide; width:number; opened:Surroundings; floor?:Floor}
 
 /** Rebuild the saved recipe in world metres, independent of selection, view options and camera LOD. Pure. */
 export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac") {
@@ -117,7 +120,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const deck=roadMesh(surface,Infinity,tile?.metres);
   const skin=design && kit.ground?.[design.world];
   const sites=terrainSites(surface,settings.width,design), land=shapeTerrain(sites,settings,skin);
-  const {items,meshes:models,...rest}=placed(sites,land,design,plan.objects,kit,memoryGb,format);
+  const {items,meshes:models,...rest}=placed(sites,land,design,plan,kit,memoryGb,format);
   const meshes:Mesh[]=[
     {name:"Road",parts:streetParts(deck,tile,sites.streets)},
     {name:"Terrain",parts:groundParts(land,sites.bounds,skin,format==="ac"),
