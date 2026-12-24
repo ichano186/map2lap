@@ -3,7 +3,8 @@
 # Uses the bundled Python of the release archive, else the development venv, else an installed Python.
 # An update the page downloaded (update/Map2Lap, then update/ready: src/app/updater.py) goes in here, while no Python
 # holds the files: the server ends with exit code 75 for it, and this starts it again (without a new browser tab).
-# Each folder of the new release replaces the old one; settings.json, cache and out aren't in it and stay. This file
+# Each folder of the new release replaces the old one; settings.json, cache, out and assets aren't in it and stay (Map2Lap
+# fetches its assets itself: src/app/assetsync.py). A lock lets a second start wait while the first one installs. This file
 # is replaced by a rename: the shell reads a running script as it goes, and keeps reading the old one that way.
 cd "$(dirname "$0")" || exit 1
 # Double-clicked in a file manager, this runs without a terminal: the server would go on hidden, with no window to
@@ -29,19 +30,26 @@ update_failed() {
 }
 while :; do
   if [ -f update/ready ]; then
-    echo "Installing the update ..."
-    for d in update/Map2Lap/*/; do
-      [ -d "$d" ] || continue
-      n=$(basename "$d")
-      rm -rf "$n" && cp -a "$d" "$n" || update_failed
-    done
-    for f in update/Map2Lap/*; do
-      [ -f "$f" ] && [ "$(basename "$f")" != start.sh ] || continue
-      cp -a "$f" . || update_failed
-    done
-    cp -a update/Map2Lap/start.sh start.sh.new && mv -f start.sh.new start.sh || update_failed
-    rm -f update/ready || update_failed
-    rm -rf update
+    # (the system frees the lock when this script ends, also when it is killed: the next start then installs again)
+    mkdir -p out && : >>out/update.lock || update_failed
+    exec 9>>out/update.lock
+    if command -v flock >/dev/null; then flock 9; fi
+    if [ -f update/ready ]; then
+      echo "Installing the update ..."
+      for d in update/Map2Lap/*/; do
+        [ -d "$d" ] || continue
+        n=$(basename "$d")
+        rm -rf "$n" && cp -a "$d" "$n" || update_failed
+      done
+      for f in update/Map2Lap/*; do
+        [ -f "$f" ] && [ "$(basename "$f")" != start.sh ] || continue
+        cp -a "$f" . || update_failed
+      done
+      cp -a update/Map2Lap/start.sh start.sh.new && mv -f start.sh.new start.sh || update_failed
+      rm -f update/ready || update_failed
+      rm -rf update
+    fi
+    exec 9>&-
   fi
   if [ -x python/bin/python3 ]; then
     python/bin/python3 src/server.py $ARGS

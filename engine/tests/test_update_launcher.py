@@ -6,9 +6,11 @@ import json
 import os
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -110,6 +112,46 @@ class LauncherTest(unittest.TestCase):
     def test_locked_launcher_prevents_start(self):
         self.assert_locked_top_level_stops(START)
 
+    def start(self):
+        """One more double-click on the real batch, without waiting for it."""
+        env = dict(os.environ, PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"])
+        process = subprocess.Popen(["cmd.exe", "/d", "/c", str(self.root / START)], cwd=self.root, env=env, stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        self.addCleanup(process.stdout.close)
+        self.addCleanup(subprocess.run, ["taskkill", "/PID", str(process.pid), "/T", "/F"], capture_output=True)
+        return process
+
+    def test_assets_that_the_update_does_not_bring_stay(self):
+        (self.root / "assets/music").mkdir(parents=True)
+        (self.root / "assets/music/own.glb").write_text("keep")
+        code, output = self.run_launcher()
+        self.assertEqual(0, code, output)
+        self.assertEqual("keep", (self.root / "assets/music/own.glb").read_text())
+
+    def test_a_second_start_waits_for_the_installation_and_does_not_repeat_it(self):
+        slow = self.new / "big"
+        slow.mkdir()
+        for i in range(400):
+            (slow / f"{i}.txt").write_text("x"*2000)
+        (self.new / "src/server.py").write_text("from pathlib import Path; import os; Path(f'started-{os.getpid()}').touch()\n")
+        both = [self.start(), self.start()]
+        said = [p.communicate(b"\n", timeout=60)[0].decode(errors="replace") for p in both]
+        self.assertEqual([0, 0], [p.returncode for p in both], said)
+        self.assertEqual(1, sum(text.count("Installing the update") for text in said), said)
+        self.assertEqual(2, len(list(self.root.glob("started-*"))), said)
+        self.assertEqual(400, len(list((self.root / "big").iterdir())))
+
+    def test_a_start_that_was_closed_while_installing_leaves_no_lock(self):
+        with locked(self.root / "src/server.py"):           # (robocopy waits for it: the installation is in the middle)
+            first = self.start()
+            time.sleep(1.5)
+            subprocess.run(["taskkill", "/PID", str(first.pid), "/T", "/F"], capture_output=True)
+            first.wait()
+        code, output = self.run_launcher()
+        self.assertEqual(0, code, output)
+        self.assertTrue((self.root / "launched").is_file())
+        self.assertFalse((self.root / "update").exists())
+
     def test_restart_75_installs_and_passes_no_browser_to_new_server(self):
         shutil.move(str(self.root / "update"), str(self.root / "pending"))
         (self.root / "src/server.py").write_text(
@@ -163,6 +205,47 @@ class LinuxLauncherTest(unittest.TestCase):
         self.assertFalse((self.root / "update").exists())
         for name in ("settings.json", "cache/own", "out/own", "library/materials/own"):
             self.assertEqual("keep", (self.root / name).read_text())
+
+    def test_assets_that_the_update_does_not_bring_stay(self):
+        (self.root / "assets/music").mkdir(parents=True)
+        (self.root / "assets/music/own.glb").write_text("keep")
+        result = self.run_launcher()
+        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
+        self.assertEqual("keep", (self.root / "assets/music/own.glb").read_text())
+
+    def start(self):
+        """One more start of the real script, without waiting for it. cp takes a while, as with a real update."""
+        tools = self.root / "commands"
+        if not tools.is_dir():
+            tools.mkdir()
+            (tools / "cp").write_text(f'#!/bin/sh\nsleep .3\nexec "{shutil.which("cp")}" "$@"\n')
+            (tools / "cp").chmod(0o755)
+        env = dict(os.environ, MAP2LAP_TERMINAL="1", PATH=str(tools) + os.pathsep + os.environ["PATH"])
+        process = subprocess.Popen([SH, "start.sh"], cwd=self.root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                   stderr=subprocess.STDOUT, text=True, start_new_session=True)
+        self.addCleanup(process.stdout.close)
+        return process
+
+    @unittest.skipIf(os.name == "nt" or not shutil.which("flock"), "flock of util-linux")
+    def test_a_second_start_waits_for_the_installation_and_does_not_repeat_it(self):
+        (self.new / "src/server.py").write_text("from pathlib import Path; import os; Path(f'started-{os.getpid()}').touch()\n")
+        both = [self.start(), self.start()]
+        said = [p.communicate(timeout=20)[0] for p in both]
+        self.assertEqual([0, 0], [p.returncode for p in both], said)
+        self.assertEqual(1, sum(text.count("Installing the update") for text in said), said)
+        self.assertEqual(2, len(list(self.root.glob("started-*"))), said)
+
+    @unittest.skipIf(os.name == "nt" or not shutil.which("flock"), "flock of util-linux")
+    def test_a_start_that_was_killed_while_installing_leaves_no_lock(self):
+        first = self.start()
+        time.sleep(.15)
+        os.killpg(first.pid, signal.SIGKILL)
+        first.wait()
+        self.assertTrue((self.root / "update/ready").is_file())
+        said = self.start().communicate(timeout=20)[0]
+        self.assertIn("Installing the update", said)
+        self.assertTrue((self.root / "launched").is_file())
+        self.assertFalse((self.root / "update").exists())
 
     def assert_failed_update_stops(self, command, path):
         """Failed installs keep the ready update for retry and never start the new server."""
