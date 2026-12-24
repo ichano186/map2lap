@@ -12,7 +12,7 @@ import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "src"))
-from app import musictrack, musicsource
+from app import musictrack, musicsource, weather
 
 
 class SongPlaybackTest(unittest.TestCase):
@@ -256,6 +256,7 @@ complete(0,72000,true,0,1); assert(#messages==count)
             # transverse seam between the approach and the first road panel.
             self.assertGreater(np.abs(metres).min(), .1)
             expected = (folder/fastlane.FILE).read_bytes()
+            weather.install_track(folder)      # (Play adds its block: no new version, whose lap records would start empty)
             with patch.object(fastlane, "calculate", side_effect=AssertionError("unexpected solve")):
                 retry = build()
                 self.assertEqual(retry["name"], first["name"])
@@ -278,6 +279,19 @@ complete(0,72000,true,0,1); assert(#messages==count)
                 self.assertNotEqual(fresh["name"], changed["name"])
                 self.assertFalse(fresh["ai_line"])
                 self.assertEqual(manual.read_bytes(), expected)
+
+    def test_a_build_with_one_script_less_is_a_new_version(self):
+        scripts = [b"[SCRIPT_...]\nSCRIPT=map2lap_%s.lua\n" % name for name in (b"soundtrack", b"jet")]
+        with tempfile.TemporaryDirectory() as temp:
+            new, played = Path(temp, "new"), Path(temp, "played")
+            for folder in (new, played):
+                (folder/"extension").mkdir(parents=True)
+                (folder/(folder.name+".kn5")).write_bytes(b"model")
+                (folder/"extension/ext_config.ini").write_bytes(b"\n".join(scripts))
+            weather.install_track(played)
+            self.assertTrue(musictrack._same_stage(new, new/"new.kn5", played))
+            (new/"extension/ext_config.ini").write_bytes(scripts[0])
+            self.assertFalse(musictrack._same_stage(new, new/"new.kn5", played))
 
     def test_song_lap_uses_deck_rows_only_for_the_original_model(self):
         from track import fastlane, songtrack
@@ -463,8 +477,9 @@ end
     def test_start_line_pause_resume_restart_and_song_end(self):
         host = """
 script = {}
-sim = {isSessionStarted=true}
+sim = {isSessionStarted=true, gameTime=100}
 car = {position={z=4}}
+local back = {at=0}         -- the return script's structure; zero without it
 local songGain, gameGain = tonumber(arg[3]), tonumber(arg[4])
 local loaded, started, disposed, timeline, seeks = 0, 0, 0, 0, {}
 local published
@@ -488,10 +503,10 @@ ac.INIConfig = {raceConfig=function() return {get=function(_, section, key, defa
   if key=="OFF" then return off or default end
   error(key)
 end} end}
-ac.StructItem = {key=function(name) return name end, float=function() end, boolean=function() end, string=function() end}
+ac.StructItem = {key=function(name) return name end, float=function() end, boolean=function() end, string=function() end, int32=function() end}
 ac.SharedNamespace = {TrackScript='track_script'}
 local neon = {}
-function ac.connect(spec) return spec[1]=="M2LCanyonSongTime2" and neon or shared end
+function ac.connect(spec) return spec[1]=="M2LCanyonSongTime2" and neon or spec[1]=="Map2LapReturn" and back or shared end
 local lights=0
 function ac.setHeadlights(on) assert(on); lights=lights+1 end
 function ac.findMeshes(name) return {size=function() return 1 end,setVisible=function(_,visible) assert(visible==false) end} end
@@ -561,6 +576,9 @@ restart(); car.position.z=33.6; car.isInPitlane=true; tick()
 car.position.z=-1; tick(); assert(started==6, 'silent across the timing line in the pits')
 car.position.z=-120; car.isInPitlane=false; tick(); tick()
 assert(started==7, 'music starts once on leaving the pit lane')
+back.at=sim.gameTime; sim.gameTime=sim.gameTime+.1; jump(0); tick(); sim.gameTime=sim.gameTime+.3; jump(0); tick()
+assert(neon.active and started==7, 'the song goes on when the car is put back on the road')
+sim.gameTime=sim.gameTime+.2; jump(0); assert(not neon.active, 'a later jump starts it over')
 jump(0); car.position.z=199; car.isInPitlane=true; tick()
 car.position.z=20; car.isInPitlane=false; tick()
 assert(started==8, 'an older Route exits the pits before the timing line')

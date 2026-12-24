@@ -891,7 +891,7 @@ def _finish(name, title, work, anc, xy, pts, parts, figures, t_start, log, progr
             origin = f"{lat0} {lon0}" if buildoptions.routing(options) else f"{lat0:.8f} {lon0:.8f}"
             with open(route_txt, "w", encoding="utf-8") as f:
                 f.write(f"anchor {origin}\n" + "".join(f"{e_:.2f} {-n_:.2f}\n" for e_, n_ in xy))
-        if settings.load()["debug_app"]:        # (Settings; again on every build: the app of this release)
+        if settings.load()["track_debug"]:        # (Settings; again on every build: the app of this release)
             debugapp.sync(make_track_folder.AC, True)
         model = os.path.join(root, name + ".kn5")
         dnfparking.remove(model)

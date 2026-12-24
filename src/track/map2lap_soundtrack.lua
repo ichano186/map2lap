@@ -92,7 +92,12 @@ ac.onRelease(function()
   if prepared then prepared:dispose(); prepared = nil end
 end)
 ac.onSessionStart(reset)
+-- The car put back on the road (map2lap_respawn.lua) is no new start. The same layout in every script that opens this.
+local back = ac.connect({ac.StructItem.key('Map2LapReturn'),
+  at=ac.StructItem.float(), presses=ac.StructItem.int32(), off=ac.StructItem.boolean(), ready=ac.StructItem.boolean()},
+  false, ac.SharedNamespace.TrackScript)
 ac.onCarJumped(0, function()
+  if sim.gameTime - back.at < 0.5 then return end
   if sim.raceSessionType ~= ac.SessionType.Race then reset() end
 end)
 

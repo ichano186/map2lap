@@ -271,12 +271,13 @@ function Testing({settings: s}: {settings: ReturnType<typeof useSettings>}) {
   return (
     <Group title="Testing">
       <label className={styles.check}>
-        <input type="checkbox" checked={Boolean(s.settings?.debug_app)} onChange={e => void s.save({debug_app: e.target.checked})} /> Track Debug app in Assetto Corsa
+        <input type="checkbox" checked={Boolean(s.settings?.track_debug)} onChange={e => void s.save({track_debug: e.target.checked})} /> Track Debug app in Assetto Corsa
       </label>
-      <p className="small muted">A CSP app (in the app bar while driving): shows the metre along the route, <b>F10</b> (or
-        a wheel button set in the app) marks a spot (with the drive around it and a screenshot), “Start recording” records
-        the whole drive. Each session gets its own folder in Documents\Assetto Corsa\map2lap_debug – attach that folder to
-        a bug report.</p>
+      <p className="small muted">A CSP app (in the app bar while driving): shows the metre along the route, “Mark” (or a key
+        set in the app) marks a spot (with the drive around it and a screenshot), “Start recording” records the whole drive.
+        Each session gets its own folder in Documents\Assetto Corsa\map2lap_debug – attach that folder to a bug report.
+        The app also sets the key that puts the car back on the road in Practice, and whether that happens by itself
+        after a rollover or fall.</p>
     </Group>
   );
 }

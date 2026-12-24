@@ -1126,7 +1126,12 @@ ac.onRelease(function()
   if orbital then orbital.release() end
 end)
 ac.onSessionStart(reset)
+-- The car put back on the road (map2lap_respawn.lua) is no new start. The same layout in every script that opens this.
+local back = ac.connect({ac.StructItem.key('Map2LapReturn'),
+  at=ac.StructItem.float(), presses=ac.StructItem.int32(), off=ac.StructItem.boolean(), ready=ac.StructItem.boolean()},
+  false, ac.SharedNamespace.TrackScript)
 ac.onCarJumped(0,function()
+  if ac.getSim().gameTime-back.at<.5 then return end
   if math.abs(car.position.x)<rows[1][5] and math.abs(car.position.z)<48 then reset() end
 end)
 

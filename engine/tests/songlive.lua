@@ -36,6 +36,7 @@ function rgb(r,g,b) return {r,g,b} end
 local info={station="Radio",data=""}
 local signal={energy=0, bass=0, active=true}
 local meter,clock,fieldState={},{},{}
+local back={at=0}
 local function noop() end
 function vec3(x,y,z) return {x=x,y=y,z=z} end
 function vec2(x,y) return {x=x,y=y} end
@@ -172,7 +173,7 @@ local snow={}
 ac={LightSource=light,findNodes=function() return root end,findMeshes=function() return {size=function() return (arg[2]=='shuffle' or arg[2]=='radio' or world=='ocean') and 1 or 0 end,setVisible=noop,setMaterialTexture=noop,setParent=function(_,n) root.seaParent=n end} end,VertexBuffer=buffer,IndicesBuffer=buffer,
   MeshVertex=function(p,_,uv) p.uv=uv; return p end, onRelease=function(f) close=f end,
   onSessionStart=function(f) restart=f end, onCarJumped=function(_,f) jump=f end,
-  connect=function(spec) return spec[1]=="Map2LapIce" and snow or spec[1]=="Map2LapRadio" and info or spec[1]=="Map2LapLiveField" and fieldState or spec[1]=="Map2LapSpaceEnergy" and meter or spec[1]=="M2LCanyonSongTime2" and clock or signal end,StructItem={key=function(s) return s end,float=noop,boolean=noop,string=noop},SharedNamespace={},
+  connect=function(spec) return spec[1]=="Map2LapReturn" and back or spec[1]=="Map2LapIce" and snow or spec[1]=="Map2LapRadio" and info or spec[1]=="Map2LapLiveField" and fieldState or spec[1]=="Map2LapSpaceEnergy" and meter or spec[1]=="M2LCanyonSongTime2" and clock or signal end,StructItem={key=function(s) return s end,float=noop,boolean=noop,string=noop,int32=noop},SharedNamespace={},
   setMessage=function(s) error(s) end,log=function(s) if hits and not missing then error(s) end end}
 physics={raycastTrack=function()
   if delay>0 then delay=delay-1; return -1 end
@@ -218,7 +219,7 @@ end,allowed=function() return true end,addTrackSurface=function(v,idx,key)
   end
 end}
 car={position=vec3(0,0,0)}
-sim={cameraPosition=car.position}
+sim={cameraPosition=car.position,gameTime=100}
 ac.getSim=function()return sim end
 script={}
 dofile(io.relative('map2lap_live.lua'))
@@ -562,7 +563,14 @@ for i=49,2*#rows+120,17 do visit(i) end
 signal.active=false
 for i=2*#rows+120,48,-17 do visit(i) end
 car.position=vec3(0,0,-20)
+local standing=count
+assert(standing>0)
+back.at=sim.gameTime
+for _=1,2 do sim.gameTime=sim.gameTime+.2; jump() end
+assert(count==standing,'the road was rebuilt under a car put back on it')
+sim.gameTime=sim.gameTime+.2
 jump()
+assert(count==0)
 visit(48)
 assert(placed>0,'no scenery instantiated')
 if world=='jungle' then

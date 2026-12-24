@@ -180,7 +180,7 @@ class CircuitBuildTest(unittest.TestCase):
 
         with (mock.patch.object(generator.farview, "build", return_value=None),
               mock.patch.object(generator, "where", return_value=("", "")),
-              mock.patch.object(generator.settings, "load", return_value={"debug_app": False}),
+              mock.patch.object(generator.settings, "load", return_value={"track_debug": False}),
               mock.patch.object(generator.make_track_folder, "make", return_value=str(self.installed)) as make,
               mock.patch.object(generator.obj_to_kn5, "convert", side_effect=convert),
               mock.patch("track.fastlane.regenerate", side_effect=regenerate_line) as regenerate):
@@ -232,7 +232,7 @@ class CircuitBuildTest(unittest.TestCase):
 
         with (mock.patch.object(generator.farview, "build", return_value=None),
               mock.patch.object(generator, "where", return_value=("", "")),
-              mock.patch.object(generator.settings, "load", return_value={"debug_app": False}),
+              mock.patch.object(generator.settings, "load", return_value={"track_debug": False}),
               mock.patch.object(generator.make_track_folder, "make", return_value=str(self.installed)),
               mock.patch.object(generator.obj_to_kn5, "convert", side_effect=convert) as converted,
               mock.patch("track.fastlane.regenerate")):
@@ -264,7 +264,7 @@ class CircuitBuildTest(unittest.TestCase):
             with self.subTest(made=made), \
                     mock.patch.object(generator.farview, "build", return_value=None), \
                     mock.patch.object(generator, "where", return_value=("", "")), \
-                    mock.patch.object(generator.settings, "load", return_value={"debug_app": False}), \
+                    mock.patch.object(generator.settings, "load", return_value={"track_debug": False}), \
                     mock.patch.object(generator.make_track_folder, "make", return_value=str(self.installed)), \
                     mock.patch.object(generator.obj_to_kn5, "convert", side_effect=convert), \
                     mock.patch.object(generator.fastlane, "regenerate", return_value=made) as regenerate, \
@@ -292,7 +292,7 @@ class CircuitBuildTest(unittest.TestCase):
 
         with (mock.patch.object(generator.farview, "build", return_value=None),
               mock.patch.object(generator, "where", return_value=("", "")),
-              mock.patch.object(generator.settings, "load", return_value={"debug_app": False}),
+              mock.patch.object(generator.settings, "load", return_value={"track_debug": False}),
               mock.patch.object(generator.make_track_folder, "make", return_value=str(self.installed)),
               mock.patch.object(generator.obj_to_kn5, "convert", side_effect=convert),
               mock.patch.object(generator.fastlane, "regenerate"),
@@ -327,7 +327,7 @@ class CircuitBuildTest(unittest.TestCase):
 
         with (mock.patch.object(generator.farview, "build", return_value=None),
               mock.patch.object(generator, "where", return_value=("", "")),
-              mock.patch.object(generator.settings, "load", return_value={"debug_app": False}),
+              mock.patch.object(generator.settings, "load", return_value={"track_debug": False}),
               mock.patch.object(generator.make_track_folder, "make", return_value=str(self.installed))):
             with self.assertRaisesRegex(RuntimeError, "No place for start/finish"):
                 generator._finish("test", "Test", self.work, anchor, np.asarray(anchor["route"]), COORDS, [], (0, 0, 0),
@@ -481,7 +481,7 @@ class CircuitBuildTest(unittest.TestCase):
         with (mock.patch.object(generator.gates, "build", return_value=None),
               mock.patch.object(generator.farview, "build", return_value=None),
               mock.patch.object(generator, "where", return_value=("", "")),
-              mock.patch.object(generator.settings, "load", return_value={"debug_app": False}),
+              mock.patch.object(generator.settings, "load", return_value={"track_debug": False}),
               mock.patch.object(generator.make_track_folder, "make", return_value=str(self.installed)),
               mock.patch.object(generator.obj_to_kn5, "convert", side_effect=convert),
               mock.patch.object(generator.fastlane, "regenerate")):

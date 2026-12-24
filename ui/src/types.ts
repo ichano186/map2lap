@@ -122,7 +122,7 @@ export interface Settings {
   cores: number;
   cache_gb: number;
   car: string | null;
-  debug_app: boolean;
+  track_debug: boolean;
   weather_effects: boolean;
   threads: number;
   version: string;

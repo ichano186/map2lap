@@ -66,6 +66,8 @@ These features describe the current source tree. For a downloaded build, see its
 - **Driving sessions.** Play offers Practice on all tracks. On a Route with start and finish gates, Hotlap times a flying
   start and Race runs once from A to B. On a Circuit, Race lets you choose the lap count. Track details show your best
   stage time or lap. Race offers AI opponents up to the available grid capacity.
+  In Practice, a car that rolls over or falls off the road stands on it again after three seconds, or at once with
+  **Backspace** or the right stick button of a gamepad.
 - **Mapped raceways.** Place Route or Circuit pins on a mapped racing circuit to follow its course. Track widths,
   pit buildings, stepped grandstands, tyre stacks and catch fencing use the available map data.
 - **Custom pin.** Select it once, then place the next pin, or click a pin's badge in the list. Map2Lap finds
@@ -120,7 +122,7 @@ stay out of the preview.
 
 Found a broken road or bridge? Open **Report a bug** in the side rail. Include the coordinates or route metre,
 and optionally a track code and screenshots. Open the ticket again to read updates or reply. To capture what the car
-did at the spot, enable **Settings → Map2Lap → Testing → Track Debug app** and press **F10** while driving.
+did at the spot, open the **Track Debug** app in Assetto Corsa's app bar and press **Mark**, or set a key for it there.
 The app saves a screenshot and driving data under `Documents\Assetto Corsa\map2lap_debug`. [Track Debug files](docs/ac-reports.md)
 
 To share build settings, copy the **Track code** from **New track** or from the selected track under **My tracks → Built**.

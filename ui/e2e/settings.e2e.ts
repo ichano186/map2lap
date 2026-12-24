@@ -107,9 +107,9 @@ test("the debug app goes into the AC folder and out again", async ({page}) => {
   await openSettings(page, "General");
   const box = page.getByLabel("Track Debug app in Assetto Corsa");
   await box.check();
-  await expect.poll(async () => (await saved(page)).debug_app).toBe(true);
+  await expect.poll(async () => (await saved(page)).track_debug).toBe(true);
   await box.uncheck();
-  await expect.poll(async () => (await saved(page)).debug_app).toBe(false);
+  await expect.poll(async () => (await saved(page)).track_debug).toBe(false);
 });
 
 test("build files: kept by default, the switch is saved, Delete empties them, a note says why they matter", async ({page}) => {

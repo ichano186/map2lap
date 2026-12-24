@@ -7,7 +7,7 @@ import re
 import secrets
 
 from app.paths import ROOT
-from app import seasons
+from app import backtoroad, seasons
 
 ASSETS = Path(ROOT) / 'assets' / 'weather'
 SCRIPT = ASSETS / 'weather.lua'
@@ -194,7 +194,8 @@ def _write(path, raw):
 
 
 def install_track(track, options=None, effects=True):
-    """Ship our Lua/include; effects=False deactivates the entire script, including previously installed copies."""
+    """Ship our Lua/include; effects=False deactivates the entire script, including previously installed copies.
+    The block also loads the script that puts a car back on the road (backtoroad)."""
     ext = Path(track) / 'extension'
     ext.mkdir(parents=True, exist_ok=True)
     _write(ext / 'map2lap_weather.lua', SCRIPT.read_bytes())
@@ -203,7 +204,8 @@ def install_track(track, options=None, effects=True):
     before = config.read_bytes() if config.exists() else b''
     clean = without_config(before)
     seasons.install(track, seasons.resolve(options) if options is not None else 'summer')
-    _write(config, clean + b'\n' + BEGIN + b'\n[INCLUDE: map2lap_weather.ini]\n[INCLUDE: map2lap_seasons.ini]\n' + END + b'\n')
+    _write(config, clean + b'\n' + BEGIN + b'\n[INCLUDE: map2lap_weather.ini]\n[INCLUDE: map2lap_seasons.ini]\n'
+           + backtoroad.install(track) + END + b'\n')
 
 
 def install_controller(ac):

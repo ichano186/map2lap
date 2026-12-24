@@ -350,6 +350,7 @@ class PlayAtAnHourTest(unittest.TestCase):
         self.assertEqual((ini["SESSION_0"]["TYPE"], ini["REMOTE"]["ACTIVE"]), ("1", "0"))
         self.assertEqual(ini["LIGHTING"]["__MAP2LAP_SEASON"], "winter")
         self.assertTrue(list((track / "extension").glob("*.lua")))
+        self.assertFalse(list((track / "extension").glob("map2lap_respawn*")))
         self.assertFalse(server.multiplayer.pending(self.race, online_only=True))
         server.multiplayer.restore(self.race)
         self.assertEqual(self.race.read_bytes(), before)
@@ -394,6 +395,9 @@ class PlayAtAnHourTest(unittest.TestCase):
             script = (self.ac / 'content/tracks/one/extension/map2lap_weather.ini').read_text()
             self.assertIn(f'ACTIVE={int(enabled)}', script)
             self.assertEqual(self.launch_args.kwargs.get('weather_effects'), enabled)
+            extension = self.ac / 'content/tracks/one/extension'
+            self.assertEqual((extension / 'ext_config.ini').read_text().count('[INCLUDE: map2lap_respawn.ini]'), 1)
+            self.assertTrue((extension / 'map2lap_respawn.lua').is_file())
         self.assertEqual((200, True), self.started(weather_effects=False))
         self.assertEqual(self.ini().getint('LIGHTING', '__MAP2LAP_WEATHER_EFFECTS'), 0)
 

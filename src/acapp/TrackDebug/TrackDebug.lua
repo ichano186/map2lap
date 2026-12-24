@@ -1,22 +1,32 @@
--- Track Debug (Map2Lap): position along the track's route, a mark key, and a drive recording.
+-- Track Debug (Map2Lap): position along the track's route, a mark key, a drive recording, and the controls of the
+-- track's own script that puts the car back on the road (track/map2lap_respawn.lua).
 -- The route comes from the track's data/map2lap_route.txt (written by generator.py: "anchor <lat> <lon>", then one
 -- "<x> <z>" per line in AC coordinates; older builds: ac_export_route.txt), the build's versions from data/map2lap.json.
 -- Output, one folder per session: Documents/Assetto Corsa/map2lap_debug/<track>_<time>/
 --   info.txt         track, when and with which Map2Lap it was built, its track code and map data, CSP and app version
 --   map2lap.json, map2lap_route.txt   the track's own (its settings, the route as built): tools/from_debug.py builds
 --                    the same track from the folder
---   marks.csv        one row per mark (the mark key, F10 by default, or "Mark")
+--   marks.csv        one row per mark ("Mark", or the mark key)
 --   mark_NN.csv      the drive around mark NN: the BEFORE_S before it (always recorded in the background) and AFTER_S after
 --   mark_NN.jpg      a screenshot requested in the frame of the mark
 --   drive.csv        "Start recording" until "Stop recording", 50 Hz
 
--- the mark key: F10 until the window's key button binds another one (a wheel button too; CSP keeps it in controls.ini)
-local markKey = ac.ControlButton('map2lap/Track Debug mark', { keyboard = { key = ui.KeyIndex.F10 } })
+-- The window's key fields bind a key or a wheel button; CSP keeps it in controls.ini. The mark key has none until then:
+-- the app is on by default, and an accidental press would leave a screenshot and a folder in the documents.
+local markKey = ac.ControlButton('map2lap/Track Debug mark')
+local backKey = ac.ControlButton('map2lap/Back to road',         -- (the same defaults as in the track's script)
+  { keyboard = { key = ui.KeyIndex.Back }, gamepad = ac.GamepadButton.RightThumb })
+-- What the track's script reads; the same layout as there. The switch is saved here and reaches the script at the start
+-- of a session, with the window closed too (LAZY = NONE in the manifest).
+local back = ac.connect({ ac.StructItem.key('Map2LapReturn'), at = ac.StructItem.float(), presses = ac.StructItem.int32(),
+  off = ac.StructItem.boolean(), ready = ac.StructItem.boolean() }, false, ac.SharedNamespace.TrackScript)
+local stored = ac.storage({ backAutomatic = true })
+back.off = not stored.backAutomatic
 local SAMPLE_S = 0.02            -- s between two recorded rows
 local FLUSH_S = 2.0              -- s between two saves of drive.csv
 local BEFORE_S = 10.0            -- s of drive before a mark kept with it
 local AFTER_S = 5.0              -- s of drive after a mark kept with it
-local APP_VERSION = '1.4'
+local APP_VERSION = '1.5'
 local DRIVE_HEAD = 'time_s,route_m,off_m,x,y,z,speed_kmh,acc_vert_g,acc_side_g,acc_long_g,susp_fl,susp_fr,susp_rl,susp_rr\n'
 local MARKS_HEAD = 'mark,time_s,route_m,off_m,x,y,z,lat,lon,speed_kmh,car_index\n'
 
@@ -221,6 +231,25 @@ function script.update(dt)
   end
 end
 
+-- The key can be set anywhere; the rest is grey where the track's script would not move the car.
+local function backControls()
+  local ready = back.ready
+  ui.text('Back to the road:')
+  ui.sameLine()
+  backKey:control()
+  ui.sameLine()
+  if not ready then ui.pushDisabled() end
+  if ui.button('Go back now') then back.presses = back.presses + 1 end
+  if ui.checkbox('Automatic after a rollover or fall', stored.backAutomatic) then
+    stored.backAutomatic = not stored.backAutomatic
+    back.off = not stored.backAutomatic
+  end
+  if not ready then
+    ui.popDisabled()
+    ui.textColored('Only in offline Practice, on Map2Lap tracks started with Play', rgbm(0.7, 0.7, 0.7, 1))
+  end
+end
+
 function windowMain(dt)
   local car = observedCar(false)
   if route == false then
@@ -241,6 +270,7 @@ function windowMain(dt)
   ui.text('Mark key:')
   ui.sameLine()
   markKey:control()
+  backControls()
   if lastMark then ui.text(string.format('Last: mark %d at %.0f m', lastMark.k, lastMark.s)) end
   if #open > 0 then
     ui.textColored(string.format('Mark %d: recording %.0f s more ...', open[#open].k,

@@ -2,8 +2,9 @@
 
 ## What a session leaves
 
-The Track Debug app (Settings → Map2Lap → Testing; `src/acapp/TrackDebug`, `app/debugapp.py`) marks a spot with **F10**
-or records a drive. Each session is a folder under `Documents\Assetto Corsa\map2lap_debug\<track>_<time>\`:
+The Track Debug app (`src/acapp/TrackDebug`, `app/debugapp.py`) marks a spot with **Mark** or a key set in the app, or records
+a drive. It is in AC unless switched off under Settings → Map2Lap → Testing. Each session is a folder under
+`Documents\Assetto Corsa\map2lap_debug\<track>_<time>\`:
 
 | File | What |
 |---|---|
@@ -11,6 +12,10 @@ or records a drive. Each session is a folder under `Documents\Assetto Corsa\map2
 | `marks.csv`, `mark_NN.csv`, `mark_NN.jpg` | the marks, telemetry around each, a screenshot |
 | `drive.csv` | the recorded drive |
 | `map2lap.json`, `map2lap_route.txt` | the track's settings and route |
+
+The app also has the controls for going [back to the road](ac-plugins.md): the key, a button, and the switch for the automatic
+return. They are grey outside offline Practice, on tracks not started with Play since the script exists, on Kunos imports, and
+on tracks built before 2026-11-24: their `data/surfaces.ini` does not let a script move the car, so they have to be built again.
 
 ## Finding the cause
 

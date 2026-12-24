@@ -20,6 +20,7 @@ Proton), plus track scripts that handle retired and finished AI.
 | Install or remove by hand (AC closed) | `tools/ac_plugin.py install\|remove` |
 | Retired AI: hide, park off-road, park finishers | `src/track/retired_cars.lua` |
 | The off-road parking model and spawn | `src/track/dnfparking.py` (`map2lap_dnf.kn5`, `AC_TIME_ATTACK_0`) |
+| Car back on the road in offline Practice | `src/track/map2lap_respawn.lua`, into the track by `src/app/backtoroad.py` on Play, controls in the Track Debug app |
 | Measuring a race | `tools/ai_race.py` ([tool catalogue](../tools/README.md)) |
 
 ## Rules and traps
@@ -38,6 +39,11 @@ Proton), plus track scripts that handle retired and finished AI.
 - **Rollover:** the DLL sets AC's own `isRetired` only when the PIT request comes from the recovery call. The track
   script then moves the car to `AC_TIME_ATTACK_0` with `physics.teleportCarTo`. Coordinate-based teleports lost the
   retired state in tests.
+- **Back to the road:** AC sends a car on its roof to the pits after 5 s. The track script moves it along its [trail](../GLOSSARY.md)
+  after 3 s, so that rescue never starts, and leaves it switched on: without a place to go back to, the pits are the answer.
+  Measured under CSP 0.2.11: `physics.setCarPosition` wants the reversed heading, acts one frame later, fires `ac.onCarJumped`
+  and fills in the fuel of the session's start, so the script sets the fuel in that callback. In there `car.position` can
+  still be the old one.
 - **Spacing:** the constants are shared `.rdata` entries, so the DLL redirects single instructions to its own floats.
   Each patch is one store within a cache line, so a running AI thread never runs a torn instruction. A missing key
   leaves that place stock. Under CSP 0.2.11, CSP hooks only function entries.

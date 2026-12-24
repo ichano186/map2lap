@@ -249,7 +249,7 @@ def settings_view(s=None):
     s = settings.load() if s is None else s
     path = settings.ac_path(s)
     return {"ac_path": path, "ac_ok": settings.is_ac(path), "clean": s["clean"], "cores": s["cores"],
-            "cache_gb": s["cache_gb"], "car": s["car"], "debug_app": s["debug_app"], "weather_effects": s["weather_effects"],
+            "cache_gb": s["cache_gb"], "car": s["car"], "track_debug": s["track_debug"], "weather_effects": s["weather_effects"],
             "threads": os.cpu_count() or 2, "version": version.VERSION}
 
 
@@ -2754,8 +2754,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                     if car and not os.path.isdir(os.path.join(settings.ac_path(), "content", "cars", car)):
                         return self._send(400, {"error": "That car is not installed"})
                     new["car"] = car
-                if "debug_app" in body:
-                    new["debug_app"] = bool(body["debug_app"])
+                if "track_debug" in body:
+                    new["track_debug"] = bool(body["track_debug"])
                 if "weather_effects" in body:
                     if not isinstance(body['weather_effects'], bool):
                         return self._send(400, {"error": "Weather effects must be on or off"})
@@ -2768,9 +2768,9 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                     return self._send(500, {"error": f"Could not save settings.json in the Map2Lap folder. {e.strerror or e}"})
                 except ValueError:
                     return self._send(500, {"error": "Cannot read settings.json in the Map2Lap folder. Check the file format."})
-                if "debug_app" in new or ("ac_path" in new and s["debug_app"]):   # (into a newly set AC folder too)
+                if "track_debug" in new or ("ac_path" in new and s["track_debug"]):   # (into a newly set AC folder too)
                     try:
-                        debugapp.sync(settings.ac_path(s), s["debug_app"])
+                        debugapp.sync(settings.ac_path(s), s["track_debug"])
                     except OSError as e:
                         return self._send(200, {**settings_view(s), "warning": f"Settings saved. Could not update Track Debug. {e}"})
                 self._send(200, settings_view(s))
@@ -2880,7 +2880,7 @@ if __name__ == "__main__":
         pass                            # (AC folder not reachable: the next try makes its own room)
     updater.drop_old()
     try:                                # (AC as Settings say)
-        debugapp.sync(settings.ac_path(), settings.load()["debug_app"])
+        debugapp.sync(settings.ac_path(), settings.load()["track_debug"])
     except OSError:
         pass
     print(f"Map2Lap: http://localhost:{PORT}  (stop with Ctrl+C)", flush=True)

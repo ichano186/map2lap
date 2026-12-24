@@ -109,6 +109,9 @@ The offline asset pack, application and browser bundle must come from the same c
 
 ## Rules and traps
 
+- A car put back on the road (`map2lap_respawn.lua`) must not start the song over or rebuild the live road under it. The script
+  writes `at`, the `sim.gameTime` of its move, into the shared structure `Map2LapReturn`; every `ac.onCarJumped` listener that
+  resets something returns early for 0.5 s after it. The layout is the same in each script that opens the structure.
 - `songmars.CLIFF_WORLDS` supplies both the song catalogue and the phase list in `songtrack.build_steps`.
   The resolved design determines the steps, including on an automatically assigned Circuit. Alpine, Morocco,
   Favelas, Ha Long, Amalfi, Norway, Redwood, Touge, Grand Prix, Desert, Lava, Ice, Alien and Jungle share the terrain refinement and upright cliff bake in

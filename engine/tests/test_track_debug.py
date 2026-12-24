@@ -25,13 +25,30 @@ class TrackDebugTest(unittest.TestCase):
               action = nil
               return true
             end
-            ac = {ControlButton=function() return {pressed=function() return pressed('F10') end,control=noop} end,
+            defaults, shared, storage = {}, {at=0,presses=0,off=false,ready=false}, storage or {}
+            local grey = 0
+            greyed, fields = {}, {}
+            ac = {ControlButton=function(id, default)
+                defaults[id] = default or 'none'
+                return {pressed=function() return id=='map2lap/Track Debug mark' and pressed('mark key') end,
+                  control=function() fields[id]=grey==0 end}
+              end,
+              StructItem={key=function(s) return s end,float=noop,int32=noop,boolean=noop},
+              SharedNamespace={TrackScript='track_script'}, GamepadButton={RightThumb=128},
+              connect=function(layout, keep, space)
+                assert(layout[1]=='Map2LapReturn' and keep==false and space=='track_script')
+                return shared
+              end,
+              storage=function(layout) for k,v in pairs(layout) do if storage[k]==nil then storage[k]=v end end return storage end,
               getSim=function() return sim end, getCar=function(i) return cars[i] end,
               FolderID={}, getFolder=function() return 'docs' end, getTrackID=function() return 'test' end,
               getPatchVersion=function() return 'test' end, getTrackDataFilename=function(s) return s end,
               ScreenshotFormat={}, makeScreenshot=function() screenshotFocus=sim.focusedCar end}
-            ui = {KeyIndex={}, text=function(s) messages[#messages+1]=s end, textColored=noop,
-              separator=noop, sameLine=noop, button=pressed}
+            ui = {KeyIndex={Back=8,F10=121}, text=function(s) messages[#messages+1]=s end,
+              textColored=function(s) messages[#messages+1]=s end, separator=noop, sameLine=noop,
+              button=function(name) greyed[name]=grey>0; return grey==0 and pressed(name) end,
+              checkbox=function(name, on) greyed[name]=grey>0; checked=on; return grey==0 and pressed(name) end,
+              pushDisabled=function() grey=grey+1 end, popDisabled=function() grey=grey-1 end}
             messages, rgbm = {}, noop
             io.createDir=noop
             io.load=function(name)
@@ -51,7 +68,7 @@ class TrackDebugTest(unittest.TestCase):
         return list(csv.DictReader(self.lua.globals().saved[name].splitlines()))
 
     def test_key_marks_ten_seconds_before_and_five_after_on_the_same_ai(self):
-        self.lua.execute("ticks(20); sim.focusedCar=1; ticks(620); action='F10'; ticks(1); sim.focusedCar=0; ticks(251)")
+        self.lua.execute("ticks(20); sim.focusedCar=1; ticks(620); action='mark key'; ticks(1); sim.focusedCar=0; ticks(251)")
         mark, = self.rows('marks.csv')
         self.assertEqual((int(mark['car_index']), float(mark['x']), float(mark['route_m'])), (1, 210, 210))
         rows = self.rows('mark_01.csv')
@@ -63,10 +80,53 @@ class TrackDebugTest(unittest.TestCase):
     def test_window_mark_immediately_after_switch_and_missing_focus(self):
         self.lua.execute("ticks(100); sim.focusedCar=1; action='Mark'; windowMain(0.02); ticks(2)")
         self.assertIn('Route: 210 m', self.lua.eval("table.concat(messages, ' ')"))
-        self.lua.execute("sim.focusedCar=-1; action='F10'; ticks(260)")
+        self.lua.execute("sim.focusedCar=-1; action='mark key'; ticks(260)")
         self.assertEqual([float(r['route_m']) for r in self.rows('marks.csv')], [210, 10])
         self.assertEqual({float(r['x']) for r in self.rows('mark_01.csv')}, {210})
         self.assertEqual({float(r['x']) for r in self.rows('mark_02.csv')}, {10})
+
+    def window(self, action=None):
+        self.lua.execute(f"messages, action = {{}}, {repr(action) if action else 'nil'}; windowMain(0.02)")
+        return self.lua.globals()
+
+    def test_no_key_marks_until_the_driver_sets_one(self):
+        defaults = self.lua.globals().defaults
+        self.assertEqual(defaults["map2lap/Track Debug mark"], "none")
+        back = defaults["map2lap/Back to road"]
+        self.assertEqual((back.keyboard.key, back.gamepad), (8, 128))
+
+    def test_the_button_and_the_switch_reach_the_track_script(self):
+        shared = self.lua.globals().shared
+        shared.ready = True
+        self.window("Go back now")
+        self.window()
+        self.assertEqual((shared.presses, shared.off), (1, False))
+        self.window("Automatic after a rollover or fall")
+        self.assertTrue(shared.off)
+        self.assertFalse(self.window().checked)
+        self.window("Automatic after a rollover or fall")
+        self.assertFalse(shared.off)
+        self.assertEqual(shared.presses, 1)
+
+    def test_the_switch_holds_for_the_next_session_before_the_window_opens(self):
+        shared = self.lua.globals().shared
+        shared.ready = True
+        self.window("Automatic after a rollover or fall")
+        shared.off = False
+        self.lua.execute(APP.read_text(encoding='utf-8'))
+        self.assertTrue(shared.off)
+
+    def test_grey_controls_say_why(self):
+        reason = "Only in offline Practice, on Map2Lap tracks started with Play"
+        for ready in (False, True):
+            with self.subTest(ready=ready):
+                self.lua.globals().shared.ready = ready
+                seen = self.window("Go back now")
+                self.assertEqual([seen.greyed[name] for name in ("Go back now", "Automatic after a rollover or fall")], [not ready] * 2)
+                self.assertEqual(reason in list(seen.messages.values()), not ready)
+                self.assertTrue(seen.fields["map2lap/Back to road"], "the key can be set anywhere")
+                self.assertFalse(seen.greyed["Mark"])
+                self.assertEqual(seen.shared.presses, int(ready))
 
     def test_manual_recording_stays_with_its_starting_car(self):
         self.lua.execute("sim.focusedCar=1; ticks(1); action='Start recording'; windowMain(0.02); ticks(5);"

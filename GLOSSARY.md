@@ -488,7 +488,11 @@ The start of an object's name that decides its physics in AC: `1ROAD_`, `1GRAVEL
 See **Custom Shaders Patch (CSP)** above.
 
 **Track Debug app**:
-Map2Lap's CSP app in AC: shows the route metre, marks spots, records drives.
+Map2Lap's CSP app in AC: shows the route metre, marks spots, records drives, has the controls for going back to the road.
+
+**Trail**:
+The places a car last drove over cleanly, up to 300 m; in offline Practice it goes back along them after a rollover or fall
+(`map2lap_respawn.lua`).
 
 **Mark**:
 A spot saved from AC by the Track Debug app, with the focused car's telemetry around it and a screenshot (`tools/mark.py` reads it).

@@ -6,7 +6,8 @@
     cores    % of the logical cores used for a build (parallel.SHARE)
     cache_gb size limit of the build's map data cache in GB, 0: none (mapcache.trim); Editor caches are separate
     car      car for "Play" (folder under content/cars); None: the one driven last (race.ini, server.play_car)
-    debug_app the CSP app "Track Debug" in AC (debugapp)
+    track_debug the CSP app "Track Debug" in AC (debugapp); on by default. Its former name debug_app stands in older files
+             with the former default, off, and is not read
     weather_effects Map2Lap's extra rain/snow/windscreen script and weather helper on Play; off allows native CSP effects
 """
 import json
@@ -21,7 +22,7 @@ from app.paths import ROOT
 FILE = os.path.join(ROOT, "settings.json")
 LOCK = threading.RLock()
 DEFAULTS = {"ac_path": None, "clean": False, "cores": 75, "cache_gb": 20,     # (20 GB: BeamNG.Earth's default)
-            "car": None, "debug_app": False, "weather_effects": True,
+            "car": None, "track_debug": True, "weather_effects": True,
             "feedback_key": None, "feedback_seen": {}}
 
 

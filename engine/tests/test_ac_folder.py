@@ -1,4 +1,4 @@
-"""Choosing AC in Settings, including errors from the game and Map2Lap folders."""
+"""Choosing AC in Settings, including errors from the game and Map2Lap folders, and the Track Debug app that goes into it."""
 import os
 from pathlib import Path
 import sys
@@ -8,7 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 import server
-from app import settings, system
+from app import debugapp, settings, system
 
 
 class AcFolderTest(unittest.TestCase):
@@ -97,13 +97,42 @@ class AcFolderTest(unittest.TestCase):
                 system.browse_folder("")
 
     def test_an_optional_debug_app_error_cannot_undo_a_saved_path(self):
-        settings.save({"debug_app": True})
         with mock.patch.object(server.debugapp, "sync", side_effect=PermissionError()):
             status, reply = self.choose(str(self.ac))
         self.assertEqual(status, 200)
         self.assertIn("Track Debug", reply["warning"])
         self.assertEqual(reply["ac_path"], settings.ac_path())
         self.assertEqual(settings.ac_path(), str(self.ac))
+
+    def test_track_debug_is_on_until_switched_off(self):
+        self.file.unlink()
+        self.assertTrue(settings.load()["track_debug"])
+        self.file.write_text('{"debug_app": false, "cores": 40}')      # (the old name, written with any other setting)
+        self.assertTrue(settings.load()["track_debug"])
+        settings.save({"track_debug": False})
+        settings.save({"cores": 50})
+        self.assertFalse(settings.load()["track_debug"])
+        self.assertFalse(server.settings_view()["track_debug"])
+
+    def test_track_debug_goes_only_into_an_ac_folder(self):
+        nowhere = self.file.parent / "Steam/assettocorsa"
+        debugapp.sync(str(nowhere), True)
+        self.assertFalse(nowhere.exists())
+        debugapp.sync(str(self.ac), True)
+        app = Path(debugapp.folder(str(self.ac)))
+        (app / "manifest.ini").write_text("[ABOUT]\nAUTHOR = Map2Lap\nVERSION = 1.4\n")
+        debugapp.sync(str(self.ac), True)
+        self.assertEqual((app / "manifest.ini").read_bytes(), Path(debugapp.APP, "manifest.ini").read_bytes())
+        debugapp.sync(str(self.ac), False)
+        self.assertFalse(app.exists())
+
+    def test_another_authors_track_debug_stays(self):
+        app = Path(debugapp.folder(str(self.ac)))
+        app.mkdir(parents=True)
+        (app / "manifest.ini").write_text("[ABOUT]\nAUTHOR = Someone\n")
+        for on in (True, False):
+            debugapp.sync(str(self.ac), on)
+            self.assertEqual([(p.name, p.read_text()) for p in app.iterdir()], [("manifest.ini", "[ABOUT]\nAUTHOR = Someone\n")])
 
 
 if __name__ == "__main__":

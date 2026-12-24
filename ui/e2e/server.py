@@ -560,7 +560,7 @@ def fill():
     server.official_state.update(state="idle", id=None, done=0, total=0, error=None)
     if os.path.exists(settings.FILE):
         os.remove(settings.FILE)
-    settings.save({"ac_path": AC, "clean": False, "debug_app": False})
+    settings.save({"ac_path": AC, "clean": False, "track_debug": False})
 
 
 def feedback_entry(ticket, **entry):
