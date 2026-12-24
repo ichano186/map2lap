@@ -6,6 +6,7 @@ import {acMap, routeText} from "./acMap";
 import {archive} from "./archive";
 import {backdrop,worldFiles,type Effects} from "./environment";
 import {kn5} from "./kn5";
+import type {Team} from "../team";
 import {guardWalls} from "./guardWalls";
 import {markings} from "./markings";
 import {frame, markers} from "./markers";
@@ -122,11 +123,12 @@ export function placeModels(models:Mesh[],textures:Textures,script:string,add:(p
 }
 export const SCRIPT="extension/map2lap_studio.lua", CONFIG="extension/ext_config.ini";
 
-/** A complete Content Manager ZIP. Its single track folder can also be installed locally by Map2Lap. */
-export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:string) {
+/** A complete Content Manager ZIP. Its single track folder can also be installed locally by Map2Lap.
+ * team: packs it on several cores. */
+export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:string,team?:Team) {
   const {plan,meshes,closed,surface}=scene;
   const grid=markers(scene), {nodes,slots}=grid;
-  const {add,finish}=archive(name);
+  const {add,finish}=archive(name,undefined,team);
   const ground=meshes[1].surface==="gravel" ? "1GRAVEL_ground_studio" : "1GRASS_studio";
   const main=[{name:"1ROAD_studio",parts:meshes[0].parts},{name:ground,parts:meshes[1].parts}];
   main.push(markings(scene,grid));

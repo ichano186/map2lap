@@ -1,3 +1,5 @@
+import {maskPng} from "../src/studio/export/mask";
+import {STARTERS} from "../src/studio/ground/strokes";
 import type {Page} from "@playwright/test";
 import {button, centre, dragMouse, expect, openSettings, startDriving, test} from "./fixtures";
 import {worlds} from "../src/designCatalog";
@@ -1742,9 +1744,10 @@ test("install a Studio route directly into AC, keeping the previous track on a s
     await expect(page.getByRole("switch",{name:"Install directly in Assetto Corsa"})).toBeChecked();
     const response=page.waitForResponse("**/api/studio/install");
     await button(page,"Install track").click();
-    const installed=await response;
-    expect(await installed.json()).toMatchObject({name});
-    expect(installed.ok()).toBe(true);
+    // The browser may already have dropped the answer beside such a large request, so its name is read from the disk below.
+    expect((await response).ok()).toBe(true);
+    await expect(page.getByRole("status").filter({hasText:"Track installed"})).toBeVisible();
+    expect((await (await page.request.get("/api/tracks")).json()).tracks.map((track:{name:string})=>track.name)).toContain(name);
   }
   const tracks=await (await page.request.get("/api/tracks")).json();
   expect(tracks.tracks.filter((track:{studio?:boolean})=>track.studio)).toMatchObject([
@@ -2181,19 +2184,30 @@ for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",d
       const node=(id:number,x:number,y:number)=>({id,x,y,curve:{kind:"auto"}});
       localStorage.setItem(key!,JSON.stringify({version:1,name:"Painted",closed:false,width:8,nextId:3,levels:[],nodes:[node(1,-90,0),node(2,90,0)],...design ? {fastDesign:JSON.parse(design)} : {}}));
     },[STORAGE_KEY,fastDesign ? JSON.stringify(fastDesign) : ""]);
+    // The library of these tests is empty, so the first three textures of the brush come from here.
+    const textures=["Grass - natural meadow","Soil - dry and stony","Gravel - grey crushed stone"];
+    await page.route("**/api/library/materials/**",route=>{
+      const [id,file]=new URL(route.request().url()).pathname.split("/").slice(4), i=STARTERS.indexOf(id);
+      if (i<0) return route.fallback();
+      if (!file) return route.fulfill({json:{id,name:textures[i],repeat:[4,4],maps:{colour:true}}});
+      const rgba=Uint8Array.from({length:64*64*4},(_,k)=>k%4===3 ? 255 : [[60,140,40],[150,95,40],[150,150,155]][i][k%4]+k*7919%40);
+      return route.fulfill({contentType:"image/png",body:Buffer.from(maskPng(64,64,rgba))});
+    });
     await page.goto("/");
     await page.getByTestId("nav-studio").click();
     await page.getByRole("tab",{name:"Design",exact:true}).click();
     const canvas=page.getByLabel("3D layout preview");
     await expect(canvas).toHaveAttribute("data-terrain","ready",{timeout:40000});
+    // The brush has a size once a texture is in hand.
+    await button(page.getByRole("region",{name:"Ground textures"}),textures[0]).click();
     const box=(await canvas.boundingBox())!,at=(x:number,y:number)=>({x:box.x+x*box.width,y:box.y+y*box.height});
     await page.getByLabel("Texture brush size",{exact:true}).fill("20");
     await page.getByLabel("Texture brush size",{exact:true}).press("Enter");
     const strokes=async ()=>(await saved(page)).ground ?? [];
-    for (const [i,texture] of ["Grass - natural meadow","Soil - dry and stony","Gravel - grey crushed stone"].entries()) {
+    for (const [i,texture] of textures.entries()) {
       const tool=button(page.getByRole("region",{name:"Ground textures"}),texture);
       if (await tool.getAttribute("aria-pressed")!=="true") await tool.click();
-      const from=at(.35,.62+.07*i),to=at(.62,.6+.07*i),before=await canvas.screenshot();
+      const from=at(.5,.58+.05*i),to=at(.7,.56+.05*i),before=await canvas.screenshot();
       await page.mouse.move(from.x,from.y);
       await expect(page.getByTestId("studio-brush-ring")).toBeVisible();
       await page.mouse.down();

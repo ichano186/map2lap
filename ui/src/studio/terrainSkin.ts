@@ -10,7 +10,9 @@ export interface Dye {colour:number[]; mean:number}
 /** metres: the width of one repeat. along: its height, where that differs. whole: its shapes are too large to shift it from place to place, which
  * would cut them up. */
 export interface SurfaceTile {texture:string; metres:number; along?:number; normal?:string; dye?:Dye; source?:string; whole?:boolean}
-export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:SurfaceTile[];pit?:string}
+/** metres: the length of one repeat. across: its width, for a scan that lies in metres. Without it the scan holds the lanes and their lines and is
+ * stretched over the whole road. mean: its colour. */
+export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:SurfaceTile[]; pit?:string; across?:number; mean?:number[]}
 export type RoadKit=Partial<Record<SongDesign,RoadTile>>;
 /** layers: the scans of a design. base: the one ground of land without a design, which has no layers and meets the rock of cliff. */
 export interface TerrainSkin {layers:SurfaceTile[]; cliff?:SurfaceTile; base?:SurfaceTile}

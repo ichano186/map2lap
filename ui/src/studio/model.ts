@@ -1,6 +1,7 @@
 import type {GroundScan} from "./ground/library";
 import {unzlibSync} from "fflate";
-import {normals,type Dye,type GroundKit,type RoadKit,type SurfaceTile} from "./terrainSkin";
+import {normals,type Dye,type GroundKit,type RoadKit,type RoadTile,type SurfaceTile} from "./terrainSkin";
+import type {Pave} from "./roadLook";
 import type {ModelSize} from "./sceneryCatalog";
 import type {ShellKit} from "./designShells";
 import type {InstanceCell} from "./sceneryBatches";
@@ -13,6 +14,8 @@ export interface Kit {
   paints?:Record<string,GroundScan>;
   ground?:GroundKit;
   roads?:RoadKit;
+  /** Pavings without lines, for the author to choose from. */
+  surfaces?:Partial<Record<Pave,RoadTile>>;
   shells?:ShellKit;
 }
 

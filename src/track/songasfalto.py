@@ -250,8 +250,8 @@ def _markings(x, shape, panels, pitch, rng):
     return (centre | other)*flakes, shade
 
 
-def surface(kind, panels, pitch, resolution=2048):
-    """Colour and DirectX normal arrays for one 32 m repeat across all possible lanes. Pure."""
+def surface(kind, panels, pitch, resolution=2048, lines=True):
+    """Colour and DirectX normal arrays for one 32 m repeat across all possible lanes. lines: with its paint. Pure."""
     width = panels*pitch
     # Keep joints legible across wider circuits. Both dimensions are powers of two for the mip chain.
     shape = resolution, (2*resolution if width > 28. else resolution)
@@ -270,7 +270,7 @@ def surface(kind, panels, pitch, resolution=2048):
         if kind == 1:
             _hatch(grey, relief, panels, pitch)
     colour = grey[..., None]*np.array([1.06, 1., .91] if kind == STONE else [1., .99, .976], "f")
-    if kind != STONE:
+    if kind != STONE and lines:
         paint, pigment = _markings(x, shape, panels, pitch, rng)
         colour += (pigment-colour)*paint[..., None]*.77
     v, u = np.gradient(relief, 1./scale, width/shape[1])

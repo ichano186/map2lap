@@ -1,3 +1,4 @@
+import {startWorker} from "./startWorker";
 import type {StudioPacks} from "./workerKit";
 
 declare const STUDIO_PACKS:Record<keyof StudioPacks,string[]>;
@@ -26,10 +27,7 @@ export function prepareStudio() {
 
 export function studioWorker(kind:"terrain"|"export",source?:string) {
   if (!packs) throw new Error("Track Studio models have not loaded.");
-  const url=source ? URL.createObjectURL(new Blob([source],{type:"text/javascript"})) : "/src/studio/"+kind+".worker.js";
-  try {
-    const worker=new Worker(url,{type:"module"});
-    worker.postMessage(packs);
-    return worker;
-  } finally { if (source) URL.revokeObjectURL(url); }
+  const worker=startWorker("/src/studio/"+kind+".worker.js",source);
+  worker.postMessage(packs);
+  return worker;
 }

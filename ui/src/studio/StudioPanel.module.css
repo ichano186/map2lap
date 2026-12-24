@@ -2,17 +2,15 @@
   scrollbar-gutter: stable; display: flex; flex-direction: column; gap: 12px; font-size: var(--sidebar-label);
   font-variant-numeric: tabular-nums; }
 .panel > * { flex: none; }
-/* The groups of this panel in the right one. */
-.settings { display: flex; flex-direction: column; gap: 12px; }
 .content { display: flex; flex-direction: column; gap: 12px; }
 .row .steps { flex: 1; background: var(--raised); padding: 3px; border: 1px solid var(--line); border-radius: 9px; }
 .row .steps button { padding: 6px 2px; font-size: 14px; }
 .row .steps button[aria-selected=true] { color: var(--accent); }
 .row .steps > span { top: 0; bottom: 0; height: auto; border-radius: 6px; background: var(--panel); }
-:is(.panel,.settings) :is(h2,h3) { margin: 0 auto 0 0; font-size: var(--sidebar-heading); font-weight: 650; letter-spacing: -.01em; }
-:is(.panel,.settings) h3 span { color: var(--muted); font-weight: 400; }
-:is(.panel,.settings) button { cursor: pointer; }
-:is(.panel,.settings) button:disabled { opacity: .43; cursor: default; }
+.panel :is(h2,h3) { margin: 0 auto 0 0; font-size: var(--sidebar-heading); font-weight: 650; letter-spacing: -.01em; }
+.panel h3 span { color: var(--muted); font-weight: 400; }
+.panel button { cursor: pointer; }
+.panel button:disabled { opacity: .43; cursor: default; }
 .row { display: flex; align-items: center; gap: 6px; justify-content: space-between; }
 .row > input[type=text] { min-width: 0; }
 .metrics { color: var(--muted); font-size: 13px; }

@@ -5,7 +5,8 @@ import {groundMask} from "./mask";
 import {groundCover, layStroke, MAX_TEXTURES, paletteOf, sheetOf, STARTERS, type GroundStroke} from "./strokes";
 import {shader} from "../export/kn5";
 import {trackScene} from "../export/scene";
-import {bakePiece, splitGround, type GroundGrid} from "./pieces";
+import {bakePiece, refined, splitGround, type GroundGrid} from "./pieces";
+import {bakeAll} from "./bake";
 
 const [meadow, soil, stones] = STARTERS;
 const stroke = (value: Partial<GroundStroke>): GroundStroke => ({texture: meadow, size: 10, strength: 1, soft: .5, path: [[0, 0]], ...value});
@@ -105,6 +106,83 @@ test("a mix on plain land always fits into the four textures of a piece", () => 
   expect(palette).toHaveLength(3);
   expect(pieces.length).toBeGreaterThan(0);
   for (const {slots, dropped} of pieces) { expect(slots.length).toBeLessThanOrEqual(4); expect(dropped).toBe(false); }
+});
+
+test("only faces under the brush leave the land, and wide paint of few textures stays in few pieces", () => {
+  const top = land(), line = stroke({size: 8, path: [[-80, -70], [70, 80]]}), {pieces} = splitGround(top, [line], grid), p = top.position;
+  // A face of five metres reaches at most seven past the brush.
+  for (const k of pieces.flatMap(q => [...q.indices])) expect(Math.abs(p[3*k+2]-p[3*k]-10)/Math.SQRT2).toBeLessThan(4+7.2);
+  // The squares round a thin line follow it, so most of the land has no picture.
+  expect(pieces.reduce((sum, q) => sum+q.width*q.height, 0)).toBeLessThan(.6*200*200);
+  const wide = splitGround(top, [stroke({size: 80, soft: 0, path: [[-100, -70], [100, -70], [100, 0], [-100, 0], [-100, 70], [100, 70]]})], grid);
+  expect(wide.rest).toHaveLength(0);
+  expect(wide.pieces.length).toBeLessThanOrEqual(4);
+});
+
+test("a large face with five textures is cut through until each piece has four, together with its neighbours", () => {
+  // Four squares of a hundred metres, each of two faces.
+  const position: number[] = [], indices: number[] = [], n = 3;
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) position.push(100*i-100, 10*i+5*j, 100*j-100);
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const a = j*n+i; indices.push(a, a+n, a+1, a+1, a+n, a+n+1); }
+  const count = n*n, top = {position: Float32Array.from(position), normal: Float32Array.from({length: 3*count}, (_, i) => i%3 === 1 ? 1 : 0), indices: Uint32Array.from(indices),
+    uv: Float32Array.from({length: 2*count}, (_, i) => position[3*(i >> 1)+(i%2 ? 2 : 0)]/200+.5), material: {name: "Landscape"}};
+  const paints = [meadow, soil, stones, id(1), id(2)].map((texture, k) => stroke({texture, size: 6, soft: 0, path: [[-88+14*k, -90]]}));
+  expect(splitGround(top, paints, grid).pieces.some(p => p.dropped)).toBe(true);
+  const {part: fine, shown} = refined(top, paints), made = splitGround(fine, paints, grid, shown), {pieces, rest} = made, p = fine.position;
+  // Looked at face by face as they were cut, or all at the end.
+  expect(made).toEqual(splitGround(fine, paints, grid));
+  expect(pieces.some(q => q.dropped)).toBe(false);
+  expect(new Set(pieces.flatMap(q => q.slots)).size).toBe(6);
+  // The corners that were there stay, the new ones lie on the old faces, and only the edges at the rim have one face.
+  expect(p.subarray(0, top.position.length)).toEqual(top.position);
+  for (let k = 0; k < p.length; k += 3) { expect(p[k+1]).toBeCloseTo((p[k]+100)/10+(p[k+2]+100)/20, 3); expect(fine.uv[2*k/3]).toBeCloseTo(p[k]/200+.5, 4); }
+  const edges = new Map<string, number>(), t = [...rest, ...pieces.flatMap(q => [...q.indices])];
+  let area = 0;
+  for (let f = 0; f < t.length; f += 3) {
+    const [a, b, c] = [3*t[f], 3*t[f+1], 3*t[f+2]], turn = (p[b]-p[a])*(p[c+2]-p[a+2])-(p[c]-p[a])*(p[b+2]-p[a+2]);
+    expect(turn).toBeLessThan(0);
+    area -= turn/2;
+    for (let k = 0; k < 3; k++) { const e = [t[f+k], t[f+(k+1)%3]].sort((a, b) => a-b).join(); edges.set(e, (edges.get(e) ?? 0)+1); }
+  }
+  expect(area).toBeCloseTo(200*200, 0);
+  expect([...edges.values()].filter(v => v === 1)).toHaveLength(8);
+  expect(Math.max(...edges.values())).toBe(2);
+  // Land with four textures at most stays as it is.
+  expect(refined(top, paints.slice(0, 3)).part).toBe(top);
+});
+
+test("many textures that meet everywhere share pieces instead of making small ones", () => {
+  // Paths of eight textures side by side and across each other, as a mix brush leaves them.
+  const ids = [meadow, soil, stones, ...[1, 2, 3, 4, 5].map(id)], paints = Array.from({length: 24}, (_, k) => stroke({texture: ids[k%8], size: 3, soft: 0,
+    path: k%2 ? [[-95, -90+8*k], [95, -90+8*k]] : [[-90+8*k, -95], [-90+8*k, 95]]}));
+  const {part, shown} = refined({...land(), uv: new Float32Array(2*41*41), material: {name: "Landscape"}}, paints), {pieces} = splitGround(part, paints, grid, shown);
+  expect(pieces.every(q => q.slots.length <= 4)).toBe(true);
+  expect(pieces.length).toBeLessThan(80);
+});
+
+test("several workers draw the same pictures as one, in the same order", async () => {
+  const strokes = [stroke({size: 12, path: [[-90, -90], [90, 90]]}), stroke({texture: soil, size: 12, path: [[90, -90], [-90, 90]]})];
+  const {pieces, palette} = splitGround(land(() => [1, 1, 0, 0]), strokes, grid), many = Array.from({length: 5}, () => pieces).flat();
+  // Every place has a colour and a kind of land of its own, so a worker that reads beside its part shows it.
+  const pixels = Uint8ClampedArray.from({length: 400*400*4}, (_, i) => (i*7919+(i >> 11)*31)%251), mask = Uint8Array.from({length: 400*400*4}, (_, i) => i%4 ? i%4 === 1 ? 255-(i*13 >> 5)%256 : 0 : ((i+1)*13 >> 5)%256);
+  let done = 0;
+  const job = {strokes, palette, grid, pixels, mask}, alone = await bakeAll(many, job, () => {}), start = () => new Worker(new URL("../helper.worker.ts", import.meta.url).href);
+  expect(alone).toHaveLength(many.length);
+  expect(await bakeAll(many, job, () => done++, {start, cores: 3})).toEqual(alone);
+  expect(done).toBe(many.length);
+  // One that cannot start leaves its work to this one.
+  expect(await bakeAll(many, job, () => {}, {start: () => { throw new Error("blocked"); }, cores: 3})).toEqual(alone);
+});
+
+test("the shares have a pixel every 25 cm, and the light over scans has the pixels of the land", () => {
+  const strokes = [stroke({size: 12, soft: 0, path: [[10, 10]]})], {pieces: [piece], palette} = splitGround(land(() => [1, 0, 0, 0]), strokes, grid);
+  const pixels = new Uint8ClampedArray(400*400*4), mask = new Uint8Array(400*400*4);
+  for (let i = 0; i < mask.length; i += 4) { mask[i] = 255; pixels[i] = i/4%400%251; pixels[i+3] = 255; }
+  const {w, h, lw, lh, light} = bakePiece(piece, strokes, palette, grid, pixels, mask);
+  expect([w/piece.width, h/piece.height, lw, lh]).toEqual([4, 4, piece.cols, piece.rows]);
+  // Compressed pictures have whole blocks of four pixels.
+  expect([w%4, h%4, lw%4, lh%4]).toEqual([0, 0, 0, 0]);
+  for (let i = 0; i < lw; i++) expect(light[4*((piece.left+i)%lw)]).toBe((piece.left+i)%251);
 });
 
 test("a baked piece keeps the land beside the paint and lies in the same phase as its surroundings", () => {

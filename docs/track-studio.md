@@ -248,10 +248,18 @@ terrain.
   same with `stackedVariationShader`. CSP has a noise of its own, so the shifts lie elsewhere in AC.
 - `ground/mask.ts` holds the preview's picture of the shares. While a stroke grows, only the ground beside its newest bit is laid afresh. Up to 512 m of painted land have 8 pixels per metre, more has fewer. The export does not use this picture.
 - `ground/pieces.ts` cuts the land for AC only on export. Its ground shader mixes four textures per material, those of the design included.
-  Painted faces go into squares of 64 m, which halve down to 8 m while more than four textures meet in them. If there are still more, the
-  weakest go. No face is cut, so the land stays closed and keeps its collision.
-- Each piece has a picture of its shares at about 16 pixels per metre. All pictures repeat from the corner of the land, so the scans lie in the
-  same phase in every piece and around it.
+  Only faces under the brush leave the land. They go into squares of 256 m, the size of a Map2Lap tile, which halve down to 32 m where that leaves
+  out enough unpainted land. Where more than four textures meet in a square, the faces with the same ones share a piece (`grouped`). A texture
+  counts on a face from 1 m², or a tenth of a small face. A face that shows more than four on its own is cut in two first, together with its
+  neighbour across the longest edge, until its sides have 8 m (`refined`). So the land stays closed and keeps its shape. An edge on the rim of a
+  mesh is never cut, since the mesh beside it would not know. What still does not fit is dropped, the weakest first.
+- Helpers (`helper.worker.ts`, shared out by `team.ts`) draw the pictures of the pieces (`ground/bake.ts`) and pack large files (`export/squeeze.ts`).
+  The export worker starts them and they end with it. As many work at once as **CPU usage** in the settings allows (`cores.ts`, as in a build). If
+  none can start, the export worker does it all. Every packed part is unpacked again and compared, because fflate 0.8.3 gets some data wrong.
+- Each piece has a picture of its shares with 25 cm per pixel (`PX_PER_M`). It only says which texture lies where. The scans repeat over it at
+  their own size and bring the sharpness. Over the scans of a design the light is a second picture with the pixels of the land. A runoff, and land
+  with colours only, need the light as finely as the paint. All pictures repeat from the corner of the land, so the scans lie in the same phase in
+  every piece and around it.
 - The brush paints the runoff too, that of the design and of the **Runoff** brush. It keeps its name and so its grip. Road, shoulder,
   kerbs and the strips of bridges stay as they are. In the preview `coat` adds the paint to the material of such a mesh (`paintable`). For AC
   `paintedRunoffs` cuts it like the land, and the unpainted rest takes the same shader, so no seam shows.
@@ -328,6 +336,11 @@ The Terrain switch in Layout hides the ground and restores the height grid prefe
 starts with the grid and without the ground. The plan projects the same
 landscape beneath the drawing with five-metre contours.
 
+- **Road** in the Design tab sets `plan.paving` (`roadLook.ts`): one of ten surfaces, a tint, and the lines. Without a choice a design paves the road with
+  its own picture, which has the lines in it and is stretched over the whole width. The author's surfaces come from `surface_kit` in
+  `tools/studio_scenery.py` without lines and lie in metres from the middle of the road (`RoadTile.across`; `uv1` in the preview). `lineStrips` lays the lines
+  as strips of paint two centimetres above the deck, in the preview and in the export (`road_lines`). They keep their width and have no grip of their own.
+  Every surface drives like asphalt. An opened track keeps its road.
 - `landscape.ts` defines the optional version 1 terrain settings. They include the margin around the road, the width
   of the transition to natural ground, the landform, hill height, hill size and variation seed. Opening Design
   uses the defaults without editing the project. `cover` (**Base ground**) and `cliff` (**Cliffs**) are the ground and

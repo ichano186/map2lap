@@ -1,3 +1,4 @@
+import type {RoadLook} from "./roadLook";
 import {INSIDE, makeRoom} from "./autoCurve";
 import {bandLine, cutBand, dressBand, fade, ownSection, pullBand, reach, reverseBand, shiftBand, type BandLine} from "./band";
 import {angle, biarc, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
@@ -50,6 +51,7 @@ export interface Layout extends TrackShape {
   pit?: PitLane | "none"; // without it a design adds pits of its own where they fit
   ground?: GroundStroke[]; // textures painted on the land, in the order they were painted
   terrain?: TerrainSettings;
+  paving?: RoadLook; // the surface and lines of the road
   sculpt?: Relief; // the land shaped by hand
   land?: OpenedLand; // takes the place of the terrain
   fastDesign?: FastDesign;

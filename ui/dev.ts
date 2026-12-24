@@ -1,9 +1,14 @@
 // Working on the page: `bun run dev`, then http://localhost:3000. It changes in the browser as its files are saved (hot
 // reloading); what it asks the server goes on to the running Map2Lap (src/server.py).
 import page from "./index.html";
-import {studioKit, studioWorker} from "./tools/studioWorker";
+import {studioKit, studioWorker, type StudioWorker} from "./tools/studioWorker";
 
 const SERVER = Bun.env.MAP2LAP_SERVER ?? "http://127.0.0.1:8800";
+
+async function studio(kind: StudioWorker) {
+  const result = await studioWorker(kind);
+  return result.success ? new Response(result.outputs[0], {headers: {"Content-Type": "text/javascript"}}) : new Response("Worker build failed", {status: 500});
+}
 
 Bun.serve({
   hostname: "127.0.0.1",        // (this machine only, as server.py)
@@ -12,14 +17,9 @@ Bun.serve({
   routes: {"/": page,
     "/studio-models.bin": async () => new Response((await studioKit()).models),
     "/studio-textures.bin": async () => new Response((await studioKit()).textures),
-    "/src/studio/export.worker.js": async () => {
-      const result = await studioWorker(false,true);
-      return result.success ? new Response(result.outputs[0], {headers: {"Content-Type": "text/javascript"}}) : new Response("Worker build failed", {status: 500});
-    },
-    "/src/studio/terrain.worker.js": async () => {
-      const result = await studioWorker();
-      return result.success ? new Response(result.outputs[0], {headers: {"Content-Type": "text/javascript"}}) : new Response("Worker build failed", {status: 500});
-    },
+    "/src/studio/export.worker.js": () => studio("export"),
+    "/src/studio/terrain.worker.js": () => studio("terrain"),
+    "/src/studio/helper.worker.js": () => studio("helper"),
     "/editorgeometry.wasm": () => new Response(Bun.file(import.meta.dir + "/assets/editorgeometry.wasm"), {headers: {"Content-Type": "application/wasm"}}),
     "/src/editor/scene/geometry.worker.js": async () => {
       const result = await Bun.build({entrypoints: [import.meta.dir + "/src/editor/scene/geometry.worker.ts"], target: "browser"});

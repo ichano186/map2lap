@@ -115,8 +115,15 @@ function courseNormals(position:Float32Array, ends:number[], closed:boolean) {
   return normal;
 }
 
-/** The shared road surface in metres. Only the interactive view may limit its extra rows. Pure. */
-export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT,coarse?:(a:Row,b:Row)=>boolean) {
+/** Metres from one edge of the road to the other. Pure. */
+export function rowWidth(p:Float32Array,row:number) {
+  const a=3*row*(STRIPS+1),b=a+3*STRIPS;
+  return Math.hypot(p[b]-p[a],p[b+1]-p[a+1],p[b+2]-p[a+2]);
+}
+
+/** The shared road surface in metres. Only the interactive view may limit its extra rows. across: how wide one repeat of a scan is that lies in metres,
+ * from the middle of the road. Pure. */
+export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT,coarse?:(a:Row,b:Row)=>boolean,across?:number) {
   const {position,stations,ends}=pavement(surface,extraBudget,coarse);
   const columns=STRIPS+1, size=stations.length;
   const uv=new Float32Array(size*columns*2);
@@ -124,10 +131,10 @@ export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT
   let row=0,k=0;
   for (const end of ends) {
     for (;row<end;row++) {
-      const s=stations[row]/repeat;
+      const s=stations[row]/repeat,wide=across ? rowWidth(position,row)/across : 1;
       for (let j=0;j<columns;j++) {
         const a=row*columns+j;
-        uv[a*2]=j/STRIPS;
+        uv[a*2]=.5+(j/STRIPS-.5)*wide;
         uv[a*2+1]=s;
         if (row+1===end || j===STRIPS) continue;
         indices[k++]=a; indices[k++]=a+1; indices[k++]=a+columns;

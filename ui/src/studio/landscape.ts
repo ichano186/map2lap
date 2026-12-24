@@ -16,7 +16,8 @@ export function coverOf(cover:Cover="grass") {
   return {ground:ground as Ground,colour:colour as `#${string}` | undefined};
 }
 
-const validColour = (colour:unknown) => typeof colour==="string" && /^#[0-9a-f]{6}$/.test(colour);
+/** Pure. */
+export const validColour = (colour:unknown) => typeof colour==="string" && /^#[0-9a-f]{6}$/.test(colour);
 /** The rock of steep land, and a colour as #rrggbb that takes the place of its own. */
 export const ROCKS = ["grey","rugged","limestone","dark","sandstone","red","lava","ice"] as const;
 export type Rock = typeof ROCKS[number];

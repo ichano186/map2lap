@@ -59,7 +59,8 @@ export function studioKit() {
   return pack ??= scenery();
 }
 
-export async function studioWorker(minify=false,full=false) {
-  const entry=full ? "export.worker.ts" : "terrain.worker.ts";
+export type StudioWorker="terrain"|"export"|"helper";
+export async function studioWorker(kind:StudioWorker,minify=false) {
+  const entry=kind+".worker.ts";
   return Bun.build({entrypoints:[join(root,"ui/src/studio",entry)],target:"browser",minify});
 }

@@ -1,4 +1,4 @@
-import {useId, useRef} from "react";
+import {useId, useRef, type ReactNode} from "react";
 import {GarageColour} from "../components/GarageColour";
 import {coverOf, DEFAULT_CLIFF, type CliffSettings, type Cover, type Ground, type Rock} from "./landscape";
 import {Pick} from "./StudioPanel";
@@ -6,35 +6,41 @@ import panel from "./StudioPanel.module.css";
 import {groundColour, landColours, rockColour} from "./terrainPalette";
 import styles from "./BaseGround.module.css";
 
-type Colour = `#${string}`;
-const css = (colour: number) => "#"+colour.toString(16).padStart(6,"0") as Colour;
+export type Colour = `#${string}`;
+export const css = (colour: number) => "#"+colour.toString(16).padStart(6,"0") as Colour;
 /** One of the ready choices, with its shades from top to bottom. */
-interface Ready {name: string; on: boolean; shades: string[]; pick: () => void}
+export interface Ready {name: string; on: boolean; shades: string[]; pick: () => void}
 const Swatch = ({shades}: {shades: string[]}) => <i className={styles.swatch} style={{background: `linear-gradient(${shades.join()})`}}/>;
 
-/** One button in the panel, and the window it opens: ready choices above any colour. name, shades: what is chosen now.
- * own: why there is no choice, where the land brings its own. */
-function LandChoice({title, hint, note, name, shades, ready, colour, paint, own}: {title: string; hint: string; note: string; name: string; shades: string[];
-  ready: Ready[]; colour: string; paint: (colour: Colour, preview: boolean) => void; own?: string}) {
-  const id = useId(), picked = useRef<Colour | null>(null);
-  // The land follows while a colour is dragged or typed. Letting go makes it one step for Undo.
-  const settle = () => { if (picked.current) paint(picked.current, false); picked.current = null; };
+/** One button in the panel, and the window it opens. face: what the button shows. own: why there is no choice. */
+export function ChoiceWindow({title, hint, face, own, children}: {title: string; hint: string; face: ReactNode; own?: string; children: ReactNode}) {
+  const id = useId();
   return <div className={panel.stack+" "+styles.choice}>
     <div className={panel.row}><span className={panel.name}>{title}</span>
-      <button type="button" className={styles.open} disabled={!!own} aria-haspopup="dialog" popoverTarget={id} title={hint}>
-        {!own && <Swatch shades={shades}/>}{own ?? name}
-      </button></div>
+      <button type="button" className={styles.open} disabled={!!own} aria-haspopup="dialog" popoverTarget={id} title={hint}>{own ?? face}</button></div>
     <div id={id} role="dialog" aria-label={title} popover="auto" className={styles.window}>
       <div className={panel.row}><strong>{title}</strong>
         <button type="button" className={panel.small} popoverTarget={id} popoverTargetAction="hide">Done</button></div>
+      {children}
+    </div>
+  </div>;
+}
+
+/** Such a window with ready choices above any colour. name, shades: what is chosen now.
+ * own: why there is no choice, where the land brings its own. */
+export function LandChoice({title, hint, note, name, shades, ready, colour, paint, own}: {title: string; hint: string; note: string; name: string; shades: string[];
+  ready: Ready[]; colour: string; paint: (colour: Colour, preview: boolean) => void; own?: string}) {
+  const picked = useRef<Colour | null>(null);
+  // The land follows while a colour is dragged or typed. Letting go makes it one step for Undo.
+  const settle = () => { if (picked.current) paint(picked.current, false); picked.current = null; };
+  return <ChoiceWindow title={title} hint={hint} own={own} face={<><Swatch shades={shades}/>{name}</>}>
       <div className={panel.picker} role="group" aria-label={title+" ready to use"}>{ready.map(r =>
         <Pick key={r.name} name={r.name} on={r.on} icon={<Swatch shades={r.shades}/>} onClick={r.pick}/>)}</div>
       <p className={panel.note}>{note}</p>
       <div role="group" aria-label="Own colour" onPointerUp={settle} onClick={settle} onKeyUp={settle} onBlur={settle}>
         <GarageColour color={colour.toUpperCase()} set={hex => { picked.current = hex.toLowerCase() as Colour; paint(picked.current, true); }}/>
       </div>
-    </div>
-  </div>;
+  </ChoiceWindow>;
 }
 
 const covers: Record<Ground, string> = {grass: "Grass", dry: "Dry grass", earth: "Earth", sand: "Sand", stone: "Gravel", snow: "Snow"};

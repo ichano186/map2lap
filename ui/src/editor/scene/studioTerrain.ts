@@ -6,7 +6,8 @@ import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
 import type {FastDesign} from "../../studio/fastDesign";
 import type {TerrainOptions} from "../../studio/landscape";
 import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
-import {roadFinish} from "./studioMaterials";
+import {partGeometry,roadFinish} from "./studioMaterials";
+import {linesOf,lineStrips,type RoadLook} from "../../studio/roadLook";
 import {roadGroups,type Paving} from "../../studio/streetPaving";
 import type {RoadGuide} from "../../studio/road";
 import type {Surroundings} from "../../studio/import/surroundings";
@@ -219,6 +220,24 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const finishes=[road];
   const glows=studioRoadLights();
   glows.bind(road);
+  const marks=new THREE.Group(), lines=new THREE.Group(), whites=new Map<string,THREE.MeshLambertMaterial>();
+  let drawnLines:{geometry:THREE.BufferGeometry|null;look:string}={geometry:null,look:""}, metric=false;
+  /** Bring the lines to the drawn road. */
+  function draw(geometry:THREE.BufferGeometry) {
+    const own=metric && !!geometry.userData.stations,style=linesOf((waiting ?? last)?.paving),look=own ? JSON.stringify(style) : "";
+    if (drawnLines.geometry===geometry && drawnLines.look===look) return;
+    drawnLines={geometry,look};
+    for (const mesh of lines.children) (mesh as THREE.Mesh).geometry.dispose();
+    lines.clear();
+    if (!own) return;
+    const {stations,ends,lap,gone}=geometry.userData as {stations:Float32Array;ends:number[];lap:boolean;gone:boolean[]};
+    const array=(name:string)=>geometry.getAttribute(name).array as Float32Array;
+    for (const part of lineStrips({position:array("position"),normal:array("normal"),stations,ends},style,lap,gone)) {
+      const {name,colour}=part.material;
+      if (!whites.has(name)) whites.set(name,new THREE.MeshLambertMaterial({color:new THREE.Color().fromArray(colour!),side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}));
+      lines.add(new THREE.Mesh(partGeometry(part),whites.get(name)));
+    }
+  }
   let sources:TerrainResult["sources"]=[], shining:number[][]=[];
   group.add(glows.bulbs);
   let streets:Paving[]|undefined,painted:Shell[]=[];
@@ -229,9 +248,10 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const lane=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshPhongMaterial({side:THREE.DoubleSide}));
   const shells=studioShells(scenery.paints);
   const verges=studioShells(scenery.paints,material=>coat(material,paint.uniforms));
-  group.add(top,soil,lane,scenery.group,shells.group,verges.group);
+  marks.add(lines);
+  group.add(top,soil,lane,marks,scenery.group,shells.group,verges.group);
   group.visible=false;
-  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief};
+  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
@@ -240,6 +260,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       !!d.hidden?.includes("edges")].join() : undefined;
   function samePlacement(next:Request) {
     return last && last.surface===next.surface && last.opened===next.opened && last.settings===next.settings && last.memoryGb===next.memoryGb && last.sculpt===next.sculpt &&
+      last.paving?.surface===next.paving?.surface && last.paving?.colour===next.paving?.colour &&
       last.design?.world===next.design?.world && last.design?.seed===next.design?.seed &&
       last.design?.density===next.design?.density && last.design?.densityBase===next.design?.densityBase &&
       last.design?.layerDensity===next.design?.layerDensity && layout(last.design)===layout(next.design);
@@ -264,14 +285,14 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     changed();
   }
   function send(next:Request) {
-    const {surface,opened,settings,memoryGb,design,sculpt}=next;
+    const {surface,opened,settings,memoryGb,design,sculpt,paving}=next;
     // The design also selects soil masks and forest clearings with Roadside off.
     const reuse=last && last.design?.world===design?.world && surface===last.surface && sculpt===last.sculpt && last.settings.width===settings.width &&
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
     const {parts,length,paint,cleared,line,pits}=surface, guide=reuse ? undefined : {parts,length,paint,cleared,line,pits};
-    worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design,sculpt} satisfies TerrainJob);
+    worker.postMessage({on:!!opened,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design,sculpt,paving} satisfies TerrainJob);
     top.visible=soil.visible=!opened;
     last=next;
     busy=true;
@@ -304,6 +325,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     sky=data.sky ? scans.get(data.sky) ?? null : null;
     canvas.dataset.sky=data.sky ?? "daylight";
     roadFinish(road,scans,data.road);
+    metric=!!data.road?.across;
     streets=data.road?.variants ? data.streets : undefined;
     const variants=streets ? data.road!.variants! : [];
     while (finishes.length>1+variants.length) finishes.pop()!.dispose();
@@ -464,8 +486,11 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       glows.night(value);
     },
     get sky() { return sky; },
+    /** The painted lines of a road that has no design's picture. */
+    lines,
     road(geometry:THREE.BufferGeometry) {
       const meta=geometry.userData;
+      draw(geometry);
       if (meta.streets!==streets) {
         geometry.clearGroups();
         if (streets && meta.stations) for (const {start,count,finish} of roadGroups(meta.stations,meta.ends,streets)) {
@@ -495,9 +520,9 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     },
     /** The map with all that was laid. */
     shaped:()=>sculpted ? hand?.relief() ?? drawn : null,
-    plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=!value; },
-    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief) {
-      const next={surface,opened,settings,memoryGb,design,sculpt};
+    plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=marks.visible=!value; },
+    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief,paving?:RoadLook) {
+      const next={surface,opened,settings,memoryGb,design,sculpt,paving};
       if (!busy && samePlacement(next)) { last=next; showLayers(); return; }
       canvas.dataset.terrain="pending";
       if (busy) waiting=next;
@@ -528,7 +553,9 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       top.material.dispose();
       lane.geometry.dispose();
       lane.material.dispose();
-      for (const material of finishes) material.dispose();
+      for (const material of finishes) { roadFinish(material,new Map()); material.dispose(); }
+      for (const mesh of lines.children) (mesh as THREE.Mesh).geometry.dispose();
+      for (const material of whites.values()) material.dispose();
       soil.geometry.dispose();
       soil.material.dispose();
     },

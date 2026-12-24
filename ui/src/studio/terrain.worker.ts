@@ -5,6 +5,7 @@ import {reflectionLights} from "./glints";
 import {frayedSheet} from "./fringe";
 import type {TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
+import {roadTile,type RoadLook} from "./roadLook";
 import {openedGround} from "./import/placing";
 import type {Surroundings} from "./import/surroundings";
 import {previewCapacity, sceneryPreview, type Ground} from "./scenery";
@@ -19,7 +20,7 @@ import {workerKit,type StudioPacks} from "./workerKit";
 const library=workerKit<Kit>();
 
 /** surface and sculpt: only together, when one of them changed. opened: the land of an installed track, when it changed. on: whether the drawing lies on one. */
-export interface TerrainJob {on?:boolean; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief}
+export interface TerrainJob {on?:boolean; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook}
 export type TerrainMesh = Omit<Ground,"verges"|"opened"> & {verges?:Shell[]};
 export type TerrainResult = TerrainMesh & ReturnType<typeof previewLayers> & {
   sources:{layer?:DesignLayer;lights:number[][]}[];
@@ -33,9 +34,9 @@ const sentModels=new Set<string>(),sentSheets=new Set<string>();
 let world:FastDesign["world"]|undefined;
 let fixedLights:number[][]=[];
 
-async function generate({on,opened,surface,settings,memoryGb,design,sculpt}:TerrainJob) {
+async function generate({on,opened,surface,settings,memoryGb,design,sculpt,paving}:TerrainJob) {
   const kit=await library();
-  const {models:bank,ground,roads,shells:sections}=kit;
+  const {models:bank,ground,shells:sections}=kit;
   // A new design can release all textures and GPU buffers of the previous one.
   const reset=world!==design?.world;
   if (reset) {
@@ -48,7 +49,8 @@ async function generate({on,opened,surface,settings,memoryGb,design,sculpt}:Terr
   const {course,streets}=sites!;
   const shells=surface ? fitted(course,sections) : undefined;
   const lane=pitSurface(sites!);
-  const road=design && roads?.[design.world];
+  // An opened track brings its own road, on which only a design can lay another.
+  const road=land ? design && kit.roads?.[design.world] : roadTile(kit,design,paving);
   const skin=design || !land ? landSkin(ground,design,settings) : undefined;
   // Shuffling the objects, density or roadside must not recarve a mountain pass, and neither must a colour.
   const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length]);

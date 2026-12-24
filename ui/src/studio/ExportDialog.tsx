@@ -1,5 +1,8 @@
 import {useEffect, useId, useRef, useState} from "react";
 import {createPortal} from "react-dom";
+import {get} from "../api";
+import {coresOf} from "../cores";
+import type {Settings} from "../types";
 import {OptionSwitch} from "../components/OptionSwitch";
 import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import {useStored} from "../hooks/useStored";
@@ -16,7 +19,7 @@ import {groundScan} from "./ground/library";
 import {paletteOf} from "./ground/strokes";
 import styles from "./ExportDialog.module.css";
 
-declare const STUDIO_EXPORT_WORKER:string;
+declare const STUDIO_EXPORT_WORKER:string, STUDIO_HELPER_WORKER:string;
 const id="studio-export", label="Install directly in Assetto Corsa";
 
 async function install(file:Blob,name:string,onInstalled:()=>void) {
@@ -107,7 +110,9 @@ function useExport(onInstalled:()=>void) {
         if (worker===running.current) fail("A painted texture could not be read. Check that Map2Lap is running and that the texture is still in the Library.");
         return;
       }
-      if (worker===running.current) worker.postMessage({...job,painted});
+      // The CPU usage of the settings, or its default while Map2Lap cannot be reached.
+      const settings=await get<Partial<Settings>>("/api/settings"), cores=coresOf(settings?.threads ?? (navigator.hardwareConcurrency || 2),settings?.cores ?? 75);
+      if (worker===running.current) worker.postMessage({...job,painted,cores,helper:typeof STUDIO_HELPER_WORKER==="undefined" ? undefined : STUDIO_HELPER_WORKER} satisfies ExportJob);
     } catch { fail("Could not start the export worker. Reload Track Studio and try again."); }
   }
   return {start,convert,busy};

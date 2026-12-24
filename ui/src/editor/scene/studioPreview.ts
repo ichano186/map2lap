@@ -10,7 +10,9 @@ import {edgeField, roadBoundary} from "../../studio/terrainField";
 import type {GroundStroke} from "../../studio/ground/strokes";
 import type {Relief} from "../../studio/sculpt/relief";
 import type {SculptStroke} from "../../studio/sculpt/sculpt";
-import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, STRIPS} from "../../studio/pavement";
+import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, rowWidth, STRIPS} from "../../studio/pavement";
+import {isLap} from "../../studio/layout";
+import type {RoadLook} from "../../studio/roadLook";
 import {DECK} from "../../studio/bridges";
 import {tickStep, type Camera} from "../../studio/drawing";
 import type {TerrainOptions} from "../../studio/landscape";
@@ -132,6 +134,15 @@ export function courseGeometry(surface:Ribbon, selected:number, paint?:HeightPai
   geometry.setAttribute("position",new THREE.BufferAttribute(position,3));
   geometry.setAttribute("color",new THREE.BufferAttribute(new Uint8Array(position.length),3,true));
   geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
+  // The same in metres, for the scans that keep their size on a wider road.
+  const metres=new Float32Array(uv.length);
+  for (let row=0,k=0;row<stations.length;row++) {
+    const wide=rowWidth(position,row);
+    for (let j=0;j<=STRIPS;j++) { metres[k++]=(j/STRIPS-.5)*wide; metres[k++]=stations[row]; }
+  }
+  geometry.setAttribute("uv1",new THREE.BufferAttribute(metres,2));
+  geometry.userData.lap=isLap(surface.plan);
+  geometry.userData.gone=surface.parts.map(({gap})=>!!gap);
   // The paving of a design counts faces by their row. Collapse those of a gap instead of taking them out.
   let first=0;
   surface.parts.forEach(({gap},i)=>{
@@ -301,7 +312,10 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.84}));
   const course = new THREE.Mesh<THREE.BufferGeometry,THREE.Material|THREE.Material[]>(new THREE.BufferGeometry(),asphalt);
   function roadMaterial() {
-    course.material=current?.extrema ? heightPaint : terrained()?.road(course.geometry) ?? asphalt;
+    const land=terrained(),finish=land?.road(course.geometry);
+    course.material=current?.extrema ? heightPaint : finish ?? asphalt;
+    // The picture of the heights has lines of its own.
+    if (land) land.lines.visible=course.visible && !!finish && !current?.extrema;
   }
   /** The light of lamps on the road of an opened track. It lies over the finished asphalt, which has shaders of its own, just high
    * enough to clear the wheel tracks and joints that the drawn surface does not have. */
@@ -594,7 +608,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     if (dress && opened?.track.guide.parts.length) built!.survey(dress.settings.width,around=>{ if (dress) terrain(opened.track.guide,dress.settings,dress.memoryGb,dress.design,around); });
   };
   let coat:readonly GroundStroke[]=[];
-  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief) {
+  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief,paving?:RoadLook) {
     if (!settings) {
       if (!land) return;
       removeTerrain();
@@ -620,7 +634,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       // Keep only the single depth unit needed for the white edge lines.
       if (!opened) asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=0;
     }
-    land.update(surface,settings,memoryGb,design,around,sculpt);
+    land.update(surface,settings,memoryGb,design,around,sculpt,paving);
   }
   return {
     update,
@@ -646,7 +660,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (!plan && autoFit && current) fit();
       else render();
     },
-    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief)=>terrain(surface,settings,memoryGb,design,undefined,sculpt),
+    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook)=>terrain(surface,settings,memoryGb,design,undefined,sculpt,paving),
     /** The stroke under the mouse that shapes the land. */
     shaped:()=>land?.shaped() ?? null,
     sculpt(stroke:SculptStroke|null) {

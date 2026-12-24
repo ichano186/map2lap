@@ -103,7 +103,7 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   const [screen,setScreen] = useState<ProjectedHeights|null>(null);
   const {surface,section,road,elevation,heightScale,showHeights,showGrid,terrain,showTerrain,strips,tool} = model;
   useImperativeHandle(heights,()=>p=>scene.current?.landHeight(p) ?? null,[]);
-  const {fastDesign:design,sculpt}=model.plan,memoryGb=model.controls.memoryGb;
+  const {fastDesign:design,sculpt,paving}=model.plan,memoryGb=model.controls.memoryGb;
   const inPlan = !!planCamera;
   useCameraKeys(model.active && !inPlan,(held,seconds)=>scene.current?.fly(held,seconds));
   const cursor = model.location ?? model.pointStation;
@@ -125,8 +125,8 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   useEffect(()=>{ scene.current?.plan(planCamera); },[planCamera]);
   // Opened land that is still being read leaves its place empty.
   const shaped=showTerrain && !model.land;
-  useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design,sculpt); },
-    [track,surface,terrain,shaped,memoryGb,design,sculpt]);
+  useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design,sculpt,paving); },
+    [track,surface,terrain,shaped,memoryGb,design,sculpt,paving]);
   // After the terrain, so that the land keeps its shape under a finished stroke until the new one arrives.
   useEffect(()=>{ scene.current?.sculpt(null); },[sculpt]);
   const watch=useEffectEvent(model.sculpt.watch);

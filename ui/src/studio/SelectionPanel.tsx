@@ -219,7 +219,7 @@ export function SelectionPanel({model,collapse}: {model:Studio; collapse:()=>voi
   const sub = laneModel(model), {lane} = model, free = !level && point<0 && section<0 && !sub;
   const pieces = lane ? model.start!.pit!.ways[lane.end] : [];
   const turn = (delta:number) => lane && select({lane:lane.end,piece:(lane.piece+delta+pieces.length)%pieces.length});
-  return <aside aria-label="Selection" className={styles.panel}>
+  return <aside aria-label="Selection" className={styles.panel} data-studio-controls="">
     <div className={styles.title}><h2>{level ? "Height mark" : lane ? "Pit "+lane.end+" "+(lane.piece+1)+" / "+pieces.length : free ? "Whole track" : title}</h2>
       <button type="button" className={styles.icon} title="Previous" aria-label="Previous" disabled={!n} onClick={()=>lane ? turn(-1) : step(-1)}><Icon name="left"/></button>
       <button type="button" className={styles.icon} title="Next" aria-label="Next" disabled={!n} onClick={()=>lane ? turn(1) : step(1)}><Icon name="right"/></button>

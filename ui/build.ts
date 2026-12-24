@@ -6,10 +6,11 @@ import {studioKit, studioWorker} from "./tools/studioWorker";
 const OUT = join(import.meta.dir, "..", "src", "web");
 
 // The lazy Track Studio bundle can edit and export even after going offline.
-const [terrain,exporter,kit] = await Promise.all([
-  studioWorker(true),studioWorker(true,true),studioKit(),
+const [terrain,exporter,helper,kit] = await Promise.all([
+  studioWorker("terrain",true),studioWorker("export",true),studioWorker("helper",true),studioKit(),
 ]);
 if (!exporter.success) throw new AggregateError(exporter.logs,"Could not build the Studio export worker");
+if (!helper.success) throw new AggregateError(helper.logs,"Could not build the Studio helper worker");
 if (!terrain.success) throw new AggregateError(terrain.logs,"Could not build the Studio terrain worker");
 
 rmSync(OUT, {recursive: true, force: true});
@@ -35,6 +36,7 @@ const built = await Bun.build({
   define: {"process.env.NODE_ENV": JSON.stringify("production"),
     STUDIO_PACKS: JSON.stringify(sources),
     STUDIO_EXPORT_WORKER: JSON.stringify(await exporter.outputs[0].text()),
+    STUDIO_HELPER_WORKER: JSON.stringify(await helper.outputs[0].text()),
     STUDIO_TERRAIN_WORKER: JSON.stringify(await terrain.outputs[0].text())},
 });
 if (!built.success) {

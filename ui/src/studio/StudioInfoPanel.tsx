@@ -6,8 +6,8 @@ import {Icon} from "./StudioIcons";
 import {Equipment, SelectionPanel} from "./SelectionPanel";
 import {metres, type Studio} from "./useStudio";
 import panel from "./SelectionPanel.module.css";
+import {RoadControls} from "./RoadControls";
 import {TerrainControls} from "./StudioPanel";
-import studio from "./StudioPanel.module.css";
 import styles from "./StudioInfoPanel.module.css";
 
 /** The right panel. In Layout it changes the selection, in Design the land and the edges of the section clicked there. Fast Design reads values out. */
@@ -17,10 +17,10 @@ export function StudioInfoPanel(props: {model:Studio; collapse:()=>void}) {
 
 /** What is set rather than painted. Values to read are in Layout. */
 function DesignPanel({model,collapse}: {model:Studio; collapse:()=>void}) {
-  return <aside aria-label="Design settings" className={panel.panel}>
+  return <aside aria-label="Design settings" className={panel.panel} data-studio-controls="">
     <div className={panel.title}><h2>Settings</h2>
       <button type="button" className={panel.icon} aria-label="Collapse panel" title="Collapse panel" onClick={collapse}><Icon name="panelClose"/></button></div>
-    <div className={studio.settings}><TerrainControls model={model}/></div>
+    <div className={styles.settings}><RoadControls model={model}/><TerrainControls model={model}/></div>
     <Equipment model={model}/>
   </aside>;
 }

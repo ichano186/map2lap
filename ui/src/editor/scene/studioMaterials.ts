@@ -6,12 +6,27 @@ import type {RoadTile} from "../../studio/terrainSkin";
 import type {Paint,Part} from "../../studio/model";
 import {surf,windowPass} from "./studioLighting";
 
+/** A scan that lies in metres is a copy, since the ground may show the same one at another size. Copies share their pixels. now: what the material has. */
+function own(now:THREE.Texture|null,scan:THREE.Texture|undefined,tile?:RoadTile) {
+  const mine=now?.userData.copy as THREE.Texture|undefined;
+  if (scan && tile?.across && mine===scan) return now;
+  if (mine) now!.dispose();
+  if (!scan || !tile?.across) return scan ?? null;
+  const copy=scan.clone();
+  copy.userData={copy:scan};
+  copy.channel=1; // In metres, from the middle of the road.
+  copy.repeat.set(1/tile.across,1/tile.metres);
+  copy.offset.set(.5,0);
+  copy.needsUpdate=true;
+  return copy;
+}
+
 /** Keep the song scan, relief and lighting together when a world changes. */
 export function roadFinish(surface:THREE.MeshPhongMaterial,scans:Map<string,THREE.Texture>,tile?:RoadTile) {
-  const map=tile ? scans.get(tile.texture) ?? null : null;
-  const normal=tile?.normal ? scans.get(tile.normal) ?? null : null;
+  const map=own(surface.map,tile && scans.get(tile.texture),tile);
+  const normal=own(surface.normalMap,tile?.normal ? scans.get(tile.normal) : undefined,tile);
   const glow=tile?.emissive ? map : null;
-  if (!!normal!==!!surface.normalMap || !!map!==!!surface.map || !!glow!==!!surface.emissiveMap)
+  if (!!normal!==!!surface.normalMap || !!map!==!!surface.map || map?.channel!==surface.map?.channel || !!glow!==!!surface.emissiveMap)
     surface.needsUpdate=true;
   surface.map=map;
   surface.normalMap=normal;
@@ -19,9 +34,11 @@ export function roadFinish(surface:THREE.MeshPhongMaterial,scans:Map<string,THRE
   surface.emissiveMap=glow;
   surface.emissive.setScalar(glow ? .4 : 0);
   surface.specular.setScalar(tile?.wet ? .22 : .035);
+  // The scans are nearly grey, so a factor gives the same as the export's new picture (dyed in export/textures.ts).
+  surface.color.setRGB(...([0,1,2].map(i=>tile?.dye && tile.mean ? (tile.dye.colour[i]/tile.mean[i])**2.2 : 1) as [number,number,number]));
   if (map && tile) {
     map.colorSpace=THREE.SRGBColorSpace;
-    map.repeat.y=PAINT_REPEAT/tile.metres;
+    if (!tile.across) map.repeat.y=PAINT_REPEAT/tile.metres;
     if (normal) normal.repeat.copy(map.repeat);
   }
 }

@@ -802,6 +802,6 @@ export class ImportedTrack {
     zip.add("map.png",map.map);
     zip.add("ui/preview.png",map.preview);
     zip.add("ui/outline.png",map.outline);
-    return {file:zip.finish(),name:name+".zip"};
+    return {file:await zip.finish(),name:name+".zip"};
   }
 }

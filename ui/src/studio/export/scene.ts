@@ -1,7 +1,7 @@
 import {fitted} from "../designShells";
 import {modelParts,type Kit,type Mesh,type Paint,type Part} from "../model";
 import {roadGroups,type Paving} from "../streetPaving";
-import type {RoadTile} from "../terrainSkin";
+import {scanned,type RoadTile} from "../terrainSkin";
 import {isLap, trace, type Layout} from "../layout";
 import {terrainFor} from "../landscape";
 import {roadMesh, STRIPS} from "../pavement";
@@ -18,6 +18,7 @@ import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
 import {paintedLand,paintedRunoffs,reached} from "../ground/pieces";
 import {landSkin} from "../terrainPalette";
+import {linesOf,lineStrips,roadTile} from "../roadLook";
 
 export {decodeBytes,type Kit,type Mesh,type Part,type Paint} from "../model";
 export type Textures=Map<string,Uint8Array<ArrayBuffer>>;
@@ -37,7 +38,7 @@ function roadTangents(p:Float32Array) {
 /** Keep the same vertices, normals and continuous UVs at every change of finish.
  * Slice just the rows used by the run, including its shared transverse seams. Pure. */
 function streetParts(deck:ReturnType<typeof roadMesh>,tile?:RoadTile,runs?:Paving[]):Part[] {
-  const asphalt:Paint={name:"Asphalt",texture:tile?.texture ?? "road",normalMap:tile?.normal,wet:tile?.wet,
+  const asphalt:Paint={...tile ? scanned(tile) : {texture:"road"},name:"Asphalt",wet:tile?.wet,
     emissive:tile?.emissive ? [1.15,1.15,1.3] : undefined};
   const tangent=tile?.normal ? roadTangents(deck.position) : undefined;
   if (!runs || runs.length===1 || !tile?.variants) return [{...deck,material:asphalt,tangent}];
@@ -104,8 +105,8 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   }
   const settings=terrainFor(plan);
   const design=plan.fastDesign;
-  const tile=design && kit.roads?.[design.world];
-  const deck=roadMesh(surface,Infinity,tile?.metres);
+  const tile=roadTile(kit,design,plan.paving);
+  const deck=roadMesh(surface,Infinity,tile?.metres,undefined,tile?.across);
   const skin=landSkin(kit.ground,design,settings);
   const sites=terrainSites(surface,settings.width,design,plan.sculpt), land=shapeTerrain(sites,settings,skin);
   const {items,meshes:models,...rest}=placed(sites,land,design,kit,memoryGb,format);
@@ -117,6 +118,9 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
     {name:"Terrain",parts:[...painted?.parts ?? [top],...cliffs],
       surface:settings.form==="desert" ? "gravel" : "grass"},
   ];
+  // The generated picture of the road, without scans, has its lines in it.
+  const lines=tile?.across ? lineStrips(deck,linesOf(plan.paving),isLap(plan)) : [];
+  if (lines.length) meshes.push({name:"road_lines",parts:lines,collision:false});
   const course=sites.course;
   if (land.hull) meshes.push({name:"Deck hull",parts:[land.hull],collision:false});
   meshes.push(...pitLane(sites,kit,tile));

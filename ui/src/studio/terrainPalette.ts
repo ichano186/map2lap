@@ -45,7 +45,7 @@ export const rocks:Record<Rock,{world:SongDesign;mean:number}>={
   grey:{world:"grandprix",mean:0x807a6d}, rugged:{world:"alpine",mean:0x8e887b}, limestone:{world:"amalfi",mean:0xab9c81}, dark:{world:"norway",mean:0x474c54},
   sandstone:{world:"morocco",mean:0xb76d4c}, red:{world:"desert",mean:0xaa5734}, lava:{world:"lava",mean:0x543a45}, ice:{world:"ice",mean:0x71b5d8},
 };
-const parsed=(colour:string)=>parseInt(colour.slice(1),16);
+export const parsed=(colour:string)=>parseInt(colour.slice(1),16);
 export const channels=(colour:number)=>[colour>>16,(colour>>8)&255,colour&255];
 /** How bright a colour looks, as the shader and the export weigh it. Pure. */
 export const brightness=([r,g,b]:ArrayLike<number> & Iterable<number>)=>.3*r+.59*g+.11*b;
@@ -65,7 +65,8 @@ function shades(colour:number) {
 export const landColours=(world?:SongDesign,{cover,cliff}:Pick<TerrainSettings,"cover"|"cliff">={})=>
   world ? colours[world] : [...shades(groundColour(cover)),rockColour(cliff),earth];
 
-const tinted=(tile:SurfaceTile,mean:number,colour?:string):SurfaceTile=>
+/** A scan in another colour. mean: its own. Pure. */
+export const tinted=<T extends SurfaceTile>(tile:T,mean:number,colour?:string):T=>
   colour ? {...tile,dye:{colour:channels(parsed(colour)),mean:brightness(channels(mean))}} : tile;
 /** The scans of the land: those of a design, else one ground and one rock. Pure. */
 export function landSkin(ground:GroundKit|undefined,design:FastDesign|undefined,settings:TerrainOptions):TerrainSkin|undefined {

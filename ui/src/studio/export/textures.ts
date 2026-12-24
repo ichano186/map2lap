@@ -3,7 +3,9 @@ import {brightness,channels,landColours,panorama,PLANET_DETAIL} from "../terrain
 import {shader,textureKey} from "./kn5";
 import {maskPng} from "./mask";
 import type {Kit, Part, Scene, Textures} from "./scene";
-import {bakePiece,groundGrid} from "../ground/pieces";
+import {groundGrid} from "../ground/pieces";
+import {bakeAll} from "../ground/bake";
+import type {Team} from "../team";
 import {sheetOf} from "../ground/strokes";
 import {frayedSheet} from "../fringe";
 import {joined} from "./terrain";
@@ -47,7 +49,7 @@ const clamp=(t:number)=>Math.max(0,Math.min(1,t));
 
 /** Bake the preview palette, slope and contact shadows onto the top triangles.
  * The shorter axis follows the aspect ratio so a long route spends pixels along the road. */
-async function landscape(scene:Scene,result:Textures) {
+async function landscape(scene:Scene,result:Textures,drawn:()=>void,team?:Team) {
   const {bounds,shadows,plan,painted}=scene;
   const {position,uv,indices,walls,normal,weights,material,tint}=painted?.whole ?? scene.meshes[1].parts[0],t=walls ? joined(indices,walls) : indices;
   const palette=landColours(plan.fastDesign?.world,plan.terrain).map(channels);
@@ -119,10 +121,10 @@ async function landscape(scene:Scene,result:Textures) {
   else if (material.layers) result.set("ground_mask",maskPng(1,1,Uint8Array.of(255,0,0,0)));
   if (!painted) return;
   result.set("paint_white",maskPng(1,1,Uint8Array.of(255,255,255,255)));
-  painted.pieces.forEach((piece,i)=>{
-    const baked=bakePiece(piece,painted.strokes,painted.palette,painted.grid,pixels,mask);
-    result.set("paint_ground_"+i,maskPng(baked.w,baked.h,baked.light));
-    result.set("paint_mask_"+i,maskPng(baked.w,baked.h,baked.mask));
+  const {pieces,strokes,palette:paints,grid}=painted;
+  (await bakeAll(pieces,{strokes,palette:paints,grid,pixels,mask},drawn,team)).forEach((baked,i)=>{
+    result.set("paint_ground_"+i,baked.light);
+    result.set("paint_mask_"+i,baked.mask);
   });
 }
 
@@ -154,19 +156,23 @@ async function sheet(encoded:Blob,invertGreen:boolean,detail=false,dye?:Dye) {
   return png(g);
 }
 
-/** Convert the packed WebP sheets to portable PNG, retaining leaf alpha. AC also needs solid swatches. */
-export async function textures(scene:Scene,kit:Kit,ac:boolean) {
-  const result:Textures=new Map();
+/** Convert the packed WebP sheets to portable PNG, retaining leaf alpha. AC also needs solid swatches.
+ * progress: told after each piece of painted ground which share of them is done.
+ * team: workers that draw those pieces. */
+export async function textures(scene:Scene,kit:Kit,ac:boolean,progress?:(done:number)=>void,team?:Team) {
+  const result:Textures=new Map(), all=(scene.painted?.pieces.length ?? 0)+(scene.rims?.pieces.length ?? 0);
+  let done=0;
+  const drawn=()=>progress?.(++done/all);
   if (scene.meshes[0].parts[0].material.texture==="road") result.set("road",await asphalt());
-  if (scene.meshes[1].parts[0].material.texture==="ground") await landscape(scene,result);
+  if (scene.meshes[1].parts[0].material.texture==="ground") await landscape(scene,result,drawn,team);
   const {rims}=scene;
   if (rims) {
     result.set("paint_white",maskPng(1,1,Uint8Array.of(255,255,255,255)));
     result.set("paint_whole",maskPng(1,1,Uint8Array.of(255,0,0,0)));
-    rims.pieces.forEach((piece,i)=>{
-      const baked=bakePiece(piece,rims.strokes,rims.palette,rims.grid,null,null);
-      result.set("paint_rim_"+i,maskPng(baked.w,baked.h,baked.light));
-      result.set("paint_rim_mask_"+i,maskPng(baked.w,baked.h,baked.mask));
+    const {pieces,strokes,palette,grid}=rims;
+    (await bakeAll(pieces,{strokes,palette,grid,pixels:null,mask:null},drawn,team)).forEach((baked,i)=>{
+      result.set("paint_rim_"+i,baked.light);
+      result.set("paint_rim_mask_"+i,baked.mask);
     });
     // Their own scans may come from another sheet, which only the material before the paint names.
     await finishes(rims.own.map(material=>({material})),kit,ac,result);
