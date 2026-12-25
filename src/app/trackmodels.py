@@ -1,5 +1,6 @@
 """Semantic model instances and portable immutable GLB snapshots; poses belong to the ordinary placement list."""
 import hashlib
+import collections
 import functools
 import json
 import os
@@ -506,6 +507,24 @@ class _InstanceData:
         return vertices
 
 
+# Bytes of geometry. Save merges copies into meshes of at most 65,535 vertices (bundle): of a model with 250 kB, about 5,000 vertices, only
+# a dozen fit into one, so little is lost when each copy is drawn on its own from the CSP bank. Smaller ones stay merged however many
+# there are: a meadow of flowers would become thousands of meshes to save a few MB. Below a saving of 10 MB the track rather works without CSP.
+SHARED_COPY, SHARED_SAVING = 250_000, 10_000_000
+
+
+def worth_sharing(ready, meta, copies):
+    """Whether Save keeps one visual of this model for all its copies (parkedmodels.SCENERY) instead of one each in the KN5.
+    ready: of _prepared. A lamp, a reflector and a hay bale stay, because AC's light rules and the winter coat find them in the KN5."""
+    from app import builtinobjects
+    if ready["native_tree"] or meta.get("builtin", {}).get("name") in builtinobjects.HAY_BALES:
+        return False
+    if any(p[0] in ("m2lLamp", "m2lRetroreflective") and p[1] for m in ready["materials"] for p in m.props):
+        return False
+    size = sum(p["vertices"].nbytes + p["faces"].nbytes for p in _asset_pieces(ready, "none"))
+    return size >= SHARED_COPY and size * (copies - 1) >= SHARED_SAVING
+
+
 def _instance_meshes(instance, ready, banked=False):
     """Only a new binding computes bounds; native vertices remain shared until Save or compatibility mesh output needs them."""
     result = []
@@ -514,10 +533,7 @@ def _instance_meshes(instance, ready, banked=False):
     if banked:
         if instance["collision"] == "none":
             return []
-        if ready["shared_opening"] or ready["shared_scenery"]:
-            parts = [p for p in _asset_pieces(ready, "mesh") if not p["visible"]]
-        else:
-            parts = [ready["car_proxy"]]
+        parts = [ready["car_proxy"]] if ready["car_proxy"] else [p for p in _asset_pieces(ready, "mesh") if not p["visible"]]
     else:
         parts = _asset_pieces(ready, instance["collision"])
     for part in parts:
@@ -561,7 +577,8 @@ def _extend(ac, name, scan, objects, models, for_save=False):
     materials, resources, prepared, slots = list(scan["materials"]), {}, {}, {}
     previous, current = _instances.get("entries", {}), {}
     present = {t[0] for t in scan["textures"]}
-    bank_geometry, bank_images = 0, {}
+    bank_geometry, bank_images, banks = 0, {}, set()
+    copies = collections.Counter(m["asset"] for m in models)
     for instance in models:
         asset = instance["asset"]
         if asset not in assets:
@@ -578,12 +595,16 @@ def _extend(ac, name, scan, objects, models, for_save=False):
             if not ready["shared_opening"]:
                 assets[asset].pop("native_window", None)
                 assets[asset].pop("native_door", None)
-            if for_save and (meta.get("native_car") or ready["shared_opening"] or ready["shared_scenery"]):
+            scenery = ready["shared_scenery"] or for_save and not (meta.get("native_car") or ready["shared_opening"]) and worth_sharing(ready, meta, copies[asset])
+            if for_save and (meta.get("native_car") or ready["shared_opening"] or scenery):
+                banks.add(asset)
+                if scenery:
+                    assets[asset]["shared_scenery"] = True
                 # The hidden collider can use any material. All artwork is in the shared CSP bank.
                 if not materials:
                     materials.append(kn5.Material("parked_collision", "ksPerPixel", 0, 0, 0, [], []))
                 slots[asset] = [0] * max(1, len(native))
-                if ready["shared_scenery"]:
+                if scenery:
                     bank_geometry += sum(p["vertices"].nbytes + p["faces"].nbytes for p in _asset_pieces(ready, "none"))
                 else:
                     bank_geometry += meta["geometry"]["track_cost"]["bytes"]["none"]
@@ -614,7 +635,7 @@ def _extend(ac, name, scan, objects, models, for_save=False):
         if editortownsigns.is_sign(meta):
             listed[instance["id"]]["details"][0].update(asset=editortownsigns.KEY, town_name=meta.get("town_name", editortownsigns.townsignasset.DEFAULT_NAME))
         ready = prepared[asset]
-        banked = bool(for_save and (meta.get("native_car") or ready["shared_opening"] or ready["shared_scenery"]))
+        banked = asset in banks
         key = (asset, ready["stamp"], _json(instance), banked)
         local = previous.get(key)
         if local is None:

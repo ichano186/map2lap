@@ -320,6 +320,25 @@ class SongObjects(Base):
     def test_ha_long_reuses_a_single_house_and_paints_for_both_positions(self):
         self.check_instances("Ha Long house")
 
+    def test_many_copies_of_a_large_model_share_one_visual(self):
+        with mock.patch.multiple(trackmodels, SHARED_COPY=1, SHARED_SAVING=1):
+            self.check_instances("Rock 1")
+
+    def test_only_a_large_model_in_many_copies_is_shared(self):
+        """Save merges small copies into few meshes, which a shared model can't do, and one copy has nothing to share."""
+        def ready(vertices, props=()):
+            piece = dict(vertices=np.zeros(vertices, kn5.VERTEX), faces=np.zeros((vertices, 3), "<u2"), visible=1)
+            return dict(pieces={"none": [piece]}, native_tree=None, materials=[kn5.Material("m", "ksPerPixel", 0, 0, 0, list(props), [])])
+        tree, flower = ready(15_000), ready(25)
+        self.assertFalse(trackmodels.worth_sharing(tree, {}, 1))
+        self.assertTrue(trackmodels.worth_sharing(tree, {}, 100))
+        self.assertFalse(trackmodels.worth_sharing(flower, {}, 100_000))
+        # AC finds the glass of a lamp and the winter coat of a bale by their material in the track.
+        lamp = ready(15_000, [("m2lLamp", 1., (0., 0.), (0., 0., 0.), (0., 0., 0., 0.))])
+        self.assertFalse(trackmodels.worth_sharing(lamp, {}, 100))
+        bale = {"builtin": {"name": next(iter(builtinobjects.HAY_BALES))}}
+        self.assertFalse(trackmodels.worth_sharing(tree, bale, 100))
+
     def check_instances(self, query):
         item = objectlibrary.listing(query)["items"][0]
         now = trackedits.load(self.ac, self.name)
