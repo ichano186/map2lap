@@ -13,7 +13,7 @@ generator server before replacing earthfast. Toolchains: [rust.md](rust.md); bro
 .venv\Scripts\python.exe tools\build_music_worker.py
 .venv\Scripts\python.exe tools\build_acplugin.py           # needs clang, lld-link, llvm-dlltool on PATH
 .venv\Scripts\python.exe tools\build_editor_geometry.py    # BEFORE the UI build: ui/build.ts copies it
-.venv\Scripts\python.exe tools\check.py                      # a small computer: --limit 5400
+.venv\Scripts\python.exe tools\check.py <test files>         # those of the release's changes; all of them only when the user asks (a small computer: --limit 5400)
 Push-Location ui; bun install --frozen-lockfile; bun run check; bun run build; Pop-Location
 # then the browser tests that cover the release's changes
 .venv\Scripts\python.exe tools\make_assets.py --write      # on the machine with all assets; then commit src/assets.json

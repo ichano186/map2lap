@@ -16,7 +16,7 @@ bun run e2e:probes            # standalone WebGL experiments in Chrome (ui/probe
 ```
 
 Which browser tests when: while working, run the test file of the change in Chrome (`bun run build`, then `bun --bun x playwright test e2e/editor.e2e.ts --project=chrome`, `-g` for single tests; `--bun`, since the library
-fixtures compile with Bun's bundler and plain `bunx` runs Playwright on Node); before a commit, merge or release run `bun run e2e`. Chrome is the only browser-test target.
+fixtures compile with Bun's bundler and plain `bunx` runs Playwright on Node). The whole `bun run e2e` runs only when the user asks for it, not for a commit, a merge or a release either. Chrome is the only browser-test target.
 
 The browser tests run against `ui/e2e/server.py`: the real server with an AC folder, settings and small tracks of its own, and
 stand-ins for builds, AC, updates, map data and the net. They test that things work, not where they sit; only the 3D view is

@@ -23,10 +23,11 @@ Read only the references needed for the task; the topic guides link to their imp
 ## Check a change
 
 ```powershell
-# pass or fail: the unit tests (a process per file) and a kn5 build of a short test track
+# pass or fail: the test files of the change
+.venv\Scripts\python.exe tools\check.py test_roads
+# only when the user asks for a full run: all unit tests (a process per file) and a kn5 build of a short test track
 .venv\Scripts\python.exe tools\check.py
 .venv\Scripts\python.exe tools\check.py --fast          # unit tests except the files in SLOW, no kn5 build
-.venv\Scripts\python.exe tools\check.py test_roads      # some test files
 
 # the test tracks, built up to the OBJ parts and measured against their references
 .venv\Scripts\python.exe tools\measure.py --all --build
@@ -35,10 +36,12 @@ Read only the references needed for the task; the topic guides link to their imp
 .venv\Scripts\python.exe tools\measure.py <test track> --kn5        # the tiles' OBJ parts of --build on into AC, not built again
 ```
 
+- Test only what the change touches: its own test files, and those of the code that reads it. Never start a full run
+  (`check.py` without names or with `--fast`, `bun run e2e`) unasked, not for a commit, a merge or a release either.
 - Failures there before are in `KNOWN` of `tools/check.py`, each with its reason; any other failure fails the check.
 - Once per clone: `git config core.hooksPath .githooks`; a commit with Python changes then runs `check.py --staged`:
   the test files that import a staged file themselves, without those in `SLOW`, which it names. It misses what breaks
-  further away: run `check.py` before a push.
+  further away: name the test files of the code that reads the change yourself.
 - Regression checks use only the tracks in `tools/test_tracks.json`. A new spot gets a new short track there.
 - Show a fix soonest: first `measure.py <the track it is about> --install` (one run builds, installs and measures it);
   then the other tracks with `--all --install` and `--long --install` in the background, compared with the last
