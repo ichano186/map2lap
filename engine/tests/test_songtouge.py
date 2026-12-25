@@ -1,6 +1,7 @@
 """Touge: a Japanese mountain pass at night with a gutter, guardrails and cedar forest."""
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -117,6 +118,7 @@ class TougeTest(unittest.TestCase):
                 if a.sign == b.sign:
                     self.assertGreaterEqual(abs(a.station-b.station), a.half+b.half)
 
+    @unittest.skipUnless(shutil.which("luajit"), "LuaJIT optional")
     def test_scripts_compile(self):
         for name in ("map2lap_touge.lua", "map2lap_places.lua", "map2lap_tougesky.lua"):
             subprocess.run(["luajit", "-bl", str(ROOT/"src/track"/name)], check=True, stdout=subprocess.DEVNULL)

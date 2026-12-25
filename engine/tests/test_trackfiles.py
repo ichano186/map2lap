@@ -49,8 +49,8 @@ class TrackFilesTest(unittest.TestCase):
     def test_only_links_within_the_track_can_be_handed_on(self):
         root = Path(self.ac, "content/tracks/hill")
         try:
-            (root / "inside.ini").symlink_to("data/map2lap.json")
-            (root / "outside.ini").symlink_to("../secret.txt")
+            (root / "inside.ini").symlink_to(Path("data/map2lap.json"))
+            (root / "outside.ini").symlink_to(Path("../secret.txt"))
         except OSError:
             self.skipTest("File links require permission on Windows")
         listed = {f["path"] for f in trackfiles.listing(self.ac, "hill")["files"]}
@@ -63,7 +63,7 @@ class TrackFilesTest(unittest.TestCase):
         self.assertEqual(copied.read_bytes(), b"{}")
         # A link can change after the list was made.
         (root / "inside.ini").unlink()
-        (root / "inside.ini").symlink_to("../secret.txt")
+        (root / "inside.ini").symlink_to(Path("../secret.txt"))
         with self.assertRaisesRegex(ValueError, "original track"):
             studioconvert.take(root, "inside.ini", lambda: io.BytesIO(b"no"), copied)
         self.assertEqual(copied.read_bytes(), b"{}")

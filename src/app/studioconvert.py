@@ -12,8 +12,9 @@ from app import raceview, trackmodels, trackview
 from track import ailinestate, aihints, dnfparking, editorinfo, fastlane, objectlist, route_race
 
 # Bound to the original's KN5 or road: remade after the install, or before the next race.
-REMADE = {str(fastlane.FILE), str(ailinestate.FILE), str(aihints.FILE), "ai/pit_lane.ai", "models.ini", dnfparking.MODEL,
-          route_race.RACE, route_race.RACE_MODEL, route_race.PRACTICE_MODEL}
+# With slashes on Windows too, as the paths of listing and export have them.
+REMADE = {Path(p).as_posix() for p in (fastlane.FILE, ailinestate.FILE, aihints.FILE, "ai/pit_lane.ai", "models.ini", dnfparking.MODEL,
+                                       route_race.RACE, route_race.RACE_MODEL, route_race.PRACTICE_MODEL)}
 # The Editor's own recipe of an edited track. Its result already lies in the KN5.
 RECIPE = ("data/map2lap_editor/", "data/map2lap_paints/", "data/map2lap_walls/", ailinestate.RECORDINGS.as_posix() + "/",
           route_race.LAYOUT + "/", route_race.UI.as_posix() + "/", "data/map2lap_regional_source.json")

@@ -12,6 +12,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from track import parallel, songalpine, songbuild
 
 
+# (a small computer that is short of memory would give a build one worker)
+ENOUGH_RAM = patch.object(parallel.system, "free_ram_gb", return_value=80.)
+
+
 class SongBuildTest(unittest.TestCase):
     def test_share_and_memory_are_local_to_the_build(self):
         previous = parallel.SHARE
@@ -28,7 +32,7 @@ class SongBuildTest(unittest.TestCase):
         args = tuple(rng.random((531, 601)) for _ in range(4))
         reference = songalpine._waves(*args, np.random.default_rng(27))
         seen = set()
-        with songbuild.checking(lambda: seen.add(threading.get_ident())), songbuild.workers(4):
+        with ENOUGH_RAM, songbuild.checking(lambda: seen.add(threading.get_ident())), songbuild.workers(4):
             actual = songalpine._waves(*args, np.random.default_rng(27))
         self.assertGreater(len(seen), 1)
         np.testing.assert_array_equal(actual, reference)
@@ -55,7 +59,7 @@ class SongBuildTest(unittest.TestCase):
 
         expected, state = sample()
         seen = set()
-        with songbuild.checking(lambda: seen.add(threading.get_ident())), songbuild.workers(4):
+        with ENOUGH_RAM, songbuild.checking(lambda: seen.add(threading.get_ident())), songbuild.workers(4):
             actual, after = sample()
         self.assertGreater(len(seen), 1)
         self.assertEqual(state, after)

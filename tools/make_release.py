@@ -263,7 +263,8 @@ def build_win():
     longest = max((len(os.path.relpath(os.path.join(r, f), DIST)) for r, _, fs_ in os.walk(dst) for f in fs_))
     print(f"longest path in the zip: {longest} characters (Windows: 260 in all)")
     with zipfile.ZipFile(archive) as z:
-        check_archive(archive, z.namelist())
+        names = z.namelist()
+    check_archive(archive, names)           # (closed before: Windows deletes no open file)
 
 
 def _add(tar, path, name, mode):
@@ -312,7 +313,8 @@ def build_linux():
                         _add(tar, p, f"{NAME}/{site}/{rel}", 0o644)
     os.replace(archive + ".part", archive)
     with tarfile.open(archive) as tar:
-        check_archive(archive, tar.getnames())
+        names = tar.getnames()
+    check_archive(archive, names)
 
 
 def main():
