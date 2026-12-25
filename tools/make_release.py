@@ -170,6 +170,15 @@ def library():
     return [(p, os.path.relpath(p, HERE).replace(os.sep, "/")) for p in paths if release_asset(p)]
 
 
+def check_page():
+    """Stop when the page was built before the version changed: tracks exported from Track Studio would name the old one."""
+    script = "\n".join(p.read_text(encoding="utf-8") for p in Path(HERE, "src", "web").glob("*.js"))
+    path = next((p for p in Path(HERE, "src", "web").glob("studio-texts-*.json") if p.name in script), None)
+    texts = json.loads(path.read_text(encoding="utf-8")) if path else {}
+    if (texts.get("version"), texts.get("trackVersion")) != (version.VERSION, version.TRACK_VERSION):
+        raise SystemExit(f"The built page belongs to version {texts.get('version')}: run bun run build in ui/ after changing src/app/version.py")
+
+
 def studio_names():
     """The names of Track Studio's files that the built page asks for: [name below assets/studio], without the pictures, which the index
     names. The page's scripts hold them as {models:[...],index:"...",texts:"..."} (ui/tools/studioPacks.ts)."""
@@ -237,6 +246,7 @@ def build_win():
     check_weather_worker()
     check_music_worker()
     check_acplugin()
+    check_page()
     check_assets()
     zname = f"Map2Lap-{version.VERSION}-win64"
     dst = os.path.join(DIST, NAME)
@@ -268,6 +278,7 @@ def build_linux():
     check_weather_worker()
     check_music_worker()
     check_acplugin()
+    check_page()
     check_assets()
     tname = f"Map2Lap-{version.VERSION}-linux-x64"
     if PY_VERSION not in PBS_SHA256:

@@ -1,6 +1,7 @@
 import {useCallback, useEffect, useState} from "react";
 import {get, post} from "../api";
-import type {Release} from "../types";
+import {fmtBytes} from "../format";
+import type {Release, UpdateSize} from "../types";
 
 const pause = (ms: number) => new Promise(ok => setTimeout(ok, ms));
 const RESTART_WAIT = 60;        // s after which Map2Lap should have come back from an update
@@ -17,6 +18,12 @@ function noteOf(r: Release | null, canInstall: boolean): ReleaseNote {
   if (!r.newer) return {text: "✓ Up to date", tone: "ok"};
   return {text: `Map2Lap ${r.version} is out: `,
           link: {url: r.url ?? "", text: canInstall ? "what’s new" : "what’s new and download"}};
+}
+
+/** What "Install" asks. The size is left out unless both parts of it are known. Pure. */
+export function installQuestion(version: string, size: UpdateSize | null) {
+  const loads = size?.program != null && size.assets != null ? `It downloads ${fmtBytes(size.program + size.assets)}, then ` : "";
+  return `Install Map2Lap ${version}? ${loads}Map2Lap restarts; your settings, tracks and map data stay.`;
 }
 
 /** The newest release on GitHub: the server asks once per run, "Check for updates" again. A newer one shows in the head.
@@ -54,8 +61,10 @@ export function useRelease(version: string | undefined) {
 
   /** Download and install: the server ends meanwhile, back with the new version the page loads again. */
   const install = async () => {
-    if (!installTo || !confirm(`Install Map2Lap ${installTo}? Map2Lap restarts; your settings, tracks and map data stay.`)) return;
+    if (!installTo) return;
     setWorking(true);
+    const size = await get<UpdateSize>("/api/update/size");
+    if (!confirm(installQuestion(installTo, size))) return setWorking(false);
     setNote({text: "Downloading …"});
     const r = await post("/api/update/install");
     if (r.error) return fail(r.error);

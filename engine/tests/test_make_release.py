@@ -1,5 +1,6 @@
 """The archives hold the code alone, with the committed list of assets that belongs to it."""
 import io
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -12,11 +13,12 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tools"), str(Path(__file__).parent)]
-from app import assetsync
+from app import assetsync, version
 import make_assets
 import make_release
 
 PAGE = 'x={models:["world-alpine-1a.bin","shared-3c.bin","parts-4d.bin"],index:"index-5e.json",texts:"studio-texts-6f.json"}'
+TEXTS = json.dumps({"version": version.VERSION, "trackVersion": version.TRACK_VERSION}).encode()
 ASSETS = {"assets/builtin-objects.json": b"{}", "assets/music/world.glb": b"mesh"*50,
           **{"assets/studio/"+n: n.encode() for n in ("world-alpine-1a.bin", "shared-3c.bin", "parts-4d.bin", "picture-7g.webp")},
           "assets/studio/index-5e.json": b'{"sheets":{"wood":"picture-7g.webp"}}',
@@ -32,7 +34,7 @@ class ArchiveTest(unittest.TestCase):
         env = mock.patch.dict(os.environ, clean, clear=True)
         env.start()
         self.addCleanup(env.stop)
-        self.write({"src/server.py": b"server", "src/web/chunk-a.js": PAGE.encode(), "start.sh": b"#!/bin/sh\n", "Start Map2Lap.bat": b"@echo off\r\n",
+        self.write({"src/server.py": b"server", "src/web/chunk-a.js": PAGE.encode(), "src/web/studio-texts-6f.json": TEXTS, "start.sh": b"#!/bin/sh\n", "Start Map2Lap.bat": b"@echo off\r\n",
                     ".gitignore": b"dist/\nassets/textures/\nassets/library/\nassets/studio/\nsrc/assets.installed\n", **ASSETS})
         files = {p: self.root / p for p in ASSETS}
         wanted, _ = make_assets.pack(None, files, 1, "https://example.invalid/assets-1.pack", io.BytesIO())
@@ -119,6 +121,15 @@ class ArchiveTest(unittest.TestCase):
             self.assertTrue((self.root / "assets" / name).is_dir())
         self.commit()
         self.assertStops("shared-9z.bin")
+
+    def test_a_page_built_before_the_version_changed_stops(self):
+        for texts in (TEXTS.replace(version.VERSION.encode(), b"0.0.1"), None):
+            path = self.root / "src/web/studio-texts-6f.json"
+            path.write_bytes(texts) if texts else path.unlink()
+            self.commit()
+            for system in ("win", "linux"):
+                with self.assertRaisesRegex(SystemExit, "bun run build"):
+                    self.build(system)
 
     def test_an_archive_that_grew_too_large_stops(self):
         with mock.patch.object(make_release, "LARGEST", 10):

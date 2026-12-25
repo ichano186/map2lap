@@ -142,6 +142,12 @@ export interface Release {
   url?: string;
 }
 
+/** The bytes that installing the newest release loads (GET /api/update/size), null for what is not known. */
+export interface UpdateSize {
+  program: number | null;
+  assets: number | null;
+}
+
 export interface Place {
   name: string;
   lat: number;

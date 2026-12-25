@@ -28,6 +28,7 @@ import {NewTrackPane} from "./components/NewTrackPane";
 import {SettingsDialog} from "./components/SettingsDialog";
 import {CardCode, PlayButton, StatusCard} from "./components/StatusCard";
 import {LayoutMap} from "./components/LayoutMap";
+import {StudioLoading} from "./components/StudioLoading";
 import {TrackMap} from "./components/TrackMap";
 import {ThemeSwitch} from "./components/ThemeSwitch";
 import {useBuild} from "./hooks/useBuild";
@@ -506,7 +507,7 @@ export function App() {
           <div role="region" aria-label="Track Studio" className={styles.studio} hidden={!studio}>
             {studioSeen && studioHost && <ErrorBoundary key={attempt} message="Track Studio could not start"
               retry={()=>setStudio({TrackStudio:loadStudio(),attempt:attempt+1})}>
-              <Suspense fallback={<div className="empty">Loading Track Studio…</div>}>
+              <Suspense fallback={<StudioLoading />}>
                 <TrackStudio active={studio && !settingsOpen && !feedbackOpen} panel={studioHost} controls={controls} open={studioTrack}
                   acReady={!!settings.settings?.ac_ok} onInstalled={reload} />
               </Suspense>
