@@ -7,7 +7,7 @@ Only the colour map of each is kept (<Name>_2K-JPG_Color.jpg). The Alpine song d
 map in DirectX orientation (_NormalDX.jpg) for its multilayer ground and road, and the height and occlusion maps that
 the Blender scripts in tools/data/music displace and shade with. Its rock faces and asphalt are photo scans by Poly Haven
 (SCANS, https://polyhaven.com), kept under the same file names. Textures by ambientCG (https://ambientcg.com). All CC0 1.0.
-The release zip already contains the colour and normal maps.
+A release has the colour and normal maps, and the occlusion maps that songmasonry reads (make_release.OCCLUSION).
 """
 import io
 import json

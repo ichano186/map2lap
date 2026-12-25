@@ -58,6 +58,7 @@ ONLY = {"win": ("Start Map2Lap.bat", "engine/earthfast.pyd", "src/bin/modelconve
 EXECUTABLE = ("start.sh", "Map2Lap.desktop", "src/bin/modelconvert-linux-x64", "src/bin/weather-worker.exe",
               "src/bin/music-worker.exe")
 LARGEST = 200e6         # bytes: code and Python have 100 to 140 MB, so more means that something slipped in
+OCCLUSION = ("Bricks096", "Bricks113A")     # (songmasonry shades the joints of retaining walls with it; the others are for Blender)
 TEXTURES = os.path.join("assets", "textures")
 LIBRARY = os.path.join("assets", "library")
 STUDIO = os.path.join("assets", "studio")
@@ -153,13 +154,14 @@ def check_archive(archive, names):
 
 
 def textures():
-    """The colour maps and the Alpine normal maps: [(path, path in the release)]."""
+    """The colour maps, the normal maps and the occlusion maps that the code reads: [(path, path in the release)]."""
     colour = glob.glob(os.path.join(HERE, TEXTURES, "*", "*_Color.jpg"))
     if len(colour) < 10:
         raise SystemExit("Textures missing: run tools\\get_textures.py first")
     normal = glob.glob(os.path.join(HERE, TEXTURES, "*", "*_NormalDX.jpg"))
+    occlusion = [p for name in OCCLUSION for p in glob.glob(os.path.join(HERE, TEXTURES, name, "*_AmbientOcclusion.jpg"))]
     return [(p, "/".join(("assets", "textures", os.path.basename(os.path.dirname(p)), os.path.basename(p))))
-            for p in colour + normal]
+            for p in colour + normal + occlusion]
 
 
 def library():
