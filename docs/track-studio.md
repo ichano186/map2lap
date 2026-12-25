@@ -587,7 +587,8 @@ from the road edges, including any pit apron, without changing the layout, eleva
   bound the number of additions. The terrain worker caches the current plots for repeated slider edits.
   AC and Blender regenerate the same selection from the saved recipe.
 - The UI build runs `tools/studio_scenery.py --export` once and keeps the result in `cache/studio-scenery` with a hash of every file that
-  it read. It exports again only after one of them changed. The preview and export workers share a compressed
+  it read. It exports again only after one of them changed, on as many cores as the free memory allows (`bake`). The parts are put
+  together in a fixed order, so the number of processes does not change the result. The preview and export workers share a compressed
   model catalogue and a separate collection of original-size WebP sheets. Both use the Library's asset and paint
   lookup, indexed triangles, authored normals and UVs, and the highest authored tree detail. Rio and Atlas
   plants come from the Song TreeFX sources at their original trunk pivots. The two broadleaf scans share
