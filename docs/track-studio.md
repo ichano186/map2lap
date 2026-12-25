@@ -296,6 +296,8 @@ stroke covers an earlier one.
 Transform is in the hand whenever no other tool is (`tool === "select"`). A click selects, Ctrl adds more, and a drag moves an object. A drag beside one draws a rectangle,
 so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl and Alt with the wheel turn, raise and size the selection, and Ctrl with Alt tilts it. A click still reaches the road and painted runoff.
 
+- **Strength** of the delete brush is the share of the objects under it that a stroke takes, also of a Fast Design's own trees. `thinned` in `objects/stamp.ts` lets each object
+  draw its lot from its number and the seed of the stroke, so what is marked is what goes. The next stroke draws anew and thins out the rest.
 - `objects/objects.ts` keeps them as `objects` in the project: the library models once, and a row per object with its place on the map, turn, raise and size, and its tilt and lean where it is not upright. A layout
   holds at most 20,000. The browser drew and exported that many of 40 models without a slow picture (Radeon 8060S).
 - A layout names an imported model by the hash of its package and one of our own by its name, such as `map2lap/birch` (`refOf`). So the preview and both exports show the
@@ -316,7 +318,7 @@ so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl
 - `objects/generated.ts` lets the same tools take up single objects of a Fast Design. A click finds them by a negative number. Moving, turning, raising
   or sizing one makes it the author's in the same undo step, under the key of its model. A redwood with its trunk and an oil pump with its moving parts are one object.
 - `cleared` in the project lists the places of objects that were taken up or deleted. `clearOf` leaves them out after planning, together with what would stand in a
-  building of the author. Reserving a place before planning would shift every later roll and move the whole landscape. Another design or variation empties the list.
+  building of the author. It holds at most 100,000 (`MAX_CLEARED`), so that a forest can be thinned out. Reserving a place before planning would shift every later roll and move the whole landscape. Another design or variation empties the list.
   Opening a file is no such change and keeps the list of the file.
 - A taken-up house goes into a slope by the rule of `scenerySites.ts` and gets no slab, wherever it is moved. Only City puts its houses on one. A house of the
   library has no base of its own and keeps its foundation.

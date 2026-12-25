@@ -2665,6 +2665,42 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
   expect(await rowsOf(page)).toEqual([first]);
 });
 
+test("a weaker delete brush thins objects out stroke by stroke",async ({page})=>{
+  await stock(page,ROCK);
+  const at = await designView(page,"2D"), spot = at(.5,.5), count = async () => (await rowsOf(page)).length;
+  await choose(page,ROCK);
+  await page.mouse.click(spot.x,spot.y);
+  await page.keyboard.press("Escape");
+  await placedObjects(page,1);
+  const plan = await saved(page), [[,model,,,...pose]] = plan.objects!.rows, [from,to] = plan.nodes;
+  // Beside the middle of the road, which every view of the file has in its middle.
+  const x = (from.x+to.x)/2, y = from.y+30;
+  const rows = Array.from({length:100},(_,i)=>[plan.nextId+i,model,x+2*(i%10)-9,y+2*Math.floor(i/10)-9,...pose]);
+  await page.getByTestId("studio-file").setInputFiles({name:"rocks.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({...plan,nextId:plan.nextId+100,objects:{...plan.objects,rows}}))});
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  // An opened file starts in 3D.
+  await button(page,"2D").click();
+  await placedObjects(page,100);
+  await objectsPanel(page).getByRole("button",{name:"Delete brush",exact:true}).click();
+  for (const [name,value] of [["Delete brush size","140"],["Delete strength","30"]]) {
+    await page.getByLabel(name,{exact:true}).fill(value);
+    await page.getByLabel(name,{exact:true}).press("Enter");
+  }
+  await page.mouse.move(spot.x,spot.y);
+  await page.mouse.click(spot.x,spot.y);
+  // 30 of 100 on average. Fewer than 10 or more than 55 come up less than once in 100,000 strokes.
+  await expect.poll(count).toBeLessThan(100);
+  const left = await count();
+  expect(left).toBeGreaterThan(45);
+  expect(left).toBeLessThanOrEqual(90);
+  await placedObjects(page,left);
+  await page.mouse.click(spot.x,spot.y);
+  await expect.poll(count).toBeLessThan(left);
+  expect(await count()).toBeGreaterThan(10);
+  await page.keyboard.press("Control+z");
+  await expect.poll(count).toBe(left);
+});
+
 test("an object under the road is hidden and comes back, and one without its model is named",async ({page})=>{
   await stock(page,ROCK);
   const at = await designView(page,"2D"), group = objectsPanel(page);

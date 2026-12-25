@@ -5,7 +5,7 @@ import type {Layout} from "../layout";
 import type {Kit} from "../model";
 import {assembly, type Placement} from "../scenery";
 import {worldModels} from "../sceneryCatalog";
-import {addObjects, MAX_OBJECTS, ofLibrary, poseOf, type Objects, type Pose} from "./objects";
+import {addObjects, MAX_CLEARED, ofLibrary, poseOf, type Objects, type Pose} from "./objects";
 import {guestKey} from "./glbModel";
 
 const ids = Object.keys(worlds) as SongDesign[];
@@ -121,7 +121,7 @@ export function clear(plan: Layout, picked: readonly Picked[]): Layout | null {
   const places = picked.filter(p => !STANDS.has(p.id)).map(p => p.pose);
   if (places.length < picked.length) plan = {...plan, looks: {...plan.looks, noStand: true}};
   const cleared = [...plan.cleared ?? [], ...places.map(({x, y}): [number, number] => [Math.round(1000*x)/1000, Math.round(1000*y)/1000])];
-  return cleared.length > MAX_OBJECTS ? null : places.length ? {...plan, cleared} : plan;
+  return cleared.length > MAX_CLEARED ? null : places.length ? {...plan, cleared} : plan;
 }
 /** Change objects of both kinds. Generated ones, with negative numbers, become the author's first. ids: the numbers of all of them afterwards,
  * in the same order. Null above the limit. Pure. */
