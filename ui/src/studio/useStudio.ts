@@ -26,6 +26,8 @@ import {heightRange} from "./heightMap";
 import {openedLand, terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
 import {checkProjectSize, decode, edit, encode, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
+import {entitled, Kept, KEPT_KEY, shelve, type Card, type Origin} from "./files/kept";
+import {readSaved, readShelf, useFiles} from "./files/useFiles";
 
 /** A held gesture must stop before the Studio moves through history. Pure. */
 export function historyKey(event: KeyboardEvent) {
@@ -47,9 +49,9 @@ export function notice(title: string, message: string) {
 function restore() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    return {plan:raw ? decode(raw) : blank(), failed:false};
+    return {plan:raw ? decode(raw) : blank(), failed:false, origin:Kept.read(raw && localStorage.getItem(KEPT_KEY))};
   } catch {
-    return {plan:blank(), failed:true};
+    return {plan:blank(), failed:true, origin:Kept.read(null)};
   }
 }
 
@@ -67,20 +69,6 @@ export function useSize(ref: RefObject<HTMLElement | null>) {
   return size;
 }
 
-function download(plan: Layout) {
-  saveFile(new Blob([encode(plan)], {type:"application/json"}),
-    (plan.name.trim().replace(/[^\p{L}\p{N} _-]/gu, "") || "Track") + ".m2l.json");
-}
-
-export function saveFile(file:Blob,name:string) {
-  const link = document.createElement("a");
-  link.href = URL.createObjectURL(file);
-  link.download = name;
-  link.click();
-  const url = link.href;
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
 /** The tabs of the left panel. */
 export type Workspace = "layout" | "design" | "fast";
 
@@ -88,6 +76,7 @@ export type Workspace = "layout" | "design" | "fast";
 export function useStudio(active: boolean,controls:Controls) {
   const [initial] = useState(restore);
   const [timeline, dispatch] = useReducer(edit, initial.plan, history);
+  const [kept] = useState(() => { const all = new Kept(); all.start(initial.plan,initial.origin); return all; });
   const [selection, select] = useState<Selection>(null);
   const [tool, takeTool] = useState<Tool>(()=>restingTool(initial.plan));
   // The loose end of the pit lane that Points draws on from, in place of the end of the road.
@@ -182,11 +171,14 @@ export function useStudio(active: boolean,controls:Controls) {
     try {
       localStorage.setItem(STORAGE_KEY, encode(timeline.saved));
       lastSaved.current = timeline.saved;
+      localStorage.setItem(KEPT_KEY, kept.note(timeline.saved));
     } catch {
+      // The browser still has an older draft. After a reload it must not take the place of the newer layout that Save keeps.
+      localStorage.removeItem(KEPT_KEY);
       toasts.post({id:"studio-storage", title:"Local autosave unavailable", tone:"warning",
-        message:"Use Save layout to download a copy before leaving."});
+        message:"Use Save layout to keep it in Map2Lap before leaving."});
     }
-  }, [timeline.saved]);
+  }, [timeline.saved, kept]);
 
   const cancel = () => dispatch("cancel");
   const put = (value: Layout, preview: boolean) => {
@@ -199,6 +191,7 @@ export function useStudio(active: boolean,controls:Controls) {
       try { validate(value); }
       catch { cancel(); notice("That edit is outside the layout range", "Try a less extreme change."); return false; }
     }
+    if (!preview) kept.follow(timeline.saved,value);
     dispatch(preview ? {preview:value} : {commit:value});
     return true;
   };
@@ -240,7 +233,10 @@ export function useStudio(active: boolean,controls:Controls) {
     clearSelection();
     dispatch(by);
   };
-  const replace = (value: Layout) => {
+  /** Put another layout in place of the drawing. from: where it is kept already. */
+  const replace = (value: Layout, from?: Origin) => {
+    const plan = settle(value);
+    kept.start(plan,from);
     supersede();
     clearSelection();
     lastCut.current=null;
@@ -248,27 +244,50 @@ export function useStudio(active: boolean,controls:Controls) {
     setWorkspace("layout");
     setTerrainVisible(!!(value.terrain || value.fastDesign));
     // Another layout is no edit of this one: its own Fast Design must not count as a new one, which would empty its list of cleared places.
-    put(settle(value),false);
+    put(plan,false);
     renew();
     fitView();
   };
-  const save = () => download(timeline.saved);
+  /** Note beside the local draft what is saved of it. Without the note the draft counts as unsaved after a reload. */
+  const remember = (plan:Layout) => {
+    if (lastSaved.current!==plan) return;
+    try { localStorage.setItem(KEPT_KEY,kept.note(plan)); } catch { localStorage.removeItem(KEPT_KEY); }
+  };
+  const files = useFiles({plan:timeline.saved,length:surface.length,kept,
+    remember,
+    rename:name=>{ const named = {...timeline.saved,name}; put(named,false); return named; },
+    each:change=>dispatch({each:change})});
+  const {save,guard} = files;
+  const forget = (id:string) => { kept.deleted(id); remember(timeline.saved); };
+  /** A new layout, or one that can be had again at any time. */
+  const begins = (value:Layout) => guard(()=>replace(value,{id:null,clean:true}));
   const open = async (file: File) => {
     try { checkProjectSize(file.size); }
     catch (error) { notice("Could not open layout",(error as Error).message); return; }
     const signal=begin("opening");
     try {
-      const text=await file.text();
-      if (!signal.aborted) replace(decode(text));
+      const plan=decode(await file.text());
+      if (!signal.aborted) begins(plan);
     } catch {
       if (!signal.aborted) notice("Could not open layout", "Choose a Track Studio .m2l.json file. Your draft is unchanged.");
     } finally { finish(signal); }
   };
+  /** Open what Save keeps in Map2Lap. */
+  const readLayout = async ({id,track}:Card) => {
+    const signal=begin("opening");
+    try {
+      const text=await readSaved(id!,signal);
+      if (!signal.aborted) replace(decode(text),{id:id!,clean:true,track});
+    } catch (error) {
+      if (!signal.aborted) notice("Could not open layout",(error as Error).message);
+    } finally { finish(signal); }
+  };
+  const openSaved = (card:Card) => guard(()=>void readLayout(card));
   /** Read an installed track, or null when it failed or another one was asked for since.
-   * before: the land that a drawing already has. */
-  const readTrack = async (name:string,before?:OpenedLand):Promise<{track:ImportedTrack|null;layout:Layout}|null> => {
+   * title: what it is called in the game. before: the land that a drawing already has. */
+  const readTrack = async (name:string,title?:string,before?:OpenedLand):Promise<{track:ImportedTrack|null;layout:Layout}|null> => {
     const id="studio-import", signal=begin(before ? "land" : "opening");
-    toasts.post({id,tone:"info",title:"Opening track",message:"Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
+    toasts.post({id,tone:"info",title:"Opening track",message:title ?? "Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
     try {
       const source=await installedTrack(name,signal);
       if (signal.aborted) return null;
@@ -283,23 +302,29 @@ export function useStudio(active: boolean,controls:Controls) {
       return {track,layout:drawn ?? track!.layout};
     } catch (error) {
       if (!signal.aborted) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
-        action:{label:"Try again",run:()=>void (before ? bring(before) : openTrack(name))}});
+        action:{label:"Try again",run:()=>before ? void bring(before) : openTrack(name)}});
       return null;
     } finally {
       finish(signal);
     }
   };
-  /** The track becomes the layout; undo returns to the drawing before it. */
-  const openTrack = async (name:string) => {
-    const opened=await readTrack(name);
+  /** The track becomes the layout; undo returns to the drawing before it. Of one that Studio made, the saved drawing opens: it has what was
+   * changed since the last export. */
+  const openTrack = (name:string) => guard(()=>void (async()=>{
+    const signal=begin("opening"), shelf=await readShelf(signal).catch(()=>null);
+    if (signal.aborted) return;
+    const card=shelf && shelve(shelf).find(c=>c.id && c.inGame && c.track===name);
+    if (card) return readLayout(card);
+    const title=shelf?.installed.find(c=>c.track===name)?.name, opened=await readTrack(name,title);
     if (!opened) return;
     setImported(opened.track);
-    replace(opened.layout);
+    // The drawing inside a track was written before the track got its number.
+    replace(title && !opened.track ? entitled(opened.layout,title) : opened.layout,{id:null,clean:true,track:opened.track ? null : name});
     setTerrainVisible(true);
     setLayoutView("3d");
-  };
+  })());
   // A draft after a reload, a layout file and an undone drawing name their land. Bring it back too.
-  const bring=async (own:OpenedLand)=>{ const opened=await readTrack(own.track,own); if (opened) setImported(opened.track); };
+  const bring=async (own:OpenedLand)=>{ const opened=await readTrack(own.track,undefined,own); if (opened) setImported(opened.track); };
   const fetchLand=useEffectEvent((track:string,road:string)=>{
     if (!imported?.owns({land:{track,road}})) void bring({track,road});
   });
@@ -419,15 +444,16 @@ export function useStudio(active: boolean,controls:Controls) {
     setCursor(s);
   };
 
-  const saveAfterBlur = useEffectEvent(()=>download(timeline.saved));
+  const saveAfterBlur = useEffectEvent(()=>save());
   const keyboard = useEffectEvent((event: KeyboardEvent) => {
     const target = event.target as HTMLElement;
-    if (!active || event.defaultPrevented || target.closest("dialog,[contenteditable=true]")) return;
+    // An open dialog owns the keys, also after a click on its text or when the button in focus goes. X would delete the road behind it.
+    if (!active || event.defaultPrevented || document.querySelector("dialog[open]") || target.closest("[contenteditable=true]")) return;
     const mod = event.ctrlKey || event.metaKey, key = event.key.toLowerCase(), step = historyKey(event);
     const field = target.closest("input,textarea,select");
     if (field && !target.closest("[data-studio-controls]")) return;
     if (mod && key === "s" && field) {
-      // Numeric fields and the name commit on blur. Let React publish that commit before downloading.
+      // Numeric fields and the name commit on blur. Let React publish that commit before saving.
       target.blur();
       requestAnimationFrame(()=>saveAfterBlur());
     } else if (field && !target.matches("input[type=range]")) return;
@@ -448,6 +474,6 @@ export function useStudio(active: boolean,controls:Controls) {
   return {imported:linked, land, reading:!!reading, onLand, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, workspace, graph, setGraph, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
     cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, layout, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
-    canRedo:!!timeline.future.length, replace, save, open, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, resizeTube, show, closed:isLap(plan)};
+    canRedo:!!timeline.future.length, replace, files, guard, begins, forget, save, open, openSaved, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, resizeTube, show, closed:isLap(plan)};
 }
 export type Studio = ReturnType<typeof useStudio>;

@@ -3,14 +3,44 @@ import re
 import threading
 from urllib.parse import parse_qs, urlsplit
 
-from app import assetsync, materiallibrary, modeldata, objectlibrary
+from app import assetsync, layoutlibrary, materiallibrary, modeldata, objectlibrary, settings
 
 MODEL = r"/api/library/models/([a-f0-9]{64}|" + objectlibrary.OURS + r"[\w.-]+)"  # As a Studio layout names it (objectlibrary.current).
+LAYOUT = re.compile(r"/api/studio/layouts(?:/([a-f0-9]{32})(/delete)?)?")
 MATERIAL_UPLOADS = threading.BoundedSemaphore(2)  # Bound queued input buffers as well as serialized image preparation.
 
 
 class LibraryHandlers:
-    """Material, model and group requests from the generator page."""
+    """Material, model, group and layout requests from the generator page."""
+
+    def _layouts(self, id, delete):
+        """The layouts of Track Studio: list, open, save and delete. A Save sends its card in the first line, then the layout file."""
+        try:
+            if self.command == "GET":
+                if id is None:
+                    return self._send(200, {"saved": layoutlibrary.listing(), "installed": layoutlibrary.installed(settings.ac_path())},
+                                      headers={"Cache-Control": "no-store"})
+                try:
+                    return self._send(200, layoutlibrary.project(id), headers={"Cache-Control": "no-store"})
+                except ValueError as error:
+                    return self._send(404, {"error": str(error)})
+            if not self._own_page("application/json" if delete else "application/x-map2lap-layout"):
+                return self._send(403, {"error": "Only the page itself can change saved layouts"})
+            if id is None:
+                return self._send(404, {"error": "No layout here"})
+            if delete:
+                return self._send(200, {"deleted": layoutlibrary.remove(id)})
+            length = self.headers.get("Content-Length", "")
+            if not length.isdecimal() or len(length) > 10 or not 0 < int(length) <= layoutlibrary.MAX_BYTES:
+                self.close_connection = True
+                return self._send(413, {"error": "This layout is empty or too large to save."})
+            return self._send(200, layoutlibrary.save(id, self.rfile.read(int(length))))
+        except ValueError as error:
+            return self._send(400, {"error": str(error)})
+        except MemoryError:
+            return self._send(500, {"error": "Insufficient memory to save this layout. Close other programs and try again."})
+        except OSError:
+            return self._send(500, {"error": "Could not read or write the saved layouts. Check the free space and the library folder."})
 
     def _library(self):
         """Material summaries, small previews and bounded same-page imports; no absolute file paths enter a request."""

@@ -12,7 +12,7 @@ async function openInstalled(page:Page) {
 }
 
 async function download(page:Page) {
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   const install=page.getByRole("switch",{name:"Install directly in Assetto Corsa"});
   if (await install.getAttribute("aria-checked")==="true") await install.click();
   const received=page.waitForEvent("download");

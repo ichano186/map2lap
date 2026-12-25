@@ -18,7 +18,7 @@ for(const world of ["alien","desert","ice","jungle","lava","ocean"] as const) {
     await page.getByTestId("studio-file").setInputFiles({name:"kerbs.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
     await expect(page.getByLabel("Layout name")).toHaveValue("Kerbs");
     await page.context().setOffline(true);
-    await button(page,"Export").click();
+    await button(page,"Export & install").click();
     await button(page,/Blender/).click();
     const glb=page.waitForEvent("download");
     await button(page,"Download GLB").click();
@@ -28,7 +28,7 @@ for(const world of ["alien","desert","ice","jungle","lava","ocean"] as const) {
     expect(head.getUint32(8,true)).toBe(bytes.byteLength);
     const doc=JSON.parse(new TextDecoder().decode(new Uint8Array(bytes,20,head.getUint32(12,true))));
     expect(doc.images.length).toBeGreaterThan(0);
-    await button(page,"Export").click();
+    await button(page,"Export & install").click();
     await button(page,/Assetto Corsa/).click();
     await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
     const zip=page.waitForEvent("download");

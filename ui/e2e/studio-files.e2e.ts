@@ -1,0 +1,237 @@
+import {readFileSync} from "node:fs";
+import type {Page} from "@playwright/test";
+import {button, expect, test} from "./fixtures";
+import {add, blank, type Layout} from "../src/studio/layout";
+import type {Shelf} from "../src/studio/files/kept";
+import {STORAGE_KEY} from "../src/studio/project";
+
+test.use({contextOptions:{reducedMotion:"reduce"}});
+
+const points = (page:Page) => page.getByTestId("studio-point");
+const question = (page:Page) => page.getByRole("dialog",{name:/^Save (changes|this layout|layout)/});
+const shelves = (page:Page) => page.getByRole("dialog",{name:"Your tracks"});
+const draft = (page:Page):Promise<Layout> => page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),STORAGE_KEY);
+
+async function open(page:Page) {
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await button(page,"2D").click();
+  await expect(page.getByTestId("studio-plan")).toBeVisible();
+}
+async function draw(page:Page,...places:[number,number][]) {
+  if (await button(page,"Points").getAttribute("aria-pressed")!=="true") await button(page,"Points").click();
+  const box = (await page.getByTestId("studio-plan").boundingBox())!;
+  for (const [x,y] of places) await page.mouse.click(box.x+x*box.width,box.y+y*box.height);
+}
+
+test("New asks before it drops a drawing, and Save asks an unnamed one for its name",async ({page})=>{
+  await open(page);
+  await button(page,"New layout").click();
+  await expect(question(page)).toHaveCount(0);
+  await draw(page,[.3,.3],[.6,.3]);
+  await button(page,"New layout").click();
+  await question(page).getByRole("button",{name:"Cancel"}).click();
+  await expect(points(page)).toHaveCount(2);
+  await button(page,"New layout").click();
+  await expect(question(page).getByRole("button",{name:"Save",exact:true})).toBeDisabled();
+  await question(page).getByLabel("Name").fill("Goldcrest");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Layout saved")).toBeVisible();
+  await expect(points(page)).toHaveCount(0);
+  await button(page,"Open layout").click();
+  await shelves(page).getByRole("button",{name:"Goldcrest",exact:true}).click();
+  await expect(points(page)).toHaveCount(2);
+  await expect(page.getByLabel("Layout name")).toHaveValue("Goldcrest");
+  // As it was saved, so there is nothing to ask about, also after a reload.
+  await page.reload();
+  await expect(points(page)).toHaveCount(2);
+  await button(page,"New layout").click();
+  await expect(points(page)).toHaveCount(0);
+  await expect(question(page)).toHaveCount(0);
+});
+
+test("a second Save replaces the layout, Don't save drops the changes, and Delete takes it off the list",async ({page})=>{
+  await open(page);
+  await draw(page,[.3,.3],[.6,.3]);
+  await page.getByLabel("Layout name").fill("Firecrest");
+  await page.keyboard.press("Control+s");
+  await expect(page.getByText("Layout saved")).toBeVisible();
+  await draw(page,[.6,.6]);
+  await page.keyboard.press("Control+s");
+  await expect.poll(async()=>(await (await page.request.get("/api/studio/layouts")).json()).saved).toMatchObject([{name:"Firecrest"}]);
+  await draw(page,[.3,.6]);
+  await expect(points(page)).toHaveCount(4);
+  await button(page,"Open layout").click();
+  await expect(shelves(page).getByRole("button",{name:/^Delete /})).toHaveCount(1);
+  await shelves(page).getByRole("button",{name:"Firecrest",exact:true}).click();
+  await expect(question(page)).toContainText("Save changes to “Firecrest”?");
+  await question(page).getByRole("button",{name:"Don't save"}).click();
+  await expect(points(page)).toHaveCount(3);
+  await points(page).first().click();
+  await expect(button(page,/^Delete/).first()).toBeEnabled();
+  await button(page,"Open layout").click();
+  // The fixture accepts the question whether to delete it.
+  await shelves(page).getByRole("button",{name:"Delete Firecrest"}).click();
+  await expect(shelves(page).getByRole("button",{name:"Firecrest",exact:true})).toHaveCount(0);
+  // The button that had the focus is gone. The keys still belong to the window, not to the selected point behind it.
+  await page.keyboard.press("x");
+  await page.keyboard.press("Escape");
+  await expect(shelves(page)).toHaveCount(0);
+  await expect(points(page)).toHaveCount(3);
+  await button(page,"New layout").click();
+  await expect(question(page)).toBeVisible();
+});
+
+test("without Map2Lap nothing is lost: the drawing stays and can be downloaded",async ({page,context})=>{
+  await open(page);
+  await draw(page,[.3,.3],[.6,.3]);
+  await page.getByLabel("Layout name").fill("Dunnock");
+  await context.setOffline(true);
+  await button(page,"New layout").click();
+  await question(page).getByRole("button",{name:"Save",exact:true}).click();
+  await expect(page.getByText("Could not save layout")).toBeVisible();
+  await expect(question(page)).toHaveCount(0);
+  await expect(points(page)).toHaveCount(2);
+  const download = page.waitForEvent("download");
+  await button(page,"Download file").click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe("Dunnock.m2l.json");
+  expect(JSON.parse(readFileSync(await file.path(),"utf8"))).toEqual(await draft(page));
+});
+
+test("an installed Studio track and a file of somebody else open from the same window",async ({page})=>{
+  const plan = add({...blank(),name:"Nightjar"},[{x:0,y:0},{x:400,y:0},{x:400,y:300}]);
+  await page.route("/api/studio/layouts",route=>route.fulfill({json:{saved:[],installed:[
+    {track:"m2l_studio_nightjar",group:"studio",replaceable:true,name:"Nightjar",closed:false,length_m:700,saved:1798217211,outline:[[0,0],[400,0],[400,300]]}]}}));
+  const text = JSON.stringify(plan);
+  await page.route("/api/studio/track/m2l_studio_nightjar",route=>route.fulfill({json:{objects:{},files:[
+    {path:"data/studio.m2l.json",size:text.length,revision:"1",handed_on:false}]}}));
+  await page.route(/\/api\/studio\/track\/m2l_studio_nightjar\/file/,route=>route.fulfill({body:text}));
+  await open(page);
+  await button(page,"Open layout").click();
+  const row = shelves(page).getByRole("button",{name:"Nightjar",exact:true});
+  await expect(row).toContainText("Route · 700 m");
+  await expect(row).toContainText("In Assetto Corsa");
+  await row.click();
+  await expect(page.getByLabel("Layout name")).toHaveValue("Nightjar");
+  await button(page,"2D").click();
+  await expect(points(page)).toHaveCount(3);
+  await button(page,"Open layout").click();
+  const chooser = page.waitForEvent("filechooser");
+  await button(page,"Open file…").click();
+  await (await chooser).setFiles({name:"wren.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({...plan,name:"Wren"}))});
+  await expect(page.getByLabel("Layout name")).toHaveValue("Wren");
+});
+
+test("the window has a tab each for Studio, Map2Lap and songs, and keeps its size",async ({page})=>{
+  const track = (name:string,group:string) => ({track:"m2l_"+name.toLowerCase(),group,replaceable:false,name,closed:false,length_m:700,saved:1798217211,outline:[[0,0],[400,300]]});
+  await page.route("/api/studio/layouts",route=>route.fulfill({json:{saved:[],installed:[
+    track("Nightjar","studio"),...["Pass","Gorge","Ridge","Valley","Coast","Forest"].map(name=>track(name,"map2lap")),track("Ballad","songs")]}}));
+  await open(page);
+  await button(page,"Open layout").click();
+  const rows = shelves(page).getByRole("listitem"), tab = (name:string) => shelves(page).getByRole("tab",{name,exact:true});
+  await expect(tab("Studio")).toHaveAttribute("aria-selected","true");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Nightjar");
+  const size = await shelves(page).boundingBox();
+  await tab("Map2Lap").click();
+  await expect(rows).toHaveCount(6);
+  expect(await shelves(page).boundingBox()).toEqual(size);
+  await tab("Songs").click();
+  await expect(rows).toHaveCount(1);
+  expect(await shelves(page).boundingBox()).toEqual(size);
+  await expect(shelves(page).getByRole("button",{name:"Ballad",exact:true})).toBeDisabled();
+  await expect(shelves(page)).toContainText("Track Studio cannot open song tracks yet.");
+  // The tab stays for the next time.
+  await tab("Map2Lap").click();
+  await button(page,"Close").click();
+  await button(page,"Open layout").click();
+  await expect(tab("Map2Lap")).toHaveAttribute("aria-selected","true");
+});
+
+const shelf = async (page:Page) => await (await page.request.get("/api/studio/layouts")).json() as Shelf;
+const studioTracks = async (page:Page) => (await shelf(page)).installed.filter(c=>c.track!.startsWith("m2l_studio_")).map(c=>c.track).sort();
+/** Export into Assetto Corsa. how: the action that the dialog offers. */
+async function install(page:Page,how:"Install track"|"Replace track") {
+  await button(page,"Export & install").click();
+  await button(page,how).click();
+  await expect(page.getByRole("status").filter({hasText:"Track installed"})).toBeVisible({timeout:30000});
+  await page.getByTestId("toast-studio-export").getByRole("button",{name:"Dismiss notification"}).click();
+}
+
+test("a changed track replaces its installed version, or goes beside it as a new one",async ({page})=>{
+  await open(page);
+  await draw(page,[.2,.6],[.7,.6]);
+  await page.getByLabel("Layout name").fill("Redstart");
+  await page.keyboard.press("Enter");
+  await button(page,"Export & install").click();
+  await expect(button(page,"Replace installed track")).toBeDisabled();
+  await button(page,"Cancel").click();
+  await install(page,"Install track");
+  expect(await studioTracks(page)).toEqual(["m2l_studio_redstart"]);
+  // Installing saves the drawing as well, and the list has the track once.
+  await expect.poll(async()=>(await shelf(page)).saved).toMatchObject([{name:"Redstart",track:"m2l_studio_redstart"}]);
+  await draw(page,[.7,.3]);
+  await install(page,"Replace track");
+  expect(await studioTracks(page)).toEqual(["m2l_studio_redstart"]);
+  await button(page,"New layout").click();
+  await expect(question(page)).toHaveCount(0);
+  await expect(points(page)).toHaveCount(0);
+  await button(page,"Open layout").click();
+  const row = shelves(page).getByRole("button",{name:"Redstart",exact:true});
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("In Assetto Corsa");
+  await row.click();
+  await expect(points(page)).toHaveCount(3);
+  await button(page,"Export & install").click();
+  await expect(page.getByText("“Redstart” gets this version.")).toBeVisible();
+  await button(page,"Add as new track").click();
+  await button(page,"Cancel").click();
+  await button(page,"Export & install").click();
+  await button(page,"Add as new track").click();
+  await button(page,"Install track").click();
+  await expect(page.getByRole("status").filter({hasText:"Track installed"})).toBeVisible({timeout:30000});
+  expect(await studioTracks(page)).toEqual(["m2l_studio_redstart","m2l_studio_redstart_2"]);
+  await expect.poll(async()=>(await shelf(page)).saved.map(c=>c.track+": "+c.name).sort())
+    .toEqual(["m2l_studio_redstart: Redstart","m2l_studio_redstart_2: Redstart (2)"]);
+  // The name above the drawing says which of the two is open, also after Undo.
+  const name = page.getByLabel("Layout name");
+  await expect(name).toHaveValue("Redstart (2)");
+  await page.getByTestId("toast-studio-export").getByRole("button",{name:"Dismiss notification"}).click();
+  await draw(page,[.5,.3]);
+  await page.keyboard.press("Control+z");
+  await expect(points(page)).toHaveCount(3);
+  await expect(name).toHaveValue("Redstart (2)");
+  await button(page,"Open layout").click();
+  await shelves(page).getByRole("button",{name:"Redstart",exact:true}).click();
+  await expect(name).toHaveValue("Redstart");
+  // Without a saved drawing the one inside the track opens. It was written before the track got its number.
+  await button(page,"Open layout").click();
+  await button(page,"Delete Redstart (2)").click();
+  await expect(button(page,"Delete Redstart (2)")).toHaveCount(0);
+  await shelves(page).getByRole("button",{name:"Redstart (2)",exact:true}).click();
+  await expect(name).toHaveValue("Redstart (2)");
+  await button(page,"Export & install").click();
+  await button(page,"Add as new track").click();
+  await button(page,"Install track").click();
+  await expect(name).toHaveValue("Redstart (3)",{timeout:30000});
+  expect(await studioTracks(page)).toEqual(["m2l_studio_redstart","m2l_studio_redstart_2","m2l_studio_redstart_3"]);
+});
+
+test("My tracks opens the drawing with the changes that were saved after the export",async ({page})=>{
+  await open(page);
+  await draw(page,[.2,.6],[.7,.6]);
+  await page.getByLabel("Layout name").fill("Whinchat");
+  await page.keyboard.press("Enter");
+  await install(page,"Install track");
+  await draw(page,[.7,.3]);
+  await page.keyboard.press("Control+s");
+  await expect(page.getByText("Layout saved")).toBeVisible();
+  await button(page,"New layout").click();
+  await expect(points(page)).toHaveCount(0);
+  await page.getByTestId("nav-my-tracks").click();
+  await page.getByTestId("my-tracks-list").getByRole("button",{name:/Whinchat/}).click();
+  await page.getByTestId("my-tracks-studio").click();
+  await expect(page.getByLabel("Layout name")).toHaveValue("Whinchat");
+  await expect(points(page)).toHaveCount(3);
+});

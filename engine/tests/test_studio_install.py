@@ -218,6 +218,84 @@ class StudioInstall(unittest.TestCase):
         self.assertTrue(info["edited"] and info["studio"])
         self.assertNotIn("edits", info)
 
+    def test_a_new_version_takes_the_place_of_the_track_it_is_named_for(self):
+        first = studioinstall.install(self.ac, *self.archive())["name"]
+        track = self.tracks / first
+        (track / "ai").mkdir()
+        (track / "ai/fast_lane.ai").write_bytes(b"of the old road")
+        project = json.dumps(dict(name="Ridge", closed=False, width=12, version=1, nodes=[{}, {}, {}]))
+        result = studioinstall.install(self.ac, *self.archive(**{"data/studio.m2l.json": project}), replace=first)
+        self.assertEqual(result, {"title": "Ridge (2)", "name": first}, "beside another Ridge it keeps its number")
+        self.assertEqual({track, self.existing}, set(self.tracks.iterdir()))
+        self.assertEqual(json.loads((track / "data/studio.m2l.json").read_text())["width"], 12)
+        self.assertTrue((track / (first+".kn5")).is_file())
+        self.assertFalse((track / "ai/fast_lane.ai").exists(), "the line of the old road does not fit the new one")
+        renamed = json.dumps(dict(name="Summit", closed=False, width=9, version=1, nodes=[{}, {}]))
+        result = studioinstall.install(self.ac, *self.archive(**{"data/studio.m2l.json": renamed}), replace=first)
+        self.assertEqual(result, {"title": "Summit (2)", "name": first})
+
+    def test_a_copy_of_a_numbered_track_gets_the_next_number(self):
+        def layout(name):
+            return {"data/studio.m2l.json": json.dumps(dict(name=name, closed=False, width=9, version=1, nodes=[{}, {}]))}
+        base = self.existing.name
+        second = studioinstall.install(self.ac, *self.archive(**layout("Ridge")))
+        self.assertEqual({"title": "Ridge (2)", "name": base+"_2"}, second)
+        self.name = second["name"]      # The page names the folder after the drawing, which is called "Ridge (2)" now.
+        self.assertEqual({"title": "Ridge (3)", "name": base+"_3"}, studioinstall.install(self.ac, *self.archive(**layout("Ridge (2)"))))
+        self.assertEqual({"title": "Ridge (2)", "name": base+"_2"}, studioinstall.install(self.ac, *self.archive(**layout("Ridge (2)")), replace=base+"_2"))
+        # A number that the author chose stays while its folder is free.
+        self.name = base+"_1998"
+        self.assertEqual({"title": "Ridge (1998)", "name": base+"_1998"}, studioinstall.install(self.ac, *self.archive(**layout("Ridge (1998)"))))
+
+    def test_only_an_untouched_studio_track_is_replaced(self):
+        first = studioinstall.install(self.ac, *self.archive())["name"]
+        track = self.tracks / first
+        kept = (track / "data/map2lap.json").read_bytes()
+
+        def refused(name=first, **options):
+            with self.assertRaisesRegex(ValueError, "new track"):
+                studioinstall.install(self.ac, *self.archive(**options), replace=name)
+            self.assertEqual(kept, (track / "data/map2lap.json").read_bytes())
+            self.assertEqual({track, self.existing}, set(self.tracks.iterdir()))
+        for name in (self.name, "m2l_studio_gone", "../m2l_studio_test", ""):
+            with self.subTest(name):
+                refused(name)
+        for folder in ("data/map2lap_editor", "data/map2lap_recordings"):
+            with self.subTest(folder):
+                (track / folder).mkdir()
+                (track / folder / "work.json").write_text("{}")
+                refused()
+                (track / folder / "work.json").unlink()
+        with mock.patch("app.trackedits.changes", return_value=3), self.subTest("a draft in the Editor"):
+            refused()
+        # The drawing of an opened track needs that very track for its landscape.
+        with self.subTest("its own original"):
+            refused(**{"data/studio.m2l.json": json.dumps(dict(name="Ridge", closed=False, width=9, version=1, nodes=[{}, {}], source=first))})
+
+    def test_a_track_that_the_editor_cannot_open_is_replaced_unless_a_draft_is_left(self):
+        """The painted ground of an opened track comes without the record that the Editor asks for."""
+        from app import draftstore, trackedits, tracknative
+        first = studioinstall.install(self.ac, *self.archive())["name"]
+        draft = self.ac / "draft.json"
+        with (mock.patch.object(trackedits, "path_of", return_value=str(draft)),
+              mock.patch.object(trackedits, "changes", side_effect=tracknative.Stale("no record"))):
+            self.assertTrue(studioinstall.replaceable(self.ac, first))
+            draftstore.active(draft).write_text("{}")
+            self.assertFalse(studioinstall.replaceable(self.ac, first))
+
+    def test_a_track_in_use_stays_whole(self):
+        from app import trackcopy
+        first = studioinstall.install(self.ac, *self.archive())["name"]
+        rename = os.rename
+
+        def in_use(source, target):
+            if Path(source) == self.tracks / first:
+                raise PermissionError
+            rename(source, target)
+        with mock.patch.object(trackcopy.os, "rename", side_effect=in_use), self.assertRaises(trackcopy.Refused):
+            studioinstall.install(self.ac, *self.archive(), replace=first)
+        self.assertTrue((self.tracks / first / (first+".kn5")).is_file())
+
     def test_malformed_models_routes_and_map_settings_are_not_published(self):
         bad = {self.name+".kn5": b"sc6969", "map.png": b"\x89PNG\r\n\x1a\n", "data/map2lap_route.txt": "invalid", "data/map.ini": "[OTHER]\nPATH=bad",
                "ui/ui_track.json": '{"pitboxes": 999}', "data/map2lap.json": '{"length_m": -1}'}

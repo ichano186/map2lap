@@ -1,0 +1,32 @@
+.dialog { width: 620px; max-height: calc(100dvh - 32px); padding: 22px 24px; color: var(--text); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 17px; box-shadow: var(--shadow); font-variant-numeric: tabular-nums; }
+.dialog[open] { display: flex; flex-direction: column; }
+.dialog::backdrop { background: rgb(7 17 20 / .56); backdrop-filter: blur(4px); }
+.heading, .footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.heading h2 { margin: 0; font-size: 21px; font-weight: 650; letter-spacing: -.025em; }
+.close { width: 32px; height: 32px; border: 0; border-radius: 8px; background: transparent; cursor: pointer; color: var(--muted);
+  font-size: 24px; line-height: 1; }
+.close:hover { background: var(--raised); color: var(--text); }
+.groups { flex: none; margin-top: 16px; padding: 3px; border-radius: 9px; background: var(--raised); }
+.groups button { padding: 8px 4px; font-size: 14px; }
+/* As high in every tab and while it loads, so the window does not jump. */
+.shelves { flex: 0 1 470px; min-height: 0; overflow: auto; margin: 14px -12px 16px 0; padding-right: 12px; scrollbar-gutter: stable; }
+.empty, .note { margin: 0; color: var(--muted); }
+.note { margin-bottom: 10px; font-size: 14px; }
+.list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.row { display: flex; gap: 6px; }
+.card, .delete, .footer button { border: 1px solid var(--line); border-radius: 10px; background: var(--raised); color: var(--text); cursor: pointer; }
+.card { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 6px 14px 6px 8px; text-align: left; }
+.card svg { flex: none; color: var(--accent); }
+.card:hover:enabled, .footer button:hover { border-color: var(--accent); }
+.card:disabled { cursor: default; opacity: .55; }
+.name { flex: 1; min-width: 0; }
+.name b { display: block; font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.name small, .when, .footer span { color: var(--muted); font-size: 13px; }
+.when { white-space: nowrap; min-width: 92px; text-align: right; }
+.badge { flex: none; padding: 2px 8px; border-radius: 99px; background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 600; }
+.none { flex: none; width: 38px; }
+.delete { flex: none; width: 38px; display: grid; place-items: center; color: var(--muted); }
+.delete:hover { color: var(--error); border-color: var(--error); }
+.footer { border-top: 1px solid var(--line); padding-top: 16px; }
+.footer button { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px; font-size: 14px; font-weight: 600; }

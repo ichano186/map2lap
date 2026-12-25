@@ -186,9 +186,12 @@ export function TrackGenerator({model}:{model:Studio}) {
     const active=model.plan.fastDesign;
     const fastDesign=world && (!model.road.length && active?.world===world
       ? active : setGeneration(chooseWorld(active,world),true));
-    model.replace(fastDesign ? {...plan,fastDesign} : plan);
-    model.switchMode("fast");
+    // Closed first: a message that the layout could not be saved would lie behind it.
     modal.current!.close();
+    model.guard(()=>{
+      model.replace(fastDesign ? {...plan,fastDesign} : plan);
+      model.switchMode("fast");
+    });
   };
   const vary=(seed:number)=>setOptions({...options,seed:Math.round(seed)});
   const replacing=model.plan.nodes.length>0;

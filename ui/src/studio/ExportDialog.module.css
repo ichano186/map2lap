@@ -1,9 +1,9 @@
 .trigger, .action, .cancel { display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   min-height: 38px; padding: 0 14px; border: 1px solid transparent; border-radius: 9px;
   cursor: pointer; font-weight: 600; font-size: 14px; }
-.trigger { background: var(--accent-soft); color: var(--accent); padding-inline: 12px; }
+.trigger { width: 100%; background: var(--accent-soft); color: var(--accent); padding-inline: 12px; }
 .trigger:hover:enabled { border-color: var(--accent); }
-.dialog { width: 468px; max-height: calc(100dvh - 32px); padding: 22px 24px; color: var(--text);
+.dialog { width: 560px; max-height: calc(100dvh - 32px); padding: 22px 24px; color: var(--text);
   background: var(--panel); border: 1px solid var(--line); border-radius: 17px; box-shadow: var(--shadow); }
 .dialog::backdrop { background: rgb(7 17 20 / .56); backdrop-filter: blur(4px); }
 .heading, .toggle, .footer { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
@@ -14,14 +14,16 @@
 .summary { display: flex; flex-direction: column; margin: 12px 0 18px; gap: 2px; }
 .summary strong { font-weight: 600; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .summary span, .choices small, .settings p { font-size: 13px; font-weight: 400; color: var(--muted); }
-.choices { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-.choices button { display: flex; gap: 12px; align-items: center; padding: 14px; background: var(--raised); color: var(--text);
+.choices { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.choices button { display: flex; gap: 10px; align-items: center; padding: 14px 12px; background: var(--raised); color: var(--text);
   border: 1px solid var(--line); border-radius: 11px; text-align: left; font-weight: 600; cursor: pointer; }
 .choices button:hover, .choices button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 .choices button[aria-pressed=true] { background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
 .choices button:disabled { opacity: .45; cursor: default; pointer-events: none; }
 .choices small { display: block; margin-top: 1px; }
-.settings { min-height: 85px; margin: 17px 0 8px; }
+.places { margin-bottom: 9px; padding: 3px; border-radius: 9px; background: var(--raised); }
+.places button { padding: 7px 4px; font-size: 13px; }
+.settings { min-height: 130px; margin: 17px 0 8px; }
 .toggle { font-weight: 550; margin-bottom: 7px; }
 .settings p { margin: 0; line-height: 1.55; }
 .settings .warning { margin-top: 6px; color: var(--warn); }

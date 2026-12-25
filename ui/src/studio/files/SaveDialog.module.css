@@ -1,0 +1,13 @@
+.dialog { width: 440px; padding: 22px 24px; color: var(--text); background: var(--panel); border: 1px solid var(--line);
+  border-radius: 17px; box-shadow: var(--shadow); }
+.dialog::backdrop { background: rgb(7 17 20 / .56); backdrop-filter: blur(4px); }
+.dialog h2 { margin: 0 0 6px; font-size: 19px; font-weight: 650; letter-spacing: -.02em; overflow-wrap: anywhere; }
+.dialog p { margin: 0 0 16px; color: var(--muted); font-size: 14px; }
+.footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+.footer button { min-height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 9px; background: var(--raised);
+  color: var(--text); font-size: 14px; font-weight: 600; cursor: pointer; }
+.footer button:hover:enabled { border-color: var(--accent); }
+.footer button:disabled { opacity: .5; cursor: default; }
+.footer .drop { color: var(--error); }
+.footer .drop:hover:enabled { border-color: var(--error); }
+.footer .save { padding-inline: 20px; background: var(--accent); border-color: transparent; color: var(--accent-ink); }

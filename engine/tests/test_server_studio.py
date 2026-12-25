@@ -12,6 +12,7 @@ class StudioServerTest(unittest.TestCase):
     def setUp(self):
         self.handler = object.__new__(server.Handler)
         self.handler.headers = {"Content-Length": "4"}
+        self.handler.path = "/api/studio/install"
         self.handler._send = lambda *args: args
         self.handler._own_page = lambda *_: True
         self.handler.rfile = Mock()
@@ -33,6 +34,19 @@ class StudioServerTest(unittest.TestCase):
         self.assertIn("memory", body["error"])
         self.assertFalse(server.trackcopy._making.locked())
         self.assertFalse(server.play_lock.locked())
+
+    def test_the_page_names_the_track_that_a_new_version_replaces(self):
+        with (patch.object(server.route_race, "ac_running", return_value=False), patch.object(server, "_build_blocker", return_value=None),
+              patch.object(server.settings, "ac_path", return_value="ac"), patch.object(server.trackedits, "clear") as clear,
+              patch.object(server.tracknative, "forget") as forget,
+              patch.object(server.studioinstall, "install", return_value={"name": "m2l_studio_hill", "title": "Hill"}) as install):
+            for path, replaced in (("/api/studio/install", None), ("/api/studio/install?replace=m2l_studio_hill", "m2l_studio_hill")):
+                with self.subTest(path):
+                    self.handler.path = path
+                    self.assertEqual(200, self.handler.do_POST()[0])
+                    self.assertEqual(replaced, install.call_args.kwargs["replace"])
+                    self.assertEqual(bool(replaced), clear.called, "what the Editor remembers of the old road goes")
+                    self.assertEqual(bool(replaced), forget.called)
 
 
 if __name__ == "__main__":

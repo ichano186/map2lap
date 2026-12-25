@@ -30,6 +30,21 @@ async function open(page: Page) {
 const saved = (page: Page): Promise<Layout> =>
   page.evaluate(key => JSON.parse(localStorage.getItem(key)!), STORAGE_KEY);
 
+/** Another layout is about to take the place of an unsaved one: let it go. */
+const dropChanges = (page: Page) => page.getByRole("dialog",{name:/^Save (changes|this layout)/}).getByRole("button",{name:"Don't save"}).click();
+
+/** Save the layout under this name, start a new one and open the saved one again. between: what holds while the page is empty. */
+async function saveAndReopen(page: Page, name: string, between: () => Promise<unknown>) {
+  await page.getByLabel("Layout name").fill(name);
+  await page.keyboard.press("Enter");
+  await button(page,"Save layout").click();
+  await expect(page.getByText("Layout saved")).toBeVisible();
+  await button(page,"New layout").click();
+  await between();
+  await button(page,"Open layout").click();
+  await page.getByRole("dialog",{name:"Your tracks"}).getByRole("button",{name,exact:true}).click();
+}
+
 async function onPlan(page: Page, x: number, y: number) {
   const box = (await page.getByTestId("studio-plan").boundingBox())!;
   return {x:Math.round(box.x + x*box.width), y:Math.round(box.y + y*box.height)};
@@ -116,12 +131,7 @@ test("spiral, direction, width, banking and linked elevation survive a reload an
   await button(page,"3D").click();
   await expect(page.getByTestId("studio-preview").locator("canvas")).toBeVisible();
   await button(page,"2D").click();
-  const download = page.waitForEvent("download");
-  await button(page,"Save layout").click();
-  const file = await download;
-  await button(page,"New layout").click();
-  await expect(page.getByTestId("studio-point")).toHaveCount(0);
-  await page.getByTestId("studio-file").setInputFiles(await file.path());
+  await saveAndReopen(page,"Goldcrest",()=>expect(page.getByTestId("studio-point")).toHaveCount(0));
   await expect(page.getByTestId("studio-point")).toHaveCount(4);
   expect(await saved(page)).toEqual(plan);
 });
@@ -304,7 +314,7 @@ test("Cut divides the road, Delete leaves a gap that blocks the export, and Merg
   await expect(sections).toHaveCount(2);
   await expect(gap).toHaveCount(1);
   expect((await saved(page)).nodes.map(p=>[p.x,!!p.gap])).toEqual(parts.nodes.map((p,i)=>[p.x,i===1]));
-  await expect(button(page,"Export")).toBeDisabled();
+  await expect(button(page,"Export & install")).toBeDisabled();
   await expect(page.getByTestId("studio-elevation-gap")).toBeVisible();
   await page.reload();
   await expect(gap).toHaveCount(1);
@@ -312,7 +322,7 @@ test("Cut divides the road, Delete leaves a gap that blocks the export, and Merg
   await page.keyboard.press("j");
   await expect(gap).toHaveCount(0);
   await expect(sections).toHaveCount(3);
-  await expect(button(page,"Export")).toBeEnabled();
+  await expect(button(page,"Export & install")).toBeEnabled();
   // Merging twice more leaves the one section that was drawn.
   await page.keyboard.press("j");
   await page.keyboard.press("j");
@@ -646,7 +656,7 @@ test("shoulder, kerb and barrier belong to one side of a section, and the should
   await button(page,"3D").click();
   // The 3D view builds the same edges without any design.
   await expect.poll(()=>page.getByTestId("studio-preview").locator("canvas").getAttribute("data-verges"),{timeout:15000}).not.toBeNull();
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   await button(page,/Assetto Corsa/).click();
   await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
   const archive = page.waitForEvent("download");
@@ -813,11 +823,10 @@ test("Ctrl+S includes a name still being typed, and Ctrl+Z works from a focused 
   await open(page);
   const title = page.getByLabel("Layout name");
   await title.fill("Ridge Run");
-  const download = page.waitForEvent("download",{timeout:3000});
   await title.press("Control+s");
-  const copy = await download;
-  expect(copy.suggestedFilename()).toBe("Ridge Run.m2l.json");
+  await expect(page.getByText("Layout saved")).toBeVisible();
   expect((await saved(page)).name).toBe("Ridge Run");
+  expect((await (await page.request.get("/api/studio/layouts")).json()).saved).toMatchObject([{name:"Ridge Run"}]);
   await button(page,/Try an example/).click();
   await page.getByRole("tab",{name:"Design",exact:true}).click();
   const width = page.getByLabel("Adjust terrain width");
@@ -1145,16 +1154,12 @@ test("Design builds real terrain offline, remembers the recipe and leaves the la
   await design.click();
   await expect(canvas).toHaveAttribute("data-terrain","ready");
   await expect(width).toHaveValue("85");
-  const download=page.waitForEvent("download");
-  await button(page,"Save layout").click();
-  const file=await download;
-  await button(page,"New layout").click();
-  await expect(layout).toHaveAttribute("aria-selected","true");
-  await expect(canvas).toBeHidden();
-  await page.getByTestId("studio-file").setInputFiles(await file.path());
-  // Reading the local file and committing it to the draft both finish after the input event.
-  await expect.poll(()=>saved(page)).toEqual(moved);
   await page.context().setOffline(false);
+  await saveAndReopen(page,"Ridges",async()=>{
+    await expect(layout).toHaveAttribute("aria-selected","true");
+    await expect(canvas).toBeHidden();
+  });
+  await expect.poll(()=>saved(page)).toEqual({...moved,name:"Ridges"});
   await page.reload();
   await design.click();
   await expect(canvas).toHaveAttribute("data-terrain","ready");
@@ -1497,13 +1502,9 @@ test("Fast Design survives reopening a route with default terrain and the last d
   await expect(canvas).toHaveAttribute("data-instances",/^[1-9]\d+$/);
   const chosen=await saved(page);
   expect(chosen.fastDesign).toEqual({...original.fastDesign,density:200});
-  const download=page.waitForEvent("download");
-  await button(page,"Save layout").click();
-  const file=await download;
-  await button(page,"New layout").click();
-  await page.getByTestId("studio-file").setInputFiles(await file.path());
+  await saveAndReopen(page,"Alpine pass",()=>expect(page.getByTestId("studio-point")).toHaveCount(0));
   await expect(canvas).toHaveAttribute("data-design","alpine");
-  expect(await saved(page)).toEqual(chosen);
+  expect(await saved(page)).toEqual({...chosen,name:"Alpine pass"});
   await page.reload();
   await expect(canvas).toHaveAttribute("data-design","alpine");
   await design.click();
@@ -1647,7 +1648,7 @@ for (const generate of [false,true]) test(
   async ({page})=>{
   test.slow();
   await open(page);
-  await expect(button(page,"Export")).toBeDisabled();
+  await expect(button(page,"Export & install")).toBeDisabled();
   await button(page,/Try an example/).click();
   await page.context().setOffline(true);
   await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
@@ -1660,7 +1661,7 @@ for (const generate of [false,true]) test(
   const canvas=page.getByTestId("studio-preview").locator("canvas");
   await expect(canvas).toHaveAttribute("data-terrain","ready");
   const instances=Number(await canvas.getAttribute("data-instances"));
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   await button(page,/Blender/).click();
   const glb=page.waitForEvent("download");
   await button(page,"Download GLB").click();
@@ -1692,7 +1693,7 @@ for (const generate of [false,true]) test(
   expect(new Set(placements.map((n:{mesh:number})=>n.mesh)).size).toBeLessThan(placements.length);
   expect(json.images.length).toBeGreaterThan(2);
   expect(json.materials.some((m:{alphaMode:string})=>m.alphaMode==="MASK")).toBe(true);
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   await button(page,/Assetto Corsa/).click();
   const toggle=page.getByRole("switch",{name:"Install directly in Assetto Corsa"});
   await toggle.click();
@@ -1752,7 +1753,7 @@ test("Grand Prix exports its own pit, gantries and racing asphalt offline",async
   const canvas=page.getByTestId("studio-preview").locator("canvas");
   await expect(canvas).toHaveAttribute("data-design","grandprix");
   await expect(canvas).toHaveAttribute("data-terrain","ready");
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   await button(page,/Blender/).click();
   const glb=page.waitForEvent("download");
   await button(page,"Download GLB").click();
@@ -1774,8 +1775,9 @@ test("install a Studio route directly into AC, keeping the previous track on a s
   const error="Texture compression ran out of resources.";
   for (const name of ["m2l_studio_studio_ridge","m2l_studio_studio_ridge_2"]) {
     if (name.endsWith("_2")) await page.route("**/api/studio/textures",route=>route.fulfill({status:500,json:{error}}));
-    await button(page,"Export").click();
+    await button(page,"Export & install").click();
     await expect(page.getByRole("switch",{name:"Install directly in Assetto Corsa"})).toBeChecked();
+    if (name.endsWith("_2")) await button(page,"Add as new track").click();
     const response=page.waitForResponse("**/api/studio/install");
     await button(page,"Install track").click();
     // The browser may already have dropped the answer beside such a large request, so its name is read from the disk below.
@@ -1802,7 +1804,7 @@ test("a running game blocks installation and keeps the finished Studio ZIP avail
   await open(page);
   await click(page,.25,.5);
   await click(page,.75,.5);
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   await button(page,"Install track").click();
   const error=page.getByTestId("toast-studio-export");
   await expect(error).toContainText(/close Assetto Corsa/i);
@@ -1821,7 +1823,7 @@ test("an unavailable AC folder leaves both Studio downloads available",async ({p
   await open(page);
   await click(page,.3,.5);
   await click(page,.7,.5);
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   const toggle=page.getByRole("switch",{name:"Install directly in Assetto Corsa"});
   await expect(toggle).not.toBeChecked();
   await expect(toggle).toBeDisabled();
@@ -1834,10 +1836,10 @@ test("cancel a Studio export without losing the layout or installing any files",
   await open(page);
   await button(page,/Try an example/).click();
   const before=await saved(page);
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   await button(page,"Install track").click();
   await page.getByTestId("toast-studio-export").getByRole("button",{name:"Cancel"}).click();
-  await expect(button(page,"Export")).toBeEnabled();
+  await expect(button(page,"Export & install")).toBeEnabled();
   expect(await saved(page)).toEqual(before);
   const {tracks}=await (await page.request.get("/api/tracks")).json();
   expect(tracks.some((track:{studio?:boolean})=>track.studio)).toBe(false);
@@ -1873,6 +1875,7 @@ test("a road that crosses itself becomes a bridge or a tunnel with the height th
   await expect(runs.locator("output")).toHaveText("9.0 m");
   await expect(button(page,"1 problem")).toHaveCount(0);
   await load(9);
+  await dropChanges(page);
   await button(page,"1 problem").click();
   await button(page,/Make bridge/).click();
   await expect(page.getByTestId("studio-bridge")).toHaveCount(1);
@@ -2041,6 +2044,7 @@ test("generate a track offline, preview without changing the draft and undo a re
   expect(await saved(page)).toEqual(circuit);
   await button(page,"Generate layout").click();
   await button(page,"Replace track").click();
+  await dropChanges(page);
   const route=await saved(page);
   expect(route.closed).toBe(false);
   expect(route.levels).toEqual([]);
@@ -2137,7 +2141,7 @@ test("Fast Design opens without a layout and carries the chosen design into the 
   await expect(fast).toBeEnabled();
   await fast.click();
   await expect(fast).toHaveAttribute("aria-selected","true");
-  await expect(button(page,"Export")).toBeDisabled();
+  await expect(button(page,"Export & install")).toBeDisabled();
   await button(page,"Choose design").click();
   await button(page,"Grand Prix").click();
   const draft=await saved(page);
@@ -2204,6 +2208,7 @@ test("generator varies corners automatically, allows fixing them and creates rea
   await button(page,"Generate layout").click();
   await crossing.selectOption("bridge");
   await button(page,"Replace track").click();
+  await dropChanges(page);
   expect((await saved(page)).nodes.some(p=>p.structure==="bridge")).toBe(true);
 });
 
@@ -2401,7 +2406,7 @@ test("lanes and their width replace the width of the road, and the export has th
   await road.getByLabel("Lanes",{exact:true}).fill("4");
   await road.getByLabel("Lanes",{exact:true}).press("Enter");
   expect(await saved(page)).toMatchObject({width:16,paving:{lanes:4}});
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   await button(page,/Assetto Corsa/).click();
   await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
   const archive=page.waitForEvent("download");
@@ -2655,12 +2660,14 @@ test("an object under the road is hidden and comes back, and one without its mod
   const plan = await saved(page), [row] = plan.objects!.rows;
   const load = (layout: Layout) => page.getByTestId("studio-file").setInputFiles({name:"objects.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(layout))});
   await load({...plan,nodes:plan.nodes.map(n=>({...n,y:row[3]}))});
+  await dropChanges(page);
   await page.getByRole("tab",{name:"Design",exact:true}).click();
   await placedObjects(page,0);
   await expect(group).toContainText("1 object, 1 hidden");
   await button(page,"Undo").click();
   await placedObjects(page,1);
   await load({...plan,objects:{models:[{id:"f".repeat(64),name:"Old barn"}],rows:[row]}});
+  await dropChanges(page);
   await page.getByRole("tab",{name:"Design",exact:true}).click();
   await placedObjects(page,1);
   await expect(page.getByText("Missing from your object library")).toBeVisible();
@@ -2676,7 +2683,7 @@ test("the exports hold the author's objects once each with every place, and wall
   await placedObjects(page,3);
   const plan = await saved(page);
   const get = async (kind: RegExp,label: string) => {
-    await button(page,"Export").click();
+    await button(page,"Export & install").click();
     await button(page,kind).click();
     if (label==="Download ZIP") await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
     const download = page.waitForEvent("download");
@@ -2700,7 +2707,8 @@ test("the exports hold the author's objects once each with every place, and wall
   // A model that the library no longer has is named instead of being left out.
   await page.getByTestId("studio-file").setInputFiles({name:"gone.m2l.json",mimeType:"application/json",
     buffer:Buffer.from(JSON.stringify({...plan,objects:{...plan.objects,models:[{id:"e".repeat(64),name:"Old barn"}]}}))});
-  await button(page,"Export").click();
+  await dropChanges(page);
+  await button(page,"Export & install").click();
   await button(page,/Blender/).click();
   await button(page,"Download GLB").click();
   await expect(page.getByText(/no longer has Old barn/)).toBeVisible();
@@ -2768,7 +2776,7 @@ test("a painted texture that is gone and was erased again does not stop the AC e
     nodes:[node(1,0),node(2,260)],looks:{gate:"none",pit:"none"},ground:[{...at,texture:"a".repeat(64)},{...at,texture:null,size:40}]})]);
   await page.goto("/");
   await page.getByTestId("nav-studio").click();
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   await button(page,/Assetto Corsa/).click();
   await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
   const download=page.waitForEvent("download",{timeout:40000});
@@ -2918,7 +2926,7 @@ for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",d
     await button(page,"Redo").click();
     // What is on the track stays at hand.
     await expect(button(textures,"Natural meadow")).toBeVisible();
-    await button(page,"Export").click();
+    await button(page,"Export & install").click();
     await button(page,/Assetto Corsa/).click();
     await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
     const download=page.waitForEvent("download",{timeout:50000});

@@ -130,6 +130,17 @@ test("a project round trips through a file and rejects malformed geometry before
   }
 });
 
+test("a new name for every step adds none, and a gesture goes on under it", () => {
+  const first = {...blank(),name:"Hill"}, wider = {...first,width:12}, each = (plan:Layout) => ({...plan,name:"Hill (2)"});
+  let h = edit(edit(history(first),{commit:wider}),{each});
+  expect([h.past.length,h.future.length,h.draft===h.saved,h.saved.name,h.saved.width]).toEqual([1,0,true,"Hill (2)",12]);
+  h = edit(h,"undo");
+  expect([h.saved.name,h.saved.width]).toEqual(["Hill (2)",first.width]);
+  expect(edit(h,"redo").saved.name).toBe("Hill (2)");
+  expect(edit(edit(history(first),{preview:wider}),{each}).draft).toMatchObject({name:"Hill (2)",width:12});
+  expect(edit(edit(history(first),{preview:{...first,name:"Hil"}}),{each}).draft.name).toBe("Hil");
+});
+
 test("a drag is one undo step, cancelled previews and new edits leave no stale redo", () => {
   const start = add(blank(), [stroke[0],stroke[50]]), middle = movePoint(start, 1, stroke[80]), final = movePoint(start, 1, stroke[100]);
   let h: Timeline = history(start);

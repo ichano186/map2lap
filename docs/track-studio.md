@@ -12,9 +12,26 @@ local draft under `map2lap.studio.layout.v1`. Cancel restores the last commit. U
 moving through history. Opening another file or starting a new layout supersedes a pending track open and can also
 be undone in the current session. Only the current draft survives a page reload.
 
+**Save layout** keeps the drawing in Map2Lap, in the user's `library/layouts/` (`src/app/layoutlibrary.py`): the layout file and a card with
+name, length and outline for the list. `files/kept.ts` knows which saved layout each step of the history belongs to and whether it
+holds that drawing. So a second Save replaces the first, also after Undo went back past New. `guard` in `files/useFiles.ts` asks
+before New, Open, My tracks or the generator replaces unsaved work. Whatever replaces the drawing passes through it. A file, an installed track or
+the example can be had again and counts as unsaved only after an edit. **Open layout** shows one list
+(`shelve`) with a tab each for Studio, Map2Lap and Songs: each saved drawing, and each installed route or circuit that has none. Songs are only
+listed, since Studio cannot read their KN5 yet. Export can also write the drawing as a layout file.
+
+**Export & install** gives a drawing its place in Assetto Corsa. The next export of the same drawing replaces that track unless the author adds a
+new one, which then gets a saved layout of its own. `studioinstall.replaceable` keeps tracks that Studio did not make, and those with
+Editor changes or recorded lines. An opened track is never replaced by a drawing that takes its landscape from it. Installing saves the drawing
+as well. So **My tracks** can open the saved drawing of a track, which is as new as the installed one or newer.
+
+A track whose name is taken gets a number, "Ridge (2)" (`studioinstall._called`). The drawing takes that name in all steps of its history
+(`Kept.retitle`), so the name field, the list and the game agree. An installed drawing opens under the name of its track for the same reason.
+
 `project.MAX_FILE` and `studioinstall.MAX_PROJECT` allow 256 MiB for one layout, including shaped land and painted paths.
 AC export checks the UTF-8 byte count before building the scenery. Browser storage has its own smaller quota. If the
-draft no longer fits, **Save layout** writes the full drawing to a file.
+draft no longer fits, **Save layout** still keeps the full drawing in Map2Lap. The older draft that a reload then brings back
+is unbound from the saved layout, so saving it cannot replace the newer one.
 
 ## Generated layouts
 
@@ -50,7 +67,7 @@ The 3D view has the camera control of the Editor. `studioCamera.ts` runs the Edi
 the place under the pointer, a right drag carries the ground along, the wheel zooms to the pointer and WASD flies. Change a control
 there, for both. In the plan `useCameraKeys.ts` pans with WASD along its axes. Camera movement leaves history unchanged.
 
-Save downloads the same JSON recipe as a `.m2l.json` file. The draft belongs to this browser and origin.
+The draft belongs to this browser and origin. Saved layouts belong to the Map2Lap folder.
 On the first Studio visit after a page load, `offline.ts` loads the models, textures and ground picture index
 from the local Map2Lap app. The release includes the files referenced by the built page for all three.
 The browser joins parts of at most 64 MiB in manifest order, keeps the index and shares the model and texture

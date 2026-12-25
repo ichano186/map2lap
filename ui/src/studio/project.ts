@@ -181,7 +181,8 @@ export function decode(text: string) {
 }
 
 export interface Timeline {past: Layout[]; saved: Layout; draft: Layout; future: Layout[]}
-export type Change = {preview: Layout} | {commit: Layout} | "undo" | "redo" | "cancel";
+/** each: every step becomes what it returns, which is no step of its own. */
+export type Change = {preview: Layout} | {commit: Layout} | {each: (plan: Layout) => Layout} | "undo" | "redo" | "cancel";
 export const history = (plan: Layout): Timeline => ({saved:plan, draft:plan, past:[], future:[]});
 
 /** Only a completed gesture changes the autosaved project. Nodes outside an edit are shared across undo steps. Pure. */
@@ -194,6 +195,12 @@ export function edit(h: Timeline, action: Change): Timeline {
   }
   if (typeof action === "string") return {...h, draft:h.saved};
   if ("preview" in action) return {...h, draft:action.preview};
+  if ("each" in action) {
+    const saved = action.each(h.saved);
+    // A gesture in progress goes on with the new name, unless it is the name that is being typed.
+    const draft = h.draft===h.saved ? saved : h.draft.name===h.saved.name ? {...h.draft,name:saved.name} : h.draft;
+    return {past:h.past.map(action.each), saved, draft, future:h.future.map(action.each)};
+  }
   if (action.commit === h.saved) return {...h, draft:h.saved};
   // Keep the most recent 100 complete edits, independent of how many pointer events each one produced.
   return {...history(action.commit), past:[...h.past, h.saved].slice(-100)};

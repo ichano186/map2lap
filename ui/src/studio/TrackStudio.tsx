@@ -4,6 +4,7 @@ import type {Controls} from "../editor/scene/controls";
 import {BrushSettings, DockTabs, inUse} from "./BrushSettings";
 import type {Installation} from "./ExportDialog";
 import {ElevationView} from "./ElevationView";
+import {SaveDialog} from "./files/SaveDialog";
 import {heightText} from "./heightMap";
 import {LayoutBar} from "./LayoutBar";
 import {ObjectLibrary} from "./objects/ObjectControls";
@@ -20,7 +21,7 @@ import styles from "./TrackStudio.module.css";
 export default function TrackStudio({active,panel,controls,open,...installation}:
   {active:boolean; panel:HTMLDivElement; controls:Controls; open:{name:string}|null} & Installation) {
   const model = useStudio(active,controls);
-  const openTrack = useEffectEvent((name:string)=>void model.openTrack(name));
+  const openTrack = useEffectEvent((name:string)=>model.openTrack(name));
   useEffect(()=>{ if (open) openTrack(open.name); },[open]);
   const host = useRef<HTMLDivElement>(null);
   const {width} = useSize(host);
@@ -42,6 +43,7 @@ export default function TrackStudio({active,panel,controls,open,...installation}
   if (!width) return <div ref={host} className={styles.shell}/>;
   return <div ref={host} className={styles.shell}>
     {createPortal(<StudioPanel model={model} {...installation}/>,panel)}
+    <SaveDialog model={model}/>
     <div className={styles.work}>
       <div className={styles.stage}>
         <PlanView model={model}/>

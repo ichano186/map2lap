@@ -1,4 +1,4 @@
-"""Install a browser-built Studio ZIP as one new track, never over an existing directory."""
+"""Install a browser-built Studio ZIP as a new track, or in place of the one that Studio installed from the same drawing."""
 import json
 import math
 import os
@@ -26,6 +26,8 @@ WORK = re.compile(r"\.studio-map2lap-([0-9]+)-[a-z0-9_]{8}")
 # The most grid places of a drawn track: SLOTS in ui/src/studio/startPit.ts.
 SLOTS = 32
 ROOT = re.compile(r"content/tracks/(m2l_studio_[a-z0-9_]{1,48})/(.+)")
+NAME = re.compile(r"m2l_studio_[a-z0-9_]+")
+NUMBERED = re.compile(r"(.+) \((\d+)\)")     # (what _called makes)
 FILES = {"data/map2lap.json", "data/studio.m2l.json", "data/map2lap_route.txt", "data/surfaces.ini",
          "data/map.ini", "map.png", "ui/outline.png", "ui/preview.png", "ui/ui_track.json"}
 SCENERY = {"extension/ext_config.ini", "extension/map2lap_studio.lua", "extension/map2lap_studio.json",
@@ -384,8 +386,47 @@ def _check_traffic(path):
     return count
 
 
-def _finish(ac, stage, layout, source, original=None):
-    """Resolve the free name after validation, including the matching KN5 filename and display title. original: the folder of the opened track."""
+def replaceable(ac, name):
+    """Whether a new version may take the place of the installed track name: Studio made it, and nobody edited it or recorded a line on it since."""
+    if not isinstance(name, str) or not NAME.fullmatch(name):
+        return False
+    root = Path(ac, "content/tracks", name)
+    info = mytracks.load(root) if root.is_dir() else None
+    if not info or not info.get("studio") or info.get("edits") or any(p.is_file() for folder in studioconvert.EDITED for p in (root / folder).rglob("*")):
+        return False
+    from app import draftstore, trackedits, tracknative, trackview
+    try:
+        return not trackedits.changes(ac, name)
+    except tracknative.Stale:
+        # The painted ground of an opened track comes without its record (studioconvert.RECIPE). The Editor refuses such a track, so only a
+        # draft of an earlier one can hold work.
+        return not draftstore.active(trackedits.path_of(name)).is_file()
+    except (trackview.NotOurs, trackview.Unreadable, OSError, ValueError):
+        return False        # (a damaged one: whether it holds work of the Editor is not known)
+
+
+def _called(ac, source, title, replace=None):
+    """The folder of a track and its name in the game, which has the number of the folder. source: the folder in the ZIP, made from title, the
+    name of the drawing. replace: the folder whose place it takes, None for a free one."""
+    base, name = source, replace
+    if replace is None:
+        numbered = NUMBERED.fullmatch(title)
+        # A copy of "Ridge (2)" is "Ridge (3)", not "Ridge (2) (2)".
+        if numbered and source.endswith("_"+numbered[2]) and Path(ac, "content/tracks", source).exists():
+            base, title = source.removesuffix("_"+numbered[2]), numbered[1]
+            name = mytracks.free_name(ac, base, after=source)
+        else:
+            name = mytracks.free_name(ac, source)
+    number = name.removeprefix(base+"_")
+    return name, title + (f" ({number})" if number.isdecimal() else "")
+
+
+def _finish(ac, stage, layout, source, original=None, replace=None):
+    """Resolve the name after validation, including the matching KN5 filename and display title. original: the folder of the opened track.
+    replace: the folder whose place the track takes, None for a free one."""
+    # The drawing of an opened track takes its landscape from there again at the next export.
+    if replace is not None and (layout.get("source") == replace or not replaceable(ac, replace)):
+        raise ValueError("The installed track was changed since or is gone. Add this one as a new track.")
     own = kn5.scan(original / (original.name+".kn5")) if original else None
     known = {}
     for mesh in own["meshes"] if own else ():
@@ -412,10 +453,8 @@ def _finish(ac, stage, layout, source, original=None):
     elif points.keys() != own["points"].keys():
         # The road begins or ends elsewhere now. A start that stayed still has all slots of the track.
         _check_grid(points, lap, slots, most=max(SLOTS, sum(key.startswith("AC_START_") for key in own["points"])))
-    name = mytracks.free_name(ac, source)
-    title = layout["name"].strip() or "Untitled track"
+    name, title = _called(ac, source, layout["name"].strip() or "Untitled track", replace)
     if name != source:
-        title += f" ({name[len(source)+1:]})"
         (stage / (source+".kn5")).rename(stage / (name+".kn5"))
     ui.update(name=title, author="Map2Lap", run="free" if lap else "point-to-point", pitboxes=str(slots))
     (stage / "ui/ui_track.json").write_text(json.dumps(ui, ensure_ascii=False), encoding="utf-8")
@@ -440,8 +479,9 @@ def tidy(ac):
             shutil.rmtree(work, ignore_errors=True)
 
 
-def install(ac, stream, length, may_install=lambda: None):
-    """Read exactly one bounded ZIP from stream. The caller serialises AC launches, builds and saves."""
+def install(ac, stream, length, may_install=lambda: None, replace=None):
+    """Read exactly one bounded ZIP from stream. The caller serialises AC launches, builds and saves. replace: the folder of the installed
+    track whose place it takes (replaceable), None for a new track."""
     if not settings.is_ac(ac):
         raise ValueError("Set the Assetto Corsa folder in Settings first.")
     if not 0 < length <= MAX_UPLOAD:
@@ -462,12 +502,17 @@ def install(ac, stream, length, may_install=lambda: None):
             with zipfile.ZipFile(temp) as archive:
                 project = _project(archive)
                 parts = _converted(archive, stage, project, ac) if "source" in project else (_unpack(archive, stage, project),)
-            result = _finish(ac, stage, project, *parts)
+            result = _finish(ac, stage, project, *parts, replace=replace)
         except (zipfile.BadZipFile, zlib.error, struct.error, IndexError, KeyError, TypeError, AssertionError,
                 OverflowError, RecursionError, RuntimeError) as exc:
             raise ValueError("Invalid Studio archive. Export the track again.") from exc
         may_install()
         destination = tracks / result["name"]
+        if replace is not None:
+            from app import ailanejobs, trackcopy
+            with ailanejobs.changing(destination / (destination.name+".kn5")):
+                trackcopy._replace(str(stage), str(destination))
+            return result
         if destination.exists():
             raise ValueError("Another track has taken this name. Export again.")
         stage.rename(destination)

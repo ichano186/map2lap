@@ -53,7 +53,7 @@ from track import songpresets  # noqa: E402
 from app import garage, garagebench, garagebodydecals, garagesidewall, musicsource, musictrack, multiplayer, official, racecarassets, raceview, sitefeed  # noqa: E402
 from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh, studioinstall, studiotextures, trackfiles  # noqa: E402
 from server_editor import EditorHandlers, IMAGE_TYPES  # noqa: E402
-from server_library import LibraryHandlers, MATERIAL_UPLOADS  # noqa: E402
+from server_library import LAYOUT, LibraryHandlers, MATERIAL_UPLOADS  # noqa: E402
 from server_roadtools import RoadToolHandlers  # noqa: E402
 from track import ailinestate, dnfparking, fastlane, kn5, obj_to_kn5, route_race  # noqa: E402
 
@@ -1846,7 +1846,7 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             return self._send(500, {"error": "Could not store the pictures of this track. Check the free space."})
 
     def _install_studio(self):
-        """One local upload. Serialize publishing with game launches and track saves."""
+        """One local upload. Serialize publishing with game launches and track saves. ?replace=: the installed track whose place it takes."""
         if not self._own_page("application/zip"):
             return self._send(403, {"error": "Only Map2Lap can install a Studio track."})
         length = self.headers.get("Content-Length", "")
@@ -1867,7 +1867,11 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                 if official_state["state"] == "downloading" or not trackcopy._making.acquire(blocking=False):
                     return self._send(409, {"error": "A track is already being saved."})
             try:
-                result = studioinstall.install(settings.ac_path(), self.rfile, int(length), check_game)
+                replace = parse_qs(urlsplit(self.path).query).get("replace", [None])[0]
+                result = studioinstall.install(settings.ac_path(), self.rfile, int(length), check_game, replace=replace)
+                if replace is not None:     # (what the Editor remembers of the road before)
+                    trackedits.clear(result["name"])
+                    tracknative.forget(result["name"])
                 return self._send(200, result)
             finally:
                 trackcopy._making.release()
@@ -2256,6 +2260,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
         url = urlsplit(self.path)
         if studio := STUDIO_TRACK_PATH.fullmatch(url.path):
             return self._studio_track(studio[1], studio[2], url.query)
+        if saved := LAYOUT.fullmatch(self.path):
+            return self._layouts(*saved.groups())
         if self.path == "/api/multiplayer/live":
             return self._live_stream()
         if self.path in ("/api/feedback", "/api/feedback?open=1"):
@@ -2461,10 +2467,12 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             self._send(400, {"error": str(error)})
 
     def do_POST(self):
-        if self.path == "/api/studio/install":
+        if urlsplit(self.path).path == "/api/studio/install":
             return self._install_studio()
         if self.path == "/api/studio/textures":
             return self._studio_textures()
+        if saved := LAYOUT.fullmatch(self.path):
+            return self._layouts(*saved.groups())
         if self.path in ("/api/garage/preview", "/api/garage/export", "/api/garage/delete", "/api/garage/sidewall",
                          "/api/garage/decal", "/api/garage/caps", "/api/garage/bench", "/api/garage/bench/start", "/api/garage/bench/cancel"):
             if not self._own_page():

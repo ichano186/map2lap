@@ -1,4 +1,4 @@
-import {useRef, type ReactNode} from "react";
+import {type ReactNode} from "react";
 import {Seg} from "../components/Seg";
 import {add, applyCurve, blank, closable, next as nextPoint, reverse, setClosed, type Layout} from "./layout";
 import {setLevel} from "./profile";
@@ -6,6 +6,7 @@ import {Icon} from "./StudioIcons";
 import {NumberBox, Slider} from "./StudioFields";
 import {BaseGround, Cliffs} from "./BaseGround";
 import {LandscapePicker} from "./LandscapePicker";
+import {OpenDialog} from "./files/OpenDialog";
 import {ExportDialog, type Installation} from "./ExportDialog";
 import {TrackGenerator} from "./TrackGenerator";
 import {DesignPicker} from "./DesignPicker";
@@ -297,24 +298,17 @@ function example() {
 }
 
 export function StudioPanel({model,...installation}: {model:Studio} & Installation) {
-  const file = useRef<HTMLInputElement>(null);
-  const {plan, change, replace, workspace} = model;
+  const {plan, change, begins, workspace} = model;
   return <div className={styles.panel} data-studio-controls="">
     <div className={styles.row}>
       <input type="text" aria-label="Layout name" placeholder="Layout name" maxLength={120} value={plan.name}
         onChange={e => change({...plan,name:e.target.value},true)}
         onBlur={() => change(plan)} onKeyDown={e => {if (e.key==="Enter") e.currentTarget.blur();}}/>
-      <button className={styles.icon} aria-label="New layout" title="New layout" onClick={() => replace(blank())}><Icon name="new"/></button>
-      <button className={styles.icon} aria-label="Open layout" title="Open layout" onClick={() => file.current?.click()}><Icon name="open"/></button>
-      <button className={styles.icon} aria-label="Save layout" title="Save layout file (Ctrl+S)" onClick={model.save}><Icon name="save"/></button>
-      <input type="file" ref={file} data-testid="studio-file" hidden accept=".json,application/json"
-        onChange={event => {
-          const chosen = event.currentTarget.files?.[0];
-          event.currentTarget.value = "";
-          if (chosen) void model.open(chosen);
-        }}/>
-      <ExportDialog model={model} {...installation}/>
+      <button className={styles.icon} aria-label="New layout" title="New layout" onClick={() => begins(blank())}><Icon name="new"/></button>
+      <OpenDialog model={model}/>
+      <button className={styles.icon} aria-label="Save layout" title="Save your drawing (Ctrl+S). Export & install puts it into Assetto Corsa" onClick={model.save}><Icon name="save"/></button>
     </div>
+    <ExportDialog model={model} {...installation}/>
     <div className={styles.row}>
       <Seg choices={workspaces} value={workspace} className={styles.steps}
         tabs={{label:"Track Studio tools",buttonPrefix:"studio-tab-",panelPrefix:"studio-tools-"}}
@@ -328,7 +322,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <TrackGroup model={model}/>
     <StartGroup model={model}/>
     <Tools model={model}/>
-    {!plan.nodes.length && <button type="button" className={styles.example} onClick={() => replace(example())}>
+    {!plan.nodes.length && <button type="button" className={styles.example} onClick={() => begins(example())}>
       <svg viewBox="0 0 75 50" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" aria-hidden="true">
         <path d="M12 43H56 Q73 42 61 27 Q56 22 67 15 Q76 6 50 5 C42 5 38 24 29 18 Q13 8 6 26 Q1 43 12 43Z" /></svg>
       <span><b>Try an example</b>Summit loop · Circuit</span><Icon name="right" />
