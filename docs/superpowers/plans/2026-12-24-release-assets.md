@@ -2,6 +2,10 @@
 
 > **For agentic workers:** Work task by task. Steps use checkbox (`- [ ]`) syntax for tracking. Nothing is built before the user approves.
 
+> **State, 25 December 2026:** Tasks 1 to 9 are built and tried on Windows and Linux; of Task 10 the publishing is open. Where the plan differs,
+> the design and [docs/release.md](../../release.md) hold: groups that load after the start (`later` per file) replace the prefix list, and
+> Map2Lap starts with 65 MB instead of all assets but Track Studio's.
+
 **Goal:** From 0.8.3 on a release archive holds only code. Map2Lap fetches the missing and changed assets out of packs on GitHub. 0.8.2 gets there
 with its own **Install** button.
 

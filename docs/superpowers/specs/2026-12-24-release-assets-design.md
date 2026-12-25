@@ -12,6 +12,8 @@ updater cannot be changed any more.
 - The release archive holds the code. The assets lie in packs, and Map2Lap fetches single files out of them.
 - Each release with new assets adds one pack that holds only the new and changed files. Older packs stay as they are.
 - 0.8.3 is the first such release and brings all new assets at once. There is no small release before it.
+- Map2Lap starts as soon as tracks from the map can be built. Song designs, the library and Track Studio follow in the background, and
+  whoever opens one of them earlier reads how far it is.
 
 ## Why now
 
@@ -29,7 +31,7 @@ downloads in four days, so the VPS is no place for the packs.
 - From 0.8.3 on, an update downloads everything while Map2Lap keeps running, then restarts for a few seconds.
 - An interrupted asset download goes on after the last finished file. No state leaves a half-installed version that starts.
 - 0.8.2 updates to 0.8.3 with its own **Install** button. Skipping versions works the same way.
-- The archive stays small enough for Overtake: about 99 MB for Windows, 138 MB for Linux.
+- The archive stays small enough for Overtake: 101 MB for Windows, 136 MB for Linux.
 
 ## Not part of this
 
@@ -44,11 +46,11 @@ All files hang on the normal GitHub release of the version that introduced them.
 
 | File | Holds | Size for 0.8.3 |
 |---|---|---|
-| `Map2Lap-0.8.3-win64.zip` | code, Python, `src/assets.json` | about 99 MB |
-| `Map2Lap-0.8.3-linux-x64.tar.gz` | the same for Linux | 138 MB |
+| `Map2Lap-0.8.3-win64.zip` | code, Python, `src/assets.json` | 101 MB |
+| `Map2Lap-0.8.3-linux-x64.tar.gz` | the same for Linux | 136 MB |
 | `assets.json` | the same list, to know the size before an update | under 1 MB |
-| `assets-1.pack` | the assets of 0.8.2 that are still in use (three were replaced since) | about 682 MB |
-| `assets-2.pack` | what is new or changed since 0.8.2, Studio included | about 658 MB |
+| `assets-1.pack` | the assets of 0.8.2 that are still in use (three were replaced since) | 680 MB |
+| `assets-2.pack` | what is new or changed since 0.8.2, Studio included | 651 MB |
 
 - The archive names stay, because 0.8.2 looks for exactly these. It ignores all other files of the release.
 - Windows and Linux share the packs. The 1,127 assets of 0.8.2 are identical in both archives.
@@ -59,12 +61,14 @@ All files hang on the normal GitHub release of the version that introduced them.
 ```json
 {"format": 1,
  "packs": {"1": {"url": "https://github.com/zabooz/map2lap/releases/download/v0.8.3/assets-1.pack", "size": 682000000}},
- "later": ["assets/studio/"],
+ "later": ["songs", "library", "studio"],
  "removed": ["assets/music/old.glb"],
- "files": {"assets/music/amalfi.glb": {"sha256": "…", "size": 44699300, "pack": 2, "at": 1024, "bytes": 25100200, "zip": true}}}
+ "files": {"assets/music/amalfi.glb": {"sha256": "…", "size": 44699300, "pack": 2, "at": 1024, "bytes": 25100200, "zip": true, "later": "songs"}}}
 ```
 
 - `at` and `bytes` are the place in the pack, `zip` says whether the piece is compressed with zlib. JPEG and WebP are stored as they are.
+- `later` of a file names the group that may follow after the start. A file without it is needed for the start: 162 files, 65 MB. Three builds
+  with only these gave the same number of meshes and vertices as with all assets.
 - `removed` names every path that an earlier release shipped and this one does not. It is empty for 0.8.3.
 - The file is committed with each release, one line per asset. It is the source for the next pack.
 - The archive is checked against GitHub's SHA-256 and contains the list. The list checks every asset, so the chain is complete.
@@ -95,8 +99,8 @@ update from 0.8.2 would work and the progress page would then hang.
    in memory; a slow disk needs longer. It runs once after each update, not at every start.
 2. **Fetch** the missing pieces into `assets-new/<sha256>`. Each is checked, then renamed to its final name, so every file found there
    is complete. A second run skips them.
-3. **Place.** Put what lies in `assets-new/` into `assets/`, delete the paths in `removed`, then write the hash of the list to
-   `src/assets.installed`. The mark needs every file except those under `later`, which may still be missing. An interruption repeats this
+3. **Place.** Put what lies in `assets-new/` into `assets/`, delete the paths in `removed`, then write the hash of the list and the complete groups to
+   `src/assets.installed`. The mark needs every file of the start and names the groups that are complete. An interruption repeats this
    step at the next start.
 
 `place` clears away only the pieces it used, since `assets-new/` can also hold the first part of the next update. When a new version has
@@ -122,16 +126,17 @@ brings the mark as an empty file, so unpacking a release by hand resets it too.
 
 1. **Check for updates** also reads the new `assets.json` and compares it. The question before the update names the size.
 2. The assets go to `assets-new/` first, then the archive to `update/`. Map2Lap keeps running and stays usable as in today's updates.
-   In this order a lost connection costs at most the archive (99 MB), which starts again from the beginning.
-3. `update/ready` is written only when both are complete and the list in the archive equals the one of the release. Then Map2Lap
+   In this order a lost connection costs at most the archive (about 100 MB), which starts again from the beginning.
+3. `update/ready` is written only when both are complete and the list in the archive equals the one of the release. A release published
+   without `assets.json` still installs; its assets then load after the restart, as after the update from 0.8.2. Then Map2Lap
    restarts, the start script installs the code, and the assets are placed before the server starts.
 
 `assets-new/` lies outside `update/`, because the start scripts delete that folder.
 
 ### Update from 0.8.2
 
-The old updater loads the archive (99 MB) and installs it. It replaces only the folders the archive contains, so `assets/` stays. Tested
-with the real 0.8.2 updater and its `start.sh`: all 1,127 files unchanged. Still to test: `Start Map2Lap.bat`, which works the same way by reading.
+The old updater loads the archive (about 100 MB) and installs it. It replaces only the folders the archive contains, so `assets/` stays. Tested
+with the real 0.8.2 updater and its `start.sh`: all 1,127 files unchanged. `tools/test_update.py` repeats this on Windows and Linux.
 
 The new code cannot start with the old assets: `assets/music/designs.json` is missing. So `src/server.py` calls the sync before its heavy
 imports. While it works, a small server on port 8800 shows a progress page:
@@ -141,14 +146,15 @@ imports. While it works, a small server on port 8800 shows a progress page:
 - It answers `/api/settings` with the new version. The open 0.8.2 tab polls that address, reloads and shows the progress. Without the
   answer it would report after 60 s that Map2Lap did not come back.
 - It opens the browser itself, unless Map2Lap was started with `--no-browser` as after an update. The server then opens no second tab.
-- 395 MB have to arrive before the start. Until then Map2Lap cannot be used. This happens once, in this update only.
+- Only the files for the start are missing there, well under 1 MB. The rest, 651 MB, follows while Map2Lap is in use.
 
-### Track Studio's files afterwards
+### The groups afterwards
 
-263 MB follow while Map2Lap is already in use.
+Song designs with their scenery (690 MB), the library (318 MB) and Track Studio (260 MB) follow while Map2Lap is already in use (`src/app/assetloader.py`).
 
-- The server fetches them in a thread and places each file when it is complete. A start looks which ones are missing. That is enough, because
-  their names contain their content, so a changed one has another name.
+- The server fetches them in a thread and puts each group into place when it is complete. A build never sees half a group.
+- What reads a group asks `assetsync.need(group)` first. While it is missing, that raises the message the page shows and moves the group to the front.
+  Track Studio waits and opens by itself.
 - There is one download at a time. **Install** stops this one after its current piece and then fetches all the new version needs. The
   finished pieces count.
 
@@ -164,7 +170,7 @@ installing. The step from 0.8.2 still runs with the old scripts, without this lo
 
 ### New installation
 
-The same page at the first start: 1,078 MB, then Track Studio's 263 MB in the background.
+The same page at the first start, for 65 MB. The groups (1,266 MB) follow in the background while the first track is already being built.
 
 ## When something fails
 
@@ -177,15 +183,15 @@ The same page at the first start: 1,078 MB, then Track Studio's 263 MB in the ba
 | Started twice | The second one opens the browser on the first and ends. |
 | Closed or crashed while placing files | The next start places the rest, then starts the server. |
 | A file is locked (virus scanner) | Short retries, then the message names the file. The server does not start with mixed assets. |
-| Track Studio's files not there yet | Everything else works. Track Studio shows how far the download is. |
+| A group is not there yet | Everything else works. The message says how far the download is. |
 | GitHub not reachable at a normal start | No effect: a start needs the network only when files are missing. |
 
 ## Track Studio's packs
 
-Today they are five files in `src/web`, cut every 64 MB, so one changed picture renews every part behind it. As part of `src/` they would also
+Until 0.8.2 they were files in `src/web`, cut every 64 MB, so one changed picture renews every part behind it. As part of `src/` they would also
 go into the archive.
 
-They move to `assets/studio/`, named by their content:
+They lie in `assets/studio/`, named by their content:
 
 | File | Holds | Packed |
 |---|---|---|
@@ -205,7 +211,8 @@ They move to `assets/studio/`, named by their content:
 - `offline.ts` already joins a pack from its parts; the list gets longer. The places of the pictures move out of the model
   catalogue into the index, otherwise a new picture would renew the catalogue too.
 - `workerKit.ts` puts the catalogue together again from these files and the texts.
-- The folder stays out of Git, like the packs today.
+- The folder stays out of Git, as the packs did.
+- All pictures are named by the hash of their file, so equal ones are stored once.
 
 ## Changes in the code
 
@@ -213,14 +220,15 @@ They move to `assets/studio/`, named by their content:
 |---|---|
 | `src/app/assetsync.py` | new: compare, fetch, place |
 | `src/app/startpage.py` | new: the progress page and its small server |
+| `src/app/assetloader.py` | new: the groups in the background |
 | `src/server.py` | the sync before the heavy imports, only when run as the program; the background download; `/studio/` from `assets/studio` |
 | `src/app/updater.py` | fetch the assets before `ready`; refuse an archive that contains `assets/` |
 | `Start Map2Lap.bat`, `start.sh` | a lock while an update is installed |
 | `src/app/version.py` | `latest()` also returns the place of `assets.json` |
 | `tools/make_assets.py` | new: writes the next pack and `src/assets.json`; `--first <0.8.2 zip>` splits packs 1 and 2 |
 | `tools/make_release.py` | no assets in the archives; stops when one contains `assets/` or when `src/assets.json` does not fit |
-| `tools/studio_scenery.py` | texts and version numbers apart from the catalogue |
-| `tools/test_update.py` | updates with packs from a local server; Linux directly, without `cmd` and WSL |
+| `ui/tools/studioPacks.ts` | new: cuts the catalogue into files, texts and version numbers apart |
+| `tools/test_update.py` | runs the real archives with their start scripts against a copy of GitHub, on Windows and Linux |
 | `.gitattributes`, `.gitignore` | `-text` for `assets/**` and `src/assets.json`; `assets-new/`, `assets/studio/`, `src/assets.installed` |
 | `ui/build.ts`, `ui/tools/studioWorker.ts`, `ui/src/studio/offline.ts`, `workerKit.ts` | Track Studio's files as above |
 | `ui/src/hooks/useRelease.ts` | the size in the question and the progress of both downloads |
@@ -256,7 +264,7 @@ A fault found in step 4 reaches no user. After step 5 a fault needs a 0.8.4, sin
 
 ## Open
 
-1. **Overtake.** The size is settled: 0.8.2 went through there with 799 MB (the user), the new Windows archive has about 99 MB. The description there
-   should say that the first start loads about 1.3 GB from GitHub.
-2. **Wording and look** of the progress page and of the question before an update. Proposed: no new buttons.
+1. **Overtake.** The size is settled: 0.8.2 went through there with 799 MB (the user), the new Windows archive has 101 MB. The description there
+   should say that Map2Lap loads about 1.3 GB from GitHub after the first start.
+2. **`TRACK_VERSION`** is still 0.7.5. Whether 0.8.3 raises it is the user's decision.
 3. **Later:** many old packs can be merged into a new one. Installed files are recognised by their hash, so nobody loads them again.

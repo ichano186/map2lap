@@ -79,7 +79,7 @@ document.documentElement.dataset.theme = theme === "light" ? "light" : "dark";
 <div id="trouble" hidden>
 <p id="error"></p>
 <p>Map2Lap keeps trying. Finished files are kept.</p>
-<p class="muted">You can also download <span id="packs"></span> yourself and put it into <code id="folder"></code>.</p>
+<p class="muted">You can also download <span id="packs"></span> yourself, into <code id="folder"></code>.</p>
 </div>
 </main>
 <script>
