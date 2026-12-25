@@ -28,7 +28,7 @@ os.environ["MAP2LAP_STRICT"] = "1"     # (a mesh not entered in track.objectlist
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # (the project folder)
 TESTS = os.path.join(HERE, "engine", "tests")
 TRACK = "guillaumes_daluis"
-FILE_TIMEOUT_S = 900                # s per test file: the slowest take about a minute; past this it hangs
+FILE_TIMEOUT_S = 900                # s per test file (--limit): the slowest take about three minutes on 16 cores; past this it hangs
 BUILD_TIMEOUT_S = 1800
 
 # Failures that are there on main too: a test file, class or test id (all tests under it) -> why. An entry goes once
@@ -256,11 +256,14 @@ def build_child(track, ac):
 
 
 def main():
+    global FILE_TIMEOUT_S
     ap = argparse.ArgumentParser(description="unit tests and a kn5 build: pass or fail")
     ap.add_argument("files", nargs="*", help="only these test files (no build)")
     ap.add_argument("--fast", action="store_true", help="unit tests except the files in SLOW, no kn5 build")
     ap.add_argument("--staged", action="store_true", help="only the unit tests that import a staged file")
     ap.add_argument("--times", action="store_true", help="the slowest test files and tests too")
+    ap.add_argument("--limit", type=int, default=FILE_TIMEOUT_S, metavar="S",
+                    help="s until a test file counts as hung (default %(default)s; 8 threads and 8 GB need 5400)")
     ap.add_argument("--child", help=argparse.SUPPRESS)
     ap.add_argument("--build-child", nargs=2, help=argparse.SUPPRESS)
     a = ap.parse_args()
@@ -268,6 +271,7 @@ def main():
         return run_child(a.child)
     if a.build_child:
         return build_child(*a.build_child)
+    FILE_TIMEOUT_S = a.limit
     names, left = staged_tests() if a.staged else (test_files(a.files, a.fast), [])
     if left:
         print("Slow tests of this change, not run. Before a push: check.py " + " ".join(left))

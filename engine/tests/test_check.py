@@ -1,6 +1,8 @@
 """tools/check.py --staged: which test files a commit runs."""
+import io
 import os
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -71,6 +73,24 @@ class StagedTest(unittest.TestCase):
 
     def test_slow_files_exist(self):
         self.assertLessEqual(set(check.SLOW), set(check.test_files()))
+
+
+class LimitTest(unittest.TestCase):
+    def test_a_slow_computer_gives_every_file_the_time_it_asks_for(self):
+        """The limit finds files that hang; a computer with 8 threads needs over 900 s for some that don't."""
+        given = []
+
+        def run(command, **options):
+            given.append(options["timeout"])
+            raise subprocess.TimeoutExpired(command, options["timeout"])
+        with mock.patch.object(check, "FILE_TIMEOUT_S", check.FILE_TIMEOUT_S), mock.patch.object(check.subprocess, "run", run), \
+                mock.patch("sys.stdout", io.StringIO()) as out:
+            for args in ([], ["--limit", "5400"]):
+                with mock.patch.object(sys, "argv", ["check.py", "test_check", *args]), self.assertRaises(SystemExit) as end:
+                    check.main()
+                self.assertEqual(1, end.exception.code)
+        self.assertEqual([900, 5400], given)
+        self.assertIn("timed out after 5400 s", out.getvalue())
 
 
 if __name__ == "__main__":
