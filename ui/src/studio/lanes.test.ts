@@ -182,3 +182,15 @@ test("traffic gets the extra lanes of a section and merges at its ends",()=>{
   expect(plan.lanes.map(l=>[l.name,l.loop])).toEqual([["Lane 1 (1)",false],["Lane 2 (2)",true],["Lane 3 (3)",true],["Lane 4 (4)",false]]);
   for (const {points} of plan.lanes) points.slice(1).forEach((p,k)=>expect(Math.hypot(p[0]-points[k][0],p[2]-points[k][2])).toBeWithin(.5,9.5));
 });
+
+test("down to one lane the middle line stays in the middle and ends, and the cars share that lane",()=>{
+  const plan=setLanes(straight(8),1,{section:1});
+  for (const t of [0,.3,.7,1]) { const [left,all]=splitAt(plan,0,t); expect(left).toBeCloseTo(all/2,6); }
+  const middle=lineStrips(deckOf(plan),{...DEFAULT_LINES,edge:"none"}).flatMap(({position:p})=>Array.from({length:p.length/3},(_,i)=>[p[3*i],p[3*i+2]]));
+  for (const [,z] of middle) expect(Math.abs(z)).toBeLessThan(.1);
+  expect(middle.some(([x])=>x>60 && x<240)).toBe(false);
+  expect(middle.some(([x])=>x<10) && middle.some(([x])=>x>285)).toBe(true);
+  const {lanes}=traffic(trackScene(plan,kit,2))!,through=lanes.find(l=>l.points[0][0]<1 && l.points.at(-1)![0]>299)!;
+  for (const [x,,z] of through.points) if (x>100 && x<200) expect(z).toBeCloseTo(0,3);
+  expect(through.points[0][2]).toBeCloseTo(2,3);
+});

@@ -1,5 +1,5 @@
 import {clamp, minus, mul, plus, sectionAt, type Vec} from "./curves";
-import {cornerOf, crossSection, LANES, lanesOf, mostLanes, next, patchPoint, patchSection, sectionAtPoint, setRoadWidth, splitAt, USUAL_LANES, WIDTH, type Knot, type Layout} from "./layout";
+import {cornerOf, crossSection, LANES, lanesOf, mostLanes, next, parted, patchPoint, patchSection, sectionAtPoint, setRoadWidth, splitAt, USUAL_LANES, WIDTH, type Knot, type Layout} from "./layout";
 import type {Ribbon} from "./road";
 import type {RoadLook} from "./roadLook";
 
@@ -75,7 +75,7 @@ export function seams({plan, road, parts}: Pick<Ribbon, "plan" | "road" | "parts
       rows.forEach(({left, right}, j) => {
         const place = (splits[j][0]+k)/splits[j][1];
         // Close to the edge it would run into the line there.
-        if (place > .02 && place < .98) line.push(plus(left, mul(minus(right, left), place)));
+        if (place > .02 && place < .98 && (k || parted(splits[j]))) line.push(plus(left, mul(minus(right, left), place)));
         else { if (line.length > 1) lines.push(line); line = []; }
       });
       if (line.length > 1) lines.push(line);

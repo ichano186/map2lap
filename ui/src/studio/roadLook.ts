@@ -1,5 +1,5 @@
 import {validColour} from "./landscape";
-import {PLAIN_LANES,validLanes,type MostLanes} from "./layout";
+import {parted,PLAIN_LANES,validLanes,type MostLanes} from "./layout";
 import type {FastDesign} from "./fastDesign";
 import type {Kit,Part} from "./model";
 import {rowWidth,STRIPS} from "./pavement";
@@ -106,7 +106,8 @@ export function lineStrips({position:p,normal:n,stations:s,ends,split}:{position
     return (left+k)/all;
   };
   const inside=(place:number,row:number)=>{ const off=Math.min(place,1-place)*rowWidth(p,row); return off>INSET+2*LINE; };
-  function lay(colour:RoadLines["edgeColour"],at:number|ReturnType<typeof between>,a:number,b:number,dash?:readonly [number,number]) {
+  const shows=(k:number|undefined,i:number)=>k!==0 || !split || parted([split[2*i],split[2*i+1]]);
+  function lay(colour:RoadLines["edgeColour"],at:number|ReturnType<typeof between>,a:number,b:number,dash?:readonly [number,number],k?:number) {
     if (!lists.has(colour)) lists.set(colour,{position:[],normal:[],indices:[]});
     const out=lists.get(colour)!,period=dash && (lap ? length/Math.max(1,Math.round(length/dash[1])) : dash[1]),on=dash && period!*dash[0]/dash[1];
     for (const rows of sections) {
@@ -121,7 +122,7 @@ export function lineStrips({position:p,normal:n,stations:s,ends,split}:{position
         const [i,j]=[rows[r-1],rows[r]],from=s[i],to=s[j],span=to-from;
         if (span<=0) continue;
         // A lane that opens at the edge gets its line as soon as that is clear of the one along the edge.
-        if (typeof at!=="number" && !(inside(at(i,j,0),i) && inside(at(i,j,1),j))) { open=false; continue; }
+        if (typeof at!=="number" && !(shows(k,i) && shows(k,j) && inside(at(i,j,0),i) && inside(at(i,j,1),j))) { open=false; continue; }
         if (!period) { if (!open) put(i,j,0); put(i,j,1); continue; }
         for (let q=Math.floor(from/period);q*period<to;q++) {
           const start=Math.max(from,q*period),stop=Math.min(to,q*period+on!);
@@ -144,8 +145,8 @@ export function lineStrips({position:p,normal:n,stations:s,ends,split}:{position
   if (centre!=="none") for (let k=1-Math.ceil(most);k<most;k++) {
     const place=between(k);
     if (k) lay(edgeColour,place,-LINE/2,LINE/2,DASH.lane);
-    else if (centre==="double") for (const a of [-APART/2-LINE,APART/2]) lay(centreColour,place,a,a+LINE);
-    else lay(centreColour,place,-LINE/2,LINE/2,centre==="dashed" ? DASH.centre : undefined);
+    else if (centre==="double") for (const a of [-APART/2-LINE,APART/2]) lay(centreColour,place,a,a+LINE,undefined,k);
+    else lay(centreColour,place,-LINE/2,LINE/2,centre==="dashed" ? DASH.centre : undefined,k);
   }
   return [...lists].filter(([,q])=>q.indices.length).map(([colour,{position,normal,indices}])=>({position:Float32Array.from(position),normal:Float32Array.from(normal),
     indices:Uint32Array.from(indices),uv:new Float32Array(position.length/3*2),material:paints[colour]}));

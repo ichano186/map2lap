@@ -278,10 +278,12 @@ export function validLanes(value: number | LaneSplit) {
   const within = (n: unknown, low: number) => typeof n === "number" && n >= low && n <= LANES[1];
   return Array.isArray(value) ? value.length === 2 && within(value[1], LANES[0]) && within(value[0], 0) && value[0] < value[1] : Number.isInteger(value) && within(value, LANES[0]);
 }
-/** An odd lane belongs to the way ahead, as on song tracks. Pure. */
+/** An odd lane belongs to the way ahead, as on song tracks. Both directions share a single one, so the middle of the road stays where it is. Pure. */
+const leftOf = (lanes: number) => lanes === 1 ? .5 : Math.floor(lanes/2);
+/** Pure. */
 function pointSplit(plan: TrackShape, i: number): LaneSplit {
   const lanes = plan.nodes[i].lanes ?? lanesOf(plan);
-  return typeof lanes === "number" ? [Math.floor(lanes/2), lanes] : lanes;
+  return typeof lanes === "number" ? [leftOf(lanes), lanes] : lanes;
 }
 /** The lanes at a place in a section. Between two points with different numbers they open or close at the outside, as fast as the width changes, so that
  * the other lanes stay as wide as they are. Pure. */
@@ -289,13 +291,15 @@ export function splitAt(plan: TrackShape, i: number, t: number): LaneSplit {
   const a = pointSplit(plan, i), b = pointSplit(plan, next(plan, i)), u = transition(t, plan.nodes[i].taper);
   return a[0] === b[0] && a[1] === b[1] ? a : [a[0]*(1-u)+b[0]*u, a[1]*(1-u)+b[1]*u];
 }
+/** Whether there is a line between the directions. It ends where the road goes down to the one lane that they share. Pure. */
+export const parted = ([left, all]: LaneSplit) => Math.min(left, all-left) > .95;
 /** The most lanes left of the middle and in all. plain: the road has two everywhere, which the picture of a design shows by itself. */
 export interface MostLanes {left: number; wide: number; plain: boolean}
 export const PLAIN_LANES: MostLanes = {left: 1, wide: USUAL_LANES, plain: true};
 /** Pure. */
 export function mostLanes(plan: Pick<TrackShape, "nodes" | "paving">): MostLanes {
   const all = plan.nodes.map(p => p.lanes ?? lanesOf(plan)), wide = Math.ceil(Math.max(...all.map(n => typeof n === "number" ? n : n[1]), LANES[0]));
-  return all.every(n => n === USUAL_LANES) ? PLAIN_LANES : {left: Math.floor(wide/2), wide, plain: false};
+  return all.every(n => n === USUAL_LANES) ? PLAIN_LANES : {left: leftOf(wide), wide, plain: false};
 }
 
 /** Width and bank of the road at a point: what the author entered, else those of the opened road that starts or ends there, so that new

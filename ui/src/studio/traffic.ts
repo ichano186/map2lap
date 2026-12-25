@@ -47,10 +47,12 @@ export function traffic({deck,surface,closed}:Pick<Scene,"deck"|"surface"|"close
     wide[r]=rowWidth(p,r)/all(r);
     open[r]=Number(!surface.parts[part].gap && wide[r]>=NARROW);
   }
+  /** Where the middle of lane k ahead lies, in lanes from the left edge. Both directions share the last one, so the way ahead moves to its middle. */
+  const middleOf=(k:number,r:number)=>left(r)+k+.5-(k===0 && all(r)<2 ? (2-all(r))/2 : 0);
   /** Whether lane k ahead of the middle has room at a row. */
   const fits=(k:number,r:number)=>{
     if (!open[r]) return false;
-    const middle=left(r)+k+.5;
+    const middle=middleOf(k,r);
     return Math.min(middle,all(r)-middle)*wide[r]>=Math.min(CLEAR,wide[r]/2-.01);
   };
   type Run={k:number;spans:[number,number][];loop:boolean};
@@ -80,7 +82,7 @@ export function traffic({deck,surface,closed}:Pick<Scene,"deck"|"surface"|"close
   const lanes=runs.map(({k,spans,loop},i):Traffic["lanes"][number]=>{
     const rows=spans.flatMap(([a,b],j)=>knots(deck,a,b).slice(j ? 1 : 0)),id=i+1,first=spans[0][0],last=spans.at(-1)![1];
     const points=(loop ? rows.slice(0,-1) : rows).map(r=>{
-      const column=(left(r)+k+.5)/all(r)*STRIPS,c=Math.min(STRIPS-1,Math.floor(column)),f=column-c,a=3*(r*(STRIPS+1)+c);
+      const column=middleOf(k,r)/all(r)*STRIPS,c=Math.min(STRIPS-1,Math.floor(column)),f=column-c,a=3*(r*(STRIPS+1)+c);
       return [0,1,2].map(q=>Number((p[a+q]*(1-f)+p[a+3+q]*f).toFixed(4)));
     });
     const songOpen=loop ? undefined : beside(k,first,first-1),songMerge=loop ? undefined : beside(k,last,last+1);

@@ -215,7 +215,7 @@ that is there, a click puts the line at that place.
   the collision of the pit wall ask the course (`gate`, `kit`), never the world. The texture key of a title board names its gate.
 - **Lanes** work like the width: for the whole track (`paving.lanes`, missing for the usual two) or for a point or section (`Knot.lanes`), `lanes.ts`. A point with
   lanes of its own and no width of its own gets that many lanes of the track's width. Between two points with different numbers `splitAt` opens and closes lanes at the
-  outside, as fast as the width changes, so all others stay as wide as they are. An odd lane belongs to the way ahead. A cut inside such a stretch keeps both numbers of the place.
+  outside, as fast as the width changes, so all others stay as wide as they are. An odd lane belongs to the way ahead. A single lane is shared: the road narrows evenly to it, and the line of the middle ends (`parted`). A cut inside such a stretch keeps both numbers of the place.
 - `roadMesh` gives the lanes of every row (`split`), which `lineStrips`, `traffic` and the pictures follow. The picture of a design has two lanes in it. As soon as
   one place has another number, `designRoad` takes the same asphalt without lines (`bare` in `road_kit`), and for neon roads the picture of the most lanes. Its
   outer glow is missing where a section has fewer.
