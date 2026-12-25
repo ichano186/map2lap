@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -242,6 +243,7 @@ class RedwoodTest(unittest.TestCase):
         low = p[::7, 1]-deck.centre[k, 1] < 3.3
         self.assertGreater(self.off_road(p[::7][low][:, ::2]).min()+songscenery.SHOULDER_WIDTH, .3)
 
+    @unittest.skipUnless(shutil.which("luajit"), "LuaJIT optional")
     def test_scripts_compile(self):
         for name in ("map2lap_redwood.lua", "map2lap_places.lua", "map2lap_redwoodair.lua"):
             subprocess.run(["luajit", "-bl", str(ROOT/"src/track"/name)], check=True, stdout=subprocess.DEVNULL)
