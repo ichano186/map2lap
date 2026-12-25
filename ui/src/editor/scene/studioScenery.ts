@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import {animate,effect,socketPoint,type Effect,type Light} from "../../studio/designEffects";
+import {animate,effect,lampPlaces,socketPoint,type Effect,type Light} from "../../studio/designEffects";
 import type {InstanceBatch,InstanceCell,SceneryPacket} from "../../studio/sceneryBatches";
 import type {DesignLayer} from "../../studio/fastDesign";
 import type {ModelBank,Part} from "../../studio/model";
@@ -59,7 +59,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
   const group=new THREE.Group(),paints=studioMaterials();
   const assets=new Map<string,ReturnType<typeof original>>();
   const batches:Batch[]=[],lights:THREE.PointLight[]=[];
-  const bulbs:{distance:number;spec:Light;matrix:Float32Array;k:number;offset?:number[]}[]=[];
+  const bulbs:{distance:number;spec:Light;point:number[]}[]=[];
   const frustum=new THREE.Frustum(),projection=new THREE.Matrix4(),sphere=new THREE.Sphere();
   let dark=false,small=0,bare:((cell:InstanceCell)=>boolean)|undefined;
   function night(value:boolean) {
@@ -119,7 +119,10 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
           animate(fx.motion,matrices,k,near.instanceMatrix.array as Float32Array,offset,active ? time : 0);
           moving ||= active;
         }
-        if (fx.light && distance<120) bulbs.push({distance,spec:fx.light,matrix:matrices,k,offset:fx.offset});
+        if (fx.light && distance<120) for (const place of lampPlaces(fx)) {
+          const point=socketPoint(matrices,k,place),{x,y,z}=camera.position;
+          bulbs.push({distance:Math.hypot(point[0]-x,point[1]-y,point[2]-z),spec:fx.light,point});
+        }
       }
     }
     if (fx.motion) near.instanceMatrix.needsUpdate=true;
@@ -130,8 +133,8 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
     lights.forEach((lamp,i)=>{
       const bulb=bulbs[i];
       if (!bulb) { lamp.intensity=0; return; }
-      const {spec:[height,r,g,b,range],matrix:m,k}=bulb;
-      lamp.position.fromArray(socketPoint(m,k,bulb.offset ?? [0,height,0]));
+      const {spec:[,r,g,b,range],point}=bulb;
+      lamp.position.fromArray(point);
       lamp.color.setRGB(r,g,b);
       lamp.distance=range;
       lamp.intensity=22;
@@ -208,8 +211,10 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
         const cacheable=!!renderer && !fx && !!batch.key && worthCaching(near);
         batches.push({...batch,fx,detail:new Uint8Array(batch.cells.length).fill(1),pixels:new Float32Array(batch.cells.length),near,cacheable});
       }
-      // A fixed small light pool avoids a shader rebuild at every street corner.
-      if (batches.some(b=>b.fx?.light)) for (let i=0;i<4;i++) {
+      // A fixed small light pool avoids a shader rebuild at every street corner. Four are the street lamps around the camera.
+      // A grandstand has up to twenty lamps of its own, and with twelve both of its wings are lit.
+      const pool=Math.max(0,...batches.map(({fx})=>!fx?.light ? 0 : lampPlaces(fx).length>1 ? 12 : 4));
+      for (let i=0;i<pool;i++) {
         const lamp=new THREE.PointLight(0xffffff,0);
         lights.push(lamp);
         group.add(lamp);

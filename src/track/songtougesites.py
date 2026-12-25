@@ -1,4 +1,4 @@
-"""Level places beside the Touge road for its filling station, shrines, lookouts and village.
+"""Level places beside the Touge road for its grandstand, filling station, shrines, lookouts and village.
 
 Each place follows the road's grade along its front, and the hillside is graded to it before the forest is planted.
 All dimensions in metres; signs are -1 left and 1 right of the driving direction."""
@@ -100,12 +100,20 @@ def _ranges(pit, seed):
     return wanted
 
 
-def choose(pit, sides, room, ground, clearance, seed, extent):
+def start(stand, pit):
+    """The Site of the grandstand at the grid. stand: its songstand.Place. Pure."""
+    # Its foundation begins with the model's front wall, its floor is level whatever the road does.
+    return Site("stand", float(pit.station(0.)), -1, stand.origin, stand.axis, 0., float(stand.high[0]), float(stand.high[2]))
+
+
+def choose(pit, sides, room, ground, clearance, seed, extent, stand=None):
     """Sites on the raw hillside. ground and clearance sample the terrain at (px, pz); room is the free width behind each
-    collision line. extent: see horizon. Pure."""
+    collision line. extent: see horizon. stand: the songstand.Place of the grandstand, which no other place can give way
+    to. Pure."""
     deck = pit.deck
     curve = np.abs(bends(pit))
-    taken, result = [], []
+    result = [start(stand, pit)] if stand else []
+    taken = [(site.sign, site.station, site.half) for site in result]
     for role, signs, low, high in _ranges(pit, seed):
         half, depth = SIZES[role]
         best = None
@@ -156,7 +164,8 @@ def _box(site, x, z, margin):
 
 
 def level(x, z, y, sites, free, lawn):
-    """The ground graded to every place, lawn metres below its plane. free(px, pz): metres clear of the road. Pure."""
+    """The ground graded to every place, lawn metres below its plane. The grandstand is on stilts: the hill is cut away for it
+    and never filled up. free(px, pz): metres clear of the road. Pure."""
     y = y.copy()
     for site in sites:
         i, j = _box(site, x, z, FALL)
@@ -164,8 +173,10 @@ def level(x, z, y, sites, free, lawn):
         u, v = site.local(px, pz)
         off = np.hypot(np.maximum(0., abs(u)-site.half), np.maximum(0., v-site.depth))
         t = np.clip(1.-off/FALL, 0., 1.)
-        weight = t*t*(3.-2.*t)*(v > 1.)*(free(px.ravel(), pz.ravel()).reshape(px.shape) > 1.)
-        y[j, i] += weight*(site.foot[1]+u*site.grade-lawn-y[j, i])
+        stand = site.role == "stand"
+        weight = t*t*(3.-2.*t)*(v > (0. if stand else 1.))*(free(px.ravel(), pz.ravel()).reshape(px.shape) > 1.)
+        change = site.foot[1]+u*site.grade-lawn-y[j, i]
+        y[j, i] += weight*(np.minimum(change, 0.) if stand else change)
     return y
 
 

@@ -1,5 +1,6 @@
 import {test,expect} from "bun:test";
-import {effect,motionAt,animate} from "./designEffects";
+import {effect,lampPlaces,motionAt,animate} from "./designEffects";
+import {stands,worldIds,worlds} from "../designCatalog";
 import {writeRegions} from "./export/assetto";
 import {glb} from "./export/glb";
 import {trackScene} from "./export/scene";
@@ -83,6 +84,31 @@ test("AC visibility cells and Blender keep linked meshes and the same motion and
     expect(doc.nodes[target.node].mesh).toBe(2);
     expect(doc.scenes[0].nodes.includes(target.node)).toBe(false);
   }
+});
+
+const own=worldIds.map(world=>worlds[world].stand!).filter(key=>/^(medina|amalfi|halong|norway|redwood|touge)_grandstand$/.test(key));
+
+test("every lamp of a design's grandstand lights its rows, in AC and in Blender",async ()=>{
+  expect(own.length).toBe(6);
+  for (const key of own) {
+    expect(Object.values(stands) as string[]).toContain(key);
+    const fx=effect(key)!,places=lampPlaces(fx);
+    expect(places.length,key).toBeGreaterThanOrEqual(10);
+    // Over both wings, above the heads of the spectators.
+    expect(Math.min(...places.map(p=>p[0])),key).toBeLessThan(-18);
+    expect(Math.max(...places.map(p=>p[0])),key).toBeGreaterThan(18);
+    expect(Math.min(...places.map(p=>p[1])),key).toBeGreaterThan(3);
+  }
+  // A model whose glass has no measured place hangs one lamp above its middle.
+  expect(lampPlaces(effect("jet:case")!)).toEqual([[0,effect("jet:case")!.light![0],0]]);
+  const scene=trackScene(add({...blank(),looks:{gate:"none",pit:"none"}},[{x:0,y:0},{x:120,y:0}]),{sheets:{},models:{}},2);
+  const matrices=Float32Array.from({length:16},(_,i)=>i%5===0 ? 1 : 0);
+  scene.meshes.push({name:own[0],parts:scene.meshes[0].parts,matrices});
+  const bytes=glb(scene,new Map()),n=new DataView(await bytes.slice(0,20).arrayBuffer()).getUint32(12,true);
+  const doc=JSON.parse(await bytes.slice(20,20+n).text());
+  const lit=doc.nodes.filter((node:{extensions?:object})=>node.extensions).map((node:{translation:number[]})=>node.translation);
+  expect(lit).toEqual(lampPlaces(effect(own[0])!));
+  expect(doc.extensions.KHR_lights_punctual.lights.length).toBe(1);
 });
 
 test("the original northern lights follow the Norwegian sea level and the actual layout bounds",async ()=>{

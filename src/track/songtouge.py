@@ -29,6 +29,10 @@ SHELF = 1.2
 
 # Rows of planted cedar about six metres apart up to the road, with maples where light reaches the ground.
 PITCH, DENSE, FAR = 6., 130., 430.
+# From THIN[0] metres beside the road, behind its first rows, the forest loses the share THIN[2] of its trees within THIN[1] metres.
+THIN = 100., 20., .5
+# Behind DENSE it thins out further over FADE metres. There a crown spans a few pixels, and this share of the trees carries the canopy.
+FADE, FEW = 170., .2
 TRUNK = 3.6             # From the rail to the nearest trunk: the crown closes over the road, the stem stays off it.
 CEDARS = (("alpine_fir", 21., 31., .36), ("alpine_firb", 17., 25., .34), ("alpine_spruce", 9., 15., .16),
           ("alpine_maple", 9., 15., .09), ("alpine_ash", 7., 12., .05))
@@ -177,7 +181,8 @@ def landscape(x, z, y, clearance, seed, material, plan=None, verge=None):
 
         def sample(field):
             return lambda px, pz: songalpinefarm.height(xf, zf, field, px, pz)
-        sites = songtougesites.choose(pit, (left, right), room, sample(yf), sample(cf), seed, (xf, zf))
+        sites = songtougesites.choose(pit, (left, right), room, sample(yf), sample(cf), seed, (xf, zf),
+                                      (plan or {}).get("stand"))
         yf = songtougesites.level(xf, zf, yf, sites, lambda px, pz: free_ground(px, pz, pit, left, right), LAWN)
         yf = mountain.raised_verge(xf, zf, yf, *verge, lawn=LAWN)
     weights = layers(xf, zf, yf, cf, seed, songtougesites.paved(xf, zf, sites))
@@ -221,6 +226,13 @@ def free_ground(px, pz, pit, left, right):
     return np.maximum(0., result)
 
 
+def cover(at):
+    """The share of the planted rows that grows at metres beside the road. Pure."""
+    start, over, lost = THIN
+    kept = 1.-lost*mountain._smooth((at-start)/over)
+    return kept-(kept-FEW)*mountain._smooth((at-DENSE)/FADE)
+
+
 def trees(x, z, y, clearance, weights, seed, verge=None, sites=()):
     """TreeFX placements of the cedar forest, dense beside the road and thinner across the valley. Pure."""
     rng = songorbit._random(seed, "touge/cedars")
@@ -229,8 +241,7 @@ def trees(x, z, y, clearance, weights, seed, verge=None, sites=()):
     pz = (v[:, None]+rng.uniform(0., .85*PITCH, (len(v), len(u)))).ravel()
     at = songalpinefarm.height(x, z, clearance, px, pz)
     roll = rng.random(len(px))
-    # Beyond the first ridge a crown spans a few pixels, and one tree in five carries the canopy.
-    keep = (at < FAR) & (at > 8.) & (roll < 1.-.80*mountain._smooth((at-DENSE)/170.))
+    keep = (at < FAR) & (at > 8.) & (roll < cover(at))
     px, pz, at = px[keep], pz[keep], at[keep]
     rock, earth = (songalpinefarm.height(x, z, w, px, pz) for w in weights[1:3])
     keep = (rock < .45) & (rng.random(len(px)) > .55*earth)

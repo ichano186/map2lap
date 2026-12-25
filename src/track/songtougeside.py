@@ -217,7 +217,7 @@ def _site_rows(site, rng):
     elif site.role == "tofu":
         put("tofu", 0., 6.4)
         put("couped", -.4, 1.75, 0.)
-    else:
+    elif site.role != "stand":      # songstand builds the grandstand.
         put(site.role, 0., 6.2)
     return rows
 

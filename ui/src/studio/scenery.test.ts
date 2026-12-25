@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import {dimensions,pits,worlds} from "../designCatalog";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
-import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
+import {DEFAULT_DESIGN, SCENERY_NAMES, type FastDesign} from "./fastDesign";
 import {setEdge, type Edge, type Sides} from "./edges";
 import {add, blank, patch, trace, type Layout} from "./layout";
 import {DEFAULT_TERRAIN,worldDefaults, type TerrainSettings} from "./landscape";
@@ -304,6 +304,22 @@ test("the grandstand has a clear footprint with a continuous guard in front of t
   for (const p of front) expect(p.z).toBeGreaterThan(seats.z+11.315/2+.5);
 });
 
+test("no tree, house or stall grows into a grandstand or hides it from the road",()=>{
+  for (const world of ["touge","redwood","morocco","norway"] as const) {
+    const design={...alpine,world,density:100},key=worlds[world].stand;
+    const plan=add(blank(),[{x:0,y:0},{x:800,y:0}]),path=trace(plan);
+    const sites=terrainSites(ribbon(plan,path,profile(plan,path)),65,design);
+    const items=scenery(sites,shapeTerrain(sites,flat),design,{...bank,[key!]:{size:[72,16,12],bottom:-3}});
+    const seats=items.find(p=>p.key===key)!;
+    expect(seats,world).toBeDefined();
+    // From the edge of the road, 5 m in front of the seats, to a crown's width behind them.
+    const inside=items.filter(p=>p!==seats && Object.hasOwn(SCENERY_NAMES,p.layer ?? "")
+      && Math.abs(p.x-seats.x)<36+2 && Math.abs(p.z-seats.z)<6+4);
+    expect(inside.map(p=>p.key),world).toEqual([]);
+    expect(items.filter(p=>p.key!==key && Math.abs(p.x-seats.x)>60).length,world).toBeGreaterThan(20);
+  }
+});
+
 test("a long planet route changes barrier styles together, away from the access roads",()=>{
   const {mesh,sites}=fixtures("alien");
   const design={...alpine,world:"alien" as const,generated:worldDefaults("alien"),density:0};
@@ -398,15 +414,15 @@ test("fitted song fixtures follow the road instead of scattering through the two
   const surface=ribbon(plan,path,profile(plan,path));
   const signatures={
     alpine:["alpine_pitlane:pair","alpine_gate:tower","alpine_grandstand","alpine_pitstand"],
-    amalfi:["amalfi:garage1","amalfi:timing","amalfi:lamp"],
+    amalfi:["amalfi:garage1","amalfi:timing","amalfi:lamp","amalfi_grandstand"],
     favelas:["beco:garage","beco:gantry","beco:pier"],
-    halong:["halong:garage1","halong:timing","halong:lamp"],
-    norway:["norway_pitlane:pair","norway_pitwall","norway_pitstand","norway_gate:startleg","norway_gate:startbeam","norway_gate:finishsign"],
-    morocco:["medina:garage","medina:racegate","streets:sconce"],
-    redwood:["redwood_pitlane:pair","redwood_pitwall","redwood_pitstand","redwood_gate:startleg","redwood_gate:finishbeam"],
+    halong:["halong:garage1","halong:timing","halong:lamp","halong_grandstand"],
+    norway:["norway_pitlane:pair","norway_pitwall","norway_pitstand","norway_gate:startleg","norway_gate:startbeam","norway_gate:finishsign","norway_grandstand"],
+    morocco:["medina:garage","medina:racegate","streets:sconce","medina_grandstand"],
+    redwood:["redwood_pitlane:pair","redwood_pitwall","redwood_pitstand","redwood_gate:startleg","redwood_gate:finishbeam","redwood_grandstand"],
     grandprix:["grandprix_pitlane:pair","grandprix_pitwall:Wall0","grandprix_pitstand:Stand0","grandprix:grandstand",
       "grandprix_gate:startleg","grandprix_gate:startbeam","grandprix_gate:startsign","grandprix_gate:finishsign"],
-    touge:["touge:garage","touge:gatepost","touge:gatespan"],
+    touge:["touge:garage","touge:gatepost","touge:gatespan","touge_grandstand"],
     ice:["glacier:mount","glacier:rotor","jet:rotor"],
     alien:["jet:case","jet:rotor"],
     lava:["jet:case","jet:rotor"],

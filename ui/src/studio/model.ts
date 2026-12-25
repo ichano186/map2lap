@@ -1,5 +1,6 @@
 import type {GroundScan} from "./ground/library";
 import {unzlibSync} from "fflate";
+import {stands} from "../designCatalog";
 import {normals,type Dye,type GroundKit,type RoadKit,type RoadTile,type SurfaceTile} from "./terrainSkin";
 import type {Pave} from "./roadLook";
 import type {ModelSize} from "./sceneryCatalog";
@@ -121,6 +122,11 @@ export function modelParts(kit:Kit,key:string,format:"ac"|"glb"|"preview"="ac") 
   }
   if (key==="alpine_grandstand") for (const part of parts) {
     if (part.material.name==="banner") part.material={name:"Grandstand",texture:"title_stand"};
+  }
+  // The others name the track in the colour of their design's gates, on a board with lamps of its own.
+  const style=(["amalfi","halong","medina","norway","redwood","touge"] as const).find(s=>stands[s]===key);
+  if (style) for (const part of parts) {
+    if (part.material.name==="banner") part.material={name:"Grandstand",texture:"title_stand_"+style,emissive:[.4,.37,.3]};
   }
   return parts;
 }

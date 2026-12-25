@@ -422,6 +422,22 @@ test("Touge uses its cedar rows, roadside houses and local cars without moving h
   expect(sample({},250).length).toBeLessThanOrEqual(250);
 });
 
+test("the forests of Touge and Redwood thin out a hundred metres from the road and stay as dense beside it",()=>{
+  // Trees per hectare beside the road on level land, and the share of them that is left from 120 m on. A single short road can
+  // lie in a glade, so three landscapes count together.
+  for (const [world,low,high,share] of [["touge",220,290,.5],["redwood",38,62,.65]] as const) {
+    const trees=[1,2,3].flatMap(seed=>{
+      const {group,sites}=landscape(world,{relief:0,seed});
+      return group(/^tree\/(?!redwood_fern)/).filter(p=>p.x>0 && p.x<800).map(p=>sites.nearest(p.x,p.z).d);
+    });
+    const density=(a:number,b:number)=>trees.filter(d=>d>=a && d<b).length/(3*2*800*(b-a)/1e4),near=density(15,95);
+    expect(near,world).toBeGreaterThan(low);
+    expect(near,world).toBeLessThan(high);
+    expect(Math.abs(density(120,200)/near-share),world).toBeLessThan(.1);
+    expect(density(200,420)/near,world).toBeLessThan(share+.05);
+  }
+});
+
 test("Touge puts mirrors and chevrons on the outside of tight bends",()=>{
   const quarter=Array.from({length:5},(_,i)=>({x:330+42*Math.sin(i*Math.PI/8),y:42*(1-Math.cos(i*Math.PI/8))}));
   const curve=add(blank(),[{x:0,y:0},{x:280,y:0},...quarter,{x:372,y:92},{x:372,y:300}]);

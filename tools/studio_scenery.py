@@ -121,7 +121,7 @@ def _primitives(key):
                 if pair is None:
                     continue
                 p, uv, faces, normals = pair
-            if asset == "alpine_gate" and role == "sign" or asset == "alpine_grandstand" and role == "banner":
+            if asset == "alpine_gate" and role == "sign" or asset.endswith("_grandstand") and role == "banner":
                 uv = (uv-uv.min(0))/np.maximum(np.ptp(uv, axis=0), 1e-8)
             material = model.materials[group[0][1].material]
             yield asset, role, material, p, uv, faces, normals

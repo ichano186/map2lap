@@ -38,6 +38,7 @@ effects. The audio helpers are in [rust.md](rust.md#csp-music-helper).
 | Finished textures and trees between builds | `track/songcache.py`, painted by processes of `track/songahead.py`; rules in [architecture.md](architecture.md#build-caches-and-comparisons) |
 | Installed Route barriers | `track/songbarriers.py` (models and placements), `map2lap_barriers.lua` (CSP rendering) |
 | Installed Route runoff props | `track/songrunoff.py` (placements), `songlandscape.write_library` (shared with barriers), `map2lap_runoff.lua` (streaming and impacts) |
+| Grandstands of Morocco, Ha Long, Amalfi, Norway, Redwood and Touge | `track/songstand.py` (place, room, paints, title board and lamps; the models come from `tools/data/music/build_medina_stand.py` and `build_stands.py`) |
 | Pit, grandstand, displays, rails | `track/songpit.py`, `songjet.py` + `map2lap_jet.lua`, `songrails.py`, `map2lap_pitwall.lua` |
 | Morocco, Favelas, Ha Long and Amalfi at night | `track/songlamps.py` (fixed fittings), `songrooms.py` + `map2lap_rooms.lua` (house windows and nearby light sources) |
 | Road paint, wear, wet look, cassettes | `track/songwear.py` + `map2lap_roadwear.lua` + `map2lap_markings.hlsl`, `songwet.py` + `map2lap_wet.hlsl`, `songcassette.py` |
@@ -305,6 +306,8 @@ The offline asset pack, application and browser bundle must come from the same c
   patched or full of needles. All end alike, so the deck may change between any two. `map2lap_markings.hlsl` colours
   distant lines from a few fixed metres of the picture; scars stay off those. A new road material belongs in the grass
   list of `songredwood.CONFIG`, or grass grows through it.
+- `THIN` in `songtouge` and `songredwood` thins the forest from 100 m beside the road: half of the cedars and 60 % of
+  the redwoods stay. Studio reads both from `songRules.json`.
 - Redwood's timber rail stands only outside bends, on bridges and above drops (`songredwoodside.fenced`).
 - Redwood's mist is one full-screen pass. The song's energy thins it slowly, never on single beats, and its first
   metres stay clear, or pit boxes and the car ahead look smoky.

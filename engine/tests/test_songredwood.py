@@ -104,6 +104,20 @@ class RedwoodTest(unittest.TestCase):
         # Along 4.8 km of road and both of its sides a trunk stands within three metres every fifty metres or less.
         self.assertGreater((gap < 3.).sum(), 190)
 
+    def test_the_forest_keeps_six_trees_in_ten_from_a_hundred_metres_on(self):
+        from track import songredwood
+        # A level strip of 6 km with the road along x = 0, so that nothing but the distance thins the forest.
+        x, z = np.arange(-500., 501., 10.), np.arange(0., 6001., 10.)
+        level = np.zeros((len(z), len(x)))
+        away = np.abs(np.broadcast_to(x, level.shape))
+        feet = np.array([abs(t["pos"][0]) for t in songredwood.trees(x, z, level, away, [level]*4, 7)])
+
+        def density(near, far):
+            return np.count_nonzero((feet >= near) & (feet < far))/(far-near)
+        # Young trees take the place of the giants on the hills, so the whole forest stays at that density.
+        for near, far in ((120., 200.), (200., 300.), (300., 420.)):
+            self.assertAlmostEqual(density(near, far)/density(20., 100.), .6, delta=.07, msg=(near, far))
+
     def test_every_giant_beside_the_road_wears_a_sleeve(self):
         from track import songredwood, songredwoodside
         rows = songredwoodside.sleeves(self.plan)

@@ -16,8 +16,8 @@ export function reflectionLights(meshes:Mesh[],course?:Course) {
     }
     const sign=(signs as Record<string,number[]>)[name];
     if (sign) place(sign,sign.slice(3));
-    const lamp=(bulbs as Record<string,number[]>)[name];
-    if (lamp) place(lamp,name==="sodium" ? [1,.51,.18] : [1,.69,.39]);
+    const lamps=(bulbs as Record<string,number[]>)[name] ?? [];
+    for (let i=0;i<lamps.length;i+=3) place(lamps.slice(i,i+3),name==="sodium" ? [1,.51,.18] : [1,.69,.39]);
     if (name==="tunnel_lit:glass") {
       const {position:p}=parts[0];
       for (const side of [-1,1]) {

@@ -259,7 +259,8 @@ def _effect(fx):
         return False
     if "offset" in fx:
         p = fx["offset"]
-        if not ("light" in fx and isinstance(p, list) and len(p) == 3 and _numbers(p) and max(map(abs, p)) <= 100):
+        # x, y, z of each lamp. A grandstand has up to 20.
+        if not ("light" in fx and isinstance(p, list) and len(p) in range(3, 97, 3) and _numbers(p) and max(map(abs, p)) <= 100):
             return False
     if "room" in fx:
         r = fx["room"]

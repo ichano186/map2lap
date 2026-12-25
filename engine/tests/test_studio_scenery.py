@@ -37,6 +37,31 @@ class StudioScenery(unittest.TestCase):
             np.testing.assert_array_equal(data[:, 6], mesh.vertices["uv"][:, 0])
         self.assertNotIn("windows", studio_scenery._export_model("medina:tower0", {}))
 
+    def test_a_design_grandstand_keeps_its_paints_its_board_and_every_lamp(self):
+        import json
+        import studio_rules
+        from track import songdesign
+
+        places = json.loads(studio_rules.OUTPUT.read_text(encoding="utf-8"))["bulbs"]
+        for world in ("amalfi", "halong", "morocco", "norway", "redwood", "touge"):
+            with self.subTest(world):
+                key = songdesign.WORLDS[world]["stand"]
+                model = studio_scenery._export_model(key, {})
+                parts = {p["name"]: p for p in model["parts"]}
+
+                def vertices(part):
+                    raw = zlib.decompress(b64decode(part["data"]))
+                    return np.frombuffer(raw, "<f4", count=part["vertices"]*8).reshape(-1, 8)
+                uv = vertices(parts["banner"])[:, 6:]
+                np.testing.assert_allclose([uv.min(axis=0), uv.max(axis=0)], [[0., 0.], [1., 1.]], atol=1e-6)
+                self.assertGreater(max(parts["lamp"]["emissive"]), .5)
+                # Every glass has a place in the rules, and every place lies in a glass.
+                glass, lamps = vertices(parts["lamp"])[:, :3], np.reshape(places[key], (-1, 3))
+                gaps = np.linalg.norm(glass[:, None]-lamps[None], axis=2)
+                self.assertLess(gaps.min(axis=1).max(), .3)
+                self.assertLess(gaps.min(axis=0).max(), .3)
+                self.assertGreater(sum("texture" in p for p in model["parts"]), 0)
+
     def test_browser_rules_follow_the_song_sources(self):
         import json
         import studio_rules

@@ -274,6 +274,17 @@ test("leaves read their own colour however small they are, and solid parts keep 
   expect(wall).toEqual(shader());
 });
 
+test("all lamps of a grandstand near the camera light it",()=>{
+  const models=studioScenery(),key="medina_grandstand";
+  const bank={[key]:{size:[72,20,12] as [number,number,number],bottom:0,parts:[triangle()]}};
+  models.load(bank);
+  models.place(packScenery([{key,x:0,h:0,z:-30,yaw:0,scale:1}],bank));
+  models.follow(new THREE.PerspectiveCamera(42,1,.1,1e5),0);
+  const lit=models.group.children.filter(c=>c instanceof THREE.PointLight && c.intensity>0);
+  expect(lit.length).toBe(12);
+  expect(new Set(lit.map(c=>c.position.x)).size).toBe(lit.length);
+});
+
 test("visible rotors animate from immutable frames, leaving overhead editing and distant scenes still",()=>{
   const models=studioScenery();
   const key="fan:spinner",model={size:[2,2,2] as [number,number,number],bottom:0,parts:[triangle()]};

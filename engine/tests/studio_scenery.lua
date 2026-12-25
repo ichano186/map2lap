@@ -15,7 +15,8 @@ JSON = {parse=function(path)
   pages[page] = pages[page]+1
   if page==1 then
     return {{0,0,0,0,360,{row(1,2,3),row(4,5,6)}, {motion={2,4,1,0,0,0,0,0,0},light={4,1,.6,.35,18}}},
-      {2,0,0,270,500,forest,{room={2,10,1,.5,-2}}}}
+      {2,0,0,270,500,forest,{room={2,10,1,.5,-2}}},
+      {4,0,0,0,360,{row(20,1,6)},{light={0,1,.6,.35,15},offset={-9,5,2, 9,6,3}}}}
   end
   return {{5,0,0,2200,400,{row(8,9,2200)},{motion={2,8,0,0,0,0,0,0,2}}}}
 end}
@@ -59,16 +60,21 @@ script.update()
 assert(pages[1]==1 and pages[2]==0, 'only read the nearby region')
 local first=assert(visible.M2L_STUDIO_1_1_1)
 assert(first.filter=='nocol_studio_0_?' and first.look.z==2 and first.side.y==.1 and first.position.y==2)
-assert(count>2 and count<72, 'defer distant trees across frames')
-local lamp=assert(next(lights), 'load the lights of nearby cells')
-assert(lamp.range==18 and lamp.spot>90 and lamp.position.y>=6)
+assert(count>3 and count<73, 'defer distant trees across frames')
+local lamp,stand={},{}
+for light in pairs(lights) do table.insert(light.range==18 and lamp or stand,light) end
+assert(#lamp==2 and lamp[1].spot>90 and lamp[1].position.y>=6, 'load the lights of nearby cells')
+-- One stand with a lamp over each wing.
+table.sort(stand,function(a,b) return a.position.x<b.position.x end)
+assert(#stand==2 and math.abs(stand[1].position.x-11)<1e-6 and math.abs(stand[1].position.z-10)<1e-6 and stand[1].range==15)
+assert(math.abs(stand[2].position.x-29)<1e-6 and stand[2].position.y>=6 and math.abs(stand[2].position.z-12)<1e-6)
 script.update(1)
 assert(math.abs(first.side.x)<1e-6 and math.abs(first.side.y-1)<1e-6, 'rotate from the saved frame')
 script.update(3)
 assert(math.abs(first.side.x-1)<1e-6 and math.abs(first.side.y-.1)<1e-6, 'return to the mount every cycle')
 sim.cameraPosition:set(0,0,12)
 for i=1,10 do script.update() end
-assert(count==72, 'continue partially loaded cells after a camera move')
+assert(count==73, 'continue partially loaded cells after a camera move')
 script.draw3D()
 assert(drawn and rooms[11][1]=='morro0')
 assert(math.abs(rooms[11][3]+.6)<1e-5 and frames[11].frame.position.z==274, 'room origin follows all three model axes')
@@ -76,7 +82,7 @@ assert(visible.M2L_STUDIO_1_2_1.position.z==270, 'keep the house transform')
 assert(pages[1]==1)
 sim.cameraPosition:set(0,0,-380)
 script.update()
-assert(count==2, 'release a remote cell inside the same region and retain the nearer one in the margin')
+assert(count==3, 'release a remote cell inside the same region and retain the nearer one in the margin')
 assert(not next(rooms) and not next(frames),'release the night pass with its house')
 sim.cameraPosition:set(0,0,2200)
 script.update()
@@ -90,5 +96,5 @@ assert(math.abs(link.position.x-8)<1e-5 and math.abs(link.up.x)<1e-5, 'restore t
 assert(pages[1]==1 and pages[2]==1)
 sim.cameraPosition:set(0,0,0)
 for i=1,10 do script.update() end
-assert(count==72 and visible.M2L_STUDIO_1_1_2.position.z==6)
+assert(count==73 and visible.M2L_STUDIO_1_1_2.position.z==6)
 assert(pages[1]==2 and pages[2]==1, 'release far regions as well as their scene nodes')

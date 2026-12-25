@@ -340,6 +340,11 @@ class Plots:
                 (c[0], c[2], max(np.linalg.norm(c - l), np.linalg.norm(c - r)))
             )
         self.road = {k: np.asarray(v).T for k, v in self.road.items()}
+        # A model looks for its neighbours in the cell of its foot, so the grandstand is in every cell that it touches.
+        for x, z, r in plan["stand"].circles() if plan.get("stand") else ():
+            for i in range(int((x - r) // 64), int((x + r) // 64) + 1):
+                for j in range(int((z - r) // 64), int((z + r) // 64) + 1):
+                    self.occupied.setdefault((i, j), []).append((x, z, r))
 
     @staticmethod
     def cell(p):

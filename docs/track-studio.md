@@ -215,6 +215,10 @@ that is there, a click puts the line at that place.
   the collision of the pit wall ask the course (`gate`, `kit`), never the world. The texture key of a title board names its gate.
 - **Stand** there chooses the grandstand across from the boxes, `looks.stand`. A track without a design has one only if the author chose it. The land below a chosen
   one is level with the road (`standArea` in `terrain.ts`), because hills begin right beside a road. Where another leg of the road is too close there is none.
+  `scenery.ts` holds its rectangle and the strip up to the road free of plants, houses and stalls (`STAND_CLEAR`).
+- A design's own grandstand names the track on the part `banner` and lights its rows from every glass named `lamp`. `studio_rules.py` measures the glasses into the
+  `bulbs` of `songRules.json`: x, y, z of one lamp after the other. The preview, Blender and the AC script all read them through `lampPlaces` or its copy in
+  `map2lap_studio.lua`. The preview lights only the twelve lamps nearest to the camera, AC all of them.
 - A drawing without a design has the gates and pit buildings of Grand Prix (`bareCourse`), the latter only on pits of the author. They are the `facilities` of the
   terrain sites. `course` stays empty there, so strips, rails and land are those of a bare road. An opened track keeps its own start and pits until it has a design.
 - The start line of the export reaches over the boxes and the lane beside it. AC only counts a lap that crosses it between its two ends.

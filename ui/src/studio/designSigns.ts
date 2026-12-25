@@ -93,14 +93,15 @@ export function signs(course:Course):Shell[] {
 }
 
 /** Draw the actual layout title in the lettering of its gate on an offline canvas. key: title_start or title_finish with the gate behind it, or
- * title_stand for the banner of a grandstand. */
+ * title_stand for the banner of a grandstand, followed by a gate for a board in the colour of that gate. */
 export function board(key:string,title:string) {
   const [,kind,gate="jet"]=key.split("_"),finish=kind==="finish",banner=kind==="stand";
   const {start,finish:end,colour:ground}=gates[gate as keyof typeof gates];
   const neon=gate==="jet" && !banner;
-  const h=banner ? 96 : neon ? 248 : 190;
+  // Alpine's banner is 10.6 times as wide as it is high, every other stand's board seven times.
+  const plain=key==="title_stand",h=plain ? 96 : banner ? 146 : neon ? 248 : 190;
   const g=new OffscreenCanvas(1024,h).getContext("2d")!;
-  g.fillStyle=banner ? "#761a16" : ground;
+  g.fillStyle=plain ? "#761a16" : ground;
   g.fillRect(0,0,1024,h);
   g.strokeStyle=neon ? finish ? "#ff45ad" : "#20d8ff" : "#f4edd7";
   g.lineWidth=5;
@@ -112,7 +113,7 @@ export function board(key:string,title:string) {
     g.font="bold 88px sans-serif";
     g.fillText(finish ? end : start,512,65,944);
   }
-  g.font=banner ? "bold 62px sans-serif" : "bold 46px sans-serif";
-  g.fillText(title.trim() || "Untitled track",512,banner ? 50 : 144,950);
+  g.font=plain ? "bold 62px sans-serif" : banner ? "bold 90px sans-serif" : "bold 46px sans-serif";
+  g.fillText(title.trim() || "Untitled track",512,plain ? 50 : banner ? 76 : 144,950);
   return g;
 }

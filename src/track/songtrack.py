@@ -19,7 +19,7 @@ from track import (kn5, make_track_folder, obj_to_kn5, songalpine, songalpinefar
                    songdeck, songdesert, songdesign, songfavelas, songfrontages, songgp, songgppit, songgproad, songgprunoff, songgpside, songhalong, songhalongroad, songjet, songjungle, songline, songmars, songmasonry, songmorocco,
                    songnorway, songnorwaycoast, songnorwaypit, songnorwayroad, songnorwayside,
                    songorbit, songpit, songpresets, songrace, songredwood, songredwoodlife, songredwoodpit,
-                   songredwoodroad, songredwoodside, songroute, songrunoff, songscenery, songstructures,
+                   songredwoodroad, songredwoodside, songroute, songrunoff, songscenery, songstand, songstructures,
                    songtouge, songtougeside, songtraffic, songwear, songwet)
 
 
@@ -437,6 +437,8 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 plan["runoff"] = run
             if scene in songmars.CLIFF_WORLDS:
                 plan["step"] = step
+            # Before the ground: a hillside is cut away for the stand, and houses and trees keep clear of it.
+            plan["stand"] = songstand.place(world, pit, left, right)
             if terrain == "redwood":
                 plan["loud"] = songredwoodlife.loudness(analysis, pit)
             if town:
@@ -549,6 +551,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                     known = {name for name, _ in textures}
                     textures.extend(item for item in swatches if item[0] not in known)
                     root.children.extend(buildings)
+            songstand.clear(plan)
             if terrain == "norway":
                 say(songnorway.write(folder/"extension", plan))
                 config += songnorway.CONFIG+songnorwaypit.LIGHTING
@@ -596,9 +599,17 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
                 known = {name for name, _ in textures}
                 textures.extend(item for item in swatches if item[0] not in known)
                 root.children.extend(buildings)
+                songstand.clear(plan)       # Once more: the builders plant trees too.
                 say(songmars.MOUNTAINS[scene].write(folder/"extension", plan))
                 config += builder.CONFIG
                 root.children.extend(builder.timing(pit, title, folder/"data", materials, textures))
+            if plan["stand"]:
+                fixtures, swatches, buildings = songstand.build(plan["stand"], title, len(materials))
+                materials.extend(fixtures)
+                known = {name for name, _ in textures}
+                textures.extend(item for item in swatches if item[0] not in known)
+                root.children.extend(buildings)
+                config += songstand.config(plan["stand"])
             if daylight:
                 step("song_pit")
                 materials, images = songalpine.daylight(materials, paving=paving())

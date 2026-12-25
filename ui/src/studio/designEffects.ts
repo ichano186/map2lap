@@ -6,6 +6,7 @@ import {bulbs} from "./songRules.json";
 export type Motion=[axis:number,period:number,turns:number,swing:number,bob:number,drift:number,
   pivotA:number,pivotB:number,linkage:0|1|2];
 export type Light=[height:number,r:number,g:number,b:number,range:number];
+/** offset: the lamps' own places as x, y, z after each other. A street lamp has one, a grandstand many. */
 export interface Effect {motion?:Motion;light?:Light;offset?:number[]}
 // The same model keeps its mounting point, animation and light in every world.
 const effects=new Map<string,Effect>();
@@ -22,6 +23,13 @@ export function socketPoint(m:Float32Array,k:number,[x,y,z]:number[]) {
 
 export function effect(key:string) {
   return effects.get(key);
+}
+
+/** Where the lamps of a model hang in its own metres. Without places of their own there is one above its middle. Pure. */
+export function lampPlaces({light,offset}:Effect) {
+  if (!light) return [];
+  if (!offset) return [[0,light[0],0]];
+  return Array.from({length:offset.length/3},(_,i)=>offset.slice(3*i,3*i+3));
 }
 
 /** Right-handed local rotation, translation and glTF quaternion at elapsed seconds. Pure. */

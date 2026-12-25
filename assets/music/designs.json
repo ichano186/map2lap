@@ -590,7 +590,7 @@
     "amalfi": {
       "name": "Amalfi",
       "group": "Earth",
-      "library": ["amalfi", "amalfi_rail", "amalfi_pine.bin", "amalfi_cypress.bin", "amalfi_olive.bin",
+      "library": ["amalfi", "amalfi_grandstand", "amalfi_rail", "amalfi_pine.bin", "amalfi_cypress.bin", "amalfi_olive.bin",
                   "amalfi_macchia.bin", "amalfi_broom.bin", "amalfi_oleander.bin", "amalfi_pear.bin", "amalfi_agave.bin"],
       "sky": null,
       "illustration": {
@@ -611,7 +611,7 @@
       },
       "gate": "amalfi",
       "pit": "amalfi",
-      "stand": "grandstand",
+      "stand": "amalfi_grandstand",
       "rail": "amalfi_rail:amalfi",
       "lamp": "amalfi:lamp",
       "structures": {"type": "none"},
@@ -760,7 +760,7 @@
     "halong": {
       "name": "Ha Long",
       "group": "Earth",
-      "library": ["halong", "halong_karst", "halong_rail", "halong_buffalograze", "halong_buffalolie",
+      "library": ["halong", "halong_grandstand", "halong_karst", "halong_rail", "halong_buffalograze", "halong_buffalolie",
                   "halong_buffalostand", "halong_bamboo.bin", "halong_bush.bin", "halong_fan.bin"],
       "sky": null,
       "illustration": {
@@ -781,7 +781,7 @@
       },
       "gate": "halong",
       "pit": "halong",
-      "stand": "grandstand",
+      "stand": "halong_grandstand",
       "rail": "halong_rail:halong",
       "lamp": "halong:lamp",
       "structures": {"type": "none"},
@@ -826,7 +826,7 @@
     "morocco": {
       "name": "Morocco",
       "group": "Earth",
-      "library": ["medina", "souk", "atlas_date.bin", "atlas_dateb.bin"],
+      "library": ["medina", "souk", "medina_grandstand", "atlas_date.bin", "atlas_dateb.bin"],
       "sky": null,
       "illustration": {"shape": "morocco", "colours": ["#bd6058", "#ffcf7e", "#dd825b", "#ac4939", "#632c39", "#fff4bb"]},
       "road": {"material": "alpine", "wet": false, "gravel": "sand"},
@@ -844,7 +844,7 @@
       },
       "gate": "medina",
       "pit": "medina",
-      "stand": "grandstand",
+      "stand": "medina_grandstand",
       "rail": "streets:morocco",
       "lamp": "streets:medina_post",
       "structures": {
@@ -900,7 +900,7 @@
     },
     "norway": {
       "name": "Norway",
-      "library": ["norway", "norway_gate", "norway_pitlane", "norway_pitstand", "norway_pitwall",
+      "library": ["norway", "norway_gate", "norway_grandstand", "norway_pitlane", "norway_pitstand", "norway_pitwall",
                   "norway_birch.bin", "norway_spruce.bin", "norway_spruceb.bin"],
       "group": "Earth",
       "sky": null,
@@ -920,7 +920,7 @@
       },
       "gate": "norway",
       "pit": "norway",
-      "stand": "grandstand",
+      "stand": "norway_grandstand",
       "rail": "norway:rail",
       "lamp": "norway:lamppost",
       "structures": {"type": "none"},
@@ -936,7 +936,7 @@
     },
     "redwood": {
       "name": "Redwood",
-      "library": ["redwood", "redwood_life", "redwood_elk", "redwood_gate", "redwood_pitlane", "redwood_pitstand", "redwood_pitwall",
+      "library": ["redwood", "redwood_life", "redwood_elk", "redwood_gate", "redwood_grandstand", "redwood_pitlane", "redwood_pitstand", "redwood_pitwall",
                   "redwood_a.bin", "redwood_b.bin", "redwood_c.bin", "redwood_d.bin", "redwood_crown.bin", "redwood_fern.bin"],
       "group": "Earth",
       "sky": null,
@@ -959,7 +959,7 @@
       },
       "gate": "redwood",
       "pit": "redwood",
-      "stand": "grandstand",
+      "stand": "redwood_grandstand",
       "rail": "redwood:barrier",
       "structures": {"type": "none"},
       "effects": {"studio": ["redwoodair"], "song": ["redwood", "redwoodair"]},
@@ -978,7 +978,7 @@
     },
     "touge": {
       "name": "Touge",
-      "library": ["touge"],
+      "library": ["touge", "touge_grandstand"],
       "group": "Earth",
       "sky": null,
       "illustration": {
@@ -1000,7 +1000,7 @@
       },
       "gate": "touge",
       "pit": "touge",
-      "stand": "grandstand",
+      "stand": "touge_grandstand",
       "rail": "streets:favelas",
       "roadsideRail": "touge:rail",
       "lamp": "touge:pole",
@@ -1113,6 +1113,10 @@
     {"models": ["norway:lamppost"], "light": [7.46, 4.5, 3.24, 1.71, 26]},
     {"models": ["halong:lamp"], "light": [2.6, 4, 2.2, 0.96, 16]},
     {"models": ["amalfi:lamp"], "light": [2.6, 4, 2.88, 1.68, 16]},
-    {"models": ["streets:sconce", "medina:lantern"], "light": [1, 2.4, 1.25, 0.4, 13]}
+    {"models": ["streets:sconce", "medina:lantern"], "light": [1, 2.4, 1.25, 0.4, 13]},
+    {"models": ["medina_grandstand"], "light": [5.4, 3.8, 2.01, 0.72, 15]},
+    {"models": ["halong_grandstand"], "light": [5.4, 3.8, 2.09, 0.91, 15]},
+    {"models": ["amalfi_grandstand", "touge_grandstand"], "light": [5.4, 3.8, 2.74, 1.6, 15]},
+    {"models": ["norway_grandstand", "redwood_grandstand"], "light": [5.4, 3.8, 2.77, 1.55, 15]}
   ]
 }

@@ -285,6 +285,7 @@ song_amalfi_gozzo1
 song_amalfi_gozzo2
 song_amalfi_gozzo3
 song_amalfi_gozzo4
+song_amalfi_grandstand
 song_amalfi_hotel
 song_amalfi_lamp
 song_amalfi_lido
@@ -492,6 +493,7 @@ song_halong_garage1
 song_halong_garage2
 song_halong_garland
 song_halong_gate
+song_halong_grandstand
 song_halong_haystack
 song_halong_junk1
 song_halong_junk2
@@ -579,6 +581,7 @@ song_medina_citrus
 song_medina_dar
 song_medina_fondouk
 song_medina_garage
+song_medina_grandstand
 song_medina_indigo
 song_medina_kasbah
 song_medina_lantern
@@ -641,6 +644,7 @@ song_norway_crane
 song_norway_flagpole
 song_norway_gate_finish
 song_norway_gate_start
+song_norway_grandstand
 song_norway_icefall
 song_norway_lamppost
 song_norway_lighthouse
@@ -768,6 +772,7 @@ song_redwood_fallenc
 song_redwood_fern
 song_redwood_gate_finish
 song_redwood_gate_start
+song_redwood_grandstand
 song_redwood_life_bear
 song_redwood_life_bent0
 song_redwood_life_bent1
@@ -1036,6 +1041,7 @@ song_touge_framelong
 song_touge_garage
 song_touge_gatepost
 song_touge_gatespan
+song_touge_grandstand
 song_touge_housea
 song_touge_houseb
 song_touge_housec

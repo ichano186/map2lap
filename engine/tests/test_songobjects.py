@@ -176,6 +176,21 @@ class SongObjects(Base):
         for query in ("Grand Prix braking board 150", "Grand Prix pit lane", "Grand Prix start gate"):
             self.assertGreater(objectlibrary.listing(query)["total"], 0, query)
 
+    def test_each_design_offers_its_grandstand_as_one_building_in_its_own_paints(self):
+        cards = {a["builtin"]["name"]: a for a in songobjects.entries()}
+        for name, world in (("medina", "Morocco"), ("amalfi", "Amalfi"), ("halong", "Ha Long"), ("norway", "Norway"),
+                            ("redwood", "Redwood"), ("touge", "Touge")):
+            with self.subTest(name):
+                card = cards[f"song_{name}_grandstand"]
+                self.assertEqual((card["name"], card["category"]), (world+" grandstand", "building"))
+                self.assertEqual(card["anchor"][1], 0.)
+                model = modeldata.load(objectlibrary.original(card["id"]))
+                self.assertTrue(model.images)
+                paints = {m["name"]: m["pbrMetallicRoughness"] for m in model.materials}
+                # The empty board has the colour of the design's gates, the lamps are of light glass.
+                self.assertNotEqual(paints["banner"]["baseColorFactor"][:3], [1., 1., 1.])
+                self.assertGreater(paints["lamp"]["baseColorFactor"][0], .8)
+
     def test_ha_long_keeps_paints_inside_their_own_buildings(self):
         self.check_kit("halong", "Ha Long", "tube1")
         self.assertGreater(objectlibrary.listing("Ha Long Häuser", "building")["total"], 0)

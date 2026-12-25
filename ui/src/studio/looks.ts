@@ -13,7 +13,8 @@ export const GATE_STYLES: readonly (readonly [GateStyle, string])[] = [["jet", "
   ["grandprix", "Grand Prix"], ["halong", "Ha Long"], ["medina", "Morocco"], ["norway", "Norway"], ["redwood", "Redwood"], ["touge", "Touge"]];
 export const PIT_STYLES: readonly (readonly [PitStyle, string])[] = GATE_STYLES.map(([key, name]) => [key === "jet" ? "standard" : key, name]);
 
-export const STAND_STYLES: readonly (readonly [StandStyle, string])[] = [["standard", "Standard"], ["alpine", "Alpine"], ["grandprix", "Grand Prix"]];
+export const STAND_STYLES: readonly (readonly [StandStyle, string])[] = [["standard", "Standard"], ["alpine", "Alpine"], ["amalfi", "Amalfi"], ["grandprix", "Grand Prix"],
+  ["halong", "Ha Long"], ["medina", "Morocco"], ["norway", "Norway"], ["redwood", "Redwood"], ["touge", "Touge"]];
 
 /** Pure. */
 export const validLooks = (looks: Looks) => !!looks && typeof looks === "object" && !Array.isArray(looks) &&

@@ -28,7 +28,8 @@ WORLDS["streets"] = "Track"
 # can cover windows, roofs or decking in dozens of different buildings.
 # The City kits have one node per building.
 PAINTED = {"shophouses", "tenements", "towers", "overhead", "halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk", "touge", "grandprix", "grandprix_pitwall", "grandprix_pitstand"}
-SINGLE = {"grandprix_pitlane": "pit lane", "halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
+SINGLE = {**{name+"_grandstand": "grandstand" for name in ("medina", "amalfi", "halong", "norway", "redwood", "touge")},
+          "grandprix_pitlane": "pit lane", "halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
           "halong_buffalostand": "buffalo standing", "norway_pitlane": "pit lane",
           "norway_pitstand": "pit stand", "norway_pitwall": "pit wall",
           "redwood_pitlane": "pit lane", "redwood_pitstand": "pit stand", "redwood_pitwall": "pit wall"}
@@ -408,6 +409,15 @@ def _grandprix(role, uv, images):
     return paint, coords*[1., -1.]+[0., 1.]
 
 
+def _stand_paint(asset, role):
+    """RGB of what every design's grandstand has beside the paints of its kit: the glass of the lamps, and the board without a
+    title in the colour of the design's gates. Pure."""
+    if role == "lamp":
+        return 255, 226, 176
+    colour = songdesign.CATALOG["gates"][asset.removesuffix("_grandstand")]["colour"]
+    return tuple(int(colour[k:k+2], 16) for k in (1, 3, 5))
+
+
 def _paint(asset, role, material, uv, images):
     """Resolve the same colour sheets as the track, including external Alpine photos and coats."""
     if asset.startswith("grandprix"):
@@ -415,6 +425,9 @@ def _paint(asset, role, material, uv, images):
     pbr = dict(material.get("pbrMetallicRoughness", {}))
     picture = None
     recipe = {"norway": _norway, "redwood": _redwood, "touge": _touge}.get(asset.partition("_")[0])
+    if SINGLE.get(asset) == "grandstand" and role in ("banner", "lamp"):
+        def recipe(role):
+            return None, 1., _stand_paint(asset, role)
     own = recipe(role) if recipe else None
     if own:
         picture, size, colour = own
@@ -432,14 +445,18 @@ def _paint(asset, role, material, uv, images):
             picture = (MUSIC / f"{asset}_{coat}.jpg").read_bytes()
         elif role in alpine.SOLID:
             pbr["baseColorFactor"] = [*((np.array(alpine.SOLID[role])/255)**2.2).tolist(), 1.]
-    elif asset in ("halong", "amalfi"):
+    elif asset.removesuffix("_grandstand") in ("halong", "amalfi"):
         from track import songamalfi, songhalongkit
-        kit = songhalongkit.KIT if asset == "halong" else songamalfi.KIT
+        kit = songhalongkit.KIT if asset.startswith("halong") else songamalfi.KIT
         if role in kit.surfaces:
             picture = kit.picture(role)
             uv = (uv - [0., 1.])/kit.surfaces[role][1]
         else:
             pbr["baseColorFactor"] = [*((np.array(kit.solid[role])/255)**2.2).tolist(), 1.]
+    elif asset == "medina_grandstand" and role == "grandstand":
+        # Morocco's stand is painted with the shared sheet of the medina's houses.
+        picture = _sheet("medina", 0)
+        pbr.pop("baseColorFactor", None)
     elif asset.startswith("halong_buffalo"):
         picture = (MUSIC / f"{asset}.jpg").read_bytes()
     elif texture := pbr.get("baseColorTexture"):
@@ -539,7 +556,7 @@ def selectors():
             continue
         model, groups = _source(asset)
         if title:
-            yield asset, "", tuple(groups), world, title, _category(asset, asset.removeprefix("alpine_"))
+            yield asset, "", tuple(groups), world, title, _category(asset, "grandstand" if title == "grandstand" else asset.removeprefix("alpine_"))
         else:
             for key, roles in _modules(asset, model):
                 yield asset, key, tuple(roles), *_label(asset, world, key)

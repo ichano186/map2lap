@@ -46,8 +46,19 @@ def _plants():
     return jungle, ocean
 
 
+def _centres(points):
+    """The middle of each lamp glass in points. The glass of one lamp is less than 0.6 m wide, the next lamp metres away. Pure."""
+    import numpy as np
+    result, left = [], points
+    while len(left):
+        near = np.linalg.norm(left-left[0], axis=1) < 1.
+        result.append((left[near].min(axis=0)+left[near].max(axis=0))/2.)
+        left = left[~near]
+    return np.array(sorted(result, key=lambda p: (p[0], p[2])))
+
+
 def _lamps():
-    """Centres of the actual light diffusers and colours of the original City lightboxes."""
+    """Centres of the actual light diffusers as x, y, z after each other, and colours of the original City lightboxes."""
     import numpy as np
     import studio_scenery as kit
     from app import songobjects
@@ -66,6 +77,11 @@ def _lamps():
         glass = [p for _, role, _, p, _, _, _ in parts if role.endswith("glass") or role.startswith("light_") or role in ("lantern_red", "bulb", "lamp")]
         if glass:
             bulbs[key] = (np.concatenate(glass).mean(axis=0)-origin(parts)).round(5).tolist()
+    for key in sorted({w["stand"] for w in songdesign.WORLDS.values() if w.get("stand", "").endswith("_grandstand")}):
+        parts = list(kit._primitives(key))
+        glass = [p for _, role, _, p, _, _, _ in parts if role == "lamp"]
+        if glass:
+            bulbs[key] = (_centres(np.concatenate(glass))-origin(parts)).round(3).ravel().tolist()
     for asset in ("shophouses", "tenements", "overhead"):
         model, _ = songobjects._source(asset)
         sheet = kit._sheet(model.images[0])
@@ -107,9 +123,9 @@ def _redwood():
     """The Song tree dimensions, species, roadside stops and their original socket offsets. Pure."""
     wood = songredwood
     return dict(height=wood.HEIGHT, low=wood.LOW, high=wood.HIGH, reach=wood.REACH, grove=wood.GROVE,
-                dense=wood.DENSE, far=wood.FAR, sleeves=wood.SLEEVES, row=wood.ROW, glade=wood.GLADE,
+                dense=wood.DENSE, far=wood.FAR, thin=list(wood.THIN), sleeves=wood.SLEEVES, row=wood.ROW, glade=wood.GLADE,
                 verge=wood.VERGE, steepest=wood.STEEPEST, giants=[[name, share] for name, share in wood.GIANTS.items()], trunks=list(songredwoodside.TRUNKS),
-                young=list(map(list, wood.YOUNG)), wholeTrunk=wood.WHOLE_TRUNK, nearFir=list(wood.NEAR_FIR),
+                spacing=wood.SPACING, young=list(map(list, wood.YOUNG)), wholeTrunk=wood.WHOLE_TRUNK, nearFir=list(wood.NEAR_FIR),
                 opening=wood.OPENING*wood.FREE, archTree=wood.ARCH_TREE, archGirth=wood.ARCH_GIRTH,
                 stops={k: list(map(list, v)) for k, v in songredwoodlife.STOPS.items()}, gap=list(songredwoodlife.GAP))
 
@@ -142,7 +158,7 @@ def rules():
                 bulbs=bulbs, signs=signs, coasts=_coasts(), redwood=_redwood(),
                 touge=dict(sites=_touge_sites(), run=songtougeside.RUN, cedars=list(map(list, songtouge.CEDARS)), gutter=songtouge.GUTTER, channel=songtouge.CHANNEL.tolist(),
                            shelf=songtouge.SHELF, steepest=songtouge.STEEPEST, pitch=songtouge.PITCH, trunk=songtouge.TRUNK,
-                           dense=songtouge.DENSE, far=songtouge.FAR, frame=songtougeside.FRAME, wall=songtougeside.WALL),
+                           dense=songtouge.DENSE, far=songtouge.FAR, thin=list(songtouge.THIN), fade=songtouge.FADE, few=songtouge.FEW, frame=songtougeside.FRAME, wall=songtougeside.WALL),
                 grandprix=dict(top=gp.TOP, grip=gp.GRIP, braking=gp.BRAKING, pull=gp.PULL, radius=gp.RADIUS,
                                shortest=gp.SHORTEST, approach=gp.APPROACH, hard=songgpside.HARD, bed=songgpside.BED,
                                near=songgpside.NEAR, boards=list(songgpside.BOARDS), first=songgpside.FIRST,

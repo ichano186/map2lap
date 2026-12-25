@@ -261,6 +261,8 @@ function overpasses({guide,spans}:Course,reserve:ReturnType<typeof footprints>) 
 
 /** A rail or lamp needs this much free ground around its foot, in metres. */
 const RAIL_ROOM=.4, STAND_ROOM=3;
+/** Metres around a grandstand without plants, houses or stalls: as far as the road in front of it (standSite), which is also the reach of a crown behind it. */
+const STAND_CLEAR=5;
 type Sample=ReturnType<typeof terrainSampler>;
 type Lane=ReturnType<typeof roadside>;
 type Add=(p:Placement,fixture?:boolean)=>void;
@@ -367,8 +369,12 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     for (const p of structures(sites,design,bank,site)) {
       add(p,true);
       const [width,,depth]=bank[p.key].size;
-      if (p.key===sites.facilities.stand) standWidth=width;
-      reserve(p.x,p.z,Math.max(width,depth)*p.scale/2);
+      if (p.key===sites.facilities.stand) {
+        standWidth=width;
+        // Its own rectangle, held in any case. A circle of its length would reach the garages across the road and be refused.
+        const w=width/2+STAND_CLEAR,d=depth/2+STAND_CLEAR;
+        reserve(p.x,p.z,Math.hypot(w,d),{w,d,c:Math.cos(p.yaw),s:Math.sin(p.yaw)},true);
+      } else reserve(p.x,p.z,Math.max(width,depth)*p.scale/2);
     }
     // Reserve the entire span before placing posts and shopfronts. The
     // opening itself straddles the marked road and both runoff strips.

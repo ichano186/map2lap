@@ -127,6 +127,9 @@ def emission(asset, role, material):
     strength = material.get("extensions", {}).get("KHR_materials_emissive_strength", {}).get("emissiveStrength", 1.)
     colour = np.array(material.get("emissiveFactor", [0., 0., 0.]))*strength
     if not colour.any():
+        if asset.endswith("_grandstand") and role == "lamp":
+            return [1., .7, .42]
+        asset = asset.removesuffix("_grandstand")
         if asset == "aquarium":
             return {"guide": [.08, 1.94, 2.26], "clasp": [2.5, .82, .22], "pane": [.19, .37, .44]}.get(role)
         if asset == "overpass":

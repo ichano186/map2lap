@@ -2,7 +2,7 @@ import {ease} from "./alpine";
 import {roadAt} from "./designCourse";
 import {occupied} from "./designStructures";
 import {treeKey} from "./sceneryCatalog";
-import {band,house,pick,quota,type Site,type WorldScene} from "./scenerySites";
+import {band,house,kept,pick,quota,type Site,type WorldScene} from "./scenerySites";
 import rules,{touge as pass} from "./songRules.json";
 import {curvature} from "./vergePlan";
 
@@ -99,15 +99,19 @@ function signs(scene:WorldScene) {
   for (let s=400;s<length-200;s+=1100) put("drinks",s,roll()<.5 ? 0 : 1,1.2);
 }
 
-/** Keep stems clear of all the switchbacks. The crowns can close over the
- * road. Beyond the near ridge just one in five trees carries the canopy. */
+/** The share of the cedar rows that grows d metres beside the road, as in songtouge.cover. Pure. */
+function cover(d:number) {
+  const near=kept(d,pass.thin);
+  return near-(near-pass.few)*ease((d-pass.dense)/pass.fade);
+}
+
+/** Keep stems clear of all the switchbacks. The crowns can close over the road. */
 function forest(scene:WorldScene) {
   const {settings,lanes,roll,ground,bank,design,reserve,add}=scene;
   const reach=Math.min(pass.far,settings.width);
   const area=(lanes[0].length+lanes[1].length)*reach;
   const count=Math.ceil(area*design.density/(100*pass.pitch**2));
   band(scene,pass.trunk,reach,count,({x,z},d)=>{
-    if (roll()<.8*ease((d-pass.dense)/170)) return false;
     const soil={rock:0,meadow:0,forest:0,slope:0},h=ground(x,z,soil);
     if (h===null || soil.rock>=.45 || roll()<.55*(1-soil.rock-soil.meadow-soil.forest)) return false;
     let value=roll();
@@ -116,6 +120,8 @@ function forest(scene:WorldScene) {
     const scale=(low+(high-low)*roll())/(height+bottom);
     const radius=Math.max(w,depth)*scale/2;
     if (!reserve(x,z,Math.min(pass.pitch*.42,radius*.45))) return false;
+    // The rows are as narrow as they can be. Only a place that stays empty makes them thinner.
+    if (roll()>=cover(d)) return true;
     add({key,x,z,h:h-.25,yaw:roll()*Math.PI*2,scale,shade:radius*.84});
     return true;
   });

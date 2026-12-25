@@ -1,11 +1,12 @@
 import {expect, test} from "bun:test";
+import {zlibSync} from "fflate";
 import {gates, pits, standGround, stands, worldIds, worlds} from "../designCatalog";
 import {courseSurface} from "./courseSurface";
 import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
 import {DEFAULT_TERRAIN} from "./landscape";
 import {blank, trace, add, type Layout} from "./layout";
 import {GATE_STYLES, PIT_STYLES, STAND_STYLES, type Looks} from "./looks";
-import type {Kit} from "./model";
+import {modelParts, type Kit} from "./model";
 import {profile} from "./profile";
 import {validate} from "./project";
 import {worldModels} from "./sceneryCatalog";
@@ -76,7 +77,8 @@ test("the grandstand has a style of its own, also without a design, and does not
   const all = Object.values(stands) as string[], shown = (looks?: Looks, own?: FastDesign) => dressed(looks, own).filter(key => all.includes(key));
   expect(STAND_STYLES.map(([key]) => key).sort()).toEqual((Object.keys(stands) as (keyof typeof stands)[]).sort());
   expect(shown()).toEqual([]);
-  expect(shown({}, design("norway"))).toEqual([stands.standard]);
+  expect(shown({}, design("norway"))).toEqual([stands.norway]);
+  expect(shown({}, design("lava"))).toEqual([stands.standard]);
   for (const own of [undefined, design("norway")]) for (const [stand] of STAND_STYLES) expect(shown({stand, pit: "none"}, own)).toEqual([stands[stand]]);
   expect(shown({stand: "alpine", noStand: true}, design("norway"))).toEqual([]);
   expect(shown({stand: "alpine"}, design("norway", {hidden: ["pits"]}))).toEqual([]);
@@ -98,6 +100,18 @@ test("the board shows the words of its own gate, and the pit wall of the chosen 
   expect(made.meshes.flatMap(m => m.parts.map(p => p.material.texture)).filter(key => key?.startsWith("title_"))).toEqual(["title_start_amalfi", "title_finish_amalfi"]);
   expect(made.meshes.find(m => m.name === pits.norway.wall)!.barrier).toBe(true);
   expect(made.meshes.find(m => m.name === pits.norway.garage)!.barrier).toBe(false);
+});
+
+test("a grandstand names the track on its own board, in the colour of its design's gates and readable at night", () => {
+  const quad = Buffer.from(zlibSync(new Uint8Array(4*32+6*4))).toString("base64");
+  const part = (name: string) => ({name, vertices: 4, data: quad, colour: [1, 1, 1, 1]});
+  for (const [style, key] of Object.entries(stands)) if (Object.hasOwn(gates, style) && style !== "grandprix") {
+    const own = {...kit, models: {[key]: {...models[key], parts: [part("stone"), part("banner")]}}};
+    const [stone, board] = modelParts(own as never, key).map(p => p.material);
+    expect(stone.texture).toBeUndefined();
+    expect(board.texture, key).toBe(style === "alpine" ? "title_stand" : "title_stand_"+style);
+    if (style !== "alpine") expect(Math.max(...board.emissive!), key).toBeGreaterThan(.2);
+  }
 });
 
 test("an opened track keeps its own start and pits until it gets a design", () => {

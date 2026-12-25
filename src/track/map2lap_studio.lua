@@ -65,26 +65,30 @@ local function rotate(item, row, motion)
     row[12]+drift*row[3]+rise*row[6]+da*row[i+2]+db*row[j+2])
 end
 
+-- offset: the lamps of the model as x, y, z after each other. Without it one hangs above its middle.
 local function lamp(item, row, spec, camera, offset)
   -- Distant lights fade out before we free their handles. A large city only needs
   -- the handful of lamps within the next two hundred metres.
   local d = (row[10]-camera.x)^2+(row[11]-camera.y)^2+(row[12]-camera.z)^2
-  if d>220^2 and item.light then
-    item.light:dispose()
-    item.light = nil
-  elseif d<200^2 and not item.light then
-    local light = ac.LightSource()
-    local function at(k)
-      if not offset then return row[9+k]+spec[1]*row[3+k] end
-      return row[9+k]+offset[1]*row[k]+offset[2]*row[3+k]+offset[3]*row[6+k]
+  if d>220^2 and item.lights then
+    for _, light in ipairs(item.lights) do light:dispose() end
+    item.lights = nil
+  elseif d<200^2 and not item.lights then
+    item.lights = {}
+    local places = offset or {0,spec[1],0}
+    for i=1,#places,3 do
+      local light = ac.LightSource()
+      local function at(k)
+        return row[9+k]+places[i]*row[k]+places[i+1]*row[3+k]+places[i+2]*row[6+k]
+      end
+      light.position = vec3(at(1),at(2),at(3))
+      light.direction = vec3(0,-1,0)
+      light.color = rgb(spec[2],spec[3],spec[4])
+      light.range,light.spot = spec[5],145
+      light.fadeAt,light.fadeSmooth = 145,45
+      light.shadows = false
+      item.lights[#item.lights+1] = light
     end
-    light.position = vec3(at(1),at(2),at(3))
-    light.direction = vec3(0,-1,0)
-    light.color = rgb(spec[2],spec[3],spec[4])
-    light.range,light.spot = spec[5],145
-    light.fadeAt,light.fadeSmooth = 145,45
-    light.shadows = false
-    item.light = light
   end
 end
 
@@ -125,7 +129,7 @@ local function release(cell)
   if not cell.items then return end
   active[cell] = nil
   for _, item in ipairs(cell.items) do
-    if item.light then item.light:dispose() end
+    for _, light in ipairs(item.lights or {}) do light:dispose() end
     if item.room then visible[item.room],rows[item.room],changed = nil,nil,true end
     item.model:dispose()
     item.node:dispose()

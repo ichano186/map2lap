@@ -3,7 +3,7 @@ import {ease,field} from "./alpine";
 import {besidePit,roadAt} from "./designCourse";
 import {occupied} from "./designStructures";
 import {SCENERY,treeKey} from "./sceneryCatalog";
-import {band,house,pick,plant,quota,range,type Site,type WorldScene} from "./scenerySites";
+import {band,house,kept,pick,plant,quota,range,type Site,type WorldScene} from "./scenerySites";
 import {redwood as wood} from "./songRules.json";
 import {glade} from "./terrainSkin";
 
@@ -54,6 +54,10 @@ function clearing(scene:WorldScene,p:Site) {
   }
 }
 
+/** The shares of the giants and of the young trees d metres beside the road, as in songredwood. The young ones take the place of the giants on the hills. Pure. */
+const old=(d:number)=>kept(d,wood.thin)*(.8-.55*ease((d-wood.dense)/160));
+const fresh=(d:number)=>kept(d,wood.thin)*(.16+.13*ease((d-wood.dense)/160));
+
 /** A full tree and its detailed lower trunk have the same foot, turn and size.
  * The root disc, not the topmost branches, keeps neighbouring trees apart. */
 function forest(scene:WorldScene) {
@@ -61,12 +65,14 @@ function forest(scene:WorldScene) {
   const length=(lanes[0].length+lanes[1].length)/2,density=design.density/100;
   const near=quota(scene,.55);
   let index=0;
-  function tree({x,z}:Site,d:number) {
+  function tree({x,z}:Site,d:number,share=1) {
     const scale=(wood.low+(wood.high-wood.low)*roll())/wood.height;
     const radius=wood.reach*scale,soil={slope:0,rock:0,meadow:0,forest:0};
     const h=ground(x,z,soil),close=d<wood.sleeves;
     if (h===null || soil.rock>.14 || soil.slope>wood.steepest || d<radius+2 || near.left()<(close ? 2 : 1)) return false;
-    if (roll()<.94*glade(x,z,settings.seed) || !reserve(x,z,radius)) return false;
+    if (roll()<.94*glade(x,z,settings.seed)) return false;
+    if (share<1 && roll()>=share) return true;
+    if (!reserve(x,z,radius)) return false;
     const key=treeKey(species(giants,roll())[0]),yaw=roll()*Math.PI*2;
     const pose={x,z,h:h-.5,yaw,scale};
     add({...pose,key,shade:radius*1.6});
@@ -80,18 +86,16 @@ function forest(scene:WorldScene) {
       tree(p,sites.nearest(p.x,p.z).d);
     }
   }
-  // Estimate the usable strip from its length and breadth. The far side of the
-  // grove thins out over 160 m, leaving the outer hillside to young trees.
+  // Estimate the usable strip from its length and breadth.
   const area=2*length*Math.min(settings.width,wood.far)*density;
-  band(near,7,wood.far,Math.round(.48*area/wood.grove**2),(p,d)=>
-    roll()<.8-.55*ease((d-wood.dense)/160) && tree(p,d));
+  band(near,7,wood.far,Math.round(area/wood.grove**2),(p,d)=>tree(p,d,old(d)));
   const saplings=quota(scene,.6);
-  band(saplings,9,wood.far+60,Math.round(.36*area/9**2),(p,d)=>{
-    if (roll()>.16+.33*ease((d-90)/200)+.22*glade(p.x,p.z,settings.seed)) return false;
+  band(saplings,9,wood.far+60,Math.round(area/wood.spacing**2),(p,d)=>{
     let [role,low,high]=species(young,roll());
     if (role==="alpine_firb" && d<wood.wholeTrunk) [role,low,high]=wood.nearFir as [string,number,number];
     const key=treeKey(role),{size,bottom}=scene.bank[key];
-    return plant(saplings,key,p,(low+(high-low)*roll())/(size[1]+bottom),wood.steepest);
+    return plant(saplings,key,p,(low+(high-low)*roll())/(size[1]+bottom),wood.steepest,
+      fresh(d)+.22*kept(d,wood.thin)*glade(p.x,p.z,settings.seed));
   });
   // Drifted sword ferns cover the first twenty metres, at a 3.1 m pitch.
   band(scene,3,20,Math.round(2*length*9*density/3.1**2),(p,d)=>

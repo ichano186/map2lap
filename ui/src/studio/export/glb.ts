@@ -1,4 +1,4 @@
-import {effect,motionAt,type Effect,type Light,type Motion} from "../designEffects";
+import {effect,lampPlaces,motionAt,type Effect,type Light,type Motion} from "../designEffects";
 import type {Mesh, Paint, Part, Scene, Textures} from "./scene";
 
 /** Float bounds for a glTF POSITION accessor. Pure. */
@@ -62,8 +62,8 @@ function effects(nodes:object[],accessors:object[],view:(v:Float32Array)=>number
       const [translation,rotation]=clip(fx.motion);
       channels.push({sampler:translation,target:{node,path:"translation"}},{sampler:rotation,target:{node,path:"rotation"}});
     }
-    if (fx?.light) {
-      children.push(nodes.push({name:name+" light",translation:fx.offset ?? [0,fx.light[0],0],
+    if (fx?.light) for (const translation of lampPlaces(fx)) {
+      children.push(nodes.push({name:name+" light",translation,
         rotation:[-Math.SQRT1_2,0,0,Math.SQRT1_2],extensions:{KHR_lights_punctual:{light:bulb(fx.light)}}})-1);
     }
     return parent;

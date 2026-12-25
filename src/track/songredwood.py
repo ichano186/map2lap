@@ -37,10 +37,13 @@ HEIGHT, REACH = 80., 3.75
 LOW, HIGH = 58., 92.
 # Giants stand GROVE metres apart on average, thinned out behind DENSE and gone at FAR, where the hills carry young forest.
 GROVE, DENSE, FAR = 14., 120., 430.
+# From THIN[0] metres beside the road the whole forest, young and old, loses the share THIN[2] of its trees within THIN[1] metres.
+THIN = 100., 20., .4
 SLEEVES = 62.           # A trunk this close to the collision line is drawn in full detail.
 ROW = 19.               # Along both sides of the road a giant stands right behind the rail about this often.
 YOUNG = (("alpine_firb", 12., 26., .5), ("alpine_spruce", 5., 14., .35), ("alpine_maple", 8., 15., .15))
 YOUNG_LOD_M = (60, 240)
+SPACING = 9.            # Metres between the places where a young tree can stand.
 # The tall fir's trunk is a smear of its atlas up close. Within this many metres of the road a spruce takes its place.
 WHOLE_TRUNK = 75.
 NEAR_FIR = ("alpine_spruceb", 9., 17.)
@@ -360,6 +363,22 @@ def _beside(pit, left, right, rng):
     return np.array(rows).T
 
 
+def _kept(at):
+    """The share of the forest that is left at metres beside the road. Pure."""
+    start, over, lost = THIN
+    return 1.-lost*mountain._smooth((at-start)/over)
+
+
+def giants_share(at):
+    """The share of the squares of GROVE metres with a giant at metres beside the road. Pure."""
+    return _kept(at)*(.80-.55*mountain._smooth((at-DENSE)/160.))
+
+
+def young_share(at):
+    """The share of the squares of SPACING metres with a young tree. They take the place of the giants that are missing on the hills. Pure."""
+    return _kept(at)*(.16+.13*mountain._smooth((at-DENSE)/160.))
+
+
 def _scatter(x, z, pitch, rng):
     """One irregular candidate per square of pitch metres over the terrain. Pure given rng."""
     u, v = np.arange(x[0]+8., x[-1]-12., pitch), np.arange(z[0]+8., z[-1]-12., pitch)
@@ -381,7 +400,7 @@ def trees(x, z, y, clearance, weights, seed, verge=None, items=(), spots=()):
         return free_ground(px, pz, *verge[:3]) if verge is not None else np.full(len(px), 20.)
     px, pz = _scatter(x, z, GROVE, rng)
     at = sample(clearance, px, pz)
-    keep = (at < FAR) & (at > 7.) & (rng.random(len(px)) < .80-.55*mountain._smooth((at-DENSE)/160.))
+    keep = (at < FAR) & (at > 7.) & (rng.random(len(px)) < giants_share(at))
     px, pz = px[keep], pz[keep]
     height, width = rng.uniform(LOW, HIGH, len(px)), rng.uniform(.75, 1.2, len(px))
     if verge is not None:
@@ -415,9 +434,9 @@ def trees(x, z, y, clearance, weights, seed, verge=None, items=(), spots=()):
 
 def _young(sample, x, z, y, clearance, open_, free, rng, circles, spots):
     """Firs and maples that wait for light between the giants."""
-    px, pz = _scatter(x, z, 9., rng)
+    px, pz = _scatter(x, z, SPACING, rng)
     at = sample(clearance, px, pz)
-    keep = (at < FAR+60.) & (at > 9.) & (rng.random(len(px)) < .16+.33*mountain._smooth((at-90.)/200.)+.22*sample(open_, px, pz))
+    keep = (at < FAR+60.) & (at > 9.) & (rng.random(len(px)) < young_share(at)+.22*_kept(at)*sample(open_, px, pz))
     px, pz = px[keep], pz[keep]
     keep = (free(px, pz) > 4.5) & ~songredwoodlife.blocked(spots, px, pz, 2.)
     keep[keep] &= _apart(px[keep], pz[keep], 3., circles)

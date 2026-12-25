@@ -267,7 +267,8 @@ class StudioInstall(unittest.TestCase):
         studioinstall._check_cells([[*row, {"motion": motion, "light": light}]], {0})
         studioinstall._check_cells([[*row, {"room": [3, 0, 0, .35, -1.5]}]], {0})
         studioinstall._check_cells([[*row, {"light": light, "offset": [-1, 7.5, 0]}]], {0})
-        for bad in ([1, "lamp", 0], [1, 2], [1, 0, 500]):
+        studioinstall._check_cells([[*row, {"light": light, "offset": [-9, 5, 2, 9, 5, 2]}]], {0})
+        for bad in ([1, "lamp", 0], [1, 2], [1, 0, 500], [], [1, 2, 3, 4], [1, 2, 3]*33):
             with self.assertRaises(ValueError):
                 studioinstall._check_cells([[*row, {"light": light, "offset": bad}]], {0})
         for bad in (["path", 1, 0, 0, 0], [1, -3, 0, 0, 0], [1, 0, 1, 1, 1e5], [True, 1, 1, 1, 1]):

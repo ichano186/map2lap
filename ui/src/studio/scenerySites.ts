@@ -1,4 +1,5 @@
 import {worlds} from "../designCatalog";
+import {ease} from "./alpine";
 import type {GeneratedTerrain} from "./landscape";
 import type {Landscape} from "./scenery";
 
@@ -124,7 +125,8 @@ export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1,platfor
 }
 
 /** Test a group of plots along the two banks against the nearest part of the full
- * layout. A bend can put the opposite lane much closer than the sampled bank. */
+ * layout. A bend can put the opposite lane much closer than the sampled bank.
+ * place: whether a plot is used up, by a plant or by a share that leaves it empty. A refusal of the ground is tried again elsewhere. */
 export function band(scene:WorldScene,low:number,high:number,count:number,place:(p:Site,d:number)=>boolean) {
   const {roll,lanes,settings,sites}=scene;
   high=Math.min(high,settings.width);
@@ -139,6 +141,9 @@ export function band(scene:WorldScene,low:number,high:number,count:number,place:
   }
 }
 
+/** The share of a forest that is left at d metres beside the road. It loses the share lost within over metres from start on. Pure. */
+export const kept=(d:number,[start,over,lost]:number[])=>1-lost*ease((d-start)/over);
+
 /** Scale whole-lap populations down on small layouts. Longer roads keep the Song
  * maximum per role. At low density even single landmarks thin out. Pure. */
 export function population({design,lanes,roll}:WorldScene,count:number) {
@@ -149,7 +154,7 @@ export function population({design,lanes,roll}:WorldScene,count:number) {
 
 /** Plants can touch at the crown while the roots need solid, separate ground.
  * The slope comes from the triangle at the trunk, including around rock faces. */
-export function plant(scene:WorldScene,key:string,{x,z}:Site,scale:number,maxSlope:number) {
+export function plant(scene:WorldScene,key:string,{x,z}:Site,scale:number,maxSlope:number,share=1) {
   const {ground,bank,sites,reserve,add,roll}=scene;
   const soil={rock:0,meadow:0,forest:0,slope:0},h=ground(x,z,soil);
   if (h===null || soil.slope>maxSlope || soil.rock>.14) return false;
@@ -157,7 +162,9 @@ export function plant(scene:WorldScene,key:string,{x,z}:Site,scale:number,maxSlo
   // The wide street maples face upper floors and overpass wings on all sides.
   // Reserve the entire rotating crown here. In woodland, crowns can overlap.
   const space=scene.settings.form==="city" ? Math.hypot(w,d)*scale/2 : .44*r;
-  if (sites.nearest(x,z).d<Math.max(space,r)+2 || !reserve(x,z,space)) return false;
+  if (sites.nearest(x,z).d<Math.max(space,r)+2) return false;
+  if (share<1 && roll()>=share) return true;
+  if (!reserve(x,z,space)) return false;
   add({x,z,key,h:h-.06,scale,yaw:roll()*Math.PI*2,shade:r*.84});
   return true;
 }

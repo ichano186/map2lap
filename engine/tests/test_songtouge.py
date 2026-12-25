@@ -79,6 +79,20 @@ class TougeTest(unittest.TestCase):
         back = centre[k]+(rim[k]+12.)[:, None]*deck.right[k][:, ::2]
         self.assertGreater(min(np.hypot(*(feet-p).T).min() for p in back[::8]), 8.)
 
+    def test_the_forest_keeps_half_its_trees_from_a_hundred_metres_on(self):
+        from track import songtouge
+        # A level strip of 6 km with the road along x = 0, so that nothing but the distance thins the forest.
+        x, z = np.arange(-500., 501., 10.), np.arange(0., 6001., 10.)
+        level = np.zeros((len(z), len(x)))
+        away = np.abs(np.broadcast_to(x, level.shape))
+        feet = np.array([abs(t["pos"][0]) for t in songtouge.trees(x, z, level, away, [level]*4, 7)])
+
+        def density(near, far):
+            return np.count_nonzero((feet >= near) & (feet < far))/(far-near)
+        self.assertAlmostEqual(density(60., 100.)/density(20., 60.), 1., delta=.05)
+        self.assertAlmostEqual(density(120., 145.)/density(20., 100.), .5, delta=.05)
+        self.assertLess(density(200., 430.)/density(20., 100.), .4)
+
     def test_every_open_stretch_has_a_rail_or_a_wall_on_the_collision_line(self):
         from track import songtougeside
         rows = songtougeside.edges(self.pit, *self.sides, self.plan)
