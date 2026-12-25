@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import {medina,worldIds,type SongDesign} from "../designCatalog";
-import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
+import {DEFAULT_DESIGN, EDGE_LAYERS, type FastDesign} from "./fastDesign";
 import {worldDefaults,type GeneratedTerrain} from "./landscape";
 import {add,blank,movePoint,trace} from "./layout";
 import {profile,setLevel} from "./profile";
@@ -149,7 +149,7 @@ test("increasing Space density extends the asteroid belt without rolling another
 
 test("the Space barrier follows the outer pit mouths even with the neon rim hidden",()=>{
   const generated=worldDefaults("space");
-  for (const hidden of [[],["edges"]] as const) {
+  for (const hidden of [[],EDGE_LAYERS] as const) {
     const design={...DEFAULT_DESIGN,world:"space",density:0,generated,hidden:[...hidden]} satisfies FastDesign;
     const sites=terrainSites(road,generated.width,design),pit=sites.course!.pit!;
     const models:ModelSizes={...bank,rail_twin:{size:[4,1,.4],bottom:0},rail_panel:{size:[4,.875,.31],bottom:-.02}};
@@ -456,17 +456,17 @@ test("Touge puts mirrors and chevrons on the outside of tight bends",()=>{
   expect(items.some(p=>p.key==="touge:left")).toBe(false);
 });
 
-test("Redwood seats its shallow buildings on a short base on sloping terrain",()=>{
+test("Redwood sets its rest stops into sloping terrain without a slab",()=>{
   const slopes=setLevel(plan,1,.4,20),line=trace(slopes);
   const surface=ribbon(slopes,line,profile(slopes,line));
   const generated=worldDefaults("redwood"),design={...DEFAULT_DESIGN,world:"redwood" as const,generated,roadside:true};
   const sites=terrainSites(surface,generated.width,design),mesh=shapeTerrain(sites,generated);
   const sizes={...bank};
-  for (const role of ["diner","shop","station","tenta","tentb","tentc"]) {
-    sizes["redwood_life:"+role]={size:[14,6,9],bottom:-.03};
-  }
+  for (const role of ["diner","shop","station"]) sizes["redwood_life:"+role]={size:[14,7.6,9],bottom:-1.6};
+  for (const role of ["tenta","tentb","tentc"]) sizes["redwood_life:"+role]={size:[4,2,5],bottom:0};
   const buildings=scenery(sites,mesh,design,sizes).filter(p=>p.layer==="buildings");
-  expect(buildings.some(p=>p.foundation && p.foundation<2)).toBe(true);
+  expect(buildings.some(p=>/diner|shop|station/.test(p.key))).toBe(true);
+  expect(buildings.filter(p=>p.foundation)).toEqual([]);
 });
 
 test("Redwood shares the original giant and its detailed trunk, reserves clearings for stops and elk",()=>{

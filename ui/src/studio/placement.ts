@@ -9,7 +9,7 @@ import {outcrop,planetScenery} from "./planetScenery";
 import {redwood} from "./redwoodScenery";
 import {SCENERY,type Layer} from "./sceneryCatalog";
 import type {Placement} from "./scenery";
-import {frontage,house,pick,placementRandom,quota,range,type WorldScene} from "./scenerySites";
+import {frontage,house,pick,placementRandom,quota,range,settle,type WorldScene} from "./scenerySites";
 import {lawn} from "./terrainSkin";
 import {touge} from "./tougeScenery";
 import {coastalForest,town} from "./townScenery";
@@ -120,15 +120,9 @@ function scatter(scene:WorldScene,{kind,keys,scale:base}:Layer,count:number) {
     if (h===null || sites.nearest(x,z).d<radius+2) continue;
     const item={x,z,yaw,h,scale,key};
     if (kind==="pasture") { herd(scene,item,radius); continue; }
+    if (kind!=="air") { settle(scene,key,p,scale); continue; }
     const pad=range(ground,x,z,h,width*scale/2,depth*scale/2,yaw);
-    if (!pad) continue;
-    if (kind==="air") {
-      if (reserve(x,z,radius)) add({...item,h:pad.high+16+26*roll()-bottom*scale});
-    } else {
-      const rise=pad.high-pad.low;
-      if (rise>Math.max(1.9,-bottom*scale*.75) || !reserve(x,z,radius)) continue;
-      add({...item,h:pad.high,shade:radius,foundation:rise> -bottom*scale ? rise+.3 : undefined});
-    }
+    if (pad && reserve(x,z,radius)) add({...item,h:pad.high+16+26*roll()-bottom*scale});
   }
 }
 

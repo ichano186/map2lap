@@ -25,9 +25,9 @@ function plot(scene:WorldScene,kind:Kind,{x,z,yaw}:Site) {
       role.startsWith("crowd") ? "crowd"+pick(roll,["a","b","c"]) : role;
     const p={x:x+c*u+s*v,z:z-s*u+c*v,yaw:yaw+turn};
     // The shop and homes have 1.55 m of buried wall. A parked car or a
-    // group of people only takes a low, level pad on a nearly flat plot.
-    const pad=car || role.startsWith("crowd") ? .25 : 0;
-    if (!house(scene,"touge:"+model,p,1,pad) && row===main) return false;
+    // group of people has none and needs a nearly flat plot.
+    const dig=car || role.startsWith("crowd") ? .25 : 0;
+    if (!house(scene,"touge:"+model,p,1,dig) && row===main) return false;
   }
   return true;
 }

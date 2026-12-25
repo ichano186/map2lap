@@ -45,7 +45,7 @@ function market(scene:WorldScene,lane:Lane,start:number,end:number,cool:boolean)
     const at=(d:number,along=0)=>({x:x+sn*d+c*along,z:z+c*d-sn*along,yaw});
     if (i%3===0) house(scene,"medina:lantern",at(2.9,-4.1));
     if (i%13===6 || i%13===7) {
-      // The 5.26 m basin takes a grade of at most 4.5% across its plinth.
+      // The 5.26 m basin takes a grade of at most 4.5% and goes into it.
       // A sloping garden gets a date palm instead, as in songmorocco.
       if (i%13!==6 || !house(scene,"souk:fountain",at(5.8),.88,.24)) {
         const key=i%13===6 ? "tree/atlas_date" : "tree/atlas_dateb";

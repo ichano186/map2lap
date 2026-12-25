@@ -29,10 +29,9 @@ function stop(scene:WorldScene,kit:Stop,{x,z,yaw}:Site) {
     if (scene.left()<=0) break;
     const [role,u,v,turn]=row;
     const p={x:x+c*u+s*v,z:z-s*u+c*v,yaw:yaw+turn*Math.PI/180};
-    // The Song builder levels the entire plot. Preserve hand-shaped slopes
-    // and bridge only a small step below a building or a low tent platform.
-    const platform=role.startsWith("tent") ? .3 : row===primary ? 1.5 : 0;
-    if (!house(scene,"redwood_life:"+role,p,1,platform) && row===primary) return false;
+    // The Song builder levels the entire plot. Preserve hand-shaped slopes: the
+    // buildings have 1.6 m of wall below their floor, a tent goes in a little.
+    if (!house(scene,"redwood_life:"+role,p,1,role.startsWith("tent") ? .3 : 0) && row===primary) return false;
   }
   return true;
 }

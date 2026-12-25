@@ -97,10 +97,38 @@ export function burial({size:[,height],bottom}:{size:number[];bottom:number},sca
   return {wall,sink:Math.min(1.6,wall*.2,(height+bottom)*scale*.3)};
 }
 
+/** How far a small thing beside the road may stand off a slope: a stall, a sign, a parked car, a stone.
+ * wall: metres of its own plinth that may show at the low corner. dig: metres that the hill may cover at the high one.
+ * A step of 35 cm still looks like one, and covers a car up to its hubs. Low things keep half their height. Pure. */
+export function footing({size:[,height],bottom}:{size:number[];bottom:number},scale:number) {
+  return {wall:Math.min(.35,Math.max(0,-bottom*scale-.1)),dig:Math.min(.35,(height+bottom)*scale*.5)};
+}
+
+/** Whether a design levels its sites with concrete. All others go into the slope: a bare slab under a car or a cabin looks like a mistake. */
+const onConcrete=({settings}:WorldScene)=>worlds[settings.form].terrain.foundations==="concrete";
+
+/** Set one small thing on the ground where the slope allows it. Pure outside the scene. */
+export function settle(scene:WorldScene,key:string,{x,z,yaw}:Site,scale:number) {
+  const {bank,ground,reserve,add}=scene,{size:[width,,depth],bottom}=bank[key],h=ground(x,z);
+  if (h===null) return false;
+  const pad=range(ground,x,z,h,width*scale/2,depth*scale/2,yaw),radius=.5*Math.hypot(width,depth)*scale;
+  if (!pad) return false;
+  const rise=pad.high-pad.low,item={x,z,yaw,scale,key,shade:radius};
+  if (onConcrete(scene)) {
+    if (rise>Math.max(1.9,-bottom*scale*.75) || !reserve(x,z,radius)) return false;
+    add({...item,h:pad.high,foundation:rise> -bottom*scale ? rise+.3 : undefined});
+    return true;
+  }
+  const {wall,dig}=footing(bank[key],scale);
+  if (rise>wall+dig || !reserve(x,z,radius)) return false;
+  add({...item,h:Math.max(pad.high-dig,Math.min(h,pad.low+wall))});
+  return true;
+}
+
 /** Sink the authored foundation into the uphill side. Leave a tenth of a metre
- * of wall underground on the low side. A shallow kit can request a level platform. */
-export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1,platform=0) {
-  const {bank,ground,settings,reserve,sites,add}=scene;
+ * of wall underground on the low side. dig: metres that the hill may cover of a model without a deep base. */
+export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1,dig=0) {
+  const {bank,ground,reserve,sites,add}=scene,concrete=onConcrete(scene);
   if (scene.left()<=0) return false;
   const {size:[w,,d]}=bank[key],width=w*scale/2,depth=d*scale/2;
   const radius=Math.hypot(width,depth);
@@ -115,12 +143,11 @@ export function house(scene:WorldScene,key:string,{x,z,yaw}:Site,scale=1,platfor
   const pitch=key.startsWith("favelas:morro") ? Math.min(width/3,depth/3,2.5) : 2.5;
   const pad=range(ground,x,z,h,width,depth,yaw,pitch,margin<radius ? (u,v)=>sites.nearest(u,v).d>=2 : undefined);
   if (!pad) return false;
-  const depthLimit=worlds[settings.form].terrain.foundations==="concrete" ? 8 : platform,rise=pad.high-pad.low;
-  const {wall,sink}=burial(bank[key],scale);
-  if (rise>(depthLimit ? Math.min(depthLimit,.46*radius) : wall+sink+.04)) return false;
+  const {wall,sink}=burial(bank[key],scale),rise=pad.high-pad.low,cover=Math.max(sink,dig);
+  if (rise>(concrete ? Math.min(8,.46*radius) : wall+cover+.04)) return false;
   if (!reserve(x,z,radius,{w:width,d:depth,c:Math.cos(yaw),s:Math.sin(yaw)})) return false;
-  const base=depthLimit ? pad.high : Math.max(pad.high-sink,Math.min(pad.low+wall,h+.15));
-  add({x,z,key,yaw,scale,h:base,shade:radius,foundation:depthLimit && rise>.01 ? rise+.3 : undefined});
+  const base=concrete ? pad.high : Math.max(pad.high-cover,Math.min(pad.low+wall,h+.15));
+  add({x,z,key,yaw,scale,h:base,shade:radius,foundation:concrete && rise>.01 ? rise+.3 : undefined});
   return true;
 }
 

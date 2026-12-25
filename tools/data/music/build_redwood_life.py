@@ -26,6 +26,7 @@ from alpine_kit import Mesh, unit  # noqa: E402
 ROOT = Path(__file__).resolve().parents[3]
 X, Y, Z = np.eye(3)
 EDGE, BAY, STOREY = 10., 8., 6.
+FOOT = -1.6     # how far the walls of the diner, the shop and the station go below their floor
 log, roof, ellipsoid, frustum, plank = pit.log, pit.roof, pit.ellipsoid, pit.frustum, pit.plank
 
 
@@ -203,6 +204,12 @@ def glyphs(mesh, material, text, centre, high, depth=.05, back="char"):
     kit.text(mesh, material, text, (x, y, z-.05), -X, Y, high, depth)
 
 
+def footing(mesh, x, z):
+    """The fieldstone walls below a building's floor, x and z from and to: Track Studio sets it into a slope, where its low side shows 1.5 m of them.
+    On the level plots of the song tracks they are underground."""
+    mesh.box("stone", (sum(x)/2, FOOT/2+.06, sum(z)/2), (x[1]-x[0], .12-FOOT, z[1]-z[0]), skip=((1, 1), (1, -1)))
+
+
 def diner():
     """A stainless steel diner of the fifties with rounded ends, red stripes and its name in neon on the roof."""
     m, rng = Mesh(), np.random.default_rng(301)
@@ -215,6 +222,8 @@ def diner():
             p += [(cx+r*cos(start+pi/2*k/n), y, cz+r*sin(start+pi/2*k/n)) for k in range(n+1)]
         return np.array(p)
     m.box("concrete", (0., .12, 0.), (long+.6, .30, deep+.6), rng=rng)
+    footing(m, (-long/2-.25, long/2+.25), (-deep/2-.25, deep/2+.25))
+    footing(m, (-1.15, 1.15), (-deep/2-1.9, -deep/2-.25))       # (the steps)
     for low, high, key, grow in ((.25, .75, "chrome", 0.), (.75, .90, "red", .03), (.90, 1.12, "chrome", 0.), (1.12, 1.27, "red", .03),
                                  (1.27, 1.42, "chrome", 0.), (1.42, 2.75, "glass", -.06), (2.75, 3.05, "chrome", .02), (3.05, 3.2, "red", .06),
                                  (3.2, 3.45, "white", .02)):
@@ -457,6 +466,7 @@ def shop():
     for x in np.linspace(-long/2, long/2, 6):
         log(m, (x, .1, front-2.3), (x, wall-.9, front-2.3), .13, rng, 10)
     m.box("timber", (0., .18, front-1.2), (long+.6, .16, 2.6), grain=0, rng=rng)
+    footing(m, (-long/2-.12, long/2+.12), (front-2.42, deep/2+.12))
     plank(m, "BIG TREE GIFTS", (0., ridge+.2, -1.2), (8.6, 1.35), .82, rng)
     for s in (-1, 1):
         m.beam("timber", (s*3.4, ridge-1.6, -1.), (s*3.4, ridge+.9, -1.15), .14, .14, up=X, rng=rng)
@@ -526,6 +536,8 @@ def station():
     m, rng = Mesh(), np.random.default_rng(360)
     long, deep, wall = 10., 6., 3.1
     m.box("concrete", (0., .1, 0.), (long+.5, .4, deep+.5), rng=rng)
+    m.box("concrete", (0., .1, -deep/2-.72), (long+.5, .26, 1.), grain=0, rng=rng)       # (what stands before the store stands on it)
+    footing(m, (-long/2-.2, long/2+.2), (-deep/2-1.17, deep/2+.2))
     for k, y in enumerate(np.arange(.42, wall+.1, .24)):
         m.box("white", (0., y, 0.), (long-.02*(k % 2), .235, deep-.02*(k % 2)), grain=0)
     for s in (-1, 1):

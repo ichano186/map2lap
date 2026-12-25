@@ -11,6 +11,7 @@ import {profile} from "./profile";
 import {ribbon} from "./road";
 import {scenery,sceneryPreview,terrainSampler,type Placement} from "./scenery";
 import {worldModels,type ModelSizes} from "./sceneryCatalog";
+import {range} from "./scenerySites";
 import {shapeTerrain,terrainSites} from "./terrain";
 import {markets} from "./vergePlan";
 
@@ -228,6 +229,35 @@ test("a grove in a new single-texture design still has stands of trees and open 
     const lots=Array.from({length:24},(_,i)=>trees.filter(p=>p.x>=100*i && p.x<100*(i+1) && p.z>55 && p.z<130).length);
     expect(Math.max(...lots)-Math.min(...lots)).toBeGreaterThan(30);
   } finally { world.group=original; }
+});
+
+test("on a climbing road stalls, signs and parked cars dig into the slope and nothing gets a slab",()=>{
+  const levels=[1,2,3,4].flatMap((node,k)=>[{node,t:0,h:k%2 ? 40 : 0}]),climb={...route,levels};
+  const sizes:Partial<Record<SongDesign,ModelSizes>>={
+    halong:{"halong:stall1":{size:[3.9,3.4,2.8],bottom:-.8},"halong:shrine":{size:[1.6,3.7,1.5],bottom:-.7}},
+    redwood:{"redwood_life:signelk":{size:[5.4,3.6,.8],bottom:-.3}},
+    amalfi:{"amalfi:vespa1":{size:[1.9,1.3,.7],bottom:0},"amalfi:cinquecento1":{size:[3.1,1.6,1.6],bottom:-.01}},
+    norway:{"norway:stack":{size:[4.2,1.3,2.1],bottom:0}},
+  };
+  for (const [world,own] of Object.entries(sizes) as [SongDesign,ModelSizes][]) {
+    const design={...DEFAULT_DESIGN,world,generated:worldDefaults(world)},path=trace(climb),surface=ribbon(climb,path,profile(climb,path));
+    const sites=terrainSites(surface,design.generated.width,design),mesh=shapeTerrain(sites,design.generated),ground=terrainSampler(mesh);
+    const items=scenery(sites,mesh,design,{...bank,...own});
+    expect(items.filter(p=>p.foundation)).toEqual([]);
+    const set=items.filter(p=>own[p.key]);
+    expect(set.length).toBeGreaterThan(5);
+    let sloping=0;
+    for (const p of set) {
+      const {size:[w,,d]}=own[p.key],pad=range(ground,p.x,p.z,ground(p.x,p.z)!,w*p.scale/2,d*p.scale/2,p.yaw)!;
+      if (pad.high-pad.low>.1) sloping++;
+      // Neither a tall plinth at the lowest corner nor a counter below the hill.
+      expect(p.h-pad.low).toBeLessThan(.36);
+      expect(pad.high-p.h).toBeLessThan(.36);
+      // What has no plinth of its own never floats.
+      if (own[p.key].bottom>-.1) expect(p.h-pad.low).toBeLessThan(.001);
+    }
+    expect(sloping).toBeGreaterThan(0);
+  }
 });
 
 test("standard street fronts use the foundation selected by the kit",()=>{

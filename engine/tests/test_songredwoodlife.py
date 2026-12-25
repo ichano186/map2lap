@@ -80,6 +80,15 @@ class PlacesTest(unittest.TestCase):
         hits = [loud(p.station) for p in items if p.kind == "bridge"]
         self.assertGreater(np.mean(hits), .6)
 
+    def test_the_buildings_have_walls_below_their_floor(self):
+        # Track Studio sets them into a slope, where the low side would hang in the air or need a slab.
+        from track import songredwoodside
+        kit = songredwoodside.parts()
+        for name in ("diner", "shop", "station"):
+            low = {key: part[0][:, 1].min() for key, part in kit[name].items()}
+            self.assertLess(low["stone"], -1.5, name)
+            self.assertGreater(min(v for key, v in low.items() if key != "stone"), -.3, name)
+
     def test_every_model_exists_and_stands_off_the_road(self):
         from track import songredwoodlife, songredwoodside
         kit, deck = songredwoodside.parts(), self.pit.deck
