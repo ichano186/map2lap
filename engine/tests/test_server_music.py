@@ -19,6 +19,7 @@ class MusicServerTest(unittest.TestCase):
         self.addCleanup(temporary.cleanup)
         self.ac = Path(temporary.name)
         self.tracks = self.ac / "content/tracks"
+        (self.ac / "acs.exe").write_bytes(b"")
         self.tracks.mkdir(parents=True)
         self.patch(server.settings, "ac_path", return_value=str(self.ac))
         self.patch(server.route_race, "ac_running", return_value=False)

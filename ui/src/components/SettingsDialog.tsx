@@ -27,7 +27,7 @@ function Installation({settings: s, release, patch}: {settings: ReturnType<typeo
   const error = folder?.error;
   const status = error || (s.browsing ? "Choosing a folder…" : folder?.saving ? "Checking folder…"
     : folder ? "Press Enter to save or leave the field to apply." : !settings ? "Reading settings…"
-    : settings.ac_ok ? "✓ Assetto Corsa found – tracks are installed here" : "✗ No Assetto Corsa folder there");
+    : settings.ac_ok ? "✓ Assetto Corsa found – tracks are installed here" : "✗ No Assetto Corsa folder there: acs.exe or content/tracks is missing");
   return (
     <Group title="Installation">
       <div className={`${styles.pathRow} ${styles.verRow}`}>

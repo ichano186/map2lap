@@ -1448,6 +1448,9 @@ def play(name, clock=None, weather_options=None, car=None, *, session=None, laps
         return 400, {"error": "Choose an audio balance from 0 to 100"}
     if not isinstance(music_speed, str) or music_speed not in musictrack.TRAFFIC_SPEED:
         return 400, {"error": "Choose Default, Medium, Fast or Autobahn traffic speed"}
+    ac = settings.ac_path()
+    if not settings.is_ac(ac):          # (before Steam starts and race.ini changes; Windows names no file when acs.exe is missing)
+        return 409, {"error": f"acs.exe or content/tracks not found in {ac}: choose the Assetto Corsa folder in Settings"}
     installed = {c["id"] for c in cars()} if car or ai is not None else set()
     if car is not None and (not isinstance(car, str) or (car and car not in installed)):
         return 400, {"error": "That car is not installed"}
@@ -1455,7 +1458,6 @@ def play(name, clock=None, weather_options=None, car=None, *, session=None, laps
         selected_weather = weather.parse(weather_options) if weather_options is not None else None
     except ValueError as error:
         return 400, {"error": str(error)}
-    ac = settings.ac_path()
     if skin is not None and (not car or not isinstance(skin, str) or skin not in _car_skins(ac, car)):
         return 400, {"error": "That skin is not installed for the selected car"}
     if music_live is not None:

@@ -240,6 +240,7 @@ class Map2Lap:
         self.tmp, self.root, self.url, self.process = Path(tmp), Path(tmp, make_release.NAME), f"http://127.0.0.1:{port}", None
         self.log, self.tabs = Path(tmp, "log.txt"), Path(tmp, "tabs.txt")
         Path(tmp, "ac/content/tracks").mkdir(parents=True)
+        Path(tmp, "ac/acs.exe").touch()
         Path(tmp, "home").mkdir()
         Path(tmp, "tab.py").write_text(f"import sys\nopen({str(self.tabs)!r}, 'a').write(sys.argv[1] + '\\n')\n")
 

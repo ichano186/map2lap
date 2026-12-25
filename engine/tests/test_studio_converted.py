@@ -26,6 +26,7 @@ class Converted(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.ac = Path(temp.name)
         self.tracks = self.ac / "content/tracks"
+        (self.ac / "acs.exe").write_bytes(b"")
         self.origin = self.tracks / "hill"
         picture = io.BytesIO()
         Image.new("RGB", (4, 4), "white").save(picture, "PNG")

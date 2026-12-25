@@ -58,8 +58,8 @@ def inspect(ac):
     """Local installed version and effective enable setting; never contact the network or load the DLL."""
     root = Path(ac)
     result = {"status": "missing", "version": None, "build": None, "enabled": None}
-    if not settings.is_ac(str(root)) or not (root / "acs.exe").is_file():
-        return {**result, "status": "invalid", "message": "Choose the Assetto Corsa folder first."}
+    if not settings.is_ac(str(root)):
+        return {**result, "status": "invalid", "message": "acs.exe or content/tracks is missing in the Assetto Corsa folder above."}
     try:
         manifest = _ini(root / "extension/config/data_manifest.ini")
         version = manifest.get("VERSION", "SHADERS_PATCH", fallback="")

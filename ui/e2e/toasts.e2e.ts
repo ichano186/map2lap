@@ -161,6 +161,26 @@ test("dismissed warnings stay dismissed across checks; a resolved warning disapp
   await expect(page.getByRole("alert")).toBeHidden();
 });
 
+test("Check again answers every click, even when nothing changed", async ({page}) => {
+  let held: Promise<void> | undefined, reply = () => {};
+  await page.route("**/api/csp", async route => {
+    await held;
+    return route.fulfill({json: {...missing, status: "installed", enabled: true, version: "0.2.11", can_install: false}});
+  });
+  await page.goto("/");
+  await openSettings(page, "General");
+  const toast = page.getByTestId("toast-csp-checked");
+  await expect(page.locator("#csp-settings").getByRole("status")).toContainText("CSP 0.2.11 installed");
+  await expect(toast).toHaveCount(0);
+  for (const click of [1, 2]) await test.step(`click ${click}`, async () => {
+    held = new Promise(resolve => { reply = resolve; });
+    await page.getByRole("button", {name: "Check again", exact: true}).click();
+    await expect(toast).toContainText("Checking");
+    reply();
+    await expect(toast).toContainText("CSP 0.2.11 installed");
+  });
+});
+
 test("a failed CSP check offers retry without claiming it is missing", async ({page}) => {
   await page.route("**/api/csp", route => route.fulfill({status: 503, json: {error: "Unavailable"}}));
   await page.goto("/");

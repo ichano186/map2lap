@@ -36,8 +36,18 @@ class PlayAtAnHourTest(unittest.TestCase):
         self.track = self.ac / "content/tracks/one"
         (self.track / "data").mkdir(parents=True)
         (self.track / "one.kn5").write_bytes(b"track")
+        (self.ac / "acs.exe").write_bytes(b"")
         self.race = Path(self.tmp.name, "race.ini")
         self.race.write_text(RACE)
+
+    def test_a_folder_without_the_game_is_named_before_anything_starts(self):
+        """Windows answered with a bare "[WinError 2] The system cannot find the file specified"."""
+        (self.ac / "acs.exe").unlink()
+        self.assertEqual(self.started(), (409, False))
+        self.assertIn("acs.exe", self.answer["error"])
+        self.assertIn(str(self.ac), self.answer["error"])
+        self.assertIn("Settings", self.answer["error"])
+        self.assertEqual(self.race.read_text(), RACE)
 
     def started(self, *args, weather_effects=True, name="one", **options):
         with mock.patch.object(server.settings, "ac_path", return_value=str(self.ac)), \

@@ -20,8 +20,19 @@ class AcFolderTest(unittest.TestCase):
         self.previous = root / "old"
         self.ac = root / "Spiele mit Umlauten ä" / "assettocorsa"
         for folder in (self.previous, self.ac):
-            (folder / "content" / "tracks").mkdir(parents=True)
+            self.game(folder)
         settings.save({"ac_path": str(self.previous), "cores": 40})
+
+    @staticmethod
+    def game(folder):
+        """An AC installation as far as Map2Lap checks it."""
+        (folder / "content/tracks").mkdir(parents=True)
+        (folder / "acs.exe").write_bytes(b"")
+
+    def leftover(self, folder):
+        """What Steam leaves where AC was uninstalled or moved away from: the mods, without the game."""
+        (folder / "content/tracks/mod").mkdir(parents=True)
+        return folder
 
     def choose(self, path):
         handler = object.__new__(server.Handler)
@@ -50,6 +61,25 @@ class AcFolderTest(unittest.TestCase):
         self.assertIn("permission", reply["error"].lower())
         self.assertIn("content/tracks", reply["error"])
         self.assertEqual(settings.ac_path(), str(self.previous))
+
+    def test_a_leftover_folder_without_the_game_is_refused(self):
+        status, reply = self.choose(str(self.leftover(self.file.parent / "leftover")))
+        self.assertEqual(status, 400, reply)
+        self.assertIn("acs.exe", reply["error"])
+        self.assertEqual(settings.ac_path(), str(self.previous))
+
+    def test_steam_detection_passes_a_leftover_folder_for_the_library_with_the_game(self):
+        old, new = self.file.parent / "C/Steam", self.file.parent / "D/SteamLibrary"
+        self.leftover(old / "steamapps/common/assettocorsa")
+        self.game(new / "steamapps/common/assettocorsa")
+        settings.save({"ac_path": None})
+        with mock.patch.object(system, "steam_libraries", return_value=[str(old), str(new)]):
+            self.assertEqual(Path(settings.ac_path()), new / "steamapps/common/assettocorsa")
+
+    def test_a_saved_folder_that_lost_the_game_is_not_reported_as_found(self):
+        self.assertTrue(server.settings_view()["ac_ok"])
+        (self.previous / "acs.exe").unlink()
+        self.assertFalse(server.settings_view()["ac_ok"])
 
     def test_unwritable_settings_file_explains_which_folder_to_fix_then_allows_retry(self):
         with mock.patch.object(os, "replace", side_effect=PermissionError("Access denied")):
@@ -130,7 +160,7 @@ class AcFolderTest(unittest.TestCase):
         for manifest in (b"[ABOUT]\nAUTHOR = Someone\n", None, b"[ABOUT]\nAUTHOR = Andr\xe9\n"):
             with self.subTest(manifest=manifest):
                 ac = Path(self.enterContext(tempfile.TemporaryDirectory()))
-                (ac / "content/tracks").mkdir(parents=True)
+                self.game(ac)
                 app = Path(debugapp.folder(ac))
                 app.mkdir(parents=True)
                 files = {"TrackDebug.lua": b"-- another app"}
@@ -150,7 +180,7 @@ class AcFolderTest(unittest.TestCase):
             for on in (True, False):
                 with self.subTest(left={n: len(b) for n, b in left.items()}, on=on):
                     ac = Path(self.enterContext(tempfile.TemporaryDirectory()))
-                    (ac / "content/tracks").mkdir(parents=True)
+                    self.game(ac)
                     app = Path(debugapp.folder(ac))
                     app.mkdir(parents=True)
                     for name, data in left.items():

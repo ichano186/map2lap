@@ -24,6 +24,7 @@ class StudioInstall(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.ac = Path(temp.name)
         self.tracks = self.ac / "content/tracks"
+        (self.ac / "acs.exe").write_bytes(b"")
         self.tracks.mkdir(parents=True)
         self.name = "m2l_studio_test"
         self.existing = self.tracks / self.name

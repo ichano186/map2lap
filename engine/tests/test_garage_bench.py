@@ -226,6 +226,8 @@ class Practice(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.ac = Path(tmp.name)
+        (self.ac/"content/tracks").mkdir(parents=True)
+        (self.ac/"acs.exe").write_bytes(b"")
         self.model = self.ac/"content/cars/stock"
         (self.model/"skins/base").mkdir(parents=True)
         (self.model/"ui").mkdir()

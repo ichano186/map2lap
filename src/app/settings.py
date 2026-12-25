@@ -90,8 +90,9 @@ def use_map_server(values=None):
 
 
 def is_ac(path):
-    """An AC folder: has content/tracks."""
-    return bool(path) and os.path.isdir(os.path.join(path, "content", "tracks"))
+    """An AC folder: has the game (acs.exe) and content/tracks. Mods alone are no installation: Steam leaves them behind where
+    AC was uninstalled or moved to another library, and such a folder must not hide the one with the game (find_ac)."""
+    return bool(path) and os.path.isdir(os.path.join(path, "content", "tracks")) and os.path.isfile(os.path.join(path, "acs.exe"))
 
 
 def checked_ac_path(value):
@@ -110,7 +111,7 @@ def checked_ac_path(value):
     try:
         # isdir hides permission errors. Opening the directory also checks that tracks can be listed.
         with os.scandir(os.path.join(path, "content", "tracks")):
-            return path
+            pass
     except (FileNotFoundError, NotADirectoryError):
         if not os.path.isdir(path):
             raise ValueError("Folder not found. Check the drive and path.") from None
@@ -119,6 +120,9 @@ def checked_ac_path(value):
         raise ValueError("Cannot read content/tracks. Check the folder permissions.") from None
     except OSError:
         raise ValueError("Cannot open content/tracks. Check the drive and path.") from None
+    if not is_ac(path):
+        raise ValueError("This folder has no acs.exe. In Steam, Assetto Corsa → Manage → Browse local files opens the right one.")
+    return path
 
 
 def find_ac():

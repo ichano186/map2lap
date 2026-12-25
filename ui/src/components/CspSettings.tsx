@@ -2,6 +2,7 @@ import {useState} from "react";
 import type {useCspStatus} from "../hooks/useCspStatus";
 import {post} from "../api";
 import {fmtBytes} from "../format";
+import {BRIEF_TOAST_MS, toasts} from "./toastStore";
 import styles from "./CspSettings.module.css";
 
 export interface CspInfo {
@@ -70,6 +71,14 @@ export function CspSettings({path, patch}: {path: string; patch: ReturnType<type
     } finally { setPending(false); }
   };
 
-  return <CspControls info={info} pending={pending} error={actionError ?? error} onInstall={() => void install()}
-    onCheck={() => { setActionError(null); refresh(); }} />;
+  // The check takes milliseconds and often finds the same: only the toast shows that the click did something.
+  const check = () => {
+    const toast = {id: "csp-checked", duration: BRIEF_TOAST_MS};
+    setActionError(null);
+    toasts.post({...toast, tone: "info", title: "Checking Custom Shaders Patch…"});
+    refresh((found, failure) => toasts.post(failure ? {...toast, tone: "error", title: "Could not check CSP", message: failure}
+      : {...toast, tone: found?.status === "installed" && found.enabled ? "success" : "info", title: "CSP checked", message: description(found, false)}));
+  };
+
+  return <CspControls info={info} pending={pending} error={actionError ?? error} onInstall={() => void install()} onCheck={check} />;
 }

@@ -12,7 +12,7 @@ export interface InstallationNotice {
 /** The next useful installation warning, prioritizing the game folder over its patch. Pure. */
 export function installationNotice(acOk: boolean | undefined, info: CspInfo | null, error: string | null): InstallationNotice | null {
   if (acOk === false || (acOk && !error && info?.status === "invalid")) return {id: "ac-missing", title: "Assetto Corsa folder not found",
-    message: "Choose your Assetto Corsa folder so Map2Lap can install your tracks.", action: "Choose folder", target: "ac"};
+    message: "Choose the Assetto Corsa folder with acs.exe in it, so Map2Lap can install and start your tracks.", action: "Choose folder", target: "ac"};
   if (!acOk) return null;
   if (error) return {id: "csp-check", title: "Could not check CSP",
     message: "Open Settings to check Custom Shaders Patch again.", action: "Check CSP", target: "csp"};

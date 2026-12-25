@@ -10,6 +10,7 @@ test("a missing AC folder takes priority; loading never claims CSP is missing", 
   expect(installationNotice(true, null, null)).toBeNull();
   expect(installationNotice(false, missing, null)).toMatchObject({id: "ac-missing", target: "ac"});
   expect(installationNotice(true, {...missing, status: "invalid"}, null)).toMatchObject({id: "ac-missing", target: "ac"});
+  expect(installationNotice(false, null, null)?.message).toContain("acs.exe");     // (a leftover folder exists, but has no game)
 });
 
 test("missing, disabled and unreadable CSP have different actions; installed versions are preserved", () => {
