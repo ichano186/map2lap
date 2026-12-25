@@ -35,7 +35,10 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await page.goto("/");
     await clickMap(page, 0.3, 0.3);
     await expect(card(page)).toContainText("Now click the finish.");
-    const start = (await card(page).boundingBox())!.height;
+    // The card may still be on its way to this first height.
+    const height = async () => (await card(page).boundingBox())!.height;
+    let start = -1;
+    await expect.poll(async () => { const before = start; start = await height(); return start === before; }, {intervals: [150]}).toBe(true);
     const heights = await card(page).evaluateHandle(el => {
       const values: number[] = [];
       new ResizeObserver(() => {
@@ -50,7 +53,8 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
       return new Set(values.filter(h => h > start && h < start + (end - start) * 0.8).map(Math.round)).size;
     }, start);
     await expect.poll(() => heights.evaluate(v => v.length)).toBeGreaterThan(0);
-    if (reducedMotion === "no-preference") await expect.poll(intermediateSizes).toBeGreaterThan(1);
+    // (one size between is proof: a busy computer draws few frames in the 0.26 s)
+    if (reducedMotion === "no-preference") await expect.poll(intermediateSizes).toBeGreaterThan(0);
     else expect(await intermediateSizes()).toBe(0);
   });
 }

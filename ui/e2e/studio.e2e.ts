@@ -1167,7 +1167,7 @@ test("Fast Design applies every song world offline over the existing hills witho
   const requests:string[]=[];
   page.on("request",request=>{
     const path=new URL(request.url()).pathname;
-    if (/^\/(?:api\/studio\/|studio-(?:models|textures)-)|\/designs\.json$/.test(path)) requests.push(path);
+    if (/^\/(?:api\/studio\/|studio[\/-])|\/designs\.json$/.test(path)) requests.push(path);
   });
   await button(page,/Try an example/).click();
   await page.context().setOffline(true);
@@ -1179,7 +1179,7 @@ test("Fast Design applies every song world offline over the existing hills witho
   const initial=await saved(page);
   await fast.click();
   // This switches every original model and texture set through the software WebGL renderer.
-  test.slow();
+  test.setTimeout(420000);   // (all 17 worlds: two minutes alone, more beside the other tests)
   // Finish on Space for the layout edit and undo below.
   const choices=[...SONG_DESIGNS.filter(name=>name!=="Space"),"Space"];
   for (const name of choices) {
@@ -1187,7 +1187,7 @@ test("Fast Design applies every song world offline over the existing hills witho
     const picker=page.getByRole("dialog",{name:"Fast Design"});
     await picker.getByRole("button",{name,exact:true}).click();
     await expect(picker).toBeHidden();
-    await expect(canvas).toHaveAttribute("data-design",designKey(name));
+    await expect(canvas).toHaveAttribute("data-design",designKey(name),{timeout:30000});
     const sky=name==="Alpine" ? "alpine_sky" : name==="Ocean" ? "ocean_water" :
       worlds[designKey(name)].group==="Earth" ? "daylight" : "nebula";
     await expect(canvas).toHaveAttribute("data-sky",sky);
@@ -1220,12 +1220,12 @@ test("Fast Design applies every song world offline over the existing hills witho
 });
 
 test("generated landscapes follow every Fast Design offline and remember the controls for each world",async ({page})=>{
-  test.slow();
+  test.setTimeout(420000);   // (all 17 worlds: two minutes alone, more beside the other tests)
   await open(page);
   const requests:string[]=[];
   page.on("request",r=>{
     const path=new URL(r.url()).pathname;
-    if (/^\/(?:api\/studio\/|studio-(?:models|textures)-)|\/designs\.json$/.test(path)) requests.push(path);
+    if (/^\/(?:api\/studio\/|studio[\/-])|\/designs\.json$/.test(path)) requests.push(path);
   });
   await button(page,/Try an example/).click();
   await page.context().setOffline(true);
@@ -2178,6 +2178,7 @@ test("generator varies corners automatically, allows fixing them and creates rea
 });
 
 test("Fast Design remembers individual scenery densities and reconnects each group to the overall slider",async ({page})=>{
+  test.slow();
   await open(page);
   await button(page,/Try an example/).click();
   const fast=page.getByRole("tab",{name:"Fast Design",exact:true});
@@ -2742,6 +2743,7 @@ for (const view of ["3D","2D"]) test("objects of Fast Design are taken up, moved
 
 for (const [name,fastDesign] of [["plain",undefined],["Alpine",{world:"alpine",density:20,seed:1,roadside:true,generated:worldDefaults("alpine")}]] as const) {
   test("textures painted on "+name+" land show while dragging, undo in one step and reach the AC file",async ({page})=>{
+    test.slow();
     await page.addInitScript(([key,design,texture])=>{
       if (localStorage.getItem(key!)) return;
       const node=(id:number,x:number,y:number)=>({id,x,y,curve:{kind:"auto"}});
