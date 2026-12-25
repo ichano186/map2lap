@@ -1,7 +1,8 @@
 import {useMemo, useRef, useState} from "react";
 import {Seg} from "../components/Seg";
-import {DESIGN_GROUPS, designKey, type SongDesign} from "../musicSettings";
-import {cornerCount, DEFAULT_TRACK, generateLayout, maxCorners, type GeneratorOptions} from "./generateLayout";
+import {DESIGN_GROUPS, designKey, ELEVATION_PROFILES, type SongDesign} from "../musicSettings";
+import type {ElevationProfile} from "../types";
+import {cornerCount, DEFAULT_TRACK, elevationOf, generateLayout, maxCorners, type GeneratorOptions} from "./generateLayout";
 import {chooseWorld,setGeneration} from "./landscape";
 import {trace, type Layout} from "./layout";
 import {profile} from "./profile";
@@ -12,7 +13,9 @@ import styles from "./TrackGenerator.module.css";
 
 const types=[["circuit","Circuit"],["route","Route"]] as const;
 const stylesOfRoad=[["fast","Fast"],["balanced","Balanced"],["technical","Technical"]] as const;
-const profiles=[["rolling","Rolling"],["climb","Uphill"]] as const;
+const trends=[["rolling","Rolling"],["up","Uphill"],["down","Downhill"]] as const;
+const profiles=Object.keys(ELEVATION_PROFILES) as ElevationProfile[];
+type Choice=ElevationProfile|"custom";
 
 /** The real road and profile, fitted independently to the preview. Pure. */
 function drawing(plan:Layout) {
@@ -99,7 +102,35 @@ function Corners({options,set}:{options:GeneratorOptions;set:(n?:number)=>void})
   </div>;
 }
 
-function Controls({value,set,canCross}:{value:GeneratorOptions;set:(v:GeneratorOptions)=>void;canCross:boolean}) {
+/** The profile sets the grade, the hills and the trend. Moving one of them by hand makes it custom and keeps the others. */
+function Elevation({value,choice,choose,update}:{
+  value:GeneratorOptions;choice:Choice;choose:(c:Choice)=>void;update:(v:Partial<GeneratorOptions>)=>void;
+}) {
+  // In this order: the choice takes over the values of the profile, then the moved one replaces its own.
+  const custom=(v:Partial<GeneratorOptions>)=>{ choose("custom"); update(v); };
+  const trend=value.closed ? undefined : value.trend;
+  return <div className={styles.group}>
+    <label className={styles.world}>Elevation profile
+      <select value={choice} onChange={e=>choose(e.target.value as Choice)}>
+        <option value="custom">Custom</option>
+        {profiles.map(name=><option key={name} value={name} disabled={!elevationOf(name,value)}
+          title={elevationOf(name,value) ? undefined : "Only for routes: a lap ends at the height of its start."}>
+          {ELEVATION_PROFILES[name].label}
+        </option>)}
+      </select>
+    </label>
+    <Field label="Maximum grade" min={0} max={18} value={value.grade} suffix="%" set={grade=>custom({grade})}/>
+    <fieldset disabled={!value.grade || !!trend}>
+      <Field label="Hills" min={1} max={8} value={value.hills ?? 3} set={hills=>custom({hills})}/>
+    </fieldset>
+    {!value.closed && <Seg choices={trends} className={styles.seg} disabled={!value.grade} value={trend ?? "rolling"}
+      onChoose={which=>custom({trend:which==="rolling" ? undefined : which,counter:undefined})}/>}
+  </div>;
+}
+
+function Controls({value,set,canCross,choice,choose}:{
+  value:GeneratorOptions;set:(v:GeneratorOptions)=>void;canCross:boolean;choice:Choice;choose:(c:Choice)=>void;
+}) {
   const update=(v:Partial<GeneratorOptions>)=>set({...value,...v});
   return <div className={styles.controls}>
     <Seg choices={types} value={value.closed ? "circuit" : "route"} className={styles.seg}
@@ -120,23 +151,20 @@ function Controls({value,set,canCross}:{value:GeneratorOptions;set:(v:GeneratorO
         </select>
       </label>
     </div>
-    <div className={styles.group}>
-      <Field label="Maximum grade" min={0} max={16} value={value.grade} suffix="%" set={grade=>update({grade})}/>
-      <fieldset disabled={!value.grade || (!value.closed && value.climb)}>
-        <Field label="Hills" min={1} max={8} value={value.hills ?? 3} set={hills=>update({hills})}/>
-      </fieldset>
-      {!value.closed && <Seg choices={profiles} className={styles.seg} disabled={!value.grade} value={value.climb ? "climb" : "rolling"}
-        onChoose={which=>update({climb:which==="climb"})}/>}
-    </div>
+    <Elevation {...{value,choice,choose,update}}/>
   </div>;
 }
 
 /** Preview in isolation. Only Create or Replace enters Studio history. */
 export function TrackGenerator({model}:{model:Studio}) {
   const modal=useRef<HTMLDialogElement>(null);
-  const [options,setOptions]=useState(DEFAULT_TRACK);
+  const [drawn,setOptions]=useState(DEFAULT_TRACK);
+  const [chosen,setChosen]=useState<Choice>("custom");
   const [world,setWorld]=useState<SongDesign|"">("");
   const [open,setOpen]=useState(false);
+  // A profile for routes only waits while the track is a circuit.
+  const elevation=useMemo(()=>chosen==="custom" ? undefined : elevationOf(chosen,drawn),[chosen,drawn]);
+  const options=useMemo(()=>({...drawn,...elevation}),[drawn,elevation]);
   // Ocean encloses both passes in glass. Its continuous tube would intersect itself.
   const canCross=world!=="ocean" && options.grade>0;
   const plan=useMemo(()=>open ? generateLayout(canCross ? options : {...options,crossing:"none"}) : null,[options,open,canCross]);
@@ -144,6 +172,8 @@ export function TrackGenerator({model}:{model:Studio}) {
   const notice=world==="ocean" ? "Ocean needs a single level for its glass tube."
     : !options.grade ? "Raise the maximum grade to allow crossings."
     : forced && !plan?.nodes.some(n=>n.structure) ? "No room for ramps. Try a longer track or a higher grade." : undefined;
+  // Custom starts with the values of the profile before it.
+  const choose=(which:Choice)=>{ if(which==="custom") setOptions(v=>({...v,...elevation})); setChosen(which); };
   const launch=()=>{
     setWorld(model.plan.fastDesign?.world ?? "");
     setOpen(true);
@@ -180,7 +210,7 @@ export function TrackGenerator({model}:{model:Studio}) {
             </div>
           </div>
           <div className={styles.right}>
-            <Controls value={options} set={setOptions} canCross={canCross}/>
+            <Controls value={options} set={setOptions} canCross={canCross} choice={elevation ? chosen : "custom"} choose={choose}/>
             <label className={styles.world}>Fast Design
               <select value={world} onChange={e=>setWorld(e.target.value as SongDesign|"")}>
                 <option value="">Layout only</option>

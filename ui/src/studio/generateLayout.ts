@@ -1,10 +1,12 @@
 import {bridgeOver, COVER, crossings, DECK, HEADROOM, reachOver, TUBE, VERGE, type Crossing} from "./bridges";
+import {RAMP} from "./decks";
 import {ribbon} from "./road";
 import {angle, distance, minus, mix, mul, plus, project, right, sectionAt, unit, type Route, type Vec} from "./curves";
 import {blank, trace, type Knot, type Layout, type Structure} from "./layout";
 import {profile, setLevel} from "./profile";
 import {placementRandom} from "./scenerySites";
 import {GRID, joinedPit, startRoom, startShape} from "./startPit";
+import type {ElevationProfile} from "../types";
 
 export interface GeneratorOptions {
   closed:boolean;
@@ -15,11 +17,31 @@ export interface GeneratorOptions {
   crossing?:"auto"|"none"|Structure;
   grade:number;
   hills?:number;
-  climb?:boolean;
+  /** The way a route runs. Hills go up and down alike without it, as they do on every circuit. */
+  trend?:"up"|"down";
+  /** Maximum grade in percent of the short stretches against the trend. None without it. */
+  counter?:number;
   seed:number;
 }
 
 export const DEFAULT_TRACK:GeneratorOptions={closed:true,length:4200,width:12,style:"balanced",grade:6,hills:3,seed:1};
+/** The grades of the song routes (`_profile` in track/songroute.py). Those with a trend are for routes only. */
+const PROFILES:Record<ElevationProfile,Pick<GeneratorOptions,"grade"|"trend"|"counter">>={
+  mountain:{grade:16,trend:"up",counter:4},
+  downhill:{grade:12,trend:"down",counter:4},
+  alpine:{grade:12},
+  extreme:{grade:18},
+  flat:{grade:1},
+};
+
+/** The settings of a song track's elevation profile, or nothing where a lap would not end at the height of its start.
+ * A hill per 1.4 km leaves some 700 m from crest to dip, so that even 18% does not throw the car off a short track. Pure. */
+export function elevationOf(name:ElevationProfile,{closed,length}:Pick<GeneratorOptions,"closed"|"length">) {
+  const {grade,trend,counter}=PROFILES[name];
+  if(closed && trend) return;
+  return {grade,trend,counter,hills:Math.min(8,Math.max(1,Math.round(length/1400)))};
+}
+
 // Below about 170 m per bend, a 20 m hairpin, its braking zone and the grid compete for space.
 export const maxCorners=(length:number)=>Math.min(40,Math.floor(length/170));
 // Neighbouring LCG seeds have almost the same first draw. Spread adjacent variations
@@ -201,24 +223,73 @@ function round(points:Vec[],options:GeneratorOptions,roll:Roll) {
   return plan;
 }
 
-/** Grade the rolling part between the level grid and the braking area at the finish.
- * Studio's cubic profile can peak between marks, so scale by its measured steepest grade. */
-function elevate(plan:Layout,{grade,hills=3,seed,climb}:GeneratorOptions) {
+const trendOf=({closed,trend}:GeneratorOptions)=>closed || !trend ? 0 : trend==="up" ? 1 : -1;
+/** Mean slope of a cubic between two level marks. It is 1.5 times as steep in its middle. */
+const meanSlope=(grade:number)=>grade/150;
+type Mark=readonly [s:number,h:number];
+
+/** Follow the trend from one level mark to another, with a short counter grade in every kilometre if there is one.
+ * Returns the marks behind the first. Pure. */
+function follow(from:number,to:number,h:number,options:GeneratorOptions,roll:Roll):Mark[] {
+  const {grade,counter}=options,sign=trendOf(options);
+  if(!counter) return [[to,h+sign*(to-from)*meanSlope(grade)]];
+  const count=Math.max(1,Math.round((to-from)/1000)),size=(to-from)/count;
+  return Array.from({length:count},(_,k)=>{
+    const s=from+k*size,run=size*(.7+.1*roll());
+    const top=h+sign*run*meanSlope(grade);
+    h=top-sign*(size-run)*meanSlope(counter);
+    return [[s+run,top],[s+size,h]] as const;
+  }).flat();
+}
+
+/** Marks of crests and dips that each come near the maximum grade and end at the height of the start. Pure. */
+function rolling(start:number,end:number,{grade,hills=3}:GeneratorOptions,roll:Roll):Mark[] {
+  const count=2*hills;
+  // Shift each crest and dip by up to a quarter of its interval. Even a pair
+  // shifted towards each other retains half an interval for the change in grade.
+  const at=Array.from({length:count+1},(_,k)=>start+(end-start)*(k===0 || k===count ? k : k+(roll()-.5)*.5)/count);
+  const rise=at.slice(1).map((s,k)=>(s-at[k])*(.8+.2*roll()));
+  const total=(odd:number)=>rise.reduce((sum,d,k)=>k%2===odd ? sum+d : sum,0);
+  // The longer way, up or down, gets gentler until both cancel out.
+  const sums=[total(0),total(1)],both=Math.min(...sums);
+  const steepest=Math.max(...rise.map((d,k)=>d*both/sums[k%2]/(at[k+1]-at[k])));
+  let h=0;
+  return at.map((s,k)=>{
+    if(k) h+=(k%2 ? 1 : -1)*rise[k-1]*both/sums[(k-1)%2]*meanSlope(grade)/steepest;
+    return [s,k===count ? 0 : h] as const;
+  });
+}
+
+/** A route that changes its gradient about once per half kilometre without ever going the other way. Pure. */
+function steady(start:number,end:number,options:GeneratorOptions,roll:Roll):Mark[] {
+  const count=2*Math.max(1,Math.round((end-start)/1000));
+  let h=0;
+  return Array.from({length:count+1},(_,k)=>{
+    if(k) h+=trendOf(options)*(k%2 ? 1 : .55+.25*roll());
+    return [start+(end-start)*k/count,h] as const;
+  });
+}
+
+/** Set the marks, given in any order. Behind the furthest one a route stays at its height. Pure. */
+function setMarks(plan:Layout,road:Route,marks:readonly Mark[]) {
+  for(const [s,h] of marks){
+    const {i,t}=sectionAt(road,s);
+    plan=setLevel(plan,i,t,h);
+  }
+  const [,finish]=marks.reduce((last,mark)=>mark[0]>last[0] ? mark : last);
+  return finish ? setLevel(plan,plan.nodes.length-1,0,finish) : plan;
+}
+
+/** Grade the road between the level grid and the braking area at the finish. */
+function elevate(plan:Layout,options:GeneratorOptions) {
+  const {grade,seed,counter}=options;
   if(!grade) return plan;
   const road=trace(plan),roll=placementRandom(seed+73);
   const start=road.sections[0].length,end=road.length-levelEnd(plan.closed);
-  // An uphill route changes gradient about once per half kilometre.
-  const count=climb && !plan.closed ? 2*Math.round(road.length/1000) : 2*hills;
-  for(let k=0;k<=count;k++){
-    // Shift each crest and dip by up to a quarter of its interval. Even a pair
-    // shifted towards each other retains half an interval for the change in grade.
-    const position=k===0 || k===count ? k : k+(roll()-.5)*.5;
-    const {i,t}=sectionAt(road,start+(end-start)*position/count);
-    const h=climb && !plan.closed ? k+(k%2 ? roll()*.7 : 0)
-      : k===0 || k===count ? 0 : (k%2 ? 1 : -1)*(.5+roll()*.5);
-    plan=setLevel(plan,i,t,h);
-  }
-  if(!plan.closed && climb) plan=setLevel(plan,plan.nodes.length-1,0,count);
+  if(!trendOf(options)) return setMarks(plan,road,rolling(start,end,options,roll));
+  if(counter) return setMarks(plan,road,[[start,0],...follow(start,end,0,options,roll)]);
+  // Marks along a steady trend are not level, so only the finished profile tells its steepest place.
+  plan=setMarks(plan,road,steady(start,end,options,roll));
   const peak=Math.max(...profile(plan,road).spans.map(s=>Math.max(s.climb,-s.descent)));
   return {...plan,levels:plan.levels.map(mark=>({...mark,h:mark.h*grade/(100*peak)}))};
 }
@@ -226,12 +297,12 @@ function elevate(plan:Layout,{grade,hills=3,seed,climb}:GeneratorOptions) {
 /** Two level passes linked by ramps. A cubic between horizontal ends peaks at
  * 1.5 times its mean slope. Reserve that run before fitting any other hills. Pure. */
 function separate(plan:Layout,road:Route,pass:Crossing,kind:Structure,options:GeneratorOptions) {
-  const {grade,seed,hills=3}=options,uphill=!plan.closed && options.climb;
+  const {grade,seed,hills=3}=options,trend=trendOf(options);
   const [first,second]=[pass.upper,pass.lower].sort((a,b)=>a.s-b.s);
   const roll=placementRandom(seed+73);
   // Half a metre of margin above Studio's minimum free height or soil cover.
   const gap=(kind==="bridge" ? DECK+HEADROOM : TUBE+COVER)+.5;
-  const raised=uphill || roll()<.5;
+  const raised=trend ? trend>0 : roll()<.5;
   const span={upper:raised ? second : first,lower:raised ? first : second,gap};
   const reach=reachOver(plan,span,road);
   // Cut only a straight. A cut through a bend would split a requested corner in two.
@@ -241,22 +312,17 @@ function separate(plan:Layout,road:Route,pass:Crossing,kind:Structure,options:Ge
   }
   const start=road.sections[0].length,end=road.length-levelEnd(plan.closed);
   const a=first.s-reach,b=first.s+reach,c=second.s-reach,d=second.s+reach;
-  const slope=grade/150,run=gap/slope;
-  if(a<=start || c-b<run || end-d<(uphill ? 0 : run)) return;
-  const mark=(s:number,h:number)=>{
-    const {i,t}=sectionAt(road,s);
-    plan=setLevel(plan,i,t,h);
-  };
-  const low=uphill ? (a-start)*slope : 0,high=low+(raised ? gap : -gap);
-  mark(start,0);
-  mark(a,low); mark(b,low);
-  mark(c,high); mark(d,high);
-  if(uphill){
-    const finish=high+(end-d)*slope;
-    mark(end,finish);
-    plan=setLevel(plan,plan.nodes.length-1,0,finish);
-  } else {
-    mark(c-run,0); mark(d+run,0); mark(end,0);
+  // A ramp gains only some seven metres. At 18% it would be so short that a car takes off on its crest at 100 km/h.
+  const slope=meanSlope(grade),run=gap/meanSlope(Math.min(grade,RAMP));
+  if(a<=start || c-b<run || end-d<(trend ? 0 : run)) return;
+  const marks:Mark[]=[[start,0]];
+  if(trend) marks.push(...follow(start,a,0,options,roll));
+  else marks.push([a,0]);
+  const low=marks.at(-1)![1],high=low+(raised ? gap : -gap);
+  marks.push([b,low],[c,high],[d,high]);
+  if(trend) marks.push(...(end>d ? follow(d,end,high,options,roll) : []));
+  else {
+    marks.push([c-run,0],[d+run,0],[end,0]);
     // Each additional hill uses the largest remaining stretch of level ground.
     const windows=[[start,a],[b,c-run],[d+run,end]].map(([from,to])=>({from,length:to-from,count:0}));
     const space=(w:typeof windows[number])=>w.length/(w.count+1);
@@ -265,12 +331,12 @@ function separate(plan:Layout,road:Route,pass:Crossing,kind:Structure,options:Ge
       if(!count) continue;
       const size=length/count;
       for(let j=0;j<count;j++){
-        if(j) mark(from+j*size,0);
-        mark(from+(j+.5)*size,(raised ? 1 : -1)*size*slope*(.25+.25*roll()));
+        if(j) marks.push([from+j*size,0]);
+        marks.push([from+(j+.5)*size,(raised ? 1 : -1)*size*slope*(.4+.1*roll())]);
       }
     }
   }
-  return bridgeOver(plan,span,road,kind)?.plan;
+  return bridgeOver(setMarks(plan,road,marks),span,road,kind)?.plan;
 }
 
 /** Lay the grid and the pits of a new track as its author would, so that everything stays editable. They stand on the right, or on the left where

@@ -2,7 +2,7 @@ import {expect, test} from "bun:test";
 import {courseSurface} from "./courseSurface";
 import {designCourse} from "./designCourse";
 import {crossings} from "./bridges";
-import {cornerCount,generateLayout, type GeneratorOptions} from "./generateLayout";
+import {cornerCount,elevationOf,generateLayout, type GeneratorOptions} from "./generateLayout";
 import {isSteep} from "./grades";
 import {troubles} from "./joints";
 import {trace} from "./layout";
@@ -66,7 +66,7 @@ for (const closed of [true,false]) {
 
 test("custom corner count and an uphill stage are carried by ordinary arcs and height marks",()=>{
   for (const closed of [true,false]) {
-    const plan=generateLayout({...base,closed,corners:17,grade:9,hills:3,climb:!closed});
+    const plan=generateLayout({...base,closed,corners:17,grade:9,hills:3,trend:closed ? undefined : "up"});
     expect(plan.nodes.filter(n=>n.curve.kind==="arc")).toHaveLength(17);
     const road=trace(plan),height=profile(plan,road);
     if(!closed) expect(height.at(road.length).height).toBeGreaterThan(80);
@@ -91,7 +91,7 @@ test("rolling stages mix linked turns with changes of direction",()=>{
 });
 
 test("the disabled hill count has no effect on a steady climb",()=>{
-  const stage={...base,closed:false,climb:true};
+  const stage={...base,closed:false,trend:"up" as const};
   expect(generateLayout({...stage,hills:1}).levels).toEqual(generateLayout({...stage,hills:8}).levels);
 });
 
@@ -157,7 +157,7 @@ test("rolling variations move the crests as well as changing their heights",()=>
 });
 
 test("an uphill crossing never descends and the road falls back to one level without ramp space",()=>{
-  const uphill=generateLayout({...base,closed:false,climb:true,crossing:"bridge"});
+  const uphill=generateLayout({...base,closed:false,trend:"up",crossing:"bridge"});
   const road=trace(uphill),elevation=profile(uphill,road);
   expect(uphill.nodes.some(n=>n.structure==="bridge")).toBe(true);
   expect(elevation.descent).toBeCloseTo(0);
@@ -165,4 +165,68 @@ test("an uphill crossing never descends and the road falls back to one level wit
   const short=generateLayout({...base,length:2000,grade:1,crossing:"tunnel"});
   expect(short.nodes.some(n=>n.structure)).toBe(false);
   expect(troubles(short)).toEqual([]);
+});
+
+test("every hill comes near the maximum grade, not only the steepest one",()=>{
+  for(const closed of [true,false]) for(const crossing of ["none","bridge"] as const) for(const hills of [3,8]){
+    const shares=[1,2,3,4,5,6].flatMap(seed=>{
+      const plan=generateLayout({...base,closed,crossing,hills,grade:12,seed});
+      return profile(plan,trace(plan)).spans.map(s=>Math.max(s.climb,-s.descent)/.12).filter(share=>share>.01);
+    });
+    expect(shares.reduce((sum,s)=>sum+s,0)/shares.length).toBeGreaterThan(.78);
+    expect(Math.max(...shares)).toBeLessThan(1.001);
+  }
+});
+
+test("a downhill stage never climbs, with and without a crossing",()=>{
+  for(const crossing of ["none","bridge","tunnel"] as const){
+    const plan=generateLayout({...base,closed:false,trend:"down",crossing});
+    const road=trace(plan),height=profile(plan,road);
+    expect(plan.nodes.find(n=>n.structure)?.structure ?? "none").toBe(crossing);
+    expect(height.ascent).toBeCloseTo(0);
+    expect(height.at(road.length).height).toBeLessThan(-60);
+    expect(isSteep(height,base.grade)).toBe(false);
+    expect(troubles(plan)).toEqual([]);
+  }
+});
+
+test("a counter grade puts short gentle stretches against the trend",()=>{
+  for(const trend of ["up","down"] as const) for(const crossing of ["none","bridge"] as const) for(const seed of [1,2,3]){
+    const plan=generateLayout({...base,closed:false,length:6000,grade:16,trend,counter:4,crossing,seed});
+    const height=profile(plan,trace(plan));
+    const [along,against]=trend==="up" ? [height.ascent,height.descent] : [height.descent,height.ascent];
+    const climb=Math.max(...height.spans.map(s=>s.climb)),descent=Math.max(...height.spans.map(s=>-s.descent));
+    expect(trend==="up" ? climb : descent).toBeCloseTo(.16);
+    expect(trend==="up" ? descent : climb).toBeCloseTo(.04);
+    expect(Math.abs(against)).toBeGreaterThan(5);
+    expect(Math.abs(along)).toBeGreaterThan(5*Math.abs(against));
+    expect(troubles(plan)).toEqual([]);
+  }
+});
+
+test("the elevation profiles of the song tracks set grades, trend and a hill count that suits the length",()=>{
+  const stage={closed:false,length:4200};
+  expect(elevationOf("mountain",stage)).toMatchObject({grade:16,trend:"up",counter:4});
+  expect(elevationOf("downhill",stage)).toMatchObject({grade:12,trend:"down",counter:4});
+  expect(elevationOf("alpine",stage)).toMatchObject({grade:12,trend:undefined,hills:3});
+  expect(elevationOf("extreme",stage)).toMatchObject({grade:18,trend:undefined});
+  expect(elevationOf("flat",stage)).toMatchObject({grade:1,trend:undefined});
+  expect(elevationOf("alpine",{closed:true,length:2000})?.hills).toBe(1);
+  expect(elevationOf("alpine",{closed:true,length:12000})?.hills).toBe(8);
+  // A lap ends at the height where it began.
+  expect(elevationOf("mountain",{...stage,closed:true})).toBeUndefined();
+  expect(elevationOf("downhill",{...stage,closed:true})).toBeUndefined();
+});
+
+test("the ramps of a crossing stay gentle enough for a fast car on a steep track",()=>{
+  for(const closed of [true,false]) for(const crossing of ["bridge","tunnel"] as const) for(const seed of [1,2,3,4,5,6]){
+    const options={...base,closed,crossing,seed};
+    const plan=generateLayout({...options,...elevationOf("extreme",options)});
+    const road=trace(plan),height=profile(plan,road),step=road.length/2000;
+    expect(plan.nodes.some(n=>n.structure===crossing)).toBe(true);
+    const grades=Array.from({length:2000},(_,i)=>height.at(step*(i+.5)).grade);
+    const sharpest=Math.max(...grades.slice(1).map((g,i)=>(grades[i]-g)/step));
+    // On a crest of 250 m radius the wheels stay on the road up to 178 km/h.
+    expect(1/sharpest).toBeGreaterThan(250);
+  }
 });

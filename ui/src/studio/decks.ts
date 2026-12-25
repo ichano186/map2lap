@@ -6,7 +6,7 @@ import {profile, setLevel, type Elevation} from "./profile";
 import {CLEAR, ribbon} from "./road";
 
 /** Steepest ramp to a bridge or a tunnel in percent where none is entered, as on country roads in the hills. */
-const RAMP = 8;
+export const RAMP = 8;
 // What a ramp may add in any case to the climb that the road has there, as a fraction. Without it a mountain road would never get steep enough.
 const EXTRA = .04;
 // A ramp shorter than this in metres would be a step.

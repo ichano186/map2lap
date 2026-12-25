@@ -26,12 +26,18 @@ includes the climb.
 
 A crossing reserves two straight, level passes. `reachOver` sizes the span and `bridgeOver` cuts the bridge or tunnel into
 the road as ordinary editable sections. A ramp with level ends needs 1.5 times the run of a constant slope at the same
-maximum grade. The remaining road takes the other hills. With insufficient run or a zero grade, the generator makes a
+maximum grade. Ramps take at most 8 %, however steep the hills are, because a short steep one has a crest that throws
+the car off. The remaining road takes the other hills. With insufficient run or a zero grade, the generator makes a
 route without a crossing. The generator also skips crossings for Ocean because the glass tube would intersect itself.
 
 A generated track has the grid and the pits of a start area that was drawn: 20 places, 20 boxes beside the line, and the lane connected
 to the road. `startRoom` says how much level, straight road that needs. The pits stand on the right, or on the left where another part of the
 road comes too close, and a variation without room on either side is drawn again. All of it is stored in the layout and stays editable.
+
+**Elevation profile** offers the profiles of the song routes, with the same grades (`elevationOf`). There the song decides where the road climbs, here
+the variation does. A profile sets the grade, the hill count for the length and the trend. Moving one of these controls makes it Custom and
+keeps the others. Every hill comes near the maximum grade. Mountain and Downhill follow their trend with a short counter grade in every
+kilometre (`counter`), while Uphill and Downhill of the custom controls never go the other way. A lap has no trend.
 
 Hill positions and heights use a separate random sequence. Changing the grade can change the layout when the ramps
 no longer fit. The grade lock for subsequent edits is independent.

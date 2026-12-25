@@ -29,6 +29,7 @@
 .variations button:hover, .footer button:hover { border-color: var(--accent); }
 .right { justify-content: space-between; }
 .group, .world { padding-top: 14px; border-top: 1px solid var(--line); }
+.group > .world:first-child { padding-top: 0; border-top: 0; }
 .controls .seg { padding: 3px; border-radius: 9px; background: var(--raised); }
 .controls .seg button { padding: 7px 4px; font-size: 13px; }
 .controls .seg button[aria-pressed=true] { color: var(--accent); }

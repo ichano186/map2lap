@@ -1985,6 +1985,36 @@ test("the tabs below Design and its tools follow each other, and the view keeps 
   expect(await boxes()).toEqual(place);
 });
 
+test("the track generator offers the elevation profiles of the song tracks", async ({page})=>{
+  await open(page);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Generate layout").click();
+  const dialog=page.getByRole("dialog",{name:"Track generator"});
+  const choice=dialog.getByRole("combobox",{name:"Elevation profile"});
+  const grade=dialog.getByRole("spinbutton",{name:"Maximum grade"});
+  await expect(choice).toHaveValue("custom");
+  await expect(choice.getByRole("option",{name:"Downhill"})).toBeDisabled();
+  await choice.selectOption("extreme");
+  await expect(grade).toHaveValue("18");
+  await dialog.getByRole("button",{name:"Route",exact:true}).click();
+  await choice.selectOption("downhill");
+  await expect(grade).toHaveValue("12");
+  await expect(dialog.getByRole("button",{name:"Downhill",exact:true})).toHaveAttribute("aria-pressed","true");
+  // A lap cannot run downhill all the way, but the choice is back with the route.
+  await dialog.getByRole("button",{name:"Circuit",exact:true}).click();
+  await expect(choice).toHaveValue("custom");
+  await dialog.getByRole("button",{name:"Route",exact:true}).click();
+  await expect(choice).toHaveValue("downhill");
+  await button(page,"Create track").click();
+  expect((await saved(page)).levels.at(-1)!.h).toBeLessThan(-100);
+  // A control moved by hand keeps the rest of the profile.
+  await button(page,"Generate layout").click();
+  await grade.fill("9");
+  await grade.blur();
+  await expect(choice).toHaveValue("custom");
+  await expect(dialog.getByRole("button",{name:"Downhill",exact:true})).toHaveAttribute("aria-pressed","true");
+});
+
 test("generate a track offline, preview without changing the draft and undo a replacement", async ({page})=>{
   await open(page);
   await page.context().setOffline(true);
