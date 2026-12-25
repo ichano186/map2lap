@@ -12,6 +12,8 @@ Built on the world generator of [BeamNG.Earth](https://github.com/TecnaGamer/Bea
    `Map2Lap-<version>-win64.zip` (Windows) or `Map2Lap-<version>-linux-x64.tar.gz` (Linux).
 2. Double-click **`Start Map2Lap.bat`** (Windows) or **`Map2Lap.desktop`** (Linux) – the generator page opens in
    your browser.
+   At the first start Map2Lap loads its files (65 MB) and opens by itself. Song designs, the object library and Track Studio (1.3 GB)
+   follow in the background while you already build tracks.
 3. Click a start and a finish on the map, then **Build track**. When it's done, click **▶ Play**.
 
 **You need:** Windows 10/11 64-bit or a 64-bit Linux (glibc 2.35 or newer: Ubuntu 22.04, Fedora 36, Arch, SteamOS 3
@@ -116,6 +118,8 @@ stay out of the preview.
 | Assetto Corsa isn't found | **Settings** → choose your `assettocorsa` folder. |
 | Linux: **Browse …** opens no folder dialog | Type the path of your `assettocorsa` folder into the field (the dialog needs `zenity` or `kdialog`). |
 | Linux: **▶ Play** starts nothing | Start Assetto Corsa from Steam once (see *On Linux*): when it doesn't start there either, its Proton is the problem. |
+| The first start can't load its files | Map2Lap keeps trying and names the missing packs. You can download them yourself from the [release](https://github.com/zabooz/map2lap/releases) and put them into the Map2Lap folder. |
+| "… are still loading (45 %)" | This part follows after the first start. Tracks from the map already work. |
 | The page doesn't open / port in use | Map2Lap is already running – use that window, or close it and start again (http://localhost:8800). |
 | A build stays at "Downloading map data" | **Settings → General → Map data server**: choose the other server (Amazon or Microsoft, both have the same data). **Auto** switches by itself when one is too slow. |
 | A build fails | See the build log. Usually the map data couldn't be downloaded: check the connection and try again. |
@@ -141,8 +145,8 @@ py -3.14 -m venv .venv
 
 Assetto Corsa with CSP is found through Steam, or set it in the page's Settings. The map data cache (`cache\`, 20 GB by
 default) and the textures (`assets\textures\`, CC0 from ambientCG) stay out of git. So do two more parts
-that releases contain: the Editor's shipped library (copy `assets\library\` from the latest release archive) and Track
-Studio's models (run `bun install --frozen-lockfile` and `bun run build` in `ui/` once). Without them the Editor lists no
+that an installed Map2Lap has: the Editor's shipped library (copy `assets\library\` from there) and Track
+Studio's models in `assets\studio\` (run `bun install --frozen-lockfile` and `bun run build` in `ui/` once). Without them the Editor lists no
 shipped library entries and Track Studio does not open; everything else works. How to work in the repo:
 [AGENTS.md](AGENTS.md).
 

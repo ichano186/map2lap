@@ -1,6 +1,6 @@
 """Where library packages live: the ones a release ships in assets/library/<kind>/, the user's own imports in library/<kind>/.
 
-An update replaces assets/ whole (the start scripts mirror the folders a release contains) and never touches library/ (a release
+An update replaces the changed files of assets/ (assetsync) and never touches library/ (a release
 never contains it). A package's id is its content's hash, so one in both folders is the same package: the user's copy is read.
 Deleting a shipped package only hides it, in library/<kind>/hidden.json: deleted, it would come back with the next update."""
 import json

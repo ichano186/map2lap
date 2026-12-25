@@ -2,8 +2,9 @@
 
 ## Making a release
 
-From the repository root on Windows. Check for running Build/Worker processes first and stop the generator server
-before replacing earthfast. Toolchains: [rust.md](rust.md); browser checks: [ui/AGENTS.md](../ui/AGENTS.md).
+A release is code and assets apart: the archives hold the code and Python, `assets-<n>.pack` the assets that are new, and the
+committed list `src/assets.json` says which asset lies where. Check for running Build/Worker processes first and stop the
+generator server before replacing earthfast. Toolchains: [rust.md](rust.md); browser checks: [ui/AGENTS.md](../ui/AGENTS.md).
 
 ```powershell
 .venv\Scripts\python.exe tools\build_native.py --linux
@@ -15,22 +16,32 @@ before replacing earthfast. Toolchains: [rust.md](rust.md); browser checks: [ui/
 .venv\Scripts\python.exe tools\check.py
 Push-Location ui; bun install --frozen-lockfile; bun run check; bun run build; Pop-Location
 # then the browser tests that cover the release's changes
+.venv\Scripts\python.exe tools\make_assets.py --write      # on the machine with all assets; then commit src/assets.json
 .venv\Scripts\python.exe tools\make_release.py [--win | --linux]
-.venv\Scripts\python.exe tools\test_update.py --linux [--from v<version>]
+.venv\Scripts\python.exe tools\test_update.py [--from v<version>]     # on Windows and on Linux
 ```
 
-- Order: **Editor WASM → UI build → packaging**. Packaging compiles nothing and refuses a stale helper or plugin (hash
-  receipts in `src/bin/*.json`).
-- `make_release.py` packs `dist\Map2Lap-<version>-win64.zip` and `dist\Map2Lap-<version>-linux-x64.tar.gz`. It stops
-  when `assets/library` or a Track Studio pack the built page names (`src/web/studio-*.bin`) is missing; neither is in Git. `tools/` and the tests stay out.
-- A GitHub release `v<version>` carries both archives under exactly these names: the page's update check looks for them.
+- Order: **Editor WASM → `VERSION` → UI build → `make_assets.py --write` → commit → packaging**. Packaging compiles nothing and
+  refuses a stale helper or plugin (hash receipts in `src/bin/*.json`), a page built before the version changed, and a list that is
+  not committed or does not fit the folder.
+- `make_assets.py` compares with the list of the latest release and prints what is new: **read it before publishing, a pack stays
+  online for good**. Without new assets it writes no pack, only the list.
+- `make_release.py` packs `dist\Map2Lap-<version>-win64.zip` and `dist\Map2Lap-<version>-linux-x64.tar.gz`, each with the
+  Python that runs it (3.14.10 now). It needs neither textures nor library nor Track Studio's files, so a fresh clone can pack.
+  `tools/` and the tests stay out.
+- A GitHub release `v<version>` carries both archives under exactly these names (the page's update check looks for them), the new pack
+  and `src/assets.json` as `assets.json` (the update loads its assets before the archive).
+- `test_update.py` runs the finished archives with their own start scripts against a copy of GitHub: an update from the latest
+  release, a new user, an update to a next release.
 - Release notes go into the GitHub release; drafts stay under ignored `out/`.
 - `VERSION` and `TRACK_VERSION` in `src/app/version.py` change only at a release (rules in its docstring).
 
 ## Rules and traps
 
-- **Never ship the user's `library/`**: the start scripts replace the folders an update contains. The updater refuses
-  archives with a `Map2Lap/library` entry.
+- **Never ship the user's `library/`, and never `assets/`**: the start scripts replace the folders an update contains, and 0.8.2
+  would lose its assets. The updater refuses archives with either.
+- **Never change or delete a published pack or its release**: later versions load from it.
+- A path that no longer ships stays in `removed` of the list, so that every older version deletes it.
 - Only the Jupiter recording and its analysis under `assets/music/songs/Jupiter/` ship with the scenery models.
   Check both archives for those two files. Local recordings and Blender projects stay out of Git and the archives.
 - Shipped data that builds read offline: `assets/osm-tyre-barriers.jsonl`, `assets/cableways`, `engine/sidewalk_tags.npz`
@@ -38,7 +49,26 @@ Push-Location ui; bun install --frozen-lockfile; bun run check; bun run build; P
   key.
 - Update copying: `Start Map2Lap.bat` / `start.sh` keep `update/ready` for retry on a copy error. The installed
   version's starter applies an update, so new checks protect only updates started by a version that has them.
+- Both start scripts hold `out/update.lock` while they install, so a second double-click waits.
 - Editor saves and app updates exclude each other.
+
+## Assets at the user's
+
+| What | Where |
+|---|---|
+| The list, comparing, loading out of packs, putting into place | `src/app/assetsync.py` |
+| The page and its small server until the files for the start are there | `src/app/startpage.py` |
+| Song designs, library and Track Studio behind the running server | `src/app/assetloader.py` |
+| The update: assets first, then the archive | `src/app/updater.py` |
+
+- Map2Lap starts as soon as the files for tracks from the map are there (65 MB). Everything else is in a group of the list (`later`:
+  songs, library, studio) and follows while Map2Lap is in use. `make_assets.group` sorts by path; what no rule names counts as needed.
+- Whatever reads files of a group calls `assetsync.need(group)` first: it moves the group to the front and raises the message
+  that the page shows ("Song designs are still loading (45 %). Try again in a moment.").
+- `src/assets.installed` holds the hash of the list that `assets/` fits and the groups that are complete. The archive brings it empty,
+  so every update compares all files once.
+- A pack in the Map2Lap folder is used before GitHub: for users without a stable connection.
+- A Git checkout never loads anything (`updater.possible`).
 
 ## Linux
 

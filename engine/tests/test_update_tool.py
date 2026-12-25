@@ -60,7 +60,7 @@ class TrialArchiveTest(unittest.TestCase):
             p: {"sha256": c*64, "size": 3, "pack": 1, "at": 3*i, "bytes": 3} for i, (p, c) in enumerate(
                 [("assets/a.json", "a"), ("assets/b.json", "b"), ("assets/c.json", "c")])}}
         pack = io.BytesIO()
-        wanted = test_update.next_list(old, "0.8.4", "http://x", pack, changed="assets/a.json", gone="assets/b.json")
+        wanted = test_update.next_list(old, "0.8.4", "http://x", pack, changed={"assets/a.json": b"other"}, gone="assets/b.json")
         self.assertEqual(["assets/b.json"], wanted["removed"])
         self.assertEqual({"assets/a.json": 2, "assets/c.json": 1, test_update.NEW_ASSET: 2}, {p: e["pack"] for p, e in wanted["files"].items()})
         self.assertEqual(("http://x/v0.8.4/assets-2.pack", len(pack.getvalue())), tuple(wanted["packs"]["2"].values()))

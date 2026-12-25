@@ -41,13 +41,15 @@ async function click(page: Page, x: number, y: number) {
 }
 
 test("draw and reshape a section with fixed ends or move the whole curve offline", async ({page}) => {
-  await open(page);
   // Geometry and texture libraries must already be on hand before the first offline edit.
-  const packs=await page.evaluate(()=>(performance.getEntriesByType("resource") as PerformanceResourceTiming[])
-    .filter(r=>/\/studio-(models|textures|grounds)-\w+\.bin$/.test(r.name)).map(r=>({name:r.name,size:r.decodedBodySize})));
-  for (const kind of ["models","textures","grounds"]) expect(packs.some(p=>p.name.includes("/studio-"+kind+"-"))).toBe(true);
-  expect(new Set(packs.map(p=>p.name)).size).toBe(packs.length);
-  for (const pack of packs) expect(pack.size).toBeLessThanOrEqual(64*2**20);
+  const files:string[]=[];
+  page.on("response",r=>{ if (/\/studio(\/|-texts-)/.test(r.url())) files.push(new URL(r.url()).pathname); });
+  await open(page);
+  const {sheets}=JSON.parse(readFileSync(join(import.meta.dirname,"../../assets",files.find(f=>f.includes("/index-"))!),"utf8")) as {sheets:Record<string,string>};
+  for (const kind of [...Object.keys(worlds).map(world=>"/studio/world-"+world),"/studio/shared","/studio/parts","/studio-texts"]) {
+    expect(files.filter(f=>f.startsWith(kind+"-")),kind).toHaveLength(1);
+  }
+  expect(files.filter(f=>f.startsWith("/studio/picture-")).sort()).toEqual([...new Set(Object.values(sheets))].map(name=>"/studio/"+name).sort());
   await page.context().setOffline(true);
   await click(page,.2,.6);
   await click(page,.7,.6);
@@ -2869,7 +2871,7 @@ test("opening a file supersedes a pending My tracks request",async ({page})=>{
 
 test("retry Track Studio after a failed pack download without reloading the page",async ({page,faultsAllowed})=>{
   faultsAllowed.on=true; // React reports the load failure caught by the boundary.
-  await page.route("**/studio-grounds-*.bin",route=>route.fulfill({status:503}),{times:1});
+  await page.route("**/studio/index-*.json",route=>route.fulfill({status:503}),{times:1});
   await page.goto("/");
   await page.getByTestId("nav-studio").click();
   await expect(page.getByText(/Track Studio could not start/)).toBeVisible();

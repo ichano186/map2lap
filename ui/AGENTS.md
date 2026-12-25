@@ -1,8 +1,10 @@
 # Generator page
 
 The generator page is React and TypeScript in `ui/`, built with Bun into `src/web`. `src/web` is committed: the server hands
-it out, users need no Bun. Change `ui/`, never `src/web`, and build before a commit. Track Studio's packs
-(`src/web/studio-*.bin`) stay out of Git: a fresh clone or worktree needs one `bun run build` to open Track Studio.
+it out, users need no Bun. Change `ui/`, never `src/web`, and build before a commit. Track Studio's models
+and pictures (`assets/studio/`, named by their content: `tools/studioPacks.ts`) stay out of Git: a fresh clone or worktree needs one
+`bun run build` to open Track Studio. What changes with the code belongs into `studio-texts-*.json`, not there: every changed asset is a
+download for all users.
 
 ```powershell
 cd ui; bun install --frozen-lockfile  # once per clone, with the committed dependency versions

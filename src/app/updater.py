@@ -114,12 +114,12 @@ def _fetch_assets(rel, archive_size):
 
 
 def _check_list(inside, listed):
-    """The archive's list has to be the one whose assets are here: the release's, or without one the installed list."""
-    if listed is None and os.path.isfile(installed := os.path.join(ROOT, assetsync.LIST)):
-        with open(installed, "rb") as f:
-            listed = f.read()
-    if inside != listed:
+    """The archive's list has to be the one whose assets were loaded. A release published without assets.json still installs: the new
+    version loads its assets itself as it starts (startpage), as after the update from 0.8.2."""
+    if inside is None and os.path.isfile(os.path.join(ROOT, assetsync.LIST)) or listed is not None and inside != listed:
         raise ValueError("The update and its list of assets don't belong together; it cannot be installed")
+    if inside is not None:
+        assetsync.read_list(inside)
 
 
 def _download(rel):

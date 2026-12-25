@@ -156,11 +156,11 @@ def unpack(archive, folder):
 
 
 def next_list(old, number, url, stream, changed, gone):
-    """The list of release `number` after the list old: the asset changed has other content, gone is no longer shipped and NEW_ASSET is
-    new. Their pack goes to stream. Pure but for that."""
+    """The list of release `number` after the list old: changed {path: other content}, gone (a path) is no longer shipped and NEW_ASSET
+    is new. Their pack goes to stream. Pure but for that."""
     last = max(map(int, old["packs"]))+1
     files, at = {p: dict(e) for p, e in old["files"].items() if p != gone}, 0
-    for path, raw in ((changed, f"\n{number} changed".encode()), (NEW_ASSET, b'{"trial": true}')):
+    for path, raw in {**changed, NEW_ASSET: json.dumps({"trial": number}).encode()}.items():
         stream.write(raw)
         keep = {"later": files[path]["later"]} if "later" in files.get(path, {}) else {}
         files[path] = dict(sha256=hashlib.sha256(raw).hexdigest(), size=len(raw), pack=last, at=at, bytes=len(raw), **keep)
@@ -339,7 +339,7 @@ class Map2Lap:
         code, got = self.ask(index.removeprefix("assets"))
         expect(code == 200 and "sheets" in got, "Track Studio gets its files")
         code, got = self.ask("/api/library/models")
-        expect(code == 200, "the library answers")
+        expect(code == 200, f"the library answers{'' if code == 200 else f': {code} {got}'}")
         opened = self.tabs.read_text().splitlines() if self.tabs.is_file() else []
         expect(len(opened) == tabs, f"{tabs} browser tab(s) opened: {opened}")
         text = self.log.read_text(encoding="utf-8", errors="replace")
@@ -361,6 +361,8 @@ def release(github, tmp, port):
         github.files[f"{tag}/{name}"] = path
         if tag == "v"+version.VERSION:
             packs[name] = path
+    packs["assets.json"] = Path(tmp, "list.json")
+    packs["assets.json"].write_bytes(addressed("Map2Lap/"+assetsync.LIST, Path(HERE, assetsync.LIST).read_bytes(), port, github.url))
     github.publish(version.VERSION, {archive.name: archive, **packs})
     return archive
 
@@ -369,14 +371,16 @@ def publish_next(github, tmp, number, root, changed, gone):
     """Publish a release after the one installed in root: other code, one asset changed, one new and one gone."""
     old, path = assetsync.load(root), Path(tmp, f"next-{number}.pack")
     with open(path, "wb") as stream:
-        wanted = next_list(old, number, github.url, stream, changed, gone)
+        wanted = next_list(old, number, github.url, stream, {changed: (root / changed).read_bytes()+b"\n"}, gone)
     code = (root / "src/app/version.py").read_bytes()
     code = re.sub(rb'^VERSION = "[^"]*"', f'VERSION = "{number}"'.encode(), code, flags=re.M)
     base = next(p for n, p in github.files.items() if n.endswith(SUFFIX))
     archive = Path(tmp, f"{make_release.NAME}-{number}-{SUFFIX}")
     unchanged = {f"Map2Lap/{p}": (root / p).read_bytes() for p in ("src/server.py",)}       # (redirected already)
     redirect(base, archive, 0, "", {**unchanged, "Map2Lap/src/app/version.py": code, "Map2Lap/"+assetsync.LIST: make_assets.text(wanted).encode()})
-    github.publish(number, {archive.name: archive, path.name.replace("next-"+number, f"assets-{max(map(int, wanted['packs']))}"): path})
+    listed = Path(tmp, f"list-{number}.json")
+    listed.write_bytes(make_assets.text(wanted).encode())
+    github.publish(number, {archive.name: archive, "assets.json": listed, f"assets-{max(map(int, wanted['packs']))}.pack": path})
     return archive.stat().st_size+path.stat().st_size
 
 
@@ -463,26 +467,28 @@ def trial_next(github, tmp, port):
     app.user_files()
     first, second = version.VERSION+".1", version.VERSION+".2"
     say(f"== {version.VERSION} -> {first} while it still loads -> {second}")
-    songs = [p for p, e in assetsync.load(app.root)["files"].items() if e.get("later") == "songs" and p.endswith(".glb")]
+    index, texts = "assets/builtin-objects.json", ("assets/fonts/ArchivoBlack-OFL.txt", "assets/fonts/LiberationSans-OFL.txt")    # (nothing reads these)
     try:
         github.rate = 40_000_000
         app.start()
         app.running(version.VERSION)
         expect(not app.groups()["songs"], "the song designs still load")
         github.rate = 5_000_000
-        publish_next(github, tmp, first, app.root, "assets/builtin-objects.json", songs[0])
+        publish_next(github, tmp, first, app.root, index, texts[0])
         app.ask("/api/update?fresh=1")
         github.rate = None
-        expect(app.install() is None, "the update installs")
+        error = app.install()
+        expect(error is None, f"the update installs {error or ''}")
         app.running(first)
         app.complete()
         app.check(first, tabs=1)
-        size = publish_next(github, tmp, second, app.root, songs[1], songs[2])
+        size = publish_next(github, tmp, second, app.root, index, texts[1])
         app.ask("/api/update?fresh=1")
         _, asked = app.ask("/api/update/size")
         expect(asked["program"]+asked["assets"] == size, f"the question names {size/1e6:.0f} MB: {asked}")
         before = github.total()
-        expect(app.install() is None, "the update installs")
+        error = app.install()
+        expect(error is None, f"the update installs {error or ''}")
         app.running(second)
         app.complete()
         expect(github.total()-before == size, f"only what changed was loaded: {(github.total()-before)/1e6:.1f} MB")

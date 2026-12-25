@@ -219,13 +219,15 @@ class AssetsTest(Release):
                     updater.download(self.release(kind, extra=[(name, b"x")]))
                 self.assertFalse(Path(updater.DIR).exists())
 
-    def test_a_release_without_its_list_installs_only_with_the_installed_assets(self):
-        with self.assertRaisesRegex(ValueError, "assets"):
-            updater.download(self.release(listed=False))
-        self.assertFalse(Path(updater.READY).exists())
-        updater.download(self.release(listed=False, inside=(self.root / assetsync.LIST).read_bytes()))
-        self.assertTrue(Path(updater.READY).is_file())
-        self.assertEqual(set(), self.staged())
+    def test_a_release_without_its_list_installs_and_loads_its_assets_at_the_start(self):
+        for kind in ("zip", "tar.gz"):
+            with self.subTest(kind=kind):
+                updater.download(self.release(kind, listed=False))      # (assets.json was forgotten: nobody may be stuck because of it)
+                self.assertTrue(Path(updater.READY).is_file())
+                self.assertEqual(set(), self.staged())
+                with self.assertRaises(ValueError):
+                    updater.download(self.release(kind, listed=False, inside=b'{"format": 99}'))
+                self.assertFalse(Path(updater.READY).exists())
 
     def test_the_size_names_what_would_be_loaded_without_reading_the_assets(self):
         rel = self.release()

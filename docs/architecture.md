@@ -33,6 +33,7 @@ Single steps run as modules from `src\`, e.g. `-m track.kn5 <file.kn5>`.
 | Auto-Stitch | `app/autostitch.py`, `app/trackstitch.py`, `kn5.without_faces`; check with `tools/auto_stitch.py` |
 | HD ground | `track/groundquality.py` |
 | Terrain lattice spacing | `engine/acgrid.py` |
+| Assets that load after an install or an update | `app/assetsync.py`, `app/startpage.py`, `app/assetloader.py`; [release.md](release.md) |
 | Overture release choice | recorded in `data/map2lap.json`, shown in the build log |
 
 ## Routing pins
