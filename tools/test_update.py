@@ -4,9 +4,9 @@ GitHub on this PC. Run it on Windows and on Linux.
 
     .venv/bin/python tools/test_update.py                       # all three trials, Windows: .venv\\Scripts\\python.exe
     .venv/bin/python tools/test_update.py update --from v0.8.2  # an installed older release updates itself to this one
-    .venv/bin/python tools/test_update.py new                   # only this archive: assets arrive, a track gets built (needs the net)
+    .venv/bin/python tools/test_update.py new                   # only this archive: assets arrive, tracks get built (needs the net)
     .venv/bin/python tools/test_update.py next                  # this version updates itself to a next one with other assets
-    .venv/bin/python tools/test_update.py github                # one file out of a published release, over the real GitHub
+    .venv/bin/python tools/test_update.py github                # two pieces of a published release, over the real GitHub
 
 The copies of the archives differ from the files in dist/ in three texts: Map2Lap's port (--port: 8800 may be in use), the address
 asked for the newest release and the addresses of the packs. The Assetto Corsa folder is an empty one, everything happens in a
@@ -311,6 +311,14 @@ class Map2Lap:
     def complete(self):
         self.wait("all assets", lambda: (g := self.groups()) and all(g.values()), 900)
 
+    def built(self, what, name):
+        """Wait for the running build and look for a track of that name (a pattern) in the empty Assetto Corsa folder."""
+        self.wait(what, lambda: (self.ask("/api/status")[1] or {}).get("state") in ("done", "error"), 1500)
+        _, job = self.ask("/api/status")
+        expect(job["state"] == "done", f"{what} is built {job.get('error') or ''}")
+        found = [p.parent.name for p in (self.tmp / "ac/content/tracks").glob(name+"/*.kn5")]
+        expect(bool(found), f"it is installed: {sorted(set(found))}")
+
     def install(self):
         """Press "Install update" and follow it like the page: "restarting", or the message of an update that failed."""
         code, got = self.ask("/api/update/install", {})
@@ -442,14 +450,16 @@ def trial_new(github, tmp, port):
         code, got = app.ask("/api/build", PARIS)
         expect(code == 200, "a track from the map starts at once")
         github.rate = None
-        app.wait("the track", lambda: (app.ask("/api/status")[1] or {}).get("state") in ("done", "error"), 1500)
-        _, job = app.ask("/api/status")
-        expect(job["state"] == "done", f"the track is built: {job.get('error') or ''}")
-        track = app.tmp / "ac/content/tracks/paris_trial"
-        expect(any(track.glob("*.kn5")), f"it is installed: {sum(1 for p in track.rglob('*') if p.is_file())} files")
+        app.built("the track", "paris_trial")
         app.complete()
         expect(github.total() < all_bytes*1.1+2e6, f"{github.total()/1e6:.0f} MB loaded in all, {all_bytes/1e6:.0f} MB in the list")
         app.check(version.VERSION, tabs=2)
+        _, songs = app.ask("/api/music/songs")
+        song = next(s["id"] for s in songs["songs"] if "Jupiter" in s["title"])
+        # (Morocco's walls read a map that a developer's folder has and a release once lacked)
+        code, got = app.ask("/api/music/build", {"song_id": song, "kind": "circuit", "design": "morocco", "generate_ai_line": False})
+        expect(code == 200, f"a song track starts {'' if code == 200 else got}")
+        app.built("the song track", "*")
         before = github.total()
         app.kill()
         app.start()
