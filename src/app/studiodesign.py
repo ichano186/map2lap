@@ -69,7 +69,7 @@ def config(world):
     if world in songdesign.DAYLIGHT:
         from track import songmars
         module = songmars.MOUNTAINS[world]
-        # Studio places its trees as instances. No CSP tree list is needed.
+        # The page adds the tree list itself, and only for a layout with plants (studiotrees.CONFIG).
         ground = module.CONFIG.partition("[TREES]")[0]
         ground = ground.replace(world+"_terrain", "studio_?_Landscape").replace(world+"_cliff_?", "studio_?_"+world+"_cliff")
         # The Studio KN5 prefixes each material with its slot. Song names by themselves

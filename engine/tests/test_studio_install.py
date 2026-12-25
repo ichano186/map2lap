@@ -14,7 +14,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 import numpy as np
 from PIL import Image
 
-from app import mytracks, studioinstall
+from app import mytracks, studioinstall, studiotrees
 from track import kn5
 
 
@@ -320,6 +320,43 @@ class StudioInstall(unittest.TestCase):
         for path in ("extension/map2lap_studio.lua", "extension/ext_config.ini", "data/surfaces.ini"):
             with self.subTest(path=path):
                 self.reject({path: "changed"}, "modified")
+
+    def test_plants_come_as_treefx_with_the_shipped_models_only(self):
+        ext, line = "extension/", "tree: studio_{}.bin; pos=1.00, -2.50, 3.00; angle=90; size=1.000; width=1.100\n"
+        script = studioinstall.static_files()[ext+"ext_config.ini"]
+        raw = studiotrees.model("halong_bush")
+        good = {ext+"trees/trees.txt": studiotrees.MARK+line.format("halong_bush")+line.format("halong_bush_g1"), ext+"ext_config.ini": studiotrees.CONFIG,
+                ext+"trees/studio_halong_bush.bin": raw, ext+"trees/studio_halong_bush_g1.bin": raw}
+        for scenery, config in ((False, studiotrees.CONFIG), (True, script+studiotrees.CONFIG)):
+            result = studioinstall.install(self.ac, *self.archive(scenery=scenery, **(good | {ext+"ext_config.ini": config})))
+            self.assertEqual(raw, (self.tracks / result["name"] / ext / "trees/studio_halong_bush.bin").read_bytes())
+        for change in ({ext+"trees/studio_halong_bush.bin": b"other"}, {ext+"trees/studio_unknown.bin": raw}, {ext+"ext_config.ini": script},
+                       {ext+"trees/trees.txt": good[ext+"trees/trees.txt"]+line.format("rio_banana")}, {ext+"trees/trees.txt": studiotrees.MARK+line.format("halong_bush")},
+                       {ext+"trees/trees.txt": good[ext+"trees/trees.txt"]+"os.exit()\n"}):
+            with self.subTest(change=list(change)), self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(**(good | change)))
+
+    def test_a_track_with_plants_gives_way_to_its_next_version(self):
+        """The trees of the old version go with it."""
+        listing, model = studiotrees.LIST, "extension/trees/studio_halong_bush.bin"
+        plants = {listing: studiotrees.MARK+"tree: studio_halong_bush.bin; pos=4.00, 1.00, 5.00; angle=90; size=1.000; width=1.100\n",
+                  "extension/ext_config.ini": studiotrees.CONFIG, model: studiotrees.model("halong_bush")}
+        name = studioinstall.install(self.ac, *self.archive(**plants))["name"]
+        for version in (plants, {}):
+            with self.subTest(plants=bool(version)):
+                self.assertTrue(studioinstall.replaceable(self.ac, name))
+                self.assertEqual(name, studioinstall.install(self.ac, *self.archive(**version), replace=name)["name"])
+                self.assertEqual([bool(version)]*2, [(self.tracks / name / path).is_file() for path in (listing, model)])
+
+    def test_every_plant_of_the_designs_has_a_treefx_model(self):
+        from track import songdesign
+        text = json.dumps(songdesign.WORLDS)
+        import re
+        for name in sorted({*re.findall(r"tree/([a-z_]+)", text), "ash", "fir", "firb", "maple", "spruce", "spruceb", "atlas_date", "olive", "dry_shrub",
+                            "acacia", "redwood_fern", "norway_birch", "amalfi_pine", "halong_bamboo", "rio_banana"}):
+            with self.subTest(name=name):
+                self.assertTrue(studiotrees.known(name))
+        self.assertFalse(studiotrees.known("../x") or studiotrees.known("nothing"))
 
     def test_install_checks_the_selected_design_sources_and_exact_scripts(self):
         from app import studiodesign

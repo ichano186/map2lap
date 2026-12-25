@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import shutil
 
-from app import raceview, trackmodels, trackview
+from app import raceview, studiotrees, trackmodels, trackview
 from track import ailinestate, aihints, dnfparking, editorinfo, fastlane, objectlist, route_race
 
 # Bound to the original's KN5 or road: remade after the install, or before the next race.
@@ -147,6 +147,11 @@ def finish(root, model):
     listed = model.parent / OBJECTS
     if listed.is_file():
         data = json.loads(listed.read_bytes())
+        if data.get("treefx"):
+            before, now = ((folder / studiotrees.LIST) for folder in (root, model.parent))
+            if now.is_file():
+                _own, plants = studiotrees.split(now.read_text(encoding="utf-8"), before.read_text(encoding="utf-8") if before.is_file() else "")
+                data["treefx"] = studiotrees.listed(data["treefx"], plants)
         objectlist.write(str(model), data["objects"], data.get("treefx"))
     compiled = model.parent / MODELS
     if compiled.is_file():

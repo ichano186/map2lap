@@ -39,6 +39,7 @@ import {painter,relight,type Sculpted} from "../../studio/sculpt/painter";
 import type {Relief} from "../../studio/sculpt/relief";
 import {since,type SculptStroke} from "../../studio/sculpt/sculpt";
 import {dampness} from "../../studio/songRules.json";
+import {solid} from "../../studio/scenery";
 
 declare const STUDIO_TERRAIN_WORKER:string;
 
@@ -262,7 +263,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   }
   let sources:TerrainResult["sources"]=[], shining:number[][]=[];
   group.add(glows.bulbs);
-  let streets:Paving[]|undefined,painted:Shell[]=[];
+  let streets:Paving[]|undefined,strips:Shell[]=[];
   const {scans}=scenery.paints;
   const paint=studioGroundPaint(changed);
   const top=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(detail,new THREE.DataTexture(),paint.uniforms));
@@ -273,8 +274,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   marks.add(lines);
   group.add(top,soil,lane,marks,scenery.group,own.group,strewn.group,shells.group,verges.group);
   group.visible=false;
-  /** The first land of a view forms out of a net, and so does the other one between the author's land and that of a design. Any other edit
-   * replaces the land in sight at once. */
+  /** The first land of a view forms out of a net, and so does the one of another design and the other one between the author's land and that
+   * of a design. Any other edit replaces the land in sight at once. */
   let reveal:ReturnType<typeof studioReveal>;
   const veil=new THREE.Group();
   type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook;lanes?:MostLanes};
@@ -423,7 +424,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     wild.learn(data.shapes,data.models);
     if (data.verges) {
       verges.update(data.verges);
-      painted=data.verges.filter(v=>v.paintable);
+      strips=data.verges.filter(v=>v.paintable || solid(v));
       canvas.dataset.verges=String(data.verges.length);
     }
     // A queued density edit can reuse this exact shell even if this landscape is superseded.
@@ -562,13 +563,14 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     normal.needsUpdate=true;
     top.geometry.computeBoundingSphere();
   }
-  /** What rays meet besides the land that a brush can shape: the runoff, and in space the deck. Built when it is first asked for. */
+  /** What rays meet besides the land that a brush can shape: the strips beside the road, under which there is no land, and in space the deck.
+   * Built when it is first asked for. */
   let picked:{key:unknown;tree:MeshBVH|null}|undefined;
   function pick(ray:THREE.Ray) {
     if (!group.visible) return null;
-    const under=brush(), key=under ? painted : top.geometry;
+    const under=brush(), key=under ? strips : top.geometry;
     if (picked?.key!==key) {
-      const parts:{position:ArrayLike<number>;indices:ArrayLike<number>}[]=painted.flatMap(shell=>shell.parts);
+      const parts:{position:ArrayLike<number>;indices:ArrayLike<number>}[]=strips.flatMap(shell=>shell.parts);
       if (!under) parts.push({position:top.geometry.getAttribute("position").array,indices:top.geometry.getIndex()!.array});
       const position=new Float32Array(parts.reduce((n,p)=>n+p.position.length,0)),triangles=new Uint32Array(parts.reduce((n,p)=>n+p.indices.length,0));
       let vertex=0,corner=0;
@@ -691,8 +693,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=marks.visible=!value; },
     update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes) {
       const next={surface,opened,settings,memoryGb,design,sculpt,paving,lanes};
-      const before=(waiting ?? last)?.settings;
-      if (!opened && !reveal?.waits && (!before || "enabled" in before!=="enabled" in settings)) {
+      const prior=waiting ?? last, before=prior?.settings;
+      if (!opened && !reveal?.waits && (!before || "enabled" in before!=="enabled" in settings || prior!.design?.world!==design?.world)) {
         endReveal();
         reveal=studioReveal(canvas,surface,settings,before && group.visible ? {land:top.geometry,settings:before} : undefined);
         if (reveal) veil.add(reveal.mesh);

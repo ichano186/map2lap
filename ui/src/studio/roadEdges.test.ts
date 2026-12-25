@@ -176,6 +176,51 @@ test("in a design one section can differ from the automatic edges around it", ()
   expect(own.rows(1).map(r => r.outer)).toEqual(plain.rows(1).map(r => r.outer));
 });
 
+test("the plan shows the shoulders of a design like entered ones", () => {
+  const wide = (strips: ReturnType<typeof edgeStrips>, x: number, side = "left") =>
+    strips.filter(s => s.side === side && s.inner[0].x <= x && s.inner.at(-1)!.x >= x).map(({inner, shoulder}) => {
+      const k = inner.findIndex(p => p.x >= x);
+      return Math.hypot(inner[k].x-shoulder[k].x, inner[k].y-shoulder[k].y);
+    });
+  const design = designed("alpine"), plain = edgeStrips(surfaceOf(road), design);
+  expect(plain.map(s => s.section+s.side).sort()).toEqual(["0left", "0right", "1left", "1right", "2left", "2right"]);
+  for (const x of [100, 300, 500]) expect(wide(plain, x)).toEqual([expect.closeTo(1.8, 3)]);
+  // The runoff of the design belongs to Design, and too little room for it is no fault of the shoulder.
+  expect(plain.every(s => !s.tight.length && !s.barrier && !s.kerb.length)).toBe(true);
+  // The width for the whole road holds, and that of a section comes first. Its end is not drawn a second time by the neighbour.
+  const own = edgeStrips(surfaceOf(edged({shoulder: 10})), {...design, edges: {shoulder: 4}});
+  for (const [x, d] of [[100, 4], [300, 10], [500, 4]]) expect(wide(own, x)).toEqual([expect.closeTo(d, 3)]);
+  expect(wide(own, 300, "right")).toEqual([expect.closeTo(4, 3)]);
+  const left = own.filter(s => s.side === "left").map(s => [s.inner[0].x, s.inner.at(-1)!.x]).sort((a, b) => a[0]-b[0]);
+  expect(left[0][1]).toBeCloseTo(left[1][0], 3);
+  expect(left[1][1]).toBeCloseTo(left[2][0], 3);
+  // The same rows as the land.
+  const {rows} = build(edged({shoulder: 10}), {...design, edges: {shoulder: 4}});
+  expect(rows(0).find(r => r.s >= 300)!.shoulder).toBeCloseTo(10, 3);
+  // Turned off, only entered ones are left.
+  const off = designed("alpine", ["shoulders"]);
+  expect(edgeStrips(surfaceOf(road), off)).toEqual([]);
+  const lone = edgeStrips(surfaceOf(edged({shoulder: 3})), off);
+  expect(wide(lone, 300)).toEqual([expect.closeTo(3, 3)]);
+  // Its ends run out at 1:3 and nothing is drawn beyond them.
+  expect(Math.min(...lone.flatMap(s => s.inner.map(p => p.x)))).toBeGreaterThan(185);
+  expect(Math.max(...lone.flatMap(s => s.inner.map(p => p.x)))).toBeLessThan(415);
+});
+
+test("only an entered width is marked where it does not fit", () => {
+  const hairpin = add(blank(), [[0,0],[200,0],[200,24],[0,24]].map(([x,y]) => ({x,y}))), wide = {...designed("alpine"), edges: {shoulder: 10}};
+  expect(edgeStrips(surfaceOf(hairpin), wide).flatMap(s => s.tight)).toEqual([]);
+  expect(edgeStrips(surfaceOf(setEdge(hairpin, 0, "right", {shoulder: 10})), wide).filter(s => s.tight.length).map(s => s.section+s.side)).toEqual(["0right"]);
+});
+
+test("around a lap the end of an entered shoulder is drawn once", () => {
+  const lap = {...add(blank(), [[0,0],[200,0],[200,200],[0,200]].map(([x,y]) => ({x,y}))), closed: true};
+  const strips = edgeStrips(surfaceOf(setEdge(lap, 0, "left", {shoulder: 6})), designed("alpine")).filter(s => s.side === "left");
+  const pieces = strips.flatMap(s => s.inner.slice(1).map((p, i) => [s.inner[i], p].map(q => q.x.toFixed(2)+"/"+q.y.toFixed(2)).join(" ")));
+  expect(new Set(pieces).size).toBe(pieces.length);
+  expect(strips).toHaveLength(4);
+});
+
 test("hiding the road edges of a design leaves the entered ones", () => {
   const {names, rows} = build(edged({surface: "gravel", width: 9}), designed("alpine", [...EDGE_LAYERS]));
   expect(names.filter(n => !n.startsWith("retaining"))).toEqual(["gravel_left"]);

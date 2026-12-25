@@ -125,6 +125,8 @@ Rules and traps:
   `assets/bushes`. Seasons swap atlases, not geometry.
 - CSP caches TreeFX models and atlases by filename: runtime names carry species, season and a content hash
   (`trees_seasonal.txt` changes, `trees.txt` stays).
+- A comment in a tree list needs a colon (`; Map2Lap: ...`). CSP 0.2.11 takes one without for the name of a model and then loads no tree
+  at all: `Failed to load trees` in `custom_shaders_patch.log`, which holds NUL bytes, so search it with `grep -a`.
 - Placements per runtime filename are capped; further groups get renamed copies. CSP 0.2.11 otherwise draws leaves at
   a previous tree's position on dense slopes.
 - Keep spruce and larch needle triangles unsplit at wood height bands: splitting draws horizontal lighting lines in CSP

@@ -21,7 +21,7 @@ export interface GroupView {
 }
 interface Session {plan: Layout; active: boolean; view: {readonly current: GroupView | null}; change: (draft: Layout) => boolean; full: () => void}
 
-const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+export const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 
 /** The brush that paints a mixture of the library. The plants of a stroke become ordinary objects of the author. */
 export function useGroupBrush({plan, active, view, change, full}: Session) {

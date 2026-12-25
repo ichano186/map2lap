@@ -4,9 +4,10 @@ import type {Studio} from "./useStudio";
 
 const setLook = () => {};
 let told: [string, number] | null = null;
-const studio = (kind = "raise", mix = false, along = true) => ({sculpt: {look: {kind, size: 40, speed: 8, strength: .5, soft: 1}, setLook},
+const studio = (kind = "raise", mix = false, along = true, wiping = true) => ({sculpt: {look: {kind, size: 40, speed: 8, strength: .5, soft: 1}, setLook},
   ground: {look: {size: 8, strength: .7, soft: .5, patch: 4, mix}, setLook}, brush: {layer: "runoff", kind: along ? "along" : "free", width: 10, setWidth: () => {}},
-  objects: {group: {size: {radius: 10, density: 12, spacing: 2}, set: (key: string, value: number) => { told = [key, value]; }}, radius: 5, setRadius: (value: number) => { told = ["remove", value]; }}}) as unknown as Studio;
+  objects: {group: {size: {radius: 10, density: 12, spacing: 2}, set: (key: string, value: number) => { told = [key, value]; }}, radius: 5, setRadius: (value: number) => { told = ["remove", value]; },
+    brush: wiping, share: .3, setShare: (value: number) => { told = ["share", value]; }}}) as unknown as Studio;
 const usable = (...args: Parameters<typeof brushFields>) => brushFields(...args).filter(f => f.set).map(f => f.label);
 
 test("every brush shows the same places and only its own values can be changed", () => {
@@ -19,7 +20,9 @@ test("every brush shows the same places and only its own values can be changed",
   expect(usable(studio("raise", false, false), "brush")).toEqual(["Size"]);
   expect(brushFields(studio(), "texture").map(f => f.value).slice(0, 3)).toEqual([8, 70, 50]);
   expect(usable(studio(), "group")).toEqual(["Size", "Density", "Spacing"]);
-  expect(usable(studio(), "remove")).toEqual(["Size"]);
+  expect(usable(studio(), "remove")).toEqual(["Size", "Strength"]);
+  // A click deletes the object under it, whatever the brush would leave.
+  expect(usable(studio("raise", false, true, false), "remove")).toEqual(["Size"]);
 });
 
 test("the brushes for objects show their size across, like all others, and keep their radius", () => {
@@ -29,6 +32,13 @@ test("the brushes for objects show their size across, like all others, and keep 
   expect(told).toEqual(["radius", 15]);
   wipe.set!(3);
   expect(told).toEqual(["remove", 1.5]);
+});
+
+test("the strength of the delete brush is the share of the objects that it takes, and never nothing", () => {
+  const [, strength] = brushFields(studio(), "remove");
+  expect([strength.name, strength.value, strength.limits]).toEqual(["Delete strength", 30, [1, 100]]);
+  strength.set!(45);
+  expect(told).toEqual(["share", .45]);
 });
 
 test("an object shows its values, and without one they stay in view and are off", () => {

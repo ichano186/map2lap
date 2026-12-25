@@ -616,6 +616,28 @@ test("every layout tool works in the 3D view", async ({page}) => {
   expect((await saved(page)).nodes).toHaveLength(drawn.nodes.length-1);
 });
 
+test("the shoulders of a design show in Layout and can be pulled there like entered ones",async ({page})=>{
+  await open(page);
+  const plan:Layout=add({...blank(),name:"Pull",fastDesign:{world:"touge",seed:1,density:0,roadside:true,
+    generated:{...worldDefaults("touge"),width:250}}},[{x:0,y:0},{x:60,y:0},{x:120,y:0}]);
+  await page.getByTestId("studio-file").setInputFiles({name:"pull.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Layout name")).toHaveValue("Pull");
+  await page.getByRole("tab",{name:"Layout",exact:true}).click();
+  await button(page,"2D").click();
+  await expect(page.getByTestId("studio-edge")).toHaveCount(4);
+  const grips=page.getByTestId("studio-shoulder-grip");
+  await expect(grips).toHaveCount(4);
+  const grip=await page.locator('[data-testid="studio-shoulder-grip"][data-strip="0"][data-edge="right"]').evaluate((line:SVGPolylineElement)=>{
+    const p=line.points.getItem(Math.floor(line.points.numberOfItems/2)),at=new DOMPoint(p.x,p.y).matrixTransform(line.getScreenCTM()!);
+    return {x:at.x,y:at.y};
+  });
+  await dragMouse(page,grip,{x:grip.x,y:grip.y+30});
+  const {nodes}=await saved(page);
+  expect(nodes[0].edges!.right!.shoulder).toBeGreaterThan(3);
+  // The other side and the other section keep following the design.
+  expect([nodes[0].edges!.left,nodes[1].edges]).toEqual([undefined,undefined]);
+});
+
 test("shoulder, kerb and barrier belong to one side of a section, and the shoulder can be pulled out in the plan",async ({page})=>{
   await open(page);
   await click(page,.25,.5);
@@ -1799,6 +1821,27 @@ test("install a Studio route directly into AC, keeping the previous track on a s
   await expect.poll(backend.calls).toContainEqual(["offline layout","m2l_studio_studio_ridge_2",""]);
 });
 
+test("the plants of a Fast Design are installed as TreeFX trees",async ({page})=>{
+  await open(page);
+  const project:Layout={...add(blank(),[{x:0,y:0},{x:700,y:0}]),name:"Tree Test",fastDesign:{world:"halong",seed:4,density:30,roadside:true}};
+  await page.getByTestId("studio-file").setInputFiles({name:"trees.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(project))});
+  await expect(page.getByLabel("Layout name")).toHaveValue("Tree Test");
+  await button(page,"Export").click();
+  const response=page.waitForResponse("**/api/studio/install",{timeout:45000});
+  await button(page,"Install track").click();
+  expect((await response).ok(),await (await response).text().catch(()=>"")).toBe(true);
+  const url="/api/studio/track/m2l_studio_tree_test";
+  const {files}=await (await page.request.get(url)).json() as {files:{path:string;size:number;revision:string}[]};
+  const read=async (path:string)=>{
+    const {size,revision}=files.find(f=>f.path===path)!;
+    return (await page.request.get(`${url}/file?path=${encodeURIComponent(path)}&r=${revision}&from=0&to=${size}`)).text();
+  };
+  const list=await read("extension/trees/trees.txt"),models=new Set([...list.matchAll(/^tree: (studio_\w+\.bin);/gm)].map(m=>"extension/trees/"+m[1]));
+  expect(models.size).toBeGreaterThan(2);
+  expect(files.map(f=>f.path)).toEqual(expect.arrayContaining([...models]));
+  expect(await read("extension/ext_config.ini")).toContain("LIST_0 = trees/trees.txt");
+});
+
 test("a running game blocks installation and keeps the finished Studio ZIP available",async ({page,backend})=>{
   await backend.post("/__test/ac-running",{running:true});
   await open(page);
@@ -2647,6 +2690,42 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
   await page.getByRole("tab",{name:"Design",exact:true}).click();
   await placedObjects(page,1);
   expect(await rowsOf(page)).toEqual([first]);
+});
+
+test("a weaker delete brush thins objects out stroke by stroke",async ({page})=>{
+  await stock(page,ROCK);
+  const at = await designView(page,"2D"), spot = at(.5,.5), count = async () => (await rowsOf(page)).length;
+  await choose(page,ROCK);
+  await page.mouse.click(spot.x,spot.y);
+  await page.keyboard.press("Escape");
+  await placedObjects(page,1);
+  const plan = await saved(page), [[,model,,,...pose]] = plan.objects!.rows, [from,to] = plan.nodes;
+  // Beside the middle of the road, which every view of the file has in its middle.
+  const x = (from.x+to.x)/2, y = from.y+30;
+  const rows = Array.from({length:100},(_,i)=>[plan.nextId+i,model,x+2*(i%10)-9,y+2*Math.floor(i/10)-9,...pose]);
+  await page.getByTestId("studio-file").setInputFiles({name:"rocks.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({...plan,nextId:plan.nextId+100,objects:{...plan.objects,rows}}))});
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  // An opened file starts in 3D.
+  await button(page,"2D").click();
+  await placedObjects(page,100);
+  await objectsPanel(page).getByRole("button",{name:"Delete brush",exact:true}).click();
+  for (const [name,value] of [["Delete brush size","140"],["Delete strength","30"]]) {
+    await page.getByLabel(name,{exact:true}).fill(value);
+    await page.getByLabel(name,{exact:true}).press("Enter");
+  }
+  await page.mouse.move(spot.x,spot.y);
+  await page.mouse.click(spot.x,spot.y);
+  // 30 of 100 on average. Fewer than 10 or more than 55 come up less than once in 100,000 strokes.
+  await expect.poll(count).toBeLessThan(100);
+  const left = await count();
+  expect(left).toBeGreaterThan(45);
+  expect(left).toBeLessThanOrEqual(90);
+  await placedObjects(page,left);
+  await page.mouse.click(spot.x,spot.y);
+  await expect.poll(count).toBeLessThan(left);
+  expect(await count()).toBeGreaterThan(10);
+  await page.keyboard.press("Control+z");
+  await expect.poll(count).toBe(left);
 });
 
 test("an object under the road is hidden and comes back, and one without its model is named",async ({page})=>{

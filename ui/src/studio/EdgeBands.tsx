@@ -6,7 +6,7 @@ import styles from "./EdgeBands.module.css";
 const line = (points: Vec[]) => points.map(p => p.x.toFixed(3)+","+p.y.toFixed(3)).join(" ");
 const lines = (parts: Vec[][]) => parts.map(part => "M"+line(part)).join("");
 
-/** The entered road edges under the road: the shoulder, and red where the width does not fit. dressed: also the runoff in the colour of its surface,
+/** The road edges under the road: the shoulder, that of a design like an entered one, and red where the width does not fit. dressed: also the runoff in the colour of its surface,
  * the kerb and the barrier, which belong to Design. */
 export const EdgeBands = memo(function EdgeBands({strips,dressed}: {strips: EdgeStrip[]; dressed: boolean}) {
   return <g className={styles.bands}>{strips.map(({section,side,surface,shoulderSurface,barrier,inner,shoulder,outer,kerb,tight}) =>

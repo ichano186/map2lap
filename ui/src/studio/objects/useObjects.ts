@@ -6,9 +6,9 @@ import type {Layout} from "../layout";
 import type {Selection, Tool} from "../useStudio";
 import {clear, grasp, LANDSCAPE, type Picked} from "./generated";
 import {forgetGuest} from "./modelStore";
-import {changeObjects, MAX_OBJECTS, poseOf, removeObjects, type ModelRef} from "./objects";
-import {held, near, pickUp, put, turnedBy, UNCHANGED, type Look, type Stamp} from "./stamp";
-import {useGroupBrush, type Mixture} from "./useGroupBrush";
+import {changeObjects, MAX_CLEARED, MAX_OBJECTS, poseOf, removeObjects, type ModelRef} from "./objects";
+import {along, held, near, pickUp, put, thinned, turnedBy, UNCHANGED, type Look, type Stamp} from "./stamp";
+import {newSeed, useGroupBrush, type Mixture} from "./useGroupBrush";
 
 /** Radius of the delete brush in metres. */
 export const WIPE = [.5, 100] as const;
@@ -24,11 +24,13 @@ interface Session {
 /** The objects that the author places by hand: what is chosen, what is in the hand, and every change to them. */
 export function useObjects({plan, saved, tool, selection, select, setTool, change, notice}: Session) {
   const [stamp, setStamp] = useState<Stamp | null>(null), [look, setLook] = useState<Look>(UNCHANGED), [at, setAt] = useState<Vec | null>(null);
-  const [library, setLibrary] = useState<"objects" | "groups" | null>(null), [brush, setBrush] = useState(false), [radius, setRadius] = useState(5), [doomed, setDoomed] = useState<readonly number[]>([]);
+  const [library, setLibrary] = useState<"objects" | "groups" | null>(null), [brush, setBrush] = useState(false), [radius, setRadius] = useState(5), [share, setShare] = useState(1), [doomed, setDoomed] = useState<readonly number[]>([]);
   const [status, setStatus] = useState<{hidden: ReadonlySet<number>; missing: string[]; landscape: number}>({hidden: NONE, missing: [], landscape: 0});
   /** The first generated object that is chosen, for the fields. */
   const [lead, setLead] = useState<(Picked & {number: number}) | null>(null);
   const view = useRef<ObjectView | null>(null), named = useRef("");
+  /** Drawn before the stroke: a click takes just what the ring has marked. */
+  const lot = useRef(0);
   /** What the last change made of generated objects, until React has drawn the new selection. */
   const taken = useRef<{of: readonly number[]; ids: number[]} | null>(null);
   const chosen = selection && "objects" in selection ? selection.objects : null;
@@ -83,12 +85,17 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
     if (!next) return full();
     change(next);
   };
+  /** What the delete brush takes along a path: of the objects that can be seen, its share. */
+  const under = (path: readonly Vec[]) => thinned([...along(plan.objects, path, radius).filter(id => !status.hidden.has(id)), ...view.current?.wildAt(near(path, radius)) ?? []], share, lot.current);
+  /** Take away what the brush has marked. The next stroke draws anew. */
+  const sweep = (path: readonly Vec[]) => { const ids = under(path); lot.current = newSeed(); remove(ids); };
   /** Take objects away. The place of a generated one stays free. */
   const remove = (ids: readonly number[]) => {
     setDoomed([]);
     if (!ids.length) return;
     const next = clear(ids.some(id => id > 0) ? removeObjects(plan, new Set(ids)) : plan, view.current?.picked(ids.filter(id => id < 0)) ?? []);
-    if (next) change(next); else full();
+    if (next) change(next);
+    else notice("Too many objects removed", "At most "+MAX_CLEARED.toLocaleString("en")+" objects of a Fast Design can be removed one by one. Lower its scenery density for more.");
   };
   const first = plan.objects?.rows.find(r => r[0] === selected[0]), values: Look | null = inHand ? look : first ? poseOf(first) : lead && lead.number === selected[0] ? lead.pose : null;
   /** What a slider started from. Every step counts from there, so a group that reaches a limit gets its differences back. */
@@ -133,7 +140,7 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
     objectAt: (e: Point, fixed = false) => { const hit = view.current?.objectAt(e, fixed); return hit && (hit.id < 0 || plan.objects?.rows.some(r => r[0] === hit.id)) ? hit : null; },
     /** Where an object stands on the map. */
     placeOf: (id: number): Vec | null => { const row = plan.objects?.rows.find(r => r[0] === id); return row ? {x: row[2], y: row[3]} : view.current?.picked([id])[0]?.pose ?? null; },
-    wildAlong: (path: readonly Vec[]) => view.current?.wildAt(near(path, radius)) ?? [], objectsIn: (a: Point, b: Point) => view.current?.objectsIn(a, b) ?? [],
-    stamp: inHand, shown, at, setAt, look, selected, count, hidden, isHidden: (id: number) => status.hidden.has(id), choose, take, insert, paint, group, library, openLibrary: setLibrary, closeLibrary: () => setLibrary(null), place, pickCopy, remove, values, set, wheel,
-    brush, setBrush, wipe, radius, setRadius, doomed, setDoomed, placed};
+    under, sweep, objectsIn: (a: Point, b: Point) => view.current?.objectsIn(a, b) ?? [],
+    stamp: inHand, shown, at, setAt, look, selected, count, hidden, choose, take, insert, paint, group, library, openLibrary: setLibrary, closeLibrary: () => setLibrary(null), place, pickCopy, remove, values, set, wheel,
+    brush, setBrush, wipe, radius, setRadius, share, setShare, doomed, setDoomed, placed};
 }

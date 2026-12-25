@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import {add, blank} from "../layout";
 import {addObjects, changeObjects, poseOf} from "./objects";
-import {along, held, pickUp, put, turnedBy, UNCHANGED} from "./stamp";
+import {along, held, pickUp, put, thinned, turnedBy, UNCHANGED} from "./stamp";
 
 const house = {id: "a".repeat(64), name: "House"}, tree = {id: "b".repeat(64), name: "Tree"};
 const at = (x: number, y: number, more = {}) => ({x, y, turn: 0, raise: 0, scale: 1, ...more});
@@ -50,4 +50,20 @@ test("the delete brush takes what its path passes, also between two places of a 
   expect(along(plan.objects, [{x: 9, y: 23}], 5)).toEqual([one]);
   expect(along(plan.objects, [{x: -50, y: 20}, {x: 60, y: 20}], 1)).toEqual([one, two]);
   expect(along(undefined, [{x: 0, y: 0}], 5)).toEqual([]);
+});
+
+test("a weaker delete brush takes a share of the objects, the same ones all through a stroke and others in the next", () => {
+  // Those of a design have negative numbers.
+  const ids = Array.from({length: 2000}, (_, i) => i%2 ? i+1 : -i-1), some = thinned(ids, .3, 7);
+  expect(some.length/ids.length).toBeCloseTo(.3, 1);
+  expect(some.filter(id => id < 0).length/some.length).toBeCloseTo(.5, 1);
+  // A growing stroke never spares what it has already marked.
+  expect(thinned(ids.slice(0, 500), .3, 7)).toEqual(some.filter(id => ids.indexOf(id) < 500));
+  const left = ids.filter(id => !some.includes(id));
+  expect(thinned(left, .3, 7)).toEqual([]);
+  expect(thinned(left, .3, 8).length/left.length).toBeCloseTo(.3, 1);
+  // More strength only adds to them.
+  const more = new Set(thinned(ids, .6, 7));
+  expect(some.every(id => more.has(id))).toBe(true);
+  expect(thinned(ids, 1, 7)).toEqual(ids);
 });

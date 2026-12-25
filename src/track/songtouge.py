@@ -30,7 +30,7 @@ SHELF = 1.2
 # Rows of planted cedar about six metres apart up to the road, with maples where light reaches the ground.
 PITCH, DENSE, FAR = 6., 130., 430.
 # From THIN[0] metres beside the road, behind its first rows, the forest loses the share THIN[2] of its trees within THIN[1] metres.
-THIN = 100., 20., .5
+THIN = 60., 20., .5
 # Behind DENSE it thins out further over FADE metres. There a crown spans a few pixels, and this share of the trees carries the canopy.
 FADE, FEW = 170., .2
 TRUNK = 3.6             # From the rail to the nearest trunk: the crown closes over the road, the stem stays off it.

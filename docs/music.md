@@ -306,8 +306,8 @@ The offline asset pack, application and browser bundle must come from the same c
   patched or full of needles. All end alike, so the deck may change between any two. `map2lap_markings.hlsl` colours
   distant lines from a few fixed metres of the picture; scars stay off those. A new road material belongs in the grass
   list of `songredwood.CONFIG`, or grass grows through it.
-- `THIN` in `songtouge` and `songredwood` thins the forest from 100 m beside the road: half of the cedars and 60 % of
-  the redwoods stay. Studio reads both from `songRules.json`.
+- `THIN` in `songtouge` and `songredwood` thins the forest: half of the cedars stay from 60 m beside the road, 60 % of the
+  redwoods from 100 m. Studio reads both from `songRules.json`.
 - Redwood's timber rail stands only outside bends, on bridges and above drops (`songredwoodside.fenced`).
 - Redwood's mist is one full-screen pass. The song's energy thins it slowly, never on single beats, and its first
   metres stay clear, or pit boxes and the car ahead look smoky.

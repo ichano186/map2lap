@@ -422,18 +422,18 @@ test("Touge uses its cedar rows, roadside houses and local cars without moving h
   expect(sample({},250).length).toBeLessThanOrEqual(250);
 });
 
-test("the forests of Touge and Redwood thin out a hundred metres from the road and stay as dense beside it",()=>{
-  // Trees per hectare beside the road on level land, and the share of them that is left from 120 m on. A single short road can
+test("the forests of Touge and Redwood thin out 60 and 100 metres from the road and stay as dense beside it",()=>{
+  // Trees per hectare beside the road on level land, and the share of them that is left 20 m further on. A single short road can
   // lie in a glade, so three landscapes count together.
-  for (const [world,low,high,share] of [["touge",220,290,.5],["redwood",38,62,.65]] as const) {
+  for (const [world,start,low,high,share] of [["touge",60,220,290,.5],["redwood",100,38,62,.65]] as const) {
     const trees=[1,2,3].flatMap(seed=>{
       const {group,sites}=landscape(world,{relief:0,seed});
       return group(/^tree\/(?!redwood_fern)/).filter(p=>p.x>0 && p.x<800).map(p=>sites.nearest(p.x,p.z).d);
     });
-    const density=(a:number,b:number)=>trees.filter(d=>d>=a && d<b).length/(3*2*800*(b-a)/1e4),near=density(15,95);
+    const density=(a:number,b:number)=>trees.filter(d=>d>=a && d<b).length/(3*2*800*(b-a)/1e4),near=density(15,start-5);
     expect(near,world).toBeGreaterThan(low);
     expect(near,world).toBeLessThan(high);
-    expect(Math.abs(density(120,200)/near-share),world).toBeLessThan(.1);
+    expect(Math.abs(density(start+20,start===60 ? 130 : 200)/near-share),world).toBeLessThan(.1);
     expect(density(200,420)/near,world).toBeLessThan(share+.05);
   }
 });

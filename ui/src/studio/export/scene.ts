@@ -106,7 +106,8 @@ export function dressScene({design,objects,cleared,noStand,guide,width,opened,fl
   const {meshes,...rest}=placed(sites,openedGround(sites,opened),design,{objects,cleared,noStand},kit,memoryGb,format,floor);
   return {...rest,meshes:[...pitLane(sites,kit,tile),...fitted(sites.facilities,kit.shells),...meshes]};
 }
-export interface Dressing extends Gone {design?:FastDesign; objects?:Objects; guide:RoadGuide; width:number; opened:Surroundings; floor?:Floor}
+/** otherTrees: the track names a TreeFX list that Studio cannot add to, so its plants are placed like all other models. */
+export interface Dressing extends Gone {otherTrees?:boolean; design?:FastDesign; objects?:Objects; guide:RoadGuide; width:number; opened:Surroundings; floor?:Floor}
 
 /** Rebuild the saved recipe in world metres, independent of selection, view options and camera LOD. Pure. */
 export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac") {

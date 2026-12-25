@@ -1,4 +1,5 @@
 """Install a browser-built Studio ZIP as a new track, or in place of the one that Studio installed from the same drawing."""
+import io
 import json
 import math
 import os
@@ -14,7 +15,7 @@ import zlib
 import numpy as np
 from PIL import Image
 
-from app import mytracks, settings, studioconvert, studiodesign, system, version
+from app import mytracks, settings, studioconvert, studiodesign, studiotrees, system, version
 from app.paths import SRC
 from track import kn5
 
@@ -76,14 +77,16 @@ def _bundle(archive, project):
     """Select the immutable assets from the saved world, independently of archive member order."""
     fixed = {name: data.encode("utf-8") for name, data in static_files().items()}
     visuals = {LIGHTS} if any(p.endswith("/"+LIGHTS) for p in archive.namelist()) else set()
-    placed = any(p.endswith("/extension/map2lap_studio.json") for p in archive.namelist())
+    placed, planted = (any(p.endswith("/"+path) for p in archive.namelist()) for path in (INDEX, studiotrees.LIST))
+    if planted:
+        fixed[CONFIG] = (fixed[CONFIG] if placed else b"") + studiotrees.CONFIG.encode("ascii")
     design = project.get("fastDesign")
     if design is not None:
         world = design.get("world") if isinstance(design, dict) else None
         if not isinstance(world, str) or world not in studiodesign.SCRIPTS:
             raise ValueError("Unknown Studio design.")
         config = "extension/ext_config.ini"
-        base = fixed[config] if placed else b""
+        base = fixed[config] if placed or planted else b""
         fixed[config] = base+studiodesign.config(world).encode("utf-8")
         fixed["data/surfaces.ini"] = studiodesign.surfaces(world)
         visuals.add(config)
@@ -98,27 +101,41 @@ def _bundle(archive, project):
     return fixed, visuals
 
 
-def _dressing(root, known):
-    """The fixed files that a design may bring to an opened track, by path. Its own settings stay in front. root, known: of the original."""
+def _plant(archive, entry, path):
+    """The bytes of an uploaded TreeFX model, which have to be those that Map2Lap gave the page."""
+    data = archive.read(entry)
+    if data != studiotrees.model(studiotrees.FILE.fullmatch(path)[1]):
+        raise ValueError("A bundled Studio file was modified. Refresh Map2Lap and export again.")
+    return data
+
+
+def _dressing(root, known, names):
+    """The fixed files that a design may bring to an opened track, by path. Its own settings stay in front. root, known: of the original.
+    names: of all files in the archive."""
     fixed = {path: data.encode("utf-8") for path, data in static_files().items()}
     own = (root / CONFIG).read_bytes() if CONFIG in known else b""
     allowed = {path: fixed[path] for path in (SCRIPT, LIGHTS) if path not in known}
+    placed, planted = (path not in known and any(name.endswith("/"+path) for name in names) for path in (INDEX, studiotrees.LIST))
     # A track that was drawn in Studio loads its models already.
-    return allowed if INDEX in known else {**allowed, CONFIG: own + b"\n" + fixed[CONFIG] if own else fixed[CONFIG]}
+    added = fixed[CONFIG] if INDEX not in known and (placed or not planted) else b""
+    if planted:
+        added += studiotrees.CONFIG.encode("ascii")
+    return {**allowed, CONFIG: own + b"\n" + added if own else added} if added else allowed
 
 
 def _converted(archive, stage, project, ac):
     """Copy the files of an opened track: what Studio draws of every track, what the installed original vouches for, and what a design adds."""
     drawn = FILES - {"data/surfaces.ini"}
     root, known = studioconvert.original(ac, project, drawn)
-    fixed, placed = _dressing(root, known), False
+    fixed, placed = _dressing(root, known, archive.namelist()), False
+    listing, plants = studiotrees.LIST, set()
     name, seen, size = None, set(), 0
     for entry in archive.infolist():
         match = ROOT.fullmatch(entry.filename)
         if not match or name and name != match[1]:
             raise ValueError("Unexpected Studio archive path.")
         name, path = match.groups()
-        if path in seen or path not in known | drawn | SCENERY | {name+".kn5", LIGHTS} and not REGION.fullmatch(path):
+        if path in seen or path not in known | drawn | SCENERY | {name+".kn5", LIGHTS, listing} and not REGION.fullmatch(path) and not studiotrees.FILE.fullmatch(path):
             raise ValueError("Unexpected Studio archive file.")
         seen.add(path)
         size += entry.file_size
@@ -127,9 +144,20 @@ def _converted(archive, stage, project, ac):
         dest = stage / path
         dest.parent.mkdir(parents=True, exist_ok=True)
         added = path in fixed and entry.file_size == len(fixed[path]) and archive.read(entry) == fixed[path]
-        placed |= path not in known and (path in SCENERY or bool(REGION.fullmatch(path))) or added and path == CONFIG
+        placed |= path not in known and (path in SCENERY or bool(REGION.fullmatch(path))) or added and path == CONFIG and INDEX not in known and listing in known
         if added:
             dest.write_bytes(fixed[path])
+        elif path == listing:
+            before = (root / listing).read_text(encoding="utf-8") if listing in known else ""
+            own, grown = studiotrees.split(archive.read(entry).decode("utf-8"), before)
+            if listing in known:
+                studioconvert.take(root, path, lambda: io.BytesIO(own.encode("utf-8")), dest)
+            elif own:
+                raise ValueError("Invalid Studio plant.")
+            dest.write_bytes((own + grown).encode("utf-8"))
+            plants = {f"extension/trees/{model}" for model in studiotrees.models(grown)}
+        elif studiotrees.FILE.fullmatch(path) and path not in known:
+            dest.write_bytes(_plant(archive, entry, path))
         elif path in fixed and path not in known:
             raise ValueError("A bundled Studio file was modified. Refresh Map2Lap and export again.")
         elif path in known and path not in (LIBRARY, INDEX):
@@ -138,7 +166,9 @@ def _converted(archive, stage, project, ac):
             with archive.open(entry) as source, dest.open("xb") as target:
                 shutil.copyfileobj(source, target, 1024*1024)
     # Models without the script, or the script without models, would stay invisible.
-    scripted = INDEX in known or CONFIG in seen and (stage / CONFIG).read_bytes() == fixed[CONFIG]
+    scripted = CONFIG not in fixed or CONFIG in seen and (stage / CONFIG).read_bytes() == fixed[CONFIG]
+    if listing in seen - known and not scripted or not plants <= seen or any(map(studiotrees.FILE.fullmatch, seen - known - plants)):
+        raise ValueError("The Studio track is incomplete.")
     if not name or not seen >= known | drawn | {name+".kn5"} | (SCENERY if placed else set()) or placed and not scripted:
         raise ValueError("The Studio track is incomplete.")
     return name, root
@@ -146,7 +176,7 @@ def _converted(archive, stage, project, ac):
 
 def _unpack(archive, stage, project):
     """Allow one exact tree and copy its validated members without interpreting archive paths."""
-    name, seen, regions, size = None, set(), set(), 0
+    name, seen, regions, plants, size = None, set(), set(), set(), 0
     fixed, visuals = _bundle(archive, project)
     for entry in archive.infolist():
         match = ROOT.fullmatch(entry.filename)
@@ -155,19 +185,23 @@ def _unpack(archive, stage, project):
         name, path = match.groups()
         if REGION.fullmatch(path):
             regions.add(path)
-        if path in seen or path not in regions and path not in FILES | SCENERY | visuals | {name+".kn5", TRAFFIC}:
+        if studiotrees.FILE.fullmatch(path):
+            plants.add(path)
+        if path in seen or path not in regions | plants | {studiotrees.LIST} and path not in FILES | SCENERY | visuals | {name+".kn5", TRAFFIC}:
             raise ValueError("Unexpected Studio archive file.")
         seen.add(path)
         size += entry.file_size
         if size > MAX_UPLOAD or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
             raise ValueError("Unsupported Studio archive size or compression.")
         dest = stage / path
-        dest.parent.mkdir(exist_ok=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
         if path in fixed:
             expected = fixed[path]
             if entry.file_size != len(expected) or archive.read(entry) != expected:
                 raise ValueError("A bundled Studio file was modified. Refresh Map2Lap and export again.")
             dest.write_bytes(expected)
+        elif path in plants:
+            dest.write_bytes(_plant(archive, entry, path))
         elif path in visuals and path not in GLINTS:
             if entry.file_size > 16*1024**2:
                 raise ValueError("Studio effect list is too large.")
@@ -177,7 +211,13 @@ def _unpack(archive, stage, project):
         else:
             with archive.open(entry) as source, dest.open("xb") as target:
                 shutil.copyfileobj(source, target, 1024*1024)
-    required = SCENERY if regions or (seen - visuals) & SCENERY else set()
+    planted, drawn = studiotrees.LIST in seen, (seen - visuals) & SCENERY
+    required = SCENERY if regions or drawn - {CONFIG} or drawn and not planted else {CONFIG} if planted else set()
+    if planted:
+        grown = (stage / studiotrees.LIST).read_text(encoding="utf-8")
+        if not grown.startswith(studiotrees.MARK) or plants != {f"extension/trees/{model}" for model in studiotrees.models(grown)}:
+            raise ValueError("The Studio track is incomplete.")
+        seen -= plants | {studiotrees.LIST}
     if not name or seen - regions - {TRAFFIC} != FILES | {name+".kn5"} | required | visuals:
         raise ValueError("The Studio track is incomplete.")
     if GLINTS <= visuals:

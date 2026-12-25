@@ -39,7 +39,7 @@ export function ObjectControls({model}: {model: Studio}) {
       <Pick name="Insert" icon={<Icon name="plus" size={16}/>} shortcut="Q" on={tool === "insert"} onClick={() => objects.take("insert")} title="Choose an object from your library and place it"/>
       <Pick name="Copy" icon={<Icon name="new" size={16}/>} shortcut="C" on={tool === "copy"} onClick={() => objects.take("copy")} title="Place copies of an object or of the selection"/>
       <Pick name="Delete" icon={<Icon name="trash" size={16}/>} shortcut="X" on={wiping && !brush} onClick={erase} title="Delete the selection, or click objects to delete them"/>
-      <Pick name="Delete brush" icon={<Icon name="erase" size={16}/>} on={wiping && brush} onClick={() => objects.wipe(true)} title="Drag over objects to delete all under the brush. Shift switches between Delete and its brush"/>
+      <Pick name="Delete brush" icon={<Icon name="erase" size={16}/>} on={wiping && brush} onClick={() => objects.wipe(true)} title="Drag over objects to delete all under the brush, or with less Strength to thin them out. Shift switches between Delete and its brush"/>
     </div>
   </Group>;
 }

@@ -263,7 +263,7 @@ The layout tools carry the values with their stretch of road, and Reverse swaps 
   to the road: it has its width on the whole of its section and runs out at 1:3 beside the neighbours. Between two entered ones the wider
   holds. For the runoff and everything automatic the narrower strip applies at a joint, so a wider one grows at 1:3 inside its own
   section. Terrain, plan and export all use these rows.
-- `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands (in Layout only the shoulder; painted runoff, kerbs, barriers and objects show in Design) and marks in
+- `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands (in Layout only the shoulder, that of a design looking and pulling like an entered one; painted runoff, kerbs, barriers and objects show in Design) and marks in
   red where the entered width does not fit. That is not the taper, but a lack of room beside another leg or inside a bend.
 - The automatic shoulder is asphalt, 1.8 m wide in a design and none elsewhere. Choosing a surface for it lays one of 1.8 m. An entered surface starts behind the shoulder, or behind the kerb
   where that is wider. It uses the design's own ground where that suits the
@@ -312,6 +312,8 @@ stroke covers an earlier one.
 Transform is in the hand whenever no other tool is (`tool === "select"`). A click selects, Ctrl adds more, and a drag moves an object. A drag beside one draws a rectangle,
 so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl and Alt with the wheel turn, raise and size the selection, and Ctrl with Alt tilts it. A click still reaches the road and painted runoff.
 
+- **Strength** of the delete brush is the share of the objects under it that a stroke takes, also of a Fast Design's own trees. `thinned` in `objects/stamp.ts` lets each object
+  draw its lot from its number and the seed of the stroke, so what is marked is what goes. The next stroke draws anew and thins out the rest.
 - `objects/objects.ts` keeps them as `objects` in the project: the library models once, and a row per object with its place on the map, turn, raise and size, and its tilt and lean where it is not upright. A layout
   holds at most 20,000. The browser drew and exported that many of 40 models without a slow picture (Radeon 8060S).
 - A layout names an imported model by the hash of its package and one of our own by its name, such as `map2lap/birch` (`refOf`). So the preview and both exports show the
@@ -332,7 +334,7 @@ so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl
 - `objects/generated.ts` lets the same tools take up single objects of a Fast Design. A click finds them by a negative number. Moving, turning, raising
   or sizing one makes it the author's in the same undo step, under the key of its model. A redwood with its trunk and an oil pump with its moving parts are one object.
 - `cleared` in the project lists the places of objects that were taken up or deleted. `clearOf` leaves them out after planning, together with what would stand in a
-  building of the author. Reserving a place before planning would shift every later roll and move the whole landscape. Another design or variation empties the list.
+  building of the author. It holds at most 100,000 (`MAX_CLEARED`), so that a forest can be thinned out. Reserving a place before planning would shift every later roll and move the whole landscape. Another design or variation empties the list.
   Opening a file is no such change and keeps the list of the file.
 - A taken-up house goes into a slope by the rule of `scenerySites.ts` and gets no slab, wherever it is moved. Only City puts its houses on one. A house of the
   library has no base of its own and keeps its foundation.
@@ -407,6 +409,7 @@ terrain.
 
 The export worker draws PNGs and sends them to `/api/studio/textures` (`export/dds.ts`, `src/app/studiotextures.py`), which returns them as BC7
 DDS with all mip levels: a quarter of the graphics memory. Finished ones stay in `cache/studio-textures`, part of the build cache and its limit.
+Leaves come back as BC3 of the same size, with their alpha all or nothing in each level: averaged, AC would draw far crowns as a screen door.
 A picture whose sides are not multiples of four stays a PNG. If compression fails, the export keeps the original PNGs
 and includes the reason in the result.
 
@@ -457,7 +460,8 @@ landscape beneath the drawing with five-metre contours.
 - The first land of a view comes into sight in three waves from the road outwards (`studioReveal.ts`), each as soon as its data is there. A flat net needs only the road
   and the width of the land (`landNet`). The worker sends the heights of its points (`netHeights`) before it plans the scenery and reads the pictures, and the net
   takes the shape of the hills. The finished land then covers it by `verge`, the distance of each vertex to the road, and the scenery follows cell by cell. The land can be
-  worked on from the moment it arrives. **Keep terrain** and **Generate terrain** change over the same way: the old land opens from the road onto a net of its own shape.
+  worked on from the moment it arrives. **Keep terrain** and **Generate terrain** change over the same way, and so does another design: the old land opens from the road
+  onto a net of its own shape.
   Other edits replace the land at once, and so does everything for people who want reduced motion. An opened track has no net.
 - **Road** in the Design tab sets `plan.paving` (`roadLook.ts`): one of ten surfaces, a tint, and the lines. Without a choice a design paves the road with
   its own picture, which has the lines in it and is stretched over the whole width. The author's surfaces come from `surface_kit` in
@@ -617,6 +621,12 @@ from the road edges, including any pit apron, without changing the layout, eleva
   lookup, indexed triangles, authored normals and UVs, and the highest authored tree detail. Rio and Atlas
   plants come from the Song TreeFX sources at their original trunk pivots. The two broadleaf scans share
   the Alpine meshes. `workerKit.ts` slices packed images on demand.
+- **Plants are TreeFX trees in AC.** `export/trees.ts` writes each `tree/` model into `extension/trees/trees.txt`, and
+  `src/app/studiotrees.py` gives the page the `.bin` that the songs use. CSP blends them into its own far image, while
+  `map2lap_studio.lua` shows a whole cell at once. A file holds 1,000 trees at most, more take copies of it. A plant that leans or is
+  squeezed on one side stays a model, since TreeFX only turns and scales, and so do all of them when Map2Lap cannot be
+  reached. In an opened track the plants stand behind its own trees and also join its object list, from which the Editor writes
+  `trees.txt` anew.
 - `sceneryBatches.ts` groups transforms by layer, model and 256 m cell. The preview keeps contact shadows for
   each layer. Toggling vegetation or buildings changes batch visibility and recombines shadows locally. Edits to
   the road, terrain or fitted structures go through the terrain worker.

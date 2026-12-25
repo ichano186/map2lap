@@ -56,6 +56,29 @@ class StudioTextures(unittest.TestCase):
             with Image.open(io.BytesIO(dds)) as image:
                 self.assertLess(np.abs(np.asarray(image.convert("RGBA")).astype(int) - pixels).max(), 12)
 
+    def test_leaves_stay_as_dense_far_away_and_never_become_half_transparent(self):
+        """AC draws 40 % alpha as 40 % of the pixels, so far crowns looked like a fly screen (seen on Ha Long, 2026-12-25)."""
+        leaves = np.zeros((64, 64, 4), np.uint8)
+        leaves[..., 1] = 120
+        # Round leaves of several pixels, as in an atlas. Noise of single pixels has too few steps of alpha in its next mip level.
+        y, x = np.mgrid[:64, :64]
+        for cx, cy, r in np.random.default_rng(1).uniform((0, 0, 3), (64, 64, 7), (18, 3)):
+            leaves[..., 3][(x - cx)**2 + (y - cy)**2 < r * r] = 255
+        raw = png(leaves)
+        plain, = answers(studiotextures.compress(request(raw)))
+        dds, = answers(studiotextures.compress(struct.pack("<2I", 1, len(raw) | studiotextures.LEAVES) + raw))
+        self.assertNotEqual(plain, dds, "the same picture as a mask is another file")
+        at, shares = 128, []
+        for side in (64, 32, 16, 8):
+            size = side * side
+            one = struct.pack("<4s7I", b"DDS ", 124, 0x81007, side, side, size, 0, 0) + dds[32:128] + dds[at:at + size]
+            with Image.open(io.BytesIO(one)) as image:
+                alpha = np.asarray(image.convert("RGBA"))[..., 3]
+            self.assertTrue(np.isin(alpha, (0, 255)).all(), side)
+            shares.append(float((alpha == 255).mean()))
+            at += size
+        self.assertLess(max(shares) - min(shares), .08, shares)
+
     def test_a_picture_is_compressed_once(self):
         body = request(png(np.full((8, 8, 3), 77, np.uint8)))
         with mock.patch.object(studiotextures, "encode", wraps=studiotextures.encode) as encode:

@@ -5,7 +5,6 @@ import type {Layout} from "../layout";
 import type {Space} from "../usePlanGesture";
 import type {Studio} from "../useStudio";
 import {changeObjects} from "./objects";
-import {along} from "./stamp";
 
 type Place = {clientX: number; clientY: number; ctrlKey?: boolean; metaKey?: boolean};
 /** One press of the mouse with a tool for objects. */
@@ -33,12 +32,11 @@ export function useObjectGesture(model: Studio, space: Space) {
   const ringAt = (e: Place) => {
     const at = ground(e);
     if (!at) { setMarks({}); return null; }
-    const radius = painting ? group.size.radius : objects.radius;
-    setMarks({plants: painting, ring: Array.from({length: 48}, (_, i) => { const p = {x: at.x+radius*Math.cos(i*Math.PI/24), y: at.y+radius*Math.sin(i*Math.PI/24)}; return {...p, h: level(p)}; })});
+    // Beside the land the ring keeps the height of its middle.
+    const radius = painting ? group.size.radius : objects.radius, middle = level(at);
+    setMarks({plants: painting, ring: Array.from({length: 48}, (_, i) => { const p = {x: at.x+radius*Math.cos(i*Math.PI/24), y: at.y+radius*Math.sin(i*Math.PI/24)}; return {...p, h: space.level?.(p) ?? middle}; })});
     return at;
   };
-  /** What the brush would take: only what can be seen. */
-  const under = (path: Vec[]) => [...along(plan.objects, path, objects.radius).filter(id => !objects.isHidden(id)), ...objects.wildAlong(path)];
   /** Where a dragged object goes. The pointer keeps hold of the same point of it, also uphill. */
   const shift = (e: Place, g: Extract<ObjectPress, {do: "drag"}>) => {
     let p = space.world(e, g.h);
@@ -83,8 +81,7 @@ export function useObjectGesture(model: Studio, space: Space) {
     } else if (g.do === "wipe") {
       const at = ringAt(e);
       if (at) g.path.push(at);
-      const ids = under(g.path);
-      if (finish) objects.remove(ids); else objects.setDoomed(ids);
+      if (finish) objects.sweep(g.path); else objects.setDoomed(objects.under(g.path));
     } else if (g.do === "strew") {
       const at = ringAt(e);
       // A click stays where it began, since the ring has shown what grows there.
@@ -113,7 +110,7 @@ export function useObjectGesture(model: Studio, space: Space) {
       rest.current = at && {clientX: e.clientX, clientY: e.clientY};
       if (at) group.preview([at]); else group.hide();
     }
-    else if (tool === "remove" && objects.brush) { const at = ringAt(e); objects.setDoomed(at ? under([at]) : []); }
+    else if (tool === "remove" && objects.brush) { const at = ringAt(e); objects.setDoomed(at ? objects.under([at]) : []); }
   };
   /** Show what new numbers of the brush do at the pointer, and along a stroke under way. */
   const again = useEffectEvent(() => { if (stroke.current) group.preview(stroke.current); else if (rest.current) hover(rest.current); });

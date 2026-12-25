@@ -3,7 +3,7 @@ import type {Kit} from "../model";
 import type {Placement} from "../scenery";
 import {adopt, clear, clearOf, grasp, kitKeys, membersOf, modelKey, replanned, sitesOf} from "./generated";
 import {guestKey} from "./glbModel";
-import {addObjects, removeObjects} from "./objects";
+import {addObjects, MAX_CLEARED, MAX_OBJECTS, removeObjects} from "./objects";
 import {add, blank} from "../layout";
 import {validate} from "../project";
 
@@ -62,6 +62,15 @@ test("a mixed selection keeps its order when its generated objects become the au
   const got = grasp(plan, [-3, house, -9], [{number: -3, id: "tree/fir", pose}])!;
   expect(got.ids).toEqual([plan.nextId, house]);
   expect(got.plan.objects!.rows).toHaveLength(2);
+});
+
+test("a dense forest can be thinned out far beyond the number of objects that an author may own", () => {
+  const trees = (n: number) => Array.from({length: n}, (_, i) => ({id: "tree/fir", pose: {x: i, y: 50, turn: 0, raise: 0, scale: 1}}));
+  // A Touge circuit of 4 km has 50,000 trees.
+  expect(MAX_CLEARED).toBeGreaterThanOrEqual(2*50_000);
+  const some = clear(road(), trees(MAX_OBJECTS+1))!, all = clear(some, trees(MAX_CLEARED-MAX_OBJECTS-1))!;
+  expect(validate(all).cleared).toHaveLength(MAX_CLEARED);
+  expect(clear(all, trees(1))).toBeNull();
 });
 
 test("cleared places last until another variation or design is chosen", () => {

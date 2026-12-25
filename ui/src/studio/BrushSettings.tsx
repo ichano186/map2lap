@@ -24,7 +24,7 @@ interface Field {label: string; name: string; value: number; limits: readonly [n
   slide?: readonly [number, number]; title?: string; set?: (value: number, live?: boolean) => void}
 
 /** What the brush in hand has, always the same seven values. One without `set` does not apply to it. Sizes are across the brush. Pure. */
-export function brushFields({ground, sculpt, brush, objects}: Pick<Studio, "ground" | "sculpt" | "brush"> & {objects: Pick<Studio["objects"], "group" | "radius" | "setRadius">}, held: Held): Field[] {
+export function brushFields({ground, sculpt, brush, objects}: Pick<Studio, "ground" | "sculpt" | "brush"> & {objects: Pick<Studio["objects"], "group" | "radius" | "setRadius" | "brush" | "share" | "setShare">}, held: Held): Field[] {
   const share = (value: number) => Math.round(100*value), percent = ([low, high]: readonly [number, number]) => [100*low, 100*high] as const;
   const {look} = sculpt, coat = ground.look, moves = bySpeed(look.kind), of = {sculpt: "Terrain", texture: "Texture", brush: layerOf(brush.layer).title, group: "Group", remove: "Delete"}[held];
   const {group} = objects, across = ([low, high]: readonly [number, number, ...number[]]) => [2*low, 2*high] as const;
@@ -33,7 +33,8 @@ export function brushFields({ground, sculpt, brush, objects}: Pick<Studio, "grou
     : held === "group" ? {value: 2*group.size.radius, limits: across(GROUP.radius), step: 1, slide: [1, 100], title: "Shift with the wheel", set: (v: number) => group.set("radius", v/2)}
     : held === "remove" ? {value: 2*objects.radius, limits: across(WIPE), step: 1, slide: [1, 60], title: "Ctrl with the wheel", set: (v: number) => objects.setRadius(v/2)}
     : {value: brush.width, limits: layerOf(brush.layer).width, step: .5, set: brush.setWidth};
-  const part = (key: "strength" | "soft", label: string, whole: number): Field => ({label, name: of+" "+label.toLowerCase(), step: 1, suffix: "%", ...held === "brush" || held === "group" || held === "remove" ? {value: whole, limits: [0, 100]}
+  const part = (key: "strength" | "soft", label: string, whole: number): Field => ({label, name: of+" "+label.toLowerCase(), step: 1, suffix: "%", ...held === "remove" && key === "strength" && objects.brush ? {value: share(objects.share), limits: [1, 100], title: "How many of the objects under the brush a stroke deletes", set: v => objects.setShare(v/100)}
+    : held === "brush" || held === "group" || held === "remove" ? {value: whole, limits: [0, 100]}
     : held === "texture" ? {value: share(coat[key]), limits: percent(GROUND_LIMITS[key]), set: v => ground.setLook({[key]: v/100})}
     : {value: share(look[key]), limits: percent(SCULPT_LIMITS[key]), set: key === "strength" && moves ? undefined : v => sculpt.setLook({[key]: v/100})}});
   return [
@@ -64,12 +65,12 @@ export function objectFields({values, set}: Pick<Studio["objects"], "values" | "
 const names = {sculpt: "Shape terrain", texture: "Ground textures", group: "Groups", remove: "Delete objects"};
 
 /** What to do with the brush in hand, or what its last stroke did. */
-function hint({tool, brush, ground: {look}, objects: {group, brush: wiping}, showTerrain}: Studio, held: Held) {
+function hint({tool, brush, ground: {look}, objects: {group, brush: wiping, share}, showTerrain}: Studio, held: Held) {
   switch (held) {
     case "brush": return tool === "brush" || !brush.stroke ? notes[brush.mode] : brush.stretch ? "Pull an end or the outer edge to change it." : "Change its surface or size, or delete it with X.";
     case "sculpt": return "Hold on the land, longer for more. Press Esc when you are done.";
     case "group": return showTerrain ? group.note || "Click to plant, or drag to paint. Press Esc when you are done." : "Draw a road first. The brush paints on the land around it.";
-    case "remove": return (wiping ? "Drag over objects" : "Click objects")+" to delete them. Press Esc when you are done.";
+    case "remove": return (!wiping ? "Click objects to delete them." : share < 1 ? "Drag over objects to thin them out. Every stroke takes some more." : "Drag over objects to delete them.")+" Press Esc when you are done.";
     case "texture": return look.mix && !look.erase && look.textures.length < 2 ? "Choose one or two more textures for the mix." : "Drag over the land. The grip stays. Press Esc when you are done.";
   }
 }

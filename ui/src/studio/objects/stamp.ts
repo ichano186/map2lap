@@ -1,3 +1,4 @@
+import {random} from "../../editor/tools/scatter";
 import type {WheelKeys} from "../../editor/types";
 import type {Vec} from "../curves";
 import type {Layout} from "../layout";
@@ -59,3 +60,7 @@ export function along(objects: Objects | undefined, path: readonly Vec[], radius
   const inside = near(path, radius);
   return (objects?.rows ?? []).filter(([,, x, y]) => inside({x, y})).map(r => r[0]);
 }
+/** The share of these objects that a weaker delete brush takes. Each object draws its own lot from its number and the seed of the stroke, so a growing
+ * stroke keeps to its choice and the next one, with another seed, thins out what is left. Pure. */
+export const thinned = (ids: readonly number[], share: number, seed: number) =>
+  share >= 1 ? [...ids] : ids.filter(id => random(seed ^ Math.imul(id, 0x9E3779B1))() < share);

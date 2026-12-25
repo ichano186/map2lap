@@ -2,6 +2,9 @@ import type {Layout} from "../layout";
 
 /** Saving stays far below the 5 million characters that a browser keeps for the draft. */
 export const MAX_OBJECTS = 20_000;
+/** The most places that a layout keeps free of a design's objects. Each is a point without a model, so there may be more of them than of the author's
+ * objects: a Touge circuit of 4 km has 50,000 trees. This many take 2 of the 5 million characters that a browser stores for the draft. */
+export const MAX_CLEARED = 100_000;
 export const RAISE = 100, SCALE = [.1, 10] as const;
 /** A model of the library (refOf), or of a design, by its keys (objects/generated.ts). The name tells the author what is missing when it is gone. */
 export interface ModelRef {id: string; name: string}
@@ -62,7 +65,7 @@ export function removeObjects(plan: Layout, ids: ReadonlySet<number>): Layout {
 /** A model of the library by its hash, or models of the kit of Studio, which a design had placed. */
 const MODEL = /^[\w:./-]+(\|[\w:./-]+)*$/;
 /** Pure. */
-export const validCleared = (places: Layout["cleared"]) => Array.isArray(places) && places.length > 0 && places.length <= MAX_OBJECTS &&
+export const validCleared = (places: Layout["cleared"]) => Array.isArray(places) && places.length > 0 && places.length <= MAX_CLEARED &&
   places.every(p => Array.isArray(p) && p.length === 2 && p.every(v => Number.isFinite(v) && Math.abs(v) <= 1e7));
 
 /** Whether a list from a file can be used. taken: the numbers of the points, which share one count with the objects. Pure. */

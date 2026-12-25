@@ -316,12 +316,16 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   const course = new THREE.Mesh<THREE.BufferGeometry,THREE.Material|THREE.Material[]>(new THREE.BufferGeometry(),asphalt);
   const seams = new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.45,depthWrite:false,
     side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}));
+  /** Whether the outline of the road says something: which section is selected, or which bend is too tight. */
+  let telling=false;
   function roadMaterial() {
     const land=terrained(),finish=land?.road(course.geometry),split=!!course.geometry.userData.split;
     asphalt.map=split ? blank : texture;
     heightPaint.map=split ? blankColours : colours;
     seams.visible=course.visible && split && (!finish || !!current?.extrema);
     course.material=current?.extrema ? heightPaint : finish ?? asphalt;
+    // A finished road ends in its own paint and its shoulder. There the outline would be a second line along the seam.
+    edges.visible=telling || !landed && (!finish || !!current?.extrema);
     // The picture of the heights has lines of its own.
     if (land) land.lines.visible=course.visible && !!finish && !current?.extrema;
   }
@@ -609,8 +613,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     edges.geometry.setAttribute("position",guide.geometry.getAttribute("position"));
     edges.geometry.setAttribute("color",guide.geometry.getAttribute("border"));
     edges.geometry.setIndex(new THREE.BufferAttribute(lines,1));
-    // Finished land shows its own painted edges. Outline it only to point out a selection.
-    edges.visible=!landed || selected>=0;
+    telling=selected>=0 || !landed && surface.parts.some(p=>p.tooTight);
     const box = guide.geometry.boundingBox!;
     // Without a road the ground reaches past the edges of the starting view.
     const extent = surface.parts.length ? box.getSize(new THREE.Vector3()).length() : 500;

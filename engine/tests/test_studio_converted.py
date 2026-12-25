@@ -12,7 +12,7 @@ sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 import numpy as np
 from PIL import Image
 
-from app import studioinstall
+from app import studioinstall, studiotrees
 from track import kn5, objectlist
 
 CARS = "local placements = [[\n3 1 0 0 0 1 0 0 0 1 {} 5.5 -7\n]]\nlocal loader = true\n"
@@ -148,6 +148,32 @@ class Converted(unittest.TestCase):
         self.assertTrue((root / "extension/ext_config.ini").read_text().startswith("[TREES]\n\n[SCRIPT_...]\nSCRIPT=map2lap_studio.lua\n"))
         self.assertEqual((root / "extension/map2lap_weather.lua").read_text(), "local sun = 1\n")
         self.assertEqual(json.loads((root / "extension/map2lap_studio.json").read_text()), [[0, 0, 500]])
+
+    def test_the_plants_of_a_design_join_the_trees_of_the_track(self):
+        """In the object list too: the Editor writes trees.txt anew from it."""
+        trees, bush = "extension/trees/trees.txt", {"extension/trees/studio_halong_bush.bin": studiotrees.model("halong_bush")}
+        added = studiotrees.MARK + "tree: studio_halong_bush.bin; pos=4.00, 1.00, 5.00; angle=90; size=1.000; width=1.100\n"
+        result = studioinstall.install(self.ac, *self.archive(**bush, **{trees: TREES.format("1.00") + added}))
+        root = self.tracks / result["name"]
+        self.assertEqual((root / trees).read_text(), TREES.format("1.00") + added)
+        listed = json.loads((root / "data/map2lap_objects.json").read_text())["treefx"]
+        self.assertEqual((2, {"model": "studio_halong_bush", "pos": [4, 1, 5], "angle": 90, "size": 1, "width": 1.1}), (listed["next"], listed["trees"]["1"]))
+        for change in ({trees: TREES.format("1.00") + added + "os.exit()\n"}, {trees: TREES.format("1.00") + added.replace("bush", "fan")},
+                       {trees: TREES.format("1.00").replace("spruce", "other") + added}, {"extension/trees/studio_halong_bush.bin": b"other"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(**{**bush, trees: TREES.format("1.00") + added, **change}))
+
+    def test_a_track_without_trees_gets_a_list_and_its_setting(self):
+        trees, config = "extension/trees/trees.txt", "extension/ext_config.ini"
+        (self.origin / trees).unlink()
+        self.files.pop(trees)
+        (self.origin / config).write_text("[LIGHTING]\n")
+        added = {trees: studiotrees.MARK + "tree: studio_halong_bush.bin; pos=4.00, 1.00, 5.00; angle=90; size=1.000; width=1.100\n",
+                 "extension/trees/studio_halong_bush.bin": studiotrees.model("halong_bush"), config: "[LIGHTING]\n\n" + studiotrees.CONFIG}
+        result = studioinstall.install(self.ac, *self.archive(**added))
+        self.assertTrue((self.tracks / result["name"] / config).read_text().startswith(added[config]))
+        with self.assertRaises(ValueError):
+            studioinstall.install(self.ac, *self.archive(**{**added, config: "[LIGHTING]\n"}))
 
     def test_a_design_brings_only_known_scripts_and_whole_scenery(self):
         lua, config, index = ("extension/" + name for name in ("map2lap_studio.lua", "ext_config.ini", "map2lap_studio.json"))
