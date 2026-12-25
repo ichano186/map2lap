@@ -4,6 +4,7 @@ import {kn5Pieces} from "../export/kn5Pack";
 import {convertKn5} from "./convert";
 import {readText,type TrackFile} from "./files";
 import {readKn5} from "./kn5Read";
+import {LIST,TREES} from "../export/trees";
 
 const LIBRARY="extension/map2lap_studio.kn5", INDEX="extension/map2lap_studio.json", REGION=/^extension\/map2lap_studio_(\d+)\.json$/;
 const MODEL=/^nocol_studio_(\d+)_/;
@@ -35,12 +36,25 @@ async function behind(files:ReadonlyMap<string,TrackFile>,models:File[]):Promise
   });
 }
 
-/** The files that a design adds to an opened track, and those of the track that it adds to. signals: whether the track has start lights. */
-export async function joinDesign(files:ReadonlyMap<string,TrackFile>,{models,script,config,lights}:Dress,signals:boolean):Promise<File[]> {
+/** The files that a design adds to an opened track, and those of the track that it adds to. signals: whether the track has start lights.
+ * moved: gives the trees of the track their new places. */
+export async function joinDesign(files:ReadonlyMap<string,TrackFile>,{models,script,config,lights,trees,plants}:Dress,signals:boolean,moved=(text:string)=>text):Promise<File[]> {
   const out:File[]=lights && !signals ? [["data/startinglights.ini",lights]] : [];
-  if (!models.length) return out;
-  if (files.has(INDEX) && files.has(LIBRARY)) return [...out,...await behind(files,models)];
+  let more="";
+  if (trees) {
+    // A model that the track has already can hold the light that CSP baked into it.
+    out.push(...plants.filter(([path])=>!files.has(path)));
+    const had=files.has(LIST) ? moved(await readText(files.get(LIST))) : "";
+    out.push([LIST,had+(had && !had.endsWith("\n") ? "\n" : "")+trees]);
+    if (!files.has(LIST)) more=TREES;
+  }
+  if (models.length && files.has(INDEX) && files.has(LIBRARY)) out.push(...await behind(files,models));
+  else if (models.length) {
+    out.push(...models,[SCRIPT,script]);
+    more=config+more;
+  }
+  if (!more) return out;
   // The weather, lamps and seasons of the track stay as they are.
   const own=await readText(files.get(CONFIG));
-  return [...out,...models,[SCRIPT,script],[CONFIG,own ? own+"\n"+config : config]];
+  return [...out,[CONFIG,own ? own+"\n"+more : more]];
 }

@@ -1797,6 +1797,27 @@ test("install a Studio route directly into AC, keeping the previous track on a s
   await expect.poll(backend.calls).toContainEqual(["offline layout","m2l_studio_studio_ridge_2",""]);
 });
 
+test("the plants of a Fast Design are installed as TreeFX trees",async ({page})=>{
+  await open(page);
+  const project:Layout={...add(blank(),[{x:0,y:0},{x:700,y:0}]),name:"Tree Test",fastDesign:{world:"halong",seed:4,density:30,roadside:true}};
+  await page.getByTestId("studio-file").setInputFiles({name:"trees.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(project))});
+  await expect(page.getByLabel("Layout name")).toHaveValue("Tree Test");
+  await button(page,"Export").click();
+  const response=page.waitForResponse("**/api/studio/install",{timeout:45000});
+  await button(page,"Install track").click();
+  expect((await response).ok(),await (await response).text().catch(()=>"")).toBe(true);
+  const url="/api/studio/track/m2l_studio_tree_test";
+  const {files}=await (await page.request.get(url)).json() as {files:{path:string;size:number;revision:string}[]};
+  const read=async (path:string)=>{
+    const {size,revision}=files.find(f=>f.path===path)!;
+    return (await page.request.get(`${url}/file?path=${encodeURIComponent(path)}&r=${revision}&from=0&to=${size}`)).text();
+  };
+  const list=await read("extension/trees/trees.txt"),models=new Set([...list.matchAll(/^tree: (studio_\w+\.bin);/gm)].map(m=>"extension/trees/"+m[1]));
+  expect(models.size).toBeGreaterThan(2);
+  expect(files.map(f=>f.path)).toEqual(expect.arrayContaining([...models]));
+  expect(await read("extension/ext_config.ini")).toContain("LIST_0 = trees/trees.txt");
+});
+
 test("a running game blocks installation and keeps the finished Studio ZIP available",async ({page,backend})=>{
   await backend.post("/__test/ac-running",{running:true});
   await open(page);

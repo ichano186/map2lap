@@ -552,12 +552,19 @@ test("a landform rises beside the road of an opened track, and the road and the 
 
 test("the models of a design join a track's files, behind those it has already",async()=>{
   const material={name:"leaf",colour:[1,1,1]} as never, one=(name:string)=>kn5([{name,parts:[{position:new Float32Array(9),normal:new Float32Array(9),uv:new Float32Array(6),indices:new Uint32Array([0,1,2]),material}]}] as never,new Map([["solid_255_255_255",new Uint8Array(4)]]));
-  const added:Dress={shells:[],walls:[],pictures:new Map(),count:1,script:"loader",config:"[SCRIPT_...]\n",lights:"[SETTINGS]\n",models:[["extension/map2lap_studio.kn5",one("nocol_studio_0")],
+  const added:Dress={shells:[],walls:[],pictures:new Map(),count:1,script:"loader",config:"[SCRIPT_...]\n",trees:"",plants:[],lights:"[SETTINGS]\n",models:[["extension/map2lap_studio.kn5",one("nocol_studio_0")],
     ["extension/map2lap_studio.json","[[0,0,500]]"],["extension/map2lap_studio_1.json",JSON.stringify([[0,1,2,3,300,[[1]],{room:[1,5,0,0,0]}]])]]};
   const files=(list:[string,BlobPart][])=>new Map(list.map(([path,data])=>[path,new Blob([data])]));
   const fresh=new Map(await joinDesign(files([["extension/ext_config.ini","[TREES]\n"]]),added,false));
   expect(fresh.get("extension/ext_config.ini")).toBe("[TREES]\n\n[SCRIPT_...]\n");
   expect(fresh.get("data/startinglights.ini")).toBe("[SETTINGS]\n");
+  // Plants join the list of the track, or bring the first one.
+  const line="tree: studio_fir.bin; pos=1.00, 2.00, 3.00; angle=0; size=1.000; width=1.000\n", grown={...added,trees:line,plants:[["extension/trees/studio_fir.bin",new Uint8Array([1])]] as Dress["plants"]};
+  const joined=new Map(await joinDesign(files([["extension/ext_config.ini","[TREES]\n"],["extension/trees/trees.txt","; own\n"]]),grown,false,text=>text+"; moved\n"));
+  expect(joined.get("extension/trees/trees.txt")).toBe("; own\n; moved\n"+line);
+  expect(joined.has("extension/trees/studio_fir.bin")).toBe(true);
+  const first=new Map(await joinDesign(files([["extension/ext_config.ini","[A]\n"]]),{...grown,models:[]},false));
+  expect(first.get("extension/ext_config.ini")).toBe("[A]\n\n[TREES]\nLIST_0 = trees/trees.txt\n");
   const behind=new Map(await joinDesign(files([["extension/map2lap_studio.kn5",one("nocol_studio_0")],["extension/map2lap_studio.json","[[9,9,100]]"]]),added,true));
   expect([...behind.keys()].sort()).toEqual(["extension/map2lap_studio.json","extension/map2lap_studio.kn5","extension/map2lap_studio_2.json"]);
   expect(JSON.parse(behind.get("extension/map2lap_studio.json") as string)).toEqual([[9,9,100],[0,0,500]]);

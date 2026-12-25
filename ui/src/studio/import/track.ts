@@ -15,6 +15,8 @@ import {acMap, routeText} from "../export/acMap";
 import {acFolder, archive} from "../export/archive";
 import type {Dress} from "../export/dress";
 import type {Dressing} from "../export/scene";
+import {CONFIG} from "../export/assetto";
+import {LIST} from "../export/trees";
 import {kn5Size, type Kn5Track} from "../export/kn5Pack";
 import {clearing, standing} from "./clearing";
 import {blenderParts, type TreeSource} from "./blender";
@@ -795,6 +797,7 @@ export class ImportedTrack {
     const {name:source,files,handedOn}=this.source, name=acFolder(plan.name);
     const project=projectFile({...plan,source}), course={plan,road:surface.road,elevation};
     const {track,shells:built,signals,dressing,placement,carry}=this.snapshot(course);
+    if (dressing && !files.has(LIST) && (await readText(files.get(CONFIG))).includes("[TREES]")) dressing.otherTrees=true;
     const added=dressing && await dress(dressing,plan.name);
     const paints=paintsOf(built), own=paints.length ? await pictures(paints) : new Map();
     // Two sets of start lights would switch each other. Those of the track stay.
@@ -802,7 +805,7 @@ export class ImportedTrack {
     const kn5=addShells(track,shells,new Map([...own,...added?.pictures ?? []]),added?.walls), route=await this.route(kn5.points,course,surface,placement), rows=surface.parts.flatMap(({rows},i)=>i ? rows.slice(1) : rows);
     const drawn=new Set([source+".kn5","data/map2lap.json","data/studio.m2l.json","data/map2lap_route.txt","data/map.ini","map.png",
       "ui/outline.png","ui/preview.png","ui/ui_track.json"]);
-    const extra=added ? await joinDesign(files,added,signals) : [];
+    const extra=added ? await joinDesign(files,added,signals,this.mover(LIST,carry)!) : [];
     for (const [path] of extra) drawn.add(path);
     const rest=[...files].filter(([path])=>handedOn.has(path) && !drawn.has(path));
     const total=kn5Size(kn5)+rest.reduce((n,[,file])=>n+file.size,0);

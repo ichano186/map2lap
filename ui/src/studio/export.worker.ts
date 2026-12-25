@@ -3,8 +3,9 @@ import {assetto, type AcFiles} from "./export/assetto";
 import {glb} from "./export/glb";
 import {board} from "./designSigns";
 import {dressScene, trackScene, type Dressing, type Kit, type Textures} from "./export/scene";
-import {compressed} from "./export/dds";
+import {compressed, leavesOf} from "./export/dds";
 import {finishes, textures} from "./export/textures";
+import {planted} from "./export/trees";
 import {dressed, type Dress} from "./export/dress";
 import type {Layout} from "./layout";
 import {projectFile} from "./project";
@@ -49,7 +50,7 @@ async function blend({blend:{meshes,images,shells},dressing,signals,title,memory
 async function pictures({paints,drawn}:PaintJob) {
   const kit=await library();
   if (!drawn) {
-    const {images:files,warning}=await compressed(await finishes(paints.map(material=>({material})),kit,true));
+    const {images:files,warning}=await compressed(await finishes(paints.map(material=>({material})),kit,true),leavesOf(paints.map(material=>({material}))));
     self.postMessage({files,warning} satisfies PaintResult);
     return;
   }
@@ -67,13 +68,16 @@ async function build({plan,format,memoryGb,painted,helper,cores=1}:ExportJob) {
   const team:Team={start:()=>startWorker("/src/studio/helper.worker.js",helper),cores};
   const scene=trackScene(plan,kit,memoryGb,format);
   progress("Preparing textures",.34);
-  const drawn=await textures(scene,kit,format==="ac",done=>progress("Preparing textures",.34+.16*done),team);
+  const plants=format==="ac" ? await planted(scene.meshes.filter(m=>m.matrices),kit.models) : undefined;
+  // TreeFX brings the pictures of its plants.
+  const shown=plants ? {...scene,meshes:[...scene.meshes.filter(m=>!m.matrices),...plants.rest]} : scene;
+  const drawn=await textures(shown,kit,format==="ac",done=>progress("Preparing textures",.34+.16*done),team);
   if (format==="ac") progress("Compressing textures",.5);
-  const {images,warning}=format==="ac" ? await compressed(drawn) : {images:drawn};
+  const {images,warning}=format==="ac" ? await compressed(drawn,leavesOf(shown.meshes.flatMap(m=>m.parts))) : {images:drawn};
   progress(format==="ac" ? "Packing Assetto Corsa files" : "Writing Blender scene",.68);
   const name=format==="ac" ? acFolder(plan.name) : slug(plan.name);
-  const file=project ? await assetto(scene,images,kit,name,project,team) : glb(scene,images);
-  self.postMessage({file,name:name+(format==="ac" ? ".zip" : ".glb"),count:scene.count,warning} satisfies ExportMessage);
+  const file=project ? await assetto(scene,images,kit,name,project,team,plants) : glb(scene,images);
+  self.postMessage({file,name:name+(format==="ac" ? ".zip" : ".glb"),count:scene.count,warning:[warning,plants?.warning].filter(Boolean).join(" ") || undefined} satisfies ExportMessage);
 }
 
 let ready:Promise<unknown>=Promise.resolve();

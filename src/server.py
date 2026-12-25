@@ -51,7 +51,7 @@ from app import (acplugin, ailanejobs, assetloader, assetsync, builtroad, csp, d
 from app.paths import ROOT, SRC  # noqa: E402
 from track import songpresets  # noqa: E402
 from app import garage, garagebench, garagebodydecals, garagesidewall, musicsource, musictrack, multiplayer, official, racecarassets, raceview, sitefeed  # noqa: E402
-from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh, studioinstall, studiotextures, trackfiles  # noqa: E402
+from app import kunosimport, kunostracks, kunosview, lobby, lobbydigest, lobbyfresh, studioinstall, studiotextures, studiotrees, trackfiles  # noqa: E402
 from server_editor import EditorHandlers, IMAGE_TYPES  # noqa: E402
 from server_library import LibraryHandlers, MATERIAL_UPLOADS  # noqa: E402
 from server_roadtools import RoadToolHandlers  # noqa: E402
@@ -2254,6 +2254,10 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             except (trackview.Unreadable, ValueError, OSError) as error:
                 return self._send(409, {"error": str(error)})
         url = urlsplit(self.path)
+        if plant := re.fullmatch(r"/api/studio/trees/([a-z_]+)\.bin", url.path):
+            if not studiotrees.known(plant[1]):
+                return self._send(404, {"error": "Unknown Studio plant."})
+            return self._send(200, studiotrees.model(plant[1]), "application/octet-stream", headers={"Cache-Control": "no-cache"})
         if studio := STUDIO_TRACK_PATH.fullmatch(url.path):
             return self._studio_track(studio[1], studio[2], url.query)
         if self.path == "/api/multiplayer/live":

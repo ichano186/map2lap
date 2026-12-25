@@ -391,6 +391,7 @@ terrain.
 
 The export worker draws PNGs and sends them to `/api/studio/textures` (`export/dds.ts`, `src/app/studiotextures.py`), which returns them as BC7
 DDS with all mip levels: a quarter of the graphics memory. Finished ones stay in `cache/studio-textures`, part of the build cache and its limit.
+Leaves come back as BC3 of the same size, with their alpha all or nothing in each level: averaged, AC would draw far crowns as a screen door.
 A picture whose sides are not multiples of four stays a PNG. If compression fails, the export keeps the original PNGs
 and includes the reason in the result.
 
@@ -601,6 +602,12 @@ from the road edges, including any pit apron, without changing the layout, eleva
   lookup, indexed triangles, authored normals and UVs, and the highest authored tree detail. Rio and Atlas
   plants come from the Song TreeFX sources at their original trunk pivots. The two broadleaf scans share
   the Alpine meshes. `workerKit.ts` slices packed images on demand.
+- **Plants are TreeFX trees in AC.** `export/trees.ts` writes each `tree/` model into `extension/trees/trees.txt`, and
+  `src/app/studiotrees.py` gives the page the `.bin` that the songs use. CSP blends them into its own far image, while
+  `map2lap_studio.lua` shows a whole cell at once. A file holds 1,000 trees at most, more take copies of it. A plant that leans or is
+  squeezed on one side stays a model, since TreeFX only turns and scales, and so do all of them when Map2Lap cannot be
+  reached. In an opened track the plants stand behind its own trees and also join its object list, from which the Editor writes
+  `trees.txt` anew.
 - `sceneryBatches.ts` groups transforms by layer, model and 256 m cell. The preview keeps contact shadows for
   each layer. Toggling vegetation or buildings changes batch visibility and recombines shadows locally. Edits to
   the road, terrain or fitted structures go through the terrain worker.

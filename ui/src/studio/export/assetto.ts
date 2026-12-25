@@ -12,6 +12,7 @@ import {guardWalls} from "./guardWalls";
 import {markings} from "./markings";
 import {frame, markers} from "./markers";
 import type {Mesh, Paint, Part, Scene, Textures} from "./scene";
+import {LIST,TREES,type Planted} from "./trees";
 
 export interface AcFiles {files:Record<string,string>; effects?:Effects; version:string; trackVersion:string}
 
@@ -146,8 +147,8 @@ export function placeModels(models:Mesh[],textures:Textures,script:string,add:(p
 export const SCRIPT="extension/map2lap_studio.lua", CONFIG="extension/ext_config.ini";
 
 /** A complete Content Manager ZIP. Its single track folder can also be installed locally by Map2Lap.
- * team: packs it on several cores. */
-export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:string,project:Uint8Array,team?:Team) {
+ * team: packs it on several cores. plants: those that TreeFX draws, without them all stay models. */
+export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:string,project:Uint8Array,team?:Team,plants?:Planted) {
   const {plan,meshes,closed,surface}=scene;
   const grid=markers(scene), {nodes,slots}=grid;
   const {add,finish}=archive(name,undefined,team);
@@ -156,7 +157,7 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   main.push(markings(scene,grid));
   const sky=backdrop(scene);
   if (sky) main.push(sky);
-  const models=meshes.filter(m=>m.matrices);
+  const models=plants?.rest ?? meshes.filter(m=>m.matrices);
   const lane=meshes.find(m=>m.name==="Pit lane");
   if (lane) main.push({name:"1PIT_studio",parts:lane.parts});
   main.push(...fittedMeshes(meshes));
@@ -167,7 +168,9 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   if (walls.length) main.push({name:"1WALL_studio",parts:walls});
   add(name+".kn5",kn5(main,textures,nodes));
   placeModels(models,textures,kit.files[SCRIPT],add);
-  worldFiles(scene,kit.effects,models.length ? kit.files["extension/ext_config.ini"] : "",add,kit.files["data/surfaces.ini"]);
+  for (const [path,data] of plants?.files ?? []) add(path,data);
+  if (plants?.list) add(LIST,plants.list);
+  worldFiles(scene,kit.effects,(models.length ? kit.files[CONFIG] : "")+(plants?.list ? TREES : ""),add,kit.files["data/surfaces.ini"]);
   const title=plan.name.trim() || "Untitled track";
   const length=Math.round(surface.length);
   add("data/studio.m2l.json",project);

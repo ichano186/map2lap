@@ -1,7 +1,7 @@
 import {afterEach, expect, test} from "bun:test";
 import {blank, add} from "../layout";
 import {groundGrid} from "../ground/pieces";
-import {compressed} from "./dds";
+import {compressed, leavesOf} from "./dds";
 import {kn5} from "./kn5";
 import {maskPng} from "./mask";
 import {trackScene, type Textures} from "./scene";
@@ -29,6 +29,17 @@ test("pictures come back compressed under their own names, and one whose sides a
   expect([...made.keys()]).toEqual(["a", "dot", "b"]);
   expect([made.get("a")![9], made.get("b")![9]]).toEqual([1, 2]);
   expect(made.get("dot")).toBe(images.get("dot")!);
+});
+
+test("the server learns which pictures are leaves", async () => {
+  const images: Textures = new Map([["leaf", picture(8, 4)], ["wall", picture(8, 8)], ["glass", picture(4, 4)]]), sent: number[][] = [];
+  server(sent);
+  const paint = (texture: string, rest: object) => ({material: {name: texture, texture, ...rest}});
+  // Glass is blended, so it needs what lies between the two.
+  const leaves = leavesOf([paint("leaf", {cutout: true}), paint("wall", {}), paint("glass", {cutout: true}), paint("glass", {transparent: true})]);
+  expect([...leaves]).toEqual(["leaf"]);
+  await compressed(images, leaves);
+  expect(sent[0]).toEqual([(images.get("leaf")!.length|0x80000000)>>>0, images.get("wall")!.length, images.get("glass")!.length]);
 });
 
 test("without Map2Lap the export keeps its PNGs", async () => {
