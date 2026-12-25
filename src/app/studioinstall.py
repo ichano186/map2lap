@@ -439,12 +439,13 @@ def _finish(ac, stage, layout, source, original=None, replace=None):
     ui = _json(stage / "ui/ui_track.json")
     _check_map(stage, anchored=bool(original))
     length = meta["length_m"]
-    if not (layout["version"] == 1 and isinstance(layout["nodes"], list) and len(layout["nodes"]) >= (1 if original else 2)
+    # The road of an opened track or a song is a band, which has a shape of its own, so one point is enough for a lap with one.
+    band = isinstance(layout["nodes"], list) and any((n.get("curve") or {}).get("kind") == "band" for n in layout["nodes"])
+    if not (layout["version"] == 1 and isinstance(layout["nodes"], list) and len(layout["nodes"]) >= (1 if original or band else 2)
             and isinstance(layout["name"], str) and len(layout["name"]) <= 120 and 0 < length < 1e7
             and isinstance(layout["closed"], bool) and 3 <= layout["width"] <= 40):
         raise ValueError("Invalid Studio layout.")
-    # An opened road is a band, which has a shape of its own, so one point is enough for a lap with one.
-    lap = layout["closed"] and (len(layout["nodes"]) >= 3 or bool(original) and any((n.get("curve") or {}).get("kind") == "band" for n in layout["nodes"]))
+    lap = layout["closed"] and (len(layout["nodes"]) >= 3 or band)
     slots = int(ui["pitboxes"])
     if not all(math.isfinite(x) for point in points.values() for x in point):
         raise ValueError("Invalid grid or timing markers.")

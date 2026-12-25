@@ -13,7 +13,7 @@ import styles from "./OpenDialog.module.css";
 
 const groups = [["studio","Studio"],["map2lap","Map2Lap"],["songs","Songs"]] as const;
 const nothing:Record<Group,string> = {studio:"Nothing here yet. Save your drawing and it shows up here.",map2lap:"No tracks from the map yet.",songs:"No song tracks yet."};
-const SONGS = "Track Studio cannot open song tracks yet.";
+const SONGS = "Studio takes the road of a song and builds its world around it anew. The song track itself stays as it is, and so does its music.";
 const WIDE = 76, HIGH = 48, EDGE = 5;
 /** The outline of a layout, fitted into its small picture. Pure. */
 function shape({outline,closed}:Card) {
@@ -24,9 +24,9 @@ function shape({outline,closed}:Card) {
 }
 
 function Row({card,open,remove}:{card:Listed; open:()=>void; remove?:()=>void}) {
-  const song = card.group==="songs", drawn = card.group==="studio";
+  const drawn = card.group==="studio";
   return <li className={styles.row}>
-    <button type="button" className={styles.card} aria-label={card.name} disabled={song} title={song ? SONGS : undefined} onClick={open}>
+    <button type="button" className={styles.card} aria-label={card.name} onClick={open}>
       <svg viewBox={`0 0 ${WIDE} ${HIGH}`} width={WIDE} height={HIGH} fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round"
         aria-hidden="true">{card.outline.length>1 && <path d={shape(card)}/>}</svg>
       <span className={styles.name}><b title={card.name}>{card.name}</b><small>{card.closed ? "Circuit" : "Route"} · {metres(card.length_m)}</small></span>

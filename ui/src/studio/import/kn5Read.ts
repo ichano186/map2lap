@@ -59,8 +59,9 @@ function materials(c:Cursor) {
 }
 
 /** Read the tables and all geometry of a track file. Map2Lap builds hold every mesh in the world's frame; a mesh below a
-    moved parent (Kunos tracks) is refused, since its vertices would land in the wrong place. */
-export async function readKn5(file:TrackFile):Promise<Kn5> {
+    moved parent (Kunos tracks) is refused, since its vertices would land in the wrong place. only: read the meshes with such names and pass over
+    the others, wherever they hang. */
+export async function readKn5(file:TrackFile,only?:RegExp):Promise<Kn5> {
   const {textures,at}=await textureTable(file);
   const body=await file.slice(at).arrayBuffer(), c=new Cursor(new DataView(body),at);
   const found=materials(c), meshes:Kn5Mesh[]=[], points:Kn5Point[]=[];
@@ -72,7 +73,8 @@ export async function readKn5(file:TrackFile):Promise<Kn5> {
       if (children) moved ||= matrix.some((v,i)=>v!==(i%5 ? 0 : 1));
       else points.push({name,at:from,matrix});
     } else if (kind===2) {
-      if (moved) throw new Error("This track uses nested placements, which Track Studio cannot read yet.");
+      const wanted=!only || only.test(name);
+      if (moved && wanted) throw new Error("This track uses nested placements, which Track Studio cannot read yet.");
       const shadows=c.byte()===1, visible=c.byte()===1, transparent=c.byte()===1;
       const vertices=c.int(), from=c.offset;
       c.at+=vertices*STRIDE;
@@ -80,7 +82,7 @@ export async function readKn5(file:TrackFile):Promise<Kn5> {
       c.at+=indices*2;
       const material=c.int(), layer=c.int(), lodIn=c.float(), lodOut=c.float(), centre=[c.float(),c.float(),c.float()], radiusAt=c.offset;
       const sphere=[...centre,c.float()], renderable=c.byte()===1;
-      meshes.push({name,material,at:from,vertices,indices,indexAt,radiusAt,matrix:null,layer,lodIn,lodOut,sphere,active,shadows,visible,transparent,renderable});
+      if (wanted) meshes.push({name,material,at:from,vertices,indices,indexAt,radiusAt,matrix:null,layer,lodIn,lodOut,sphere,active,shadows,visible,transparent,renderable});
     } else throw new Error("This track contains animated geometry, which Track Studio cannot read yet.");
     for (let i=0;i<children;i++) node(moved);
   };

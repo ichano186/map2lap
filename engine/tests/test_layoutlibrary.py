@@ -104,6 +104,22 @@ class LayoutsTest(unittest.TestCase):
         self.assertEqual([], layoutlibrary.installed(""), "without an AC folder there is nothing to list")
 
 
+class SongsTest(unittest.TestCase):
+    def test_songs_of_the_user_are_listed_from_their_own_record(self):
+        """They have no map settings, so My tracks' list of builds does not know them."""
+        with tempfile.TemporaryDirectory() as ac:
+            root = Path(ac, "content/tracks/map2lap_music_ballad")
+            (root / "data").mkdir(parents=True)
+            (root / "data/map2lap_route.txt").write_text("\n0 0\n50 0\n50 80\n")
+            rows = [dict(name=root.name, title="Ballad", kind="circuit", built=5., length_m=900., kn5_bytes=3),
+                    dict(name=root.name, title="Old ride", kind="highway", built=4., kn5_bytes=3)]
+            with patch.object(layoutlibrary.musictrack, "listing", return_value=rows):
+                ballad, ride = layoutlibrary.installed(ac)
+        self.assertEqual({"track": root.name, "name": "Ballad", "closed": True, "length_m": 900., "saved": 5., "group": "songs",
+                          "outline": [[0, 0], [50, 0], [50, 80]], "replaceable": False}, ballad)
+        self.assertEqual((True, 0), (ride["closed"], ride["length_m"]), "an old Highway is a loop too")
+
+
 class LayoutRoutesTest(unittest.TestCase):
     def request(self, method, path, body=b"", own=True):
         handler = object.__new__(server.Handler)

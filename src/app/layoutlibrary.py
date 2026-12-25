@@ -13,7 +13,7 @@ import tempfile
 import threading
 import time
 
-from app import mytracks, objectlibrary, trackview
+from app import musictrack, mytracks, objectlibrary, trackview
 from app.studioinstall import MAX_PROJECT, replaceable
 
 KEY = re.compile(r"[a-f0-9]{32}\Z")
@@ -104,7 +104,7 @@ def listing():
 
 def installed(ac_path):
     """The routes and circuits in Assetto Corsa that Map2Lap made, as cards with their folder ("track"), the latest first. group: made in
-    Track Studio ("studio"), from the map ("map2lap") or from a song ("songs", which Studio cannot open yet). replaceable: Studio may put a new
+    Track Studio ("studio"), from the map ("map2lap") or from a song ("songs"). replaceable: Studio may put a new
     version in its place (studioinstall.replaceable)."""
     items = []
     for t in mytracks.listing(ac_path):
@@ -114,6 +114,11 @@ def installed(ac_path):
                           "length_m": t.get("length_m") or 0, "saved": t["saved"] or t.get("built"), "outline": mytracks.thin(route, OUTLINE - 1),
                           "group": "studio" if t.get("studio") else "songs" if t.get("song") else "map2lap",
                           "replaceable": replaceable(ac_path, t["name"])})
+    # Songs that the user made have a record of their own. An old Highway is a loop too.
+    for t in musictrack.listing(ac_path) if ac_path else []:
+        _anchor, route = trackview._route(os.path.join(ac_path, "content", "tracks", t["name"]))
+        items.append({"track": t["name"], "name": t["title"], "closed": t["kind"] != "route", "length_m": t.get("length_m") or 0, "saved": t["built"],
+                      "outline": mytracks.thin(route, OUTLINE - 1), "group": "songs", "replaceable": False})
     return items
 
 

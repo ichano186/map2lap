@@ -25,7 +25,7 @@ import {ends, frameOf, layStrips, locator, missing, moved, origins, ROW, rowsBet
 import {readText, type TrackFile, type TrackSource} from "./files";
 import {FLAT, readLines, relayingLines, type Lines} from "./lines";
 import {hillsOf, type Box} from "./hills";
-import {calmHeights, distances, roundLine} from "./line";
+import {calmHeights, distances, roundLine, routeOf} from "./line";
 import {readKn5, STRIDE, type Kn5, type Kn5Mesh} from "./kn5Read";
 import {partsOf} from "./parts";
 import {groundOf, groundPictures, Raster, tileAt, type Cover, type Part} from "./cutting";
@@ -84,11 +84,6 @@ export interface ImportedMesh {source:Kn5Mesh; vertices:Float32Array; indices:Ui
 /** Triangles from..end of a mesh belong to an object that moves whole, by the shift at its anchor x, z. rides: with the road. */
 interface Piece {from:number; end:number; anchor:[number,number]; rides:boolean}
 interface Building {box:[number,number,number,number]; anchor:[number,number]}
-
-function routeOf(text:string):Vec[] {
-  return text.split("\n").filter(l=>l && !l.startsWith("anchor")).map(l=>l.trim().split(/\s+/).map(Number))
-    .filter(([x,y])=>Number.isFinite(x) && Number.isFinite(y)).map(([x,y])=>({x,y}));
-}
 
 /** Heights of the built road at plan points: per point the road surface nearest to the point before it, so a bridge over
     the route is never taken for the road. NaN where no road lies. Pure. */

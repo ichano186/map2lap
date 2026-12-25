@@ -65,10 +65,10 @@ class StudioInstall(unittest.TestCase):
                 archive.writestr(f"content/tracks/{self.name}/{sub}data/studio.m2l.json", json.dumps({"name": title}))
             self.assertEqual(studioinstall._project(archive)["name"], "Main")
 
-    def archive(self, scenery=False, road_faces=1, pits=False, lights=0, verges=(), **replace):
+    def archive(self, scenery=False, road_faces=1, pits=False, lights=0, verges=(), lap=False, **replace):
         matrix = tuple(np.eye(4).ravel())
-        points = ["AC_START_0", "AC_PIT_0", "AC_HOTLAP_START_0",
-                  "AC_AB_START_L", "AC_AB_START_R", "AC_AB_FINISH_L", "AC_AB_FINISH_R"]
+        gates = ("TIME_0", "TIME_1", "TIME_2") if lap else ("AB_START", "AB_FINISH")
+        points = ["AC_START_0", "AC_PIT_0", "AC_HOTLAP_START_0", *(f"AC_{gate}_{side}" for gate in gates for side in "LR")]
         road = kn5.Node(2, "1ROAD_studio_0", 1, visible=1, vertices=np.zeros(3, kn5.VERTEX),
                         indices=np.tile([0, 1, 2], road_faces), bs_center=(0., 0., 0.), bs_radius=1.)
         root = kn5.Node(1, "Root", 1, matrix=matrix, children=[road]+[kn5.Node(1, key, 1, matrix=matrix) for key in points])
@@ -282,6 +282,18 @@ class StudioInstall(unittest.TestCase):
             self.assertTrue(studioinstall.replaceable(self.ac, first))
             draftstore.active(draft).write_text("{}")
             self.assertFalse(studioinstall.replaceable(self.ac, first))
+
+    def test_a_lap_drawn_from_a_song_needs_one_point_only(self):
+        """Its road is a band, which has a shape of its own."""
+        def lap(*curves):
+            nodes = [{"curve": {"kind": kind}} for kind in curves]
+            return {"data/studio.m2l.json": json.dumps(dict(name="Ballad", closed=True, width=15, version=1, nodes=nodes))}
+        name = studioinstall.install(self.ac, *self.archive(lap=True, **lap("band")))["name"]
+        info = json.loads((self.tracks / name / "data/map2lap.json").read_text())
+        self.assertEqual("circuit", info["kind"])
+        for curves in ((), ("auto",)):
+            with self.subTest(curves), self.assertRaisesRegex(ValueError, "layout"):
+                studioinstall.install(self.ac, *self.archive(lap=True, **lap(*curves)))
 
     def test_a_track_in_use_stays_whole(self):
         from app import trackcopy

@@ -2,6 +2,7 @@ import {readFileSync} from "node:fs";
 import type {Page} from "@playwright/test";
 import {button, expect, test} from "./fixtures";
 import {add, blank, type Layout} from "../src/studio/layout";
+import {kn5Pieces} from "../src/studio/export/kn5Pack";
 import type {Shelf} from "../src/studio/files/kept";
 import {STORAGE_KEY} from "../src/studio/project";
 
@@ -140,13 +141,50 @@ test("the window has a tab each for Studio, Map2Lap and songs, and keeps its siz
   await tab("Songs").click();
   await expect(rows).toHaveCount(1);
   expect(await shelves(page).boundingBox()).toEqual(size);
-  await expect(shelves(page).getByRole("button",{name:"Ballad",exact:true})).toBeDisabled();
-  await expect(shelves(page)).toContainText("Track Studio cannot open song tracks yet.");
+  await expect(shelves(page)).toContainText("The song track itself stays as it is, and so does its music.");
   // The tab stays for the next time.
   await tab("Map2Lap").click();
   await button(page,"Close").click();
   await button(page,"Open layout").click();
   await expect(tab("Map2Lap")).toHaveAttribute("aria-selected","true");
+});
+
+test("a song track opens as a drawing of its road in its world, and an export never replaces the song",async ({page})=>{
+  // Six metres of asphalt to either side of a straight road of 600 m.
+  const vertices = new Float32Array(301*2*11), indices:number[] = [];
+  for (let i=0;i<301;i++) {
+    for (const k of [0,1]) vertices.set([i*2,5,k ? 6 : -6,0,1,0],(i*2+k)*11);
+    if (i) indices.push(i*2-2,i*2,i*2+1,i*2-2,i*2+1,i*2-1);
+  }
+  const pieces = [...kn5Pieces({root:"r",textures:[],points:[],materials:[{name:"a",shader:"ksPerPixel",blend:0,alphaTest:false,depth:0,props:[],maps:[]}],
+    meshes:[{name:"1ROAD_deck_music",vertices,indices:new Uint16Array(indices),material:0,sphere:[0,0,0,1],active:true,shadows:true,visible:true,transparent:false,
+      renderable:true,layer:0,lodIn:0,lodOut:0}]})] as Uint8Array[];
+  const files:Record<string,Buffer> = {"map2lap_music_ballad.kn5":Buffer.concat(pieces),
+    "data/map2lap_route.txt":Buffer.from(Array.from({length:301},(_,i)=>i*2+" 0").join("\n")),
+    "ui/ui_track.json":Buffer.from(JSON.stringify({name:"Ballad · Space",run:"point-to-point",map2lap_music_world:"desert"}))};
+  await page.route("/api/studio/layouts",route=>route.fulfill({json:{saved:[],installed:[
+    {track:"map2lap_music_ballad",group:"songs",replaceable:false,name:"Ballad",closed:false,length_m:600,saved:1798217211,outline:[[0,0],[600,0]]}]}}));
+  await page.route("/api/studio/track/map2lap_music_ballad",route=>route.fulfill({json:{objects:{},
+    files:Object.entries(files).map(([path,data])=>({path,size:data.length,revision:"1",handed_on:false}))}}));
+  await page.route(/\/api\/studio\/track\/map2lap_music_ballad\/file/,route=>{
+    const asked = new URL(route.request().url()).searchParams;
+    return route.fulfill({body:files[asked.get("path")!].subarray(Number(asked.get("from")),Number(asked.get("to")))});
+  });
+  await open(page);
+  await button(page,"Open layout").click();
+  await shelves(page).getByRole("tab",{name:"Songs",exact:true}).click();
+  await shelves(page).getByRole("button",{name:"Ballad",exact:true}).click();
+  await expect(page.getByLabel("Layout name")).toHaveValue("Ballad");
+  const plan = await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),STORAGE_KEY) as Layout;
+  expect([plan.width,plan.paving?.lanes,plan.fastDesign?.world,plan.land]).toEqual([12,3,"desert",undefined]);
+  await button(page,"2D").click();
+  await expect(points(page)).toHaveCount(2);
+  await button(page,"Export & install").click();
+  await expect(button(page,"Replace installed track")).toBeDisabled();
+  await button(page,"Cancel").click();
+  // It can be had again at any time, so nothing asks before New.
+  await button(page,"New layout").click();
+  await expect(question(page)).toHaveCount(0);
 });
 
 const shelf = async (page:Page) => await (await page.request.get("/api/studio/layouts")).json() as Shelf;

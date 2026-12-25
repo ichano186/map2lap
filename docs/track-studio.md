@@ -17,8 +17,7 @@ name, length and outline for the list. `files/kept.ts` knows which saved layout 
 holds that drawing. So a second Save replaces the first, also after Undo went back past New. `guard` in `files/useFiles.ts` asks
 before New, Open, My tracks or the generator replaces unsaved work. Whatever replaces the drawing passes through it. A file, an installed track or
 the example can be had again and counts as unsaved only after an edit. **Open layout** shows one list
-(`shelve`) with a tab each for Studio, Map2Lap and Songs: each saved drawing, and each installed route or circuit that has none. Songs are only
-listed, since Studio cannot read their KN5 yet. Export can also write the drawing as a layout file.
+(`shelve`) with a tab each for Studio, Map2Lap and Songs: each saved drawing, and each installed route or circuit that has none. Export can also write the drawing as a layout file.
 
 **Export & install** gives a drawing its place in Assetto Corsa. The next export of the same drawing replaces that track unless the author adds a
 new one, which then gets a saved layout of its own. `studioinstall.replaceable` keeps tracks that Studio did not make, and those with
@@ -757,8 +756,12 @@ returns the installed KN5 byte for byte, and one with Auto-Stitch in the same pa
 - **Reload.** `land` in the layout keeps the track's name and a mark of its build. The draft, a layout file and undo find the land again with it,
   and a track that was built again is refused.
 
-Kunos tracks and Song Tracks need
-importers of their own. A KN5 alone cannot reliably recover original control points, height keys or procedural settings.
+**A song track** opens as a drawing of its own (`import/song.ts`), whatever version built it. `acrossRoad` measures the deck across the saved
+route: place, height, width and cross slope. Points stand where lanes open or close. Fast Design builds the song's world around the road, so
+neither the song's scenery nor its music is in the drawing, and its export is a track beside the song. The rest of a song's KN5 hangs below moved
+nodes and is passed over.
+
+Kunos tracks need an importer of their own. A KN5 alone cannot reliably recover original control points, height keys or procedural settings.
 
 Keep game conventions in the individual exporters. The shared scene uses metres and stable model references.
 Changing an exported mesh in another tool does not update the Studio recipe.

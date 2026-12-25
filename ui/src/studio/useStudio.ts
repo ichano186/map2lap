@@ -13,6 +13,7 @@ import {problems} from "./joints";
 import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type OpenedLand, type Structure} from "./layout";
 import {courseSurface} from "./courseSurface";
 import {drawingOf,installedTrack} from "./import/files";
+import {songDrawing} from "./import/song";
 import {ImportedTrack} from "./import/track";
 import {reanchor} from "./brush/strokes";
 import {useBrush} from "./brush/useBrush";
@@ -285,13 +286,13 @@ export function useStudio(active: boolean,controls:Controls) {
   const openSaved = (card:Card) => guard(()=>void readLayout(card));
   /** Read an installed track, or null when it failed or another one was asked for since.
    * title: what it is called in the game. before: the land that a drawing already has. */
-  const readTrack = async (name:string,title?:string,before?:OpenedLand):Promise<{track:ImportedTrack|null;layout:Layout}|null> => {
+  const readTrack = async (name:string,title?:string,before?:OpenedLand):Promise<{track:ImportedTrack|null;layout:Layout;song:boolean}|null> => {
     const id="studio-import", signal=begin(before ? "land" : "opening");
     toasts.post({id,tone:"info",title:"Opening track",message:title ?? "Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
     try {
       const source=await installedTrack(name,signal);
       if (signal.aborted) return null;
-      const drawn=before ? null : await drawingOf(source);
+      const own=before ? null : await drawingOf(source), song=before || own ? null : await songDrawing(source), drawn=own ?? song;
       if (signal.aborted) return null;
       const track=drawn ? null : await ImportedTrack.open(source);
       if (signal.aborted) return null;
@@ -299,7 +300,7 @@ export function useStudio(active: boolean,controls:Controls) {
         throw new Error("It was built again since this layout was opened. Open it from My tracks to start from the new road.");
       }
       toasts.remove(id);
-      return {track,layout:drawn ?? track!.layout};
+      return {track,layout:drawn ?? track!.layout,song:!!song};
     } catch (error) {
       if (!signal.aborted) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
         action:{label:"Try again",run:()=>before ? void bring(before) : openTrack(name)}});
@@ -319,7 +320,7 @@ export function useStudio(active: boolean,controls:Controls) {
     if (!opened) return;
     setImported(opened.track);
     // The drawing inside a track was written before the track got its number.
-    replace(title && !opened.track ? entitled(opened.layout,title) : opened.layout,{id:null,clean:true,track:opened.track ? null : name});
+    replace(title && !opened.track ? entitled(opened.layout,title) : opened.layout,{id:null,clean:true,track:opened.track || opened.song ? null : name});
     setTerrainVisible(true);
     setLayoutView("3d");
   })());

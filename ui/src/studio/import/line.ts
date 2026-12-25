@@ -51,6 +51,12 @@ export function roundLine(points:Vec[],closed:boolean):Vec[] {
   return finish({...line[0]});
 }
 
+/** The points of a saved route (data/map2lap_route.txt), without the place on earth in its first row. Pure. */
+export function routeOf(text:string):Vec[] {
+  return text.split("\n").filter(l=>l && !l.startsWith("anchor")).map(l=>l.trim().split(/\s+/).map(Number))
+    .filter(([x,y])=>Number.isFinite(x) && Number.isFinite(y)).map(([x,y])=>({x,y}));
+}
+
 /** How far along a line each of its points lies, in metres. Pure. */
 export function distances(line:Vec[]):number[] {
   let s=0;
