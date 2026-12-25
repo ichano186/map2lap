@@ -14,20 +14,18 @@
 .fields { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4,minmax(0,34px)); grid-auto-columns: minmax(0,1fr); gap: 4px 20px; align-content: start; margin: 0; padding: 0; border: 0; min-width: 0; }
 /* Fixed ends, so the sliders line up. A fieldset cannot be a subgrid. */
 .field { display: grid; grid-template-columns: 62px minmax(0,1fr) 78px; gap: 8px; align-items: center; min-width: 0; margin: 0; padding: 0; border: 0; white-space: nowrap; }
-.field:nth-child(n+5) { grid-template-columns: 62px minmax(0,1fr) 98px; }
+.field:nth-child(n+5), .body[data-object=true] .field:nth-child(4) { grid-template-columns: 62px minmax(0,1fr) 98px; }
+/* The values of an object lie in the places of those of a brush: the three angles in the first stack, height and size in the second. */
+.body[data-object=true] .field:nth-child(4) { grid-row: 1; }
 .field input[type=number] { flex: 1; width: 0; }
 .fields:disabled > *, .field:disabled > * { opacity: .5; }
 .fields:disabled > :disabled > * { opacity: 1; }
-/* An object has its three angles in one stack, and its height and size in the next. It leaves the place of the textures free, so they take the whole width. */
-.body[data-object=true] { grid-template-columns: minmax(0,1fr); }
-.body[data-object=true] .fields { grid-template-rows: repeat(3,minmax(0,34px)); }
-.body[data-object=true] .field:nth-child(n+5) { grid-template-columns: 62px minmax(0,1fr) 78px; }
 /* No brush has more than four values of its own. They come first in the one stack that fits here, and the others follow below. */
 @container (max-width: 860px) {
   .body { grid-template-columns: minmax(0,1fr) minmax(0,1.5fr); gap: 14px; }
   .fields { grid-auto-flow: row; grid-template-rows: none; grid-auto-rows: 34px; overflow: auto; }
   .field:nth-child(n), .body[data-object=true] .field:nth-child(n) { grid-template-columns: 60px minmax(0,1fr) 72px; gap: 6px; }
   .field:disabled { order: 1; }
-  .body[data-object=true] .fields { grid-auto-flow: column; grid-template-rows: repeat(3,34px); grid-auto-rows: auto; }
-  .body[data-object=true] .field:disabled { order: 0; }
+  /* An object shows no textures. Its second stack begins where they do, and is as wide as the first. */
+  .body[data-object=true] .fields { grid-column: 1 / -1; grid-auto-flow: column; grid-template-rows: repeat(4,34px); grid-auto-columns: calc((100% - 14px) / 2.5); column-gap: 14px; }
 }
