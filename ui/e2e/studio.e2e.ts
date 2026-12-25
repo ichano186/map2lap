@@ -606,6 +606,28 @@ test("every layout tool works in the 3D view", async ({page}) => {
   expect((await saved(page)).nodes).toHaveLength(drawn.nodes.length-1);
 });
 
+test("the shoulders of a design show in Layout and can be pulled there like entered ones",async ({page})=>{
+  await open(page);
+  const plan:Layout=add({...blank(),name:"Pull",fastDesign:{world:"touge",seed:1,density:0,roadside:true,
+    generated:{...worldDefaults("touge"),width:250}}},[{x:0,y:0},{x:60,y:0},{x:120,y:0}]);
+  await page.getByTestId("studio-file").setInputFiles({name:"pull.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Layout name")).toHaveValue("Pull");
+  await page.getByRole("tab",{name:"Layout",exact:true}).click();
+  await button(page,"2D").click();
+  await expect(page.getByTestId("studio-edge")).toHaveCount(4);
+  const grips=page.getByTestId("studio-shoulder-grip");
+  await expect(grips).toHaveCount(4);
+  const grip=await page.locator('[data-testid="studio-shoulder-grip"][data-strip="0"][data-edge="right"]').evaluate((line:SVGPolylineElement)=>{
+    const p=line.points.getItem(Math.floor(line.points.numberOfItems/2)),at=new DOMPoint(p.x,p.y).matrixTransform(line.getScreenCTM()!);
+    return {x:at.x,y:at.y};
+  });
+  await dragMouse(page,grip,{x:grip.x,y:grip.y+30});
+  const {nodes}=await saved(page);
+  expect(nodes[0].edges!.right!.shoulder).toBeGreaterThan(3);
+  // The other side and the other section keep following the design.
+  expect([nodes[0].edges!.left,nodes[1].edges]).toEqual([undefined,undefined]);
+});
+
 test("shoulder, kerb and barrier belong to one side of a section, and the shoulder can be pulled out in the plan",async ({page})=>{
   await open(page);
   await click(page,.25,.5);

@@ -32,8 +32,9 @@ export function useObjectGesture(model: Studio, space: Space) {
   const ringAt = (e: Place) => {
     const at = ground(e);
     if (!at) { setMarks({}); return null; }
-    const radius = painting ? group.size.radius : objects.radius;
-    setMarks({plants: painting, ring: Array.from({length: 48}, (_, i) => { const p = {x: at.x+radius*Math.cos(i*Math.PI/24), y: at.y+radius*Math.sin(i*Math.PI/24)}; return {...p, h: level(p)}; })});
+    // Beside the land the ring keeps the height of its middle.
+    const radius = painting ? group.size.radius : objects.radius, middle = level(at);
+    setMarks({plants: painting, ring: Array.from({length: 48}, (_, i) => { const p = {x: at.x+radius*Math.cos(i*Math.PI/24), y: at.y+radius*Math.sin(i*Math.PI/24)}; return {...p, h: space.level?.(p) ?? middle}; })});
     return at;
   };
   /** Where a dragged object goes. The pointer keeps hold of the same point of it, also uphill. */

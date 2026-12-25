@@ -62,12 +62,15 @@ export interface Placement extends GroundPoint {
 
 interface Soil {meadow:number;forest:number;slope:number;rock?:number}
 
+/** Whether a strip beside the road is ground to stand on, and no wall, water or glow. Pure. */
+export const solid=({name,surface}:Pick<Ground["verges"][number],"name"|"surface">)=>!!surface || /^(pavement|coping|service)_/.test(name);
+
 /** Include the actual kerbs, runoffs and walks when seating street furniture.
  * The terrain continues outside these bands and the bed is never a plot. Bridges, tunnels and painted ground are no place to stand.
  * painted: the author may put things on painted ground. Pure. */
 export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges">>,painted=false) {
   const land=sampleFaces(mesh);
-  const strips=mesh.verges?.filter(m=>!/^(pit_\d+_)?(bridge|tunnel|painted)_/.test(m.name) || painted && m.name.startsWith("painted_")).filter(m=> (m.surface || /^(pavement|coping|service)_/.test(m.name)))
+  const strips=mesh.verges?.filter(m=>!/^(pit_\d+_)?(bridge|tunnel|painted)_/.test(m.name) || painted && m.name.startsWith("painted_")).filter(solid)
     .flatMap(m=>m.parts);
   if (!strips?.length) return land;
   const positions=new Float32Array(strips.reduce((n,p)=>n+p.position.length,0));

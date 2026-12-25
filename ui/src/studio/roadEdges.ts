@@ -2,7 +2,7 @@ import {areaField} from "./brush/area";
 import {bareCourse, designCourse} from "./designCourse";
 import {edgesOf} from "./pitWays";
 import {edgeOf, setEdge, SHOULDER_WIDTH, type Edge, type EdgeSurface, type Side, type Sides} from "./edges";
-import {dressed, dressOf} from "./dress";
+import {dressed, dressOf, type Dress} from "./dress";
 import type {FastDesign} from "./fastDesign";
 import {clamp, type Vec} from "./curves";
 import type {Layout} from "./layout";
@@ -112,31 +112,55 @@ function stretch(rows: VergeRow[], first: number, count: number, side: number, o
   return result;
 }
 
-/** The entered road edges as flat bands for the plan. Uses the same rows as the terrain and the export. Pure. */
+/** What a design sets for the shoulders alone. Its runoff, kerbs and barriers belong to Design. Without them a lack of room for its runoff
+ * does not count as one for an entered shoulder either. Pure. */
+function shoulderDress(design: FastDesign): Dress {
+  const {shoulder} = dressOf(design).edge ?? {};
+  return {edge: {...shoulder !== undefined && {shoulder}, width: 0}, kerbs: false, sidewalk: false, wall: false, ownWall: false, barrier: false, room: 0, deep: 0};
+}
+
+/** The road edges as flat bands for the plan: the entered ones, and the shoulders that a design lays along all other sections. Uses the same
+ * rows as the terrain and the export. Pure. */
 export function edgeStrips(surface: RoadGuide, design?: FastDesign): EdgeStrip[] {
-  if (!surface.parts.some(part => part.edges)) return [];
+  const world = edgeWorld(design);
+  if (!world && !surface.parts.some(part => part.edges)) return [];
   // The tunnels do not move the edges and take the longest to place.
   const {driving, site, groundField, deckField, tubeField} = edgeSite(surface, design && {...design, hidden: [...design.hidden ?? [], "tunnels"]});
   const paint = surface.paint?.length ? areaField(surface.paint) : undefined;
   const gone = surface.cleared?.length ? areaField(surface.cleared) : undefined;
   const {rows} = vergePlan(site, driving.points, groundField, [], {beside: driving.beside, bridge: driving.bridge, tunnel: driving.tunnel, deck: deckField, tube: tubeField,
-    painted: paint && ((x, z) => paint(x, z).d < 0), cleared: gone && ((x, z) => gone(x, z).d < 0)});
+    painted: paint && ((x, z) => paint(x, z).d < 0), cleared: gone && ((x, z) => gone(x, z).d < 0), ...world && {auto: true, dress: shoulderDress(design!)}});
   const point = (d: (r: VergeRow) => number) => (r: VergeRow): EdgePoint => {
     const {x, z, h} = atRow(r, d(r));
     return {x, y: z, h};
   };
-  const strips: EdgeStrip[] = [];
+  const outer = point(r => r.rim), drawn = new Set<VergeRow>(), strips: EdgeStrip[] = [], automatic: (() => void)[] = [];
+  const lay = (section: number, side: Side, mine: VergeRow[], edge?: Edge, tunnel = false) =>
+    strips.push({section, side, surface: edge?.surface, shoulderSurface: edge?.shoulderSurface, barrier: !!edge?.barrier && !tunnel, inner: mine.map(point(() => 0)),
+      shoulder: mine.map(point(r => r.shoulder)), outer: mine.map(outer), kerb: edge?.kerb ? runs(mine, point(() => .4), r => r.kerb) : [],
+      // Nobody asked for the width of an automatic one. Beside the pit lane it simply narrows.
+      tight: edge ? runs(mine, outer, r => r.tight) : []});
   let first = 0;
   surface.parts.forEach(({rows: own, edges, tunnel}, section) => {
     for (const side of ["left", "right"] as const) {
-      const edge = edges?.[side];
-      if (!edge) continue;
-      const mine = stretch(rows, first, own.length, side === "right" ? 1 : 0, driving.open, paves(edge));
-      const outer = point(r => r.rim);
-      strips.push({section, side, surface: edge.surface, shoulderSurface: edge.shoulderSurface, barrier: !!edge.barrier && !tunnel, inner: mine.map(point(() => 0)),
-        shoulder: mine.map(point(r => r.shoulder)), outer: mine.map(outer), kerb: edge.kerb ? runs(mine, point(() => .4), r => r.kerb) : [], tight: runs(mine, outer, r => r.tight)});
+      const edge = edges?.[side], from = first, at = side === "right" ? 1 : 0;
+      if (edge) {
+        const mine = stretch(rows, from, own.length, at, driving.open, paves(edge));
+        mine.forEach(r => drawn.add(r));
+        lay(section, side, mine, edge, tunnel);
+      } else if (world) automatic.push(() => {
+        const mine = stretch(rows, from, own.length, at, driving.open, false);
+        // The end of an entered shoulder beside this section is drawn already, and where there is no shoulder there is nothing to pull.
+        const spare = (a: VergeRow, b: VergeRow) => drawn.has(a) && drawn.has(b) || a.shoulder < .001 && b.shoulder < .001;
+        while (mine.length > 1 && spare(mine[0], mine[1])) mine.shift();
+        while (mine.length > 1 && spare(mine.at(-1)!, mine.at(-2)!)) mine.pop();
+        if (mine.length > 1) lay(section, side, mine);
+      });
     }
     first += own.length-1;
   });
+  // A lap has its first and last row at the same place.
+  if (!driving.open) for (const [a, b] of [[0, rows.length-2], [1, rows.length-1]]) if (drawn.has(rows[a]) || drawn.has(rows[b])) drawn.add(rows[a]).add(rows[b]);
+  automatic.forEach(add => add());
   return strips;
 }

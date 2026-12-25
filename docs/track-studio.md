@@ -247,7 +247,7 @@ The layout tools carry the values with their stretch of road, and Reverse swaps 
   to the road: it has its width on the whole of its section and runs out at 1:3 beside the neighbours. Between two entered ones the wider
   holds. For the runoff and everything automatic the narrower strip applies at a joint, so a wider one grows at 1:3 inside its own
   section. Terrain, plan and export all use these rows.
-- `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands (in Layout only the shoulder; painted runoff, kerbs, barriers and objects show in Design) and marks in
+- `roadEdges.ts` finds the road and pit outline for both the terrain and the plan. `EdgeBands.tsx` draws the plan bands (in Layout only the shoulder, that of a design looking and pulling like an entered one; painted runoff, kerbs, barriers and objects show in Design) and marks in
   red where the entered width does not fit. That is not the taper, but a lack of room beside another leg or inside a bend.
 - The automatic shoulder is asphalt, 1.8 m wide in a design and none elsewhere. Choosing a surface for it lays one of 1.8 m. An entered surface starts behind the shoulder, or behind the kerb
   where that is wider. It uses the design's own ground where that suits the

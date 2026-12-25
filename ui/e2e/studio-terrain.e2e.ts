@@ -45,6 +45,32 @@ for(const world of ["alien","desert","ice","jungle","lava","ocean"] as const) {
   });
 }
 
+test("the ring of a brush lies on the shoulders as it does on the road and the land",async ({page})=>{
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  const plan:Layout=add({...blank(),name:"Ring",fastDesign:{world:"touge",seed:1,density:0,roadside:true,
+    generated:{...worldDefaults("touge"),width:250,relief:200}}},[{x:0,y:0},{x:60,y:0}]);
+  // High above zero, where a point without ground would fall to.
+  plan.levels=[{node:plan.nodes[0].id,t:0,h:20}];
+  plan.nodes[0].edges={left:{shoulder:2},right:{shoulder:2}};
+  await page.getByTestId("studio-file").setInputFiles({name:"ring.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Layout name")).toHaveValue("Ring");
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-terrain","ready",{timeout:20000});
+  await button(page,"Delete brush").click();
+  const size=page.getByLabel("Delete brush size",{exact:true}),ring=page.getByTestId("studio-delete-ring").filter({visible:true});
+  // As wide as the road and both shoulders.
+  await size.fill("20");
+  await size.press("Enter");
+  const box=(await page.getByTestId("studio-preview").locator("canvas").boundingBox())!;
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2+16);
+  await expect(ring).toHaveCount(1);
+  const points=(await ring.getAttribute("points"))!.trim().split(/\s+/).map(p=>p.split(",").map(Number));
+  const steps=points.map(([x,y],i)=>{ const [u,v]=points.at(i-1)!; return Math.hypot(x-u,y-v); }).sort((a,b)=>a-b);
+  // Even seen from the side, neighbouring points of a circle of 48 lie about equally far apart.
+  expect(steps.at(-1)!/steps[24]).toBeLessThan(3);
+});
+
 test.describe("with motion",()=>{
   test.use({contextOptions:{reducedMotion:"no-preference"}});
   test("the land forms out of a net, gives way to the finished ground and starts over on the next visit",async ({page})=>{
