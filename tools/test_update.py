@@ -491,7 +491,8 @@ def trial_next(github, tmp, port):
         expect(error is None, f"the update installs {error or ''}")
         app.running(second)
         app.complete()
-        expect(github.total()-before == size, f"only what changed was loaded: {(github.total()-before)/1e6:.1f} MB")
+        more = github.total()-before-size           # (the list itself, once for the question and once for the update)
+        expect(0 <= more < 2_000_000, f"only what changed was loaded: {(github.total()-before)/1e6:.1f} of {size/1e6:.1f} MB and the list")
         app.check(second, tabs=1)
     finally:
         github.rate = None
