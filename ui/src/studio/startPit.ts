@@ -591,6 +591,16 @@ export function dropVia(plan: Layout, shape: PitShape, part: PitPart): Layout {
   return index === undefined ? plan : editWay(plan, shape, name, way => remove(way, +index+2));
 }
 
+/** Take a piece out of the way. Between two points the next piece closes the gap. The outermost piece goes with its end, which steps back to the
+ * point before it and is loose there. Pure. */
+export function dropPiece(plan: Layout, shape: PitShape, name: PitEnd, piece: number): Layout {
+  const access = pitOf(plan)![name], {via = [], curves, structures, decks} = access, entry = name === "entry";
+  if (piece !== (entry ? 0 : via.length)) return dropVia(plan, shape, `${name}/${entry ? piece-1 : piece}`);
+  if (!via.length) return access.on || access.at ? withEnd(plan, name, {}) : plan;
+  const rest = <T,>(list: T[]) => entry ? list.slice(1) : list.slice(0, -1), left = rest(via);
+  return withEnd(plan, name, {at: via.at(entry ? 0 : -1)!, ...left.length && {via: left}, ...curves && {curves: rest(curves)}, ...structures && {structures: rest(structures)}, ...decks && {decks: rest(decks)}});
+}
+
 /** The piece of a way at a place and how far along it that is. Pure. */
 export function onWay(shape: PitShape, name: PitEnd, piece: number, p: Vec) {
   return nearest(trace(shape.plans[name]).sections[piece+1], p);

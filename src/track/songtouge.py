@@ -118,8 +118,8 @@ def drain():
 
 
 @lru_cache(maxsize=8)
-def _road(panels):
-    return mountain.road(panels, centre=(YELLOW, (16., 16.)), shade=SHADE)
+def _road(panels, lines=True):
+    return mountain.road(panels, centre=(YELLOW, (16., 16.)), shade=SHADE, lines=lines)
 
 
 @songcache.stored

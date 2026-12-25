@@ -278,6 +278,24 @@ class PlayAtAnHourTest(unittest.TestCase):
             self.assertEqual(self.started(music_traffic=True), (200, True))
             self.assertFalse(self.ini().has_option("RACE", "__CM_CUSTOM_MODE"))
 
+    def test_a_drawn_track_with_lanes_runs_traffic_without_any_music(self):
+        (self.track/server.mytracks.FILE).write_text(json.dumps(dict(studio=True, title="Ridge", kind="route", lanes=2)))
+        lanes = [dict(id=i, name=f"Lane {i} ({i})", role=1, loop=False, points=[[x, 0, z] for z in (0, -500, -1000)])
+                 for i, x in enumerate((-2, 2), 1)]
+        plan = self.track/"data/traffic.json"
+        self.assertEqual(self.started(music_traffic=True), (409, False))
+        plan.write_text(json.dumps(dict(lanes=lanes, intersections=[], areas=[], songDivider=1)))
+        with mock.patch.object(server.multiplayer, "watch"):
+            self.assertEqual(self.started(music_traffic=True, music_oncoming=True), (200, True))
+            self.assertEqual(self.ini()["RACE"].get("__CM_CUSTOM_MODE"), "map2lap-traffic")
+            self.assertEqual(self.ini().getint("MAP2LAP_TRAFFIC", "DESPAWN_M"), 1000)
+            self.assertFalse(self.ini().has_section("MAP2LAP_AUDIO"))
+            session = json.loads(plan.with_name(self.ini()["MAP2LAP_TRAFFIC"]["PLAN"]).read_bytes())
+            self.assertEqual([lane["points"][0][2] for lane in session["lanes"]], [-1000, 0])
+            server.multiplayer.restore(self.race)
+            self.assertEqual(self.started(), (200, True))
+            self.assertFalse(self.ini().has_option("RACE", "__CM_CUSTOM_MODE"))
+
     def test_music_oncoming_only_reverses_the_left_lane_for_this_practice(self):
         (self.track/server.musictrack.MARKER).write_text('{"song_id":"test"}')
         source = self.track/"data/traffic.json"

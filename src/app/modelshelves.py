@@ -55,8 +55,8 @@ _NAMES = {
         touge_lantern touge_pole""",
     # Start gates, pits and stands.
     "race": """alien alpine_gate alpine_grandstand alpine_pitlane alpine_pitstand alpine_pitwall amalfi_grandstand
-        amalfi_timing beco_gantry beco_pier grandprix_bleachers grandprix_gate_finish grandprix_gate_start
-        grandprix_grandstand grandprix_marshal grandprix_pitlane grandprix_pitstand grandprix_pitwall grandstand
+        amalfi_timing beco_gantry beco_grandstand beco_pier grandprix_bleachers grandprix_gate_finish
+        grandprix_gate_start grandprix_grandstand grandprix_marshal grandprix_pitlane grandprix_pitstand grandprix_pitwall grandstand
         halong_grandstand halong_timing medina_grandstand medina_racegate norway_gate_finish norway_gate_start
         norway_grandstand norway_pitlane norway_pitstand norway_pitwall pitlane pitwall redwood_gate_finish
         redwood_gate_start redwood_grandstand redwood_pitlane redwood_pitstand redwood_pitwall touge_gatepost touge_gatespan

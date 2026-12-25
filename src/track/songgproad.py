@@ -27,8 +27,8 @@ CONCRETE = (128., 126., 121.)
 
 
 @lru_cache(maxsize=8)
-def surface(kind, panels):
-    """One repeat of the deck, panels lanes wide: colour and DirectX normal map as bytes arrays. Pure.
+def surface(kind, panels, lines=True):
+    """One repeat of the deck, panels lanes wide: colour and DirectX normal map as bytes arrays. A race track has no lines anyway. Pure.
 
     kind: of NAMES. JOINT carries the seam across the road where one day's paving ended."""
     scale = min(128, 4096//int(panels*LANE))

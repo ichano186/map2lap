@@ -2,7 +2,7 @@ import {expect, test} from "bun:test";
 import type {SongDesign} from "../designCatalog";
 import {setEdge, type Edge, type Sides} from "./edges";
 import {trackScene} from "./export/scene";
-import {DEFAULT_DESIGN, type DesignLayer, type FastDesign} from "./fastDesign";
+import {DEFAULT_DESIGN, EDGE_LAYERS, type DesignLayer, type FastDesign} from "./fastDesign";
 import {add, blank, patch, trace, type Layout} from "./layout";
 import {DEFAULT_TERRAIN, worldDefaults} from "./landscape";
 import {profile} from "./profile";
@@ -177,7 +177,7 @@ test("in a design one section can differ from the automatic edges around it", ()
 });
 
 test("hiding the road edges of a design leaves the entered ones", () => {
-  const {names, rows} = build(edged({surface: "gravel", width: 9}), designed("alpine", ["edges"]));
+  const {names, rows} = build(edged({surface: "gravel", width: 9}), designed("alpine", [...EDGE_LAYERS]));
   expect(names.filter(n => !n.startsWith("retaining"))).toEqual(["gravel_left"]);
   expect(rows(0).filter(r => r.s <= 200).every(r => r.outer === 0)).toBe(true);
 });
@@ -193,8 +193,10 @@ test("City and Space widen their deck by an entered surface without a hole", () 
 
 test("without a barrier the walls of City, Rio and Morocco open up", () => {
   for (const world of ["city", "favelas", "morocco"] as const) {
-    const row = build(edged({barrier: false}), designed(world)).rows(0).find(r => r.s >= 300)!;
-    expect(row.outer).toBe(row.rim);
+    const {rows, names} = build(edged({barrier: false}), designed(world)), row = rows(0).find(r => r.s >= 300)!;
+    // The sidewalk is no barrier and stays.
+    if (world === "city") expect(row.outer).toBe(row.rim);
+    else expect([names.includes("pavement_left"), row.outer > row.rim]).toEqual([true, true]);
   }
 });
 

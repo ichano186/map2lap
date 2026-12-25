@@ -28,7 +28,7 @@ WORLDS["streets"] = "Track"
 # can cover windows, roofs or decking in dozens of different buildings.
 # The City kits have one node per building.
 PAINTED = {"shophouses", "tenements", "towers", "overhead", "halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk", "touge", "grandprix", "grandprix_pitwall", "grandprix_pitstand"}
-SINGLE = {**{name+"_grandstand": "grandstand" for name in ("medina", "amalfi", "halong", "norway", "redwood", "touge")},
+SINGLE = {**{name+"_grandstand": "grandstand" for name in ("beco", "medina", "amalfi", "halong", "norway", "redwood", "touge")},
           "grandprix_pitlane": "pit lane", "halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
           "halong_buffalostand": "buffalo standing", "norway_pitlane": "pit lane",
           "norway_pitstand": "pit stand", "norway_pitwall": "pit wall",

@@ -74,6 +74,12 @@ def is_circuit(track_dir):
         return False
 
 
+def has_lanes(track_dir):
+    """Whether the installed track directory is a drawing of Track Studio with lanes for traffic."""
+    info = load(track_dir)
+    return bool(isinstance(info, dict) and info.get("studio") and info.get("lanes"))
+
+
 def _from_work(track_dir):
     name = os.path.basename(track_dir)
     try:

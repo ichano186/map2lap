@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import {worldIds,worlds,type SongDesign} from "../designCatalog";
-import {DEFAULT_DESIGN, type DesignLayer} from "./fastDesign";
+import {DEFAULT_DESIGN, EDGE_LAYERS, type DesignLayer} from "./fastDesign";
 import {add,blank,patch,trace,type Layout} from "./layout";
 import {isEarth,worldDefaults} from "./landscape";
 import {profile,setLevel} from "./profile";
@@ -43,7 +43,7 @@ test("the Space rim follows the banked pit shoulder and disappears independently
     expect(Math.hypot(right.position[k+3]-p.x,right.position[k+4]-p.h,right.position[k+5]-p.z)).toBeCloseTo(1.8,2);
     expect(Math.hypot(...[0,1,2].map(j=>right.position[k+3+j]-right.position[k+j]))).toBeCloseTo(.14,3);
   }
-  const off=build("space",plan,["edges"]);
+  const off=build("space",plan,[...EDGE_LAYERS]);
   expect(off.mesh.verges).toHaveLength(0);
   expect(off.mesh.hull).toBeDefined();
   expect(off.sites.points).toEqual(sites.points);
@@ -62,11 +62,11 @@ test("Rio drains start exactly at each banked shoulder, with a raised footway ou
     expect([...shoulder.position.subarray(k,k+3)]).toEqual([p.x,p.h,p.z].map(Math.fround));
     expect(drain.position.subarray(k,k+3)).toEqual(shoulder.position.subarray(k+3,k+6));
     expect(Math.hypot(drain.position[k+1]-p.h,drain.position[k+2]-p.z)).toBeCloseTo(1.8,3);
-    expect(walk.position[k+1]-drain.position[k+4]).toBeCloseTo(.21,3);
+    expect(walk.position[k+1]-drain.position[k+4]).toBeCloseTo(.15,3);
   }
   const at=terrainSampler(mesh),edge=sites.points[2*guide.findIndex(r=>r.x===440)];
   expect(at(440,edge.z-1)).toBeCloseTo(edge.h+Math.tan(2*Math.PI/180),2);
-  expect(at(440,edge.z-3)).toBeCloseTo(edge.h+.21+2.16*Math.sin(2*Math.PI/180),2);
+  expect(at(440,edge.z-3)).toBeCloseTo(edge.h+.15+2.16*Math.sin(2*Math.PI/180),2);
   expect(at(440,0)).toBeNull();
 });
 
@@ -101,7 +101,7 @@ test("race kerbs on the inside and exit are bevelled, separate from gravel, and 
     expect(mesh.verges.some(m=>m.surface==="gravel" && m.name.endsWith(side))).toBe(true);
   }
   expect(mesh.verges.filter(m=>m.surface).every(m=>m.parts.every(upward))).toBe(true);
-  expect(build("desert",loop,["edges"]).mesh.verges).toHaveLength(0);
+  expect(build("desert",loop,[...EDGE_LAYERS]).mesh.verges).toHaveLength(0);
 });
 
 test("neighbouring switchbacks share their available space without covering the other lane",()=>{

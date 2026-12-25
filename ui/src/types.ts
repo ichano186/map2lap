@@ -60,6 +60,7 @@ export interface Track extends Partial<BuildOptions> {
   build_files: boolean;
   edited?: boolean;             // saved in the Editor: never built again in its place, never old
   studio?: boolean;
+  lanes?: number;               // drawn in Track Studio with so many lanes for traffic
   kunos?: {folder: string; layout: string};   // an imported Kunos layout (app/kunosimport): no map data of ours
   saved?: number | null;        // the Editor's last Save, seconds
   outdated: boolean;

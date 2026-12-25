@@ -51,8 +51,8 @@ def _bitumen(shape, scale, kind, rng):
     return colour, .0015*tar[..., 0]-.003*fill+.0008*dust, normal
 
 
-def surface(kind, panels, pitch):
-    """One TILE of road across all lanes of the atlas: colour and DirectX normal arrays. Pure."""
+def surface(kind, panels, pitch, lines=True):
+    """One TILE of road across all lanes of the atlas: colour and DirectX normal arrays. lines: with its paint. Pure."""
     rng = np.random.default_rng(4063+kind)
     shape, scale = songhalongroad._grid(panels, pitch)
     if kind == BASALT:
@@ -67,7 +67,7 @@ def surface(kind, panels, pitch):
     flakes = np.clip(.82+.28*songasfalto._noise(shape, 5., rng)+.22*songasfalto._noise(shape, 26., rng)-.18*tyres[None, :], 0., .96)
     # Paint wears off the domed stones first.
     flakes = flakes*(.62 if kind == BASALT else 1.)
-    for mask in songhalongroad._paint(shape, scale, panels, pitch):
+    for mask in songhalongroad._paint(shape, scale, panels, pitch) if lines else ():
         colour += (mask*flakes)[..., None]*(np.array(WHITE, "f")-colour)
     v, u = np.gradient(relief, 1./scale[0], 1./scale[1])
     normal = normal-127.5*np.stack((u, v, 0.*u), axis=-1)

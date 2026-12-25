@@ -4,6 +4,7 @@ from base64 import b64encode
 from functools import lru_cache
 import hashlib
 import io
+from itertools import groupby
 import json
 import os
 from pathlib import Path
@@ -17,6 +18,8 @@ from PIL import Image
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "engine")]
 _opened = set()
+# Memory of one worker process of the export. The largest was measured at 1.96, about 11 for all of them together.
+GB_PER_PROCESS = 2.
 
 
 def _watch(event, args):
@@ -25,12 +28,12 @@ def _watch(event, args):
         _opened.add(os.path.abspath(args[0]))
 
 
-# The modules below read some of their files as they are imported.
-if __name__ == "__main__" and "--record" in sys.argv:
+# The modules below read some of their files as they are imported. A worker process has the same arguments (bake).
+if __name__ in ("__main__", "__mp_main__") and "--record" in sys.argv:
     sys.addaudithook(_watch)
 from app import songobjects, studiodesign
 from scenery import treefx
-from track import songdesign
+from track import parallel, songdesign
 import studio_fixtures
 
 
@@ -308,16 +311,48 @@ def _webp(image, full):
     return b64encode(encoded.getvalue()).decode("ascii")
 
 
-def road_kit(sheets, full):
-    """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
-    from track import songalpine, songalpinepaving, songasfalto, songamalfiroad, songcassette, songgproad, songhalongroad, songnorwayroad, songredwoodroad, songtouge
+def _lines(centre, yellow, edge="solid"):
+    """The lines of a road as Track Studio draws them (RoadLines in ui/src/studio/roadLook.ts). Pure."""
+    return dict(edge=edge, centre=centre, edgeColour="white", centreColour="yellow" if yellow else "white")
 
-    def store(name, raw, edges=()):
+
+# As each road's own picture has them. Favelas has no edge line, its asphalt breaks off at the gutter.
+ROAD_LINES = dict(alpine=_lines("dashed", False), touge=_lines("dashed", True), favelas=_lines("double", True, "none"),
+                  halong=_lines("dashed", True), amalfi=_lines("dashed", False), norway=_lines("solid", True),
+                  redwood=_lines("double", True), grandprix=_lines("dashed", False))
+
+
+def _road_source(family):
+    """The paint of a road: its surface(kind, lines) as colour and normal picture, the names of its other kinds and the metres of one repeat."""
+    from track import songalpine, songasfalto, songamalfiroad, songcassette, songgproad, songhalongroad, songnorwayroad, songredwoodroad, songtouge
+    parks = {"norway": songnorwayroad, "redwood": songredwoodroad, "grandprix": songgproad}
+    if family in parks:
+        source = parks[family]
+        return lambda kind, lines: source.surface(kind, 2, lines=lines), source.NAMES[1:], source.LENGTH
+    if family in ("favelas", "halong", "amalfi"):
+        source = {"favelas": songasfalto, "halong": songhalongroad, "amalfi": songamalfiroad}[family]
+        metres = songasfalto.TILE if family == "favelas" else songhalongroad.TILE
+        return lambda kind, lines: source.surface(kind, 2, 4., lines=lines), source.NAMES[1:], metres
+    return {"alpine": lambda kind, lines: songalpine.road(2, lines=lines), "touge": lambda kind, lines: songtouge._road(2, lines=lines),
+            "cassette": lambda kind, lines: (songcassette.road(2), None)}[family], (), 16.
+
+
+ROADS = (*ROAD_LINES, "cassette")
+
+
+def _road(family, sheets, full):
+    """Bake the two-lane atlas of one road and the pictures that go with it. Studio stretches the pair across the edited width.
+
+    For another number of lanes each road has the same asphalt without lines ("bare"), on which Studio draws them in the colours and
+    dashes given here. Neon lines are light in the picture itself, so that road has one picture per number ("counts")."""
+    from track import songcassette, songgproad, songnorwayroad, songredwoodroad
+
+    def store(name, raw, edges=(), lanes=2):
         tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
         if edges:
             # Song edge lines are separate ribbons on variable lane counts. Studio's two outer
             # edges stay at u=0 and u=1, so a 12 cm line can live on the atlas without z fighting.
-            width = max(1, round(tile.width*.12/8))
+            width = max(1, round(tile.width*.12/(4*lanes)))
             for x, colour in zip((width, tile.width-2*width), edges):
                 tile.paste(colour, (x, 0, x+width, tile.height))
         if not full:
@@ -325,47 +360,58 @@ def road_kit(sheets, full):
         sheets[name] = _webp(tile, full)
         return name
 
-    # Each apron repeat covers four garage bays. Preserve that scale independently of the lane count.
+    surface, others, metres = _road_source(family)
+
+    def tile(name, kind, edges=(), lines=True, bare=""):
+        colour, normal = surface(kind, lines)
+        made = dict(texture=store(name+bare, colour, edges), metres=metres)
+        if full and normal is not None:
+            made["normal"] = store(name+bare+"_nm", normal)
+        return made
+
+    neon = [(200, 61, 235), (46, 194, 238)]
+    emissive = family == "cassette"
+    # Rio has worn centre paint and a broken edge that meets the gutter.
+    edges = neon if emissive else () if family == "favelas" else [(218, 215, 200)]*2
+    road = dict(tile(family+"_road", 0, edges), emissive=emissive)
+    if emissive:
+        road["counts"] = {lanes: store(f"cassette_road_{lanes}", songcassette.road(lanes), neon, lanes) for lanes in (1, 3, 4, 5, 6)}
+        return road
+    parks = {"norway": songnorwayroad, "redwood": songredwoodroad, "grandprix": songgproad}
+    if family in parks:
+        for suffix, image in zip(("", "_nm"), parks[family].pit_floor(), strict=True):
+            if full or not suffix:
+                store(family+"_pit"+suffix, image)
+        road["pit"] = family+"_pit"
+    if others:
+        road["variants"] = [tile(name, kind, edges) for kind, name in enumerate(others, 1)]
+    road["bare"] = dict(tile(family+"_road", 0, lines=False, bare="_bare"), lines=ROAD_LINES[family])
+    if others:
+        # A variant keeps the name of its material, which the grass and rain shaders know.
+        road["bare"]["variants"] = [dict(name=name, **tile(name, kind, lines=False, bare="_bare")) for kind, name in enumerate(others, 1)]
+    return road
+
+
+def _pit(sheets, full):
+    """The paving of the pits that most designs share. Each apron repeat covers four garage bays. Preserve that scale independently of the lane count."""
+    from track import songalpinepaving
     colour, normal = songalpinepaving.floor()
     for name, image in (("pit", colour), ("pit_nm", normal)):
         if full or name == "pit":
             tile = Image.open(io.BytesIO(image))
             tile.thumbnail((1024, 2048) if full else (256, 512), Image.Resampling.LANCZOS)
             sheets[name] = _webp(tile, full)
-    park_roads = {"norway": songnorwayroad, "redwood": songredwoodroad, "grandprix": songgproad}
-    for family, source in park_roads.items():
-        for suffix, image in zip(("", "_nm"), source.pit_floor(), strict=True):
-            if full or not suffix:
-                store(family+"_pit"+suffix, image)
-    daylight = [(218, 215, 200)]*2
-    result = {}
-    for name, (colour, normal), metres in (
-            ("alpine", songalpine.road(2), 16.),
-            ("touge", songtouge._road(2), 16.),
-            ("favelas", songasfalto.surface(0, 2, 4.), songasfalto.TILE),
-            ("halong", songhalongroad.surface(songhalongroad.ASPHALT, 2, 4.), songhalongroad.TILE),
-            ("amalfi", songamalfiroad.surface(songamalfiroad.ASPHALT, 2, 4.), songhalongroad.TILE),
-            *((name, source.surface(source.PLAIN, 2), source.LENGTH) for name, source in park_roads.items()),
-            ("cassette", (songcassette.road(2), None), 16.)):
-        emissive = name == "cassette"
-        # Rio has worn centre paint and a broken edge that meets the gutter.
-        edges = [(200, 61, 235), (46, 194, 238)] if emissive else () if name == "favelas" else daylight
-        tile = dict(texture=store(name+"_road", colour, edges), metres=metres, emissive=emissive)
-        if full and normal is not None:
-            tile["normal"] = store(name+"_road_nm", normal)
-        result[name] = tile
-    for family in park_roads:
-        result[family]["pit"] = family+"_pit"
-    for family, source in studiodesign.road_variants().items():
-        variants = []
-        for kind, name in enumerate(source.NAMES[1:], 1):
-            colour, normal = source.surface(kind, 2) if family in park_roads else source.surface(kind, 2, 4.)
-            tile = dict(texture=store(name, colour, () if family == "favelas" else daylight), metres=result[family]["metres"])
-            if full:
-                tile["normal"] = store(name+"_nm", normal)
-            variants.append(tile)
-        result[family]["variants"] = variants
-    return {key: dict(result[w["road"]["material"]], wet=w["road"]["wet"]) for key, w in songdesign.WORLDS.items()}
+
+
+def _by_world(roads):
+    """The road of every design. roads: of _road, by family. Pure."""
+    return {key: dict(roads[w["road"]["material"]], wet=w["road"]["wet"]) for key, w in songdesign.WORLDS.items()}
+
+
+def road_kit(sheets, full):
+    """Every road of the designs with its pictures."""
+    _pit(sheets, full)
+    return _by_world({family: _road(family, sheets, full) for family in ROADS})
 
 
 def surface_kit(sheets, full, grounds):
@@ -508,13 +554,54 @@ def panoramas(sheets, full):
         sheets["alpine_sky"] = _webp(sky, full)
 
 
-def inputs():
+def _job(kind, part):
+    """One share of the export for a worker process: what it made, its sheets, and the files and modules it used."""
+    sheets = {}
+    make = {"models": lambda: {key: _export_model(key, sheets) for key in part}, "ground": lambda: ground_kit(sheets, True, [part]),
+            "road": lambda: _road(part, sheets, True), "pit": lambda: _pit(sheets, True), "shells": lambda: shell_kit(sheets, True),
+            "verges": lambda: verge_kit(sheets, True), "panoramas": lambda: panoramas(sheets, True)}
+    return make[kind](), sheets, _opened, _code()
+
+
+def bake(keys):
+    """The whole export, on as many cores as the free memory allows. The parts are put together in a fixed order, so the number of processes
+    changes nothing. Returns it with the files and modules that the workers used."""
+    # The modules of one kit share its meshes and sheets, which a process reads once.
+    kits = [list(group) for _, group in groupby(sorted(set(keys)), lambda key: re.split("[:#]", key)[0])]
+    grounds = songdesign.texture_order(songdesign.WORLDS)
+    # The long ones go first, so that none of them is left at the end.
+    jobs = [*(("road", family) for family in ROADS), *(("ground", world) for world in grounds), ("verges", None), ("pit", None), ("shells", None),
+            ("panoramas", None), *(("models", kit) for kit in kits)]
+    with parallel.pool(parallel.workers(len(jobs), GB_PER_PROCESS)) as pool:
+        made = list(zip(jobs, [f.result() for f in [pool.submit(_job, *job) for job in jobs]]))
+    sheets, opened, code = {}, set(), set()
+    part = lambda wanted: [(name, value) for (kind, name), (value, *_) in made if kind == wanted]
+    for _, (_, own, files, modules) in made:
+        for name, sheet in own.items():
+            # Two parts may need the same picture. It has to be the same one.
+            if sheets.setdefault(name, sheet) != sheet:
+                raise ValueError(f"Two different pictures are named {name}")
+        opened |= files
+        code |= modules
+    ground = {world: tile for _, value in part("ground") for world, tile in value.items()}
+    result = dict(models={key: model for _, value in part("models") for key, model in value.items()}, sheets=sheets,
+                  shells=part("shells")[0][1], ground=ground, roads=_by_world(dict(part("road"))), surfaces=surface_kit(sheets, True, ground))
+    return result, opened, code
+
+
+def _code():
+    """The files of all modules that this process has loaded."""
+    return {os.path.abspath(m.__file__) for m in list(sys.modules.values()) if getattr(m, "__file__", None)}
+
+
+def inputs(opened=frozenset(), code=frozenset()):
     """What the export was made from: the hash of each source and asset, and the names beside the assets, where a new file can be a
-    new choice. ui/tools/studioWorker.ts exports again once one of them differs. The two libraries stand for the environment."""
-    code = {os.path.abspath(m.__file__) for m in list(sys.modules.values()) if getattr(m, "__file__", None)}
+    new choice. ui/tools/studioWorker.ts exports again once one of them differs. The two libraries stand for the environment.
+    opened, code: what worker processes used."""
+    code = code | _code()
     skip = [str(ROOT / name) + os.sep for name in (".venv", "cache", "out")]
     own = lambda path: path.startswith(str(ROOT) + os.sep) and not path.startswith(tuple(skip)) and "__pycache__" not in path
-    assets = {p for p in _opened if own(p) and not p.endswith((".py", ".pyc")) and os.path.isfile(p)}
+    assets = {p for p in _opened | opened if own(p) and not p.endswith((".py", ".pyc")) and os.path.isfile(p)}
     files = assets | {p for p in code if own(p)} | {np.version.__file__, sys.modules["PIL._version"].__file__}
     folders = {os.path.dirname(p) for p in assets}
     digest = lambda path: hashlib.sha256(Path(path).read_bytes()).hexdigest()
@@ -557,20 +644,23 @@ def main():
         return
     if not args.models:
         parser.error("Choose at least one model or --catalogue")
-    result = (export_pack if args.export else pack)(args.models)
-    result["shells"] = shell_kit(result["sheets"], args.export)
-    result["ground"] = ground_kit(result["sheets"], args.export)
-    result["roads"] = road_kit(result["sheets"], args.export)
-    result["surfaces"] = surface_kit(result["sheets"], args.export, result["ground"])
-    verge_kit(result["sheets"], args.export)
-    panoramas(result["sheets"], args.export)
+    used = ()
     if args.export:
         from app import studioinstall, version
+        result, *used = bake(args.models)
         result.update(files=studioinstall.static_files(), effects=studiodesign.bundle(), version=version.VERSION,
                       trackVersion=version.TRACK_VERSION)
+    else:
+        result = pack(args.models)
+        result["shells"] = shell_kit(result["sheets"], False)
+        result["ground"] = ground_kit(result["sheets"], False)
+        result["roads"] = road_kit(result["sheets"], False)
+        result["surfaces"] = surface_kit(result["sheets"], False, result["ground"])
+        verge_kit(result["sheets"], False)
+        panoramas(result["sheets"], False)
     print(json.dumps(result, separators=(",", ":")))
     if args.record:
-        args.record.write_text(json.dumps(inputs()), encoding="utf-8")
+        args.record.write_text(json.dumps(inputs(*used)), encoding="utf-8")
 
 
 if __name__ == "__main__":

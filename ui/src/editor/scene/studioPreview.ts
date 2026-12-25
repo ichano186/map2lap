@@ -9,8 +9,8 @@ import type {GroundStroke} from "../../studio/ground/strokes";
 import type {Relief} from "../../studio/sculpt/relief";
 import type {SculptStroke} from "../../studio/sculpt/sculpt";
 import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, rowWidth, STRIPS} from "../../studio/pavement";
-import {isLap} from "../../studio/layout";
-import type {RoadLook} from "../../studio/roadLook";
+import {isLap, mostLanes, type MostLanes} from "../../studio/layout";
+import {lineStrips, type RoadLook} from "../../studio/roadLook";
 import {DECK} from "../../studio/bridges";
 import {tickStep, type Camera} from "../../studio/drawing";
 import type {TerrainOptions} from "../../studio/landscape";
@@ -129,7 +129,7 @@ function paintCourse(geometry:THREE.BufferGeometry, surface:Ribbon, selected:num
 
 /** Plan metres become XZ. Adjacent sections duplicate the seam so selection has a clean end. Pure. */
 export function courseGeometry(surface:Ribbon, selected:number, paint?:HeightPaint) {
-  const {position,normal,uv,indices,ends,stations}=roadMesh(surface,EXTRA_PREVIEW_ROWS);
+  const {position,normal,uv,indices,ends,stations,split}=roadMesh(surface,EXTRA_PREVIEW_ROWS);
   const geometry=new THREE.BufferGeometry();
   geometry.userData.ends=ends;
   geometry.userData.stations=stations;
@@ -143,6 +143,13 @@ export function courseGeometry(surface:Ribbon, selected:number, paint?:HeightPai
     for (let j=0;j<=STRIPS;j++) { metres[k++]=(j/STRIPS-.5)*wide; metres[k++]=stations[row]; }
   }
   geometry.setAttribute("uv1",new THREE.BufferAttribute(metres,2));
+  if (split) {
+    // In lanes from the line between the directions, for the pictures that lie on them.
+    const lanes=new Float32Array(uv.length);
+    for (let row=0,k=0;row<stations.length;row++) for (let j=0;j<=STRIPS;j++) { lanes[k++]=j/STRIPS*split[2*row+1]-split[2*row]; lanes[k++]=stations[row]; }
+    geometry.setAttribute("uv2",new THREE.BufferAttribute(lanes,2));
+    geometry.userData.split=split;
+  }
   geometry.userData.lap=isLap(surface.plan);
   geometry.userData.gone=surface.parts.map(({gap})=>!!gap);
   // The paving of a design counts faces by their row. Collapse those of a gap instead of taking them out.
@@ -159,8 +166,19 @@ export function courseGeometry(surface:Ribbon, selected:number, paint?:HeightPai
   return geometry;
 }
 
+/** The lines between the lanes of the plain road, whose own picture has only the one of two lanes. Pure. */
+function laneLines(course:THREE.BufferGeometry) {
+  const {stations,ends,lap,gone,split}=course.userData as {stations:Float32Array;ends:number[];lap:boolean;gone:boolean[];split?:Float32Array};
+  const geometry=new THREE.BufferGeometry();
+  if (!split) return geometry;
+  const array=(name:string)=>course.getAttribute(name).array as Float32Array;
+  const [strip]=lineStrips({position:array("position"),normal:array("normal"),stations,ends,split},{edge:"none",centre:"dashed",edgeColour:"white",centreColour:"white"},lap,gone);
+  if (strip) geometry.setAttribute("position",new THREE.BufferAttribute(strip.position,3)).setIndex(new THREE.BufferAttribute(strip.indices,1));
+  return geometry;
+}
+
 /** All paint is generated in the browser so switching to 3D also works disconnected. */
-function roadPaint(coloured=false) {
+function roadPaint(coloured=false,middle=true) {
   const tile = document.createElement("canvas");
   tile.width=256;
   tile.height=256;
@@ -171,7 +189,7 @@ function roadPaint(coloured=false) {
   g.fillRect(3,0,7,256);
   g.fillRect(246,0,7,256);
   if (coloured) g.fillStyle="#52656a";
-  g.fillRect(126,0,4,110);
+  if (middle) g.fillRect(126,0,4,110);
   const texture = new THREE.CanvasTexture(tile);
   texture.wrapT = THREE.RepeatWrapping;
   texture.anisotropy = 4;
@@ -284,7 +302,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   let autoFit=true,title="";
   /** The camera on its way to a view that fits, while the land comes into sight. */
   let way:{from:THREE.Vector3;to:THREE.Vector3;turn:THREE.Quaternion;aim:THREE.Quaternion;t:number;last:number}|null=null;
-  const texture = roadPaint(), colours = roadPaint(true);
+  const texture = roadPaint(), colours = roadPaint(true), blank = roadPaint(false,false), blankColours = roadPaint(true,false);
   const net = new THREE.Mesh(new THREE.BufferGeometry(),netMaterial());
   const heightPaint = new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,map:colours,
     polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
@@ -296,8 +314,13 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   const edges = new THREE.LineSegments(new THREE.BufferGeometry(),
     new THREE.LineBasicMaterial({vertexColors:true,transparent:true,opacity:.84}));
   const course = new THREE.Mesh<THREE.BufferGeometry,THREE.Material|THREE.Material[]>(new THREE.BufferGeometry(),asphalt);
+  const seams = new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:.45,depthWrite:false,
+    side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}));
   function roadMaterial() {
-    const land=terrained(),finish=land?.road(course.geometry);
+    const land=terrained(),finish=land?.road(course.geometry),split=!!course.geometry.userData.split;
+    asphalt.map=split ? blank : texture;
+    heightPaint.map=split ? blankColours : colours;
+    seams.visible=course.visible && split && (!finish || !!current?.extrema);
     course.material=current?.extrema ? heightPaint : finish ?? asphalt;
     // The picture of the heights has lines of its own.
     if (land) land.lines.visible=course.visible && !!finish && !current?.extrema;
@@ -338,7 +361,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   const marker = new THREE.Mesh(new THREE.SphereGeometry(1,20,12),new THREE.MeshBasicMaterial({color:0xffb03e}));
   marker.visible=false;
   const layout=new THREE.Group();
-  layout.add(ground,bands,bore,course,gap,edges,shade,marker,net);
+  layout.add(ground,bands,bore,course,seams,gap,edges,shade,marker,net);
   let dark=false,lights=lighting();
   const nightSky=new THREE.Color(0x080f20);
   // The land of an opened track has a scene with its own light. While it is hidden, the drawing stands in this one, like that of any road.
@@ -350,6 +373,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   const lay=()=>{
     stage().add(layout);
     course.visible=!landed;
+    seams.visible&&=course.visible;
     ground.visible=shade.visible=bands.visible=!landed && !(land && !opened);
   };
   lay();
@@ -458,6 +482,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     if (paved?.surface!==surface) {
       course.geometry.dispose();
       course.geometry=pools.geometry=courseGeometry(surface,selected,paint);
+      seams.geometry.dispose();
+      seams.geometry=laneLines(course.geometry);
     } else paintCourse(course.geometry,surface,selected,paint);
     paved=current;
     roadMaterial();
@@ -634,7 +660,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     else land.objects(own.objects,own.gone,own.placed);
   };
   let coat:readonly GroundStroke[]=[];
-  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief,paving?:RoadLook) {
+  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes) {
     if (!settings) {
       if (!land) return;
       removeTerrain();
@@ -663,7 +689,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (!opened) asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=0;
     }
     const before=land.net;
-    land.update(surface,settings,memoryGb,design,around,sculpt,paving);
+    land.update(surface,settings,memoryGb,design,around,sculpt,paving,lanes);
     if (land.net && land.net!==before && current && autoFit) fit(true);
     render();
   }
@@ -691,7 +717,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (!plan && autoFit && current) fit();
       else render();
     },
-    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook)=>terrain(surface,settings,memoryGb,design,undefined,sculpt,paving),
+    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook)=>terrain(surface,settings,memoryGb,design,undefined,sculpt,paving,mostLanes(surface.plan)),
     /** The stroke under the mouse that shapes the land. */
     shaped:()=>land?.shaped() ?? null,
     sculpt(stroke:SculptStroke|null) {
@@ -833,8 +859,9 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       bore.geometry.dispose();
       bore.material.dispose();
       course.geometry.dispose();
-      texture.dispose();
-      colours.dispose();
+      seams.geometry.dispose();
+      seams.material.dispose();
+      for (const map of [texture,colours,blank,blankColours]) map.dispose();
       heightPaint.dispose();
       net.geometry.dispose();
       net.material.dispose();

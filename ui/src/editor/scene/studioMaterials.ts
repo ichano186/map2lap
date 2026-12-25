@@ -5,17 +5,21 @@ import type {RoadTile} from "../../studio/terrainSkin";
 import type {Paint,Part} from "../../studio/model";
 import {surf,windowPass} from "./studioLighting";
 
-/** A scan that lies in metres is a copy, since the ground may show the same one at another size. Copies share their pixels. now: what the material has. */
+/** A scan that lies in metres or on the lanes is a copy, since the ground may show the same one at another size. Copies share their pixels. now: what the material has. */
 function own(now:THREE.Texture|null,scan:THREE.Texture|undefined,tile?:RoadTile) {
   const mine=now?.userData.copy as THREE.Texture|undefined;
-  if (scan && tile?.across && mine===scan) return now;
+  const {across,span}=tile ?? {};
+  const lay=(copy:THREE.Texture)=>{
+    copy.channel=across ? 1 : 2; // In metres from the middle of the road, or in lanes from the line between the directions.
+    copy.repeat.set(1/(across ?? span![1]),1/tile!.metres);
+    copy.offset.set(across ? .5 : span![0]/span![1],0);
+    return copy;
+  };
+  if (scan && (across || span) && mine===scan && now!.channel===(across ? 1 : 2)) return lay(now!);
   if (mine) now!.dispose();
-  if (!scan || !tile?.across) return scan ?? null;
-  const copy=scan.clone();
+  if (!scan || !across && !span) return scan ?? null;
+  const copy=lay(scan.clone());
   copy.userData={copy:scan};
-  copy.channel=1; // In metres, from the middle of the road.
-  copy.repeat.set(1/tile.across,1/tile.metres);
-  copy.offset.set(.5,0);
   copy.needsUpdate=true;
   return copy;
 }
@@ -37,8 +41,10 @@ export function roadFinish(surface:THREE.MeshPhongMaterial,scans:Map<string,THRE
   surface.color.setRGB(...([0,1,2].map(i=>tile?.dye && tile.mean ? (tile.dye.colour[i]/tile.mean[i])**2.2 : 1) as [number,number,number]));
   if (map && tile) {
     map.colorSpace=THREE.SRGBColorSpace;
-    if (!tile.across) map.repeat.y=PAINT_REPEAT/tile.metres;
-    if (normal) normal.repeat.copy(map.repeat);
+    if (!tile.across && !tile.span) {
+      map.repeat.set(1,PAINT_REPEAT/tile.metres);
+      normal?.repeat.copy(map.repeat);
+    }
   }
 }
 

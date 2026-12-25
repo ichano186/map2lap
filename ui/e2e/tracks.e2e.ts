@@ -191,6 +191,24 @@ test("Built shows the source of each track independently of its name, edit statu
   await expect(rows.last()).toContainText("old");
 });
 
+test("a drawn track with lanes offers traffic in Practice, off until it is wanted", async ({page}) => {
+  await page.route("**/api/tracks", async route => {
+    const data = await (await route.fetch()).json();
+    Object.assign(data.tracks.find((t: {name: string}) => t.name === "beta"), {studio: true, edited: true, lanes: 4});
+    await route.fulfill({json: data});
+  });
+  await page.goto("/");
+  await page.getByTestId("nav-my-tracks").click();
+  const rows = page.getByTestId("my-tracks-list").getByRole("button");
+  await rows.filter({hasText: "Beta Test"}).click();
+  await page.locator("#actions").getByRole("button", {name: "▶ Play"}).click();
+  await page.getByRole("tab", {name: "Traffic"}).click();
+  const traffic = page.getByRole("switch", {name: "Traffic", exact: true}), oncoming = page.getByRole("switch", {name: "Oncoming traffic"});
+  await expect(traffic).not.toBeChecked();
+  await traffic.click();
+  await expect(oncoming).toHaveAccessibleDescription(/2 in your direction.*2 oncoming/);
+});
+
 test("My tracks combines track type and search", async ({page}) => {
   await page.route("**/api/tracks", async route => {
     const response = await route.fetch();

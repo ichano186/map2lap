@@ -6,6 +6,7 @@ import {frayedSheet} from "./fringe";
 import type {TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {roadTile,type RoadLook} from "./roadLook";
+import type {MostLanes} from "./layout";
 import {openedGround} from "./import/placing";
 import type {Floor,Surroundings} from "./import/surroundings";
 import {placedDesign, previewCapacity, sceneryPreview, type Ground, type Placement} from "./scenery";
@@ -29,7 +30,7 @@ const library=workerKit<Kit>();
 
 /** surface and sculpt: only together, when one of them changed. opened: the land of an installed track, when it changed. on: whether the drawing lies on one.
  * net: the points whose heights the page wants ahead of everything else. */
-export interface TerrainJob {on?:boolean; net?:NetGrid; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook}
+export interface TerrainJob {on?:boolean; net?:NetGrid; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook; lanes?:MostLanes}
 /** The author's objects. guests: their models, once each. turn: counts the requests. floor: the land of an opened track below them, when it changed. */
 export interface ObjectJob {objects:Objects|undefined; gone?:Gone; guests:Guest[]; turn:number; floor?:Floor}
 /** A stroke of the group brush, with the models of its mixture that were not sent before. */
@@ -149,7 +150,7 @@ async function furnish({objects,gone,guests,turn,floor:below}:ObjectJob) {
   await placeOwn();
 }
 
-async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,paving}:TerrainJob) {
+async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,paving,lanes}:TerrainJob) {
   const kit=await library();
   const {models:bank,ground,shells:sections}=kit;
   // A new design can release all textures and GPU buffers of the previous one.
@@ -165,7 +166,7 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   const shells=surface ? fitted(facilities,sections) : undefined;
   const lane=pitSurface(sites!);
   // An opened track brings its own road, on which only a design can lay another.
-  const road=land ? design && kit.roads?.[design.world] : roadTile(kit,design,paving);
+  const road=land ? design && kit.roads?.[design.world] : roadTile(kit,design,paving,lanes);
   const skin=design || !land ? landSkin(ground,design,settings) : undefined;
   // Shuffling the objects, density or roadside must not recarve a mountain pass, and neither must a colour.
   const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length]);

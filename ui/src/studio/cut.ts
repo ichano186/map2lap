@@ -104,7 +104,7 @@ function fuse(plan: Layout, i: number): Layout {
   const {base} = profile(plan, road);
   // Two pieces of the same road stay as they are. Anything else would lose what was entered at the point or for one of them.
   const alike = "line" in a && "line" in b && JSON.stringify(first.span) === JSON.stringify(point.span) &&
-    [point.width, point.bank].every(v => v === undefined);
+    [point.width, point.bank, point.lanes].every(v => v === undefined);
   const {curve, t} = "line" in a || "line" in b ? {curve: alike ? joinBands(a.line, b.line) : joinBands(banded(plan, k, a, base), banded(plan, i, b, base)), t: a.length/(a.length+b.length)} :
     joined(a, b, first.curve, point.curve);
   const levels = plan.levels.map(key => key.node === point.id ? {...key, node: first.id, t: levelFraction(t+key.t*(1-t))} :

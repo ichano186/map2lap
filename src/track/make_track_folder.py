@@ -90,6 +90,8 @@ RANDOMIZED_CARS_POSITIONING=0, 0
 [_SCRIPTING_PHYSICS]
 ALLOW_TRACK_SCRIPTS=1
 """
+# Goes on in the last section of the surfaces. CSP then lets a mode of its own, such as traffic, move cars on this track.
+MODE_SCRIPTS = "ALLOW_NEW_MODE_SCRIPTS=1\nALLOW_TOOLS=1\n"
 PIT_SURFACE = """
 [SURFACE_4]
 KEY=PIT

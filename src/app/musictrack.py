@@ -509,7 +509,7 @@ def prepare_traffic(ac, folder, spacing, *, oncoming=False):
     settings = {"PLAN": path.name, "SPACING": str(spacing)}
     marker = Path(folder, MARKER)
     radius = 1500
-    if marker.is_file() and json.loads(marker.read_bytes()).get("kind", "route") == "route":
+    if json.loads(marker.read_bytes()).get("kind", "route") == "route" if marker.is_file() else not mytracks.is_circuit(folder):
         radius = 1000
         settings["DESPAWN_M"] = str(radius)
     # Budget for both directions from the camera along a straight, allowing

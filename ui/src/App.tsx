@@ -323,7 +323,8 @@ export function App() {
   const goTitle = busy ? undefined : !acOk ? NO_AC : !mine ? undefined : picked?.edited ? "Open it in the Editor" : "Build it again with this version and replace it";
 
   const startPlay = (name: string, kind?: Mode | MusicKind, abTiming?: boolean) => {
-    choose(name, timedMode(kind, abTiming));
+    const lanes = tracks.find(track => track.name === name)?.lanes;
+    choose(lanes ? {name, lanes} : name, timedMode(kind, abTiming));
   };
   const playSong = (name: string, song: SongDrive) => choose({name, song}, musicTiming(song.kind), songStartHour(song.world));
   const playButton = (name: string, kind?: Mode | MusicKind, abTiming?: boolean) => (

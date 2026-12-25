@@ -3,13 +3,16 @@ import {MeshBVH} from "three-mesh-bvh";
 import type {Shell} from "../../studio/designShells";
 import {studioWorker} from "../../studio/offline";
 import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
-import type {FastDesign} from "../../studio/fastDesign";
+import {hasSidewalk} from "../../studio/dress";
+import {EDGE_LAYERS,type FastDesign} from "../../studio/fastDesign";
 import type {TerrainOptions} from "../../studio/landscape";
 import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {partGeometry,roadFinish} from "./studioMaterials";
 import {linesOf,lineStrips,type RoadLook} from "../../studio/roadLook";
+import type {MostLanes} from "../../studio/layout";
 import {roadGroups,type Paving} from "../../studio/streetPaving";
 import type {RoadGuide} from "../../studio/road";
+import type {RoadTile} from "../../studio/terrainSkin";
 import type {Floor,Surroundings} from "../../studio/import/surroundings";
 import type {ObjectJob,PaintJob,StrewnObjects,TerrainJob,TerrainMesh,TerrainResult,Sown,Wild} from "../../studio/terrain.worker";
 import {guestKey,type Guest} from "../../studio/objects/glbModel";
@@ -238,18 +241,20 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const glows=studioRoadLights();
   glows.bind(road);
   const marks=new THREE.Group(), lines=new THREE.Group(), whites=new Map<string,THREE.MeshLambertMaterial>();
-  let drawnLines:{geometry:THREE.BufferGeometry|null;look:string}={geometry:null,look:""}, metric=false;
+  let drawnLines:{geometry:THREE.BufferGeometry|null;look:string}={geometry:null,look:""}, tile:RoadTile|undefined;
   /** Bring the lines to the drawn road. */
   function draw(geometry:THREE.BufferGeometry) {
-    const own=metric && !!geometry.userData.stations,style=linesOf((waiting ?? last)?.paving),look=own ? JSON.stringify(style) : "";
-    if (drawnLines.geometry===geometry && drawnLines.look===look) return;
-    drawnLines={geometry,look};
+    const look=(waiting ?? last)?.paving,own=!!tile?.lines && !!geometry.userData.stations;
+    // The lines of the author follow at once. Those of a design come with its picture.
+    const style=tile?.span && tile.lines || linesOf(look),key=own ? JSON.stringify(style) : "";
+    if (drawnLines.geometry===geometry && drawnLines.look===key) return;
+    drawnLines={geometry,look:key};
     for (const mesh of lines.children) (mesh as THREE.Mesh).geometry.dispose();
     lines.clear();
     if (!own) return;
-    const {stations,ends,lap,gone}=geometry.userData as {stations:Float32Array;ends:number[];lap:boolean;gone:boolean[]};
+    const {stations,ends,lap,gone,split}=geometry.userData as {stations:Float32Array;ends:number[];lap:boolean;gone:boolean[];split?:Float32Array};
     const array=(name:string)=>geometry.getAttribute(name).array as Float32Array;
-    for (const part of lineStrips({position:array("position"),normal:array("normal"),stations,ends},style,lap,gone)) {
+    for (const part of lineStrips({position:array("position"),normal:array("normal"),stations,ends,split},style,lap,gone)) {
       const {name,colour}=part.material;
       if (!whites.has(name)) whites.set(name,new THREE.MeshLambertMaterial({color:new THREE.Color().fromArray(colour!),side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}));
       lines.add(new THREE.Mesh(partGeometry(part),whites.get(name)));
@@ -272,14 +277,16 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
    * replaces the land in sight at once. */
   let reveal:ReturnType<typeof studioReveal>;
   const veil=new THREE.Group();
-  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook};
+  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook;lanes?:MostLanes};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
   let ownShade:Uint8Array|undefined;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
   const layout=(d?:FastDesign)=>d?.roadside ?
     [d.world,!!d.hidden?.includes("pits"),!!d.hidden?.includes("tunnels"),!!d.hidden?.includes("gates"),
-      !!d.hidden?.includes("edges")].join() : undefined;
+      ...EDGE_LAYERS.map(l=>!!d.hidden?.includes(l)),
+      // The room for a barrier before a sidewalk depends on whether there is one.
+      hasSidewalk(d.world) && !!d.hidden?.includes("barriers"),JSON.stringify(d.edges)].join() : undefined;
   function samePlacement(next:Request) {
     return last && last.surface===next.surface && last.opened===next.opened && last.settings===next.settings && last.memoryGb===next.memoryGb && last.sculpt===next.sculpt &&
       last.paving?.surface===next.paving?.surface && last.paving?.colour===next.paving?.colour &&
@@ -308,14 +315,14 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     changed();
   }
   function send(next:Request) {
-    const {surface,opened,settings,memoryGb,design,sculpt,paving}=next;
+    const {surface,opened,settings,memoryGb,design,sculpt,paving,lanes}=next;
     // The design also selects soil masks and forest clearings with Roadside off.
     const reuse=last && last.design?.world===design?.world && surface===last.surface && sculpt===last.sculpt && last.settings.width===settings.width &&
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
     const {parts,length,paint,cleared,line,pits,looks,drawn}=surface, guide=reuse ? undefined : {parts,length,paint,cleared,line,pits,looks,drawn};
-    worker.postMessage({on:!!opened,net:reveal?.waits ? reveal.grid : undefined,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design,sculpt,paving} satisfies TerrainJob);
+    worker.postMessage({on:!!opened,net:reveal?.waits ? reveal.grid : undefined,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design,sculpt,paving,lanes} satisfies TerrainJob);
     top.visible=soil.visible=!opened;
     last=next;
     busy=true;
@@ -433,14 +440,14 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     sky=data.sky ? scans.get(data.sky) ?? null : null;
     canvas.dataset.sky=data.sky ?? "daylight";
     roadFinish(road,scans,data.road);
-    metric=!!data.road?.across;
+    tile=data.road;
     streets=data.road?.variants ? data.streets : undefined;
     const variants=streets ? data.road!.variants! : [];
     while (finishes.length>1+variants.length) finishes.pop()!.dispose();
     variants.forEach((tile,i)=>{
       const material=finishes[i+1] ??= new THREE.MeshPhongMaterial({side:THREE.DoubleSide,polygonOffset:true,polygonOffsetUnits:1});
       glows.bind(material);
-      roadFinish(material,scans,{...tile,wet:data.road?.wet});
+      roadFinish(material,scans,{...tile,span:data.road?.span,wet:data.road?.wet});
     });
     lane.visible=!!data.lane;
     lane.geometry.dispose();
@@ -682,8 +689,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     /** The map with all that was laid. */
     shaped:()=>sculpted ? hand?.relief() ?? drawn : null,
     plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=marks.visible=!value; },
-    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief,paving?:RoadLook) {
-      const next={surface,opened,settings,memoryGb,design,sculpt,paving};
+    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes) {
+      const next={surface,opened,settings,memoryGb,design,sculpt,paving,lanes};
       const before=(waiting ?? last)?.settings;
       if (!opened && !reveal?.waits && (!before || "enabled" in before!=="enabled" in settings)) {
         endReveal();

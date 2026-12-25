@@ -3,6 +3,7 @@ import {ease,field} from "./alpine";
 import {clamp} from "./curves";
 import {isEarth,noise,smooth} from "./landscape";
 import {redwood} from "./songRules.json";
+import type {RoadLines} from "./roadLook";
 import type {ShapedLand} from "./terrainCliffs";
 
 /** Another colour for a scan, in display RGB. mean: how bright the scan is on average, so that its light and dark places stay. */
@@ -10,9 +11,13 @@ export interface Dye {colour:number[]; mean:number}
 /** metres: the width of one repeat. along: its height, where that differs. whole: its shapes are too large to shift it from place to place, which
  * would cut them up. */
 export interface SurfaceTile {texture:string; metres:number; along?:number; normal?:string; dye?:Dye; source?:string; whole?:boolean}
+/** A surface that parts of a road have. name: of its material, where that differs from its picture, since the grass shader knows it by name. */
+export interface RoadVariant extends SurfaceTile {name?:string}
 /** metres: the length of one repeat. across: its width, for a scan that lies in metres. Without it the scan holds the lanes and their lines and is
- * stretched over the whole road. mean: its colour. */
-export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:SurfaceTile[]; pit?:string; across?:number; mean?:number[]}
+ * stretched over the whole road. mean: its colour. lines: what is drawn on it,
+ * where the picture has none. span: the picture lies on the lanes, with so many left of the middle and so many in all. bare, counts: other pictures of this road, see designRoad. */
+export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:RoadVariant[]; pit?:string; across?:number; mean?:number[]; lines?:RoadLines; span?:[number,number];
+  bare?:SurfaceTile & {lines:RoadLines;variants?:RoadVariant[]}; counts?:Record<number,string>}
 export type RoadKit=Partial<Record<SongDesign,RoadTile>>;
 /** layers: the scans of a design. base: the one ground of land without a design, which has no layers and meets the rock of cliff. */
 export interface TerrainSkin {layers:SurfaceTile[]; cliff?:SurfaceTile; base?:SurfaceTile}

@@ -1,9 +1,12 @@
-import type {CSSProperties} from "react";
+import type {CSSProperties, ReactNode} from "react";
 import {designLayers, layerLabel} from "./designLayers";
+import {BARRIERS, hasSidewalk, type Barrier, type DesignEdges} from "./dress";
+import {EDGE_SURFACES, EDGE_WIDTH, SHOULDER_WIDTH, type EdgeSurface} from "./edges";
 import {DEFAULT_DESIGN, DESIGN_LIMITS, setLayerDensity, setSceneryDensity, type DesignLayer, type FastDesign, type SceneryLayer} from "./fastDesign";
 import {generatedTerrain} from "./landscape";
 import {NumberBox, Slider} from "./StudioFields";
 import {Icon} from "./StudioIcons";
+import {automaticRunoff, automaticShoulder, racing} from "./vergePlan";
 import styles from "./SceneryControls.module.css";
 
 type Props={design:FastDesign;apply:(value:FastDesign,preview?:boolean)=>void};
@@ -48,10 +51,55 @@ function DensityLayer({design,apply,layer,setVisible}:Props & {layer:SceneryLaye
   </div>;
 }
 
-export function SceneryControls({design,apply}:Props) {
+const surfaceNames:Record<EdgeSurface,string>={asphalt:"Asphalt",gravel:"Gravel",grass:"Grass"};
+
+/** What lies and stands beside the whole road, from the asphalt outward. Whatever is on Auto follows the design. */
+function RoadEdges({design,apply,setVisible}:Props & {setVisible:(keys:DesignLayer[],shown:boolean)=>void}) {
+  const {world,roadside,hidden=[],edges={}}=design;
+  function set(value:DesignEdges) {
+    const next:FastDesign={...design,edges:Object.fromEntries(Object.entries({...edges,...value}).filter(([,v])=>v!==undefined))};
+    if (!Object.keys(next.edges!).length) delete next.edges;
+    apply(next);
+  }
+  function row(layer:DesignLayer,fields?:ReactNode,missing?:string) {
+    const shown=!missing && !hidden.includes(layer);
+    return <div key={layer} className={styles.edge} title={missing}>
+      <button type="button" role="switch" className={styles.object} disabled={!roadside || !!missing} aria-checked={shown} onClick={()=>setVisible([layer],!shown)}>
+        <span><Icon name="check" size={14}/></span>{layerLabel(world,layer)}
+      </button>
+      {fields && <fieldset className={styles.fields} disabled={!roadside || !shown}>{fields}</fieldset>}
+    </div>;
+  }
+  const reset=(label:string,on:boolean,value:DesignEdges)=><button type="button" className={styles.link} aria-label={label} title={label} disabled={!on} onClick={()=>set(value)}>
+    <Icon name="cycle" size={16}/>
+  </button>;
+  const barrier=row("barriers",<select aria-label="Barrier type" value={edges.barrier ?? ""} onChange={e=>set({barrier:(e.target.value || undefined) as Barrier|undefined})}>
+    <option value="">Auto</option>{BARRIERS.map(([key,name])=><option key={key} value={key}>{name}</option>)}
+  </select>);
+  if (!generatedTerrain(design)) return <div className={styles.edges}>{barrier}</div>;
+  return <div className={styles.edges}>
+    {row("shoulders",<>
+      <NumberBox label="Width of all shoulders" value={edges.shoulder ?? automaticShoulder({},world)} min={SHOULDER_WIDTH[0]} max={SHOULDER_WIDTH[1]} step={.5} suffix="m" set={v=>set({shoulder:v})}/>
+      {reset("Use the shoulders of the design",edges.shoulder!==undefined,{shoulder:undefined})}
+    </>)}
+    {row("runoff",<>
+      <select aria-label="Runoff surface" value={edges.surface ?? ""} onChange={e=>set({surface:(e.target.value || undefined) as EdgeSurface|undefined})}>
+        <option value="">Auto</option>{EDGE_SURFACES.map(key=><option key={key} value={key}>{surfaceNames[key]}</option>)}
+      </select>
+      <NumberBox label="Width of all runoff" value={edges.runoff ?? automaticRunoff(world)} min={EDGE_WIDTH[0]} max={EDGE_WIDTH[1]} step={.5} suffix="m" set={v=>set({runoff:v})}/>
+      {reset("Use the runoff of the design",edges.runoff!==undefined || !!edges.surface,{runoff:undefined,surface:undefined})}
+    </>)}
+    {row("kerbs",undefined,racing(world) ? undefined : "This design has no kerbs. Add them to single sections in Design.")}
+    {barrier}
+    {hasSidewalk(world) && row("sidewalk")}
+  </div>;
+}
+
+/** road: the fields of the road itself. */
+export function SceneryControls({design,apply,road:lanes}:Props & {road?:ReactNode}) {
   const {world,roadside,hidden=[],...rest}=design;
   const {scenery,roadside:fixtures}=designLayers(world);
-  const road:DesignLayer[]=generatedTerrain(design) ? ["edges",...fixtures] : fixtures;
+  const road=fixtures.filter(key=>key!=="barriers");
   const custom=scenery.filter(key=>design.layerDensity?.[key]!==undefined);
   const linked=scenery.length-custom.length;
   const showAll=scenery.some(key=>hidden.includes(key));
@@ -95,11 +143,13 @@ export function SceneryControls({design,apply}:Props) {
           setVisible={shown=>setVisible([key],shown)}/>)}
       </div>
     </div>
+    {lanes && <div className={styles.roadside} role="group" aria-label="Road"><div className={styles.heading}>Road</div>{lanes}</div>}
     <div className={styles.roadside} role="group" aria-label="Roadside objects">
       <button type="button" className={styles.mainSwitch} role="switch" aria-label="Roadside" aria-checked={roadside}
         onClick={()=>apply({...design,roadside:!roadside})}>
         Roadside<span>{roadside ? "On" : "Off"}</span>
       </button>
+      <RoadEdges design={design} apply={apply} setVisible={setVisible}/>
       <div className={styles.objects}>
         {road.map(key=>{
           const checked=!hidden.includes(key);

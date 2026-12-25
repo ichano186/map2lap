@@ -60,10 +60,10 @@ export const worldIds=Object.keys(worlds) as SongDesign[];
 export const gates=catalog.gates;
 export const pits:Record<Recipe["pit"],Pit>=catalog.pits;
 /** The grandstands, by the style that an author can choose. */
-export const stands={standard:"grandstand",alpine:"alpine_grandstand",amalfi:"amalfi_grandstand",grandprix:"grandprix:grandstand",halong:"halong_grandstand",
+export const stands={standard:"grandstand",alpine:"alpine_grandstand",amalfi:"amalfi_grandstand",beco:"beco_grandstand",grandprix:"grandprix:grandstand",halong:"halong_grandstand",
   medina:"medina_grandstand",norway:"norway_grandstand",redwood:"redwood_grandstand",touge:"touge_grandstand"} as const;
 /** Length and depth of each grandstand in metres, as its model has them. The land is shaped before the models are at hand. */
-export const standGround:Record<keyof typeof stands,readonly [number,number]>={standard:[113.1,14.4],alpine:[75.1,11.4],amalfi:[72.3,12.4],grandprix:[49.3,17.1],
+export const standGround:Record<keyof typeof stands,readonly [number,number]>={standard:[113.1,14.4],alpine:[75.1,11.4],amalfi:[72.3,12.4],beco:[73.1,10.9],grandprix:[49.3,17.1],
   halong:[73.7,12.7],medina:[72.2,12.1],norway:[71.6,12],redwood:[72.5,14.3],touge:[70.9,12.8]};
 export const modelEffects=catalog.modelEffects;
 

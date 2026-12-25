@@ -109,8 +109,10 @@ test("a grandstand names the track on its own board, in the colour of its design
     const own = {...kit, models: {[key]: {...models[key], parts: [part("stone"), part("banner")]}}};
     const [stone, board] = modelParts(own as never, key).map(p => p.material);
     expect(stone.texture).toBeUndefined();
-    expect(board.texture, key).toBe(style === "alpine" ? "title_stand" : "title_stand_"+style);
-    if (style !== "alpine") expect(Math.max(...board.emissive!), key).toBeGreaterThan(.2);
+    // Alpine and Favelas share the plain red one.
+    const plain = style === "alpine" || style === "beco";
+    expect(board.texture, key).toBe(plain ? "title_stand" : "title_stand_"+style);
+    if (!plain) expect(Math.max(...board.emissive!), key).toBeGreaterThan(.2);
   }
 });
 

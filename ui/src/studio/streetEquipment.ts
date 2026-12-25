@@ -1,5 +1,6 @@
 import {dimensions} from "../designCatalog";
 import {clamp} from "./curves";
+import {barrierModel} from "./dress";
 import {besidePit,pitDistance,pitSide,roadAt,type Course,type Frame} from "./designCourse";
 import {occupied} from "./designStructures";
 import {braking} from "./grandprix";
@@ -11,6 +12,8 @@ import rules from "./songRules.json";
 import type {GroundPoint} from "./terrainField";
 import {atRow,type VergeRow} from "./vergePlan";
 
+/** From the road to the foot of a lamp where nothing lies beside the road, in metres. */
+const LAMP_ROOM=1.95;
 /** Grass between an authored outer edge and the inner face of a fitted rail. */
 export const RAIL_SETBACK=.72;
 
@@ -54,7 +57,9 @@ function posts(scene:Landscape,put:(p:Placement)=>void,standWidth:number) {
     if (sites.forest.some(z=>s>=z.start-6 && s<=z.end+6)) return;
     const f=roadAt(guide,s);
     // On bare terrain a lamp stands behind the rail at the edge of the strip.
-    const p=socket(scene,f,side,r=>sites.sockets!.auto ? r.rim+offset : r.outer+2);
+    const p=socket(scene,f,side,r=>!sites.sockets!.auto ? r.outer+2
+      // Where the road has no strips, a lamp keeps its distance from the asphalt and leaves room for a barrier.
+      : r.reach*r.cosine+offset<LAMP_ROOM ? LAMP_ROOM : r.rim+offset);
     // A lamp is taller than the road over it, and has no foundation on a deck.
     if (course.blocked?.(f.x,f.z)) return;
     const h=ground(p.x,p.z);
@@ -164,7 +169,7 @@ function boards(scene:Landscape,marks:ReturnType<typeof braking>["boards"],put:(
     const row=sites.sockets!.rows[2*f.row+at];
     // Without a built runoff the post stands on the grass behind the rail.
     // On a generated strip leave a metre before the outside barrier.
-    const inset=sites.sockets!.auto;
+    const inset=sites.sockets!.auto && row.reach-row.apron>=2;
     if (row.bridge || row.tunnel || row.covered || inset && row.rim-row.shoulder<2 || occupied(course,s,at,1)) continue;
     const p=socket(scene,f,at,r=>inset ? Math.min(r.shoulder+rules.grandprix.out,r.rim-1) : r.outer+rules.grandprix.out);
     const h=ground(p.x,p.z);
@@ -180,15 +185,20 @@ function boards(scene:Landscape,marks:ReturnType<typeof braking>["boards"],put:(
 function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>void,standWidth:number,speed?:number[]) {
   const {sites,bank,ground,design}=scene,course=sites.course!;
   const {guide,pit,world}=course;
-  if (world==="city" && sites.verges?.auto) return; // the concrete parapet already has both faces
+  // A chosen kind stands on the whole track. Without one, the walls of City and Morocco already have both faces.
+  const kind=design.edges?.barrier,chosen=kind && barrierModel(kind,world);
+  const walled=!chosen && !!sites.verges?.auto;
+  if (world==="city" && walled) return;
   const roll=placementRandom(design.seed+side*339);
-  const length=guide.at(-1)!.s,urban=world==="favelas" || world==="morocco";
+  const length=guide.at(-1)!.s;
   const rowAt=(s:number)=>sites.sockets!.rows[2*roadAt(guide,s).row+side],edgeAt=(s:number)=>rowAt(s).edge;
-  // A rail along the road would shut off the painted ground behind it.
+  /** Painted ground without a far side in reach stays open. */
   const open=(s:number)=>{
     const {rows}=sites.sockets!,k=2*roadAt(guide,s).row+side;
-    return rows[k].covered || !!rows[k+2]?.covered;
+    return rows[k].beyond===Infinity || rows[k+2]?.beyond===Infinity;
   };
+  /** In the streets of Favelas the sidewalk runs up to the houses, and its lookouts have a wall. Only a section can ask for a rail there. */
+  const street=(r:VergeRow)=>walled && world==="favelas" && r.walk>0 && (r.edge?.barrier!==true || r.rise>.02);
   function run(start:number,end:number,style:string[],access:boolean,previous?:Foot) {
     const {size:[w,h,d],bottom,origin}=bank[style[0]];
     const cap=style.length>1 ? Math.min(rules.panelCap,bank[style[3]].size[0]) : 0;
@@ -197,24 +207,30 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
     function post(s:number):Foot|undefined {
       if (!access && occupied(course,s,side,w*.55)) return;
       const f=roadAt(guide,s),own=edgeAt(s);
-      if (!access && (own?.barrier===false || rowAt(s).bridge || rowAt(s).tunnel || open(s))) return;
+      if (!access && (own?.barrier===false || rowAt(s).bridge || rowAt(s).tunnel || open(s) || street(rowAt(s)))) return;
       // A manually entered barrier has its own wall on retained ground.
       if (!sites.sockets!.auto && own?.barrier!==undefined) return;
-      const p=socket(scene,f,side,r=>{
+      // Without strips the rail stands right beside the road.
+      const beside=d/2+.55,strip=(r:VergeRow)=>r.reach*r.cosine<d+.55 ? beside : Math.max(r.rim-Math.max(rules.inset,d/2)*r.cosine,r.own ? beside : -Infinity);
+      const inside=(r:VergeRow)=>{
         // With no automatic shoulder leave the posts and 72 cm of grass
         // beyond the entire entered strip, including along the pit taper.
         if (!sites.sockets!.auto) return r.outer+RAIL_SETBACK+d/2;
         // An entered strip can end at the road. Its rail still needs room for the posts.
-        if (own && !access) return Math.max(r.rim-Math.max(rules.inset,d/2)*r.cosine,d/2+.55);
-        if (access || world==="ocean" || world==="space") return Math.max(0,r.shoulder-rules.inset*r.cosine);
-        const outer=r.rim-Math.max(rules.inset,d/2)*r.cosine;
+        if (r.own && !access) return strip(r);
+        if (access || !chosen && !r.edge?.width && (world==="ocean" || world==="space"))
+          return r.apron*r.cosine<beside+rules.inset ? beside : Math.max(0,r.shoulder-rules.inset*r.cosine);
+        const outer=strip(r);
         if (!standWidth || !pit || side===pitSide(pit)) return outer;
         // The seating begins five metres off the road. Ease in over one
         // pit approach so a beam never passes through a grandstand column.
         const gap=pitDistance(pit,s)-standWidth/2-w;
         const inner=Math.min(outer,(4-d/2)*r.cosine);
         return inner+(outer-inner)*smooth(clamp(gap/dimensions.pitTaper,0,1));
-      });
+      };
+      // Around painted ground it stands behind the far side.
+      const p=socket(scene,f,side,r=>access || !r.beyond ? inside(r) : Math.max(inside(r),r.beyond+d/2+.15));
+      if (!access && sites.paint && sites.paint.at(p.x,p.z).d<0) return;
       const y=ground(p.x,p.z);
       if (y===null || sites.road(p.x,p.z).d<d/2+.5) return;
       const edge=Math.min(s-start,end-s);
@@ -231,7 +247,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
         // a real gap instead of stretching a panel across the other lane.
         if (span>pitch*.42 && span<pitch*1.65 && mid.d>d/2+.4 &&
             ground((a.x+b.x)/2,(a.z+b.z)/2)!==null) {
-          if (speed && !access) {
+          if (speed && !access && !chosen) {
             const s=station-pitch/2,r=rowAt(s);
             if (pit && side!==pitSide(pit) && besidePit(pit,s)) key="grandprix:wall";
             else if (r.edge?.surface==="gravel" && r.rim-r.shoulder>rules.grandprix.bed) key="grandprix:tyres";
@@ -240,7 +256,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
           }
           const model=bank[key];
           const link=panel(key,a,b,side,model.size[0],model.origin?.[1] ?? 0);
-          if (world==="touge" && !access || speed) {
+          if (!chosen && (world==="touge" && !access || speed)) {
             // The broad back of a framed cut extends outward from Z=0.
             // Keep the collision line at its front even on a steep bank.
             const m=link.pose!,out=(model.origin?.[2] ?? 0)-(speed ? d/2 : 0);
@@ -254,7 +270,7 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
       a=b;
     }
     const step=(to-from)/count;
-    if (world==="touge" && !access) {
+    if (world==="touge" && !access && !chosen) {
       const cuts=tougeSections(scene,side,from,count,step);
       for (let j=0;j<count;) {
         const s=from+j*step,role=cuts[j];
@@ -282,7 +298,8 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
     run(pit.start,pit.start+dimensions.pitTaper,beam,true);
     run(pit.end-dimensions.pitTaper,pit.end,beam,true);
   }
-  if (urban && sites.verges?.auto) return; // The public pavement is protected by its own wall.
+  if (walled && world==="morocco") return;
+  if (chosen) return void run(0,length,[chosen],false);
   let previous:Foot|undefined;
   for (const {start,end,style} of sections(course,design.seed)) previous=run(start,end,style,false,previous);
 }

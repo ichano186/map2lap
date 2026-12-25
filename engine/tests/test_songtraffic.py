@@ -625,3 +625,19 @@ assert(not probe(2.6, 0, 0.4, 0.92), 'angled body overlaps')
         result = subprocess.run(["luajit", "-", str(ROOT/"src/acapp/map2lap-traffic/clearance.lua")],
                                 input=lua, text=True, capture_output=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_drawn_road_with_one_lane_keeps_the_directions_apart(self):
+        from track import songtraffic
+        path = [[0, 0, 0], [8, 0, 0], [16, 0, 0]]
+        lanes = [dict(id=i, name=f"Lane {i} ({i})", role=1, loop=False, points=path) for i in (1, 2, 3, 4)]
+        for lane, other in zip(lanes, (2, 3, None, 3)):
+            if other:
+                lane["params"] = {"songMerge": other}
+        data = dict(lanes=lanes, intersections=[], areas=[], songDivider=2, rules=dict(laneRoles=[]))
+        self.assertIsNone(songtraffic.upgrade(data))
+        both = {lane["id"]: lane for lane in songtraffic.upgrade(data, oncoming=True)["lanes"]}
+        self.assertEqual(both[1]["params"], {"songOpen": 2})
+        # In one direction the left lane moves over to the right one. With oncoming traffic it only ends.
+        self.assertEqual(both[2]["params"], {})
+        self.assertEqual(both[4]["params"], {"songMerge": 3})
+        self.assertEqual(both[1]["points"], path[::-1])

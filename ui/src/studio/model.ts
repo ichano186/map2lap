@@ -120,7 +120,7 @@ export function modelParts(kit:Kit,key:string,format:"ac"|"glb"|"preview"="ac") 
     if (format==="preview") parts.push(pane);
     else parts.push(...litRooms(pane,glass.id,glass.windows));
   }
-  if (key==="alpine_grandstand") for (const part of parts) {
+  if (key==="alpine_grandstand" || key==="beco_grandstand") for (const part of parts) {
     if (part.material.name==="banner") part.material={name:"Grandstand",texture:"title_stand"};
   }
   // The others name the track in the colour of their design's gates, on a board with lamps of its own.

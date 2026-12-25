@@ -26,7 +26,7 @@ class StudioEffects(unittest.TestCase):
             sandy = world in {"desert", "morocco"}
             self.assertEqual("WAV=sand.wav" in text, sandy)
             self.assertEqual("_EXT_SURFACE_TYPE=SAND" in text, sandy)
-            self.assertEqual(text, songtrack.surfaces("morocco" if sandy else world)+make_track_folder.PIT_SURFACE)
+            self.assertEqual(text, songtrack.surfaces("morocco" if sandy else world)+make_track_folder.MODE_SCRIPTS+make_track_folder.PIT_SURFACE)
             self.assertNotIn("KEY=WALL", text)
         self.assertEqual(bundle["worlds"]["morocco"]["surfaces"], bundle["worlds"]["desert"]["surfaces"])
 

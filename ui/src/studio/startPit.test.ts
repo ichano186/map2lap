@@ -4,7 +4,7 @@ import {cut} from "./cut";
 import {add, blank, patch, reverse, setClosed, trace, type Layout} from "./layout";
 import {profile} from "./profile";
 import {validate} from "./project";
-import {addVia, bendWay, closeCircuit, drawPit, dropVia, fitStart, growStart, layStart, joinedPit, lineAt, movePit, newPit, pitOf, reanchorPit, setLine, setWay, startShape, type PitLane} from "./startPit";
+import {addVia, bendWay, closeCircuit, drawPit, dropPiece, dropVia, fitStart, growStart, layStart, joinedPit, lineAt, movePit, newPit, pitOf, reanchorPit, setLine, setWay, startShape, type PitLane} from "./startPit";
 
 const shapeOf = (plan: Layout) => { const road = trace(plan); return startShape(plan, road, profile(plan, road))!; };
 const kinds = (plan: Layout) => shapeOf(plan).problems.map(p => p.kind);
@@ -310,4 +310,21 @@ test("the boxes go along with the grid until the author changes them", () => {
     const own = drag(start, "boxes", {x: 100, y: 12}), later = reanchorPit(own, setLine(own, 0, t)!);
     expect(distance(middle(later), middle(own))).toBeLessThan(.5);
   }
+});
+
+test("a piece of the pit lane can be deleted, and a loose end steps back to the point before it", () => {
+  const drawn = draw(lap(), "entry", {x: -40, y: -30}, {x: -70, y: -40}, {x: -100, y: -60});
+  expect(pit(drawn).entry).toEqual({at: {x: -100, y: -60}, via: [{x: -70, y: -40}, {x: -40, y: -30}]});
+  // The outermost piece begins at the loose end.
+  const back = dropPiece(drawn, shapeOf(drawn).pit!, "entry", 0);
+  expect(pit(back).entry).toEqual({at: {x: -70, y: -40}, via: [{x: -40, y: -30}]});
+  // Between two points the next piece closes the gap.
+  const inner = dropPiece(drawn, shapeOf(drawn).pit!, "entry", 1);
+  expect(pit(inner).entry).toMatchObject({at: {x: -100, y: -60}, via: [{x: -40, y: -30}]});
+  const last = [0, 0].reduce(plan => dropPiece(plan, shapeOf(plan).pit!, "entry", 0), back);
+  expect(pit(last).entry).toEqual({});
+  expect(dropPiece(last, shapeOf(last).pit!, "entry", 0)).toBe(last);
+  // An end on the road lets go of it.
+  const out = draw(lap(), "exit", {x: 120, y: 30}, {x: 170, y: 40}, {x: 230, y: 4});
+  expect(pit(dropPiece(out, shapeOf(out).pit!, "exit", 2)).exit).toEqual({at: {x: 170, y: 40}, via: [{x: 120, y: 30}]});
 });

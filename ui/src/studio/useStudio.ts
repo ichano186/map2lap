@@ -18,7 +18,7 @@ import {reanchor} from "./brush/strokes";
 import {useBrush} from "./brush/useBrush";
 import {useGround} from "./ground/useGround";
 import {useSculpt} from "./sculpt/useSculpt";
-import {growStart, layStart, pitOf, reanchorPit, setLine, startShape, type PitEnd} from "./startPit";
+import {dropPiece, growStart, layStart, pitOf, reanchorPit, setLine, startShape, type PitEnd} from "./startPit";
 import {replanned} from "./objects/generated";
 import {useObjects} from "./objects/useObjects";
 import {useStored} from "../hooks/useStored";
@@ -117,8 +117,8 @@ export function useStudio(active: boolean,controls:Controls) {
   const lastSaved = useRef(initial.plan);
   const plan = timeline.draft;
   // Terrain sliders and name edits leave the sampled road and its triangulation intact.
-  const {nodes,levels,width,closed,datum,strokes}=plan;
-  const shape=useMemo(()=>({nodes,levels,width,closed,datum,strokes}),[nodes,levels,width,closed,datum,strokes]);
+  const {nodes,levels,width,closed,datum,strokes}=plan,lanes=plan.paving?.lanes;
+  const shape=useMemo(()=>({nodes,levels,width,closed,datum,strokes,...lanes && {paving:{lanes}}}),[nodes,levels,width,closed,datum,strokes,lanes]);
   const road = useMemo(() => trace(shape), [shape]);
   const elevation = useMemo(() => profile(shape, road), [shape, road]);
   const heightScale = useMemo(()=>heightRange(elevation.extremes),[elevation]);
@@ -319,12 +319,14 @@ export function useStudio(active: boolean,controls:Controls) {
     return heights.reduce((next:Layout,h,k)=>h===null ? next : setLevel(next,added[k],0,h),draft);
   };
   // Design only shows the selection. Nothing of the layout is deleted from there.
-  const erasable = !!level || brush.selected >= 0 || objects.selected.length > 0 || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
+  const access = lane && pits ? pits[lane.end] : null;
+  const erasable = !!level || !design && !!access && !!(access.on || access.at || access.via?.length) || brush.selected >= 0 || objects.selected.length > 0 || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
   const erase = () => {
     if (!erasable) return;
     if (objects.selected.length) objects.remove(objects.selected);
     else if (brush.selected >= 0) brush.remove();
     else if (level) change(dropLevel(plan,level));
+    else if (lane) change(dropPiece(plan,start!.pit!,lane.end,lane.piece));
     else change(selectedNode >= 0 ? erasePoint(plan,selectedNode) : drop(plan,section));
     clearSelection();
   };

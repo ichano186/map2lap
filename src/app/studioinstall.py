@@ -35,6 +35,9 @@ LIBRARY, INDEX = "extension/map2lap_studio.kn5", "extension/map2lap_studio.json"
 REGION = re.compile(r"extension/map2lap_studio_([1-9][0-9]{0,5})\.json")
 SIGNALS = {f"KS_START_LIGHT_{i}" for i in range(6)}
 LIGHTS = "data/startinglights.ini"
+# The lanes for traffic, on a road whose lanes are wide enough for a car. The most lanes: LANES in ui/src/studio/roadLook.ts.
+TRAFFIC, LANES = "data/traffic.json", 6
+PANEL = re.compile(r"Lane ([1-9]) \(([1-9][0-9]{0,4})\)")
 MODEL = re.compile(r"nocol_studio_([0-9]+)_[0-9]+")
 ANCHOR = re.compile(r"anchor -?\d{1,2}(\.\d+)? -?\d{1,3}(\.\d+)?")
 GLINTS = {"extension/map2lap_glints.json", "extension/map2lap_glints.png"}
@@ -42,12 +45,12 @@ GLINTS = {"extension/map2lap_glints.json", "extension/map2lap_glints.png"}
 
 def static_files():
     """Only these bundled CSP instructions and physics settings can enter the game folder."""
-    from track.make_track_folder import PIT_SURFACE, SURFACES
+    from track.make_track_folder import MODE_SCRIPTS, PIT_SURFACE, SURFACES
     from track.songjet import START_LIGHTS
     return {LIGHTS: START_LIGHTS,
             "extension/map2lap_studio.lua": Path(SRC, "track/map2lap_studio.lua").read_text(encoding="utf-8"),
             "extension/ext_config.ini": "[SCRIPT_...]\nSCRIPT=map2lap_studio.lua\n",
-            "data/surfaces.ini": SURFACES + PIT_SURFACE}
+            "data/surfaces.ini": SURFACES + MODE_SCRIPTS + PIT_SURFACE}
 
 
 def _project(archive):
@@ -150,7 +153,7 @@ def _unpack(archive, stage, project):
         name, path = match.groups()
         if REGION.fullmatch(path):
             regions.add(path)
-        if path in seen or path not in regions and path not in FILES | SCENERY | visuals | {name+".kn5"}:
+        if path in seen or path not in regions and path not in FILES | SCENERY | visuals | {name+".kn5", TRAFFIC}:
             raise ValueError("Unexpected Studio archive file.")
         seen.add(path)
         size += entry.file_size
@@ -173,7 +176,7 @@ def _unpack(archive, stage, project):
             with archive.open(entry) as source, dest.open("xb") as target:
                 shutil.copyfileobj(source, target, 1024*1024)
     required = SCENERY if regions or (seen - visuals) & SCENERY else set()
-    if not name or seen - regions != FILES | {name+".kn5"} | required | visuals:
+    if not name or seen - regions - {TRAFFIC} != FILES | {name+".kn5"} | required | visuals:
         raise ValueError("The Studio track is incomplete.")
     if GLINTS <= visuals:
         _check_glints(stage / "extension")
@@ -356,6 +359,31 @@ def _check_grid(points, lap, slots, most=SLOTS):
         raise ValueError("Invalid grid or timing markers.")
 
 
+def _check_traffic(path):
+    """The number of lanes in a plan for traffic. Only its fixed names, switches and finite coordinates reach CSP."""
+    plan = _json(path, 64*1024**2)
+    lanes = plan["lanes"]
+    if not (plan.keys() == {"lanes", "intersections", "areas", "songDivider", "rules"} and plan["intersections"] == plan["areas"] == []
+            and plan["rules"] == dict(laneRoles=[dict(name="Road", priority=0, speedLimit=110)]) and isinstance(lanes, list) and lanes):
+        raise ValueError("Invalid Studio traffic.")
+    panels = set()
+    for i, lane in enumerate(lanes, 1):
+        name = PANEL.fullmatch(lane["name"])
+        points = lane["points"]
+        beside = lane.get("params", {})
+        if not (lane.keys() - {"params"} == {"id", "name", "role", "points", "loop"} and isinstance(beside, dict)
+                and beside.keys() <= {"songOpen", "songMerge"}
+                and all(type(other) is int and 1 <= other <= len(lanes) and other != i for other in beside.values()) and type(lane["id"]) is int and lane["id"] == i and name and int(name[2]) == i
+                and lane["role"] == 1 and type(lane["loop"]) is bool and isinstance(points, list) and len(points) >= 3
+                and all(isinstance(p, list) and len(p) == 3 and _numbers(p) for p in points)):
+            raise ValueError("Invalid Studio traffic lane.")
+        panels.add(int(name[1]))
+    count = len(panels)
+    if panels != set(range(1, count+1)) or count > LANES or type(plan["songDivider"]) is not int or not 0 <= plan["songDivider"] < max(2, count):
+        raise ValueError("Invalid Studio traffic lanes.")
+    return count
+
+
 def _finish(ac, stage, layout, source, original=None):
     """Resolve the free name after validation, including the matching KN5 filename and display title. original: the folder of the opened track."""
     own = kn5.scan(original / (original.name+".kn5")) if original else None
@@ -366,6 +394,7 @@ def _finish(ac, stage, layout, source, original=None):
     if (stage / INDEX).exists():
         _check_scenery(stage / "extension")
     meta = _json(stage / "data/map2lap.json")
+    lanes = _check_traffic(stage / TRAFFIC) if not original and (stage / TRAFFIC).exists() else None
     ui = _json(stage / "ui/ui_track.json")
     _check_map(stage, anchored=bool(original))
     length = meta["length_m"]
@@ -393,6 +422,9 @@ def _finish(ac, stage, layout, source, original=None):
     mytracks.save(stage, dict(studio=True, title=title, built=time.time(), version=version.VERSION,
                               track_version=version.TRACK_VERSION, kind="circuit" if lap else "route",
                               length_m=length, width=layout["width"], points=[], line=None, area=None, area_m=None, tiles=1))
+    if lanes:
+        path = stage / "data/map2lap.json"
+        path.write_text(json.dumps({**json.loads(path.read_text(encoding="utf-8")), "lanes": lanes}, ensure_ascii=False), encoding="utf-8")
     if original:
         studioconvert.finish(original, stage / (name+".kn5"))
     return {"name": name, "title": title}

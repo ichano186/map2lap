@@ -1572,9 +1572,10 @@ def play(name, clock=None, weather_options=None, car=None, *, session=None, laps
             ini["MAP2LAP_AUDIO"] = musictrack.audio_mix(music_balance)
         if music_shuffle:
             ini["MAP2LAP_AUDIO"]["SHUFFLE"] = "1"
-    if music_traffic and session == "practice" and music_stage and not record:
+    if music_traffic and session == "practice" and (music_stage or mytracks.has_lanes(track_dir)) and not record:
         if not Path(track_dir, "data/traffic.json").is_file():
-            return 409, {"error": "Regenerate this music track once to add traffic, or turn Traffic off."}
+            return 409, {"error": "Regenerate this music track once to add traffic, or turn Traffic off." if music_stage
+                         else "The lanes of this track are missing. Export it again from Track Studio, or turn Traffic off."}
         ini.set("RACE", "__CM_CUSTOM_MODE", musictrack.TRAFFIC_MODE)
         ini["MAP2LAP_TRAFFIC"] = {"SPACING": str(musictrack.TRAFFIC_SPACING[music_density]),
                                  "SPEED_MULT": str(musictrack.TRAFFIC_SPEED[music_speed])}

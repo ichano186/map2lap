@@ -20,11 +20,18 @@ export interface Deck {clear?: number; slope?: number; ramps?: number}
 export const STRUCTURES = ["bridge", "tunnel"] as const;
 export type Structure = typeof STRUCTURES[number];
 export interface Span {width?: number; bank?: number}
+/** Metres: the narrowest and widest road. */
+export const WIDTH = [3, 40] as const;
+/** How many lanes a road can have, and has unless the author says so. */
+export const LANES = [1, 6] as const, USUAL_LANES = 2;
+/** The lanes on the left of the line between the directions, and all of them. Inside a stretch where lanes open these are no whole numbers. */
+export type LaneSplit = readonly [left: number, all: number];
 export interface Knot extends Vec {
   id: number;
   curve: Curve; // outgoing segment
   width?: number;
   bank?: number;
+  lanes?: number | LaneSplit; // in place of those of the track. A cut where lanes open leaves both numbers
   taper?: [number, number]; // interval on the original smooth width and bank transition after a cut
   span?: Span; // of the whole outgoing segment where that is a band, in place of the road's own
   edges?: Edges; // beside the outgoing segment
@@ -41,6 +48,7 @@ export const levelFraction = (t: number) => Math.min(1-Number.EPSILON/2, t);
 export interface TrackShape {
   closed: boolean;
   width: number;
+  paving?: {lanes?: number};
   nodes: Knot[];
   levels: Level[];
   strokes?: Stroke[]; // painted ground beside the road, in the order it was painted
@@ -159,7 +167,7 @@ export function movePoint(plan: Layout, index: number, {x, y}: Vec): Layout {
 }
 
 /** Change the road at a point, at both ends of a corner. Pure. */
-export function patchPoint(plan: Layout, i: number, change: Pick<Partial<Knot>, "width" | "bank">): Layout {
+export function patchPoint(plan: Layout, i: number, change: Pick<Partial<Knot>, "width" | "bank" | "lanes">): Layout {
   const from = cornerOf(plan, i);
   return from < 0 ? patch(plan, i, change) : patch(patch(plan, from, change), next(plan, from), change);
 }
@@ -263,13 +271,46 @@ function ownAt(plan: TrackShape, i: number, line: BandLine, t: number) {
   return {width: span?.width ?? own?.width ?? plan.width, bank: span?.bank ?? own?.bank ?? 0};
 }
 
+/** The lanes of the whole track, without those that a point or section has of its own. Pure. */
+export const lanesOf = (plan: Pick<TrackShape, "paving">) => plan.paving?.lanes ?? USUAL_LANES;
+/** Whether a file may hold this for the lanes of a point. Pure. */
+export function validLanes(value: number | LaneSplit) {
+  const within = (n: unknown, low: number) => typeof n === "number" && n >= low && n <= LANES[1];
+  return Array.isArray(value) ? value.length === 2 && within(value[1], LANES[0]) && within(value[0], 0) && value[0] < value[1] : Number.isInteger(value) && within(value, LANES[0]);
+}
+/** An odd lane belongs to the way ahead, as on song tracks. Both directions share a single one, so the middle of the road stays where it is. Pure. */
+const leftOf = (lanes: number) => lanes === 1 ? .5 : Math.floor(lanes/2);
+/** Pure. */
+function pointSplit(plan: TrackShape, i: number): LaneSplit {
+  const lanes = plan.nodes[i].lanes ?? lanesOf(plan);
+  return typeof lanes === "number" ? [leftOf(lanes), lanes] : lanes;
+}
+/** The lanes at a place in a section. Between two points with different numbers they open or close at the outside, as fast as the width changes, so that
+ * the other lanes stay as wide as they are. Pure. */
+export function splitAt(plan: TrackShape, i: number, t: number): LaneSplit {
+  const a = pointSplit(plan, i), b = pointSplit(plan, next(plan, i)), u = transition(t, plan.nodes[i].taper);
+  return a[0] === b[0] && a[1] === b[1] ? a : [a[0]*(1-u)+b[0]*u, a[1]*(1-u)+b[1]*u];
+}
+/** Whether there is a line between the directions. It ends where the road goes down to the one lane that they share. Pure. */
+export const parted = ([left, all]: LaneSplit) => Math.min(left, all-left) > .95;
+/** The most lanes left of the middle and in all. plain: the road has two everywhere, which the picture of a design shows by itself. */
+export interface MostLanes {left: number; wide: number; plain: boolean}
+export const PLAIN_LANES: MostLanes = {left: 1, wide: USUAL_LANES, plain: true};
+/** Pure. */
+export function mostLanes(plan: Pick<TrackShape, "nodes" | "paving">): MostLanes {
+  const all = plan.nodes.map(p => p.lanes ?? lanesOf(plan)), wide = Math.ceil(Math.max(...all.map(n => typeof n === "number" ? n : n[1]), LANES[0]));
+  return all.every(n => n === USUAL_LANES) ? PLAIN_LANES : {left: leftOf(wide), wide, plain: false};
+}
+
 /** Width and bank of the road at a point: what the author entered, else those of the opened road that starts or ends there, so that new
  * road joins it without a step, else the track's own. Pure. */
 export function sectionAtPoint(plan: TrackShape, i: number) {
-  const {nodes} = plan, {width, bank, curve} = nodes[i], before = i ? i-1 : isLap(plan) ? nodes.length-1 : -1, last = nodes[before]?.curve;
+  const {nodes} = plan, {width, bank, curve, lanes} = nodes[i], before = i ? i-1 : isLap(plan) ? nodes.length-1 : -1, last = nodes[before]?.curve;
   const own = i < count(plan) && curve.kind === "band" ? ownAt(plan, i, bandLine(curve, nodes[i], nodes[next(plan, i)]), 0)
     : last?.kind === "band" ? ownAt(plan, before, bandLine(last, nodes[before], nodes[i]), 1) : {width: plan.width, bank: 0};
-  return {width: width ?? own.width, bank: bank ?? own.bank};
+  // Other lanes are as wide as those of the track.
+  const usual = lanes === undefined ? own.width : clamp(plan.width/lanesOf(plan)*pointSplit(plan, i)[1], ...WIDTH);
+  return {width: width ?? usual, bank: bank ?? own.bank};
 }
 
 /** The width of the whole track. An opened road takes it in place of its own widths, a width entered at a point stays. Pure. */
@@ -327,7 +368,8 @@ export function split(plan: Layout, i: number, t: number): Layout {
   const {width, bank} = crossSection(plan,i,t), id = plan.nextId;
   const start = sectionAtPoint(plan, i), finish = sectionAtPoint(plan, next(plan, i));
   const [lo,hi] = a.taper ?? [0,1], mid = lo+t*(hi-lo);
-  const taper = !("line" in section) && (start.width !== finish.width || start.bank !== finish.bank);
+  const lanes = splitAt(plan, i, t), opening = splitAt(plan, i, 0)[1] !== splitAt(plan, i, 1)[1];
+  const taper = !("line" in section) && (opening || start.width !== finish.width || start.bank !== finish.bank);
   let across: Partial<Knot> = {width: a.width || b.width || width !== plan.width ? width : undefined, bank}, span: Span | undefined;
   if ("line" in section) {
     const own = ownAt(plan, i, section.line, t), plain = Math.abs(own.width-width) < 1e-9 && Math.abs(own.bank-bank) < 1e-9;
@@ -349,7 +391,7 @@ export function split(plan: Layout, i: number, t: number): Layout {
     end = {kind:"bezier", out: minus(mix(cd,db,t),p), in: minus(db,b)};
   }
   const nodes = plan.nodes.slice(), given = span && {span};
-  nodes.splice(i, 1, {...without(a, "span"), curve:left, ...given, ...taper && {taper:[lo,mid]}}, {...p, id, curve:end, ...taper && {taper:[mid,hi]}, ...across, ...given, edges: a.edges, ...a.structure && {structure: a.structure}, ...a.clear && {clear: a.clear}, ...a.deck && {deck: a.deck}});
+  nodes.splice(i, 1, {...without(a, "span"), curve:left, ...given, ...taper && {taper:[lo,mid]}}, {...p, id, curve:end, ...taper && {taper:[mid,hi]}, ...across, ...opening ? {lanes} : a.lanes !== undefined && b.lanes !== undefined && {lanes: a.lanes}, ...given, edges: a.edges, ...a.structure && {structure: a.structure}, ...a.clear && {clear: a.clear}, ...a.deck && {deck: a.deck}});
   const levels = plan.levels.map(k => k.node !== a.id ? k : k.t < t ?
     {...k, t: levelFraction(k.t/t)} : {...k, node:id, t:levelFraction((k.t-t)/(1-t))});
   return {...plan, nextId:id+1, nodes, levels};

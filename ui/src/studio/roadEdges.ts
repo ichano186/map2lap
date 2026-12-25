@@ -2,6 +2,7 @@ import {areaField} from "./brush/area";
 import {bareCourse, designCourse} from "./designCourse";
 import {edgesOf} from "./pitWays";
 import {edgeOf, setEdge, SHOULDER_WIDTH, type Edge, type EdgeSurface, type Side, type Sides} from "./edges";
+import {dressed, dressOf} from "./dress";
 import type {FastDesign} from "./fastDesign";
 import {clamp, type Vec} from "./curves";
 import type {Layout} from "./layout";
@@ -61,14 +62,15 @@ function blocked({guide, off}: ReturnType<typeof roadBoundary>) {
 
 /** The design whose own edges show where nothing is entered. Pure. */
 export function edgeWorld(design?: FastDesign) {
-  return generatedTerrain(design) && design!.roadside && !design!.hidden?.includes("edges") ? design!.world : undefined;
+  return generatedTerrain(design) && design!.roadside ? design!.world : undefined;
 }
 
 const entry = (plan: Layout, i: number, sides: Sides): Edge => edgeOf(plan, i, sides === "both" ? "left" : sides);
 /** The entered width of the shoulder, or the one that applies while none is entered. Both sides together show the left one. Pure. */
 export function edgeShoulder(plan: Layout, i: number, sides: Sides) {
-  const edge = entry(plan, i, sides);
-  return edge.shoulder ?? automaticShoulder(edge, edgeWorld(plan.fastDesign), !!plan.nodes[i].structure);
+  const world = edgeWorld(plan.fastDesign), built = !!plan.nodes[i].structure, own = entry(plan, i, sides);
+  const edge = dressed(own, world && dressOf(plan.fastDesign!).edge, built) ?? own;
+  return edge.shoulder ?? automaticShoulder(edge, world, built);
 }
 
 /** Pure. */

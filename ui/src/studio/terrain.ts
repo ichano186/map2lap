@@ -19,6 +19,7 @@ import {boundary,edgeField, joinedField, regionalHeight, type Field, type Ground
 import {standGround} from "../designCatalog";
 import {apron,standSite,type Course} from "./designCourse";
 import {beside,edgesOf,laneLines,pitMesh,stripMesh,type PitWay} from "./pitWays";
+import {dressOf} from "./dress";
 import {markets,vergePlan,walled} from "./vergePlan";
 import {vergeMeshes} from "./verges";
 import {areaField,type Area} from "./brush/area";
@@ -113,17 +114,17 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
     : generated && coast ? coastPaving(guide,open,markets(guide.at(-1)!.s),generated.seed,course?.pit) : undefined;
   // The posts belong to their own layer. Keep their longitudinal stations
   // and lateral offsets even when the terrain reaches all the way to the road.
-  const automatic=generated && course,hidden=design?.hidden?.includes("edges");
-  const rails=!!automatic && (hidden || !walled(design!.world));
+  const automatic=generated && course,dress=automatic ? dressOf(design!) : undefined;
+  const rails=!!automatic && (!dress!.ownWall || !walled(design!.world));
   const paint=surface.paint?.length ? areaField(surface.paint) : undefined,painted=paint && ((x:number,z:number)=>paint(x,z).d<0);
   const gone=surface.cleared?.length ? areaField(surface.cleared) : undefined,cleared=gone && ((x:number,z:number)=>gone(x,z).d<0);
   const options={beside:entered,bridge,tunnel,deck:deckField,tube:tubeField,rails,painted,cleared};
-  const fitted=automatic && vergePlan(course,driving.points,groundField,forest,{...options,auto:true});
-  // Entered edges and the shoulders of bridges and tunnels are part of the road. They stay without a design and when its own edges are hidden.
+  const fitted=automatic && vergePlan(course,driving.points,groundField,forest,{...options,auto:true,dress});
+  // Entered edges and the shoulders of bridges and tunnels are part of the road. They stay without a design.
   // Only actual strips move the triangulation boundary. On a bare road the
   // same rows still locate lamps and rail panels just beyond the pavement.
   const authored=()=>vergePlan(site,driving.points,groundField,forest,options);
-  const verges=fitted && !hidden ? fitted : (entered || off) && authored();
+  const verges=fitted ? fitted.rows.some(r=>r.outer>0) ? fitted : undefined : (entered || off) && authored();
   const sockets=fitted ?? (course ? verges ?? authored() : undefined);
   // Triangulate up to the outside of the runoff. Placement and clearance
   // still refer to the actual edge of the road or the pit apron.
