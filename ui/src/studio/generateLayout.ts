@@ -2,7 +2,7 @@ import {bridgeOver, COVER, crossings, DECK, HEADROOM, reachOver, TUBE, VERGE, ty
 import {RAMP} from "./decks";
 import {ribbon} from "./road";
 import {angle, distance, minus, mix, mul, plus, project, right, sectionAt, unit, type Route, type Vec} from "./curves";
-import {blank, trace, type Knot, type Layout, type Structure} from "./layout";
+import {USUAL_LANES, blank, trace, type Knot, type Layout, type Structure} from "./layout";
 import {profile, setLevel} from "./profile";
 import {placementRandom} from "./scenerySites";
 import {GRID, joinedPit, startRoom, startShape} from "./startPit";
@@ -12,6 +12,7 @@ export interface GeneratorOptions {
   closed:boolean;
   length:number;
   width:number;
+  lanes?:number; // the usual number without it
   style:"fast"|"balanced"|"technical";
   corners?:number;
   crossing?:"auto"|"none"|Structure;
@@ -216,7 +217,7 @@ function round(points:Vec[],options:GeneratorOptions,roll:Roll) {
     nodes.push(entry,exit);
     nodes.unshift({...exit,id:nodes.length+1,x:exit.x+BEHIND/metres});
   } else put(points.at(-1)!);
-  const plan:Layout={...blank(),name:(closed ? "Circuit " : "Route ")+options.seed,closed,width,nodes,nextId:nodes.length+1};
+  const plan:Layout={...blank(),name:(closed ? "Circuit " : "Route ")+options.seed,closed,width,nodes,nextId:nodes.length+1,...options.lanes && options.lanes!==USUAL_LANES && {paving:{lanes:options.lanes}}};
   const scale=length/trace(plan).length;
   const origin=nodes[0];
   plan.nodes=nodes.map(p=>({...p,...mul(minus(p,origin),scale)}));

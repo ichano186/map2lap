@@ -9,7 +9,7 @@ import {edgeShoulder, setShoulder} from "./roadEdges";
 import {useBrushGesture, type BrushPress} from "./brush/useBrushGesture";
 import {useGroundGesture, type GroundPress} from "./ground/useGround";
 import {useSculptGesture, type SculptPress} from "./sculpt/useSculpt";
-import {addVia, bendWay, closeCircuit, drawPit, dropVia, movePit, onWay, pitOf, type PitEnd, type PitPart, type PitShape} from "./startPit";
+import {addVia, bendWay, closeCircuit, drawPit, dropPiece, dropVia, movePit, onWay, pitOf, type PitEnd, type PitPart, type PitShape} from "./startPit";
 import {useObjectGesture, type ObjectPress} from "./objects/useObjectGesture";
 import {historyKey, type Studio, type Tool} from "./useStudio";
 
@@ -318,7 +318,9 @@ export function usePlanGesture(model: Studio, space: Space) {
   const contextMenu = (e: MouseEvent) => {
     e.preventDefault();
     const {node,pit} = (e.target as SVGElement).dataset;
-    if (pit?.includes("/") && !design && model.start?.pit) return void change(dropVia(plan,model.start.pit,pit as PitPart));
+    const lane=design ? null : model.start?.pit;
+    if (lane && pit?.includes("/")) return void change(dropVia(plan,lane,pit as PitPart));
+    if (lane && (pit==="entry" || pit==="exit")) return void change(dropPiece(plan,lane,pit,pit==="entry" ? 0 : lane.ways.exit.length-1));
     // In 3D a right drag beside the points moves the camera.
     if (node === undefined && !space.plan || design) return;
     if (node !== undefined) change(erasePoint(plan,+node));

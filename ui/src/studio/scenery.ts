@@ -345,7 +345,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     used+=count;
     // An anchored assembly can reuse a loose prop, e.g. a pier on the Favelas start gate.
     const light=p.key.startsWith("lamp_") || p.key==="streets:work" || p.key==="streets:sconce";
-    const layer=fixture ? (light ? "lights" : undefined) : groups.get(p.key);
+    const layer=fixture ? (light ? "lights" : undefined) : p.guard ? "barriers" : groups.get(p.key);
     // Give each anchor a stable threshold without consuming a planner's random roll.
     // Centimetre coordinates keep a redwood crown and its separate lower trunk together.
     const rank=pass && layer && Object.hasOwn(SCENERY_NAMES,layer)
@@ -403,14 +403,14 @@ export const placedDesign=(sites:TerrainSites,design?:FastDesign)=>design ?? (si
 export function sceneryPreview(sites:TerrainSites,mesh:Ground,bank:ModelSizes) {
   let cached:({key:string;upper:number} & ReturnType<typeof plots>)|undefined;
   return (design:FastDesign,capacity=Infinity)=>{
-    const {world,seed,roadside,density,layerDensity,hidden}=design,base=densityBase(design);
+    const {world,seed,roadside,density,layerDensity,hidden,edges}=design,base=densityBase(design);
     const levels=new Map<DesignLayer,number>();
     for (const layer of designLayers(world).scenery) levels.set(layer,layerDensity?.[layer] ?? density);
     const highest=Math.max(0,...levels.values());
     const upper=highest>base ? DESIGN_LIMITS.density[1] : highest ? base : 0;
     // Leave three quarters for objects beyond the verges even if only one group is pinned.
     const room=Math.ceil(capacity/(density || layerDensity || design.densityBase ? 4 : 1));
-    const key=JSON.stringify([world,seed,roadside,capacity,room,base]);
+    const key=JSON.stringify([world,seed,roadside,capacity,room,base,edges?.barrier]);
     if (cached?.key!==key || cached.upper<upper) {
       cached=undefined;
       cached={key,upper,...plots(sites,mesh,bank,design,capacity,room,base,upper)};

@@ -399,7 +399,7 @@ test("fitted song fixtures follow the road instead of scattering through the two
   const signatures={
     alpine:["alpine_pitlane:pair","alpine_gate:tower","alpine_grandstand","alpine_pitstand"],
     amalfi:["amalfi:garage1","amalfi:timing","amalfi:lamp"],
-    favelas:["beco:garage","beco:gantry","beco:pier"],
+    favelas:["beco:garage","beco:gantry","beco:pier","beco_grandstand"],
     halong:["halong:garage1","halong:timing","halong:lamp"],
     norway:["norway_pitlane:pair","norway_pitwall","norway_pitstand","norway_gate:startleg","norway_gate:startbeam","norway_gate:finishsign"],
     morocco:["medina:garage","medina:racegate","streets:sconce"],

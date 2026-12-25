@@ -656,7 +656,7 @@
     "favelas": {
       "name": "Favelas",
       "group": "Earth",
-      "library": ["favelas", "beco", "rio_banana.bin", "rio_embauba.bin", "rio_jucara.bin"],
+      "library": ["favelas", "beco", "beco_grandstand", "rio_banana.bin", "rio_embauba.bin", "rio_jucara.bin"],
       "sky": null,
       "illustration": {"shape": "favelas", "colours": ["#278da5", "#fade9d", "#478588", "#f4a367", "#133f4b", "#fff2b5"]},
       "road": {"material": "favelas", "wet": true, "gravel": "gravel"},
@@ -674,7 +674,7 @@
       },
       "gate": "beco",
       "pit": "beco",
-      "stand": "grandstand",
+      "stand": "beco_grandstand",
       "rail": "streets:favelas",
       "lamp": "streets:rio_post",
       "structures": {"type": "none"},

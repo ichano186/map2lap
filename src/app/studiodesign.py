@@ -140,7 +140,7 @@ def surfaces(world):
     """Use Song contact rules, including Morocco's loose sand for the Studio dunes. Pure."""
     from track import make_track_folder, songtrack
     source = "morocco" if world == "desert" else world
-    return (songtrack.surfaces(source) + make_track_folder.PIT_SURFACE).encode("utf-8")
+    return (songtrack.surfaces(source) + make_track_folder.MODE_SCRIPTS + make_track_folder.PIT_SURFACE).encode("utf-8")
 
 
 def bundle():

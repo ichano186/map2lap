@@ -127,6 +127,11 @@
 }
 .mainSwitch:hover span, .object:enabled:hover { color: var(--accent); }
 .objects { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 2px 12px; margin-top: 6px; }
+.edges { display: grid; gap: 2px; margin-top: 6px; }
+.edge { display: grid; grid-template-columns: 102px minmax(0,1fr); align-items: center; gap: 8px; }
+.fields { display: flex; justify-content: flex-end; align-items: center; gap: 6px; min-width: 0; margin: 0; padding: 0; border: none; }
+.fields:disabled > * { opacity: .46; }
+.fields select { flex: 1; min-width: 0; height: 27px; font-size: 13px; }
 .controls .object { text-align: left; padding: 4px 2px; line-height: 1.25; gap: 8px; }
 .object span {
   display: grid;

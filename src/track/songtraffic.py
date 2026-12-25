@@ -229,8 +229,16 @@ def _two_way(data):
     # New plans put the direction pair after a fixed panel, even if a temporary
     # lane never opens. Older installs still need the path shifts below.
     if "songDivider" in data:
-        return dict(data, lanes=[_reverse(lane) if panel <= data["songDivider"] else lane
-                                 for panel, group in panels.items() for lane in group])
+        oncoming = {lane["id"]: panel <= data["songDivider"] for panel, group in panels.items() for lane in group}
+
+        def apart(lane):
+            # A drawn road may go down to one lane. Nobody moves over into the traffic of the other direction there.
+            params = {key: other for key, other in lane.get("params", {}).items()
+                      if key not in ("songOpen", "songMerge") or oncoming.get(other) == oncoming[lane["id"]]}
+            return dict(lane, params=params) if "params" in lane else lane
+
+        return dict(data, lanes=[_reverse(apart(lane)) if oncoming[lane["id"]] else apart(lane)
+                                 for group in panels.values() for lane in group])
     groups = list(panels.values())
 
     def temporary(group):

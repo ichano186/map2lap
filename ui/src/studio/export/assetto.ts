@@ -6,6 +6,8 @@ import {archive} from "./archive";
 import {backdrop,worldFiles,type Effects} from "./environment";
 import {kn5} from "./kn5";
 import type {Team} from "../team";
+import {lanesOf} from "../lanes";
+import {traffic} from "../traffic";
 import {guardWalls} from "./guardWalls";
 import {markings} from "./markings";
 import {frame, markers} from "./markers";
@@ -169,8 +171,10 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   const title=plan.name.trim() || "Untitled track";
   const length=Math.round(surface.length);
   add("data/studio.m2l.json",project);
+  const lanes=traffic(scene);
+  if (lanes) add("data/traffic.json",JSON.stringify(lanes));
   add("data/map2lap.json",JSON.stringify({studio:true,title,version:kit.version,track_version:kit.trackVersion,
-    built:Date.now()/1000,kind:closed ? "circuit" : "route",length_m:length,width:plan.width,
+    built:Date.now()/1000,kind:closed ? "circuit" : "route",length_m:length,width:plan.width,...lanes && {lanes:lanesOf(plan)},
     points:[],line:null,area:null,area_m:null,tiles:1}));
   add("ui/ui_track.json",JSON.stringify({name:title,description:"Created in Map2Lap Track Studio. Requires Custom Shaders Patch.",
     author:"Map2Lap",version:kit.version,run:closed ? "free" : "point-to-point",tags:["map2lap",closed ? "circuit" : "point to point"],

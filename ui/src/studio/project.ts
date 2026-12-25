@@ -4,14 +4,15 @@ import {packRelief, unpackRelief, validRelief} from "./sculpt/relief";
 import type {SculptStroke} from "./sculpt/sculpt";
 import {MAX_ROWS, validBand} from "./band";
 import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
-import {count, next, STRUCTURES, type Layout} from "./layout";
+import {count, next, STRUCTURES, validLanes, WIDTH, type Layout} from "./layout";
 import {validLook} from "./roadLook";
 import {TERRAIN_LIMITS,validCliff,validCover,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
 import {worlds} from "../designCatalog";
 import {validEdges} from "./edges";
 import {CLEARS} from "./bridges";
 import {GRADE} from "./grades";
-import {DESIGN_LIMITS,LAYER_NAMES,SCENERY_NAMES} from "./fastDesign";
+import {validEdgesOf} from "./dress";
+import {DESIGN_LIMITS,EDGE_LAYERS,LAYER_NAMES,SCENERY_NAMES,type FastDesign} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {validStrokes} from "./brush/strokes";
 import {validLooks} from "./looks";
@@ -25,7 +26,6 @@ export const MAX_LEVELS = 4096;
 /** Bytes of a layout file. Studio must open whatever it saves: 4000 tiles of shaped land take 110 MB at worst and 2000 strokes of the texture brush
  * 90 MB. Usual files have a few megabytes. It only keeps a wrong file, such as a video, from filling the memory. */
 export const MAX_FILE = 256*1024*1024;
-export const WIDTH = [3, 40] as const;
 export const BANK = 35;
 // Inside edge in metres: from a yard entrance to a wide bend, where an arc is the better tool.
 export const CORNER = [2, 50] as const;
@@ -110,6 +110,7 @@ export function validate(value: unknown): Layout {
       !Object.entries(overrides).every(([key,v])=>Object.hasOwn(SCENERY_NAMES,key) && valid(v,...DESIGN_LIMITS.density)))) throw invalid;
   const base=design?.densityBase;
   if (base!==undefined && (!valid(base,...DESIGN_LIMITS.density) || !base)) throw invalid;
+  if (design?.edges!==undefined && !validEdgesOf(design.edges)) throw invalid;
   const generated=design?.generated;
   if (generated!==undefined && !validGenerated(generated)) throw invalid;
   const bank=design?.savedTerrains;
@@ -121,7 +122,7 @@ export function validate(value: unknown): Layout {
   for (const p of plan.nodes) {
     if (!vec(p) || !validShape(p.curve) || !Number.isSafeInteger(p.id) || ids.has(p.id) ||
         p.id < 1 || p.id >= plan.nextId || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||
-        (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges)) || (p.clear !== undefined && !valid(p.clear, ...CLEARS)) ||
+        (p.lanes !== undefined && !validLanes(p.lanes)) || (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges)) || (p.clear !== undefined && !valid(p.clear, ...CLEARS)) ||
         (p.span !== undefined && !(p.span && (p.span.width === undefined || valid(p.span.width, ...WIDTH)) && (p.span.bank === undefined || valid(p.span.bank, -BANK, BANK)))) ||
         (p.structure !== undefined && !STRUCTURES.includes(p.structure)) || (p.gap !== undefined && p.gap !== true)) throw invalid;
     // Both endpoints must remain distinct when the road is reversed.
@@ -165,10 +166,17 @@ export function projectFile<T extends Layout>(plan: T) {
   return bytes;
 }
 
+/** One switch hid everything beside the road before each part had its own. Pure. */
+function splitEdges(design: FastDesign): FastDesign {
+  const hidden = design.hidden as string[]|undefined;
+  return Array.isArray(hidden) && hidden.includes("edges") ? {...design, hidden: [...new Set(hidden.flatMap(k => k === "edges" ? EDGE_LAYERS : k))] as FastDesign["hidden"]} : design;
+}
+
 export function decode(text: string) {
   const {sculpt, ...plan} = JSON.parse(text) as Omit<Layout, "sculpt"> & {sculpt?: {tiles: Record<string, string>} | SculptStroke[]};
   const ground = Array.isArray(plan.ground) && plan.ground.every(s => s) ? {ground: withIds(plan.ground)} : {};
-  const layout = validate({...plan, ...ground}), shaped = Array.isArray(sculpt) ? sculpt.length ? fromStrokes(layout, sculpt) : undefined : sculpt && unpackRelief(sculpt);
+  const design = plan.fastDesign ? {fastDesign: splitEdges(plan.fastDesign)} : {};
+  const layout = validate({...plan, ...ground, ...design}), shaped = Array.isArray(sculpt) ? sculpt.length ? fromStrokes(layout, sculpt) : undefined : sculpt && unpackRelief(sculpt);
   return shaped ? validate({...layout, sculpt: shaped}) : layout;
 }
 

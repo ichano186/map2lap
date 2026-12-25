@@ -10,6 +10,7 @@ import {ExportDialog, type Installation} from "./ExportDialog";
 import {TrackGenerator} from "./TrackGenerator";
 import {DesignPicker} from "./DesignPicker";
 import type {FastDesign} from "./fastDesign";
+import {LaneFields} from "./LaneFields";
 import {SceneryControls} from "./SceneryControls";
 import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldLimits,type TerrainSettings} from "./landscape";
 import {stands,worlds} from "../designCatalog";
@@ -91,7 +92,7 @@ function FastDesignControls({model}:{model:Studio}) {
         <p className={styles.note}>{LANDSCAPES[active.world].feature}.
           {!!model.road.length && (generating ? " Your original terrain is saved." : " Generate around your existing road.")}</p>
       </div>
-      <SceneryControls design={active} apply={apply}/>
+      <SceneryControls design={active} apply={apply} road={<LaneFields model={model}/>}/>
     </> : <p className={styles.note}>{model.road.length
       ? "Choose a design, then keep your terrain or generate a landscape around your road."
       : "Choose a design before or after generating your layout."}</p>}

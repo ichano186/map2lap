@@ -1,4 +1,4 @@
-import {memo, useEffect, useEffectEvent, useRef, useState} from "react";
+import {memo, useEffect, useEffectEvent, useMemo, useRef, useState} from "react";
 import {ErrorBoundary} from "../components/ErrorBoundary";
 import {StudioPreview,type LandHeight} from "./StudioPreview";
 import {curveAt, point, sectionAt, type Section, type Vec} from "./curves";
@@ -7,6 +7,7 @@ import {EdgeBands, EdgeGrips} from "./EdgeBands";
 import {HeightBands, HeightLabels} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
 import type {Ribbon} from "./road";
+import {seams} from "./lanes";
 import {ObjectRing, ObjectWheel, SelectFrame} from "./objects/ObjectMarks";
 import {BrushMarks, BrushRing, PaintedAreas} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
@@ -19,8 +20,8 @@ import styles from "./PlanView.module.css";
 const coords = (p: Vec) => p.x.toFixed(3)+","+p.y.toFixed(3);
 const place = (p: Vec, zoom: number) => "translate("+p.x+" "+p.y+") scale("+1/zoom+")";
 
-const RoadSection = memo(function RoadSection({part, strip, index, active, zoom, width}: {
-  part: Section; strip: Ribbon["parts"][number]; index: number; active: boolean; zoom: number; width:number;
+const RoadSection = memo(function RoadSection({part, strip, index, active, zoom, width, lines}: {
+  part: Section; strip: Ribbon["parts"][number]; index: number; active: boolean; zoom: number; width:number; lines?: Vec[][];
 }) {
   const centre = part.samples.map(coords).join(" ");
   const target = <polyline data-testid={strip.gap ? "studio-gap" : "studio-section"} data-section={index} points={centre} className={styles.target}
@@ -38,7 +39,7 @@ const RoadSection = memo(function RoadSection({part, strip, index, active, zoom,
     {strip.tunnel && <path data-testid="studio-tunnel" d={"M"+left+"M"+edge} className={styles.bore} vectorEffect="non-scaling-stroke"/>}
     <polygon points={left+" "+edge} data-section={index} className={styles.asphalt}/>
     <path d={"M"+left+"M"+edge} className={styles.edges} vectorEffect="non-scaling-stroke"/>
-    <polyline points={centre} className={styles.centre} vectorEffect="non-scaling-stroke"/>
+    {(lines?.map(line=>line.map(coords).join(" ")) ?? [centre]).map((points,k)=><polyline key={k} points={points} data-testid={lines && "studio-lane-line"} className={styles.centre} vectorEffect="non-scaling-stroke"/>)}
     {part.length*zoom > 65 && <path transform={place(point(part,.5),zoom)+" rotate("+angle+")"}
       d="M-5 -4 5 0 -5 4 -3 0Z" className={styles.arrow}/>}
     {target}
@@ -78,6 +79,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
   },[]);
 
   const {plan,road,surface,tool,section,location,heightScale,showHeights} = model;
+  const lines = useMemo(()=>seams(surface),[surface]);
   const ruler = tickStep(95/zoom), spacing = ruler*zoom/5;
   const marker = location !== null && road.sections.length ? sectionAt(road,location).position : null;
   const marks: Placing = {place:p=>place(p,zoom),trail:points=>points.map(coords).join(" "),path:points=>points.map(coords).join(" "),pin:p=>place(p,zoom)};
@@ -108,7 +110,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         <EdgeBands strips={model.strips} dressed={model.design}/>
         {/* A tunnel lies under the other road and a bridge over it. */}
         {[-1,0,1].flatMap(level => road.sections.map((part,i) => Number(surface.parts[i].bridge)-Number(surface.parts[i].tunnel)===level &&
-          <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]} index={i} active={i===section} zoom={zoom} width={plan.width}/>))}
+          <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]} index={i} active={i===section} zoom={zoom} width={plan.width} lines={lines?.[i]}/>))}
         {!model.design && gripping(tool) && <EdgeGrips strips={model.strips} width={12/zoom}/>}
         {gestures.ink && <Sketch plan={gestures.ink.plan ?? plan} ink={gestures.ink} smoothing={model.smoothing} view={marks}/>}
         {!model.design && model.start && <StartMarks shape={model.start} pen={model.pen} lane={model.lane} view={marks} named={!model.closed}/>}

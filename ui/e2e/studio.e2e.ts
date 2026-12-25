@@ -95,7 +95,7 @@ test("spiral, direction, width, banking and linked elevation survive a reload an
   await button(page,"Close circuit").click();
   await expect(page.getByTestId("studio-section")).toHaveCount(4);
   await page.getByTestId("studio-point").nth(2).click();
-  for (const [label, value] of [["Width","14"],["Bank angle","7"]]) {
+  for (const [label, value] of [["Lane width","7"],["Bank angle","7"]]) {
     const input = page.getByLabel(label,{exact:true});
     await input.fill(value);
     await input.press("Enter");
@@ -215,8 +215,8 @@ test("an existing track is selected and edited without drawing until a drawing t
   await expect(page.getByRole("toolbar",{name:"Selection"})).toHaveCount(0);
   expect(await saved(page)).toEqual(before);
   await click(page,.35,.4);
-  const width=page.getByLabel("Width",{exact:true});
-  await width.fill("16");
+  const width=page.getByLabel("Lane width",{exact:true});
+  await width.fill("8");
   await width.press("Enter");
   expect((await saved(page)).nodes.map(p=>p.width ?? null)).toEqual([16,16,null]);
   await button(page,"Undo").click();
@@ -254,7 +254,7 @@ test("keys pick the tools and shapes, and the wheel turns the sizes in the bar i
   const size=page.getByLabel("Section length",{exact:true});
   await expect(size).toHaveValue(String(Math.round(length)+3));
   await turn("Control",2);
-  await expect(page.getByLabel("Width",{exact:true})).toHaveValue("11");
+  await expect(page.getByLabel("Lane width",{exact:true})).toHaveValue("5.5");
   // Each turn is one step, however many notches it had.
   await page.keyboard.press("Control+z");
   expect((await saved(page)).nodes[1].x-before.nodes[0].x).toBeCloseTo(Math.round(length)+3,4);
@@ -363,9 +363,9 @@ test("deleting a section of a lap opens it, and every group of the panel stays i
   const before=await heights();
   await page.keyboard.press("Escape");
   // With nothing selected the width is that of the whole track.
-  const width=page.getByLabel("Width",{exact:true});
+  const width=page.getByLabel("Lane width",{exact:true});
   await expect(page.getByLabel("Bank angle",{exact:true})).toBeDisabled();
-  await width.fill("12");
+  await width.fill("6");
   await width.press("Enter");
   expect((await saved(page)).width).toBe(12);
   expect((await saved(page)).nodes.every(p=>p.width===undefined)).toBe(true);
@@ -1429,10 +1429,10 @@ test("night preview changes only the 3D view and leaves the chosen design and ro
   await button(page,"3D").click();
   await expect(night).toBeChecked();
   await expect(canvas).toHaveAttribute("data-night","true");
-  const edge=page.getByRole("switch",{name:"Road edges",exact:true});
-  await edge.click();
+  const strips=["Shoulders","Runoff","Sidewalk","Barriers"];
+  for (const name of strips) await page.getByRole("switch",{name,exact:true}).click();
   await expect(canvas).toHaveAttribute("data-verges","0");
-  await button(page,"Undo").click();
+  for (let i=0;i<strips.length;i++) await button(page,"Undo").click();
   await expect(canvas).toHaveAttribute("data-verges",/^[1-9]\d*$/);
   await night.click();
   await expect(canvas).toHaveAttribute("data-night","false");
@@ -2344,7 +2344,7 @@ test("Fast Design lets you revisit a scenery variation without losing roadside s
   await button(page,"Choose design").click();
   await button(page,"Ice").click();
   const road=page.getByRole("switch",{name:"Roadside",exact:true});
-  const edge=page.getByRole("switch",{name:"Road edges",exact:true});
+  const edge=page.getByRole("switch",{name:"Shoulders",exact:true});
   const barrier=page.getByRole("switch",{name:"Barriers",exact:true});
   await barrier.click();
   await road.click();
@@ -2365,6 +2365,80 @@ test("Fast Design lets you revisit a scenery variation without losing roadside s
   await variation.press("Enter");
   await button(page,"Shuffle scenery").click();
   expect((await saved(page)).fastDesign).toEqual({...base,seed:1});
+});
+
+test("lanes and their width replace the width of the road, and the export has them for traffic",async ({page})=>{
+  await open(page);
+  await click(page,.18,.45);
+  await click(page,.74,.57);
+  // Points stays in hand. Its last point is selected, and has lanes as it has a width.
+  await expect(page.getByLabel("Lanes",{exact:true})).toBeEnabled();
+  await page.keyboard.press("Escape");
+  const lanes=page.getByLabel("Lanes",{exact:true}),wide=page.getByLabel("Lane width",{exact:true});
+  await expect(lanes).toHaveValue("2");
+  await expect(wide).toHaveValue("5");
+  await lanes.fill("3");
+  await lanes.press("Enter");
+  await wide.fill("4");
+  await wide.press("Enter");
+  expect(await saved(page)).toMatchObject({width:12,paving:{lanes:3}});
+  await expect(page.getByTestId("studio-lane-line")).toHaveCount(2*((await saved(page)).nodes.length-1));
+  // A section can have others, with a Reset of their own.
+  await page.getByTestId("studio-section").last().click({force:true});
+  await lanes.fill("5");
+  await lanes.press("Enter");
+  await expect(wide).toHaveValue("4");
+  expect((await saved(page)).nodes.slice(-2).map(p=>p.lanes)).toEqual([5,5]);
+  await button(page,"Reset").and(page.getByTitle("Use the lanes of the whole track")).click();
+  await expect(lanes).toHaveValue("3");
+  expect((await saved(page)).nodes.some(p=>p.lanes)).toBe(false);
+  await page.keyboard.press("Escape");
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Choose design").click();
+  await button(page,"Favelas").click();
+  const road=page.getByRole("group",{name:"Road",exact:true});
+  await expect(road.getByLabel("Lanes",{exact:true})).toHaveValue("3");
+  await road.getByLabel("Lanes",{exact:true}).fill("4");
+  await road.getByLabel("Lanes",{exact:true}).press("Enter");
+  expect(await saved(page)).toMatchObject({width:16,paving:{lanes:4}});
+  await button(page,"Export").click();
+  await button(page,/Assetto Corsa/).click();
+  await page.getByRole("switch",{name:"Install directly in Assetto Corsa"}).click();
+  const archive=page.waitForEvent("download");
+  await button(page,"Download ZIP").click();
+  const {unzipSync}=await import("fflate"),files=unzipSync(new Uint8Array(await Bun.file(await (await archive).path()).arrayBuffer()));
+  const read=(end:string)=>JSON.parse(Buffer.from(files[Object.keys(files).find(name=>name.endsWith(end))!]).toString());
+  expect(read("data/traffic.json").lanes).toHaveLength(4);
+  expect(read("data/map2lap.json").lanes).toBe(4);
+});
+
+test("Fast Design sets the edges of the whole road, from the shoulders to the barrier",async ({page})=>{
+  await open(page);
+  await click(page,.18,.45);
+  await click(page,.74,.57);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Choose design").click();
+  await button(page,"Favelas").click();
+  const toggle=(name:string)=>page.getByRole("switch",{name,exact:true}),kind=page.getByLabel("Barrier type",{exact:true});
+  await expect(toggle("Shoulders")).toHaveCount(0);
+  await button(page,"Generate terrain").click();
+  await expect(toggle("Sidewalk")).toBeChecked();
+  await expect(toggle("Kerbs")).toBeDisabled();
+  const canvas=page.getByTestId("studio-preview").locator("canvas"),width=page.getByLabel("Width of all runoff",{exact:true});
+  await expect(canvas).toHaveAttribute("data-verges",/^[1-9]\d*$/);
+  const before=Number(await canvas.getAttribute("data-instances"));
+  await kind.selectOption("tyres");
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-instances"))).not.toBe(before);
+  await width.fill("5");
+  await width.press("Enter");
+  await page.getByLabel("Runoff surface",{exact:true}).selectOption("gravel");
+  expect((await saved(page)).fastDesign!.edges).toEqual({barrier:"tyres",runoff:5,surface:"gravel"});
+  await toggle("Runoff").click();
+  await expect(width).toBeDisabled();
+  await toggle("Runoff").click();
+  await button(page,"Use the runoff of the design").click();
+  await kind.selectOption("");
+  expect((await saved(page)).fastDesign!.edges).toBeUndefined();
 });
 
 const objectsPanel = (page: Page) => page.getByRole("region",{name:"Objects",exact:true});

@@ -679,7 +679,7 @@ def _write(rows, title, output, racing, *, seed=None, scene=None, kind="route", 
         say(f"Track file: {model.stat().st_size/1e6:.1f} MB")
         surface_config = surfaces(scene) if racing else make_track_folder.SURFACES
         if racing:
-            surface_config += "ALLOW_NEW_MODE_SCRIPTS=1\nALLOW_TOOLS=1\n"
+            surface_config += make_track_folder.MODE_SCRIPTS
             surface_config += make_track_folder.PIT_SURFACE
             # Route traffic uses the sampled approach through the grid, stopping at
             # the finish. The timed route and the braking area stay independent.

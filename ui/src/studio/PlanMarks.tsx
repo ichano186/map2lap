@@ -103,7 +103,7 @@ export function StartMarks({shape,view,pen,lane,named}: {shape:StartShape; view:
           {sides.map((points,i)=><polyline key={i} points={points} vectorEffect="non-scaling-stroke"/>)}</g>;
       })}
       {(["entry","exit"] as const).flatMap(name=>pit.ways[name].map((piece,i)=><polyline key={name+i} points={view.path(piece)} className={styles.way} data-way={name} data-piece={i}
-        data-h={piece[piece.length>>1].h} vectorEffect="non-scaling-stroke"><title>Click to choose its shape, a bridge or a tunnel. Drag to bend it. Double-click to add a point</title></polyline>))}
+        data-h={piece[piece.length>>1].h} vectorEffect="non-scaling-stroke"><title>Click to choose its shape, a bridge or a tunnel. Drag to bend it. Double-click to add a point. X deletes the chosen piece</title></polyline>))}
       <g className={styles.boxes} data-warning={bad("boxes")}>
         {pit.boxes.map((corners,i)=><polygon key={i} points={view.path(corners)} vectorEffect="non-scaling-stroke"/>)}
         <polyline points={view.path(pit.row)} className={styles.way} data-testid="studio-pit-boxes" {...grip("boxes",centre)} vectorEffect="non-scaling-stroke"><title>Drag the boxes along the road or to its other side</title></polyline>
@@ -116,7 +116,7 @@ export function StartMarks({shape,view,pen,lane,named}: {shape:StartShape; view:
         return at && <g key={name} transform={at} className={styles.node} data-warning={!on && needed || undefined} data-loose={!on || undefined} data-pen={pen===name || undefined}>
           {pen===name && <circle className={styles.halo} r={11}/>}
           <circle className={styles.anchor} r={5.5}/><text x={0} y={20} textAnchor="middle">{name==="entry" ? "Pit entry" : "Pit exit"}</text>
-          <circle r={11} className={styles.hit} data-testid={"studio-pit-"+name} {...grip(name,p)}><title>{on ? "Drag along the road" : "Click to draw on from here like the road, or drag it onto the road"}</title></circle></g>;
+          <circle r={11} className={styles.hit} data-testid={"studio-pit-"+name} {...grip(name,p)}><title>{on ? "Drag along the road. Right-click to take it off the road" : "Click to draw on from here like the road, or drag it onto the road. Right-click to go back one point"}</title></circle></g>;
       })}
     </g>}
   </g>;

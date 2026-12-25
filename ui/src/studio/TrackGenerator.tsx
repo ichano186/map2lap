@@ -6,6 +6,7 @@ import {cornerCount, DEFAULT_TRACK, elevationOf, generateLayout, maxCorners, typ
 import {chooseWorld,setGeneration} from "./landscape";
 import {trace, type Layout} from "./layout";
 import {profile} from "./profile";
+import {LANES,USUAL_LANES} from "./layout";
 import {NumberBox, Slider} from "./StudioFields";
 import {Icon} from "./StudioIcons";
 import {metres, type Studio} from "./useStudio";
@@ -131,13 +132,14 @@ function Elevation({value,choice,choose,update}:{
 function Controls({value,set,canCross,choice,choose}:{
   value:GeneratorOptions;set:(v:GeneratorOptions)=>void;canCross:boolean;choice:Choice;choose:(c:Choice)=>void;
 }) {
-  const update=(v:Partial<GeneratorOptions>)=>set({...value,...v});
+  const update=(v:Partial<GeneratorOptions>)=>set({...value,...v}),lanes=value.lanes ?? USUAL_LANES,wide=value.width/lanes;
   return <div className={styles.controls}>
     <Seg choices={types} value={value.closed ? "circuit" : "route"} className={styles.seg}
       onChoose={type=>update({closed:type==="circuit"})}/>
     <Field label="Length" min={2} max={12} step={.1} suffix="km" value={value.length/1000}
       set={km=>update({length:Math.round(km*1000)})}/>
-    <Field label="Road width" min={6} max={16} step={.5} suffix="m" value={value.width} set={width=>update({width})}/>
+    <Field label="Lanes" min={LANES[0]} max={LANES[1]} value={lanes} set={n=>update({lanes:n,width:n*wide})}/>
+    <Field label="Lane width" min={2.5} max={8} step={.25} suffix="m" value={wide} set={v=>update({width:lanes*v})}/>
     <div className={styles.group}>
       <Seg choices={stylesOfRoad} value={value.style} className={styles.seg} onChoose={style=>update({style,corners:undefined})}/>
       <Corners options={value} set={corners=>update({corners})}/>

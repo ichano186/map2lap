@@ -1,7 +1,8 @@
 import {validColour} from "./landscape";
+import {PLAIN_LANES,validLanes,type MostLanes} from "./layout";
 import type {FastDesign} from "./fastDesign";
 import type {Kit,Part} from "./model";
-import {STRIPS} from "./pavement";
+import {rowWidth,STRIPS} from "./pavement";
 import {channels,parsed,tinted} from "./terrainPalette";
 import type {RoadTile} from "./terrainSkin";
 
@@ -18,22 +19,32 @@ const BARE:readonly Pave[]=["setts","gravel","dirt"];
 /** The lines that show: those that the author chose, else what is usual on the surface. Pure. */
 export const linesOf=({surface="asphalt",lines}:RoadLook={}):RoadLines=>lines ?? (BARE.includes(surface) ? {...DEFAULT_LINES,edge:"none",centre:"none"} : DEFAULT_LINES);
 /** surface: without it a design paves the road and paints its lines, and without a design it is asphalt. colour: tints the surface. */
-export interface RoadLook {surface?:Pave; colour?:`#${string}`; lines?:RoadLines}
+export interface RoadLook {surface?:Pave; colour?:`#${string}`; lines?:RoadLines; lanes?:number}
 
 /** Pure. */
 export const validLook=(look:RoadLook)=>!!look && typeof look==="object" && (look.surface===undefined || PAVES.includes(look.surface)) && (look.colour===undefined || validColour(look.colour)) &&
+  (look.lanes===undefined || typeof look.lanes==="number" && validLanes(look.lanes)) &&
   (look.lines===undefined || !!look.lines && EDGES.includes(look.lines.edge) && CENTRES.includes(look.lines.centre) && COLOURS.includes(look.lines.edgeColour) && COLOURS.includes(look.lines.centreColour));
 /** Whether the surface and lines of the author show, not those of a design. Pure. */
 export const ownRoad=(design:FastDesign|undefined,look:RoadLook|undefined)=>!design || !!look?.surface;
 /** The colour of the road from afar. Pure. */
 export const roadColour=({surface="asphalt",colour}:RoadLook={})=>colour ? parsed(colour) : means[surface];
 
+/** The road of a design. Its picture shows two lanes with their lines. Where the road has another number there is the same asphalt without any, as wide as
+ * two lanes, on which Studio draws the lines. Neon lines shine as part of their picture, so there is one for each number: that of the most lanes, of which a
+ * narrower section shows the middle. Pure. */
+function designRoad(tile:RoadTile,{left,wide,plain}:MostLanes):RoadTile {
+  if (plain) return tile;
+  const {bare,counts,...rest}=tile;
+  return counts ? {...rest,texture:counts[wide] ?? tile.texture,span:[left,wide]} : bare ? {...rest,...bare,span:[1,2]} : tile;
+}
+
 /** The scan of the road. A design still decides whether it is wet and what its pit lane looks like. Pure. */
-export function roadTile({surfaces,roads}:Pick<Kit,"surfaces"|"roads">,design:FastDesign|undefined,look:RoadLook|undefined):RoadTile|undefined {
+export function roadTile({surfaces,roads}:Pick<Kit,"surfaces"|"roads">,design:FastDesign|undefined,look:RoadLook|undefined,lanes=PLAIN_LANES):RoadTile|undefined {
   const theirs=design && roads?.[design.world];
-  if (!ownRoad(design,look)) return theirs;
+  if (!ownRoad(design,look)) return theirs && designRoad(theirs,lanes);
   const pave=look?.surface ?? "asphalt",tile=surfaces?.[pave];
-  return tile && {...tinted(tile,means[pave],look?.colour),mean:channels(means[pave]),wet:theirs?.wet,pit:theirs?.pit};
+  return tile && {...tinted(tile,means[pave],look?.colour),mean:channels(means[pave]),lines:linesOf(look),wet:theirs?.wet,pit:theirs?.pit};
 }
 
 /** Metres: the width of a line, from the edge of the road to it, and between the two of a double one. As the lines of the pit lane (pitWays.ts). */
@@ -41,17 +52,19 @@ const LINE=.16,INSET=.18,APART=.14;
 /** Below the starting places and the start line, which lie three centimetres high and may cross it. */
 const LIFT=.02;
 /** Metres painted and metres from one dash to the next. */
-const DASH={centre:[4,12],edge:[3,6]} as const;
+const DASH={centre:[4,12],edge:[3,6],lane:[3,8]} as const;
 /** How far a line may leave the road between two of its points, and how long it may go on without one. Metres. */
 const SAG=.004,REACH=8;
 const paints={white:{name:"White line",colour:[.80,.80,.78,1]},yellow:{name:"Yellow line",colour:[.73,.35,.025,1]}};
 
 /** The rows that a line needs: most of the road's rows lie on a straight between their neighbours. Pure. */
-function needed(p:Float32Array,first:number,end:number,s:Float32Array) {
+function needed(p:Float32Array,first:number,end:number,s:Float32Array,split?:Float32Array) {
   const columns=[0,STRIPS/2,STRIPS],kept=[first],stride=3*(STRIPS+1);
   const fits=(a:number,b:number)=>{
     for (let r=a+1;r<b;r++) for (const j of columns) {
       const t=(s[r]-s[a])/(s[b]-s[a] || 1);
+      // Where lanes open their lines bend. A hundredth of a lane is four centimetres.
+      if (split && [0,1].some(k=>Math.abs(split[2*r+k]-split[2*a+k]-t*(split[2*b+k]-split[2*a+k]))>.01)) return false;
       let off=0;
       for (let k=0;k<3;k++) { const c=3*j+k; off+=(p[r*stride+c]-p[a*stride+c]-t*(p[b*stride+c]-p[a*stride+c]))**2; }
       if (off>SAG**2) return false;
@@ -66,17 +79,18 @@ function needed(p:Float32Array,first:number,end:number,s:Float32Array) {
   return kept;
 }
 
-/** The painted lines of the road, one part per colour. lap: the road has no ends, so the dashes come out even. gone: the sections that are not drawn. Pure. */
-export function lineStrips({position:p,normal:n,stations:s,ends}:{position:Float32Array;normal:Float32Array;stations:Float32Array;ends:readonly number[]},
+/** The painted lines of the road, one part per colour. The line of the middle parts the two directions. Lines between lanes of one direction are dashed.
+ * lap: the road has no ends, so the dashes come out even. gone: the sections that are not drawn. split: the lanes in each row, see roadMesh. Pure. */
+export function lineStrips({position:p,normal:n,stations:s,ends,split}:{position:Float32Array;normal:Float32Array;stations:Float32Array;ends:readonly number[];split?:Float32Array},
                            {edge,centre,edgeColour,centreColour}:RoadLines,lap=false,gone?:readonly boolean[]):Part[] {
   const stride=3*(STRIPS+1),length=s.length ? s[s.length-1] : 0;
   const lists=new Map<RoadLines["edgeColour"],{position:number[];normal:number[];indices:number[]}>();
-  /** One row across a line, from a to b metres off the middle (or off an edge), at a share t between two rows. */
-  function row(out:{position:number[];normal:number[]},i:number,j:number,t:number,side:number,a:number,b:number) {
+  /** One row across a line, from a to b metres off a place across the road (0 at its left edge, 1 at its right one), at a share t between two rows. */
+  function row(out:{position:number[];normal:number[]},i:number,j:number,t:number,place:number,a:number,b:number) {
     const at=(data:Float32Array,column:number,k:number)=>data[i*stride+3*column+k]*(1-t)+data[j*stride+3*column+k]*t;
     const wide=Math.hypot(at(p,STRIPS,0)-at(p,0,0),at(p,STRIPS,2)-at(p,0,2)) || 1;
     for (const v of [a,b]) {
-      const u=Math.max(0,Math.min(STRIPS-1e-6,((side<0 ? v : side>0 ? wide+v : wide/2+v)/wide)*STRIPS)),c=Math.floor(u),f=u-c;
+      const u=Math.max(0,Math.min(STRIPS-1e-6,((place*wide+v)/wide)*STRIPS)),c=Math.floor(u),f=u-c;
       const up=[0,1,2].map(k=>at(n,c,k)*(1-f)+at(n,c+1,k)*f),size=Math.hypot(...up) || 1;
       for (let k=0;k<3;k++) {
         out.position.push(at(p,c,k)*(1-f)+at(p,c+1,k)*f+up[k]/size*LIFT);
@@ -84,21 +98,30 @@ export function lineStrips({position:p,normal:n,stations:s,ends}:{position:Float
       }
     }
   }
-  const sections=ends.map((end,k)=>({end,first:k ? ends[k-1] : 0,gone:gone?.[k]})).filter(q=>!q.gone && q.end-q.first>1).map(q=>needed(p,q.first,q.end,s));
-  function lay(colour:RoadLines["edgeColour"],side:number,a:number,b:number,dash?:readonly [number,number]) {
+  const sections=ends.map((end,k)=>({end,first:k ? ends[k-1] : 0,gone:gone?.[k]})).filter(q=>!q.gone && q.end-q.first>1).map(q=>needed(p,q.first,q.end,s,split));
+  /** Where the line beside lane k ahead of the middle lies between both edges of a row. Below zero and above one it is not on the road. */
+  const between=(k:number)=>(i:number,j:number,t:number)=>{
+    if (!split) return (1+k)/2;
+    const [left,all]=[0,1].map(q=>split[2*i+q]*(1-t)+split[2*j+q]*t);
+    return (left+k)/all;
+  };
+  const inside=(place:number,row:number)=>{ const off=Math.min(place,1-place)*rowWidth(p,row); return off>INSET+2*LINE; };
+  function lay(colour:RoadLines["edgeColour"],at:number|ReturnType<typeof between>,a:number,b:number,dash?:readonly [number,number]) {
     if (!lists.has(colour)) lists.set(colour,{position:[],normal:[],indices:[]});
     const out=lists.get(colour)!,period=dash && (lap ? length/Math.max(1,Math.round(length/dash[1])) : dash[1]),on=dash && period!*dash[0]/dash[1];
     for (const rows of sections) {
       let open=false;
       const put=(i:number,j:number,t:number)=>{
         const k=out.position.length/3;
-        row(out,i,j,t,side,a,b);
+        row(out,i,j,t,typeof at==="number" ? at : at(i,j,t),a,b);
         if (open) out.indices.push(k-2,k-1,k,k,k-1,k+1);
         open=true;
       };
       for (let r=1;r<rows.length;r++) {
         const [i,j]=[rows[r-1],rows[r]],from=s[i],to=s[j],span=to-from;
         if (span<=0) continue;
+        // A lane that opens at the edge gets its line as soon as that is clear of the one along the edge.
+        if (typeof at!=="number" && !(inside(at(i,j,0),i) && inside(at(i,j,1),j))) { open=false; continue; }
         if (!period) { if (!open) put(i,j,0); put(i,j,1); continue; }
         for (let q=Math.floor(from/period);q*period<to;q++) {
           const start=Math.max(from,q*period),stop=Math.min(to,q*period+on!);
@@ -111,13 +134,19 @@ export function lineStrips({position:p,normal:n,stations:s,ends}:{position:Float
       }
     }
   }
-  if (edge!=="none") for (const side of [-1,1]) {
+  if (edge!=="none") for (const side of [0,1]) {
     const dash=edge==="dashed" ? DASH.edge : undefined;
-    if (side<0) lay(edgeColour,side,INSET,INSET+LINE,dash);
+    if (!side) lay(edgeColour,side,INSET,INSET+LINE,dash);
     else lay(edgeColour,side,-INSET-LINE,-INSET,dash);
   }
-  if (centre==="double") for (const a of [-APART/2-LINE,APART/2]) lay(centreColour,0,a,a+LINE);
-  else if (centre!=="none") lay(centreColour,0,-LINE/2,LINE/2,centre==="dashed" ? DASH.centre : undefined);
+  let most=1;
+  if (split) for (let r=0;r<split.length;r+=2) most=Math.max(most,split[r],split[r+1]-split[r]);
+  if (centre!=="none") for (let k=1-Math.ceil(most);k<most;k++) {
+    const place=between(k);
+    if (k) lay(edgeColour,place,-LINE/2,LINE/2,DASH.lane);
+    else if (centre==="double") for (const a of [-APART/2-LINE,APART/2]) lay(centreColour,place,a,a+LINE);
+    else lay(centreColour,place,-LINE/2,LINE/2,centre==="dashed" ? DASH.centre : undefined);
+  }
   return [...lists].filter(([,q])=>q.indices.length).map(([colour,{position,normal,indices}])=>({position:Float32Array.from(position),normal:Float32Array.from(normal),
     indices:Uint32Array.from(indices),uv:new Float32Array(position.length/3*2),material:paints[colour]}));
 }

@@ -1,5 +1,5 @@
 import {sectionAt} from "./curves";
-import {crossSection, isLap} from "./layout";
+import {crossSection, isLap, mostLanes, splitAt} from "./layout";
 import {profile} from "./profile";
 import type {Ribbon, Row} from "./road";
 
@@ -121,20 +121,32 @@ export function rowWidth(p:Float32Array,row:number) {
   return Math.hypot(p[b]-p[a],p[b+1]-p[a+1],p[b+2]-p[a+2]);
 }
 
+/** The lanes left of the middle and all lanes, for every row. Undefined where the road has two everywhere. Pure. */
+function splits({plan,road}:Ribbon,stations:Float32Array,ends:number[]) {
+  if (mostLanes(plan).plain) return;
+  const split=new Float32Array(2*stations.length);
+  let row=0;
+  ends.forEach((end,i)=>{
+    const first=row,from=splitAt(plan,i,0),steady=from[1]===splitAt(plan,i,1)[1];
+    for (;row<end;row++) split.set(steady ? from : splitAt(plan,i,row===first ? 0 : row===end-1 ? 1 : sectionAt(road,stations[row]).t),2*row);
+  });
+  return split;
+}
+
 /** The shared road surface in metres. Only the interactive view may limit its extra rows. across: how wide one repeat of a scan is that lies in metres,
- * from the middle of the road. Pure. */
-export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT,coarse?:(a:Row,b:Row)=>boolean,across?:number) {
-  const {position,stations,ends}=pavement(surface,extraBudget,coarse);
+ * from the middle of the road. span: a scan that lies on the lanes, with so many left of the middle and so many in all. Pure. */
+export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT,coarse?:(a:Row,b:Row)=>boolean,across?:number,span?:readonly [number,number]) {
+  const {position,stations,ends}=pavement(surface,extraBudget,coarse),split=splits(surface,stations,ends);
   const columns=STRIPS+1, size=stations.length;
   const uv=new Float32Array(size*columns*2);
   const indices=new Uint32Array((size-ends.length)*STRIPS*6);
   let row=0,k=0;
   for (const end of ends) {
     for (;row<end;row++) {
-      const s=stations[row]/repeat,wide=across ? rowWidth(position,row)/across : 1;
+      const s=stations[row]/repeat,wide=across ? rowWidth(position,row)/across : 1,left=split?.[2*row] ?? 1,all=split?.[2*row+1] ?? 2;
       for (let j=0;j<columns;j++) {
         const a=row*columns+j;
-        uv[a*2]=.5+(j/STRIPS-.5)*wide;
+        uv[a*2]=across ? .5+(j/STRIPS-.5)*wide : span ? (j/STRIPS*all-left+span[0])/span[1] : j/STRIPS;
         uv[a*2+1]=s;
         if (row+1===end || j===STRIPS) continue;
         indices[k++]=a; indices[k++]=a+1; indices[k++]=a+columns;
@@ -142,5 +154,5 @@ export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT
       }
     }
   }
-  return {position,normal:courseNormals(position,ends,isLap(surface.plan)),uv,indices,stations,ends};
+  return {position,normal:courseNormals(position,ends,isLap(surface.plan)),uv,indices,stations,ends,split};
 }

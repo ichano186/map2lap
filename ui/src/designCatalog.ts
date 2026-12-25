@@ -60,9 +60,9 @@ export const worldIds=Object.keys(worlds) as SongDesign[];
 export const gates=catalog.gates;
 export const pits:Record<Recipe["pit"],Pit>=catalog.pits;
 /** The grandstands, by the style that an author can choose. */
-export const stands={standard:"grandstand",alpine:"alpine_grandstand",grandprix:"grandprix:grandstand"} as const;
+export const stands={standard:"grandstand",alpine:"alpine_grandstand",beco:"beco_grandstand",grandprix:"grandprix:grandstand"} as const;
 /** Length and depth of each grandstand in metres, as its model has them. The land is shaped before the models are at hand. */
-export const standGround:Record<keyof typeof stands,readonly [number,number]>={standard:[113.1,14.4],alpine:[75.1,11.4],grandprix:[49.3,17.1]};
+export const standGround:Record<keyof typeof stands,readonly [number,number]>={standard:[113.1,14.4],alpine:[75.1,11.4],beco:[73.1,10.9],grandprix:[49.3,17.1]};
 export const modelEffects=catalog.modelEffects;
 
 /** Only enclosed sections and open shipyards reserve repeated spans along the guide. Pure. */

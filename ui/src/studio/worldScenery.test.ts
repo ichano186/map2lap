@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import {medina,worldIds,type SongDesign} from "../designCatalog";
-import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
+import {DEFAULT_DESIGN, EDGE_LAYERS, type FastDesign} from "./fastDesign";
 import {worldDefaults,type GeneratedTerrain} from "./landscape";
 import {add,blank,movePoint,trace} from "./layout";
 import {profile,setLevel} from "./profile";
@@ -149,7 +149,7 @@ test("increasing Space density extends the asteroid belt without rolling another
 
 test("the Space barrier follows the outer pit mouths even with the neon rim hidden",()=>{
   const generated=worldDefaults("space");
-  for (const hidden of [[],["edges"]] as const) {
+  for (const hidden of [[],EDGE_LAYERS] as const) {
     const design={...DEFAULT_DESIGN,world:"space",density:0,generated,hidden:[...hidden]} satisfies FastDesign;
     const sites=terrainSites(road,generated.width,design),pit=sites.course!.pit!;
     const models:ModelSizes={...bank,rail_twin:{size:[4,1,.4],bottom:0},rail_panel:{size:[4,.875,.31],bottom:-.02}};

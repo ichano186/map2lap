@@ -2,7 +2,7 @@ import {unzipSync} from "fflate";
 import type {Vec} from "../curves";
 import {bandLine,cutBand,type Band} from "../band";
 import type {Knot,Layout,Structure} from "../layout";
-import {WIDTH} from "../project";
+import {WIDTH} from "../layout";
 import type {TrackFile} from "./files";
 
 /** Bridges closer together than this, in metres, are one, and a shorter one than SHORT_M is a culvert under the road. */

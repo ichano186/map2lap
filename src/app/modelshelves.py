@@ -54,7 +54,7 @@ _NAMES = {
         norway_lamppost polelamp runoff_ice_beacon sodium streetlight streets_medina_post streets_rio_post streets_sconce streets_work
         touge_lantern touge_pole""",
     # Start gates, pits and stands.
-    "race": """alien alpine_gate alpine_grandstand alpine_pitlane alpine_pitstand alpine_pitwall amalfi_timing beco_gantry beco_pier
+    "race": """alien alpine_gate alpine_grandstand alpine_pitlane alpine_pitstand alpine_pitwall amalfi_timing beco_gantry beco_grandstand beco_pier
         grandprix_bleachers grandprix_gate_finish grandprix_gate_start grandprix_grandstand grandprix_marshal grandprix_pitlane
         grandprix_pitstand grandprix_pitwall grandstand halong_timing medina_racegate norway_gate_finish norway_gate_start norway_pitlane
         norway_pitstand norway_pitwall pitlane pitwall redwood_gate_finish redwood_gate_start redwood_pitlane redwood_pitstand

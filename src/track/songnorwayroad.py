@@ -84,8 +84,8 @@ def _streaks(shape, density, rng):
 
 
 @lru_cache(maxsize=8)
-def surface(kind, panels):
-    """One repeat of the deck, panels lanes wide: colour and DirectX normal map as bytes arrays. Pure.
+def surface(kind, panels, lines=True):
+    """One repeat of the deck, panels lanes wide: colour and DirectX normal map as bytes arrays. lines: with its paint. Pure.
 
     kind: of NAMES. The direction seam (panels // 2) carries the solid yellow line, the others white dashes. The edge
     lines are strips of their own (songscenery), since a lane seam becomes the edge where the road narrows."""
@@ -110,7 +110,7 @@ def surface(kind, panels):
     tone = tone*(1.-POLISH*tracks)
     colour = (tone*(1.+(.70-.25*patch)*grain[..., 0]))[..., None]*np.array(GREY, "f")
     slopes = grain[..., 1:]*(.60-.25*patch-.2*tracks)[..., None]
-    for cover, tint in _paint(across, along, panels, small+2.5*grain[..., 0]):
+    for cover, tint in _paint(across, along, panels, small+2.5*grain[..., 0]) if lines else ():
         colour += (np.array(tint, "f")-colour)*cover[..., None]
         slopes = slopes*(1.-.7*cover[..., None])
     seams = np.max([songpaving.box(*ragged, box, .03) for box in repairs], axis=0) if repairs else 0.

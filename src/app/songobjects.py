@@ -28,7 +28,7 @@ WORLDS["streets"] = "Track"
 # can cover windows, roofs or decking in dozens of different buildings.
 # The City kits have one node per building.
 PAINTED = {"shophouses", "tenements", "towers", "overhead", "halong", "amalfi", "norway", "redwood", "redwood_life", "redwood_elk", "touge", "grandprix", "grandprix_pitwall", "grandprix_pitstand"}
-SINGLE = {"grandprix_pitlane": "pit lane", "halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
+SINGLE = {"beco_grandstand": "grandstand", "grandprix_pitlane": "pit lane", "halong_buffalograze": "buffalo grazing", "halong_buffalolie": "buffalo resting",
           "halong_buffalostand": "buffalo standing", "norway_pitlane": "pit lane",
           "norway_pitstand": "pit stand", "norway_pitwall": "pit wall",
           "redwood_pitlane": "pit lane", "redwood_pitstand": "pit stand", "redwood_pitwall": "pit wall"}
@@ -539,7 +539,7 @@ def selectors():
             continue
         model, groups = _source(asset)
         if title:
-            yield asset, "", tuple(groups), world, title, _category(asset, asset.removeprefix("alpine_"))
+            yield asset, "", tuple(groups), world, title, _category(asset, asset.removeprefix("alpine_").removeprefix("beco_"))
         else:
             for key, roles in _modules(asset, model):
                 yield asset, key, tuple(roles), *_label(asset, world, key)

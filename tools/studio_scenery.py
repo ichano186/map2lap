@@ -121,7 +121,7 @@ def _primitives(key):
                 if pair is None:
                     continue
                 p, uv, faces, normals = pair
-            if asset == "alpine_gate" and role == "sign" or asset == "alpine_grandstand" and role == "banner":
+            if asset == "alpine_gate" and role == "sign" or asset in ("alpine_grandstand", "beco_grandstand") and role == "banner":
                 uv = (uv-uv.min(0))/np.maximum(np.ptp(uv, axis=0), 1e-8)
             material = model.materials[group[0][1].material]
             yield asset, role, material, p, uv, faces, normals
@@ -308,16 +308,30 @@ def _webp(image, full):
     return b64encode(encoded.getvalue()).decode("ascii")
 
 
+def _lines(centre, yellow, edge="solid"):
+    """The lines of a road as Track Studio draws them (RoadLines in ui/src/studio/roadLook.ts). Pure."""
+    return dict(edge=edge, centre=centre, edgeColour="white", centreColour="yellow" if yellow else "white")
+
+
+# As each road's own picture has them. Favelas has no edge line, its asphalt breaks off at the gutter.
+ROAD_LINES = dict(alpine=_lines("dashed", False), touge=_lines("dashed", True), favelas=_lines("double", True, "none"),
+                  halong=_lines("dashed", True), amalfi=_lines("dashed", False), norway=_lines("solid", True),
+                  redwood=_lines("double", True), grandprix=_lines("dashed", False))
+
+
 def road_kit(sheets, full):
-    """Bake the two-lane song atlases. Studio stretches the pair across the edited width."""
+    """Bake the two-lane song atlases. Studio stretches the pair across the edited width.
+
+    For another number of lanes each road has the same asphalt without lines ("bare"), on which Studio draws them in the colours and
+    dashes given here. Neon lines are light in the picture itself, so that road has one picture per number ("counts")."""
     from track import songalpine, songalpinepaving, songasfalto, songamalfiroad, songcassette, songgproad, songhalongroad, songnorwayroad, songredwoodroad, songtouge
 
-    def store(name, raw, edges=()):
+    def store(name, raw, edges=(), lanes=2):
         tile = Image.fromarray(raw) if isinstance(raw, np.ndarray) else Image.open(io.BytesIO(raw)).convert("RGB")
         if edges:
             # Song edge lines are separate ribbons on variable lane counts. Studio's two outer
             # edges stay at u=0 and u=1, so a 12 cm line can live on the atlas without z fighting.
-            width = max(1, round(tile.width*.12/8))
+            width = max(1, round(tile.width*.12/(4*lanes)))
             for x, colour in zip((width, tile.width-2*width), edges):
                 tile.paste(colour, (x, 0, x+width, tile.height))
         if not full:
@@ -354,6 +368,9 @@ def road_kit(sheets, full):
         if full and normal is not None:
             tile["normal"] = store(name+"_road_nm", normal)
         result[name] = tile
+    for lanes in (1, 3, 4, 5, 6):
+        result["cassette"].setdefault("counts", {})[lanes] = store(
+            f"cassette_road_{lanes}", songcassette.road(lanes), [(200, 61, 235), (46, 194, 238)], lanes)
     for family in park_roads:
         result[family]["pit"] = family+"_pit"
     for family, source in studiodesign.road_variants().items():
@@ -365,6 +382,23 @@ def road_kit(sheets, full):
                 tile["normal"] = store(name+"_nm", normal)
             variants.append(tile)
         result[family]["variants"] = variants
+    unpainted = dict(alpine=lambda _: songalpine.road(2, lines=False), touge=lambda _: songtouge._road(2, lines=False),
+                     **{family: (lambda kind, s=source: s.surface(kind, 2, lines=False)) if family in park_roads
+                        else (lambda kind, s=source: s.surface(kind, 2, 4., lines=False))
+                        for family, source in studiodesign.road_variants().items()})
+    for family, paint in unpainted.items():
+        road = result[family]
+        tiles = []
+        # A variant keeps the name of its material, which the grass and rain shaders know.
+        for kind, name in enumerate([road["texture"], *(v["texture"] for v in road.get("variants", ()))]):
+            colour, normal = paint(kind)
+            tile = dict(name=name, texture=store(name+"_bare", colour), metres=road["metres"])
+            if full:
+                tile["normal"] = store(name+"_bare_nm", normal)
+            tiles.append(tile)
+        plain, *others = tiles
+        del plain["name"]
+        road["bare"] = dict(plain, lines=ROAD_LINES[family], **({"variants": others} if others else {}))
     return {key: dict(result[w["road"]["material"]], wet=w["road"]["wet"]) for key, w in songdesign.WORLDS.items()}
 
 

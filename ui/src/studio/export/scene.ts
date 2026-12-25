@@ -21,7 +21,8 @@ import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
 import {paintedLand,paintedRunoffs,reached} from "../ground/pieces";
 import {landSkin} from "../terrainPalette";
-import {linesOf,lineStrips,roadTile} from "../roadLook";
+import {mostLanes} from "../lanes";
+import {lineStrips,roadTile} from "../roadLook";
 
 export {decodeBytes,type Kit,type Mesh,type Part,type Paint} from "../model";
 export type Textures=Map<string,Uint8Array<ArrayBuffer>>;
@@ -45,7 +46,7 @@ function streetParts(deck:ReturnType<typeof roadMesh>,tile?:RoadTile,runs?:Pavin
     emissive:tile?.emissive ? [1.15,1.15,1.3] : undefined};
   const tangent=tile?.normal ? roadTangents(deck.position) : undefined;
   if (!runs || runs.length===1 || !tile?.variants) return [{...deck,material:asphalt,tangent}];
-  const paints=[asphalt,...tile.variants.map(({texture,normal})=>({name:texture,texture,normalMap:normal,wet:tile.wet}))];
+  const paints=[asphalt,...tile.variants.map(({texture,normal,name=texture})=>({name,texture,normalMap:normal,wet:tile.wet}))];
   return roadGroups(deck.stations,deck.ends,runs).map(({start,count,first,last,finish})=>{
     const a=first*(STRIPS+1),b=(last+1)*(STRIPS+1);
     return {position:deck.position.subarray(a*3,b*3),normal:deck.normal.subarray(a*3,b*3),
@@ -119,8 +120,8 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   }
   const settings=terrainFor(plan);
   const design=plan.fastDesign;
-  const tile=roadTile(kit,design,plan.paving);
-  const deck=roadMesh(surface,Infinity,tile?.metres,undefined,tile?.across);
+  const tile=roadTile(kit,design,plan.paving,mostLanes(plan));
+  const deck=roadMesh(surface,Infinity,tile?.metres,undefined,tile?.across,tile?.span);
   const skin=landSkin(kit.ground,design,settings);
   const sites=terrainSites(surface,settings.width,design,plan.sculpt), land=shapeTerrain(sites,settings,skin);
   const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand},kit,memoryGb,format);
@@ -133,7 +134,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
       surface:settings.form==="desert" ? "gravel" : "grass"},
   ];
   // The generated picture of the road, without scans, has its lines in it.
-  const lines=tile?.across ? lineStrips(deck,linesOf(plan.paving),isLap(plan)) : [];
+  const lines=tile?.lines ? lineStrips(deck,tile.lines,isLap(plan)) : [];
   if (lines.length) meshes.push({name:"road_lines",parts:lines,collision:false});
   const course=sites.course;
   if (land.hull) meshes.push({name:"Deck hull",parts:[land.hull],collision:false});

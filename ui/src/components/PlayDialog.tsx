@@ -17,18 +17,19 @@ const LAP_OPTIONS = [2, 4, 8, 16, 32, 64, 128];
 const TABS = [["session", "Session"], ["air", "Air and road"], ["traffic", "Traffic"]] as const;
 const MODES: Record<SessionMode, string> = {practice: "Practice", hotlap: "Hotlap", race: "Race"};
 
-/** Describe the lane split for the installed song layout. Pure. */
-function oncomingHint(song: SongDrive) {
-  const lanes = song.lanes ?? DEFAULT_LANES[song.kind];
-  return song.mixed_lanes || (song.kind === "route" && lanes === 2)
+/** Describe the lane split for the installed song layout, or for a drawn track with so many lanes. Pure. */
+function oncomingHint(song: SongDrive | undefined, drawn = 0) {
+  const lanes = song ? song.lanes ?? DEFAULT_LANES[song.kind] : drawn;
+  if (lanes === 1) return "A road with one lane has no room for it.";
+  return song?.mixed_lanes || (song?.kind === "route" && lanes === 2)
     ? "Keep right. Any extra lane goes your way."
     : `${Math.ceil(lanes / 2)} in your direction · ${Math.floor(lanes / 2)} oncoming on the left`;
 }
 
 /** Configure one drive while the Editor may be saving its track. */
-export function PlayDialog({name, layout, song, radio, timedMode, initialCar, initialClock, initialWeather, saving, saveFailed, onStart, onCancel, testTracks, onTrack}: {
+export function PlayDialog({name, layout, song, lanes, radio, timedMode, initialCar, initialClock, initialWeather, saving, saveFailed, onStart, onCancel, testTracks, onTrack}: {
   testTracks?:TestTrack[]; onTrack?:(track:TestTrack)=>void;
-  name: string; layout?: string; song?: SongDrive; radio: boolean; timedMode?: TimedMode; initialCar?: string; initialClock?: number; initialWeather: WeatherOptions; saving: boolean; saveFailed: boolean;
+  name: string; layout?: string; song?: SongDrive; lanes?: number; radio: boolean; timedMode?: TimedMode; initialCar?: string; initialClock?: number; initialWeather: WeatherOptions; saving: boolean; saveFailed: boolean;
   onStart: (session: PlaySession) => Promise<{ok?: boolean; error?: string; lane?: "manual" | "failed"; token?: string}>; onCancel: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -73,14 +74,17 @@ export function PlayDialog({name, layout, song, radio, timedMode, initialCar, in
   const mode = timedMode ? sessionMode : "practice";
   const race = mode === "race";
   const music = !!song || radio;
-  const canTraffic = !!song && mode === "practice";
+  const canTraffic = (!!song || !!lanes) && mode === "practice";
   const [musicDamage, setMusicDamage] = useStored("map2lap.musicNoDamage", "off", ["off", "on"] as const);
   const [musicFuel, setMusicFuel] = useStored("map2lap.musicNoFuel", "off", ["off", "on"] as const);
   const [musicTraffic, setMusicTraffic] = useStored("map2lap.musicTraffic", "on", ["off", "on"] as const);
   const [musicOncoming, setMusicOncoming] = useStored("map2lap.musicOncoming", "off", ["off", "on"] as const);
   const [musicDensity, setMusicDensity] = useStored<string>("map2lap.musicDensity", "light", ["light", "normal", "dense"]);
   const [musicSpeed, setMusicSpeed] = useStored<string>("map2lap.musicSpeed", "default", ["default", "medium", "fast", "autobahn"]);
-  const traffic = canTraffic && musicTraffic === "on";
+  // Traffic belongs to a song track. On a drawn one it comes only when asked for.
+  const [drawnTraffic, setDrawnTraffic] = useStored("map2lap.studioTraffic", "off", ["off", "on"] as const);
+  const setTraffic = song ? setMusicTraffic : setDrawnTraffic;
+  const traffic = canTraffic && (song ? musicTraffic : drawnTraffic) === "on";
   const waitingForGrid = race && maxOpponents === null && !gridError;
   const preset = typeof grip === "string" ? grip : grip.preset;
   const gripValues = {...(gripOptions?.presets.find(p => p.name === preset) ?? gripOptions?.current),
@@ -105,8 +109,8 @@ export function PlayDialog({name, layout, song, radio, timedMode, initialCar, in
     const grid = {...ai, ...overrides};
     setPhase(race && grid.opponents && layout === undefined ? "Checking AI line inputs …" : "Starting …");
     const result = await onStart({car, ...(minutes === null ? {} : {clock: minutes / 60}), weather, session: mode,
-      ...(music && {music_no_damage: musicDamage === "on", music_no_fuel: musicFuel === "on",
-        music_traffic: traffic, music_oncoming: traffic && musicOncoming === "on", music_density: musicDensity, music_speed: musicSpeed}),
+      ...(music && {music_no_damage: musicDamage === "on", music_no_fuel: musicFuel === "on"}),
+      ...((music || lanes) && {music_traffic: traffic, music_oncoming: traffic && musicOncoming === "on", music_density: musicDensity, music_speed: musicSpeed}),
       ...(grip ? {grip} : {}), ...(race ? {laps: timedMode === "route" ? 1 : laps, ai: grid} : {})});
     setBusy(false);
     setAnswer(result.ok ? {} : {...result, error: result.error ?? "Could not start the session."});
@@ -273,11 +277,11 @@ export function PlayDialog({name, layout, song, radio, timedMode, initialCar, in
           {canTraffic && <section className={`${styles.section} ${styles.wide}`} aria-label="Traffic settings">
             <div className={styles.toggle}>
               Traffic
-              <OptionSwitch label="Traffic" checked={traffic} onToggle={() => setMusicTraffic(traffic ? "off" : "on")} />
+              <OptionSwitch label="Traffic" checked={traffic} onToggle={() => setTraffic(traffic ? "off" : "on")} />
             </div>
             {traffic && <>
               <div className={styles.toggle}>
-                <span>Oncoming traffic<small className={styles.note} id="music-oncoming-hint">{oncomingHint(song)}</small></span>
+                <span>Oncoming traffic<small className={styles.note} id="music-oncoming-hint">{oncomingHint(song, lanes)}</small></span>
                 <OptionSwitch label="Oncoming traffic" description="music-oncoming-hint" checked={musicOncoming === "on"}
                   onToggle={() => setMusicOncoming(musicOncoming === "on" ? "off" : "on")} />
               </div>

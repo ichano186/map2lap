@@ -6,9 +6,10 @@ import {CLEAR} from "./road";
 import {cornerInfo, CORNER_RADIUS, makeCorner, setCornerRadius} from "./corners";
 import {fitArc, twoRadii} from "./arcs";
 import {curveAt, distance, PHI} from "./curves";
-import {applyCurve, crossSection,sectionAtPoint, movePoint, next, patchPoint, patchSection, setRoadWidth, type Layout} from "./layout";
+import {applyCurve, crossSection,sectionAtPoint, movePoint, next, patchPoint, patchSection, setRoadWidth, LANES, WIDTH, type Layout} from "./layout";
 import {edgeOf, setEdge, SHOULDER_WIDTH, type Edge, type EdgeGroup} from "./edges";
-import {BANK, CORNER, WIDTH} from "./project";
+import {laneAt, laneLimits, setLanes, setLaneWidth, type Place} from "./lanes";
+import {BANK, CORNER} from "./project";
 import {edgeShoulder, edgeWorld} from "./roadEdges";
 import {worlds} from "../designCatalog";
 import {gradeText, selectionInfo, trackInfo} from "./selectionInfo";
@@ -68,21 +69,37 @@ function Carrier({model,on,lane}: {model:Studio; on:boolean; lane?:{deck?:PitDec
   </Block>;
 }
 
-/** Without a selection the width is that of the whole track. */
+/** The lanes and their width, of the selected point or section and else of the whole track. An opened road keeps its painted lanes, so it shows its
+ * whole width. */
 function Road({model,on,free}: {model:Studio; on:boolean; free:boolean}) {
   const {plan,section:i,selectedNode:point,change} = model, p = plan.nodes[point];
   const {width,bank} = !on ? {width:plan.width,bank:0} : p ? sectionAtPoint(plan,point) : crossSection(plan,i,.5);
-  const own = on && (p ? p.width!==undefined : plan.nodes[i].span?.width!==undefined || [i,next(plan,i)].some(k=>plan.nodes[k].width!==undefined));
+  const entered = (key:"width"|"lanes") => on && (p ? p[key]!==undefined : key==="width" && plan.nodes[i].span?.width!==undefined || [i,next(plan,i)].some(k=>plan.nodes[k][key]!==undefined));
   const patch = (value:{width?:number; bank?:number}) => change(p ? patchPoint(plan,point,value) : patchSection(plan,i,value));
-  return <Block title="Road" off={!on && !free}>
-    <div className={styles.row} title={free ? "The width of the whole track. Select a section or a point to change only that" : undefined}><span className={styles.name}>Width</span>
-      <Reset title="Use the width of the whole track" disabled={!own} onClick={()=>patch({width:undefined})}/>
-      <NumberBox label="Width" value={width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m" set={v=>free ? change(setRoadWidth(plan,v)) : patch({width:v})}/></div>
-    <fieldset disabled={!on} title={on ? "Above zero the left side is higher in driving direction, below zero the right side" : pickHint} className={styles.row}>
+  const place:Place|undefined = !on ? undefined : p ? {point} : {section:i}, here = free || on, hint = here && !on ? "Of the whole track. Select a section or a point to change only that" : undefined;
+  if (plan.land) return <Block title="Road" off={!here}>
+    <div className={styles.row} title="An opened track keeps its painted lanes"><span className={styles.name}>Width</span>
+      <Reset title="Use the width of the whole track" disabled={!entered("width")} onClick={()=>patch({width:undefined})}/>
+      <NumberBox label="Width" value={width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m" set={v=>on ? patch({width:v}) : change(setRoadWidth(plan,v))}/></div>
+    <Bank on={on} bank={bank} set={v=>patch({bank:v})}/>
+  </Block>;
+  const {lanes,width:wide} = laneAt(plan,place), [min,max] = laneLimits(lanes);
+  return <Block title="Road" off={!here}>
+    <div className={styles.row} title={hint ?? "Lanes open and close over the section beside it. Traffic in Assetto Corsa drives on them"}><span className={styles.name}>Lanes</span>
+      <Reset title="Use the lanes of the whole track" disabled={!entered("lanes")} onClick={()=>change(setLanes(plan,undefined,place))}/>
+      <NumberBox label="Lanes" value={lanes} min={LANES[0]} max={LANES[1]} step={1} suffix="" set={v=>change(setLanes(plan,Math.round(v),place))}/></div>
+    <div className={styles.row} title={hint}><span className={styles.name}>Lane width</span>
+      <Reset title="Use the lane width of the whole track" disabled={!entered("width")} onClick={()=>change(setLaneWidth(plan,undefined,place))}/>
+      <NumberBox label="Lane width" value={wide} min={min} max={max} step={.25} suffix="m" set={v=>change(setLaneWidth(plan,v,place))}/></div>
+    <Bank on={on} bank={bank} set={v=>patch({bank:v})}/>
+  </Block>;
+}
+
+function Bank({on,bank,set}: {on:boolean; bank:number; set:(value:number)=>void}) {
+  return <fieldset disabled={!on} title={on ? "Above zero the left side is higher in driving direction, below zero the right side" : pickHint} className={styles.row}>
       <span className={styles.name}>Bank</span>
       <svg className={styles.tilt} viewBox="0 0 44 24" aria-hidden="true"><path d="M4 12H40"/><path d="M4 12H40M22 12V6" transform={"rotate("+bank+" 22 12)"}/></svg>
-      <NumberBox label="Bank angle" value={bank} min={-BANK} max={BANK} step={.5} suffix="°" set={v=>patch({bank:v || 0})}/></fieldset>
-  </Block>;
+      <NumberBox label="Bank angle" value={bank} min={-BANK} max={BANK} step={.5} suffix="°" set={v=>set(v || 0)}/></fieldset>;
 }
 
 function SectionShape({model,on}: {model:Studio; on:boolean}) {

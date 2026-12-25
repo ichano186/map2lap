@@ -19,9 +19,9 @@ export type PlaySession = {car: string; clock?: number; grip?: string | GripEdit
 /** Start AC with the chosen session, car and conditions. */
 export function usePlay(musicOptions?: {music_balance: number; music_shuffle: boolean; music_off: boolean}) {
   const [starting, setStarting] = useState(false);
-  const [asking, setAsking] = useState<{name: string; garage?:GarageDrive; song?: SongDrive; live?: RadioDrive; initialCar?: string; skin?: string; layout?: string; timedMode?: TimedMode; clock?: number; weather: WeatherOptions; saving: boolean; saveFailed: boolean} | null>(null);
+  const [asking, setAsking] = useState<{name: string; lanes?: number; garage?:GarageDrive; song?: SongDrive; live?: RadioDrive; initialCar?: string; skin?: string; layout?: string; timedMode?: TimedMode; clock?: number; weather: WeatherOptions; saving: boolean; saveFailed: boolean} | null>(null);
 
-  const choose = (track: string | {name: string; initialCar: string; skin: string; garage:GarageDrive} | {name: string; song: SongDrive} | {name: string; layout: string} | {name: string; live: RadioDrive; initialCar?: string}, timedMode?: TimedMode, clock?: number, weather: WeatherOptions = DEFAULT_WEATHER,
+  const choose = (track: string | {name: string; lanes?: number} | {name: string; initialCar: string; skin: string; garage:GarageDrive} | {name: string; song: SongDrive} | {name: string; layout: string} | {name: string; live: RadioDrive; initialCar?: string}, timedMode?: TimedMode, clock?: number, weather: WeatherOptions = DEFAULT_WEATHER,
     saving?: Promise<string | null>) => {
     const request = {...(typeof track === "string" ? {name: track} : track), timedMode, clock, weather: {...weather}, saving: !!saving, saveFailed: false};
     setAsking(request);
@@ -45,7 +45,7 @@ export function usePlay(musicOptions?: {music_balance: number; music_shuffle: bo
   };
 
   return {starting, choose, choosing: !!asking,
-    dialog: asking && <PlayDialog name={asking.name} layout={asking.layout} song={asking.song} radio={!!asking.live}
+    dialog: asking && <PlayDialog name={asking.name} layout={asking.layout} song={asking.song} lanes={asking.lanes} radio={!!asking.live}
       testTracks={asking.garage?.tracks} onTrack={track => {
         asking.garage?.remember(track.name);
         setAsking({...asking,name:track.name,timedMode:track.timedMode});

@@ -1,4 +1,5 @@
 import type {SongDesign} from "../musicSettings";
+import type {DesignEdges} from "./dress";
 import type {GeneratedTerrain} from "./landscape";
 
 export const SCENERY_NAMES={
@@ -7,9 +8,11 @@ export const SCENERY_NAMES={
 export type SceneryLayer=keyof typeof SCENERY_NAMES;
 export const LAYER_NAMES={
   ...SCENERY_NAMES,
-  edges:"Road edges",barriers:"Barriers",lights:"Streetlights",pits:"Pits & stands",gates:"Gates & signs",tunnels:"Tunnels",
+  shoulders:"Shoulders",runoff:"Runoff",kerbs:"Kerbs",sidewalk:"Sidewalk",barriers:"Barriers",lights:"Streetlights",pits:"Pits & stands",gates:"Gates & signs",tunnels:"Tunnels",
 } as const;
 export type DesignLayer=keyof typeof LAYER_NAMES;
+/** What a design lays beside the road. Older files have one switch for all of it, named "edges". */
+export const EDGE_LAYERS=["shoulders","runoff","kerbs","sidewalk"] as const satisfies DesignLayer[];
 
 /** A separate seed lets the user rearrange scenery without reshaping a single hill. */
 export interface FastDesign {
@@ -21,6 +24,7 @@ export interface FastDesign {
   /** Keep the original scatter and reservations when the overall slider moves under an override. */
   densityBase?: number;
   roadside: boolean;
+  edges?: DesignEdges;
   generated?: GeneratedTerrain;
   savedTerrains?: Partial<Record<SongDesign,GeneratedTerrain>>;
   /** Older projects show all layers. Store only explicit exclusions. */

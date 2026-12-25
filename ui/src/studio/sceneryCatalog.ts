@@ -1,5 +1,6 @@
 import {jungle,ocean,redwood} from "./songRules.json";
 import {boats,coastalPlants} from "./coast";
+import {BARRIERS,barrierModel} from "./dress";
 import {gates,pits,tijuca,worldIds,worlds,type Kind,type SongDesign} from "../designCatalog";
 
 export type {Kind};
@@ -60,6 +61,7 @@ export function forestModels(world:SongDesign) {
 
 export function railModel(key:string,world:SongDesign) {
   if ((world==="touge" || world==="grandprix") && worlds[world].structures.models?.includes(key)) return true;
+  if (BARRIERS.some(([kind])=>barrierModel(kind,world)===key)) return true;
   return key===SCENERY[world].rail || key===accessRail(world) || key.startsWith("barriers:");
 }
 
@@ -70,7 +72,7 @@ export function worldModels(world:SongDesign) {
   const {structures,gate,pit,stand,assemblies}=worlds[world];
   const {garage,side,wall,work,teams}=pits[pit];
   const {lamp,layers}=SCENERY[world];
-  const keys=new Set([...railOptions(world).flat(),accessRail(world),...gates[gate].models,garage,wall,
+  const keys=new Set([...railOptions(world).flat(),accessRail(world),...BARRIERS.map(([kind])=>barrierModel(kind,world)),...gates[gate].models,garage,wall,
     ...structures.models ?? [],...structures.lamps ?? [],...Object.values(assemblies ?? {}).flat(),
     ...layers.flatMap(l=>l.keys)]);
   for (const {key} of structures.crossings ?? []) keys.add(key);

@@ -125,6 +125,30 @@ class StudioInstall(unittest.TestCase):
         with mock.patch.object(studioinstall, "MAX_PROJECT", len(text) - 1), self.assertRaisesRegex(ValueError, "project"):
             studioinstall.install(self.ac, *self.archive(**{"data/studio.m2l.json": text}))
 
+    def test_lanes_for_traffic_are_checked_and_announced(self):
+        lane = dict(id=1, name="Lane 1 (1)", role=1, loop=False, points=[[0, 0, 0], [8, 0, 0], [16, 0, 0]])
+        good = dict(lanes=[lane], intersections=[], areas=[], songDivider=0,
+                    rules=dict(laneRoles=[dict(name="Road", priority=0, speedLimit=110)]))
+        result = studioinstall.install(self.ac, *self.archive(**{"data/traffic.json": json.dumps(good)}))
+        track = self.tracks / result["name"]
+        self.assertEqual(json.loads((track / "data/traffic.json").read_text()), good)
+        self.assertEqual(json.loads((track / "data/map2lap.json").read_text())["lanes"], 1)
+        closing = dict(good, songDivider=1, lanes=[dict(lane, params={"songMerge": 2}), dict(lane, id=2, name="Lane 2 (2)")])
+        result = studioinstall.install(self.ac, *self.archive(**{"data/traffic.json": json.dumps(closing)}))
+        self.assertEqual(json.loads((self.tracks / result["name"] / "data/map2lap.json").read_text())["lanes"], 2)
+        plain = studioinstall.install(self.ac, *self.archive())
+        self.assertNotIn("lanes", json.loads((self.tracks / plain["name"] / "data/map2lap.json").read_text()))
+        for bad in (dict(good, lanes=[]), dict(good, script="x.lua"), dict(good, lanes=[dict(lane, params={"a": 1})]), dict(good, lanes=[dict(lane, params={"songMerge": 1})]), dict(good, songDivider=7),
+                    dict(good, lanes=[dict(lane, points=[[0, 0, 0], [8, 0, "x"], [9, 0, 0]])]), dict(good, lanes=[dict(lane, name="Lane 9 (9)")])):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(**{"data/traffic.json": json.dumps(bad)}))
+
+    def test_traffic_may_run_on_every_drawn_track(self):
+        from app import studiodesign
+        for text in (studioinstall.static_files()["data/surfaces.ini"], *(studiodesign.surfaces(w).decode() for w in studiodesign.SCRIPTS)):
+            physics = text.partition("[_SCRIPTING_PHYSICS]")[2].partition("[")[0]
+            self.assertIn("ALLOW_NEW_MODE_SCRIPTS=1", physics)
+
     def test_zip_stays_on_the_track_volume_and_tidy_only_removes_abandoned_work(self):
         with mock.patch.object(tempfile, "TemporaryFile", wraps=tempfile.TemporaryFile) as create:
             studioinstall.install(self.ac, *self.archive())
@@ -235,7 +259,7 @@ class StudioInstall(unittest.TestCase):
                                                        nodes=[{}, {}], fastDesign={"world": "desert"}))
         with self.assertRaisesRegex(ValueError, "bundled Studio file"):
             studioinstall.install(self.ac, *self.archive(**paths))
-        paths["data/surfaces.ini"] = songtrack.surfaces("morocco")+make_track_folder.PIT_SURFACE
+        paths["data/surfaces.ini"] = songtrack.surfaces("morocco")+make_track_folder.MODE_SCRIPTS+make_track_folder.PIT_SURFACE
         result = studioinstall.install(self.ac, *self.archive(verges=["1GRAVEL_ground_studio_0"], **paths))
         self.assertEqual((self.tracks / result["name"] / "data/surfaces.ini").read_text(), paths["data/surfaces.ini"])
 
@@ -243,7 +267,7 @@ class StudioInstall(unittest.TestCase):
         from app import studiodesign
         from track import make_track_folder, songtrack, songwet
         paths = {"extension/"+key: data for key, data in studiodesign.files("city").items()}
-        paths["data/surfaces.ini"] = songtrack.surfaces("city")+make_track_folder.PIT_SURFACE
+        paths["data/surfaces.ini"] = songtrack.surfaces("city")+make_track_folder.MODE_SCRIPTS+make_track_folder.PIT_SURFACE
         config = "extension/ext_config.ini"
         paths[config] = studioinstall.static_files()[config]+studiodesign.config("city")
         paths["data/studio.m2l.json"] = json.dumps(dict(name="Ridge", closed=False, width=9, version=1,

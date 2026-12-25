@@ -106,8 +106,8 @@ def _paint(across, along, panels, chips):
 
 
 @lru_cache(maxsize=8)
-def surface(kind, panels):
-    """One repeat of the deck, panels lanes wide: colour and DirectX normal map as bytes arrays. Pure.
+def surface(kind, panels, lines=True):
+    """One repeat of the deck, panels lanes wide: colour and DirectX normal map as bytes arrays. lines: with its paint. Pure.
 
     kind: of NAMES. The direction seam (panels // 2) carries the solid double yellow line, the others white dashes. The
     edge lines are strips of their own (songscenery), since a lane seam becomes the edge where the road narrows."""
@@ -138,7 +138,7 @@ def surface(kind, panels):
     tone, height = tone*(1.-.5*crack), height-.003*crack
     colour = (tone*(1.+(.62-.25*patch)*grain[..., 0]))[..., None]*np.array(GREY, "f")
     slopes = grain[..., 1:]*(.60-.25*patch)[..., None]
-    for cover, tint in _paint(across, along, panels, small+2.5*grain[..., 0]):
+    for cover, tint in _paint(across, along, panels, small+2.5*grain[..., 0]) if lines else ():
         colour += (np.array(tint, "f")-colour)*cover[..., None]
         slopes = slopes*(1.-.7*cover[..., None])
     # Tar comes last: the crew pours it over the lines too. It stands a little proud and is smooth.

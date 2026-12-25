@@ -185,7 +185,7 @@ that is there, a click puts the line at that place.
 - The entry and the exit are each on the road or loose. A loose exit is a problem, and on a lap a loose entry too. Nobody comes back to the pits of a
   route. Each way is drawn like the road: a click on the loose end takes the pen there, clicks add points, and a click on the road connects it.
   Freehand works from a loose end too. `wayPlan` hands a way to the tools of the road as a small road of its own, so bending, adding and
-  removing points are the same code. Its ends always keep the direction of the road and of the boxes.
+  removing points are the same code. Delete takes out the selected piece (`dropPiece`), and a right-click an end or a point. Its ends always keep the direction of the road and of the boxes.
 - A selected piece of a way has the fields of a section: `laneModel.ts` shows it to the right panel as a section of the small road. On a bridge or in a
   tunnel, `wayHeights` gives it the height that the road it crosses needs, with even ramps on both sides.
   The author can set the free height, the slope and the grade of the ramps there (`Access.decks`). What is not set stays automatic. Steeper ramps are
@@ -213,8 +213,16 @@ that is there, a click puts the line at that place.
 - `looks.ts` owns the styles of the gates and of the pit buildings, `plan.looks`. **Start & pit** in Design chooses each on its own from the styles of all
   designs, or none. Without a choice they follow the design. `RoadGuide.looks` carries them to `designCourse.ts`, and `designStructures.ts`, `designSigns.ts` and
   the collision of the pit wall ask the course (`gate`, `kit`), never the world. The texture key of a title board names its gate.
+- **Lanes** work like the width: for the whole track (`paving.lanes`, missing for the usual two) or for a point or section (`Knot.lanes`), `lanes.ts`. A point with
+  lanes of its own and no width of its own gets that many lanes of the track's width. Between two points with different numbers `splitAt` opens and closes lanes at the
+  outside, as fast as the width changes, so all others stay as wide as they are. An odd lane belongs to the way ahead. A cut inside such a stretch keeps both numbers of the place.
+- `roadMesh` gives the lanes of every row (`split`), which `lineStrips`, `traffic` and the pictures follow. The picture of a design has two lanes in it. As soon as
+  one place has another number, `designRoad` takes the same asphalt without lines (`bare` in `road_kit`), and for neon roads the picture of the most lanes. Its
+  outer glow is missing where a section has fewer.
+- `traffic.ts` writes one path per lane to `data/traffic.json`, for the traffic mode of song tracks ([music.md](music.md)). A lane pauses at gaps and where it is
+  narrower than 2.4 m. Where it closes, `songMerge` names the lane into which its cars move, and `songOpen` the one from which it opens. The Play dialog offers traffic in Practice for a track whose `data/map2lap.json` has `lanes`. An opened track keeps the lanes it has.
 - **Stand** there chooses the grandstand across from the boxes, `looks.stand`. A track without a design has one only if the author chose it. The land below a chosen
-  one is level with the road (`standArea` in `terrain.ts`), because hills begin right beside a road. Where another leg of the road is too close there is none.
+  one is level with the road (`standArea` in `terrain.ts`), because hills begin right beside a road. Alpine, Favelas and Grand Prix have one of their own, the other designs share the standard one. Where another leg of the road is too close there is none.
 - A drawing without a design has the gates and pit buildings of Grand Prix (`bareCourse`), the latter only on pits of the author. They are the `facilities` of the
   terrain sites. `course` stays empty there, so strips, rails and land are those of a bare road. An opened track keeps its own start and pits until it has a design.
 - The start line of the export reaches over the boxes and the lane beside it. AC only counts a lap that crosses it between its two ends.
@@ -225,6 +233,8 @@ that is there, a click puts the line at that place.
 
 A section can hold `edges` for its left and right side: a shoulder directly beside the road and the runoff behind it, each with a
 surface and a width, a kerb and a barrier. `edges.ts` owns these values. A missing one is automatic: a design with generated terrain supplies its own, any other track has none.
+**Roadside** in Fast Design sets them for the whole road (`dress.ts`): **Shoulders** and **Runoff** on or off with a width, the surface of the runoff, **Kerbs**, **Barriers** with
+a type, and **Sidewalk** in Favelas and Morocco. What a section has of its own comes first, then these values (`fastDesign.edges`), then the design.
 **Shoulder** in Layout and **Kerb & barrier** in Design each choose Left, Right or Both on their own. The outer line of the shoulder can be pulled
 in Layout (`EdgeGrips`). Runoff has one tool, the **Runoff** brush. `width` and `surface` of a section come from older layouts. They hold until they are painted over or erased.
 The layout tools carry the values with their stretch of road, and Reverse swaps the sides.
@@ -239,9 +249,16 @@ The layout tools carry the values with their stretch of road, and Reverse swaps 
   where that is wider. It uses the design's own ground where that suits the
   name, otherwise the Alpine scans. City and Space decks widen by the entered runoff.
 - A kerb needs no strip. It leaves 12 m free around the start and the outside of a pit lane.
-- With guard rails in the design, a barrier is that rail at the outside. City, Favelas and Morocco keep their own wall. Everywhere else
-  it is a plain concrete wall. Off removes the design's barrier on that side.
-- Entered edges belong to the road. They ignore the **Road edges** and **Barriers** switches of a design, and scenery keeps off them.
+- From the asphalt outward the order is always shoulder, runoff, barrier, sidewalk. A part that is off takes no room, so the next one moves up: with only the road left,
+  the barrier stands beside the asphalt. Its panels leave half a metre free there, because a straight panel would otherwise cut into the inside of a bend.
+  A thin barrier stands on the last of the shoulder, tyre stacks on ground of their own behind it.
+  Without a barrier the sidewalk begins there instead.
+- With guard rails in the design, a barrier is that rail at the outside. City and Morocco have a wall of their own, Favelas only at its lookouts. A section of Favelas that asks for a
+  barrier gets a rail before the sidewalk. Tracks without a design get a plain concrete wall. Off removes the barrier on that side and leaves the sidewalk.
+  A type chosen in Fast Design stands on the whole track and takes the place of these walls. All its models are in `barrierModel`, which takes the steel rail of Grand Prix for Favelas and Morocco.
+- The sidewalk has the 15 cm curb of Map2Lap's other roads and can be driven on: `1KERB_` for the curb and `1ROAD_` for the pavement. Song tracks keep their higher one.
+- Entered edges belong to the road. They ignore the **Roadside** switches of a design, and scenery keeps off them.
+- Files from before the switches were split have one named `edges`. `decode` in `project.ts` turns it into the four new ones.
 - Asphalt exports as `1ROAD_`, gravel, grass and kerbs under their own AC surfaces, the shoulder included, and concrete adds to `1WALL_studio`.
 
 ## Painted ground
@@ -261,7 +278,8 @@ stroke covers an earlier one.
   Both sides share their vertices, so there is no gap. The meshes go to the preview and the export.
 - **Height** belongs to each stroke. Road level puts the ground level with the nearest road edge and begins the slope behind it. Follow terrain (`drape`) leaves the heights
   of the land as they are.
-- The strips and rails of a design end where painted ground lies beside the road, and scenery stays off it. Only the feet of a gate may stand there.
+- The strips of a design end where painted ground lies beside the road, and scenery stays off it. Only the feet of a gate may stand there. Rails go around it:
+  they stand behind its far side, up to 60 m away, and lead there at 45 degrees. Where the paint reaches another stretch of road they leave a gap.
 - **Erase** also ends the strip that a design or an older section lays beside the road (`clearedAreas`). The strip goes in its whole width wherever the
   eraser touches it. Shoulder, kerb, walls and footways stay. Bridges have a shoulder and no painted runoff. Painted runoff ends in a ragged strip
   over the ground outside (`fringe.ts`), which has no grip of its own.
@@ -499,8 +517,8 @@ from the road edges, including any pit apron, without changing the layout, eleva
 - `vergePlan.ts` measures free space along each banked road or pit edge. It tapers the verge at tight
   inside bends and neighbouring return legs, including across the lap seam. `verges.ts` fills that strip
   with shoulders, bevelled kerbs, runoff, drains, pavement, walls or the two glowing Space rims.
-  The ground triangulation begins at the outside of the strip. The **Road edges** switch restores the
-  ground to the pavement, except beside entered edges, and retains the placement guides for independent lights and barriers.
+  The ground triangulation begins at the outside of the strip. Whatever is switched off there leaves its
+  room to the ground, except beside entered edges. Lamps and barriers stand by the same rows, so they follow.
 - `streetPaving.ts` assigns granite and repair patches to complete rows of the existing Favelas asphalt.
   `harbour.ts` finds a clear side of a Morocco road for a bay, checks both road edges and the pit,
   then shapes its beach before cliff refinement. A short road, narrow terrain or a tight loop may

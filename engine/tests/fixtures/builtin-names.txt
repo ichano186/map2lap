@@ -367,6 +367,7 @@ song_beco_crates
 song_beco_fruit
 song_beco_gantry
 song_beco_garage
+song_beco_grandstand
 song_beco_hydrant
 song_beco_kiosk
 song_beco_laundry
