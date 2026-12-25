@@ -97,4 +97,31 @@ test.describe("with motion",()=>{
     await settled();
     await expect(button(page,"Keep terrain")).toHaveAttribute("aria-pressed","true");
   });
+  test("another design changes over through the net, and the last one stays when two are chosen in a row",async ({page})=>{
+    test.slow();
+    await page.goto("/");
+    await page.getByTestId("nav-studio").click();
+    const plan:Layout=add({...blank(),name:"Worlds",fastDesign:{world:"desert",seed:1,density:0,roadside:true,
+      generated:{...worldDefaults("desert"),width:250}}},[{x:0,y:0},{x:400,y:0}]);
+    await page.getByTestId("studio-file").setInputFiles({name:"worlds.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+    await expect(page.getByLabel("Layout name")).toHaveValue("Worlds");
+    await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+    const canvas=page.getByTestId("studio-preview").locator("canvas");
+    const settled=async (design:string)=>{
+      await expect(canvas).toHaveAttribute("data-terrain","ready",{timeout:45000});
+      await expect(canvas).not.toHaveAttribute("data-reveal",/./,{timeout:45000});
+      await expect(canvas).toHaveAttribute("data-design",design);
+    };
+    const choose=async (name:string)=>{
+      await button(page,"Choose design").click();
+      await page.getByRole("dialog",{name:"Fast Design"}).getByRole("button",{name:new RegExp("^"+name)}).click();
+    };
+    await settled("desert");
+    await choose("Lava");
+    await expect(canvas).toHaveAttribute("data-reveal",/./);
+    await settled("lava");
+    await choose("Ice");
+    await choose("Alpine");
+    await settled("alpine");
+  });
 });

@@ -442,7 +442,8 @@ landscape beneath the drawing with five-metre contours.
 - The first land of a view comes into sight in three waves from the road outwards (`studioReveal.ts`), each as soon as its data is there. A flat net needs only the road
   and the width of the land (`landNet`). The worker sends the heights of its points (`netHeights`) before it plans the scenery and reads the pictures, and the net
   takes the shape of the hills. The finished land then covers it by `verge`, the distance of each vertex to the road, and the scenery follows cell by cell. The land can be
-  worked on from the moment it arrives. **Keep terrain** and **Generate terrain** change over the same way: the old land opens from the road onto a net of its own shape.
+  worked on from the moment it arrives. **Keep terrain** and **Generate terrain** change over the same way, and so does another design: the old land opens from the road
+  onto a net of its own shape.
   Other edits replace the land at once, and so does everything for people who want reduced motion. An opened track has no net.
 - **Road** in the Design tab sets `plan.paving` (`roadLook.ts`): one of ten surfaces, a tint, and the lines. Without a choice a design paves the road with
   its own picture, which has the lines in it and is stretched over the whole width. The author's surfaces come from `surface_kit` in

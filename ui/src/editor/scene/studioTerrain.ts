@@ -273,8 +273,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   marks.add(lines);
   group.add(top,soil,lane,marks,scenery.group,own.group,strewn.group,shells.group,verges.group);
   group.visible=false;
-  /** The first land of a view forms out of a net, and so does the other one between the author's land and that of a design. Any other edit
-   * replaces the land in sight at once. */
+  /** The first land of a view forms out of a net, and so does the one of another design and the other one between the author's land and that
+   * of a design. Any other edit replaces the land in sight at once. */
   let reveal:ReturnType<typeof studioReveal>;
   const veil=new THREE.Group();
   type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook;lanes?:MostLanes};
@@ -691,8 +691,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=marks.visible=!value; },
     update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes) {
       const next={surface,opened,settings,memoryGb,design,sculpt,paving,lanes};
-      const before=(waiting ?? last)?.settings;
-      if (!opened && !reveal?.waits && (!before || "enabled" in before!=="enabled" in settings)) {
+      const prior=waiting ?? last, before=prior?.settings;
+      if (!opened && !reveal?.waits && (!before || "enabled" in before!=="enabled" in settings || prior!.design?.world!==design?.world)) {
         endReveal();
         reveal=studioReveal(canvas,surface,settings,before && group.visible ? {land:top.geometry,settings:before} : undefined);
         if (reveal) veil.add(reveal.mesh);
