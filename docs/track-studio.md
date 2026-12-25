@@ -294,12 +294,15 @@ stroke covers an earlier one.
 **Objects** in Design holds what the author places by hand from the library of the [Editor](editor.md): **Transform** (T or V), **Insert** (Q),
 **Copy** (C), **Delete** (X) and **Delete brush**, in 3D and in 2D. One click, drag or turn of the wheel is one undo step.
 Transform is in the hand whenever no other tool is (`tool === "select"`). A click selects, Ctrl adds more, and a drag moves an object. A drag beside one draws a rectangle,
-so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl and Alt with the wheel turn, raise and size the selection. A click still reaches the road and painted runoff.
+so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl and Alt with the wheel turn, raise and size the selection, and Ctrl with Alt tilts it. A click still reaches the road and painted runoff.
 
-- `objects/objects.ts` keeps them as `objects` in the project: the library models once, and a row per object with its place on the map, turn, raise and size. A layout
+- `objects/objects.ts` keeps them as `objects` in the project: the library models once, and a row per object with its place on the map, turn, raise and size, and its tilt and lean where it is not upright. A layout
   holds at most 20,000. The browser drew and exported that many of 40 models without a slow picture (Radeon 8060S).
 - A layout names an imported model by the hash of its package and one of our own by its name, such as `map2lap/birch` (`refOf`). So the preview and both exports show the
   current version after an update. An import is never replaced.
+- **Tilt** tips an object forwards and **Lean** to its right side, over its foot (`objects/frame.ts`). Its height stays, so a rock on its side goes into the ground until Raise lifts
+  it. In a group each object tips over its own foot. The foundation of a house stays level. Models, outline, clicks, the walls that cars hit and the check for the road all use the
+  tilted object.
 - An object stays at its place on the map when the road moves, and its height counts from the ground. A building of a design goes into the slope with the walls it has below its floor. One of City or the library stands on the high side with a foundation below.
 - `objects/place.ts` puts them on the finished land for the preview and both exports alike. It hides an object that the asphalt runs through, that stands in water or
   beside the land. Hidden objects stay in the project, count in the panel and come back when their place is free. Below a bridge and above a tunnel they stay if they fit.

@@ -35,7 +35,7 @@ export function ObjectControls({model}: {model: Studio}) {
   const metrics = selected.length ? some(selected.length)+" selected" : count ? some(count)+(hidden ? ", "+hidden+" hidden" : "") : "";
   return <Group title="Objects" label="Objects" actions={<span className={styles.metrics}>{metrics}</span>}>
     <div className={styles.picker+" "+own.tools}>
-      <Pick name="Transform" icon={<Icon name="move" size={16}/>} shortcut="T" on={tool === "select"} onClick={() => { model.setGraph(false); objects.take("select"); }} title="Click an object, Ctrl adds more, or drag a rectangle. Drag an object to move it. Shift, Ctrl and Alt with the wheel turn, raise and size it. Also V"/>
+      <Pick name="Transform" icon={<Icon name="move" size={16}/>} shortcut="T" on={tool === "select"} onClick={() => { model.setGraph(false); objects.take("select"); }} title="Click an object, Ctrl adds more, or drag a rectangle. Drag an object to move it. Shift, Ctrl and Alt with the wheel turn, raise and size it, Ctrl and Alt together tilt it. Also V"/>
       <Pick name="Insert" icon={<Icon name="plus" size={16}/>} shortcut="Q" on={tool === "insert"} onClick={() => objects.take("insert")} title="Choose an object from your library and place it"/>
       <Pick name="Copy" icon={<Icon name="new" size={16}/>} shortcut="C" on={tool === "copy"} onClick={() => objects.take("copy")} title="Place copies of an object or of the selection"/>
       <Pick name="Delete" icon={<Icon name="trash" size={16}/>} shortcut="X" on={wiping && !brush} onClick={erase} title="Delete the selection, or click objects to delete them"/>

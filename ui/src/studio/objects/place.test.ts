@@ -2,6 +2,7 @@ import {beforeAll, expect, test} from "bun:test";
 import {courseSurface} from "../courseSurface";
 import {trackScene} from "../export/scene";
 import {designWalls} from "../export/assetto";
+import {worlds} from "../../designCatalog";
 import type {FastDesign} from "../fastDesign";
 import {DEFAULT_TERRAIN, terrainFor} from "../landscape";
 import {add, blank, trace, type Layout} from "../layout";
@@ -15,7 +16,7 @@ import {shapeTerrain, terrainSites} from "../terrain";
 import {admit, guestKey} from "./glbModel";
 import {addObjects, changeObjects, type Pose} from "./objects";
 import {adopt, sitesOf} from "./generated";
-import {placeObjects, standings} from "./place";
+import {objectPlacer, placeObjects, standings} from "./place";
 import {scenery} from "../scenery";
 
 const HOUSE = {id: "a".repeat(64), name: "House"}, TREE = {id: "b".repeat(64), name: "Tree"}, GONE = {id: "c".repeat(64), name: "Old barn"}, WALKWAY = {id: "d".repeat(64), name: "Footbridge"};
@@ -113,6 +114,54 @@ test("the exports hold the same places as the view, with one mesh for all copies
   }
 });
 
+test("a tilted object tips over its foot, forwards by tilt and to its side by lean, whichever way it is turned", () => {
+  /** Where the view and both exports draw the point 6 m above the foot, counted from there. */
+  const top = (pose: Partial<Pose>) => {
+    const {items} = one(road(), TREE, at(150, 60, pose)), [{matrices: m}] = packScenery(items, kit.models).batches;
+    expect([m[12], m[14]]).toEqual([150, 60]);
+    return [0, 1, 2].map(k => Math.round(1000*6*m[4+k])/1000+0);
+  };
+  expect(top({})).toEqual([0, 6, 0]);
+  expect(top({tilt: 90})).toEqual([0, 0, 6]);
+  expect(top({lean: 90})).toEqual([-6, 0, 0]);
+  expect(top({turn: 90, tilt: 90})).toEqual([6, 0, 0]);
+  expect(top({tilt: 30, scale: 2})).toEqual([0, 10.392, 6]);
+});
+
+test("a tree that is tipped onto the road is hidden, and one that falls away from it is not", () => {
+  // Three metres beside the asphalt, six metres tall.
+  const {hidden, sites} = one(road(), TREE, ...[{}, {tilt: 90}, {tilt: -90}, {turn: 90, lean: 90}, {turn: 90, lean: -90}].map(p => at(150, 9, p)));
+  expect(sites.width/2).toBeGreaterThan(5);
+  expect(hidden).toEqual([0, 0, 1, 0, 1]);
+});
+
+test("a tilted house stays at its height, and its foundation stays level", () => {
+  const plan = road({terrain: hills}), [flat, tipped] = one(plan, HOUSE, at(80, 70), at(80, 70, {tilt: 15, lean: 10})).items;
+  expect(flat.foundation).toBeGreaterThan(.3);
+  expect([tipped.h, tipped.foundation]).toEqual([flat.h, flat.foundation]);
+  const slabs = [flat, tipped].map(p => [...packScenery([p], kit.models).batches.find(b => !b.key)!.matrices]);
+  expect(slabs[1]).toEqual(slabs[0]);
+});
+
+test("tilting an object alone is seen as a change", () => {
+  const plan = addObjects(road(), TREE, [at(150, 60)])!, {sites, mesh} = stand(plan), place = objectPlacer(sites, mesh, kit.models), id = plan.objects!.rows[0][0];
+  const [before] = place(plan.objects!).items, tilted = changeObjects(plan, new Set([id]), p => ({...p, tilt: 45})), [after] = place(tilted.objects!).items;
+  expect(before.pose).toBeUndefined();
+  expect(after.pose).toBeDefined();
+  expect(place(plan.objects!).items[0].pose).toBeUndefined();
+});
+
+test("the moving parts of a tilted object keep their place on it", () => {
+  const [key, parts] = Object.values(worlds).flatMap(w => Object.entries(w.assemblies ?? {}))[0], models: Kit["models"] = {...kit.models};
+  for (const k of [key, ...parts]) models[k] = {...model(2, 6, 2, false, k), guest: undefined, origin: k === key ? [0, 0, 0] : [1, 4, 2]};
+  const plan = addObjects(road(), {id: key, name: key}, [at(150, 60, {turn: 90, tilt: 90, scale: 2})])!, {sites, mesh} = stand(road({...plan, objects: {models: [], rows: []}}));
+  const [base, part] = placeObjects(plan.objects!, sites, mesh, models).items;
+  // Four metres up now lie to the front, which the turn has brought to the east. Two metres to the front now point down.
+  [part.x-base.x, part.h-base.h, part.z-base.z].forEach((v, i) => expect(v).toBeCloseTo([8, -4, -2][i], 4));
+  expect(part.pose!.slice(0, 12)).toEqual(base.pose!.slice(0, 12));
+  expect(part.pose!.slice(12)).toEqual([part.x, part.h, part.z, 1]);
+});
+
 test("the soft shadow lies below the middle of a model, wherever its foot is", () => {
   const key = guestKey(TREE.id), before = kit.models[key];
   kit.models[key] = {...before, middle: [10, 3, 0]};
@@ -201,6 +250,9 @@ test("cars hit what the library calls solid, at every place and from both sides"
   // Turned counter-clockwise, its first wall runs north.
   expect(wall.position[12]).toBeCloseTo(200, 4);
   expect(wall.position[14]).toBeCloseTo(39, 4);
+  // Tipped onto its front, what was a metre above its foot is a metre before it.
+  const [{position: p}] = walls(HOUSE, at(100, 40, {tilt: 90}));
+  [p[6]-p[0], p[7]-p[1], p[8]-p[2]].forEach((v, i) => expect(v).toBeCloseTo([0, 0, 1][i], 4));
   expect(walls(TREE, at(100, 40))).toEqual([]);
 });
 

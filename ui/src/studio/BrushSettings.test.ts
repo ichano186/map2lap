@@ -33,10 +33,12 @@ test("the brushes for objects show their size across, like all others, and keep 
 
 test("an object shows its values, and without one they stay in view and are off", () => {
   let set: unknown[] = [];
-  const [turn, raise, size] = objectFields({values: {turn: 15, raise: 30, scale: 1.5}, set: (...args) => { set = args; }});
-  expect([turn.value, raise.value, size.value]).toEqual([15, 30, 150]);
+  const fields = objectFields({values: {turn: 15, raise: 30, scale: 1.5, tilt: -20, lean: 5}, set: (...args) => { set = args; }}), [, tilt, , , size] = fields;
+  expect(fields.map(f => [f.label, f.value])).toEqual([["Turn", 15], ["Tilt", -20], ["Lean", 5], ["Raise", 30], ["Size", 150]]);
+  tilt.set!(40);
+  expect(set.slice(0, 2)).toEqual(["tilt", 40]);
   size.set!(200, true);
   expect(set).toEqual(["scale", 2, true]);
   const none = objectFields({values: null, set: () => {}});
-  expect(none.map(f => [f.label, f.value, !!f.set])).toEqual([["Turn", 0, false], ["Raise", 0, false], ["Size", 100, false]]);
+  expect(none.map(f => [f.label, f.value, !!f.set])).toEqual([["Turn", 0, false], ["Tilt", 0, false], ["Lean", 0, false], ["Raise", 0, false], ["Size", 100, false]]);
 });

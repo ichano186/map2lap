@@ -44,6 +44,17 @@ test("only the chosen objects change, within what an object can have", () => {
   expect(plan).toEqual(some());
 });
 
+test("a tilted object keeps both angles in its row, and an upright one is as short as before", () => {
+  const plan = some(), [first] = plan.objects!.rows[0], tip = (from: Layout, to: Partial<Pose>) => changeObjects(from, new Set([first]), p => ({...p, ...to}));
+  const tilted = tip(plan, {tilt: 200, lean: -12.345678}), [row] = tilted.objects!.rows;
+  expect(row as number[]).toEqual([...plan.objects!.rows[0], -160, -12.35]);
+  expect(poseOf(row)).toEqual(at(10, 20, {tilt: -160, lean: -12.35}));
+  expect(tip(plan, {lean: 5}).objects!.rows[0].slice(7)).toEqual([0, 5]);
+  expect(decode(JSON.stringify(tilted))).toEqual(tilted);
+  expect(removeObjects(tilted, new Set([plan.objects!.rows[1][0]])).objects!.rows[0]).toEqual(row);
+  expect(tip(tilted, {tilt: 0, lean: 0})).toEqual(plan);
+});
+
 test("deleting drops models that nothing uses, and the whole list with the last object", () => {
   const plan = some(), ids = plan.objects!.rows.map(r => r[0]), left = removeObjects(plan, new Set(ids.slice(0, 2)));
   expect(left.objects!.models).toEqual([tree]);
@@ -65,6 +76,6 @@ test("a layout file keeps its objects, and a damaged list is refused", () => {
   const row = (k: number, v: unknown) => [...rows.slice(0, 2), rows[2].map((old, i) => i === k ? v : old)] as ObjectRow[];
   const broken: unknown[] = [null, [], {models, rows: "x"}, {models, rows: []}, {models: [{id: "x z<", name: "House"}, tree], rows}, {models: [{id: house.id}, tree], rows},
     {models: [house, house], rows}, {models, rows: [...rows, rows[0]]}, ...[[0, plan.nextId], [0, .5], [0, plan.nodes[0].id], [1, 2], [1, -1], [2, null], [3, 1e9], [4, 181], [5, 101], [6, 0], [6, 11]]
-      .map(([k, v]) => ({models, rows: row(k!, v)})), {models, rows: [[...rows[0], 1]]}];
+      .map(([k, v]) => ({models, rows: row(k!, v)})), {models, rows: [[...rows[0], 1]]}, {models, rows: [[...rows[0], 181, 0]]}, {models, rows: [[...rows[0], 0, null]]}, {models, rows: [[...rows[0], 1, 1, 1]]}];
   for (const objects of broken) expect(() => validate({...plan, objects} as Layout), JSON.stringify(objects)?.slice(-160)).toThrow();
 });

@@ -18,7 +18,7 @@ export function SelectFrame({frame}: {frame: Marks["frame"]}) {
   </div>;
 }
 
-/** Shift, Ctrl and Alt with the wheel over the view turn, raise and size objects. One turn of the wheel is one undo step. */
+/** Shift, Ctrl and Alt with the wheel over the view turn, raise and size objects, and Ctrl with Alt tilts them. One turn of the wheel is one undo step. */
 export function ObjectWheel({model}: {model: Studio}) {
   const host = useRef<HTMLElement>(null), draft = useRef<Layout | null>(null);
   useBarWheel(host, (keys, by) => {

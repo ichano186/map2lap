@@ -102,21 +102,19 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
     if (!from) { const got = own(saved, selected); from = got && {...got, saved, values}; }
     grip.current = live ? from : null;
     if (!from) return;
-    const was = from.values[key], next = changeObjects(from.plan, new Set(from.ids), p => ({...p, [key]: key === "scale" ? p.scale*value/was : p[key]+value-was}));
+    const was = from.values[key] ?? 0, next = changeObjects(from.plan, new Set(from.ids), p => ({...p, [key]: key === "scale" ? p.scale*value/was : (p[key] ?? 0)+value-was}));
     if (change(next, live) && !same(from.ids)) choose(from.ids);
   };
   /** One notch of the wheel with a key held. from: the layout after the last notch. Returns the next one, true where nothing has to be kept, and null for the camera. */
   const wheel = (keys: WheelKeys, by: number, from: Layout): Layout | true | null => {
     if (tool === "group") return group.wheel(keys, by) || null;
     if (tool === "remove" && brush && keys === "ctrl") { setRadius(r => Math.min(WIPE[1], Math.max(WIPE[0], r+by*(r+by < 5 ? .5 : 1)))); return true; }
-    const to = turnedBy(keys, by);
-    if (!to) return null;
-    if (inHand) { setLook(to); return true; }
+    if (inHand) { setLook(turnedBy(keys, by)); return true; }
     if (tool !== "select" || !selected.length) return null;
     const last = taken.current?.of === selected && taken.current.ids.every(id => from.objects?.rows.some(r => r[0] === id)) ? taken.current.ids : null;
     const got = last ? {plan: from, ids: last} : own(from, selected);
     if (!got) return true;
-    const next = changeObjects(got.plan, new Set(got.ids), to);
+    const next = changeObjects(got.plan, new Set(got.ids), turnedBy(keys, by));
     if (!change(next, true)) return null;
     if (!last && selected.some(id => id < 0)) { taken.current = {of: selected, ids: got.ids}; choose(got.ids); }
     return next;

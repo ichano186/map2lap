@@ -11,11 +11,12 @@ function wall(): Part {
     indices: Uint32Array.from(box.getIndex()!.array), material: {name: "Wall", colour: [1, 1, 1, 1]}};
 }
 const shape = {size: [4, 3, .2] as [number, number, number], middle: [0, 1.5, 0], bottom: 0}, pole = {size: [.2, 6, .2] as [number, number, number], middle: [0, 3, 0], bottom: 0};
-/** id, x, height, z, degrees, size, and whether it is hidden. */
-function shown(...rows: [number, number, number, number, number, number, boolean?][]) {
+/** id, x, height, z, degrees, size, whether it is hidden, and its tilt and lean in degrees. */
+function shown(...rows: [number, number, number, number, number, number, boolean?, number?, number?][]) {
   const poses = Float32Array.from(rows.flatMap(([, x, h, z, turn, scale]) => [x, h, z, turn*Math.PI/180, scale])), bank = {wall: {...shape, parts: []}};
   const items = rows.filter(r => !r[6]).map(([, x, h, z, turn, scale]) => ({key: "wall", x, h, z, yaw: turn*Math.PI/180, scale}));
   const answer: OwnObjects = {turn: 1, ids: Int32Array.from(rows, r => r[0]), keys: rows.map(() => 0), names: ["wall"], poses, hidden: Uint8Array.from(rows, r => Number(!!r[6])),
+    tilts: Float32Array.from(rows.flatMap(([,,,,,,, tilt = 0, lean = 0]) => [tilt*Math.PI/180, lean*Math.PI/180])),
     packet: packScenery(items, bank), models: {wall: {parts: [wall()]}}, shapes: {wall: shape}, scans: {}};
   const layer = studioObjects();
   layer.show(answer);
@@ -38,6 +39,22 @@ test("a click follows turn, size and height as they are drawn", () => {
   expect(layer.at(ray(120, 52, 28, -1, 0, 0), Infinity)).toMatchObject({id: 3});
   expect(layer.at(ray(120, 52, 32, -1, 0, 0), Infinity)).toBeNull();
   expect(layer.at(ray(100, 500, 28, 0, -1, 0), Infinity)!.h).toBeCloseTo(56, 3);
+});
+
+test("a click, a rectangle and the outline follow an object that is tilted", () => {
+  // Turned to the east and tipped onto its front, the wall lies flat, its solid half to the north.
+  const layer = shown([4, 100, 50, 30, 90, 2, false, 90]);
+  expect(layer.at(ray(103, 80, 28, 0, -1, 0), Infinity)).toMatchObject({id: 4});
+  expect(layer.at(ray(103, 80, 32, 0, -1, 0), Infinity)).toBeNull();
+  expect(layer.at(ray(120, 53, 28, -1, 0, 0), Infinity)).toBeNull();
+  layer.outline([4]);
+  const {geometry} = layer.group.getObjectByName("Outlines") as THREE.LineSegments;
+  geometry.computeBoundingBox();
+  [100, 49.8, 26].forEach((v, i) => expect(geometry.boundingBox!.min.getComponent(i)).toBeCloseTo(v, 4));
+  [106, 50.2, 34].forEach((v, i) => expect(geometry.boundingBox!.max.getComponent(i)).toBeCloseTo(v, 4));
+  const above = new THREE.OrthographicCamera(-1, 1, 1, -1, .1, 1000);
+  above.position.set(103, 100, 30); above.lookAt(103, 0, 30);
+  expect(layer.within(above, {x: -.5, y: -.5}, {x: .5, y: .5})).toEqual([4]);
 });
 
 test("neither land in front nor a hidden object lets a click through", () => {

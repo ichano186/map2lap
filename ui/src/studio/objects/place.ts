@@ -5,6 +5,7 @@ import {burial} from "../scenerySites";
 import type {TerrainSites} from "../terrain";
 import type {GroundPoint} from "../terrainField";
 import {goesIntoSlope, isBuilding, kitKeys, membersOf, modelKey, type Picked, type Site} from "./generated";
+import {around, frame} from "./frame";
 import {poseOf, RAISE, SCALE, type ObjectRow, type Objects} from "./objects";
 
 /** Metres above the asphalt that stay free for a truck, and what a bridge takes below its asphalt. */
@@ -37,27 +38,32 @@ function asphalt({points, lanes}: TerrainSites) {
 }
 
 /** Puts what the author placed on one landscape, for the view and both exports alike. An object that the road runs through, that is under water
- * or beside the land is hidden, not gone. poses: x, height, z, angle and size of every row, hidden ones too. While one object is dragged, the
- * others are looked up from the time before. floor: on an opened track, the land around the objects. */
+ * or beside the land is hidden, not gone. poses: x, height, z, angle and size of every row, hidden ones too, and tilts: its tilt and lean in radians.
+ * An object tips over its foot and stays at its height. While one object is dragged, the others are looked up from the time before. floor: on an opened track, the land around the objects. */
 export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["models"], floor?: Floor) {
   const ground = landOf(mesh, floor), roads = asphalt(sites);
   type Stood = {row: ObjectRow; id: string; item: Placement; members: Placement[]; hidden: boolean};
   let before = new Map<number, Stood>();
   function stand(row: ObjectRow, id: string): Stood {
-    const {x, y: z, turn, raise, scale} = poseOf(row), key = modelKey(id), yaw = turn*Math.PI/180;
+    const {x, y: z, turn, raise, scale, ...tipped} = poseOf(row), key = modelKey(id), yaw = turn*Math.PI/180, [tilt, lean] = [tipped.tilt ?? 0, tipped.lean ?? 0].map(v => v*Math.PI/180);
     if (!bank[key] || kitKeys(id).some(k => !bank[k])) return {row, id, item: {key, x, z, h: 0, yaw, scale}, members: [], hidden: true};
     const {size, middle = [0, 0, 0], bottom} = bank[key], building = isBuilding(bank, key);
-    const c = Math.cos(yaw), s = Math.sin(yaw), w = size[0]*scale/2, d = size[2]*scale/2;
-    // Three metres find the narrowest road below a hall, and a house needs its corners and the middle of its walls.
-    const across = Math.min(24, 2*Math.ceil(w/3)), along = Math.min(24, 2*Math.ceil(d/3));
+    const c = Math.cos(yaw), s = Math.sin(yaw), {middle: [mx, my, mz], half: [w, tall, d]} = around(bank[key], scale, tilt, lean);
+    /** Visit places all over a rectangle, given by its middle and half its sides before the turn. Three metres find the narrowest road below a
+     * hall, and a house needs its corners and the middle of its walls. */
+    const cover = (mx: number, mz: number, w: number, d: number, visit: (u: number, v: number) => void) => {
+      const across = Math.min(24, 2*Math.ceil(w/3)), along = Math.min(24, 2*Math.ceil(d/3));
+      for (let j = 0; j <= across; j++) for (let k = 0; k <= along; k++) {
+        const a = mx+(across ? 2*j/across-1 : 0)*w, b = mz+(along ? 2*k/along-1 : 0)*d;
+        visit(x+c*a+s*b, z-s*a+c*b);
+      }
+    };
     // There is no land under the road. What hangs high enough above its own foot, such as a footbridge, counts from the asphalt there.
     const below = bottom*scale >= HEADROOM ? roads(x, z) : [], foot = ground(x, z) ?? (below.length ? Math.min(...below) : null);
     const heights: number[] = [], over: number[] = [];
-    for (let j = 0; j <= across; j++) for (let k = 0; k <= along; k++) {
-      const a = middle[0]*scale+(across ? 2*j/across-1 : 0)*w, b = middle[2]*scale+(along ? 2*k/along-1 : 0)*d, u = x+c*a+s*b, v = z-s*a+c*b, h = building ? ground(u, v) : null;
-      if (h !== null) heights.push(h);
-      over.push(...roads(u, v));
-    }
+    // The foundation stays level, so a house that is tilted keeps the ground that it has upright.
+    if (building) cover(middle[0]*scale, middle[2]*scale, size[0]*scale/2, size[2]*scale/2, (u, v) => { const h = ground(u, v); if (h !== null) heights.push(h); });
+    cover(mx, mz, w, d, (u, v) => { over.push(...roads(u, v)); });
     let h = foot ?? 0, foundation: number | undefined;
     if (foot !== null && heights.length) {
       const high = Math.max(foot, ...heights), low = Math.min(foot, ...heights), rise = high-low;
@@ -73,21 +79,23 @@ export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["model
       }
     }
     h += raise;
-    const base = h+bottom*scale, top = base+size[1]*scale;
-    const item: Placement = {key, x, z, h, yaw, scale, foundation, shade: Math.hypot(w, d), shadeAt: [x+(c*middle[0]+s*middle[2])*scale, z+(c*middle[2]-s*middle[0])*scale]};
+    const base = h+my-tall, top = h+my+tall;
+    const item: Placement = {key, x, z, h, yaw, scale, foundation, shade: Math.hypot(w, d), shadeAt: [x+c*mx+s*mz, z+c*mz-s*mx]};
+    if (tilt || lean) item.pose = [...frame(yaw, tilt, lean).flatMap((v, k) => k%3 === 2 ? [v*scale, 0] : [v*scale]), x, h, z, 1];
     return {row, id, item, members: membersOf(id, item, bank), hidden: foot === null || over.some(road => base < road+HEADROOM && top > road-DECK)};
   }
   return ({models, rows}: Objects) => {
-    const items: Placement[] = [], poses = new Float32Array(5*rows.length), hidden = new Uint8Array(rows.length), now: typeof before = new Map();
+    const items: Placement[] = [], poses = new Float32Array(5*rows.length), tilts = new Float32Array(2*rows.length), hidden = new Uint8Array(rows.length), now: typeof before = new Map();
     rows.forEach((row, i) => {
       const {id} = models[row[1]], last = before.get(row[0]);
-      const stood = last?.id === id && last.row.every((v, k) => k === 1 || v === row[k]) ? last : stand(row, id), {x, h, z, yaw, scale} = stood.item;
+      const stood = last?.id === id && last.row.length === row.length && last.row.every((v, k) => k === 1 || v === row[k]) ? last : stand(row, id), {x, h, z, yaw, scale} = stood.item;
       now.set(row[0], stood);
       if (stood.hidden) hidden[i] = 1; else items.push(...stood.members);
       poses.set([x, h, z, yaw, scale], 5*i);
+      if (row.length > 7) tilts.set(row.slice(7).map(v => v*Math.PI/180), 2*i);
     });
     before = now;
-    return {items, poses, hidden};
+    return {items, poses, tilts, hidden};
   };
 }
 /** Pure. */

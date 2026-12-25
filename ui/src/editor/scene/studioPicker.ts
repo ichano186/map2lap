@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import {MeshBVH} from "three-mesh-bvh";
 import type {ModelBank, Part} from "../../studio/model";
+import {frame} from "../../studio/objects/frame";
 
 export interface Shape {size: number[]; middle?: number[]; bottom: number}
-/** Objects that can be clicked. ids, keys (into names), poses (x, height, z, angle, size) and hidden have one entry each. fixed: those that
- * can only be deleted. */
-export interface Pickable {ids: Int32Array; keys: ArrayLike<number>; names: string[]; poses: Float32Array; hidden: Uint8Array; fixed?: Uint8Array}
+/** Objects that can be clicked. ids, keys (into names), poses (x, height, z, angle, size) and hidden have one entry each. tilts: tilt and lean of
+ * each, where any can have them. fixed: those that can only be deleted. */
+export interface Pickable {ids: Int32Array; keys: ArrayLike<number>; names: string[]; poses: Float32Array; tilts?: Float32Array; hidden: Uint8Array; fixed?: Uint8Array}
 
 /** The corners of a box in pairs, one for each of its twelve edges. */
 const EDGES = [0, 1, 2].flatMap(axis => [[0, 0], [0, 1], [1, 0], [1, 1]].flatMap(([u, v]) => [0, 1].map(w => {
@@ -28,17 +29,21 @@ export function studioPicker() {
     const {size, middle = [0, 0, 0], bottom} = shapes.get(now!.names[now!.keys[i]])!;
     return {low: [middle[0]-size[0]/2, bottom, middle[2]-size[2]/2], size};
   };
-  const pose = (i: number) => { const [x, h, z, yaw, scale] = now!.poses.subarray(5*i, 5*i+5); return {x, h, z, c: Math.cos(yaw), s: Math.sin(yaw), scale}; };
+  /** axes: the directions of its side, its up and its front. */
+  const pose = (i: number) => { const [x, h, z, yaw, scale] = now!.poses.subarray(5*i, 5*i+5), [tilt, lean] = now!.tilts?.subarray(2*i, 2*i+2) ?? []; return {x, h, z, axes: frame(yaw, tilt, lean), scale}; };
+  /** From the frame of an object into the world, and back. */
+  const outwards = (m: number[], a: number, b: number, d: number) => [m[0]*a+m[3]*b+m[6]*d, m[1]*a+m[4]*b+m[7]*d, m[2]*a+m[5]*b+m[8]*d] as const;
+  const inwards = (m: number[], x: number, y: number, z: number) => [m[0]*x+m[1]*y+m[2]*z, m[3]*x+m[4]*y+m[5]*z, m[6]*x+m[7]*y+m[8]*z] as const;
   function draw() {
     const wanted = now ? [...now.ids.keys()].filter(i => !now!.ids[i] || chosen.has(now!.ids[i]) || doomed.has(now!.ids[i])) : [];
     lines.visible = wanted.length > 0;
     if (!wanted.length) return;
     const position = new Float32Array(72*wanted.length), colours = new Float32Array(72*wanted.length);
     wanted.forEach((i, n) => {
-      const {low, size} = box(i), {x, h, z, c, s, scale} = pose(i), tint = now!.hidden[i] || doomed.has(now!.ids[i]) ? colour.doomed : colour.chosen;
+      const {low, size} = box(i), {x, h, z, axes, scale} = pose(i), tint = now!.hidden[i] || doomed.has(now!.ids[i]) ? colour.doomed : colour.chosen;
       EDGES.forEach((corner, k) => {
-        const [a, b, d] = corner.map((v, axis) => (low[axis]+v*size[axis])*scale);
-        position.set([x+c*a+s*d, h+b, z-s*a+c*d], 72*n+3*k);
+        const [a, b, d] = corner.map((v, axis) => (low[axis]+v*size[axis])*scale), [u, v, w] = outwards(axes, a, b, d);
+        position.set([x+u, h+v, z+w], 72*n+3*k);
         tint.toArray(colours, 72*n+3*k);
       });
     });
@@ -70,9 +75,9 @@ export function studioPicker() {
     at(ray: THREE.Ray, reach: number, fixed = false): {id: number; h: number; way: number} | null {
       const local = new THREE.Ray(), bounds = new THREE.Box3(), hit = new THREE.Vector3(), found: {i: number; way: number}[] = [];
       const enter = (i: number) => {
-        const {x, h, z, c, s, scale} = pose(i), {origin: o, direction: d} = ray, dx = o.x-x, dz = o.z-z;
-        local.origin.set((c*dx-s*dz)/scale, (o.y-h)/scale, (s*dx+c*dz)/scale);
-        local.direction.set(c*d.x-s*d.z, d.y, s*d.x+c*d.z);
+        const {x, h, z, axes, scale} = pose(i), {origin: o, direction: d} = ray;
+        local.origin.set(...inwards(axes, o.x-x, o.y-h, o.z-z)).divideScalar(scale);
+        local.direction.set(...inwards(axes, d.x, d.y, d.z));
         const {low, size} = box(i), wide = Math.max(size[0], size[2])*scale < SLIM ? .2/scale : 0;
         bounds.min.set(low[0]-wide, low[1], low[2]-wide);
         bounds.max.set(low[0]+size[0]+wide, low[1]+size[1], low[2]+size[2]+wide);
@@ -95,8 +100,8 @@ export function studioPicker() {
       const middle = new THREE.Vector3(), result: number[] = [];
       camera.updateMatrixWorld();
       for (let i = 0; i < (now?.ids.length ?? 0); i++) if (now!.ids[i] && !now!.hidden[i] && !now!.fixed?.[i]) {
-        const {low, size} = box(i), {x, h, z, c, s, scale} = pose(i), u = (low[0]+size[0]/2)*scale, w = (low[2]+size[2]/2)*scale;
-        middle.set(x+c*u+s*w, h+(low[1]+size[1]/2)*scale, z-s*u+c*w).project(camera);
+        const {low, size} = box(i), {x, h, z, axes, scale} = pose(i), [u, v, w] = outwards(axes, ...low.map((from, k) => (from+size[k]/2)*scale) as [number, number, number]);
+        middle.set(x+u, h+v, z+w).project(camera);
         if (Math.abs(middle.z) <= 1 && (middle.x-a.x)*(middle.x-b.x) <= 0 && (middle.y-a.y)*(middle.y-b.y) <= 0) result.push(now!.ids[i]);
       }
       return result;

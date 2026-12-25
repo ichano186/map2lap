@@ -1,6 +1,6 @@
 import {expect, test} from "bun:test";
 import {add, blank} from "../layout";
-import {addObjects, poseOf} from "./objects";
+import {addObjects, changeObjects, poseOf} from "./objects";
 import {along, held, pickUp, put, turnedBy, UNCHANGED} from "./stamp";
 
 const house = {id: "a".repeat(64), name: "House"}, tree = {id: "b".repeat(64), name: "Tree"};
@@ -31,11 +31,18 @@ test("what is in the hand is shown with the number 0 and changes nothing", () =>
   expect(held(plan, null, {x: 0, y: 0}, UNCHANGED)).toBe(plan.objects!);
 });
 
-test("the wheel turns by 5°, raises by 10 cm and sizes by 5 %, as in the Editor", () => {
-  expect(turnedBy("shift", 1)!(at(0, 0))).toEqual(at(0, 0, {turn: 5}));
-  expect(turnedBy("ctrl", -1)!(at(0, 0))).toEqual(at(0, 0, {raise: -.1}));
-  expect(turnedBy("alt", 1)!(at(0, 0))).toEqual(at(0, 0, {scale: 1.05}));
-  expect(turnedBy("ctrlAlt", 1)).toBeNull();
+test("a copy is tilted like its source, and what is in the hand can be tilted before it is put down", () => {
+  const tilted = changeObjects(plan, new Set([one]), p => ({...p, tilt: 20, lean: 5})), stamp = pickUp(tilted, [one]), look = {...UNCHANGED, tilt: 30};
+  expect(poseOf(put(tilted, stamp, {x: 0, y: 0}, look)!.objects!.rows[2])).toEqual(at(0, 0, {turn: 30, tilt: 50, lean: 5}));
+  expect(poseOf(held(tilted, stamp, {x: 0, y: 0}, look)!.rows[2])).toEqual(at(0, 0, {turn: 30, tilt: 50, lean: 5}));
+});
+
+test("the wheel turns and tilts by 5°, raises by 10 cm and sizes by 5 %", () => {
+  expect(turnedBy("shift", 1)(at(0, 0))).toEqual(at(0, 0, {turn: 5}));
+  expect(turnedBy("ctrl", -1)(at(0, 0))).toEqual(at(0, 0, {raise: -.1}));
+  expect(turnedBy("alt", 1)(at(0, 0))).toEqual(at(0, 0, {scale: 1.05}));
+  expect(turnedBy("ctrlAlt", -1)(at(0, 0))).toEqual(at(0, 0, {tilt: -5}));
+  expect(turnedBy("ctrlAlt", 1)(at(0, 0, {tilt: 10, lean: 3}))).toEqual(at(0, 0, {tilt: 15, lean: 3}));
 });
 
 test("the delete brush takes what its path passes, also between two places of a fast stroke", () => {

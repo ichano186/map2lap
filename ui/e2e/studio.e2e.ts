@@ -2534,6 +2534,20 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
   await page.keyboard.up("Shift");
   await expect.poll(async()=>(await rowsOf(page))[0][4]).toBe(15);
   await expect(objectDock(page).getByLabel("Object turn",{exact:true})).toHaveValue("15");
+  // Ctrl and Alt together tilt, and Lean has its field. Upright again, a row is as short as before.
+  await page.keyboard.down("Control");
+  await page.keyboard.down("Alt");
+  for (let i=0;i<3;i++) await page.mouse.wheel(0,-100);
+  await page.keyboard.up("Alt");
+  await page.keyboard.up("Control");
+  await expect.poll(async()=>(await rowsOf(page))[0].slice(7)).toEqual([15,0]);
+  await expect(objectDock(page).getByLabel("Object tilt",{exact:true})).toHaveValue("15");
+  await objectDock(page).getByLabel("Object lean",{exact:true}).fill("-40");
+  await page.keyboard.press("Enter");
+  await expect.poll(async()=>(await rowsOf(page))[0].slice(7)).toEqual([15,-40]);
+  await page.keyboard.press("Control+z");
+  await page.keyboard.press("Control+z");
+  expect((await rowsOf(page))[0]).toHaveLength(7);
   await page.keyboard.press("Control+z");
   expect(await rowsOf(page)).toEqual(dragged);
   await page.keyboard.press("Control+z");

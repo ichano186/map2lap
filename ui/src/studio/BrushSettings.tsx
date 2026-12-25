@@ -8,6 +8,7 @@ import {GROUP} from "./objects/useGroupBrush";
 import {WIPE} from "./objects/useObjects";
 import {RAISE, SCALE} from "./objects/objects";
 import {some} from "./objects/ObjectControls";
+import {UNCHANGED, type Look} from "./objects/stamp";
 import {GroundLook} from "./ground/GroundLook";
 import {NumberBox, Slider} from "./StudioFields";
 import {Icon} from "./StudioIcons";
@@ -50,9 +51,11 @@ export function brushFields({ground, sculpt, brush, objects}: Pick<Studio, "grou
 
 /** The values of the objects that are selected or in the hand. Without any they cannot be set. Pure. */
 export function objectFields({values, set}: Pick<Studio["objects"], "values" | "set">): Field[] {
-  const now = values ?? {turn: 0, raise: 0, scale: 1}, to = (key: keyof typeof now, factor = 1) => values ? (v: number, live?: boolean) => set(key, v/factor, live) : undefined;
+  const now = values ?? UNCHANGED, to = (key: keyof Look, factor = 1) => values ? (v: number, live?: boolean) => set(key, v/factor, live) : undefined;
   return [
     {label: "Turn", name: "Object turn", value: now.turn, limits: [-180, 180], step: 5, suffix: "°", title: "Shift with the wheel", set: to("turn")},
+    {label: "Tilt", name: "Object tilt", value: now.tilt ?? 0, limits: [-180, 180], step: 5, suffix: "°", title: "Tips forwards, or backwards below zero (Ctrl and Alt with the wheel)", set: to("tilt")},
+    {label: "Lean", name: "Object lean", value: now.lean ?? 0, limits: [-180, 180], step: 5, suffix: "°", title: "Tips to its right side, or to its left below zero", set: to("lean")},
     {label: "Raise", name: "Object raise", value: now.raise, limits: [-RAISE, RAISE], step: .1, slide: [-20, 20], suffix: "m", title: "Ctrl with the wheel", set: to("raise")},
     {label: "Size", name: "Object size", value: 100*now.scale, limits: [100*SCALE[0], 100*SCALE[1]], step: 5, slide: [100*SCALE[0], 300], suffix: "%", title: "Alt with the wheel", set: to("scale", 100)},
   ];

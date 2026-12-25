@@ -9,35 +9,46 @@ export interface ModelRef {id: string; name: string}
  * of ours changes with every update and between computers, and the server finds the current version by the name (app/objectlibrary.py, current). Pure. */
 export const refOf = ({id, builtin}: {id: string; builtin?: {name: string}}) => builtin ? "map2lap/"+builtin.name : id;
 export const ofLibrary = (id: string) => /^([0-9a-f]{64}|map2lap\/.+)$/.test(id);
-/** Number, place in the list of models, place on the map in metres, turn in degrees counter-clockwise, metres above the ground, and size. */
-export type ObjectRow = [id: number, model: number, x: number, y: number, turn: number, raise: number, scale: number];
+/** Number, place in the list of models, place on the map in metres, turn in degrees counter-clockwise, metres above the ground, and size. Only an
+ * object that does not stand upright also has the degrees by which it tips forwards and leans to its right (frame.ts). */
+export type ObjectRow = [id: number, model: number, x: number, y: number, turn: number, raise: number, scale: number, ...tipped: [] | [tilt: number, lean: number]];
 /** What the author has placed by hand. Each model is named once, since its id is longer than the rest of a row. */
 export interface Objects {models: ModelRef[]; rows: ObjectRow[]}
-export interface Pose {x: number; y: number; turn: number; raise: number; scale: number}
+export interface Pose {x: number; y: number; turn: number; raise: number; scale: number; tilt?: number; lean?: number}
 
-export const poseOf = ([,, x, y, turn, raise, scale]: ObjectRow): Pose => ({x, y, turn, raise, scale});
+export const poseOf = ([,, x, y, turn, raise, scale, tilt, lean]: ObjectRow): Pose => ({x, y, turn, raise, scale, ...tilt !== undefined && {tilt, lean}});
 const round = (v: number, digits: number) => Math.round(v*10**digits)/10**digits+0;
 const within = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
 
-/** A pose as it is saved: millimetres, hundredths of a degree, and never beyond the limits. Pure. */
-export function settled({x, y, turn, raise, scale}: Pose): Pose {
-  const angle = ((turn+180)%360+360)%360-180;
-  return {x: round(x, 3), y: round(y, 3), turn: round(angle === -180 ? 180 : angle, 2), raise: round(within(raise, -RAISE, RAISE), 3), scale: round(within(scale, ...SCALE), 4)};
+/** Degrees from -180 to 180. */
+function angle(v: number) {
+  const a = round(((v+180)%360+360)%360-180, 2);
+  return a === -180 ? 180 : a;
 }
-const row = (id: number, model: number, pose: Pose): ObjectRow => { const {x, y, turn, raise, scale} = settled(pose); return [id, model, x, y, turn, raise, scale]; };
+
+/** A pose as it is saved: millimetres, hundredths of a degree, and never beyond the limits. Pure. */
+export function settled({x, y, turn, raise, scale, tilt = 0, lean = 0}: Pose): Pose {
+  const tipped = {tilt: angle(tilt), lean: angle(lean)};
+  return {x: round(x, 3), y: round(y, 3), turn: angle(turn), raise: round(within(raise, -RAISE, RAISE), 3), scale: round(within(scale, ...SCALE), 4), ...(tipped.tilt !== 0 || tipped.lean !== 0) && tipped};
+}
+/** A pose as a row of the list. Pure. */
+export function rowOf(id: number, model: number, pose: Pose): ObjectRow {
+  const {x, y, turn, raise, scale, tilt, lean = 0} = settled(pose);
+  return [id, model, x, y, turn, raise, scale, ...tilt === undefined ? [] as [] : [tilt, lean] as [number, number]];
+}
 
 /** Place a model once for each pose. The new objects come last, numbered upwards from plan.nextId. Null above the limit. Pure. */
 export function addObjects(plan: Layout, {id, name}: ModelRef, poses: readonly Pose[]): Layout | null {
   const {models, rows} = plan.objects ?? {models: [], rows: []}, found = models.findIndex(m => m.id === id), model = found < 0 ? models.length : found;
   if (rows.length+poses.length > MAX_OBJECTS) return null;
   return {...plan, nextId: plan.nextId+poses.length,
-    objects: {models: found < 0 ? [...models, {id, name}] : models, rows: [...rows, ...poses.map((pose, i) => row(plan.nextId+i, model, pose))]}};
+    objects: {models: found < 0 ? [...models, {id, name}] : models, rows: [...rows, ...poses.map((pose, i) => rowOf(plan.nextId+i, model, pose))]}};
 }
 
 /** Pure. */
 export function changeObjects(plan: Layout, ids: ReadonlySet<number>, change: (pose: Pose) => Pose): Layout {
   if (!plan.objects) return plan;
-  return {...plan, objects: {...plan.objects, rows: plan.objects.rows.map(r => ids.has(r[0]) ? row(r[0], r[1], change(poseOf(r))) : r)}};
+  return {...plan, objects: {...plan.objects, rows: plan.objects.rows.map(r => ids.has(r[0]) ? rowOf(r[0], r[1], change(poseOf(r))) : r)}};
 }
 
 /** Take objects out, and the models that nothing uses any more. Pure. */
@@ -60,10 +71,10 @@ export function validObjects(objects: Objects, nextId: number, taken: ReadonlySe
   const {models, rows} = objects, seen = new Set<number>(), number = (v: number, low: number, high: number) => Number.isFinite(v) && v >= low && v <= high;
   return models.every(m => m && typeof m.id === "string" && m.id.length <= 200 && MODEL.test(m.id) && typeof m.name === "string" && m.name.length <= 200) && new Set(models.map(m => m.id)).size === models.length &&
     rows.every(r => {
-      if (!Array.isArray(r) || r.length !== 7) return false;
-      const [id, model, x, y, turn, raise, scale] = r;
+      if (!Array.isArray(r) || r.length !== 7 && r.length !== 9) return false;
+      const [id, model, x, y, turn, raise, scale, ...tipped] = r;
       if (!Number.isSafeInteger(id) || id < 1 || id >= nextId || taken.has(id) || seen.has(id)) return false;
       seen.add(id);
-      return Number.isInteger(model) && !!models[model] && number(x, -1e7, 1e7) && number(y, -1e7, 1e7) && number(turn, -180, 180) && number(raise, -RAISE, RAISE) && number(scale, ...SCALE);
+      return Number.isInteger(model) && !!models[model] && number(x, -1e7, 1e7) && number(y, -1e7, 1e7) && number(turn, -180, 180) && number(raise, -RAISE, RAISE) && number(scale, ...SCALE) && tipped.every(v => number(v, -180, 180));
     });
 }

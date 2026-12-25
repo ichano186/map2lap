@@ -87,13 +87,13 @@ async function placeOwn() {
   if (!own || !cached) return;
   const kit=await library(), {mesh}=cached, objects=own.objects ?? {models:[],rows:[]};
   if (placer?.mesh!==mesh) placer={mesh,place:objectPlacer(sites!,mesh,kit.models,land && floor)};
-  const {items,poses,hidden}=placer.place(objects), packet=packScenery(items,kit.models), names=objects.models.map(m=>modelKey(m.id));
+  const {items,poses,tilts,hidden}=placer.place(objects), packet=packScenery(items,kit.models), names=objects.models.map(m=>modelKey(m.id));
   const shade=land ? undefined : shadowField(items,sites!.bounds).pixels;
-  const ids=Int32Array.from(objects.rows,r=>r[0]), transfer:Transferable[]=[ids.buffer,poses.buffer,hidden.buffer,...packet.batches.map(b=>b.matrices.buffer)];
+  const ids=Int32Array.from(objects.rows,r=>r[0]), transfer:Transferable[]=[ids.buffer,poses.buffer,tilts.buffer,hidden.buffer,...packet.batches.map(b=>b.matrices.buffer)];
   if (shade) transfer.push(shade.buffer);
   const {models,shapes,scans}=await forOwn(kit,[...names,...packet.batches.map(b=>b.key)],transfer);
   standing={...standing,objects:own.objects,hidden:hidden.slice()};
-  self.postMessage({own:{turn:own.turn,ids,keys:objects.rows.map(r=>r[1]),names,poses,hidden,packet,shade,models,shapes,scans} satisfies OwnObjects},{transfer});
+  self.postMessage({own:{turn:own.turn,ids,keys:objects.rows.map(r=>r[1]),names,poses,tilts,hidden,packet,shade,models,shapes,scans} satisfies OwnObjects},{transfer});
 }
 
 /** Leave out what the author cleared, and pack the rest. Null while that is what the page already shows. */
