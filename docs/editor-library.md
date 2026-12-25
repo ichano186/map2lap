@@ -40,9 +40,14 @@ Start with [editor.md](editor.md). Ground application: [editor-ground.md](editor
 |---|---|---|
 | **TreeFX** | a CSP tree model with LODs | a row in `extension/trees/trees.txt` |
 | **CSP parked car** | one model per vehicle and paint in `extension/map2lap_cars/models.kn5` | a transform in `extension/map2lap_parked_cars.lua`, optional collision box in the main KN5 |
-| **CSP scenery** | one visual per used song object in `extension/map2lap_scenery/models.kn5` | a transform in `extension/map2lap_scenery.lua`, optional collision mesh in the main KN5 |
+| **CSP scenery** | one visual per used song object, and per large model in many copies, in `extension/map2lap_scenery/models.kn5` | a transform in `extension/map2lap_scenery.lua`, optional collision mesh in the main KN5 |
 | **CSP window/door** | one mesh per shape in `extension/map2lap_windows/models.kn5` | a transform in `extension/map2lap_windows.lua` |
 | **Track KN5** | materials and textures | the geometry in the main KN5, faces named in the object list |
+
+Save decides for each model of the last row (`trackmodels.worth_sharing`): from 250 kB per copy and 10 MB saved in all it goes into the CSP
+scenery bank, otherwise into the KN5. There Save merges the copies of a tile, which the bank can't: each of its copies is a node of its own.
+So a hundred trees share one model, and a meadow of flowers stays a few meshes. Lamps, reflectors and hay bales always stay in the KN5,
+where the light rules and the winter coat look for them. The next Save decides anew.
 
 ## Song scenery
 

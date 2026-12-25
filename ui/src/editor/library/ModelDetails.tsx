@@ -44,7 +44,7 @@ export function ModelDetails({model}: {model: LibraryModel}) {
     {native ? <><span>Shared tree model · 3 detail levels</span><span>{(native.bytes / 1024).toFixed(1)} KiB per model. Each placement adds a tree list entry.</span></>
       : model.native_car ? <span>Shared parked car model. Each placement references its variant in the car model file.</span>
       : shared ? <span>Each placement references the shared model in the track’s CSP model file.</span>
-      : <><span>Geometry stored per placement in the track KN5.</span>
+      : <><span>Geometry stored per placement in the track KN5. Many copies of a large model share one through CSP.</span>
         {cost ? <ModelCost cost={cost} collision={model.collision} />
           : <span role="status">{error ? `Geometry cost unavailable: ${error}` : "Reading geometry cost…"}</span>}</>}
     {model.builtin && ["streetlight", "polelamp"].includes(model.builtin.name) && <span>Lights the road at night with CSP.</span>}

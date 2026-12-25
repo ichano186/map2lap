@@ -1,4 +1,4 @@
-"""CSP model banks shared by placements of parked cars and static song scenery."""
+"""CSP model banks shared by placements of parked cars and static scenery."""
 from dataclasses import dataclass, replace
 import hashlib
 import json
@@ -26,7 +26,8 @@ class Bank:
 
 CARS = Bank("native_car", Path("extension/map2lap_cars"), "map2lap_parked_cars.lua",
             "nocol_m2lcar_", "PARKED", "parked cars")
-SCENERY = Bank("native_song", Path("extension/map2lap_scenery"), "map2lap_scenery.lua",
+# trackmodels marks what goes in here: every song object, and a large model in many copies.
+SCENERY = Bank("shared_scenery", Path("extension/map2lap_scenery"), "map2lap_scenery.lua",
                "nocol_m2lscenery_", "SCENERY", "scenery")
 FOLDER, SCRIPT = CARS.folder, CARS.script
 IDENTITY = tuple(np.eye(4).ravel())
