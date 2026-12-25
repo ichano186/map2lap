@@ -1826,7 +1826,7 @@ test("the plants of a Fast Design are installed as TreeFX trees",async ({page})=
   const project:Layout={...add(blank(),[{x:0,y:0},{x:700,y:0}]),name:"Tree Test",fastDesign:{world:"halong",seed:4,density:30,roadside:true}};
   await page.getByTestId("studio-file").setInputFiles({name:"trees.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(project))});
   await expect(page.getByLabel("Layout name")).toHaveValue("Tree Test");
-  await button(page,"Export").click();
+  await button(page,"Export & install").click();
   const response=page.waitForResponse("**/api/studio/install",{timeout:45000});
   await button(page,"Install track").click();
   expect((await response).ok(),await (await response).text().catch(()=>"")).toBe(true);
@@ -2704,6 +2704,7 @@ test("a weaker delete brush thins objects out stroke by stroke",async ({page})=>
   const x = (from.x+to.x)/2, y = from.y+30;
   const rows = Array.from({length:100},(_,i)=>[plan.nextId+i,model,x+2*(i%10)-9,y+2*Math.floor(i/10)-9,...pose]);
   await page.getByTestId("studio-file").setInputFiles({name:"rocks.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({...plan,nextId:plan.nextId+100,objects:{...plan.objects,rows}}))});
+  await dropChanges(page);
   await page.getByRole("tab",{name:"Design",exact:true}).click();
   // An opened file starts in 3D.
   await button(page,"2D").click();

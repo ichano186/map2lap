@@ -123,7 +123,8 @@ function shoulderDress(design: FastDesign): Dress {
  * rows as the terrain and the export. Pure. */
 export function edgeStrips(surface: RoadGuide, design?: FastDesign): EdgeStrip[] {
   const world = edgeWorld(design);
-  if (!world && !surface.parts.some(part => part.edges)) return [];
+  // A design can be chosen before the road is drawn.
+  if (!surface.parts.some(part => part.rows.length > 1 && (world || part.edges))) return [];
   // The tunnels do not move the edges and take the longest to place.
   const {driving, site, groundField, deckField, tubeField} = edgeSite(surface, design && {...design, hidden: [...design.hidden ?? [], "tunnels"]});
   const paint = surface.paint?.length ? areaField(surface.paint) : undefined;

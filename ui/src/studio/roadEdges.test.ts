@@ -207,6 +207,10 @@ test("the plan shows the shoulders of a design like entered ones", () => {
   expect(Math.max(...lone.flatMap(s => s.inner.map(p => p.x)))).toBeLessThan(415);
 });
 
+test("a design that is chosen before the road is drawn has no shoulders yet", () => {
+  for (const plan of [blank(), add(blank(), [{x: 0, y: 0}])]) expect(edgeStrips(surfaceOf(plan), designed("grandprix"))).toEqual([]);
+});
+
 test("only an entered width is marked where it does not fit", () => {
   const hairpin = add(blank(), [[0,0],[200,0],[200,24],[0,24]].map(([x,y]) => ({x,y}))), wide = {...designed("alpine"), edges: {shoulder: 10}};
   expect(edgeStrips(surfaceOf(hairpin), wide).flatMap(s => s.tight)).toEqual([]);
