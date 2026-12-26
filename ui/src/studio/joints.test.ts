@@ -3,7 +3,7 @@ import {makeCorner, settleCorners} from "./corners";
 import {folded} from "./bends";
 import {curveAt, distance, type Curve} from "./curves";
 import {jointAngle, kinks, problems, smoothJoint} from "./joints";
-import {add, applyCurve, blank, trace, type Layout} from "./layout";
+import {add, applyCurve, blank, reverse, split, trace, type Layout} from "./layout";
 import {profile} from "./profile";
 import {ribbon} from "./road";
 import {setLength, setRadius} from "./sizes";
@@ -44,6 +44,40 @@ test("a measured hairpin narrower than the road offers the same fold warning and
   const plan=applyCurve(add(blank(),[{x:-200,y:0},{x:-200,y:4}]),0,{kind:"band",rows});
   expect(folded(plan)).toEqual([0]);
   expect(check(plan)).toContainEqual({kind:"fold",section:0,t:expect.any(Number)});
+});
+
+test("a short measurement at the end of a bridge or tunnel keeps the turn of the whole approach",()=>{
+  const rows=[[-3,0,0,null],[-2,0,0,null],[-1,0,0,null],[0,0,0,null],[.015,0,0,null],
+    [.95,.36,0,null],[1.87,.72,0,null],[2.8,1.08,0,null]] as const;
+  const plan=applyCurve(add({...blank(),width:7.1},[{x:-3,y:0},{x:2.8,y:1.08}]),0,{kind:"band",rows});
+  const whole=trace(plan), tip=3/whole.length;
+  // The headings before and after the joint represent their chords at -1 m and
+  // +0.51 m. The 15 mm from the joint to the next row is not their distance.
+  const radius=(1+Math.hypot(.935,.36)/2+.015/2)/Math.atan2(.36,.95);
+  const cut=split(plan,0,tip);
+  for (const structure of [undefined,"bridge","tunnel"] as const) {
+    cut.nodes[0].structure=structure;
+    for (const path of [cut,reverse(cut)]) {
+      const [a,b]=trace(path).sections;
+      expect(curveAt(a,1).radius).toBeCloseTo(radius,7);
+      expect(curveAt(b,0).radius).toBeCloseTo(radius,7);
+      expect(check(path)).toEqual([]);
+    }
+  }
+  expect(curveAt(whole.sections[0],tip).radius).toBeCloseTo(radius,7);
+  expect(check(plan)).toEqual([]);
+});
+
+test("a measured fold right across an abutment still gets a single warning in either direction",()=>{
+  const rows=Array.from({length:41},(_,i)=>[Math.min(i,20),Math.max(i-20,0),0,null] as const);
+  const plan=split(applyCurve(add(blank(),[{x:0,y:0},{x:20,y:20}]),0,{kind:"band",rows}),0,.5);
+  plan.nodes[0].structure="bridge";
+  for (const path of [plan,reverse(plan)]) {
+    const [a,b]=trace(path).sections;
+    expect(curveAt(a,1).radius).toBeCloseTo(4/Math.PI,7);
+    expect(curveAt(b,0).radius).toBeCloseTo(4/Math.PI,7);
+    expect(check(path)).toEqual([{kind:"fold",section:0,t:1}]);
+  }
 });
 
 test("a measured section reports each tight turn at the point where its inside edge folds",()=>{

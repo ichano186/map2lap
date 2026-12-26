@@ -1,6 +1,6 @@
 import type {RoadLook} from "./roadLook";
 import {INSIDE, makeRoom} from "./autoCurve";
-import {bandControls, bandLine, controlAt, cutBand, dressBand, dressRow, fade, ownSection, reach, reverseBand, shiftBand, type BandLine} from "./band";
+import {bandControls, bandLine, continuedBand, controlAt, cutBand, dressBand, dressRow, fade, ownSection, reach, reverseBand, shiftBand, type BandLine} from "./band";
 import {angle, biarc, clamp, curveAt, distance, handlePair, manual, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
   type Biarc, type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
 import {mirrored, type Edges} from "./edges";
@@ -148,11 +148,17 @@ export function trace(plan: TrackShape): Route {
   // Bound the SVG and WebGL working set even for imports with thousands of very long sections.
   const limit = Math.min(1024,Math.floor(131072/(fixed.length||1)));
   const sections: Section[] = [];
+  const measured=(k:number)=>{
+    const shape=fixed[k];
+    return shape && "line" in shape && !nodes[k].gap ? shape.line : undefined;
+  };
   let length = 0;
   for (let i=0; i<fixed.length; i++) {
     const j = next(plan, i), a = nodes[i], b = nodes[j];
     const arm = distance(a, b)/3, [out, into] = roomy.get(i) ?? [arm, arm];
     const section = sample(fixed[i] ?? {a, b, c: plus(a, mul(tangents[i], out)), d: minus(b, mul(tangents[j], into))}, length, limit);
+    if ("line" in section && !a.gap) section.line=continuedBand(section.line,
+      measured(i ? i-1 : closed ? fixed.length-1 : -1),measured(j));
     sections.push(section);
     length += section.length;
   }
