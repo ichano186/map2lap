@@ -1,4 +1,5 @@
 import type {Side} from "./edges";
+import {projectGate} from "./looks";
 import type {DesignLayer} from "./fastDesign";
 import {dimensions,hasSpans,pits as kits,stands,worlds,type SongDesign} from "../designCatalog";
 import {clamp} from "./curves";
@@ -184,7 +185,7 @@ export function designCourse(guide:Row[],open:boolean,nearest:Nearest,world:Song
  * only, and the grandstand if they chose one. Nothing else belongs to it, so the land around does not change. Pure. */
 export function bareCourse(guide:Row[],open:boolean,nearest:Nearest,blocked:Blocked|undefined,tunnel:boolean[]|undefined,surface:RoadGuide):Course {
   const course=designCourse(guide,open,nearest,"grandprix",["tunnels","barriers","lights"],false,blocked,tunnel,{...surface,pits:surface.pits ?? null});
-  return {...course,stand:surface.looks?.stand && course.stand};
+  return {...course,gate:projectGate(surface.looks) ? undefined : course.gate,stand:surface.looks?.stand && course.stand};
 }
 
 /** Where the grandstand goes: across the road from the middle of the boxes, 5 m beside the asphalt. samples: places below it, as metres along the road

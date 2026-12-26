@@ -77,6 +77,6 @@ export async function toBlueprint(source:TrackSource,{name=source.name,signal,pr
   if (scene.keys.length) resources.scenery=await store(packScene(scene,roadBoundary(surface,surface.pits?.yard).points),signal);
   if (photos) resources.ground=await store(photos,signal);
   if (skin) resources.road=await store(skin,signal);
-  // The gates and buildings already stand at their measured places.
-  return validate({...road,...metadata,heightMap,resources:Object.keys(resources).length ? resources : undefined,looks:{gate:"none",pit:"none"}});
+  const gate=scene.models.some(m=>m.role==="gate") ? {originalGate:true as const} : {gate:"none" as const};
+  return validate({...road,...metadata,heightMap,resources:Object.keys(resources).length ? resources : undefined,looks:{...gate,pit:"none"}});
 }

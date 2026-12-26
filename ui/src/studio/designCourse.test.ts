@@ -9,6 +9,21 @@ import {roadAt,pitWidth,apron,designCourse,pitPaint} from "./designCourse";
 import {roadBoundary,edgeField} from "./terrainField";
 import {SONG_DESIGNS,designKey} from "../musicSettings";
 
+test("one circuit gantry leads the shared timing line even when it crosses the lap seam",()=>{
+  const {guide,edges}=roadBoundary(build(route));
+  const length=guide.at(-1)!.s;
+  for (const start of [28,length-6]) {
+    const course=designCourse(guide,false,edgeField(edges),"grandprix",[],false,undefined,undefined,
+      {line:{start,finish:start},pits:null,looks:{gate:"jet"}});
+    const signs=gateSites(course);
+    expect(signs).toHaveLength(1);
+    expect(signs[0].f.s).toBeCloseTo((start+16)%length);
+    expect(signs[0].finish).toBe(false);
+    expect(course.start).toBe(start);
+    expect(course.finish).toBe(start);
+  }
+});
+
 const route=add(blank(),[{x:0,y:0},{x:450,y:0},{x:2000,y:0}]);
 const city={world:"city" as const,...DEFAULT_DESIGN};
 function build(plan:Layout) {

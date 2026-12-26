@@ -109,7 +109,7 @@ export function LookControls({model}:{model:Studio}) {
   const hidden=(layer:"gates"|"pits")=>!!design && (!design.roadside || !!design.hidden?.includes(layer));
   const own=!!land && !design, laid=pit!=="none" && !!(pit || design);
   const pick=(key:"gate"|"pit"|"stand",name:string,list:readonly (readonly [string,string])[],standard:string|undefined,off:boolean)=>{
-    const usual=list.find(([style])=>style===standard)?.[1] ?? "None";
+    const usual=key==="gate" && looks.originalGate && !design ? "Original" : list.find(([style])=>style===standard)?.[1] ?? "None";
     return <label className={styles.row}><span className={styles.name}>{name}</span>
       <select className={styles.look} value={key==="stand" && looks.noStand ? "none" : looks[key] ?? ""} disabled={off} onChange={e=>{
         const style=e.target.value || undefined;

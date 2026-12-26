@@ -16,9 +16,13 @@ import {physicalGround} from "../export/grip";
 import {encode,decode} from "../project";
 import type {TrackSource} from "./files";
 import {toBlueprint} from "./blueprint";
+import {courseSurface} from "../courseSurface";
+import {terrainSites} from "../terrain";
+import {gateSites} from "../designSigns";
+import {DEFAULT_DESIGN} from "../fastDesign";
 
 /** A road, grass and one free-standing prop. No library or external track files. */
-function built(sideStreet=false):TrackSource {
+function built(sideStreet=false,gate=false):TrackSource {
   function mesh(name:string,lo:number,hi:number,material=0):PackedMesh {
     const vertices=new Float32Array(44);
     for (const [i,z] of [lo,hi].entries()) for (const [j,x] of [0,100].entries()) {
@@ -28,6 +32,7 @@ function built(sideStreet=false):TrackSource {
       active:true,visible:true,shadows:false,transparent:false,renderable:true,layer:0,lodIn:0,lodOut:500};
   }
   const meshes=[mesh("1ROAD_ground_0_0",4,12),mesh("1GRASS_ground_0_0",12,24),mesh("nocol_prop",18,22,1)];
+  if (gate) meshes.push(mesh("nocol_gate_banner_start",5,11,1),mesh("1WALL_gate_post_start",3,4,1));
   const materials=["ground_0_-1","stone"].map((name,i)=>({name,shader:"ksPerPixel",depth:0,props:[],
     maps:i ? [] : [{name:"txDiffuse",slot:0,texture:"meadow.dds"}],alphaTest:false,blend:0}));
   if (sideStreet) {
@@ -46,6 +51,39 @@ function built(sideStreet=false):TrackSource {
     ["data/map2lap_editor/0.zip",new Blob([zipSync({"tile.json":new TextEncoder().encode(JSON.stringify(roads))})])],
   ]),objects:{"0":{kinds:["rock"],at:[[50,35.1875,20]],parents:[-1],faces:[[[2,0,2]]]}}};
 }
+
+test("a gate style replaces the whole original gantry including its posts, without replacing the grid",async()=>{
+  const blobs=new Map<string,Blob>();
+  const plan=decode(encode(await toBlueprint(built(false,true),{store:async blob=>{
+    const id=String(blobs.size+1).padStart(64,"0");
+    blobs.set(id,blob);
+    return id;
+  }})));
+  const kit:Kit={models:{},sheets:{}},id=plan.resources!.scenery!;
+  const source=await decodeScenery(id,blobs.get(id)!);
+  await attachScene(kit,id,async()=>source);
+  await attachPictures(kit,plan.resources!.ground,async key=>blobs.get(key)!);
+  const key=source.refs.find(r=>r.role==="gate")!.key;
+  for (const piece of ["tower","beam","board"]) kit.models["alpine_gate:"+piece]={...kit.models[key],guest:undefined,hulls:undefined};
+  const path=trace(plan),level=profile(plan,path);
+  function view(adapted:Layout) {
+    const surface=courseSurface(adapted,path,level);
+    const course=terrainSites(surface,120,adapted.fastDesign).facilities!;
+    const scene=trackScene(adapted,kit,8);
+    const old=scene.meshes.filter(m=>m.matrices && m.name===kit.models[key].guest!.name);
+    if (old.length) expect(old[0].solid).toBe(true);
+    return {old:old.length,style:course.gate,count:gateSites(course).length,line:surface.line};
+  }
+  const first=view(plan);
+  expect(first).toMatchObject({old:1,count:0});
+  const changed:Layout={...plan,looks:{...plan.looks,gate:"alpine"}};
+  expect(view(decode(encode(changed)))).toEqual({...first,old:0,style:"alpine",count:2});
+  expect(view({...changed,looks:{...changed.looks,gate:"none"}})).toEqual({...first,old:0});
+  const design={...DEFAULT_DESIGN,world:"alpine" as const};
+  const designed=terrainSites(courseSurface(plan,path,level),120,design).facilities!;
+  expect(designed.gate).toBe("alpine");
+  expect(view(plan)).toEqual(first);
+});
 
 test("the first layout is visible before a complete independent Blueprint replaces it",async()=>{
   const source=built(),early:Layout[]=[],blobs=new Map<string,Blob>();

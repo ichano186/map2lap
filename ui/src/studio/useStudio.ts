@@ -113,9 +113,9 @@ export function useStudio(active: boolean,controls:Controls) {
   const road = useMemo(() => trace(shape), [shape]);
   const elevation = useMemo(() => profile(shape, road), [shape, road]);
   const heightScale = useMemo(()=>heightRange(elevation.extremes),[elevation]);
-  const {grid,pit}=plan, {gate,pit:garage,stand}=plan.looks ?? {}, pits=pitOf(plan), pen=tool==="points" && penAt && pits && !pits[penAt].on ? penAt : null;
+  const {grid,pit}=plan, {gate,originalGate,pit:garage,stand}=plan.looks ?? {}, pits=pitOf(plan), pen=tool==="points" && penAt && pits && !pits[penAt].on ? penAt : null;
   // Not whether the grandstand is gone: that takes one object out of the finished landscape and must not plan it again.
-  const looks = useMemo(() => gate || garage || stand ? {gate, pit: garage, stand} : undefined, [gate, garage, stand]);
+  const looks = useMemo(() => gate || originalGate || garage || stand ? {gate, originalGate, pit: garage, stand} : undefined, [gate, originalGate, garage, stand]);
   // An opened track has its own grid and pits on its land.
   const start = useMemo(() => shape.nodes.length && (!plan.land || grid || pit) ? startShape({...blank(),...shape,grid,pit},road,elevation) : null, [shape, road, elevation, grid, pit, plan.land]);
   const surface = useMemo(() => courseSurface({...blank(),...shape,grid,pit,looks,land:plan.land}, road, elevation, start), [shape, road, elevation, start, grid, pit, looks, plan.land]);

@@ -11,6 +11,7 @@ interface Distribution {
   id:string;
   source:SceneResource;
   items:Placement[];
+  gates:number[];
   cut?:{limit:Footprint;items:Placement[]};
 }
 const distributions=new WeakMap<Kit,Distribution>();
@@ -30,7 +31,9 @@ export async function attachScene(kit:Kit,id?:string,read=readScenery) {
   Object.assign(kit.models,source.models);
   Object.assign(kit.sheets,source.sheets);
   const items=Array.from(source.keys,(n,i)=>({...scenePlacement(source,i),ref:source.refs[n].id}));
-  distributions.set(kit,{id,source,items});
+  const gates:number[]=[];
+  source.keys.forEach((key,i)=>{ if (source.refs[key].role==="gate") gates.push(i); });
+  distributions.set(kit,{id,source,items,gates});
 }
 
 /** Keep the original depth of roots and foundations, including tilted placements. Pure. */
@@ -71,7 +74,7 @@ export function initialScenery(kit:Kit,id:string|undefined,design:FastDesign|und
   if (!saved || saved.id!==id) throw new Error("The Blueprint's scenery is missing.");
   const {road,poses,keys,refs}=saved.source;
   const base=clipped(saved,kit,sites?.limit),blocked=sites && newAsphalt(sites,road);
-  const items=change || blocked ? base.map((p,i)=>{
+  let items=change || blocked ? base.map((p,i)=>{
     if (p.hidden) return p;
     const model=p.fitted ?? kit.models[p.key];
     if (model?.conform) return fitPlacement(model,p,i,change,undefined,blocked);
@@ -80,5 +83,10 @@ export function initialScenery(kit:Kit,id:string|undefined,design:FastDesign|und
     const k=POSE_SIZE*i;
     return occupied(item,model,blocked,poses[k+5],poses[k+6]) ? {...item,hidden:true} : item;
   }) : base;
+  if (saved.gates.length && sites && !sites.originalGate) {
+    // Keep site indices stable for object edits. The posts and their collision leave together.
+    if (items===base) items=items.slice();
+    for (const i of saved.gates) items[i]={...items[i],hidden:true};
+  }
   return placed.length ? items.concat(placed) : items;
 }

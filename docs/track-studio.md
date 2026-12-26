@@ -283,6 +283,9 @@ that is there, a click puts the line at that place.
 - `looks.ts` owns the styles of the gates and of the pit buildings, `plan.looks`. **Start & pit** in Design chooses each on its own from the styles of all
   designs, or none. Without a choice they follow the design. `RoadGuide.looks` carries them to `designCourse.ts`, and `designStructures.ts`, `designSigns.ts` and
   the collision of the pit wall ask the course (`gate`, `kit`), never the world. The texture key of a title board names its gate.
+  When a Blueprint supplies a gantry (`looks.originalGate`), it is the default without a design. A style, None or a design replaces the whole
+  assembly including collision posts. The grid owns the time lines and painted stripes independently of the model. A circuit has one board
+  ahead of the common start and finish line, wrapping around the end of the lap if necessary.
 - **Lanes** work like the width: for the whole track (`paving.lanes`, missing for the usual two) or for a point or section (`Knot.lanes`), `lanes.ts`. A point with
   lanes of its own and no width of its own gets that many lanes of the track's width. Between two points with different numbers `splitAt` opens and closes lanes at the
   outside, as fast as the width changes, so all others stay as wide as they are. An odd lane belongs to the way ahead. A single lane is shared: the road narrows evenly to it, and the line of the middle ends (`parted`). A cut inside such a stretch keeps both numbers of the place.

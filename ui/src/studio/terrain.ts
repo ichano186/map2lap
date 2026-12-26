@@ -1,4 +1,5 @@
 import Delaunator from "delaunator";
+import {projectGate} from "./looks";
 import {terrainGrid} from "./alpine";
 import {coastline,seaMesh} from "./coast";
 import {generatedHeights} from "./worldRelief";
@@ -346,7 +347,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim),grip:undefined,tileEnds:undefined};
   const banks=level && data.distances.map((d,i)=>d>0 ? Math.max(0,Math.min(d,level(data.coords[2*i],data.coords[2*i+1]).d)) : d);
   return {width,sculpt,world:design?.world,course,facilities,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,forest,streets,bay,coast,
-    grid,...data,limit,measured:!!measured};
+    grid,...data,limit,measured:!!measured,originalGate:!design && projectGate(surface.looks)};
 }
 
 export type TerrainSites=ReturnType<typeof terrainSites>;

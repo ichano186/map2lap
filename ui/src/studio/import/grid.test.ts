@@ -78,6 +78,10 @@ test("a circuit can put its timing gate inside the first section and wrap its re
   const road={...loop,nodes:loop.nodes.map(p=>({...p,curve:{kind:"line" as const}}))};
   const entries=[...gate("AC_TIME_0",6),point("AC_START_0",2,-1),point("AC_START_1",-6,1),point("AC_HOTLAP_START_0",-12,0)];
   const {start,result,at,paint}=grid(decode(encode(withGrid(road,entries))));
+  for (const style of [undefined,"none","grandprix","jet"] as const) {
+    const changed={...withGrid(road,entries),looks:{originalGate:true as const,gate:style}};
+    expect(grid(decode(encode(changed))).result.nodes).toEqual(result.nodes);
+  }
   expect(start.line).toBeCloseTo(6,5);
   expect(result.slots).toBe(2);
   expect(at("AC_TIME_0_L")[12]).toBeCloseTo(6,5);

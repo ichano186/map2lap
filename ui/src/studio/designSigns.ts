@@ -7,8 +7,10 @@ import type {Paint} from "./model";
 /** Give the driver 16 m ahead of the line to see the lights, like songjet. Short stages keep
  * their start and finish apart. This moves the board only, leaving the timing gates in place. Pure. */
 export function gateSites({start,finish,open,guide,gate,tunnel}:Course) {
-  if (!gate || finish-start<12) return [];
-  const first=start+Math.min(dimensions.gateLead,(finish-start)*.42);
+  // On a circuit both times are taken at the same line. The board may stand across the lap seam.
+  const length=guide.at(-1)!.s,span=open ? finish-start : length;
+  if (!gate || span<12) return [];
+  const ahead=start+Math.min(dimensions.gateLead,span*.42),first=open ? ahead : ahead%length;
   return (open ? [first,finish] : [first]).map((s,i)=>({f:roadAt(guide,s),finish:i===1}))
     // A gate is taller than the ceiling of a tunnel.
     .filter(({f})=>!tunnel?.[f.row]);
