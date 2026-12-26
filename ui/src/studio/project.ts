@@ -4,7 +4,7 @@ import {packRelief, unpackRelief, validRelief} from "./sculpt/relief";
 import {validResources} from "./files/resources";
 import {validHeightMap,widthLimit} from "./measured/map";
 import type {SculptStroke} from "./sculpt/sculpt";
-import {MAX_ROWS, storedRows, validBand} from "./band";
+import {validBand} from "./band";
 import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
 import {BANK, count, next, STRUCTURES, validLanes, WIDTH, type Layout} from "./layout";
 import {validLook} from "./roadLook";
@@ -156,7 +156,6 @@ export function validate(value: unknown): Layout {
   for (let i=0; i<count(plan); i++) {
     if (plan.nodes[i].curve.kind !== "band" && !distance(plan.nodes[i],plan.nodes[next(plan,i)])) throw invalid;
   }
-  if (plan.nodes.reduce((n,{curve})=>n+(curve.kind==="band" ? storedRows(curve) : 0),0) > MAX_ROWS) throw invalid;
   if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
   if (plan.cleared !== undefined && !validCleared(plan.cleared)) throw invalid;
   if (plan.initialCleared !== undefined && !validCleared(plan.initialCleared)) throw invalid;
@@ -181,8 +180,12 @@ export function validate(value: unknown): Layout {
 export const encode = <T extends Layout>(plan: T) => JSON.stringify(plan.sculpt ? {...plan, sculpt: packRelief(plan.sculpt)} : plan);
 
 /** The same byte budget for files on disk and inside AC archives (studioinstall.MAX_PROJECT). Pure. */
-export function checkProjectSize(bytes: number) {
-  if (bytes > MAX_FILE) throw new Error(`The blueprint exceeds ${MAX_FILE / 1024**2} MiB.`);
+export function checkProjectSize(file:number|string) {
+  // A UTF-16 code unit needs at most three UTF-8 bytes, including either half of a pair.
+  // Count the exact bytes only near the limit, without copying ordinary blueprints.
+  const bytes=typeof file==="number" ? file : file.length>MAX_FILE/3 && file.length<=MAX_FILE ?
+    new TextEncoder().encode(file).byteLength : file.length;
+  if (!Number.isSafeInteger(bytes) || bytes<0 || bytes>MAX_FILE) throw new Error(`The blueprint exceeds ${MAX_FILE / 1024**2} MiB.`);
 }
 
 /** Encode the plan once before an AC export spends time building scenery and textures. Pure. */
@@ -199,6 +202,7 @@ function splitEdges(design: FastDesign): FastDesign {
 }
 
 export function decode(text: string) {
+  checkProjectSize(text);
   const {sculpt, ...plan} = JSON.parse(text) as Omit<Layout, "sculpt"> & {sculpt?: {tiles: Record<string, string>} | SculptStroke[]};
   const ground = Array.isArray(plan.ground) && plan.ground.every(s => s) ? {ground: withIds(plan.ground)} : {};
   const design = plan.fastDesign ? {fastDesign: splitEdges(plan.fastDesign)} : {};

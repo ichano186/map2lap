@@ -11,7 +11,7 @@ import {withGrid} from "./grid";
 import type {Palette} from "./roadWriter";
 import {mappedStructures, projectRoute, widthsAlong, withStructures, type MappedRoad, type Stretch} from "./roads";
 
-interface RouteFile {name:string; route:string}
+interface RouteFile {name:string; route:string; memoryGb?:number}
 export interface RoadMesh {
   source:Pick<Kn5Mesh,"name"|"material"> & Partial<Pick<Kn5Mesh,"active"|"visible"|"renderable">>;
   vertices:Float32Array; indices:Uint16Array; shown?:boolean;
@@ -24,12 +24,12 @@ interface Survey extends RouteFile {
   points:readonly Pick<Kn5Point,"name"|"matrix">[];
 }
 
-function course(route:string,points:Survey["points"]=[]) {
+function course({route,memoryGb}:RouteFile,points:Survey["points"]=[]) {
   const saved=routeOf(route);
   const closed=saved.length>3 && distance(saved[0],saved.at(-1)!)<1;
   const places=points.flatMap(({name,matrix:m})=>/^M2_GRID_\d+$/.test(name) ?
     [{at:Number(name.slice(8)),x:m[12],y:m[14]}] : []).sort((a,b)=>a.at-b.at);
-  const line=surveyLine(closed ? saved : withRunUp(saved,places),closed);
+  const line=surveyLine(closed ? saved : withRunUp(saved,places),closed,memoryGb);
   if (line.length<2) throw new Error("The saved route of this track is empty.");
   return {line,closed};
 }
@@ -58,9 +58,9 @@ function layout(name:string,line:Vec[],closed:boolean,width:number,rows:BandRow[
 }
 
 /** The shape alone, while the actual elevation, widths and structures are being read. Pure. */
-export function previewRoad({name,route}:RouteFile):Layout {
-  const {line,closed}=course(route);
-  return layout(name,line,closed,7,line.map(({x,y})=>[x,y,0,null]),[]);
+export function previewRoad(input:RouteFile):Layout {
+  const {line,closed}=course(input);
+  return layout(input.name,line,closed,7,line.map(({x,y})=>[x,y,0,null]),[]);
 }
 
 // Three pairs over the inside of the road keep the median independent of the slope of a single bank at the edge.
@@ -121,7 +121,7 @@ function bank(heights:number[],half:number) {
 
 /** Measure all rows against the driving triangles before cutting the road into independent sections. Pure. */
 export function measuredRoad(input:Survey):Layout {
-  const {name,route,points,roads}=input, {line:path,closed}=course(route,points);
+  const {name,points,roads}=input, {line:path,closed}=course(input,points);
   const project=projectRoute(path), marked=mappedStructures(roads,project);
   const groups=new Map<DeckRow[],Set<string>>();
   const {line,deck,sections:spans,plates}=withDecks(path,distances(path),marked,

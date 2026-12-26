@@ -297,6 +297,15 @@ test("GLB aligns binary views and preserves a shared mesh across independent nod
   expect(doc.accessors[doc.meshes[0].primitives[0].attributes.POSITION].max[1]).toBeGreaterThan(20);
 });
 
+test("the AC road memory setting counts actual pavement rows instead of assuming ten per metre",()=>{
+  const straight=add(roadOnly(),[{x:0,y:0},{x:100,y:0}]);
+  const {deck}=trackScene(straight,kit,2);
+  const bytes=Object.values(deck).reduce<number>((n,t)=>n+(ArrayBuffer.isView(t) ? t.byteLength : 0),0);
+  // Two working copies alongside the road while its AC meshes are split and packed.
+  expect(()=>trackScene(straight,kit,3*bytes/1024**3)).not.toThrow();
+  expect(()=>trackScene(straight,kit,3*(bytes-1)/1024**3)).toThrow("export memory budget");
+});
+
 test("AC splits between asphalt rows before either vertex or collision face IDs overflow",()=>{
   const scene=trackScene(plan,kit,2);
   const road=scene.meshes[0].parts[0];

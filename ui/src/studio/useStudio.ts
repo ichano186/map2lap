@@ -16,6 +16,7 @@ import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type Open
 import {courseSurface} from "./courseSurface";
 import {installedTrack} from "./import/files";
 import {openInstalled} from "./import/open";
+import {checkBandBuffers} from "./roadBuffers";
 import {ImportedTrack} from "./import/track";
 import {reanchor} from "./brush/strokes";
 import {useBrush} from "./brush/useBrush";
@@ -240,6 +241,8 @@ export function useStudio(active: boolean,controls:Controls) {
   };
   /** Put another layout in place of the drawing. from: where it is kept already. */
   const replace = (value: Layout, from?: Origin, missingGround=false) => {
+    try { checkBandBuffers(value,controls.memoryGb); }
+    catch (error) { notice("Could not open blueprint",(error as Error).message); return; }
     const plan = settle(value);
     kept.start(plan,from);
     supersede();
@@ -295,7 +298,7 @@ export function useStudio(active: boolean,controls:Controls) {
     const title=shelf?.installed.find(c=>c.track===name)?.name;
     toasts.post({id,tone:"info",title:"Opening track",message:title ?? "Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
     try {
-      const {layout,installed,missingGround}=await openInstalled({name,title},signal,preview=>{
+      const {layout,installed,missingGround}=await openInstalled({name,title,memoryGb:controls.memoryGb},signal,preview=>{
         clearSelection();
         setWorkspace("layout");
         setTerrainVisible(false);

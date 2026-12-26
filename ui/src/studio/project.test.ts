@@ -222,4 +222,6 @@ test("the Studio archive checks its project in bytes before building the track",
   expect(decode(new TextDecoder().decode(projectFile(plan)))).toEqual(plan);
   expect(()=>checkProjectSize(MAX_FILE)).not.toThrow();
   expect(()=>checkProjectSize(MAX_FILE+1)).toThrow("256 MiB");
+  expect(()=>checkProjectSize(Infinity)).toThrow("256 MiB");
+  expect(()=>checkProjectSize(Number.NaN)).toThrow();
 });

@@ -129,6 +129,15 @@ test("the first layout is visible before a complete independent Blueprint replac
   expect(trackScene({...saved,resources:undefined},kit,8).meshes.filter(m=>m.matrices)).toHaveLength(0);
 });
 
+test("a drawing over the memory budget never replaces the visible road or stores project files",async()=>{
+  let preview=false,written=false;
+  await expect(toBlueprint(built(),{memoryGb:.00001,preview:()=>{preview=true;},store:async()=>{
+    written=true;return "1".repeat(64);
+  }})).rejects.toThrow("memory");
+  expect(preview).toBe(false);
+  expect(written).toBe(false);
+});
+
 test("a cancelled transfer never creates a new project or stores a partial resource",async()=>{
   const controller=new AbortController();
   let written=false;

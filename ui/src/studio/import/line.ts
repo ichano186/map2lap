@@ -1,4 +1,5 @@
 import {distance, minus, mix, mul, norm, plus, unit, type Vec} from "../curves";
+import {gridBytes,roadBudget} from "../roadBuffers";
 
 /** Metres between two rows of an opened road, and of straight on either side that a rounded corner may use. */
 const STEP=2, ROUND=8;
@@ -73,12 +74,18 @@ export function distances(line:Vec[]):number[] {
 
 /** Sample the saved polyline without moving a mapped point. One metre resolves the finer terrain grid.
  * The first place of a lap is repeated at its very end. Pure. */
-export function surveyLine(points:Vec[],closed:boolean):Vec[] {
+export function surveyLine(points:Vec[],closed:boolean,memoryGb?:number):Vec[] {
   const line:Vec[]=[];
   if (!points.length) return line;
+  // A route may contain just two distant coordinates. Count every intermediate
+  // station before allocating the points or sampling any driving triangles.
+  const at=(i:number)=>closed && i===points.length-1 ? points[0] : points[i];
+  let rows=1;
+  for (let i=1;i<points.length;i++) rows+=Math.ceil(distance(points[i-1],at(i)));
+  roadBudget(memoryGb)(gridBytes(rows));
   line.push(points[0]);
   for (let i=1;i<points.length;i++) {
-    const a=points[i-1], b=closed && i===points.length-1 ? points[0] : points[i];
+    const a=points[i-1], b=at(i);
     const count=Math.ceil(distance(a,b));
     for (let j=1;j<=count;j++) line.push(j===count ? b : mix(a,b,j/count));
   }

@@ -13,13 +13,15 @@ interface Run {section:number; first:number; last:number; profile?:{from:number;
 
 /** Reposition the painted geometry with its band. It has no grip, so it remains
  * outside the arrays used for both wheel contact and terrain boundaries. Pure. */
-function drawings(surface:Ribbon,runs:Run[]) {
+function drawings(surface:Ribbon,runs:Run[],reserve?:(bytes:number)=>void) {
   let size=0,count=0;
   for (const {profile} of runs) if (profile?.data.paint) {
     size+=profile.data.paint.vertices.length/3;
     count+=profile.data.paint.indices.length;
   }
   if (!count) return;
+  // Position, normal and UV at each vertex, three indices and the material per face.
+  reserve?.(size*32+count/3*14);
   const position=new Float32Array(3*size),uv=new Float32Array(2*size),indices=new Uint32Array(count);
   const materials=new Uint16Array(count/3),ends=new Array<number>(surface.parts.length).fill(0);
   let vertex=0,face=0;
@@ -116,7 +118,7 @@ function contacts(grid:Grid,columns:number,run:Run,p:Float32Array,t:Uint32Array,
 
 /** Actual drawing and driving triangles of a road containing transverse measurements.
  * The ordinary grid remains the coordinate system for all Studio tools. */
-export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,across?:number,span?:readonly [number,number]) {
+export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,across?:number,span?:readonly [number,number],reserve?:(bytes:number)=>void) {
   if (!surface.road.sections.some(p=>"line" in p && p.line.surface)) return;
   const runs=runsOf(surface,grid),columns=strips+1;
   let size=0,count=0;
@@ -124,11 +126,15 @@ export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,a
     size+=profile ? profile.data.vertices.length/3 : (last-first+1)*columns;
     count+=profile ? profile.data.indices.length : (last-first)*strips*6;
   }
+  const pictured=runs.some(r=>r.profile?.data.picture);
+  // As for the markings, plus station, distance across and width, the lane data
+  // and a second UV where present. Every driving triangle also has a grip byte.
+  reserve?.(size*(44+(grid.split ? 8 : 0)+(pictured ? 8 : 0))+count/3*(pictured ? 15 : 13));
   const position=new Float32Array(3*size),uv=new Float32Array(2*size),indices=new Uint32Array(count);
   const stations=new Float32Array(size),metres=new Float32Array(size),lanes=grid.split && new Float32Array(size);
   const widths=new Float32Array(size),laneWidths=grid.split && new Float32Array(size);
-  const picture=runs.some(r=>r.profile?.data.picture) ?
-    {uv:new Float32Array(2*size),materials:new Uint16Array(count/3),paint:drawings(surface,runs)} : undefined;
+  const picture=pictured ?
+    {uv:new Float32Array(2*size),materials:new Uint16Array(count/3),paint:drawings(surface,runs,reserve)} : undefined;
   const grip=new Uint8Array(count/3),ends=new Array<number>(surface.parts.length).fill(0);
   let vertex=0,face=0;
   for (const run of runs) {
@@ -184,7 +190,10 @@ export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,a
     ends[section]=vertex;
   }
   for (let i=1;i<ends.length;i++) if (!ends[i]) ends[i]=ends[i-1];
-  const prints=(surface as RoadGuide).grid?.places?.prints?.map(p=>({...p,normal:normals(p.position,p.indices)}));
+  const prints=(surface as RoadGuide).grid?.places?.prints?.map(p=>{
+    reserve?.(p.position.byteLength*2+p.indices.byteLength+p.uv.byteLength);
+    return {...p,normal:normals(p.position,p.indices)};
+  });
   return {position,normal:normals(position,indices),uv,indices,grip,ends,stations,metres,lanes,widths,laneWidths,picture,prints};
 }
 

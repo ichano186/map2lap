@@ -3,13 +3,13 @@ import {layAlong, reanchor, stretchOf} from "./brush/strokes";
 import {pitOf, reanchorPit} from "./startPit";
 import {expect, test} from "bun:test";
 import {pull} from "./bends";
-import {MAX_ROWS, type BandRow} from "./band";
+import type {BandRow} from "./band";
 import {curveAt, distance, handlePair, sectionAt} from "./curves";
 import {cut, drop, erasePoint, merge, mergeable} from "./cut";
 import {troubles} from "./joints";
 import {applyCurve, count, crossSection, dragHandle, isLap, movePoint, patch, patchPoint, patchSection, reverse, setRoadWidth, trace, translate, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
-import {validate} from "./project";
+import {decode,projectFile,validate} from "./project";
 import {ribbon} from "./road";
 
 /** A wavy road of two kilometres over a hill, as one band. */
@@ -344,7 +344,7 @@ test("a short last piece cut from a curved band keeps the tangent of the precedi
   }
 });
 
-test("the project validates adjacent headings and counts measurements on both sides of each cut",()=>{
+test("the project validates adjacent headings and measurements on both sides of each cut",()=>{
   const plan=route([[0,0,50,0],[20,0,51,20]]), [a,b]=plan.nodes;
   const direction={x:1,y:0}, tip={rows:[[20,0,51,20],[21,0,52,21]],direction};
   const read=(extra:object)=>validate({...plan,nodes:[{...a,curve:{...a.curve,...extra}},b]});
@@ -353,8 +353,25 @@ test("the project validates adjacent headings and counts measurements on both si
   for (const end of [null,{}, {...tip,direction:{x:1,y:1}},{...tip,beside:{x:0,y:0}},
     {...tip,rows:[[0,0,0,0],[2,0,1e9,2]]},{...tip,rows:[[0,0,0,0],[2,0,0,2,6,2]]}])
     expect(()=>read({trimmed:{end}})).toThrow();
-  const half={...tip,rows:Array(MAX_ROWS/2).fill(tip.rows[0])};
-  expect(()=>read({trimmed:{start:half,end:half}})).toThrow();
+  const half={...tip,rows:Array.from({length:25_001},(_,i)=>[i,0,50,i])};
+  expect(()=>read({trimmed:{start:half,end:half}})).not.toThrow();
+  const bad={...half,rows:[...half.rows,[7,9,1e9,null]]};
+  expect(()=>read({trimmed:{start:half,end:bad}})).toThrow();
+});
+
+test("blueprint and reversal keep every half-metre sample past 50 km",()=>{
+  const rows:BandRow[]=Array.from({length:102_001},(_,i)=>[i/2,0,100+i/2048,i/2,8,.01]);
+  const plan=decode(new TextDecoder().decode(projectFile(route(rows))));
+  for (const [direction,layout] of [plan,reverse(plan)].entries()) {
+    const path=trace(layout),elevation=profile(layout,path);
+    expect(path.length).toBe(51_000);
+    expect(path.sections[0].samples).toHaveLength(rows.length);
+    for (const s of [0,50_000.5,50_750,51_000]) {
+      const x=direction ? path.length-s : s;
+      expect(sectionAt(path,s).position.x).toBeCloseTo(x,7);
+      expect(elevation.at(s).height).toBeCloseTo(100+x/1024,7);
+    }
+  }
 });
 
 test("moving the remote end of a long approach keeps the heading beside its cut",()=>{

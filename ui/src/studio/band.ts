@@ -330,20 +330,15 @@ export function shiftBand(band: Band, {x, y}: Vec): Band {
   return {...band,rows:band.rows.map(([a,b,h,...rest]):BandRow=>[a+x,b+y,h,...rest])};
 }
 
-/** Most rows of one layout. They take the longest installed track, 33 km, three times. */
-export const MAX_ROWS = 50_000;
-/** Measurements behind a trimmed corner cost the same as those on the road. Pure. */
-export const storedRows=(band:Band)=>band.rows.length+(band.trimmed?.start?.rows.length ?? 0)+(band.trimmed?.end?.rows.length ?? 0);
-
 export function validBand({rows, ends, beside, trimmed,surface}: Band) {
   const number = (v: number, most: number) => Number.isFinite(v) && Math.abs(v) <= most;
   const direction=(p:Vec)=>!!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(Math.hypot(p.x,p.y)-1)<1e-6;
-  const measured=(rows:readonly BandRow[])=>Array.isArray(rows) && rows.length>=2 && rows.length<=MAX_ROWS &&
+  const measured=(rows:readonly BandRow[])=>Array.isArray(rows) && rows.length>=2 &&
     rows.every((r: BandRow)=>Array.isArray(r) && (r.length===4 || (r.length===6 || r.length===7 && number(r[6]!,Math.PI))
       && number(r[4]!,100) && r[4]!>0 && number(r[5]!,1))
       && number(r[0],1e7) && number(r[1],1e7) && number(r[2],1e4) && (r[3]===null || number(r[3],1e7)));
   const tip=(end?:Trim)=>end===undefined || !!end && measured(end.rows) && direction(end.direction) && (end.beside===undefined || direction(end.beside))
-    && (end.hidden===undefined || !!end.hidden && Number.isInteger(end.hidden.last) && end.hidden.last<MAX_ROWS &&
+    && (end.hidden===undefined || !!end.hidden && Number.isSafeInteger(end.hidden.last) && end.hidden.last>0 &&
       !!end.hidden.surface && validRoad(end.hidden.surface,end.hidden.last));
   return measured(rows) && validRoad(surface,rows.length-1) && (ends===undefined || Array.isArray(ends) && ends.length===2 && ends.every(direction))
     && (beside===undefined || Array.isArray(beside) && beside.length===2 && beside.every(p=>p===null || direction(p)))

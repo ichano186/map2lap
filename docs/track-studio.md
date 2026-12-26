@@ -60,7 +60,13 @@ A track whose name is taken gets a number, "Ridge (2)" (`studioinstall._called`)
 (`Kept.retitle`), so the name field, the list and the game agree. An installed drawing opens under the name of its track for the same reason.
 
 `project.MAX_FILE` and `studioinstall.MAX_PROJECT` allow 256 MiB for one blueprint, including shaped land and painted paths.
-AC export checks the UTF-8 byte count before building the scenery. The same limit applies to the complete draft after each edit.
+Import checks the UTF-8 byte count before storing the resources. AC export checks it before building the scenery.
+The same limit applies to the complete draft after each edit. A band can have measurements at any spacing.
+The count of measurements sets no distance limit. The layout still supports 2,048 section points and
+4,096 elevation marks. Each kilometre of a surveyed road needs at least one section.
+`roadBuffers.ts` checks the preview grid before expanding sparse coordinates. Export counts the actual
+rows, driving faces and paint buffers as it allocates them. Up to one third of the Editor memory setting
+is available for these buffers, leaving room for overlapping copies during drawing or AC mesh packing.
 
 ## Generated layouts
 
@@ -233,6 +239,8 @@ gets the change in the heights of its rows (`moveHeights`), since a mark only ch
   This matches the target spacing of [song tracks](music.md). The interior follows the profile between
   guides and the outer vertices stay on the shoulder chords. The WebGL preview limits extra rows to
   131,072 on very long projects and preserves all guide rows. The saved project keeps the curves at full precision.
+  Above two kilometres, `studioPreview.ts` shows the guide immediately and `paving.worker.ts` builds the
+  detailed road and markings. `previewRoad.ts` keeps only the latest pending drawing while the worker is busy.
 - `heightMap.ts` supplies the centreline height range for the plan, profile and 3D preview. The scale stays fixed
   while panning and zooming. A constant height leaves the road uncoloured. Ascent and descent include the last
   section back to the timing line on circuits.

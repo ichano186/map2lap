@@ -4,10 +4,9 @@ import {profile} from "./profile";
 import type {Ribbon, Row} from "./road";
 import {FINE_PITCH} from "./insideEdges";
 import {roadFaces} from "./measured/roadMesh";
+import {gridBytes,roadBudget,STRIPS} from "./roadBuffers";
+export {STRIPS} from "./roadBuffers";
 
-// Keep these in step with track/songdeck.py. Sixteen strips shorten a diagonal
-// across a changing bank to 62.5 cm on a ten-metre-wide road.
-export const STRIPS = 16;
 export const PAINT_REPEAT = 12; // Length in metres of one dashed centre marking and gap.
 // About 2.2 million extra vertices at most for the preview of a very long import.
 export const EXTRA_PREVIEW_ROWS = 131072;
@@ -27,7 +26,7 @@ function steps(a:Row,b:Row) {
 
 /** A compact grid only for the asphalt. Retain every guide row, even on an oversized import. coarse: pieces between two rows that need no more
  * than these. Pure. */
-export function pavement(surface:Ribbon,extraBudget=Infinity,coarse?:(a:Row,b:Row)=>boolean) {
+export function pavement(surface:Ribbon,extraBudget=Infinity,coarse?:(a:Row,b:Row)=>boolean,reserve?:(bytes:number)=>void) {
   const {plan,road,parts}=surface, elevation=profile(plan,road);
   let extra=0;
   const counts=parts.map(({rows},i)=>{
@@ -50,6 +49,7 @@ export function pavement(surface:Ribbon,extraBudget=Infinity,coarse?:(a:Row,b:Ro
     }
     return size;
   });
+  reserve?.(gridBytes(size,ends.length,!mostLanes(plan).plain));
   const position=new Float32Array(size*(STRIPS+1)*3);
   const stations=new Float32Array(size);
   let cursor=0;
@@ -151,8 +151,8 @@ function splits({plan,road}:Ribbon,stations:Float32Array,ends:number[]) {
 }
 
 /** The grid shared by tools and the visible pavement. Pure. */
-function roadGrid(surface:Ribbon,extraBudget:number,repeat:number,coarse?:(a:Row,b:Row)=>boolean,across?:number,span?:readonly [number,number]) {
-  const {position,stations,ends}=pavement(surface,extraBudget,coarse),split=splits(surface,stations,ends);
+function roadGrid(surface:Ribbon,extraBudget:number,repeat:number,coarse?:(a:Row,b:Row)=>boolean,across?:number,span?:readonly [number,number],reserve?:(bytes:number)=>void) {
+  const {position,stations,ends}=pavement(surface,extraBudget,coarse,reserve),split=splits(surface,stations,ends);
   const columns=STRIPS+1, size=stations.length;
   const uv=new Float32Array(size*columns*2);
   const indices=new Uint32Array((size-ends.length)*STRIPS*6);
@@ -181,8 +181,9 @@ export function guideMesh(surface:Ribbon) {
 
 /** The shared road surface in metres. Only the interactive view may limit its extra rows. across: how wide one repeat of a scan is that lies in metres,
  * from the middle of the road. span: a scan that lies on the lanes, with so many left of the middle and so many in all. Pure. */
-export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT,coarse?:(a:Row,b:Row)=>boolean,across?:number,span?:readonly [number,number]) {
-  const guide=roadGrid(surface,extraBudget,repeat,coarse,across,span),{position,ends}=guide;
-  const facets=roadFaces(surface,guide,STRIPS,repeat,across,span);
+export function roadMesh(surface:Ribbon,limit:number|{memoryGb:number}=Infinity,repeat=PAINT_REPEAT,coarse?:(a:Row,b:Row)=>boolean,across?:number,span?:readonly [number,number]) {
+  const reserve=typeof limit==="number" ? undefined : roadBudget(limit.memoryGb,"export");
+  const guide=roadGrid(surface,typeof limit==="number" ? limit : Infinity,repeat,coarse,across,span,reserve),{position,ends}=guide;
+  const facets=roadFaces(surface,guide,STRIPS,repeat,across,span,reserve);
   return {...guide,normal:courseNormals(position,ends,isLap(surface.plan)),...facets && {facets}};
 }

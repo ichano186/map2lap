@@ -133,15 +133,10 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const road=trace(plan);
   if (!road.length) throw new Error("Draw a road before exporting.");
   const surface=courseSurface(plan,road,profile(plan,road));
-  // Allow for 10 cm rows, vertex attributes, indices and a second copy while packing the file.
-  const rowBytes=(STRIPS+1)*32+STRIPS*24;
-  if (surface.length*10*rowBytes>Math.min(memoryGb*1024**3/3,2**31-1)) {
-    throw new Error("This road exceeds the export memory budget. Shorten it or increase the memory setting.");
-  }
   const settings=terrainFor(plan);
   const design=plan.fastDesign;
   const tile=roadTile(kit,design,plan.paving,mostLanes(plan));
-  const deck=roadMesh(surface,Infinity,tile?.metres,undefined,tile?.across,tile?.span);
+  const deck=roadMesh(surface,{memoryGb},tile?.metres,undefined,tile?.across,tile?.span);
   const photos=coverPhotos(kit,plan.resources?.ground,settings,!!design);
   const skin=photos ? undefined : landSkin(kit.ground,design,settings);
   const sites=terrainSites(surface,settings.width,design,plan.sculpt,measuredTerrain(plan),

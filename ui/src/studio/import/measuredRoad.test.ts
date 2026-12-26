@@ -3,6 +3,8 @@ import {reverse, split, trace, type Layout} from "../layout";
 import {profile} from "../profile";
 import {decode, encode} from "../project";
 import {ribbon} from "../road";
+import {roadMesh} from "../pavement";
+import {checkBandBuffers} from "../roadBuffers";
 import {measuredRoad, previewRoad} from "./measuredRoad";
 import {STRIDE} from "./kn5Read";
 import type {MappedRoad} from "./roads";
@@ -21,6 +23,38 @@ function strip(from:number,to:number,height:(x:number,z:number)=>number,half=5,n
 
 const road=(width:number,levels:MappedRoad["levels"]=[]):MappedRoad=>({line:[{x:0,y:0},{x:100,y:0}],width,levels});
 const base={name:"River",route:"anchor 46 15\n0 0\n100 0\n",points:[],roads:[road(8)],materials:[{name:"ground_0_0"},{name:"asphalt"}]};
+
+test("a long overview keeps the last kilometre and every dense point on either side of a section cut",()=>{
+  const route="0 0\n50000 0\n50000.25 0\n50000.5 0\n51000 0\n";
+  const plan=previewRoad({...base,route});
+  const line=trace(plan);
+  expect(line.length).toBe(51_000);
+  expect(line.sections).toHaveLength(51);
+  expect(line.sections[50].samples.slice(0,3).map(p=>p.x)).toEqual([50000,50000.25,50000.5]);
+  expect(line.sections.at(-1)!.samples.at(-1)!.x).toBe(51000);
+});
+
+test("memory is checked before expanding sparse map coordinates for either drawing",()=>{
+  const tiny={...base,memoryGb:.00001};
+  expect(()=>previewRoad(tiny)).toThrow("memory");
+  expect(()=>measuredRoad({...tiny,meshes:[strip(0,100,()=>23)]})).toThrow("memory");
+  expect(()=>previewRoad({...base,route:"0 0\n1e100 0\n"})).toThrow("memory");
+});
+
+test("the road budget includes measured facets, their UVs and the markings at their actual sizes",()=>{
+  const meshes=[strip(0,100,()=>10,5),strip(0,100,()=>10.03,.08,"nocol_road_paint_0_0",1)];
+  const plan=measuredRoad({...base,meshes,pictures:{material:(i:number)=>i+1}});
+  const guide=surface(plan);
+  expect(()=>checkBandBuffers(plan,.00001)).toThrow("memory");
+  expect(()=>checkBandBuffers(plan,1)).not.toThrow();
+  const count=(o:unknown):number=>ArrayBuffer.isView(o) ? o.byteLength :
+    o && typeof o==="object" ? Object.values(o).reduce<number>((n,a)=>n+count(a),0) : 0;
+  const deck=roadMesh(guide);
+  expect(deck.facets?.picture?.paint).toBeDefined();
+  const budget=(bytes:number)=>roadMesh(guide,{memoryGb:3*bytes/1024**3});
+  expect(()=>budget(count(deck))).not.toThrow();
+  expect(()=>budget(count(deck)-1)).toThrow("export memory budget");
+});
 const point=(name:string,x:number,z:number,h:number)=>({name,matrix:[1,0,0,0,0,1,0,0,0,0,1,0,x,h,z,1]});
 function surface(plan:Layout) {
   const path=trace(plan);

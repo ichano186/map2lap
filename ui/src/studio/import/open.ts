@@ -2,7 +2,7 @@ import type {Layout} from "../layout";
 
 export interface Opened {layout:Layout; installed:boolean; missingGround?:boolean}
 export type Progress={preview:Layout}|Opened|{error:string};
-export interface Request {name:string; title?:string}
+export interface Request {name:string; title?:string; memoryGb?:number}
 
 /** Reading the local files, surveying and packing stay off the UI thread. The worker
  * has no part in editing, undo, or writing the resulting drawing. */
