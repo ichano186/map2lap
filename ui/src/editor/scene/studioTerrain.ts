@@ -21,7 +21,7 @@ import {courseFaces,courseFinishes,courseGuide} from "./studioSurface";
 import {streetDetails} from "../../studio/measured/roadParts";
 import type {RoadGuide} from "../../studio/road";
 import type {RoadTile} from "../../studio/terrainSkin";
-import type {ObjectJob,PaintJob,StrewnObjects,TerrainJob,TerrainMesh,TerrainResult,Sown,Wild} from "../../studio/terrain.worker";
+import type {CancelTerrain,NetJob,ObjectJob,PaintJob,StrewnObjects,TerrainJob,TerrainMesh,TerrainResult,Sown,Wild} from "../../studio/terrain.worker";
 import {guestKey,type Guest} from "../../studio/objects/glbModel";
 import {fetchGuests} from "../../studio/objects/modelStore";
 import type {Picked} from "../../studio/objects/generated";
@@ -295,9 +295,22 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   /** The first land of a view forms out of a net, and so does the one of another design and the other one between the author's land and that
    * of a design. Any other edit replaces the land in sight at once. */
   let reveal:ReturnType<typeof studioReveal>;
+  let netTurn=0;
   const veil=new THREE.Group();
+  // The veil follows the switch. The land below it also has to be current before it can be seen or picked.
+  veil.visible=false;
+  const details:Record<string,string>={};
+  function describe(values:Record<string,string>) {
+    Object.assign(details,values);
+    if (veil.visible) Object.assign(canvas.dataset,values);
+  }
+  function hide() {
+    group.visible=veil.visible=false;
+    for (const key of Object.keys(details)) delete canvas.dataset[key];
+    delete canvas.dataset.reveal;
+  }
   type Request={surface:RoadGuide;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook;lanes?:MostLanes;heightMap?:HeightMap;resources?:Resources};
-  let last:Request|null=null, waiting:Request|null=null, busy=false;
+  let last:Request|null=null, waiting:Request|null=null, busy=false, ticket=0;
   let vegetation=true;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
@@ -306,12 +319,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       ...EDGE_LAYERS.map(l=>!!d.hidden?.includes(l)),
       // The room for a barrier before a sidewalk depends on whether there is one.
       hasSidewalk(d.world) && !!d.hidden?.includes("barriers"),JSON.stringify(d.edges)].join() : undefined;
-  function samePlacement(next:Request) {
-    return last && last.surface===next.surface && last.heightMap===next.heightMap && last.resources===next.resources && last.settings===next.settings && last.memoryGb===next.memoryGb && last.sculpt===next.sculpt &&
-      last.paving?.surface===next.paving?.surface && last.paving?.colour===next.paving?.colour &&
-      last.design?.world===next.design?.world && last.design?.seed===next.design?.seed &&
-      last.design?.density===next.design?.density && last.design?.densityBase===next.design?.densityBase &&
-      last.design?.layerDensity===next.design?.layerDensity && layout(last.design)===layout(next.design);
+  function samePlacement(next:Request,prior=last) {
+    return prior && prior.surface===next.surface && prior.heightMap===next.heightMap && prior.resources===next.resources && prior.settings===next.settings && prior.memoryGb===next.memoryGb && prior.sculpt===next.sculpt &&
+      prior.paving?.surface===next.paving?.surface && prior.paving?.colour===next.paving?.colour &&
+      prior.design?.world===next.design?.world && prior.design?.seed===next.design?.seed &&
+      prior.design?.density===next.design?.density && prior.design?.densityBase===next.design?.densityBase &&
+      prior.design?.layerDensity===next.design?.layerDensity && layout(prior.design)===layout(next.design);
   }
   function showLayers() {
     const hidden=last?.design?.hidden ?? [];
@@ -325,21 +338,19 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const design=last?.design;
     const wet=design && worlds[design.world].road.wet;
     glows.update(lights,wet ? design?.world==="favelas" ? dampness : 1 : 0);
-    canvas.dataset.roadLights=String(lights.length);
-    canvas.dataset.instances=String(count);
-    canvas.dataset.trees=String(trees);
+    describe({roadLights:String(lights.length),instances:String(count),trees:String(trees)});
     changed();
   }
-  function send(next:Request) {
+  function send(next:Request,afterSkip=false) {
     const {surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources}=next;
     // The design also selects soil masks and forest clearings with Roadside off.
-    const reuse=last && last.design?.world===design?.world && surface===last.surface && sculpt===last.sculpt && last.settings.width===settings.width &&
+    const reuse=!afterSkip && last && last.design?.world===design?.world && surface===last.surface && sculpt===last.sculpt && last.settings.width===settings.width &&
       last.heightMap===heightMap && ("widthEdited" in last.settings && last.settings.widthEdited)===("widthEdited" in settings && settings.widthEdited) &&
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
     const {parts,length,paint,cleared,line,pits,looks,drawn}=surface, guide=reuse ? undefined : {parts,length,paint,cleared,line,pits,looks,drawn};
-    worker.postMessage({net:reveal?.waits ? reveal.grid : undefined,
+    worker.postMessage({ticket:++ticket,net:reveal?.waits ? {grid:reveal.grid,turn:netTurn} : undefined,
       heightMap:last?.heightMap===heightMap ? undefined : heightMap ?? null,resources,surface:guide,settings,memoryGb,design,sculpt,paving,lanes} satisfies TerrainJob);
     top.visible=soil.visible=true;
     last=next;
@@ -363,7 +374,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if (asked!==answered || !wanted) { stale=true; return; }
     stale=false;
     const {objects,gone}=wanted, turn=++asked;
-    canvas.dataset.objects="pending";
+    describe({objects:"pending"});
     const fresh=await lend(objects?.models);
     if (closed) return;
     worker.postMessage({objects,gone,guests:fresh,turn} satisfies ObjectJob);
@@ -372,7 +383,19 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   function endReveal() {
     reveal?.dispose();
     reveal=undefined;
+    netTurn++;
     delete canvas.dataset.reveal;
+  }
+  function prepareNet({surface,settings}:Request,before?:TerrainOptions) {
+    endReveal();
+    reveal=studioReveal(canvas,surface,settings,before && group.visible ? {land:top.geometry,settings:before} : undefined);
+    if (reveal) veil.add(reveal.mesh);
+  }
+  function cover() {
+    if (!reveal?.waits) return;
+    // A visible brush edit needed no net. Sample just that grid on the next visit.
+    if (!reveal.shaped) worker.postMessage({grid:reveal.grid,turn:netTurn} satisfies NetJob);
+    reveal.cover();
   }
   type Stroke={path:readonly Vec[];options:ScatterOptions;models:readonly ModelRef[]};
   const strokes=requests<Stroke,Strewn>((job,turn)=>{ void (async ()=>{
@@ -380,12 +403,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if (closed) return;
     worker.postMessage({strew:{path,options,off:last?.design?.hidden},guests:fresh,turn} satisfies PaintJob);
   })(); });
-  const showStrewn=(on:boolean)=>{ strewn.group.visible=on; if (!on) canvas.dataset.strewn="0"; changed(); };
+  const showStrewn=(on:boolean)=>{ strewn.group.visible=on; if (!on) describe({strewn:"0"}); changed(); };
   /** The plants of a stroke. Those of one that was dropped meanwhile stay out of view. */
   function sprouted({turn,objects,limited,packet,models,shapes,scans:pictures}:StrewnObjects) {
     strewn.load(models,pictures,undefined,shapes);
     const wantedStill=strokes.expects(turn);
-    if (wantedStill) { strewn.place(packet); strewn.hide(vegetation ? [] : ["vegetation"]); canvas.dataset.strewn=String(objects.rows.length); showStrewn(true); }
+    if (wantedStill) { strewn.place(packet); strewn.hide(vegetation ? [] : ["vegetation"]); describe({strewn:String(objects.rows.length)}); showStrewn(true); }
     strokes.answer(turn,{objects,limited,gone:objects.models.filter(m=>lent.get(m.id) && !lent.get(m.id)!.glb).map(m=>lent.get(m.id)!.name)});
     if (!objects.rows.length) strokes.release();
   }
@@ -415,13 +438,19 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     report={hidden,missing:[...lent.values()].filter(g=>!g.glb && data.names.includes(guestKey(g.id))).map(g=>g.name)};
     tell();
     if (data.turn===asked) answered=asked;
-    canvas.dataset.objects=stale || answered!==asked ? "pending" : String(own.count);
+    describe({objects:stale || answered!==asked ? "pending" : String(own.count)});
     if (stale) void furnish();
     changed();
   }
-  worker.onmessage=({data}:MessageEvent<TerrainResult|{risen:Float32Array}|{own:OwnObjects}|{sown:Sown}|{strewn:StrewnObjects}|null>)=>{
+  worker.onmessage=({data}:MessageEvent<TerrainResult|{skipped:true}|{risen:Float32Array;turn:number}|{own:OwnObjects}|{sown:Sown}|{strewn:StrewnObjects}|null>)=>{
     if (!data) { failed(); return; }
-    if ("risen" in data) { reveal?.rise(data.risen); changed(); return; }
+    if ("skipped" in data) {
+      const next=waiting!;
+      waiting=null;
+      send(next,true);
+      return;
+    }
+    if ("risen" in data) { if (data.turn===netTurn) { reveal?.rise(data.risen); changed(); } return; }
     if ("own" in data) { furnished(data.own); return; }
     if ("strewn" in data) { sprouted(data.strewn); return; }
     // A landscape on its way already leaves out the same places.
@@ -443,12 +472,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if (data.verges) {
       verges.update(data.verges);
       strips=data.verges.filter(v=>v.paintable || solid(v));
-      canvas.dataset.verges=String(data.verges.length);
+      describe({verges:String(data.verges.length)});
     }
     // A queued density edit can reuse this exact shell even if this landscape is superseded.
     if (data.shells) {
       shells.update(data.shells);
-      canvas.dataset.shells=String(data.shells.filter(s=>s.collision).length);
+      describe({shells:String(data.shells.filter(s=>s.collision).length)});
     }
     if (waiting) {
       const next=waiting;
@@ -457,7 +486,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       last=next;
     }
     sky=data.sky ? scans.get(data.sky) ?? null : null;
-    canvas.dataset.sky=data.sky ?? "daylight";
+    describe({sky:data.sky ?? "daylight"});
     roadFinish(road,scans,data.road);
     tile=data.road;
     streets=data.road?.variants ? data.streets : undefined;
@@ -541,12 +570,10 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     soil.geometry.dispose();
     // Finished land has no cut edge.
     soil.geometry=soilGeometry(data,min.y-6);
-    group.visible=true;
-    reveal?.cover();
+    group.visible=veil.visible;
+    cover();
     busy=false;
-    canvas.dataset.terrain="ready";
-    canvas.dataset.design=world;
-    canvas.dataset.memoryGb=String(last!.memoryGb);
+    describe({terrain:"ready",design:world,memoryGb:String(last!.memoryGb)});
     showLayers();
   };
   worker.onerror=failed;
@@ -621,12 +648,26 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   }
   return {
     group,top,pick,own,wild,veil,
+    get shown() { return veil.visible; },
+    show(on:boolean) {
+      if (!on) { hide(); return; }
+      if (veil.visible) return;
+      veil.visible=true;
+      group.visible=!busy;
+      Object.assign(canvas.dataset,details);
+      if (!reveal && last) prepareNet(waiting ?? last);
+      if (reveal) {
+        reveal.restart();
+        if (!busy) cover();
+        canvas.dataset.reveal=reveal.stage;
+      }
+    },
     vegetation(show:boolean) {
       if (vegetation===show) return;
       vegetation=show;
       own.vegetation(show);
       strewn.hide(show ? [] : ["vegetation"]);
-      if (canvas.dataset.objects && canvas.dataset.objects!=="pending") canvas.dataset.objects=String(own.count);
+      if (details.objects && details.objects!=="pending") describe({objects:String(own.count)});
       if (shadowPixels.length) showLayers();
       tell();
     },
@@ -637,10 +678,10 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       return [...keep];
     },
     /** The net while it stands in for the land, to fit the camera to. */
-    get net() { return reveal?.waits ? reveal.geometry : undefined; },
+    get net() { return veil.visible && reveal?.waits ? reveal.geometry : undefined; },
     /** One frame of the land coming into sight. False once it is all there. */
     reveal(now:number) {
-      if (!reveal) return false;
+      if (!veil.visible || !reveal?.mesh.visible) return false;
       const {front,back,edge,ink}=baseMaterial.uniforms, on=reveal.step(now), {shown,bare}=reveal;
       front.value=on ? shown.to : Infinity;
       back.value=on ? shown.from : 0;
@@ -650,7 +691,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       own.bare(on ? bare : undefined);
       conceal(on);
       if (on) canvas.dataset.reveal=reveal.stage;
-      else endReveal();
+      else { reveal.mesh.visible=false; delete canvas.dataset.reveal; }
       return on;
     },
     /** What the author would take up: the models of generated objects and how they stand. Those of an earlier landscape are left out. */
@@ -713,7 +754,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
         meta.pictured=!!pictures;
       }
       if (pictures) resolution.course(geometry,finishes);
-      canvas.dataset.paving=String(new Set(geometry.groups.map(g=>g.materialIndex)).size || 1);
+      describe({paving:String(new Set(geometry.groups.map(g=>g.materialIndex)).size || 1)});
       return streets || pictures ? finishes : road.map ? road : null;
     },
     /** Place and colour of each lamp that the design shows. */
@@ -738,38 +779,35 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes,heightMap?:HeightMap,resources?:Resources) {
       const next={surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources};
       const prior=waiting ?? last, before=prior?.settings;
-      if (!reveal?.waits && (!before || "enabled" in before!=="enabled" in settings || prior!.design?.world!==design?.world)) {
-        endReveal();
-        reveal=studioReveal(canvas,surface,settings,before && group.visible ? {land:top.geometry,settings:before} : undefined);
-        if (reveal) veil.add(reveal.mesh);
+      if (samePlacement(next,prior)) {
+        if (waiting) waiting=next;
+        else {
+          last=next;
+          if (!busy && (prior!.design?.hidden!==design?.hidden || prior!.paving!==paving)) showLayers();
+        }
+        return;
       }
-      if (!busy && samePlacement(next)) { last=next; showLayers(); return; }
-      canvas.dataset.terrain="pending";
-      if (busy) waiting=next;
+      if (!veil.visible || !before || "enabled" in before!=="enabled" in settings || prior!.design?.world!==design?.world)
+        prepareNet(next,before);
+      else if (!reveal?.mesh.visible) endReveal();
+      describe({terrain:"pending"});
+      if (busy) {
+        if (!waiting && !veil.visible) worker.postMessage({cancelTerrain:ticket} satisfies CancelTerrain);
+        waiting=next;
+      }
       else send(next);
     },
     dispose() {
       closed=true;
       endReveal();
+      hide();
       veil.removeFromParent();
-      delete canvas.dataset.objects;
       own.dispose();
       strewn.dispose();
       strokes.drop(true);
-      delete canvas.dataset.strewn;
       wild.dispose();
       worker.onmessage=worker.onerror=null;
       worker.terminate();
-      delete canvas.dataset.terrain;
-      delete canvas.dataset.design;
-      delete canvas.dataset.sky;
-      delete canvas.dataset.shells;
-      delete canvas.dataset.verges;
-      delete canvas.dataset.paving;
-      delete canvas.dataset.memoryGb;
-      delete canvas.dataset.instances;
-      delete canvas.dataset.trees;
-      delete canvas.dataset.roadLights;
       glows.dispose();
       paint.dispose();
       sideRoads.dispose();

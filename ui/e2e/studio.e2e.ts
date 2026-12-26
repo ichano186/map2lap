@@ -1169,11 +1169,15 @@ test("Design builds real terrain offline, remembers the recipe and leaves the la
   await expect(width).toHaveValue("120");
   await button(page,"Redo").click();
   await expect(width).toHaveValue("85");
+  await canvas.evaluate(node=>{ node.dataset.kept="yes"; });
   await layout.click();
   await expect(page.getByTestId("studio-plan")).toBeVisible();
-  // Layout hides the ground that Design shows until it is switched on.
-  await expect(canvas).toHaveCount(0);
+  // Layout hides the ground that Design shows, keeping the scene even under the 2D plan.
+  await expect(canvas).toBeHidden();
+  await expect(canvas).not.toHaveAttribute("data-terrain",/./);
   await page.getByRole("switch",{name:"Terrain"}).click();
+  await expect(canvas).toBeVisible();
+  await expect(canvas).toHaveAttribute("data-kept","yes");
   await expect(canvas).toHaveAttribute("data-terrain","ready");
   const anchor=page.getByTestId("studio-point").nth(4);
   const p=await centre(anchor);

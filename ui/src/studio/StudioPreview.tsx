@@ -129,9 +129,11 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   // A new view fits itself. In 2D the plan has the camera.
   const fitted=useRef(model.fit);
   useEffect(()=>{ if (fitted.current!==model.fit) { fitted.current=model.fit; scene.current?.fit(model.fit.spot); } },[model.fit]);
-  const heightMap=measuredTerrain(model.plan), resources=model.plan.resources;
-  useEffect(()=>{ scene.current?.terrain(surface,showTerrain ? terrain : null,memoryGb,design,sculpt,paving,heightMap,resources); },
-    [surface,terrain,showTerrain,memoryGb,design,sculpt,paving,heightMap,resources]);
+  // Keep the landscape ready behind Layout. While it is hidden only a finished gesture needs a new one.
+  const heightMap=measuredTerrain(model.plan), resources=model.plan.resources, {settled}=model;
+  useEffect(()=>{
+    scene.current?.terrain({show:showTerrain,settled},surface,road.length ? terrain : null,memoryGb,design,sculpt,paving,heightMap,resources);
+  },[surface,road.length,terrain,showTerrain,settled,memoryGb,design,sculpt,paving,heightMap,resources]);
   // After the terrain, so that the land keeps its shape under a finished stroke until the new one arrives.
   useEffect(()=>{ scene.current?.sculpt(null); },[sculpt]);
   const watch=useEffectEvent(model.sculpt.watch);
@@ -157,7 +159,7 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
     scene.current?.mark(cursor===null || !road.length ? null : {...sectionAt(road,cursor).position,h:elevation.at(cursor).height},overProfile);
   },[cursor,overProfile,road,elevation,inPlan]);
 
-  return <div data-testid="studio-preview" className={styles.preview} data-plan={inPlan} data-design={model.design}>
+  return <div data-testid="studio-preview" className={styles.preview} data-plan={inPlan} data-design={model.design} hidden={inPlan && !showTerrain}>
     <Tools model={model} on={!inPlan} scene={scene} canvas={ref} screen={screen}>
       <canvas ref={ref} aria-label={inPlan ? "Terrain plan" : "3D layout preview"}/>
     </Tools>

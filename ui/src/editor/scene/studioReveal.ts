@@ -67,8 +67,7 @@ export function studioReveal(canvas:HTMLCanvasElement,surface:RoadGuide,settings
   const net=landNet(surface,Math.max(...[settings,old?.settings ?? settings].map(s=>s.form==="space" ? OPEN_M : s.width)));
   if (!net?.cells.length) return;
   const {grid,distance,level,cells}=net, {x0,z0,step:pitch,nx,nz}=grid;
-  if (old) netHeights({positions:old.land.getAttribute("position").array as Float32Array,triangles:old.land.getIndex()!.array as Uint32Array},grid)
-    .forEach((h,i)=>{ if (!Number.isNaN(h)) level[i]=h; });
+  let leaving=old && netHeights({positions:old.land.getAttribute("position").array as Float32Array,triangles:old.land.getIndex()!.array as Uint32Array},grid);
   let reach=0;
   for (const i of cells) reach=Math.max(reach,distance[i]);
   const position=new Float32Array(3*nx*nz), uv=new Float32Array(2*nx*nz);
@@ -76,7 +75,7 @@ export function studioReveal(canvas:HTMLCanvasElement,surface:RoadGuide,settings
   for (let i=0;i<nx*nz;i++) {
     // The camera fits to all points. Those beside the land join one that is on it.
     const at=used.has(i) ? i : cells[0], a=at%nx, b=Math.floor(at/nx);
-    position.set([x0+a*pitch,level[at],z0+b*pitch],3*i);
+    position.set([x0+a*pitch,leaving && !Number.isNaN(leaving[at]) ? leaving[at] : level[at],z0+b*pitch],3*i);
     uv.set([a,b],2*i);
   }
   const geometry=new THREE.BufferGeometry(), height=new THREE.BufferAttribute(level.slice(),1);
@@ -98,15 +97,16 @@ export function studioReveal(canvas:HTMLCanvasElement,surface:RoadGuide,settings
     /** Metres over which the edge of the land glows. */
     edge:.05*reach,
     /** The finished land shows from the road up to `to`, and the one before it from `from` outwards, in metres. */
-    get shown() { return there || !old ? {from:0,to:covered} : {from:uniforms.spread.value as number,to:Infinity}; },
+    get shown() { return there || !leaving ? {from:0,to:covered} : {from:uniforms.spread.value as number,to:Infinity}; },
     /** Whether the finished land is still to come. */
     get waits() { return !there; },
+    get shaped() { return shaped; },
     get stage() { return cover ? "cover" : rise ? "rise" : "spread"; },
     /** Whether the ground below a cell of the scenery is still open. */
     bare:({x,z}:InstanceCell)=>{
       const i=Math.max(0,Math.min(nx-1,Math.round((x-x0)/pitch))), j=Math.max(0,Math.min(nz-1,Math.round((z-z0)/pitch)));
       const d=distance[j*nx+i];
-      return there || !old ? d>covered : d<uniforms.spread.value;
+      return there || !leaving ? d>covered : d<uniforms.spread.value;
     },
     /** The heights of the finished land at the points of the net. Beside the land they keep their level. */
     rise(heights:Float32Array) {
@@ -115,15 +115,28 @@ export function studioReveal(canvas:HTMLCanvasElement,surface:RoadGuide,settings
       shaped=true;
     },
     cover() { there=true; },
+    /** Revisit the same land from Layout. Keep the risen heights and start with the flat net again. */
+    restart() {
+      if (leaving) {
+        leaving=undefined;
+        for (let i=0;i<level.length;i++) position[3*i+1]=level[used.has(i) ? i : cells[0]];
+        geometry.attributes.position.needsUpdate=true;
+        geometry.computeBoundingBox();
+      }
+      mesh.visible=true;
+      last=undefined;
+      clock=spread=rise=cover=0;
+      covered=-1;
+    },
     /** One frame. False once the land covers the net. */
     step(now:number) {
       // Handing the models to the graphics card can hold up a frame. The waves wait for it instead of jumping ahead.
       const s=Math.min(.05,last===undefined ? 0 : (now-last)/1000);
       last=now;
       clock+=s;
-      spread+=s/(old ? LEAVE_S : SPREAD_S);
+      spread+=s/(leaving ? LEAVE_S : SPREAD_S);
       if (shaped && spread>LEAD) rise+=s/RISE_S;
-      if (there && (rise>LEAD || !shaped && spread>LEAD)) cover+=s/COVER_S;
+      if (there && rise>LEAD) cover+=s/COVER_S;
       covered=cover ? 1.02*reach*smooth(cover) : -1;
       uniforms.spread.value=reach*out(spread);
       uniforms.risen.value=1.4*reach*out(rise);

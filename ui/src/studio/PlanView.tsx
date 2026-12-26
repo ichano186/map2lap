@@ -90,9 +90,9 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
   const marks: Placing = {place:p=>place(p,zoom),trail:points=>points.map(coords).join(" "),path:points=>points.map(coords).join(" "),pin:p=>place(p,zoom)};
   const zoomBy = (factor:number) => move(zoomAt(camera,{x:cx,y:cy},size,factor));
   return <>
-    {(model.preview3D || model.showTerrain) && <ErrorBoundary message="Preview unavailable">
+    <ErrorBoundary message="Preview unavailable">
       <StudioPreview model={model} heights={heights} planCamera={model.preview3D ? null : camera}/>
-    </ErrorBoundary>}
+    </ErrorBoundary>
     <div className={styles.overlay} hidden={model.preview3D}>
     <svg ref={svg} className={styles.canvas} data-testid="studio-plan" data-tool={tool}
       data-elevation={showHeights && !!heightScale} data-thin={plan.width*zoom<6}

@@ -1,4 +1,4 @@
-import {button,expect,test} from "./fixtures";
+import {button,centre,expect,test} from "./fixtures";
 import {watchNet} from "./studioNet";
 import {worldDefaults} from "../src/studio/landscape";
 import {add,blank,type Layout} from "../src/studio/layout";
@@ -9,6 +9,87 @@ import {unzipSync} from "fflate";
 
 // The land takes its place at once. Its way into sight has a test of its own.
 test.use({contextOptions:{reducedMotion:"reduce"}});
+
+for (const kind of ["drawn","measured"]) test("Layout prepares the "+kind+" land once and keeps its GPU buffers between visits",async ({page})=>{
+  // Count complete landscapes, not jobs to place objects. Hold back the terrain job after a drag so the next switch crosses it.
+  await page.addInitScript(()=>{
+    const uploads=new WeakSet<Float32Array>();
+    let jobs=0,results=0,buffers=0;
+    const workers=new WeakSet<Worker>();
+    Worker.prototype.postMessage=new Proxy(Worker.prototype.postMessage,{apply(send,worker,args){
+      if (!args[0]?.settings || !("heightMap" in args[0])) return Reflect.apply(send,worker,args);
+      if (!workers.has(worker)) {
+        workers.add(worker);
+        worker.addEventListener("message",({data}:MessageEvent)=>{
+          if (!data?.positions) return;
+          uploads.add(data.positions);
+          document.body.dataset.landResults=String(++results);
+        });
+      }
+      document.body.dataset.landJobs=String(++jobs);
+      if (jobs===2 || jobs===3) window.addEventListener("release",()=>Reflect.apply(send,worker,args),{once:true});
+      else return Reflect.apply(send,worker,args);
+    }});
+    const gl=WebGL2RenderingContext.prototype;
+    gl.bufferData=new Proxy(gl.bufferData,{apply(send,ctx,args){
+      if (uploads.has(args[1])) document.body.dataset.landUploads=String(++buffers);
+      return Reflect.apply(send,ctx,args);
+    }});
+  });
+  const tile=encodeTile({x:-100,z:-30,step:2,across:100,down:30,values:new Float32Array(101*31),
+    faces:new Uint8Array(3000).fill(3),edges:new Float32Array(),triangles:new Uint32Array()});
+  const plan=add({...blank(),name:kind,heightMap:kind==="measured" ? {tiles:[tile]} : undefined},[{x:-90,y:0},{x:0,y:0},{x:90,y:0}]);
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await page.getByTestId("studio-file").setInputFiles({name:"land.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(kind);
+  const canvas=page.getByTestId("studio-preview").locator("canvas"), body=page.locator("body");
+  const tab=(name:string)=>page.getByRole("tab",{name,exact:true}).click();
+  const terrain=page.getByRole("switch",{name:"Terrain",exact:true});
+  const ready=async (count:string,jobs=count)=>{
+    await expect(canvas).toHaveAttribute("data-terrain","ready");
+    await expect(body).toHaveAttribute("data-land-uploads",count);
+    await expect(body).toHaveAttribute("data-land-jobs",jobs);
+  };
+  await expect(terrain).not.toBeChecked();
+  await expect(body).toHaveAttribute("data-land-results","1");
+  await expect(canvas).not.toHaveAttribute("data-terrain",/./);
+  await tab("Design");
+  await ready("1");
+  await tab("Layout");
+  await button(page,"2D").click();
+  await terrain.click();
+  await ready("1");
+  await terrain.click();
+  await button(page,"3D").click();
+  const node=page.getByTestId("studio-marks").locator('[data-node="1"]'), start=await centre(node);
+  await page.mouse.move(start.x,start.y);
+  await page.mouse.down();
+  await page.mouse.move(start.x,start.y+25,{steps:5});
+  await expect(body).toHaveAttribute("data-land-jobs","1");
+  await page.mouse.up();
+  await expect(body).toHaveAttribute("data-land-jobs","2");
+  await tab("Design");
+  await expect(canvas).toHaveAttribute("data-terrain","pending");
+  await tab("Layout");
+  await tab("Design");
+  await page.evaluate(()=>window.dispatchEvent(new Event("release")));
+  await ready("2");
+  await tab("Layout");
+  // A new edit before the previous preparation starts must not produce two complete landscapes.
+  await button(page,"Undo").click();
+  await expect(body).toHaveAttribute("data-land-jobs","3");
+  await button(page,"Redo").click();
+  await page.evaluate(()=>window.dispatchEvent(new Event("release")));
+  await tab("Design");
+  await ready("3","4");
+  await expect(body).toHaveAttribute("data-land-results","3");
+  await tab("Layout");
+  await button(page,"Undo").click();
+  await expect(body).toHaveAttribute("data-land-results","4");
+  await tab("Design");
+  await ready("4","5");
+});
 
 test("the Blueprint height map reaches WebGL and a width edit clips it until Undo",async({page})=>{
   // Look for two distinct XYZ samples in the actual position buffer, after the worker and the renderer.
@@ -189,6 +270,40 @@ test("night preview works with a hand-placed lamp and stays selected after hidin
 
 test.describe("with motion",()=>{
   test.use({contextOptions:{reducedMotion:"no-preference"}});
+  test("reopening edited land waits for the new net heights and keeps the finished terrain",async ({page})=>{
+    await page.addInitScript(()=>{
+      let builds=0;
+      Worker.prototype.postMessage=new Proxy(Worker.prototype.postMessage,{apply(send,worker,args){
+        if (args[0]?.settings && "heightMap" in args[0]) document.body.dataset.builds=String(++builds);
+        if (!args[0]?.grid?.nx) return Reflect.apply(send,worker,args);
+        // Simulate a large landscape whose net samples arrive after the flat wave has spread.
+        let frames=0;
+        const deliver=()=>{ if (++frames<30) requestAnimationFrame(deliver); else Reflect.apply(send,worker,args); };
+        requestAnimationFrame(deliver);
+      }});
+    });
+    await page.goto("/");
+    await page.getByTestId("nav-studio").click();
+    const plan=add({...blank(),name:"Rising"},[{x:0,y:0},{x:100,y:0}]);
+    await page.getByTestId("studio-file").setInputFiles({name:"rise.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+    await expect(page.getByLabel("Blueprint name")).toHaveValue("Rising");
+    const canvas=page.getByTestId("studio-preview").locator("canvas"), tab=(name:string)=>page.getByRole("tab",{name,exact:true}).click();
+    await tab("Design");
+    await expect(canvas).toHaveAttribute("data-terrain","ready");
+    await expect(canvas).not.toHaveAttribute("data-reveal",/./);
+    const width=page.getByLabel("Terrain width",{exact:true});
+    await width.fill("180");
+    await width.press("Enter");
+    await expect(page.locator("body")).toHaveAttribute("data-builds","2");
+    await expect(canvas).toHaveAttribute("data-terrain","ready");
+    await tab("Layout");
+    const read=await watchNet(canvas);
+    await tab("Design");
+    await expect(canvas).toHaveAttribute("data-terrain","ready");
+    await expect(canvas).not.toHaveAttribute("data-reveal",/./);
+    expect((await read()).stages).toEqual(["spread","rise","cover"]);
+    await expect(page.locator("body")).toHaveAttribute("data-builds","2");
+  });
   test("the land forms out of a net, gives way to the finished ground and starts over on the next visit",async ({page})=>{
     await page.goto("/");
     await page.getByTestId("nav-studio").click();

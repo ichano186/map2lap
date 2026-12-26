@@ -39,9 +39,11 @@ import {strew,type Standing,type StrewJob} from "./objects/strew";
 
 const library=workerKit<Kit>();
 
+export interface NetJob {grid:NetGrid; turn:number}
+export interface CancelTerrain {cancelTerrain:number}
 /** surface and sculpt: only together, when one of them changed.
  * net: the points whose heights the page wants ahead of everything else. */
-export interface TerrainJob {net?:NetGrid; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook; lanes?:MostLanes;
+export interface TerrainJob {ticket:number; net?:NetJob; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook; lanes?:MostLanes;
   /** Omit an unchanged base, use null when removing one. */
   heightMap?:HeightMap|null;
   resources?:Resources;
@@ -210,9 +212,29 @@ async function furnish({objects,gone,guests,turn}:ObjectJob) {
   await placeOwn();
 }
 
-async function generate({net,surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources}:TerrainJob) {
+/** A return to edited land can need a new net without a new landscape. */
+function rise({grid,turn}:NetJob) {
+  const risen=netHeights(cached!.mesh,grid);
+  self.postMessage({risen,turn},{transfer:[risen.buffer]});
+}
+
+let cancelled=0;
+async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources}:TerrainJob) {
   const kit=await library();
   const {models:bank,ground,shells:sections}=kit;
+  if (heightMap!==undefined) base=heightMap ?? undefined;
+  if (ticket<=cancelled) { self.postMessage({skipped:true}); return; }
+  // Start the large local read while cutting the terrain. A point may move during that first cut.
+  // Keep the measurements, their tile cache and the pictures, but don't build or send a superseded scene.
+  const [cut]=await Promise.all([
+    Promise.resolve().then(()=>surface ? terrainSites(surface,settings.width,design,sculpt,base,!("enabled" in settings) && !!settings.widthEdited) : sites!),
+    !design && attachPictures(kit,resources?.ground),
+  ]);
+  await attachRoad(kit,resources?.road,design,paving);
+  // With warm pictures there was no event loop turn to receive an edit during the cut.
+  if (surface) await new Promise<void>(resolve=>setTimeout(resolve,0));
+  if (ticket<=cancelled) { self.postMessage({skipped:true}); return; }
+  sites=cut;
   // A new design can release all textures and GPU buffers of the previous one.
   const identity=JSON.stringify([design?.world,resources?.ground,resources?.scenery,resources?.road]);
   const reset=set!==identity;
@@ -221,13 +243,9 @@ async function generate({net,surface,settings,memoryGb,design,sculpt,paving,lane
     sentSheets.clear();
     set=identity;
   }
-  if (heightMap!==undefined) base=heightMap ?? undefined;
-  if (surface) sites=terrainSites(surface,settings.width,design,sculpt,base,!("enabled" in settings) && !!settings.widthEdited);
   const {course,facilities,streets}=sites!;
   const shells=surface ? fitted(facilities,sections) : undefined;
   const lane=pitSurface(sites!);
-  if (!design) await attachPictures(kit,resources?.ground);
-  await attachRoad(kit,resources?.road,design,paving);
   const pictures=coverPhotos(kit,resources?.ground,settings,!!design);
   const road=roadTile(kit,design,paving,lanes);
   const skin=pictures ? undefined : landSkin(ground,design,settings);
@@ -245,10 +263,7 @@ async function generate({net,surface,settings,memoryGb,design,sculpt,paving,lane
   }
   const {mesh,change,asphalt}=cached;
   // Planning the scenery and reading the pictures takes as long again as the land itself.
-  if (net) {
-    const risen=netHeights(mesh,net);
-    self.postMessage({risen},{transfer:[risen.buffer]});
-  }
+  if (net) rise(net);
   const verges=previous!==cached ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
   if (details?.length && verges) verges.push({name:"Pavement detail",parts:pavementDetails(details,change,sites!.limit),collision:false,paintable:true});
@@ -349,8 +364,9 @@ async function generate({net,surface,settings,memoryGb,design,sculpt,paving,lane
 }
 
 let last:Promise<unknown>=Promise.resolve();
-self.onmessage=({data}:MessageEvent<TerrainJob|ObjectJob|PaintJob|StudioPacks>)=>{
+self.onmessage=({data}:MessageEvent<TerrainJob|ObjectJob|PaintJob|NetJob|CancelTerrain|StudioPacks>)=>{
   if ("models" in data) { library(data); return; }
+  if ("cancelTerrain" in data) { cancelled=data.cancelTerrain; return; }
   // One after the other: the objects stand on the land that was asked for before them.
-  last=last.then(()=>"strew" in data ? paint(data) : "guests" in data ? furnish(data) : generate(data)).catch(()=>self.postMessage(null));
+  last=last.then(()=>"grid" in data ? rise(data) : "strew" in data ? paint(data) : "guests" in data ? furnish(data) : generate(data)).catch(()=>self.postMessage(null));
 };

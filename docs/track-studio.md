@@ -564,16 +564,18 @@ it, and Cut makes a shorter one.
 
 ## Terrain
 
-Design opens the 3D landscape. Returning to Layout keeps the ground visible while the road and profile change.
-The Terrain switch in Layout hides the ground and restores the height grid preference. Coming back from Design or Fast Design, Layout
-starts with the grid and without the ground. The plan projects the same
-landscape beneath the drawing with five-metre contours.
+Design opens the 3D landscape. Returning to Layout from Design or Fast Design shows the grid and hides the ground.
+The Terrain switch brings the landscape back. The plan projects the same landscape beneath the drawing with five-metre contours.
 
-- The first land of a view comes into sight in three waves from the road outwards (`studioReveal.ts`), each as soon as its data is there. A flat net needs only the road
-  and the width of the land (`landNet`). The worker sends the heights of its points (`netHeights`) before it plans the scenery and reads the pictures, and the net
+- One preview belongs to the open Blueprint. Layout prepares the ground in the background on opening and after a completed edit.
+  While the ground is hidden, intermediate pointer positions only update the road. An edit during the first terrain cut can reuse
+  the tiles and pictures while skipping the old scene. Hiding terrain retains the worker, the scene and its GPU buffers in both views.
+- Each time the land comes into sight, three waves spread from the road outwards (`studioReveal.ts`). A flat net needs only the road
+  and the width of the land (`landNet`). The worker sends the heights of its points (`netHeights`) before it plans the scenery, and the net
   takes the shape of the hills. The finished land then covers it by `verge`, the distance of each vertex to the road, and the scenery follows cell by cell. The land can be
   worked on from the moment it arrives. **Keep terrain** and **Generate terrain** change over the same way, and so does another design: the old land opens from the road
-  onto a net of its own shape.
+  onto a net of its own shape. Reopening unchanged land replays the net with its saved heights. After a visible edit the worker
+  can sample just the net on the finished landscape.
   Other edits replace the land at once, and so does everything for people who want reduced motion.
 - **Road** in the Design tab sets `plan.paving` (`roadLook.ts`): one of ten surfaces, a tint, and the lines. Without a choice a design paves the road with
   its own picture, which has the lines in it and is stretched over the whole width. The author's surfaces come from `surface_kit` in

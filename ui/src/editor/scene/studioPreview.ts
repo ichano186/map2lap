@@ -351,7 +351,13 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   const nightSky=new THREE.Color(0x080f20);
   scene.add(...lights,layout);
   /** The ground replaces the grid and the flat preview of the shoulders. */
-  const lay=()=>{ ground.visible=shade.visible=bands.visible=!land; };
+  const lay=()=>{
+    ground.visible=shade.visible=bands.visible=!land?.shown;
+    // A slope-dependent offset pushes asphalt behind its bed at overview zoom.
+    // Keep only the single depth unit needed for the white edge lines.
+    asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=land?.shown ? 0 : 1;
+    roadMaterial();
+  };
   type PreviewRoad = {surface:Drawing;selected:number;extrema:Extrema|null};
   let current:PreviewRoad|null=null;
   let focus:Pin|null = null;
@@ -407,7 +413,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     pending=undefined;
     if (animation!==undefined) { window.clearTimeout(animation); animation=undefined; }
     if (land?.reveal(performance.now()) || way && !plan) render();
-    scene.background=plan ? null : land?.sky ?? (dark ? nightSky : null);
+    scene.background=plan ? null : terrained()?.sky ?? (dark ? nightSky : null);
     scene.backgroundIntensity=dark ? .13 : 1;
     if (plan) {
       // Match the SVG's pan and pixel scale exactly. The SVG keeps all point and curve hit tests.
@@ -419,7 +425,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       overhead.position.set(x,20000,y);
       overhead.lookAt(x,0,y);
       overhead.updateProjectionMatrix();
-      land?.follow(overhead);
+      if (!land?.shown) return;
+      land.follow(overhead);
       renderer.render(scene,overhead);
       return;
     }
@@ -430,7 +437,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     camera.near=Math.max(.02,closeness()*.012);
     camera.updateProjectionMatrix();
     // Cap idle animation at 24 fps. Camera input and layout edits still request their own frames.
-    if (land?.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
+    if (land?.shown && land.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
     clock.start();
     renderer.render(scene,camera);
     clock.stop();
@@ -609,9 +616,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   const removeTerrain=()=>{
     land?.dispose();
     land=null;
-    roadMaterial();
     lay();
-    asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=1;
   };
   const terrainError=()=>{
     removeTerrain();
@@ -622,7 +627,14 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     if (own && land) land.objects(own.objects,own.gone,own.placed);
   };
   let coat:readonly GroundStroke[]=[], vegetation=true;
-  function terrain(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,heightMap?:HeightMap,resources?:Resources) {
+  function terrain({show,settled}:{show:boolean;settled:boolean},surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,heightMap?:HeightMap,resources?:Resources) {
+    if (!show && land?.shown) {
+      land.show(false);
+      lay();
+      if (autoFit && current) fit();
+      else render();
+    }
+    if (!show && !settled) return;
     if (!settings) {
       if (!land) return;
       removeTerrain();
@@ -633,6 +645,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     if (!land) {
       try {
         land=studioTerrain(canvas,renderer,pace,()=>{
+          if (!land?.shown) return;
           roadMaterial();
           if (!plan && autoFit) fit(!!canvas.dataset.reveal || !!way);
           else render();
@@ -646,14 +659,15 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       stand();
       for (const layer of [land.own,land.wild]) layer.outline(...outlined);
       land.paint(coat);
-      lay();
-      // A slope-dependent offset pushes asphalt behind its bed at overview zoom.
-      // Keep only the single depth unit needed for the white edge lines.
-      asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=0;
     }
     const before=land.net;
     land.update(surface,settings,memoryGb,design,sculpt,paving,mostLanes(surface.plan),heightMap,resources);
-    if (land.net && land.net!==before && current && autoFit) fit(true);
+    if (!show) return;
+    if (!land.shown) {
+      land.show(true);
+      lay();
+      if (current && autoFit) fit(!!canvas.dataset.reveal);
+    } else if (land.net && land.net!==before && current && autoFit) fit(true);
     render();
   }
   return {
