@@ -77,7 +77,7 @@ function Shelves({model,pick,close}:{model:Studio; pick:()=>void; close:()=>void
           open={()=>open(()=>card.id ? model.openSaved(card) : model.openTrack(card.track!))}/>)}</ul>}
     </div>
     <div className={styles.footer}>
-      <span>Have a blueprint file (.m2l.json)?</span>
+      <span>Have a blueprint file (.m2l.json or .m2l.zip)?</span>
       <button type="button" onClick={()=>open(pick)}><Icon name="open"/>Open file…</button>
     </div>
   </dialog>,document.body);
@@ -87,7 +87,7 @@ export function OpenDialog({model}:{model:Studio}) {
   const file = useRef<HTMLInputElement>(null), [open,setOpen] = useState(false);
   return <>
     <button className={panel.icon} aria-label="Open blueprint" title="Open blueprint" aria-haspopup="dialog" onClick={()=>setOpen(true)}><Icon name="open"/></button>
-    <input type="file" ref={file} data-testid="studio-file" hidden accept=".json,application/json"
+    <input type="file" ref={file} data-testid="studio-file" hidden accept=".json,.zip,application/json,application/zip"
       onChange={event => {
         const chosen = event.currentTarget.files?.[0];
         event.currentTarget.value = "";

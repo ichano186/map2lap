@@ -24,6 +24,26 @@ class LibraryTest(unittest.TestCase):
         raw = encode(*fixture())
         return raw, objectlibrary.prepare("tree.glb", raw)
 
+    def test_named_paints_keep_an_ordinary_library_id_without_the_source_track(self):
+        manifest = Path(self.temporary.name, "assets/builtin-objects.json")
+        manifest.parent.mkdir()
+        manifest.write_text('{"version":1,"songs":false}')
+        for paint in ("White", "Blue", None):
+            with self.subTest(paint=paint):
+                key = "p1_land_rover_a"
+                ref = key + ("." + paint if paint else "")
+                metadata, glb = builtinobjects.vehicle(key, paint)
+                vehicle = objectlibrary.lookup("map2lap/" + ref)
+                self.assertEqual(vehicle["builtin"]["name"], ref)
+                self.assertEqual(vehicle["id"], metadata["id"])
+                self.assertEqual(objectlibrary.lookup("map2lap/" + ref, raw=True), glb)
+        for ref in ("p1_land_rover_a.Orange", "p1_land_rover_a../White", "p1_land_rover_a."):
+            with self.assertRaises(ValueError):
+                objectlibrary.lookup("map2lap/" + ref)
+        manifest.unlink()
+        with self.assertRaises(ValueError):
+            objectlibrary.lookup("map2lap/p1_land_rover_a.White")
+
     def test_prepared_preview_does_not_wait_for_the_first_catalogue(self):
         raw, prepared = self.prepare()
         loading, release = threading.Event(), threading.Event()

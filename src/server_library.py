@@ -23,7 +23,8 @@ class LibraryHandlers:
                 length = self.headers.get("Content-Length", "")
                 if not length.isdecimal() or len(length) > 10 or not 0 < int(length) <= studioresources.MAX_UPLOAD:
                     return self._send(413, {"error": "This project resource is empty or too large."})
-                return self._send(200, {"id": studioresources.store(self.rfile, int(length))})
+                expected = self.headers.get("X-Studio-Resource")
+                return self._send(200, {"id": studioresources.store(self.rfile, int(length), expected)})
             stream, size = studioresources.opened(key)
             with stream:
                 self.send_response(200)
@@ -144,10 +145,10 @@ class LibraryHandlers:
                             int(q.get("offset", ["0"])[0]), int(q.get("limit", ["40"])[0])))
                     description = re.fullmatch(MODEL, path.path)
                     if description:
-                        return self._send(200, objectlibrary.get(objectlibrary.current(description[1])))
+                        return self._send(200, objectlibrary.lookup(description[1]))
                     original = re.fullmatch(MODEL + "/original", path.path)
                     if original:
-                        return self._send(200, objectlibrary.original(objectlibrary.current(original[1])), "model/gltf-binary")
+                        return self._send(200, objectlibrary.lookup(original[1], raw=True), "model/gltf-binary")
                     cost = re.fullmatch(r"/api/library/models/([a-f0-9]{64})/cost", path.path)
                     if cost:
                         return self._send(200, objectlibrary.cost(cost[1]))

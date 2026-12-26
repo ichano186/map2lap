@@ -1,10 +1,13 @@
 import {readFileSync} from "node:fs";
+import {createHash} from "node:crypto";
+import {unzipSync} from "fflate";
 import type {Page} from "@playwright/test";
 import {button, expect, test} from "./fixtures";
 import {add, blank, type Layout} from "../src/studio/layout";
 import {kn5Pieces} from "../src/studio/export/kn5Pack";
 import type {Shelf} from "../src/studio/files/kept";
 import {STORAGE_KEY} from "../src/studio/project";
+import {packResource} from "../src/studio/files/resources";
 
 test.use({contextOptions:{reducedMotion:"reduce"}});
 
@@ -52,6 +55,41 @@ test("Blueprint exports an editable .m2l.json while Layout remains the road work
   await button(question(page),"Don't save").click();
   await expect(points(page)).toHaveCount(2);
   await expect(button(page,"Save blueprint")).toBeEnabled();
+});
+
+test("Blueprint exports project files and restores them in an empty library",async ({page})=>{
+  await open(page);
+  const picture=packResource({name:"Mountain"},[new Blob(["snow"])]);
+  const bytes=Buffer.from(await picture.arrayBuffer()), ground=createHash("sha256").update(bytes).digest("hex");
+  const plan=add({...blank(),name:"Raven",resources:{ground}},[{x:0,y:0},{x:120,y:0}]);
+  // Only the sending computer has the picture. The receiving one has never seen this blueprint.
+  const path="/api/studio/resources/"+ground;
+  await page.route("**"+path,r=>r.fulfill({body:bytes,contentType:"application/octet-stream"}));
+  const input=page.getByTestId("studio-file");
+  await input.setInputFiles({name:"Raven.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(points(page)).toHaveCount(2);
+  await button(page,"Export & install").click();
+  const dialog=page.getByRole("dialog",{name:"Export track"});
+  await button(dialog,/^Blueprint\s*\.m2l\.zip$/).click();
+  const download=page.waitForEvent("download");
+  await button(dialog,"Download blueprint").click();
+  const file=await download;
+  expect(file.suggestedFilename()).toBe("Raven.m2l.zip");
+  const buffer=readFileSync(await file.path()), contents=unzipSync(buffer);
+  expect(Buffer.from(contents["resources/"+ground])).toEqual(bytes);
+  await expect(page.getByTestId("toast-studio-export")).toContainText("Blueprint exported");
+  await page.unroute("**"+path);
+  await button(page,"New blueprint").click();
+  await expect(points(page)).toHaveCount(0);
+  const options={headers:{"Content-Type":"application/x-map2lap-resource"}};
+  await input.setInputFiles({name:file.suggestedFilename(),mimeType:"application/zip",buffer:buffer.subarray(0,-4)});
+  await expect(page.getByText("Could not open blueprint")).toBeVisible();
+  await expect(points(page)).toHaveCount(0);
+  expect((await page.request.get(path,options)).status()).toBe(404);
+  await input.setInputFiles({name:file.suggestedFilename(),mimeType:"application/zip",buffer});
+  await expect(points(page)).toHaveCount(2);
+  expect(await (await page.request.get(path,options)).body()).toEqual(bytes);
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Raven");
 });
 
 test("New asks before it drops a drawing, and Save asks an unnamed one for its name",async ({page})=>{

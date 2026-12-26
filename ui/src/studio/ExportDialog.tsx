@@ -19,7 +19,8 @@ import {paintShop} from "./import/paints";
 import {studioWorker} from "./offline";
 import {Icon} from "./StudioIcons";
 import type {Shelf} from "./files/kept";
-import {fileName, layoutFile, readShelf, saveFile} from "./files/useFiles";
+import {readShelf, saveFile} from "./files/useFiles";
+import {blueprintFile, extension, fileName} from "./files/blueprint";
 import type {Studio} from "./useStudio";
 import {groundScan} from "./ground/library";
 import {paletteOf} from "./ground/strokes";
@@ -67,7 +68,7 @@ function useExport(onInstalled:()=>void) {
     if (target) await install(file,name,target,onInstalled,warning);
     else {
       saveFile(file,name);
-      const title=name.endsWith(".m2l.json") ? "Blueprint exported" : "Track exported";
+      const title=/\.m2l\.(json|zip)$/.test(name) ? "Blueprint exported" : "Track exported";
       const details=[file.size<1024**2 ? (file.size/1024).toFixed(1)+" KB" : (file.size/1024**2).toFixed(1)+" MB"];
       if (count) details.push(count.toLocaleString()+" scenery objects");
       if (warning) details.push(warning);
@@ -133,8 +134,19 @@ function useExport(onInstalled:()=>void) {
   }
   /** Download the editable blueprint in the same format as Save. */
   async function hand(plan:Layout) {
-    try { await deliver(layoutFile(plan),fileName(plan)); }
-    catch (error) { fail((error as Error).message,"Could not export blueprint"); }
+    const controller=new AbortController();
+    running.current={terminate:()=>controller.abort()};
+    setBusy(true);
+    if (plan.resources) toasts.post({id,tone:"info",title:"Exporting blueprint",message:"Packing project files",
+      progress:{label:"Export blueprint",value:null},action:{label:"Cancel",run:stop},dismissible:false});
+    try {
+      const file=await blueprintFile(plan,controller.signal);
+      if (controller.signal.aborted) return;
+      running.current=null;
+      await deliver(file,fileName(plan));
+    } catch (error) {
+      if (!controller.signal.aborted) fail((error as Error).message,"Could not export blueprint");
+    }
   }
   return {start,convert,hand,busy};
 }
@@ -186,7 +198,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
           <Icon name="cube" size={27}/><span>Blender<small>GLB scene</small></span>
         </button>
         <button type="button" aria-pressed={format==="layout"} onClick={()=>setFormat("layout")}>
-          <Icon name="points" size={27}/><span>Blueprint<small>.m2l.json</small></span>
+          <Icon name="points" size={27}/><span>Blueprint<small>{extension(plan)}</small></span>
         </button>
       </div>
       <div className={styles.settings}>
@@ -199,7 +211,8 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
             ? (replacing ? `“${earlier.name}” gets this version.` : "Existing tracks are kept.")+" Close the game before installing." : "Open the ZIP in Content Manager to install the track."}
             {" "}Requires Custom Shaders Patch.</p>
           {shut && <p className={styles.warning}>{places?.ground ? "The pit lane is not connected to the road" : "The pit boxes do not fit"}, so all cars start on the grid.</p>}
-        </> : format==="layout" ? <p>Keep an editable copy of your track. To reopen it, choose Open blueprint, then Open file.</p>
+        </> : format==="layout" ? <p>{plan.resources ? "The ZIP includes the blueprint and its project files." : "Keep an editable copy of your track."}
+          {" "}To reopen it, choose Open blueprint, then Open file.</p>
           : <p>Road and terrain are separate meshes in metres. {imported
           ? "Trees and parked cars are individually movable objects with shared mesh data. The ground shows its colours without the fine grain that the game adds."
           : world

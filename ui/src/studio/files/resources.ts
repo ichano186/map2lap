@@ -13,7 +13,7 @@ const headers={"Content-Type":"application/x-map2lap-resource"};
 const invalid=()=>new Error("This blueprint has a damaged project resource.");
 
 async function request(path:string,options:RequestInit) {
-  const response=await fetch(address()+path,{...options,headers});
+  const response=await fetch(address()+path,{...options,headers:{...headers,...options.headers}});
   if (!response.ok) {
     const {error}=await response.json().catch(()=>({})) as {error?:string};
     throw new Error(error ?? "Map2Lap could not open the project resource.");
@@ -22,9 +22,11 @@ async function request(path:string,options:RequestInit) {
 }
 
 /** Store a complete pack atomically. The server hashes during the write to avoid a second copy in the worker. */
-export async function putResource(blob:Blob,signal?:AbortSignal):Promise<string> {
-  const {id}=await (await request("",{method:"POST",body:blob,signal})).json();
-  if (!idOf(id)) throw invalid();
+export async function putResource(blob:Blob,signal?:AbortSignal,expected?:string):Promise<string> {
+  if (expected!==undefined && !idOf(expected)) throw invalid();
+  const headers=expected ? {"X-Studio-Resource":expected} : undefined;
+  const {id}=await (await request("",{method:"POST",body:blob,signal,headers})).json();
+  if (!idOf(id) || expected && id!==expected) throw invalid();
   return id;
 }
 

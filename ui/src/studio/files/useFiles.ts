@@ -2,6 +2,7 @@ import {useRef, useState} from "react";
 import {BRIEF_TOAST_MS, toasts} from "../../components/toastStore";
 import {trace, type Layout} from "../layout";
 import {projectFile} from "../project";
+import {blueprintFile,fileName} from "./blueprint";
 import {cardOf, unnamed, type Kept, type Shelf} from "./kept";
 
 const id = "studio-save", LAYOUTS = "/api/studio/layouts";
@@ -16,8 +17,6 @@ export function saveFile(file:Blob,name:string) {
   const url = link.href;
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
-export const fileName = (plan:Layout) => (plan.name.trim().replace(/[^\p{L}\p{N} _-]/gu, "") || "Track") + ".m2l.json";
-export const layoutFile = (plan:Layout) => new Blob([projectFile(plan)],{type:"application/json"});
 
 /** The answer of the server. Its reason comes along when it refuses, and a server that does not answer gets one too. */
 async function ask(path:string,init?:RequestInit) {
@@ -55,9 +54,13 @@ export function useFiles({plan,length,kept,remember,rename,each}:{plan:Layout; l
         duration:BRIEF_TOAST_MS});
       return true;
     } catch (error) {
-      toasts.post({id,tone:"error",title:"Could not save blueprint",message:(error as Error).message,action:{label:"Download blueprint",run:()=>{
-        saveFile(layoutFile(drawing),fileName(drawing));
-        toasts.remove(id);
+      toasts.post({id,tone:"error",title:"Could not save blueprint",message:(error as Error).message,action:{label:"Download blueprint",run:async ()=>{
+        try {
+          saveFile(await blueprintFile(drawing),fileName(drawing));
+          toasts.remove(id);
+        } catch (problem) {
+          toasts.post({id,tone:"error",title:"Could not download blueprint",message:(problem as Error).message});
+        }
       }}});
       return false;
     }

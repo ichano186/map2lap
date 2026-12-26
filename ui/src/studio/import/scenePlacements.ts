@@ -8,7 +8,7 @@ import {localPart} from "./sceneModels";
 
 const bad=()=>new Error("A placed model in this track is missing or damaged.");
 const hash=/^[0-9a-f]{64}$/;
-interface Asset {id:string; name:string; builtin?:{name:string}; library?:string; anchor:number[]; metres_per_unit:number;category:string}
+interface Asset {id:string; name:string;native_car?:boolean; builtin?:{name:string}; library?:string; anchor:number[]; metres_per_unit:number;category:string}
 interface Bank {base:string;script:string;match:RegExp;name:string}
 const cars:Bank={base:"map2lap_cars",script:"map2lap_parked_cars",match:/^nocol_m2lcar_(\d+)_/,name:"Car"};
 const models:Bank={base:"map2lap_scenery",script:"map2lap_scenery",match:/^nocol_m2lscenery_(\d+)_/,name:"Model"};
@@ -62,6 +62,10 @@ async function descriptions(scene:SceneBuild,{files}:TrackSource,base:string,use
       const meta=JSON.parse(data) as Asset;
       if (meta.id!==id || !meta.anchor || meta.anchor.length!==3 || !meta.anchor.every(Number.isFinite)
         || !Number.isFinite(meta.metres_per_unit) || meta.metres_per_unit<=0) throw bad();
+      // builtinobjects.vehicle stores the body colour at the end of the card title.
+      // All colours share one body, so the body key alone would repaint the fleet.
+      const paint=meta.native_car && / - ([A-Za-z]+)$/.exec(meta.name);
+      if (meta.builtin && paint) meta.builtin.name+="."+paint[1];
       if (meta.builtin?.name ? /^[\w][\w.-]*$/.test(meta.builtin.name) : meta.library && hash.test(meta.library))
         assets.set(i,meta);
     }));

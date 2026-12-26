@@ -259,6 +259,25 @@ def current(model):
     return builtinobjects.current(ROOT).get(earlier_name(model), model)
 
 
+def lookup(model, *, raw=False):
+    """The card or the original GLB of a library reference, including its body paint."""
+    if model.startswith(OURS) and Path(ROOT, "assets/builtin-objects.json").is_file():
+        from app import builtinobjects
+        from scenery import parkedcars
+
+        ref = model.removeprefix(OURS)
+        key, mark, paint = ref.partition(".")
+        if key in parkedcars.KEYS:
+            if mark and (key not in parkedcars.BODY_MATERIAL or paint not in parkedcars.PAINT):
+                raise ValueError("This vehicle paint is not in the library")
+            info, glb = builtinobjects.vehicle(key, paint if mark else None)
+            if raw:
+                return glb
+            return {**info, "builtin": {**info["builtin"], "name": ref}}
+    package = current(model)
+    return original(package) if raw else get(package)
+
+
 def original(id):
     """The unchanged verified GLB bytes, also usable when every derived cache file has gone."""
     asset = get(id)

@@ -25,11 +25,13 @@ class Resources(unittest.TestCase):
         root.start()
         self.addCleanup(root.stop)
 
-    def call(self, body=None, key="", *, length=None, host="localhost:8833", content=MEDIA):
+    def call(self, body=None, key="", *, length=None, host="localhost:8833", content=MEDIA, expected=None):
         request = object.__new__(server.Handler)
         request.path = URL if body is not None else URL + "/" + key
         request.command = "POST" if body is not None else "GET"
         request.headers = {"Content-Length": str(len(body or b"") if length is None else length), "Host": host, "Content-Type": content}
+        if expected is not None:
+            request.headers["X-Studio-Resource"] = expected
         request.rfile, request.wfile = BytesIO(body or b""), BytesIO()
         headers, code = {}, []
         request.send_response, request.send_header, request.end_headers = code.append, headers.__setitem__, lambda: None
@@ -56,6 +58,15 @@ class Resources(unittest.TestCase):
         self.assertEqual("application/octet-stream", headers["Content-Type"])
         self.assertEqual("nosniff", headers["X-Content-Type-Options"])
         self.assertEqual(404, self.call(key="0"*64)[0])
+
+    def test_open_blueprint_checks_the_expected_digest_before_keeping_the_upload(self):
+        body = b"original"
+        key = hashlib.sha256(body).hexdigest()
+        for expected in [key, "", "../" + key, key.upper()]:
+            self.assertEqual(400, self.call(b"tampered", expected=expected)[0])
+        self.assertFalse(any(f.is_file() for f in self.root.rglob("*")))
+        self.assertEqual((200, {"id": key}), self.call(body, expected=key)[:2])
+        self.assertEqual((200, body), self.call(key=key)[:2])
 
     def test_partial_upload_does_not_leave_private_data_or_replace_a_file(self):
         data = b"abc"

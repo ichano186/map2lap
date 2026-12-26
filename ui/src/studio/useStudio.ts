@@ -28,7 +28,8 @@ import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
 import {openedLand, terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
-import {checkProjectSize, decode, edit, history, MAX_LEVELS, MAX_NODES, validate} from "./project";
+import {decode, edit, history, MAX_LEVELS, MAX_NODES, validate} from "./project";
+import {openBlueprint} from "./files/blueprint";
 import {entitled, Kept, shelve, type Card, type Origin} from "./files/kept";
 import {openDraft} from "./files/draftStore";
 import {readSaved, readShelf, useFiles} from "./files/useFiles";
@@ -254,14 +255,12 @@ export function useStudio(active: boolean,controls:Controls) {
   /** A new layout, or one that can be had again at any time. */
   const begins = (value:Layout) => guard(()=>replace(value,{id:null,clean:true}));
   const open = async (file: File) => {
-    try { checkProjectSize(file.size); }
-    catch (error) { notice("Could not open blueprint",(error as Error).message); return; }
     const signal=begin("opening");
     try {
-      const plan=decode(await file.text());
+      const plan=await openBlueprint(file,signal);
       if (!signal.aborted) begins(plan);
-    } catch {
-      if (!signal.aborted) notice("Could not open blueprint", "Choose a Track Studio blueprint (.m2l.json). Your draft is unchanged.");
+    } catch (error) {
+      if (!signal.aborted) notice("Could not open blueprint",(error as Error).message+" Your draft is unchanged.");
     } finally { finish(signal); }
   };
   /** Open what Save keeps in Map2Lap. */

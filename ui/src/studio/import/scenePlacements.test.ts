@@ -64,3 +64,15 @@ test("bad placements and an unavailable model stop the import",async()=>{
   for (const bad of [sourceOf("1 0"),sourceOf(row.replace(" 24 "," nan ")),sourceOf(row.replace(/^0 /,"8 "))])
     await expect(buildPlacements(new SceneBuild(),bad)).rejects.toThrow();
 });
+
+test("the car body paint is part of the library variant when two cars share the same body",async()=>{
+  const scene=new SceneBuild(),source=sourceOf(row+"\n"+row.replace(/^0 /,"1 "));
+  const blue="5".repeat(64),base={...vehicle,builtin:{name:"p1_land_rover_a"},native_car:true};
+  source.files.set(path+"models.json",json({inputs:[1,"dds 2",[item,blue]]}));
+  source.files.set(folder+"asset.json",json({...base,name:"Parked Land Rover (1A) - White"}));
+  source.files.set("data/map2lap_models/assets/"+blue+"/asset.json",json({...base,id:blue,name:"Parked Land Rover (1A) - Blue"}));
+  await buildPlacements(scene,source);
+  const read=await decodeScenery("a".repeat(64),packScene(scene.finish()));
+  expect(read.refs.map(ref=>ref.id)).toEqual(["map2lap/p1_land_rover_a.White","map2lap/p1_land_rover_a.Blue"]);
+  expect(read.refs[0].key).not.toBe(read.refs[1].key);
+});

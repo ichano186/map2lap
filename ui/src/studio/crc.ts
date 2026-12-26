@@ -3,9 +3,9 @@ const table=Uint32Array.from({length:256},(_,i)=>{
   return i;
 });
 
-/** CRC32 of the given bytes as used by zlib for PNG chunks and the rock seed. Pure. */
-export function crc32(bytes:Uint8Array) {
-  let crc=-1;
+/** CRC32 of bytes, optionally continuing a previous block as in zlib. Pure. */
+export function crc32(bytes:Uint8Array,previous=0) {
+  let crc=~previous;
   for (let i=0;i<bytes.length;i++) crc=(crc>>>8)^table[(crc^bytes[i])&255];
   return (~crc)>>>0;
 }

@@ -45,9 +45,9 @@ def opened(key):
         raise
 
 
-def store(source, length):
-    """Write length bytes of source under their digest. An interrupted upload cannot replace an asset."""
-    if not 0 < length <= MAX_UPLOAD:
+def store(source, length, expected=None):
+    """Keep length bytes of source under their digest, checking the blueprint's key before publishing."""
+    if not 0 < length <= MAX_UPLOAD or expected is not None and not KEY.fullmatch(expected):
         raise ValueError
     folder = _folder()
     folder.mkdir(parents=True, exist_ok=True)
@@ -65,6 +65,8 @@ def store(source, length):
                 out.write(chunk)
                 left -= len(chunk)
         key = digest.hexdigest()
+        if expected is not None and key != expected:
+            raise ValueError
         target = folder / key
         try:
             info = target.lstat()
