@@ -710,6 +710,9 @@ from the road edges, including any pit apron, without changing the layout, eleva
   samples the finished terrain at each root and checks the space available. A design
   can grow its forest on dry ground without adding a sea or boats. Generated terrain can also
   supply a coast, bay, deck and automatic verges.
+  Planning and checking the resulting placements share the brush mesh's horizontal face masks.
+  Heights and road beds come from the current mesh at each query. The Alpine woodland grid
+  uses the signed distance from `terrainField.ts`, including pit lanes and painted runoffs.
 - `alpine.ts` adapts the Song Route mountainside and Alpine relief to the Studio mesh. A coarse height field
   interpolates the authored road levels. Meadows extend to 120 m, then ridges, erosion channels and limestone
   steps rise beyond them. The default margin is 600 m. The seeded fields use world coordinates and the grid

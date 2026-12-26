@@ -17,7 +17,7 @@ import {clearances} from "./terrainClearance";
 import {mouths,tunnelShells} from "./tunnelTube";
 import {steepness} from "./rockEdge";
 import {carveCliffs,type ShapedLand} from "./terrainCliffs";
-import {boundary,edgeField, joinedField, regionalHeight, type Field, type GroundPoint, type roadBoundary} from "./terrainField";
+import {boundary,edgeField, joinedField, paintedField, regionalHeight, type Field, type GroundPoint, type roadBoundary} from "./terrainField";
 import {standGround} from "../designCatalog";
 import {apron,standSite,type Course} from "./designCourse";
 import {beside,edgesOf,laneLines,pitMesh,stripMesh,type PitWay} from "./pitWays";
@@ -369,14 +369,13 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
   const clearOf=(points:GroundPoint[],tunnel?:boolean[],portal?:typeof mouth)=>edgeField(boundary(points,tunnel).edges.concat(portal?.edges ?? []));
   const treeless=tunnel ? joinedField(clearOf(driving.points,tunnel,mouth),lanes.map(l=>clearOf(l.own,l.tunnel,l.mouth))) : roadField;
   // Painted ground lies level with the road unless it is draped over the land. Trees and houses keep clear of it as they do of the road, and the slope begins behind it.
-  const apart=<T extends {d:number}>(field:(x:number,z:number,blend?:boolean)=>T)=>paint ?
-    (x:number,z:number,blend?:boolean)=>{ const at=field(x,z,blend); return {...at,d:Math.min(at.d,paint(x,z).d)}; } : field;
-  const levelled=[...surface.paint?.filter(a=>!a.drape) ?? [],...standArea(surface.looks,facilities,apart(treeless))],level=levelled.length ? areaField(levelled) : undefined;
+  const apart=paint ? paintedField(treeless,paint) : treeless;
+  const levelled=[...surface.paint?.filter(a=>!a.drape) ?? [],...standArea(surface.looks,facilities,apart)],level=levelled.length ? areaField(levelled) : undefined;
   const data=measured ? measuredGround(measured,{coords,edgeHeight,distances,indices,bed},edges,nearest,sculpt,limit,surface.paint) : {
     bounds,coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim),grip:undefined,tileEnds:undefined,pieces:undefined};
   const banks=level && data.distances.map((d,i)=>d>0 ? Math.max(0,Math.min(d,level(data.coords[2*i],data.coords[2*i+1]).d)) : d);
-  return {width,sculpt,world:design?.world,course,facilities,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,forest,streets,bay,coast,
+  return {width,sculpt,world:design?.world,course,facilities,nearest:apart,paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,forest,streets,bay,coast,
     grid,...data,limit,structures,survey:measured,measured:!!measured,originalGate:!design && projectGate(surface.looks)};
 }
 

@@ -4,6 +4,7 @@ import {profile,setLevel} from "./profile";
 import {ribbon} from "./road";
 import {DEFAULT_DESIGN} from "./fastDesign";
 import {terrainSites,shapeTerrain} from "./terrain";
+import {boundary,edgeField} from "./terrainField";
 import {scenery,terrainSampler} from "./scenery";
 import {worldModels,type ModelSizes} from "./sceneryCatalog";
 
@@ -138,4 +139,18 @@ test("Alpine forests follow the visible forest floor and farms and herds stay on
   expect(sparse.some(p=>p.layer==="buildings")).toBe(true);
   expect(sparse.some(p=>p.key.startsWith("tree/") && p.z<0)).toBe(true);
   expect(sparse.some(p=>p.key.startsWith("tree/") && p.z>0)).toBe(true);
+});
+
+test("the forest reuses road segments without changing its places or their order",()=>{
+  const sites=terrainSites(surface(route),generated.width,design);
+  const land=shapeTerrain(sites,generated,rock);
+  let reads=0;
+  const edges=boundary(sites.points).edges.map(e=>({...e,get length2(){reads++;return e.length2;}}));
+  const nearest=edgeField(edges);
+  const fast=scenery({...sites,nearest},land,design,models);
+  const indexed=reads;
+  reads=0;
+  const plain=scenery({...sites,nearest:(x,z)=>nearest(x,z)},land,design,models);
+  expect(fast).toEqual(plain);
+  expect(indexed).toBeLessThan(reads/2);
 });

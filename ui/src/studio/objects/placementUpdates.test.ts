@@ -10,7 +10,7 @@ import {BLOCK} from "../sculpt/finer";
 import {prepareBrush} from "../sculpt/painter";
 import {freshTile, TILE} from "../sculpt/relief";
 import {shapeTerrain, terrainSites} from "../terrain";
-import {occupied} from "./clearance";
+import {asphalt,occupied} from "./clearance";
 import {sitesOf} from "./generated";
 import * as placement from "./place";
 
@@ -159,4 +159,80 @@ test("an upright tree touches asphalt only at the trunk and needs no horizontal 
   expect(reads).toBe(0);
   expect(occupied(base,thin,at,.3)).toBe(false);
   expect(reads).toBeGreaterThan(0);
+});
+
+test("the next placement survey shares the face index, not its heights or road bed",()=>{
+  const {mesh:source}=build(-30);
+  const mesh={...source,positions:source.positions.slice(),distances:source.distances.slice()},watch=reading(mesh);
+  const height=landOf(watch.mesh);
+  expect(height(12.5,14.5)).toBe(5);
+  const first=watch.reads();
+  // Same mesh, new search and changed values. Only the XZ index is shared.
+  for (let k=1;k<mesh.positions.length;k+=3) mesh.positions[k]+=3;
+  const next=landOf(watch.mesh);
+  expect(next(12.5,14.5)).toBe(8);
+  expect(watch.reads()-first).toBeLessThan(first/2);
+  mesh.distances.fill(-1);
+  expect(next(12.5,14.5)).toBeNull();
+});
+
+test("widely scattered faces stay cheap even when a block barely fits the broad index",()=>{
+  // Each set of 256 faces spans fourteen 64 m cells in either direction.
+  // The repeated layers also check the order of the candidate list.
+  const {mesh}=build(-30),faces=BLOCK*4;
+  const positions=new Float32Array(9*faces),distances=new Float32Array(3*faces);
+  const triangles=Uint32Array.from(distances,(_,i)=>i);
+  for (let i=0;i<faces;i++) {
+    const x=(i%16)*56,z=(Math.floor(i/16)%16)*56,h=Math.floor(i/BLOCK);
+    positions.set([x,h,z,x+2,h,z,x,h,z+2],9*i);
+  }
+  const sculpted=prepareBrush(mesh.sculpted!,positions,triangles);
+  const watch=reading({...mesh,positions,triangles,distances,sculpted,verges:[]} as Ground);
+  const height=landOf(watch.mesh);
+  height(.5,.5);
+  const before=watch.reads();
+  for (let x=0;x<16;x++) for (let z=0;z<16;z++) expect(height(56*x+.5,56*z+.5)).toBe(3);
+  // Three index reads for the hit and three for the bed. A few nearby misses fit too.
+  expect(watch.reads()-before).toBeLessThan(10*faces);
+});
+
+test("distant standing objects only need their common reach, not every box and road sample",()=>{
+  const {mesh,sites}=build(-30);
+  const props=items.map(p=>({...p,key:"bench",ref:"bench"}));
+  let reads=0;
+  const bench={size:[3,2,1] as [number,number,number],bottom:0,parts:[],get middle(){reads++;return [1,0,0];}};
+  const seen=placement.standings(props,sitesOf(props),sites,mesh,{bench});
+  expect(seen.every(p=>p.loose)).toBe(true);
+  // One read per foot, one to find the radius of all benches.
+  expect(reads).toBeLessThanOrEqual(props.length+1);
+});
+
+test("the asphalt search skips empty ground between bends and includes neighbouring and very long faces",()=>{
+  const rows=(...pairs:number[][])=>pairs.flatMap(([x,z])=>[0,6].map(w=>({x:x+w,z,h:3})));
+  const road=asphalt({points:rows([0,0],[0,96],[96,96]),lanes:[]});
+  expect(road.reaches(80,40,5)).toBe(false);
+  expect(road.reaches(28,40,22)).toBe(true);
+  expect(road.reaches(28,40,10000)).toBe(true);
+  const diagonal=asphalt({points:rows([-210,-210],[210,210]),lanes:[]});
+  expect(diagonal.reaches(0,0,1)).toBe(true);
+  expect(diagonal(0,0)).toContain(3);
+});
+
+test("the same brush bounds cannot lend face masks to a different mesh",()=>{
+  const {mesh}=build(-30),positions=new Float32Array(9*BLOCK),distances=new Float32Array(3*BLOCK);
+  const triangles=Uint32Array.from(distances,(_,i)=>i);
+  for (let i=0;i<BLOCK;i++) {
+    const x=i ? 24 : 0;
+    positions.set([x,i,0,x+2,i,0,x,i,2],9*i);
+  }
+  const sculpted=prepareBrush(mesh.sculpted!,positions,triangles);
+  const floor={...mesh,positions,triangles,distances,sculpted,verges:[]} as Ground;
+  expect(landOf(floor)(.5,.5)).toBe(0);
+  const reordered=triangles.slice();
+  reordered.set([3,4,5,0,1,2]);
+  expect(landOf({...floor,triangles:reordered})(.5,.5)).toBe(0);
+  const moved=positions.slice();
+  moved[0]=24; moved[3]=26; moved[6]=24;
+  moved[9]=0; moved[12]=2; moved[15]=0;
+  expect(landOf({...floor,positions:moved,triangles:reordered})(.5,.5)).toBe(1);
 });

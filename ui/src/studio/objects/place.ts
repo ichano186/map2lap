@@ -23,6 +23,7 @@ function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],change?:Heigh
   const ground = landOf(mesh), roads = asphalt(sites);
   let checked = !!change || positionsOnly;
   const blocked=(x:number,z:number,base:number,top:number)=>roads(x,z).some(road=>obstructs(base,top,road));
+  blocked.reaches=roads.reaches;
   return (id:string,x:number,z:number,turn:number,scale:number,raise=0,number=0,tilt=0,lean=0,panel?:number[])=>{
     let resolved=models?.get(id);
     if (!resolved) {

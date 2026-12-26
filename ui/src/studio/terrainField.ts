@@ -193,6 +193,21 @@ const searches=new WeakMap<Field,()=>Distance>();
 export function distanceTo(field:Field):Distance {
   return searches.get(field)?.() ?? ((x,z)=>field(x,z).d);
 }
+
+/** A runoff narrows the space available for planting but the road still determines the
+ * height and the station. A distance-only search can use the same road index. Pure. */
+export function paintedField(road:Field,paint:(x:number,z:number)=>{d:number}):Field {
+  const field:Field=(x,z,blend,reach)=>{
+    const at=road(x,z,blend,reach);
+    return {...at,d:Math.min(at.d,paint(x,z).d)};
+  };
+  searches.set(field,()=>{
+    const distance=distanceTo(road);
+    return (x,z)=>Math.min(distance(x,z),paint(x,z).d);
+  });
+  return field;
+}
+
 /** The distance to the nearest of several outlines that lie beside each other. Across a narrow gap the heights of two of them blend as within
  * one field. The row belongs to the first field, whose guide is the road. Pure. */
 export function joinedField(first:Field,others:Field[]):Field {

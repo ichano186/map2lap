@@ -1,5 +1,6 @@
 import {alpineFarms,cowPoses,worlds} from "../designCatalog";
 import {clamp} from "./curves";
+import {distanceTo} from "./terrainField";
 import {treeGrid} from "./scenerySites";
 import type {Landscape} from "./scenery";
 
@@ -145,6 +146,9 @@ function woods(scene:Valley,room:number) {
     add({...p,key:roll()<.35 ? "tree/ash" : "tree/maple",h,yaw:circle*roll(),scale:.8+.3*roll(),shade:8});
     return true;
   });
+  // Every conifer only needs the signed clearance. Share the exact edge search
+  // over the grid, including the paint and every pit way of this drawing.
+  const distance=distanceTo(sites.nearest);
   let valley=0;
   for (const p of sites.points) valley+=p.h;
   valley/=sites.points.length;
@@ -154,7 +158,7 @@ function woods(scene:Valley,room:number) {
     const above=h-valley,chance=roll();
     const stand=chance<soil.forest**1.5;
     if (!stand && (soil.meadow+soil.forest<=.7 || chance>=soil.meadow*(.012+.03*clamp(above/250,0,1)))) continue;
-    if (sites.nearest(x,z).d<34) continue;
+    if (distance(x,z)<34) continue;
     const young=!stand || roll()<(soil.forest<.8 ? .75 : .22);
     const key=young ? (roll()<.55 ? "tree/spruce" : "tree/spruceb") : (roll()<.68 ? "tree/fir" : "tree/firb");
     const scale=(.65+.6*roll())*clamp(1.15-above/600,.55,1);

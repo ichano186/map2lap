@@ -10,6 +10,9 @@ export const HEADROOM = 4.5;
 export const DECK = 1.2;
 /** Side of a cell of the asphalt index in metres. */
 const CELL = 24;
+// A Blueprint allows ±10⁷ metres. At 24 m per cell, 21 bits also leave
+// room for the shoulders and object footprints beyond the last point.
+const cell=(x:number,z:number)=>x*2**21+z;
 
 const matches=(p:GroundPoint,row:Float32Array,i:number)=>
   Math.fround(p.x)===row[3*i] && Math.fround(p.h)===row[3*i+1] && Math.fround(p.z)===row[3*i+2];
@@ -17,7 +20,7 @@ const matches=(p:GroundPoint,row:Float32Array,i:number)=>
 /** Heights of all asphalt at a place: on the ground, on bridges, in tunnels and of the pits. Pure. */
 export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">,saved?:Float32Array) {
   let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
-  const cells = new Map<string, GroundPoint[][]>();
+  const cells = new Map<number, GroundPoint[][]>();
   const long:GroundPoint[][]=[];
   for (const edge of [points, ...lanes.map(l => l.own)]) for (let i = 0; i+3 < edge.length; i += 2) {
     const a=edge[i],b=edge[i+1],c=edge[i+2],d=edge[i+3];
@@ -36,16 +39,28 @@ export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">,sa
     }
     const first=[a,b,c],second=[b,d,c];
     for (let x=left;x<=right;x++) for (let z=near;z<=far;z++) {
-      const key = x+"/"+z;
+      const key = cell(x,z);
       if (!cells.has(key)) cells.set(key, []);
       cells.get(key)!.push(first,second);
     }
   }
-  const near = (x: number, z: number) => cells.get(Math.floor(x/CELL)+"/"+Math.floor(z/CELL));
-  const reaches=(x:number,z:number,r=0)=>x+r>=minX && x-r<=maxX && z+r>=minZ && z-r<=maxZ;
+  const near = (x: number, z: number) => cells.get(cell(Math.floor(x/CELL),Math.floor(z/CELL)));
+  const within=(x:number,z:number,r=0)=>x+r>=minX && x-r<=maxX && z+r>=minZ && z-r<=maxZ;
+  // The bounding box of a winding route can cover whole mountainsides.
+  // Only test an object's box and walls when its reach includes a road cell.
+  const reaches=(x:number,z:number,r=0)=>{
+    if (!within(x,z,r)) return false;
+    if (!r || long.length) return true;
+    const left=Math.floor((x-r)/CELL),right=Math.floor((x+r)/CELL);
+    const top=Math.floor((z-r)/CELL),bottom=Math.floor((z+r)/CELL);
+    // A very large model is cheaper to check directly than cell by cell.
+    if ((right-left+1)*(bottom-top+1)>64) return true;
+    for (let i=left;i<=right;i++) for (let j=top;j<=bottom;j++) if (cells.has(cell(i,j))) return true;
+    return false;
+  };
   const heights=(x: number, z: number) => {
     const found: number[] = [];
-    if (!reaches(x,z)) return found;
+    if (!within(x,z)) return found;
     const local=near(x,z);
     for (const [a, b, c] of local ? long.length ? local.concat(long) : local : long) {
       const dx = b.x-a.x, dz = b.z-a.z, ex = c.x-a.x, ez = c.z-a.z, det = dx*ez-dz*ex;
@@ -63,7 +78,7 @@ export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">,sa
     if ((right-left+1)*(far-near+1)>cells.size) {
       for (const cell of cells.values()) for (const tri of cell) found.add(tri);
     } else for (let x=left;x<=right;x++) for (let z=near;z<=far;z++) {
-      for (const tri of cells.get(x+"/"+z) ?? []) found.add(tri);
+      for (const tri of cells.get(cell(x,z)) ?? []) found.add(tri);
     }
     return found;
   };

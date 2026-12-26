@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import {footprint} from "../footprint";
 import {freshTile, type Relief} from "../sculpt/relief";
-import {boundary, distanceTo, edgeField, joinedField, type Field} from "../terrainField";
+import {boundary, distanceTo, edgeField, joinedField, paintedField, type Field} from "../terrainField";
 import {measuredGround} from "./ground";
 import {encodeTile, type HeightMap} from "./map";
 
@@ -162,4 +162,19 @@ test("a pit lane can cover a tile even when the changed kerb ends farther away t
   expect(wide.triangles.length).toBeLessThan(old.triangles.length);
   expect(wide).toEqual(apron({...map},10));
   expect(apron(map,-10)).toEqual(old);
+});
+
+test("road distance beside a painted runoff keeps the road index and its own row and height",()=>{
+  let reads=0;
+  const points=[-126,0,126].flatMap(x=>[3,9].map(z=>({x,z,h:12})));
+  const road=edgeField(boundary(points).edges.map(e=>({...e,get length2(){reads++;return e.length2;}})));
+  const paint=(x:number,z:number)=>({d:Math.max(Math.abs(x)-45,Math.abs(z-14)-5)});
+  const combined=paintedField(road,paint),distance=distanceTo(combined);
+  for (const z of [-320,6,9,10,14,19,29,500]) for (const x of [-201,-45,0,17,45,207]) {
+    const at=road(x,z),d=Math.min(at.d,paint(x,z).d);
+    expect(combined(x,z)).toEqual({...at,d});
+    const before=reads;
+    expect(distance(x,z)).toBe(d);
+    expect(reads).toBe(before);
+  }
 });

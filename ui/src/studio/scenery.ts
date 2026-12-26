@@ -132,10 +132,21 @@ function localFaces(p:Float32Array,t:Uint32Array,faces:number[],x0:number,z0:num
   return (x:number,z:number)=>cells[row(z)*side+col(x)];
 }
 
+// Planning and seating read the same horizontal mesh in one worker turn.
+// A weak reference lets the masks go after that turn even while the preview
+// stays loaded. Never cache heights, weights, grip or the list of hits.
+interface BlockIndex {p:Float32Array; t:Uint32Array; masks:Uint32Array[]}
+const indexed=new WeakMap<Float32Array,WeakRef<BlockIndex>>();
+
 /** Index a shared block only on first contact. One bit per triangle per row and
  * column. Their intersection filters the exact height test without reordering. Pure. */
 function blockFaces(p:Float32Array,t:Uint32Array,bounds:Float32Array) {
-  const masks:Uint32Array[]=[],hits:number[]=[];
+  let shared=indexed.get(bounds)?.deref();
+  if (shared?.p!==p || shared.t!==t) {
+    shared={p,t,masks:[]};
+    indexed.set(bounds,new WeakRef(shared));
+  }
+  const {masks}=shared,hits:number[]=[];
   // Two sets of eight masks cost two bytes per face. Subdividing a narrow block
   // below the usual one-metre terrain spacing only duplicates more triangles.
   const width=Math.ceil(BLOCK/32),side=8;
@@ -153,14 +164,14 @@ function blockFaces(p:Float32Array,t:Uint32Array,bounds:Float32Array) {
     return mask;
   }
   return (list:number[],x:number,z:number,X=x,Z=z)=>{
-    hits.length=0;
+    let count=0;
     for (const block of list) {
       const j=block*4,x0=bounds[j],z0=bounds[j+1],x1=bounds[j+2],z1=bounds[j+3];
       if (x>x1 || z>z1 || X<x0 || Z<z0) continue;
       const start=block*BLOCK*3,end=Math.min(t.length,start+BLOCK*3);
       if (x!==X || z!==Z) {
         // A guard rail can touch a street between its posts.
-        for (let i=start;i<end;i+=3) hits.push(i);
+        for (let i=start;i<end;i+=3) hits[count++]=i;
         continue;
       }
       const dx=scale(x1-x0),dz=scale(z1-z0);
@@ -170,11 +181,12 @@ function blockFaces(p:Float32Array,t:Uint32Array,bounds:Float32Array) {
         let m=mask[col+k]&mask[row+k];
         // Take the lowest set bit first. The last overlapping face supplies the height.
         while (m) {
-          hits.push(start+3*(k*32+31-Math.clz32(m&-m)));
+          hits[count++]=start+3*(k*32+31-Math.clz32(m&-m));
           m&=m-1;
         }
       }
     }
+    hits.length=count;
     return hits;
   };
 }
@@ -207,11 +219,13 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
   const buckets:number[][]=Array.from({length:stride*(row(z1)+1)},()=>[]);
   // Scattered triangles can span most of the map in each block. Prefer
   // indexing their individual faces before the broad index grows larger.
+  // A block entry costs at least four bytes and its masks two per face.
+  // At one entry per two faces the index already costs a full list of faces.
   if (blocks) {
     let count=0;
     for (let j=0;j<blocks.length;j+=4) {
       count+=(col(blocks[j+2])-col(blocks[j])+1)*(row(blocks[j+3])-row(blocks[j+1])+1);
-      if (count>t.length/3) { blocks=undefined; break; }
+      if (count>t.length/6) { blocks=undefined; break; }
     }
   }
   // Most edits only need the heights right under the changed feet. The brush has
