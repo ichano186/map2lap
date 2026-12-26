@@ -10,8 +10,11 @@ import {cornerKey,type Slab} from "./deckEdges";
 import {GROUND,OUTER_GROUND,TILED} from "./horizon";
 import {STRIDE} from "./kn5Read";
 import type {RoadMesh} from "./measuredRoad";
+import {roadWriter,type Palette,type Place,type TextureFace} from "./roadWriter";
 
-interface Source {meshes:readonly RoadMesh[];materials:readonly {name:string}[]}
+interface Source {meshes:readonly RoadMesh[];materials:readonly {name:string}[];pictures?:Palette}
+// The edge dirt is the outer shoulder. Studio supplies the road edge itself.
+const DETAIL=/^nocol_(?:road_(?:paint|asphalt|cobble|concrete|dirt|rail|arrows)|stitchcut|stitch_paint)_/;
 const FLOATS=STRIDE/4;
 
 /** Boundary of one piece. Keep the centre of an end if the road makes a corner there. Pure. */
@@ -59,7 +62,6 @@ function alongCell(face:Face,corners:Vec[]) {
   return faces;
 }
 
-interface Place {q:number; v:number; offset:number}
 // Roundoff in a parameter on a shared edge. On a hundred-metre road this is one micrometre.
 const JOIN=1e-8;
 const unit=(t:number)=>t<JOIN ? 0 : t>1-JOIN ? 1 : t;
@@ -80,9 +82,8 @@ function locate(p:GroundPoint,a:Row,b:Row,i:number,left:boolean,back:boolean):Pl
 }
 
 /** Collect whole triangles in the band's coordinates, cutting only actual road boundaries. */
-function piece(rows:Row[],plate?:Slab) {
-  const near:number[]=[],edges=edgesOf(rows),points=new Map<string,number>();
-  const vertices:number[]=[],indices:number[]=[],grip:number[]=[];
+function piece(rows:Row[],plate?:Slab,pictures?:Palette) {
+  const near:number[]=[],edges=edgesOf(rows);
   function position(p:GroundPoint) {
     // Both halves of a slab share the same crown. Averaging the two float32 rims
     // in double precision can leave that exact vertex just outside the end cap.
@@ -97,64 +98,39 @@ function piece(rows:Row[],plate?:Slab) {
       if (hit) return hit;
     }
   }
-  function vertex(p:GroundPoint) {
-    const key=cornerKey(p.x,p.h,p.z),old=points.get(key);
-    if (old!==undefined) return old;
-    const hit=position(p);
-    if (!hit) return;
-    const index=vertices.length/3;
-    vertices.push(hit.q,hit.v,hit.offset);
-    points.set(key,index);
-    return index;
-  }
-  function append([a,b,c]:Face,contact:number,created:boolean) {
-    if (created) {
-      // Earcut can connect three collinear cuts on the same border. Remove only
-      // zero-area construction faces within the rounding error of the two products.
-      const dx=b.x-a.x,dz=b.z-a.z,ex=c.x-a.x,ez=c.z-a.z;
-      const error=Number.EPSILON*(Math.abs(a.x)+Math.abs(a.z))*(Math.abs(dx)+Math.abs(dz)+Math.abs(ex)+Math.abs(ez));
-      if (Math.abs(dx*ez-ex*dz)<=error) return true;
+  const pavement=roadWriter(position,pictures),details=roadWriter(position,pictures);
+  function add(face:Face,contact:number,art?:TextureFace,detail=false) {
+    if (plate && !detail && !plate.corners.has(cornerKey(face[0].x,face[0].h,face[0].z))) return;
+    if (plate && detail) {
+      // A street can run under the bridge. Only its own paint lies on the upper
+      // plate, within the same 30 cm used by roadmesh.TRIM_DZ_SAME.
+      const [a,b,c]=face;
+      const at=position({x:(a.x+b.x+c.x)/3,h:(a.h+b.h+c.h)/3,z:(a.z+b.z+c.z)/3}) ??
+        position(a) ?? position(b) ?? position(c);
+      if (at && Math.abs(at.offset)>.3) return;
     }
-    const i=vertex(a);
-    if (i===undefined) return false;
-    const j=vertex(b);
-    if (j===undefined) return false;
-    const k=vertex(c);
-    if (k===undefined) return false;
-    if (i!==j && j!==k && k!==i) {
-      indices.push(i,j,k); grip.push(contact);
-    }
-    return true;
-  }
-  function add(face:Face,contact:number) {
-    if (plate && !plate.corners.has(cornerKey(face[0].x,face[0].h,face[0].z))) return;
+    const writer=detail ? details : pavement;
     // A matched deck supplies its own transverse edges. Keep each complete facet
     // intact, even when the float32 crown and either edge round in opposite directions.
-    if (plate && append(face,contact,false)) return;
+    if (plate && !detail && writer.append(face,contact,false,art)) return;
     const boundary=edges(face),cut=splitFace(face,boundary,true);
     const [p,q,r]=face,plane=(q.x-p.x)*(r.z-p.z)!==(q.z-p.z)*(r.x-p.x);
     for (const triangle of cut?.inside ?? [face]) {
-      if (append(triangle,contact,!!cut && plane) || !boundary.length) continue;
+      if (writer.append(triangle,contact,!!cut && plane,art) || !boundary.length) continue;
       for (const i of near) {
         const a=rows[i],b=rows[i+1];
         for (const cell of [[a.left,b.left,b,a],[a,b,b.right,a.right]]) {
-          for (const clipped of alongCell(triangle,cell)) append(clipped,contact,plane);
+          for (const clipped of alongCell(triangle,cell)) writer.append(clipped,contact,plane,art);
         }
       }
     }
   }
   function finish() {
-    if (!grip.length) return;
-    // Drop tentative points belonging solely to discarded pieces beyond the edge.
-    const remap=new Uint32Array(vertices.length/3);
-    for (const i of indices) remap[i]=1;
-    let n=0;
-    for (let i=0;i<remap.length;i++) if (remap[i]) {
-      remap[i]=n++;
-      for (let k=0;k<3;k++) vertices[3*remap[i]+k]=vertices[3*i+k];
-    }
-    vertices.length=3*n;
-    return packRoad(0,rows.length-1,{vertices:Float64Array.from(vertices),indices:Uint32Array.from(indices,i=>remap[i]),grip:Uint8Array.from(grip)});
+    const data=pavement.finish();
+    if (!data) return;
+    const paint=details.finish();
+    if (paint) data.paint=paint;
+    return packRoad(0,rows.length-1,data);
   }
   return {rows,near,add,finish,plate};
 }
@@ -183,26 +159,29 @@ function index(parts:Piece[]) {
 
 /** Separate the driving layer once. A mapped tunnel cut in the ground can have no
  * slab at all, and an unrelated road can run underneath a real bridge. Pure. */
-export function surveyRoad(plan:Layout,{meshes,materials}:Source,slabs:Slab[]) {
+export function surveyRoad(plan:Layout,{meshes,materials,pictures}:Source,slabs:Slab[]) {
   const road=trace(plan),surface=ribbon(plan,road,profile(plan,road));
   const parts=surface.parts.map(({rows})=>{
     const at=(rows[0].s+rows.at(-1)!.s)/2;
-    return piece(rows,slabs.find(s=>s.from<=at && at<=s.to));
+    return piece(rows,slabs.find(s=>s.from<=at && at<=s.to),pictures);
   });
   const grids=index(parts),active:Piece[]=[];
   let mark=0;
-  for (const {vertices:v,indices:t,source:{name,material}} of meshes) {
+  for (const {vertices:v,indices:t,source:{name,material,visible,active:enabled,renderable},shown} of meshes) {
+    const detail=!!pictures && shown!==false && enabled!==false && visible!==false && renderable!==false &&
+      DETAIL.test(name) && materials[material]?.name!=="edge_dirt";
+    const marking=detail && (/(?:_paint|_arrows)_/.test(name) || materials[material]?.name==="paint");
     const deck=/^\d*ROAD_deck_/.test(name) && !name.includes("_deck_junction_"),ground=GROUND.exec(name);
-    if (!deck && (!ground || name.startsWith(OUTER_GROUND) || ground[2]!=="ground" && !TILED.test(materials[material].name))) continue;
-    const grid=grids[deck ? 1 : 0],contact=deck || ground?.[1]==="ROAD" ? 1 : ground?.[1]==="GRAVEL" ? 2 : 0;
-    if (!grid.size) continue;
+    if (!detail && !deck && (!ground || name.startsWith(OUTER_GROUND) || ground[2]!=="ground" && !TILED.test(materials[material].name))) continue;
+    const on=detail ? grids : [grids[deck ? 1 : 0]],contact=deck || ground?.[1]==="ROAD" ? 1 : ground?.[1]==="GRAVEL" ? 2 : 0;
+    if (!on.some(grid=>grid.size)) continue;
     const point=(k:number)=>({x:v[k],h:v[k+1],z:v[k+2]});
     for (let k=0;k<t.length;k+=3) {
       const a=t[k]*FLOATS,b=t[k+1]*FLOATS,c=t[k+2]*FLOATS;
       const x0=Math.min(v[a],v[b],v[c]),x1=Math.max(v[a],v[b],v[c]);
       const z0=Math.min(v[a+2],v[b+2],v[c+2]),z1=Math.max(v[a+2],v[b+2],v[c+2]);
       mark++;
-      for (let x=Math.floor(x0/SIZE);x<=x1/SIZE;x++) for (let z=Math.floor(z0/SIZE);z<=z1/SIZE;z++) {
+      for (const grid of on) for (let x=Math.floor(x0/SIZE);x<=x1/SIZE;x++) for (let z=Math.floor(z0/SIZE);z<=z1/SIZE;z++) {
         const list=grid.get(key(x,z));
         if (!list) continue;
         for (const cell of list) {
@@ -214,7 +193,8 @@ export function surveyRoad(plan:Layout,{meshes,materials}:Source,slabs:Slab[]) {
       }
       if (!active.length) continue;
       const face:Face=[point(a),point(b),point(c)];
-      for (const part of active) { part.add(face,contact); part.near.length=0; }
+      const art=pictures && {v,a,b,c,material,marking};
+      for (const part of active) { part.add(face,contact,art,detail); part.near.length=0; }
       active.length=0;
     }
   }

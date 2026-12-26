@@ -6,6 +6,7 @@ import {rowWidth,STRIPS} from "./pavement";
 import {channels,parsed,tinted} from "./terrainPalette";
 import type {RoadTile} from "./terrainSkin";
 import {paintLine} from "./measured/roadPaint";
+import {streetPictures} from "./measured/roadPictures";
 import type {RoadFaces} from "./measured/roadMesh";
 
 /** What the road can be paved with. The grip stays that of asphalt. */
@@ -42,10 +43,13 @@ function designRoad(tile:RoadTile,{left,wide,plain}:MostLanes):RoadTile {
 }
 
 /** The scan of the road. A design still decides whether it is wet and what its pit lane looks like. Pure. */
-export function roadTile({surfaces,roads}:Pick<Kit,"surfaces"|"roads">,design:FastDesign|undefined,look:RoadLook|undefined,lanes=PLAIN_LANES):RoadTile|undefined {
+export function roadTile(kit:Pick<Kit,"surfaces"|"roads">,design:FastDesign|undefined,look:RoadLook|undefined,lanes=PLAIN_LANES):RoadTile|undefined {
+  const {surfaces,roads}=kit;
   const theirs=design && roads?.[design.world];
   if (!ownRoad(design,look)) return theirs && designRoad(theirs,lanes);
   const pave=look?.surface ?? "asphalt",tile=surfaces?.[pave];
+  const pictures=streetPictures(kit,design,look);
+  if (pictures) return {...tile ?? {texture:"road",metres:12},pictures,lines:look?.lines ?? (lanes.plain ? undefined : DEFAULT_LINES)};
   return tile && {...tinted(tile,means[pave],look?.colour),mean:channels(means[pave]),lines:linesOf(look),wet:theirs?.wet,pit:theirs?.pit};
 }
 

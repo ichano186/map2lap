@@ -34,6 +34,35 @@ function facets(plan:Layout,index=0) {
   return {points,indices,grip};
 }
 
+test("the measured road owns the tile UV under its paint and the layer continues through a section cut",()=>{
+  const meshes=[strip(0,100,()=>10,5),strip(0,100,()=>10.03,.08,"nocol_road_paint_0_0",1)];
+  const pictures={material:(i:number)=>i+1};
+  const plan=decode(encode(measuredRoad({...base,meshes,pictures})));
+  const entry=readRoad((plan.nodes[0].curve as Band).surface![0]);
+  expect(new Set(entry.picture!.materials)).toEqual(new Set([1]));
+  expect(new Set(entry.paint!.picture!.materials)).toEqual(new Set([2]));
+  const {points}=facets(plan);
+  for (let i=0;i<points.length;i++) {
+    expect(entry.picture!.uv[2*i]).toBeCloseTo((points[i].z+5)/10,5);
+    expect(entry.picture!.uv[2*i+1]).toBeCloseTo(-points[i].x/100,5);
+  }
+  const parts=decode(encode(reverse(split(plan,0,.33))));
+  for (const node of parts.nodes.slice(0,2)) {
+    const data=readRoad((node.curve as Band).surface![0]);
+    expect(data.paint!.picture!.uv.some(f=>Math.abs(f+.33)<1e-5)).toBe(true);
+    expect(data.paint!.vertices[2]).toBeCloseTo(.03,5);
+  }
+});
+
+test("a bridge keeps its own paint and never the street markings beneath the deck",()=>{
+  const meshes=[strip(0,100,()=>7,4),strip(20,40,()=>19,4,"1ROAD_deck_asphalt_0_0",1),
+    strip(20,40,()=>7.02,.08,"nocol_road_paint_0_0",2),strip(20,40,()=>19.02,.08,"nocol_road_paint_0_0",3)];
+  const plan=measuredRoad({...base,meshes,roads:[road(8,[[.2,.4,"bridge"]])],pictures:{material:(i:number)=>i+1}});
+  const data=readRoad((plan.nodes[1].curve as Band).surface![0]);
+  expect(new Set(data.picture!.materials)).toEqual(new Set([2]));
+  expect(new Set(data.paint!.picture!.materials)).toEqual(new Set([4]));
+});
+
 test("the blueprint carries the original triangles, including a one-sided drop and a gravel contact",()=>{
   const stripRight=strip(0,100,(_,z)=>60-Math.max(0,z)*.625,4),stripLeft=strip(0,100,()=>60,4,"1GRAVEL_ground_0_0");
   stripRight.indices=stripRight.indices.slice(6);

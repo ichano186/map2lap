@@ -7,11 +7,16 @@ import {TILED} from "./horizon";
 import {STRIDE, type Kn5Mesh, type Kn5Point} from "./kn5Read";
 import {distances, fillGaps, routeOf, surveyLine, withRunUp} from "./line";
 import {surveyRoad} from "./surveyRoad";
+import type {Palette} from "./roadWriter";
 import {mappedStructures, projectRoute, widthsAlong, withStructures, type MappedRoad, type Stretch} from "./roads";
 
 interface RouteFile {name:string; route:string}
-export interface RoadMesh {source:Pick<Kn5Mesh,"name"|"material">; vertices:Float32Array; indices:Uint16Array}
+export interface RoadMesh {
+  source:Pick<Kn5Mesh,"name"|"material"> & Partial<Pick<Kn5Mesh,"active"|"visible"|"renderable">>;
+  vertices:Float32Array; indices:Uint16Array; shown?:boolean;
+}
 interface Survey extends RouteFile {
+  pictures?:Palette;
   meshes:readonly RoadMesh[];
   materials:readonly {name:string}[];
   roads:readonly MappedRoad[];
