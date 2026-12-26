@@ -42,6 +42,17 @@ test("the road and the neighbouring ground share the measured edge even on a ste
   expect(rows[1].rim!.right).toBeCloseTo(125-(2.523491987654+1.75)/2,10);
 });
 
+test("terrain meets the actual edge chord at uneven guide intervals, including between elevation marks",()=>{
+  const plan=drawing(),rows=[band(plan).rows[0],[2,0,121,null,8,0] as const,band(plan).rows[2]];
+  const drawn=patch(plan,0,{curve:{...band(plan),rows}});
+  const edge=built(drawn).guide.parts[0].rows[1].rim!;
+  expect(edge.left).toBeCloseTo(122,9);
+  expect(edge.right).toBeCloseTo(122-(.8*2.523491987654+.2*1.75),9);
+  const lifted=built(setLevel(drawn,0,.6,150)).guide.parts[0].rows;
+  expect(lifted.find(r=>r.s===6)!.rim!.left).toBeCloseTo(150,9);
+  expect(lifted[1].rim!.left).toBeCloseTo(130,9);
+});
+
 test("point banking and Section width and banking tilt the measured profile around its centre",()=>{
   const plan=drawing(),tilt=6,slope=Math.tan(tilt*Math.PI/180);
   const point=built(patchPoint(plan,0,{bank:tilt}));

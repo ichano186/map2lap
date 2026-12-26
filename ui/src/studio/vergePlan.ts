@@ -338,7 +338,7 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
     seam();
   }
   taper("limit");
-  const outer=rows.map((r,k)=>{
+  const outer:GroundPoint[]=rows.map((r,k)=>{
     r.shoulder=Math.min(r.limit,r.apron*r.cosine,width(r));
     r.rim=Math.min(r.limit,width(r));
     r.outer=Math.min(r.limit,r.rim+r.walk);
@@ -347,6 +347,13 @@ export function vergePlan(course:VergeSite,points:GroundPoint[],nearest:Nearest,
     r.lift=clamp((r.outer-r.rim)/.19,0,1);
     return atRow(r,r.outer);
   });
+  // Even a single bridge needs a verge plan for the whole course. Wherever both
+  // endpoints still lie on the road, the ground meets every cut of its real rim.
+  for (let k=0;k<rows.length;k++) if (!rows[k].outer) {
+    const {previous,capCuts}=points[k];
+    if (previous && !rows[k-2]?.outer) outer[k].previous=previous;
+    if (capCuts && !rows[k^1].outer) outer[k].capCuts=capCuts;
+  }
   const look=world && worlds[world].road;
   return {world,rows,outer,auto,family:look ? look.shoulder ?? look.material : "alpine" as const,barriers:course.barriers,
     sidewalk:auto && hasSidewalk(world) && dress?.sidewalk!==false,wall:auto && dress?.ownWall!==false};

@@ -1,9 +1,8 @@
-import {rowAt} from "../band";
 import {splitAt} from "../layout";
 import type {Ribbon} from "../road";
-import {readRoad,type RoadFacets} from "./road";
+import type {RoadFacets} from "./road";
 import {roadPoint} from "./roadFrame";
-import {atMarks} from "./roadMarks";
+import {markedRoad} from "./roadMarks";
 import {frame} from "./roadRim";
 
 interface Grid {
@@ -50,10 +49,6 @@ function runsOf(surface:Ribbon,grid:Grid) {
     let first=start;
     if ("line" in part && part.line.surface) {
       const {line}=part,{current}=frame(surface.parts[section].rows,line);
-      const marks=surface.plan.levels.filter(m=>m.node===surface.plan.nodes[section].id).map(m=>{
-        const [i,t]=rowAt(line,line.length*m.t);
-        return i+t;
-      }).sort((a,b)=>a-b);
       let row=start;
       const at=(i:number)=>{
         const s=Math.fround(part.s+line.s[i]);
@@ -63,8 +58,7 @@ function runsOf(surface:Ribbon,grid:Grid) {
       for (const piece of part.line.surface) {
         const next=at(piece.from),last=at(piece.to);
         if (next>first) runs.push({section,first,last:next});
-        const cuts=marks.filter(q=>q>piece.from && q<piece.to).map(q=>q-piece.from);
-        runs.push({section,first:next,last,profile:{from:piece.from,data:atMarks(readRoad(piece),cuts),current}});
+        runs.push({section,first:next,last,profile:{from:piece.from,data:markedRoad(piece,line,surface.plan,section),current}});
         first=last;
       }
     }

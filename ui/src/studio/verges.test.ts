@@ -6,7 +6,7 @@ import {isEarth,worldDefaults} from "./landscape";
 import {profile,setLevel} from "./profile";
 import {ribbon} from "./road";
 import {terrainSampler} from "./scenery";
-import {terrainSites,shapeTerrain} from "./terrain";
+import {roadside,terrainSites,shapeTerrain} from "./terrain";
 import {pitEdge} from "./designCourse";
 import type {Part} from "./model";
 
@@ -29,6 +29,18 @@ function upward({position:p,indices:t}:Part) {
   }
   return true;
 }
+
+test("a bridge elsewhere retains the measured edge cuts of a bare road and its open end",()=>{
+  const plan=patch(line,1,{structure:"bridge"}),path=trace(plan),road=ribbon(plan,path,profile(plan,path));
+  const [a,b]=road.parts[0].rows,cap={x:a.x,z:a.y,h:a.h+.12};
+  const cut={x:(a.left.x+b.left.x)/2,z:(a.left.y+b.left.y)/2,h:b.h-.87};
+  a.rim={left:a.h,right:a.h,across:[cap]};
+  b.rim={left:b.h,right:b.h,leftCuts:[cut]};
+  const {nearest,verges}=roadside(road,120);
+  expect(verges!.rows.some(r=>r.outer>0)).toBe(true);
+  expect(nearest(cut.x,cut.z).h).toBeCloseTo(cut.h,10);
+  expect(nearest(cap.x,cap.z).h).toBeCloseTo(cap.h,10);
+});
 
 test("the Space rim follows the banked pit shoulder and disappears independently of the deck",()=>{
   const plan=patch(patch(line,1,{bank:3}),2,{bank:3});

@@ -100,7 +100,7 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation, statio
   // A tunnel of several sections is one tube, as high as its highest.
   const n = parts.length, lap = isLap(plan);
   joinInside(parts,lap);
-  for (const [i,section] of sections.entries()) if ("line" in section) measuredRim(parts[i].rows,section.line);
+  for (const [i,section] of sections.entries()) if ("line" in section) measuredRim(parts[i].rows,section.line,plan,i);
   for (let k=1; k<(lap ? 2*n : n); k++) { const a = parts[(k-1)%n], b = parts[k%n]; if (a.tunnel && b.tunnel) b.clear = Math.max(a.clear,b.clear); }
   for (let k=(lap ? 2*n : n)-1; k>0; k--) { const a = parts[(k-1)%n], b = parts[k%n]; if (a.tunnel && b.tunnel) a.clear = Math.max(a.clear,b.clear); }
   const paint: Area[] = plan.strokes?.length ? paintedAreas({parts,plan,road},plan.strokes) : [];

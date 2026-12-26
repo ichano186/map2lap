@@ -1,4 +1,26 @@
-import type {RoadFacets} from "./road";
+import {rowAt,type BandLine} from "../band";
+import type {TrackShape} from "../layout";
+import {readRoad,type RoadFacets,type RoadPiece} from "./road";
+
+const known=new WeakMap<RoadFacets,{cuts:number[];facets:RoadFacets}>();
+
+/** Share one set of elevation cuts between the road and its contact with the ground. Pure. */
+export function markedRoad(piece:RoadPiece,line:BandLine,plan:TrackShape,section:number) {
+  const data=readRoad(piece);
+  if (!plan.levels.length) return data;
+  const cuts:number[]=[];
+  for (const mark of plan.levels) if (mark.node===plan.nodes[section].id) {
+    const [i,t]=rowAt(line,line.length*mark.t),q=i+t;
+    if (q>piece.from && q<piece.to) cuts.push(q-piece.from);
+  }
+  if (!cuts.length) return data;
+  cuts.sort((a,b)=>a-b);
+  const hit=known.get(data);
+  if (hit && cuts.length===hit.cuts.length && cuts.every((q,i)=>q===hit.cuts[i])) return hit.facets;
+  const facets=atMarks(data,cuts);
+  known.set(data,{cuts,facets});
+  return facets;
+}
 
 /** Split only faces crossed by a new elevation mark. Retain the original height
  * above the banked plane on both sides. A long source face can span many guide rows. Pure. */
