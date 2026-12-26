@@ -74,7 +74,7 @@ export const solid=({name,surface}:Pick<Ground["verges"][number],"name"|"surface
 /** Include the actual kerbs, runoffs and walks when seating street furniture.
  * The terrain continues outside these bands and the bed is never a plot. Bridges, tunnels and painted ground are no place to stand.
  * painted: the author may put things on painted ground. Pure. */
-export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges"|"grip">>,painted=false,land=sampleFaces(mesh)) {
+export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles">&Partial<Pick<Ground,"distances"|"weights"|"verges"|"grip">>,painted=false,land=sampleFaces(mesh)) {
   const strips=mesh.verges?.filter(m=>!/^(pit_\d+_)?(bridge|tunnel|painted)_/.test(m.name) || painted && m.name.startsWith("painted_")).filter(solid)
     .flatMap(m=>m.parts);
   if (!strips?.length) return land;

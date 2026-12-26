@@ -7,6 +7,9 @@ import {add,blank,type Layout,movePoint,patch,patchPoint,patchSection,reverse,se
 import {roadMesh} from "../pavement";
 import {profile,setLevel} from "../profile";
 import {decode,edit,encode,history} from "../project";
+import {terrainSites,shapeTerrain} from "../terrain";
+import {terrainSampler} from "../scenery";
+import {DEFAULT_TERRAIN} from "../landscape";
 import {ribbon} from "../road";
 import {packRoad,readRoad} from "./road";
 
@@ -219,4 +222,15 @@ test("a new route end defaults to zero without carrying the grade through the me
     const before=built(original).facets,after=built(loaded).facets;
     for (const key of ["position","indices","grip"] as const) expect(after[key].slice(0,before[key].length)).toEqual(before[key]);
   }
+});
+
+test("the coarse preview bed stays below a measured dip between the two road edges",()=>{
+  const data={vertices:Float64Array.of(0,0,0, 0,1,0, 2,0,0, 2,1,0, 1,.5,-2),
+    indices:Uint32Array.of(0,1,4, 1,3,4, 3,2,4, 2,0,4),grip:new Uint8Array(4)};
+  const plan=drawing();
+  const drawn=patch(plan,0,{curve:{...band(plan),surface:[packRoad(0,2,data)]}});
+  const {guide,height}=built(drawn),land=shapeTerrain(terrainSites(guide,40),DEFAULT_TERRAIN);
+  const bed=terrainSampler({positions:land.positions,triangles:land.triangles.subarray(land.bedStart)});
+  expect(height(5,0)).toBe(123);
+  expect(bed(5,0)!).toBeLessThan(123);
 });

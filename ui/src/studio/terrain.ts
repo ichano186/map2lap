@@ -11,7 +11,7 @@ import type {FastDesign} from "./fastDesign";
 import {clamp} from "./curves";
 import {isEarth,reliefAt,smooth,type TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
-import {bridgeShells} from "./bridgeDeck";
+import {bridgeRuns,bridgeShells} from "./bridgeDeck";
 import {ROOF,TUBE} from "./bridges";
 import {clearances} from "./terrainClearance";
 import {mouths,tunnelShells} from "./tunnelTube";
@@ -33,7 +33,7 @@ import {layerWeights,normals,type TerrainSkin} from "./terrainSkin";
 import {liftOf,type Sculpted} from "./sculpt/painter";
 import {finePoints,placeOf,reader,TILE,type Relief} from "./sculpt/relief";
 import {footprint} from "./footprint";
-import {measuredGround} from "./measured/ground";
+import {measuredGround,surveyedHeight} from "./measured/ground";
 import type {HeightMap} from "./measured/map";
 
 /** Distribute a staggered lattice inside the outer ring. Keep density bounded for imported tracks. Pure. */
@@ -73,11 +73,11 @@ function landscapePoints(points:GroundPoint[],width:number,detailed:boolean,add:
 
 /** How a road or a way of the pit lane stands on the ground. guide and points: its rows with the outer edge on both sides, behind all strips. space: decks
  * without ground, which no tunnel could open. The ground runs on below a bridge and above a tunnel. Those rows keep their places in the lists but shape and join nothing. Pure. */
-function standing({guide,open,off,bridge,tunnel,clear}:Pick<ReturnType<typeof roadBoundary>,"guide"|"open"|"off"|"bridge"|"tunnel"|"clear">,points:GroundPoint[],space:boolean) {
+function standing({guide,open,off,bridge,tunnel,clear}:Pick<ReturnType<typeof roadBoundary>,"guide"|"open"|"off"|"bridge"|"tunnel"|"clear">,points:GroundPoint[],space:boolean,base?:HeightMap) {
   const end=guide.length-1,over=(i:number)=>!!off?.[i];
   const before=(i:number)=>i ? over(i-1) : open || over(end-1),after=(i:number)=>i<end ? over(i) : open || over(0);
   const floating=(i:number)=>!!off && before(i) && after(i);
-  const mouth=tunnel && !space ? mouths(guide,points,tunnel,{open,before,after,clear}) : undefined;
+  const mouth=tunnel && !space ? mouths(guide,points,tunnel,{open,before,after,clear,ground:base && surveyedHeight(base)}) : undefined;
   /** The outline of the road on the ground, open towards every tunnel. bare: rows that leave the ground alone. */
   const outline=(at:GroundPoint[],bare=off)=>{
     const {edges:own}=boundary(at,bare);
@@ -92,21 +92,21 @@ function standing({guide,open,off,bridge,tunnel,clear}:Pick<ReturnType<typeof ro
 }
 
 /** Lay the ways of the pit lane beside the paved road. ground: the outline of everything on the ground. Pure. */
-function laneSides(ways:PitWay[],paved:Field,ground:Field,space:boolean) {
+function laneSides(ways:PitWay[],paved:Field,ground:Field,space:boolean,base?:HeightMap) {
   return ways.flatMap(way=>beside(way,paved)).map(strip=>{
     const {rows:guide,clear}=strip,own=edgesOf(guide),some=(list:boolean[])=>list.some(Boolean) ? list : undefined;
     const bridge=some(strip.bridge),tunnel=some(strip.tunnel),off=some(strip.bridge.map((on,i)=>on || strip.tunnel[i]));
     const alone=(rows?:boolean[])=>rows && edgeField(boundary(own,rows.map(on=>!on)).edges);
     // Only a bridge or a tunnel has strips and walls of its own. On the ground the lane ends at its edge.
     const verges=off && vergePlan({guide,open:true,world:undefined,pit:undefined,spans:[],start:0,barriers:true},own,ground,[],{bridge,tunnel,deck:alone(bridge),tube:alone(tunnel)});
-    const points=verges?.outer ?? own,stand=standing({guide,open:true,off,bridge,tunnel,clear},points,space);
+    const points=verges?.outer ?? own,stand=standing({guide,open:true,off,bridge,tunnel,clear},points,space,base);
     return {strip,guide,open:true,own,points,bridge,tunnel,off,clear,verges,...stand,edges:stand.outline(points)};
   });
 }
 export type LaneSide=ReturnType<typeof laneSides>[number];
 
 /** The road with its strips, pits, bridges and tunnels, and the outline that it leaves on the ground, whatever land lies around it. whole: as for edgeSite. Pure. */
-export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole=surface) {
+export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole=surface,heightMap?:HeightMap) {
   const {course,facilities,pit,generated,driving,roadField,groundField,deckField,tubeField,site}=edgeSite(surface,design,whole);
   const {open,guide,beside:entered,bridge,tunnel,off}=driving;
   const space=generated?.form==="space";
@@ -134,8 +134,9 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   // still refer to the actual edge of the road or the pit apron.
   const points=verges?.outer ?? driving.points;
   const bay=generated?.form==="morocco" ? harbour(guide,points,width) : undefined;
-  const stand=standing(driving,points,space),edges=verges ? stand.outline(points) : driving.edges,own=edgeField(edges);
-  const lanes=laneSides(surface.pits?.ways ?? [],own,groundField,space),fields=(key:"deck"|"tube")=>[stand[key],...lanes.map(l=>l[key])].flatMap(f=>f ?? []);
+  const base=generated ? undefined : heightMap;
+  const stand=standing(driving,points,space,base),edges=verges ? stand.outline(points) : driving.edges,own=edgeField(edges);
+  const lanes=laneSides(surface.pits?.ways ?? [],own,groundField,space,base),fields=(key:"deck"|"tube")=>[stand[key],...lanes.map(l=>l[key])].flatMap(f=>f ?? []);
   const nearest=lanes.length ? joinedField(own,lanes.map(l=>edgeField(l.edges))) : verges ? own : groundField;
   const [deck,tube]=(["deck","tube"] as const).map((key):Field|undefined=>{ const [first,...rest]=fields(key); return first && joinedField(first,rest); });
   const structures=[stand,...lanes].map(l=>l.structures);
@@ -156,7 +157,7 @@ function standArea(looks:RoadGuide["looks"],course:Course|undefined,nearest:(x:n
 /** Triangulate the shared land once for a road footprint and margin. Keep the samples for
  * subsequent hill, scale and slope edits, which only move vertices vertically. sculpt: the land shaped by hand. Pure. */
 export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,sculpt?:Relief,heightMap?:HeightMap,widthEdited=false) {
-  const {course,facilities,generated,driving,roadField,groundField,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube,lanes,pit,structures}=roadside(surface,width,design);
+  const {course,facilities,generated,driving,roadField,groundField,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube,lanes,pit,structures}=roadside(surface,width,design,surface,heightMap);
   const {open,guide,bridge,tunnel,clear,off}=driving, end=guide.length-1;
   // The roof of a banked tunnel is higher in the middle than over its lower edge.
   const lean=[{guide,tunnel},...lanes].reduce((h,l)=>l.tunnel ?
@@ -192,11 +193,23 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
   const closeTo=lanes.length ? edgeField(lanes.flatMap(l=>l.edges)) : undefined;
   // Sample the end caps too. Otherwise the triangulation cuts across wide, banked finishes.
   const spacing=Math.max(3.2,surface.length/20000);
-  for (const {a,b,dx,dz,length2} of edges) {
+  for (const {a,b,dx,dz,length2,cap,row} of edges) {
     // Two outlines side by side need points closer together than the gap between them.
     const tight=closeTo && Math.abs(closeTo((a.x+b.x)/2,(a.z+b.z)/2,false,Math.sqrt(length2)+4).d)<Math.sqrt(length2)/2+3;
     const n=Math.ceil(Math.sqrt(length2)/(tight ? .6 : spacing));
     for (let j=1;j<n;j++) push(a.x+dx*j/n,a.z+dz*j/n,a.h+(b.h-a.h)*j/n,0);
+    // A rapid change of width can put the next rim inside the diametral
+    // circle of a cap interval. Split at its projection so the triangulation
+    // keeps the bridge end instead of cutting diagonally across the asphalt.
+    if (!measured && cap && bridge) {
+      const j=bridge[row] ? row-1 : row+1;
+      if (j>=0 && j<=end) for (const p of [points[2*j],points[2*j+1]]) {
+        const u=((p.x-a.x)*dx+(p.z-a.z)*dz)/length2;
+        if (u<=0 || u>=1) continue;
+        const x=a.x+dx*u,z=a.z+dz*u;
+        if ((x-p.x)**2+(z-p.z)**2<length2/(4*n*n)) push(x,z,a.h+(b.h-a.h)*u,0);
+      }
+    }
     // The outline of painted ground meets the road in a point of its own.
     if (paint) for (let j=0;j<n;j++) {
       const on=(t:number)=>paint(a.x+dx*t,a.z+dz*t).d<0;
@@ -238,22 +251,31 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
     }
   }
   // The bank under a bridge and the cover of a tunnel are steep and can be narrower than the landscape grid.
-  if (!space && !measured) for (const line of [{guide,points,off,over},...lanes]) if (line.off) alongside(line,(x,z)=>{
-    const {d,h}=nearest(x,z,true);
-    if (d>2.5 && !crowded(x,z)) push(x,z,h,d);
-  });
-  function alongside({guide,points,over}:Pick<LaneSide,"guide"|"points"|"over">,add:(x:number,z:number)=>void) {
-    const pitch=Math.max(3,surface.length/4000);
+  if (!space && !measured) for (const line of [{guide,points,bridge,off,over},...lanes]) if (line.off) alongside(line);
+  function alongside({guide,points,bridge,over}:Pick<LaneSide,"guide"|"points"|"bridge"|"over">) {
+    const pitch=Math.max(3,surface.length/4000),margin=2.5;
+    const cross=(i:number,s:number,short=false)=>{
+      const t=clamp((s-guide[i].s)/(guide[i+1].s-guide[i].s),0,1);
+      const mix=(k:number,axis:"x"|"z")=>points[k][axis]+(points[k+2][axis]-points[k][axis])*t;
+      const x=mix(2*i,"x"),z=mix(2*i,"z"),u=mix(2*i+1,"x")-x,v=mix(2*i+1,"z")-z,width=Math.hypot(u,v)||1;
+      const n=Math.max(3,Math.ceil((width+6)/(short ? 1 : 4)));
+      for (let j=0;j<=n;j++) {
+        const f=(-3+(width+6)*j/n)/width,X=x+u*f,Z=z+v*f,{d,h}=nearest(X,Z,true);
+        if (d>(short ? 0 : margin) && !crowded(X,Z)) push(X,Z,h,d);
+      }
+    };
     let next=0;
     for (let i=0;i<guide.length-1;i++) {
-      const ds=guide[i+1].s-guide[i].s;
-      for (;over(i) && next<guide[i+1].s;next+=pitch) {
-        const t=clamp((next-guide[i].s)/ds,0,1),mix=(k:number,axis:"x"|"z")=>points[k][axis]+(points[k+2][axis]-points[k][axis])*t;
-        const x=mix(2*i,"x"),z=mix(2*i,"z"),u=mix(2*i+1,"x")-x,v=mix(2*i+1,"z")-z,width=Math.hypot(u,v)||1;
-        const n=Math.max(3,Math.ceil((width+6)/4));
-        for (let j=0;j<=n;j++) { const f=(-3+(width+6)*j/n)/width; add(x+u*f,z+v*f); }
-      }
+      for (;over(i) && next<guide[i+1].s;next+=pitch) cross(i,next);
       next=Math.max(next,guide[i+1].s);
+    }
+    // When the two abutments leave less than a sampling interval, no row may
+    // survive the margins. A one-metre row separates their road-height caps.
+    for (const [a,b] of bridgeRuns(bridge,guide.length)) if (guide[b].s-guide[a].s<2*margin+pitch) {
+      const mid=(guide[b].s+guide[a].s)/2;
+      let i=a;
+      while (i+1<b && guide[i+1].s<mid) i++;
+      cross(i,mid,true);
     }
   }
   const rim:number[]=[];
@@ -311,7 +333,12 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
     drop[j-1]=Math.max(drop[j-1],sag+.02);
     drop[j]=Math.max(drop[j],sag+.02);
   }
-  driving.points.forEach((p,i)=>push(p.x,p.z,p.h-drop[i>>1],-1));
+  driving.points.forEach((p,i)=>{
+    // The measured pavement may dip between the two rims. Use the same
+    // clearance below every facet of the incoming and outgoing spans.
+    const j=i>>1,low=Math.min(guide[j].rim?.low ?? Infinity,guide[j+1]?.rim?.low ?? Infinity);
+    push(p.x,p.z,Math.min(p.h-drop[j],low-.02),-1);
+  });
   for (let i=0;i<points.length-2;i+=2) {
     if (over(i/2)) continue;
     const a=bed+i;

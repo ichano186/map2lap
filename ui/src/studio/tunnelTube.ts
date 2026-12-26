@@ -20,6 +20,7 @@ interface Ends {
   before: (i: number) => boolean; // no road on the ground reaches this row, or none leaves it
   after: (i: number) => boolean;
   clear: number[]; // free height inside per row
+  ground?: (x:number,z:number)=>number|null; // unchanged ground before cutting the road
 }
 
 /** Whether a tunnel carries on over the timing line of a lap at its first and last row. */
@@ -30,23 +31,28 @@ function carriesOn(tunnel: boolean[], [from, to]: [number, number], count: numbe
 /** The openings in the ground at the ends of every tunnel. A height field has no upright faces, so the tube stands in the open until
  * the bank beside it reaches its roof. A tunnel too short for that has no ground on top. `rows` names the caps of the road that a
  * mouth replaces, and `openings` holds the left and right corners of each one in turn along the road. Pure. */
-export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {open, before, after, clear}: Ends) {
+export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {open, before, after, clear, ground}: Ends) {
   const edges: ReturnType<typeof link>[] = [], corners: GroundPoint[] = [], openings: GroundPoint[][] = [], rows: number[] = [], last = guide.length-1;
   for (const run of bridgeRuns(tunnel, guide.length)) {
     const [from, to] = run, a = guide[from].s, b = guide[to].s, on = carriesOn(tunnel, run, guide.length, open);
     // The sides of a mouth follow the bank up from the road until the ground reaches the roof.
     const full = clear[from]+ROOF-LIP, mouth = BANK_RUN*full;
+    // A survey can contain the driving floor itself under a freestanding tube.
+    // Join these rows to the portal openings, retaining any real hill over the roof.
+    const exposed = ground && guide.slice(from,to+1).map(r => (ground(r.x, r.y) ?? Infinity) < r.h+full);
     const rise = (s: number) => Math.min(full, on.first ? Infinity : (s-a)/BANK_RUN, on.last ? Infinity : (b-s)/BANK_RUN);
+    let index = from;
     /** Both sides of the opening at one station. The ends of the tunnel share the corners of the road. */
     const pair = (s: number): GroundPoint[] => {
       if (s === a) return [points[2*from], points[2*from+1]];
       if (s === b) return [points[2*to], points[2*to+1]];
-      let i = from;
-      while (guide[i+1].s < s) i++;
-      const t = (s-guide[i].s)/(guide[i+1].s-guide[i].s);
+      while (guide[index+1].s < s) index++;
+      const i = index, t = (s-guide[i].s)/(guide[i+1].s-guide[i].s);
+      const bare = exposed && exposed[i+1-from] && (s === guide[i+1].s || exposed[i-from]);
+      const up = bare ? 0 : rise(s);
       return [0, 1].map(side => {
         const p = points[2*i+side], q = points[2*i+2+side];
-        return {x: p.x+(q.x-p.x)*t, z: p.z+(q.z-p.z)*t, h: p.h+(q.h-p.h)*t+rise(s)};
+        return {x: p.x+(q.x-p.x)*t, z: p.z+(q.z-p.z)*t, h: p.h+(q.h-p.h)*t+up};
       });
     };
     const cut = (s0: number, s1: number) => {
@@ -63,8 +69,22 @@ export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {
     if (!on.last && !after(to)) rows.push(!open && to === last ? 0 : to);
     if (!on.first && !on.last && b-a < 2*mouth+1) cut(a, b);
     else {
-      if (!on.first) cut(a, Math.min(b, a+mouth));
-      if (!on.last) cut(Math.max(a, b-mouth), b);
+      const spans: [number, number][] = [];
+      const include = (left: number, right: number) => {
+        // The last portal may reach back over several short gaps.
+        while (spans.length && spans.at(-1)![1] >= left) {
+          const [lo, hi] = spans.pop()!;
+          left = Math.min(left, lo);
+          right = Math.max(right, hi);
+        }
+        spans.push([left, right]);
+      };
+      if (!on.first) include(a, Math.min(b, a+mouth));
+      if (exposed) for (let i = from; i < to; i++) {
+        if (exposed[i-from] || exposed[i+1-from]) include(guide[i].s, guide[i+1].s);
+      }
+      if (!on.last) include(Math.max(a, b-mouth), b);
+      for (const [left, right] of spans) cut(left, right);
     }
   }
   return {edges: edges.filter(e => e.length2 > 0), corners, rows, openings};

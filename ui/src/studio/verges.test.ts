@@ -172,3 +172,18 @@ test("the ledge behind City's wall supports lamps without extending the race sur
   expect(floor).toHaveLength(2);
   expect(floor.every(v=>v.surface==="road")).toBe(true);
 });
+
+test("facing verges leave a strip of ground even at an exact fit on a hairpin",()=>{
+  for (const gap of [12.49,12.5]) {
+    const base=add({...blank(),width:5.5},[{x:0,y:0},{x:100,y:0},{x:100+gap/2,y:gap/2},{x:100,y:gap},{x:0,y:gap}]);
+    const path=patch(patch(base,0,{curve:{kind:"line"}}),3,{curve:{kind:"line"}});
+    const plan=setLevel(setLevel(setLevel(setLevel(path,0,0,5),1,0,5),3,0,0),4,0,0);
+    const {mesh}=build("touge",plan);
+    const floor=terrainSampler({positions:mesh.positions,triangles:mesh.triangles.subarray(0,mesh.bedStart)});
+    for (const x of [25,50,75]) {
+      expect(floor(x,0)).toBeNull();
+      expect(floor(x,gap)).toBeNull();
+      expect(floor(x,gap/2)).not.toBeNull();
+    }
+  }
+});

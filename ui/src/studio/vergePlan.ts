@@ -157,10 +157,14 @@ export const automaticShoulder=(edge:Edge,world?:SongDesign,bridge=false)=>strip
  * chords. Keep a little real terrain between the two verges of a hairpin. Pure. */
 function clearance(p:GroundPoint,dx:number,dz:number,span:number,projection:number,nearest:Nearest) {
   if (projection<.1) return 0;
+  // Probe just past the requested width by the same tolerance used for
+  // curved rims. At an exact fit the two outlines would otherwise coincide
+  // and a triangle from the opposite bank could span the whole carriageway.
+  const tolerance=.995;
   let low=0,high=span;
   for (let i=0;i<9;i++) {
-    const r=i ? (low+high)*.5 : high;
-    if (nearest(p.x+dx*r,p.z+dz*r).d>=r*projection*.995) {
+    const r=i ? (low+high)*.5 : high/tolerance;
+    if (nearest(p.x+dx*r,p.z+dz*r).d>=r*projection*tolerance) {
       if (!i) return span;
       low=r;
     } else high=r;

@@ -510,6 +510,12 @@ scale on screen lives in `heightMap.ts`. Survey storage lives in `measured/map.t
   The separate Studio road carries its own asphalt. Beneath it the ground takes grass or gravel from the adjacent
   verge. Crossing streets keep their own surface, including those under a bridge. A mapped tunnel may use a
   separate deck or lie directly on the ground. Only a separate deck leaves the intervening ground untouched.
+- `tunnelTube.ts` checks the surveyed height at each tunnel row. Where the ground would enter the tube,
+  the opening follows both walls. The lining closes the roof there. Any intervening mountain stays over
+  the roof. The cut is part of the current terrain mesh, so moving the tunnel or undoing an edit reveals
+  the same saved triangles. A moved bridge clears ground reaching its new slab.
+- The coarse bed in the preview sits below all measured road facets, including dips between the two kerbs.
+  Only the driving surface and the surrounding terrain supply tyre contact to the export.
 - Optional `heightMap.paving` holds the visible outlines of paved side streets. `import/paving.ts` combines
   asphalt, cobble and concrete masks at half opacity and removes only the moving road. Each occupied 256 m
   tile uses the same compression and checksum as the survey. Four Int32 values give the version (1), west X,

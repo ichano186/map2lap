@@ -1,8 +1,9 @@
 import {expect,test} from "bun:test";
-import {add,blank,movePoint,trace,type Layout} from "../layout";
+import {add,blank,movePoint,patch as patchRoad,trace,type Layout} from "../layout";
 import {profile} from "../profile";
 import {ribbon} from "../road";
 import {shapeTerrain,terrainSites} from "../terrain";
+import {terrainSampler} from "../scenery";
 import {setStructure} from "../bridges";
 import {measuredTerrain,terrainFor,DEFAULT_TERRAIN,worldDefaults} from "../landscape";
 import {DEFAULT_DESIGN} from "../fastDesign";
@@ -11,7 +12,7 @@ import {trackScene} from "../export/scene";
 import {physicalGround} from "../export/grip";
 import {encodeTile,readTile} from "./map";
 import {heightTriangles} from "./triangles";
-import {decode,encode} from "../project";
+import {decode,edit,encode,history} from "../project";
 import {attachPictures,groundImage,packPictures} from "../ground/pictures";
 import {attachScene} from "../objects/initial";
 import {decodeScenery,packScene} from "../objects/sceneryResource";
@@ -239,4 +240,74 @@ test("a generated landscape depends only on the ordinary Studio recipe",()=>{
   const design={...DEFAULT_DESIGN,world:"alpine" as const,generated:{...worldDefaults("alpine"),enabled:true}};
   const plan={...drawing(),fastDesign:design};
   expect(build(plan).positions).toEqual(build({...plan,heightMap:undefined}).positions);
+});
+
+test("a tunnel replaces the duplicate floor between its walls and leaves a real mountain above its roof",()=>{
+  function portal(h:number) {
+    const across=80,down=16;
+    const tile=encodeTile({x:-40,z:-8,across,down,step:1,values:new Float32Array((across+1)*(down+1)).fill(h),
+      faces:new Uint8Array(across*down).fill(3),edges:new Float32Array(),triangles:new Uint32Array()});
+    const road=add({...blank(),width:6,heightMap:{tiles:[tile]}},[-100,-30,30,100].map(x=>({x,y:0})));
+    return setStructure(setStructure(road,0,"bridge"),1,"tunnel");
+  }
+  const floor=(plan:Layout)=>{
+    const land=build(plan);
+    return terrainSampler({...land,triangles:land.triangles.subarray(0,land.bedStart),verges:undefined});
+  };
+  const exposed=portal(0),saved=encode(exposed);
+  for (const plan of [exposed,decode(saved),{...exposed,fastDesign:{...DEFAULT_DESIGN,world:"favelas" as const}}]) {
+    const h=floor(plan);
+    for (let x=-29.5;x<30;x++) {
+      for (const z of [-2,0,2]) expect(h(x,z)).toBeNull();
+      expect(h(x,6)).toBe(0);
+    }
+  }
+  expect(encode(exposed)).toBe(saved);
+  expect(floor(portal(15))(0,0)).toBe(15);
+});
+
+test("the open part of a tunnel is clear without cutting away a mountain over its other half",()=>{
+  const across=100,down=16,values=new Float32Array((across+1)*(down+1));
+  for (let i=0;i<values.length;i++) if (i%(across+1)>=50) values[i]=19;
+  const tile=encodeTile({x:-50,z:-8,across,down,step:1,values,faces:new Uint8Array(across*down).fill(3),
+    edges:new Float32Array(),triangles:new Uint32Array()});
+  const road=add({...blank(),width:6,heightMap:{tiles:[tile]}},[-100,-40,40,100].map(x=>({x,y:0})));
+  const plan=setStructure(road,1,"tunnel"),land=build(plan);
+  const height=terrainSampler({positions:land.positions,triangles:land.triangles.subarray(0,land.bedStart)});
+  expect(height(-22,0)).toBeNull();
+  expect(height(22,0)).toBe(19);
+  for (let x=-39;x<40;x++) expect(height(x,0) ?? Infinity).toBeGreaterThan(5.5);
+});
+
+test("moving a measured bridge into a bank clears only its new footprint and Undo restores the bank",()=>{
+  const across=100,down=32,values=new Float32Array((across+1)*(down+1));
+  for (let i=0;i<values.length;i++) values[i]=Math.floor(i/(across+1))>=22 ? 1 : -8;
+  const tile=encodeTile({x:-50,z:-16,across,down,step:1,values,faces:new Uint8Array(across*down).fill(3),
+    edges:new Float32Array(),triangles:new Uint32Array()});
+  const base=add({...blank(),width:6,heightMap:{tiles:[tile]}},[-100,-40,40,100].map(x=>({x,y:0})));
+  const rows=Array.from({length:41},(_,i)=>[-40+i*2,0,0,null,6,0] as const);
+  const road=setStructure(patchRoad(base,1,{curve:{kind:"band",rows}}),1,"bridge");
+  const changed=movePoint(movePoint(road,1,{x:-40,y:10}),2,{x:40,y:10});
+  const state=edit(history(road),{commit:changed});
+  const height=(p:Layout)=>terrainSampler(build(p));
+  expect(height(road)(0,10)).toBe(1);
+  for (const p of [state.saved,decode(encode(state.saved))]) {
+    const at=height(p);
+    expect(at(0,10)!).toBeLessThan(0);
+    expect(at(0,16)).toBe(1);
+    expect(at(0,0)).toBe(-8);
+  }
+  expect(height(edit(state,"undo").saved)(0,10)).toBe(1);
+});
+
+test("a missing survey face inside an existing portal does not lower its sides",()=>{
+  function portal(hole:boolean) {
+    const across=80,down=16,faces=new Uint8Array(across*down).fill(3);
+    if (hole) for (const z of [7,8]) faces.fill(0,z*across+11,z*across+15);
+    const tile=encodeTile({x:-40,z:-8,across,down,step:1,values:new Float32Array((across+1)*(down+1)).fill(15),
+      faces,edges:new Float32Array(),triangles:new Uint32Array()});
+    const road=add({...blank(),width:6,heightMap:{tiles:[tile]}},[-100,-30,30,100].map(x=>({x,y:0})));
+    return top(build(setStructure(road,1,"tunnel")));
+  }
+  expect(portal(true)).toEqual(portal(false));
 });

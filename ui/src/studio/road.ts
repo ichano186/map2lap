@@ -1,3 +1,4 @@
+import {rowAt} from "./band";
 import type {Looks} from "./looks";
 import {curveAt, dot, minus, mul, plus, right, sectionAt, unit, type Sample, type Route, type Vec} from "./curves";
 import {crossSections, isLap, type TrackShape} from "./layout";
@@ -18,9 +19,12 @@ export interface Row extends Vec {
   rise: number;
   grade: number;
   crossSlope: number;
-  /** Absolute heights at the edges. Cuts exclude the ends and run from the previous row
-   * to this row on both sides, or left to right across this row. */
-  rim?: {left:number; right:number; leftCuts?:GroundPoint[]; rightCuts?:GroundPoint[]; across?:GroundPoint[]};
+  /** A bridge moved away from its measured centreline may intersect a bank. */
+  movedDeck?: true;
+  /** Absolute edge heights and the lowest point on any facet crossing the preceding span.
+   * Cuts exclude the ends and run from the previous row to this row on both sides,
+   * or left to right across this row. */
+  rim?: {left:number; right:number; low?:number; leftCuts?:GroundPoint[]; rightCuts?:GroundPoint[]; across?:GroundPoint[]};
 }
 
 /** A continuous run where the inside edge doubles back. Distances are along the road, t is the
@@ -87,7 +91,15 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation, statio
       }
       const offset = mul(normal,width/2), {height:h, grade} = profile.at(p.s);
       const crossSlope = Math.tan(bank*Math.PI/180);
-      const row = {...p, left:minus(p,offset), right:plus(p,offset), h, grade, crossSlope, rise:crossSlope*width/2};
+      const row:Row = {...p, left:minus(p,offset), right:plus(p,offset), h, grade, crossSlope, rise:crossSlope*width/2};
+      const node=plan.nodes[i];
+      if (node.structure==="bridge" && node.curve.kind==="band" && "line" in part) {
+        const [k,t]=rowAt(part.line,p.s-part.s),a=node.curve.rows[k],b=node.curve.rows[k+1];
+        // Ignore sub-micrometre interpolation noise at inserted guide rows.
+        // Rounding both sides to floats can put a midpoint in two different bins.
+        const changed=(axis:0|1|2,value:number)=>Math.abs(a[axis]+t*(b[axis]-a[axis])-value)>1e-6;
+        if (changed(0,row.x) || changed(1,row.y) || changed(2,row.h)) row.movedDeck=true;
+      }
       if (prev) length += Math.hypot(p.s-prev.s, h-prev.h);
       prev = row;
       maxGrade = Math.max(maxGrade,Math.abs(grade));

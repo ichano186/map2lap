@@ -2,7 +2,7 @@ import {rowAt,type BandLine} from "../band";
 import type {TrackShape} from "../layout";
 import type {Row} from "../road";
 import type {RoadFacets,RoadPiece} from "./road";
-import {roadPoint} from "./roadFrame";
+import {plane,roadPoint} from "./roadFrame";
 import {markedRoad} from "./roadMarks";
 
 /** Match guide rows inserted for the pits or an elevation mark to the numbered rows
@@ -129,10 +129,31 @@ export function measuredRim(rows:Row[],line:BandLine,plan:TrackShape,section:num
   if (shape) drawn.set(line.s,{shape,rims:rows.map(r=>r.rim)});
 }
 
+/** A driving facet can cross several rows and dip below both rims. Bound the height
+ * of the preview bed by the lowest corner of each face above a guide interval. */
+function underside(rows:Row[],current:(q:number)=>number,from:number,{vertices:v,indices:t}:RoadFacets) {
+  const q=new Float64Array(v.length/3),h=new Float64Array(q.length);
+  for (let k=0;k<q.length;k++) {
+    q[k]=current(from+v[3*k]);
+    const i=Math.min(Math.floor(q[k]),rows.length-2);
+    h[k]=plane(rows[i],rows[i+1],q[k]-i,v[3*k+1])+v[3*k+2];
+  }
+  for (let k=0;k<t.length;k+=3) {
+    const a=t[k],b=t[k+1],c=t[k+2],low=Math.min(h[a],h[b],h[c]);
+    const end=Math.ceil(Math.max(q[a],q[b],q[c]));
+    for (let i=Math.floor(Math.min(q[a],q[b],q[c]))+1;i<=end;i++) {
+      const row=rows[i],rim=row.rim ??= {left:row.h+row.rise,right:row.h-row.rise};
+      rim.low=Math.min(rim.low ?? Infinity,low);
+    }
+  }
+}
+
 function measure(rows:Row[],line:BandLine,plan:TrackShape,section:number,pieces:RoadPiece[]) {
   const {original,current}=frame(rows,line);
   for (const part of pieces) {
-    const edges=sides(part,markedRoad(part,line,plan,section)),first=Math.round(current(part.from)),last=Math.round(current(part.to));
+    const data=markedRoad(part,line,plan,section);
+    underside(rows,current,part.from,data);
+    const edges=sides(part,data),first=Math.round(current(part.from)),last=Math.round(current(part.to));
     for (const side of ["left","right"] as const) {
       const samples=edges[side],v=side==="left" ? 0 : 1;
       if (!samples.length) continue;

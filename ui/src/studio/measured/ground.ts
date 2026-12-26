@@ -1,3 +1,4 @@
+import {terrainSampler} from "../scenery";
 import type {Area} from "../brush/area";
 import type {footprint} from "../footprint";
 import {placeOf,TILE,type Relief} from "../sculpt/relief";
@@ -18,6 +19,36 @@ function samples(map:HeightMap) {
   let tiles=decoded.get(map);
   if (!tiles) { tiles=map.tiles.map(readTile); decoded.set(map,tiles); }
   return tiles;
+}
+
+type HeightAt=(x:number,z:number)=>number|null;
+const cover=new WeakMap<HeightMap,HeightAt>();
+/** Sample the unchanged surface before cutting any tunnel mouths. Only tiles
+ * that contain a tunnel need a triangle index. A stroke never changes the survey. Pure. */
+export function surveyedHeight(map:HeightMap):HeightAt {
+  const prior=cover.get(map);
+  if (prior) return prior;
+  const tiles=samples(map).map(tile=>{
+    const {x0,x1,z0,z1}=extent(tile);
+    let at:HeightAt|undefined;
+    return (x:number,z:number)=>{
+      if (x<x0 || x>x1 || z<z0 || z>z1) return null;
+      if (!at) {
+        const {position,indices}=heightTriangles(tile);
+        at=terrainSampler({positions:position,triangles:indices});
+      }
+      return at(x,z);
+    };
+  });
+  const sample=(x:number,z:number)=>{
+    for (const tile of tiles) {
+      const h=tile(x,z);
+      if (h!==null) return h;
+    }
+    return null;
+  };
+  cover.set(map,sample);
+  return sample;
 }
 
 interface History {input:Inputs; data:Assembled & {pieces:Piece[]}}

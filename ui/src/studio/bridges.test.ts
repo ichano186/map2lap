@@ -3,7 +3,7 @@ import {bridgeOver, crossings, setStructure} from "./bridges";
 import {cut, drop} from "./cut";
 import {buildStructure, carry, deckValues, liftSection, setDeck, setTube} from "./decks";
 import {problems} from "./joints";
-import {add, blank, dissolve, reverse, split, trace, type Layout} from "./layout";
+import {add, blank, dissolve, patch, reverse, split, trace, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 import {validate} from "./project";
 import {ribbon} from "./road";
@@ -403,5 +403,37 @@ test("Section uses the same ramps on a steady grade with or without measured row
       }
       expect(raised.nodes).toBe(road.nodes);
     }
+  }
+});
+
+test("the bank under a bridge cannot pull the ground through the ceiling of a following tunnel",()=>{
+  const plan=setStructure(setStructure(line,0,"bridge"),1,"tunnel"),road=surfaceOf(plan);
+  for (const design of [undefined,{...DEFAULT_DESIGN,world:"favelas" as const,generated:worldDefaults("favelas")}]) {
+    const land=shapeTerrain(terrainSites(road,60,design),design?.generated ?? {...DEFAULT_TERRAIN,width:60});
+    const height=terrainSampler(land);
+    for (let x=110;x<130;x++) for (const z of [-2,0,2]) expect(height(x,z)!).toBeGreaterThan(5.5);
+    expect(height(75,0)!).toBeLessThan(-5);
+  }
+});
+
+test("even a bridge shorter than the terrain spacing has no second surface at tyre height",()=>{
+  const plan=setStructure(add({...blank(),width:10},[0,100,104,200].map(x=>({x,y:0}))),1,"bridge");
+  const road=surfaceOf(plan);
+  for (const design of [undefined,{...DEFAULT_DESIGN,world:"amalfi" as const,generated:worldDefaults("amalfi")}]) {
+    const land=shapeTerrain(terrainSites(road,60,design),design?.generated ?? {...DEFAULT_TERRAIN,width:60});
+    const height=terrainSampler(land);
+    for (const x of [100.25,102,103.75]) for (const z of [-4,0,4]) expect(height(x,z)!).toBeLessThan(0);
+  }
+});
+
+test("the bank stops at a wide bridge end even if the road narrows immediately",()=>{
+  const base=add({...blank(),width:6.4},[-100,-20,0,40].map(x=>({x,y:0})));
+  const rows=[[0,0,0,null,6.4,0],[.056,0,0,null,5.5,0],[20,0,0,null,5.5,0],[40,0,0,null,5.5,0]] as const;
+  const plan=setStructure(patch(base,2,{curve:{kind:"band",rows}}),1,"bridge");
+  const land=shapeTerrain(terrainSites(surfaceOf(plan),60),{...DEFAULT_TERRAIN,width:60});
+  const height=terrainSampler({positions:land.positions,triangles:land.triangles.subarray(0,land.bedStart)});
+  for (const z of [-2,-1,0,1,2]) {
+    expect(height(-.025,z)).not.toBeNull();
+    expect(height(.025,z)).toBeNull();
   }
 });

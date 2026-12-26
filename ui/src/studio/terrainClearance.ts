@@ -59,7 +59,12 @@ export function clearances(sites:TerrainSites,landform:Float32Array):Limits {
           // Keep a truck's height free below a bridge and grade it into the surroundings at 1:2.
           // Next to a road on the ground the bank falls no faster than 1:1.5.
           result[i]=Math.max(at.h-DECK-HEADROOM+slope,edgeHeight[i]-d/BANK_RUN);
-          if (base) result[i]=Math.max(result[i],base[i]);
+          if (base) {
+            result[i]=Math.max(result[i],base[i]);
+            // A moved bridge may now cut through a higher bank. Keep the survey
+            // under the original deck and drop only what reaches the new slab.
+            if (at.d<0 && sites.guide[at.row]?.movedDeck) result[i]=Math.min(result[i],at.h-Math.min(DECK,d/BANK_RUN));
+          }
         }
       }
     };
@@ -78,6 +83,17 @@ export function clearances(sites:TerrainSites,landform:Float32Array):Limits {
     return result;
   }
   const limits={floor:limit("tube"),roof:limit("deck")};
+  const {floor,roof}=limits;
+  if (!base && floor && roof && tube && deck) {
+    // At a bridge leading into a tunnel the two sloping banks can overlap.
+    // Honour the nearer structure: the bridge's approach is outside the tube
+    // and must not lower the ground through its ceiling, even after a stroke.
+    for (let i=0;i<floor.length;i++) if (floor[i]>roof[i]) {
+      const x=coords[i*2],z=coords[i*2+1];
+      if (tube(x,z).d<deck(x,z).d) roof[i]=floor[i];
+      else floor[i]=roof[i];
+    }
+  }
   cache.set(key,{structures,lean,pieces,landform:base,...limits});
   return limits;
 }
