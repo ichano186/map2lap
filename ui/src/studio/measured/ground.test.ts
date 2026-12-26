@@ -1,0 +1,97 @@
+import {expect,test} from "bun:test";
+import {add,blank,trace,type Layout} from "../layout";
+import {profile} from "../profile";
+import {ribbon} from "../road";
+import {shapeTerrain,terrainSites} from "../terrain";
+import {measuredTerrain,terrainFor,BUILT_TERRAIN,worldDefaults} from "../landscape";
+import {DEFAULT_DESIGN} from "../fastDesign";
+import {freshTile,TILE} from "../sculpt/relief";
+import {trackScene} from "../export/scene";
+import {physicalGround} from "../export/grip";
+import {encodeTile,readTile} from "./map";
+import {heightTriangles} from "./triangles";
+import {decode,encode} from "../project";
+
+function patch(z:number,step=2) {
+  const across=4,down=4,values=Float32Array.from({length:25},(_,i)=>10.000037+i/10);
+  const faces=Uint8Array.from({length:16},(_,i)=>(i%2 ? 3 : 12)|(i%3)<<4|((i+1)%3)<<6);
+  return encodeTile({x:0,z,across,down,step,values,faces,edges:new Float32Array(),triangles:new Uint32Array()});
+}
+function drawing(z=0,tiles=[patch(9)]) {
+  return add({...blank(),width:4,heightMap:{tiles}},[{x:-60,y:z},{x:60,y:z}]);
+}
+function build(plan:Layout) {
+  const path=trace(plan),road=ribbon(plan,path,profile(plan,path)),settings=terrainFor(plan);
+  const sites=terrainSites(road,settings.width,plan.fastDesign,plan.sculpt,measuredTerrain(plan),
+    !("enabled" in settings) && !!settings.widthEdited);
+  return shapeTerrain(sites,settings);
+}
+function tuples(p:Float32Array,t:Uint32Array,grip?:Uint8Array) {
+  const out:string[]=[];
+  for (let k=0;k<t.length;k+=3) {
+    const points=[t[k],t[k+1],t[k+2]].map(i=>p.subarray(3*i,3*i+3).join(",")).sort();
+    out.push(points.join("/")+":"+grip?.[k/3]);
+  }
+  return out.sort();
+}
+const top=(land:ReturnType<typeof build>)=>tuples(land.positions,land.triangles.subarray(0,land.bedStart),land.grip);
+test("the ordinary land uses every original triangle, diagonal and height away from the road",()=>{
+  const tiles=[patch(9),patch(30,1)];
+  const expected=tiles.flatMap(s=>{const f=heightTriangles(readTile(s));return tuples(f.position,f.indices,f.grip);});
+  const plan=decode(encode(drawing(0,tiles)));
+  expect(top(build(plan))).toEqual(expected.sort());
+  const scene=trackScene({...plan,looks:{gate:"none"}},{models:{},sheets:{}},8);
+  const part=scene.meshes[1].parts[0];
+  expect(tuples(part.position,part.indices,part.grip)).toEqual(expected);
+  expect(physicalGround(scene.meshes[1]).map(m=>m.name)).toEqual(["1GRASS_studio","1ROAD_ground_studio","1GRAVEL_ground_studio"]);
+});
+test("a road splits measured facets at its edges, without covering or missing a strip",()=>{
+  const land=build(drawing(4.25,[patch(0)]));
+  const {positions:p,triangles:t,bedStart,grip}=land;
+  expect(grip?.length).toBe(bedStart/3);
+  let area=0,ends=0;
+  for (let k=0;k<bedStart;k+=3) {
+    const a=3*t[k],b=3*t[k+1],c=3*t[k+2];
+    const size=((p[b+2]-p[a+2])*(p[c]-p[a])-(p[b]-p[a])*(p[c+2]-p[a+2]))/2;
+    expect(size).toBeGreaterThan(0);
+    area+=size;
+    for (const i of [a,b,c]) {
+      expect(p[i+2]<=2.25 || p[i+2]>=6.25).toBe(true);
+      if (p[i+2]===2.25 || p[i+2]===6.25) {expect(p[i+1]).toBe(0); ends++;}
+    }
+  }
+  expect(ends).toBeGreaterThan(6);
+  expect(area).toBeCloseTo(32,5);
+});
+test("a diagonal cut still faces upwards at the precision used by WebGL and AC",()=>{
+  const tile=encodeTile({x:0,z:0,step:2,across:8,down:8,values:new Float32Array(81),faces:new Uint8Array(64).fill(3),
+    edges:new Float32Array(),triangles:new Uint32Array()});
+  const plan=add({...blank(),width:4,heightMap:{tiles:[tile]}},[{x:-40,y:-32},{x:40,y:48}]);
+  const {positions:p,triangles:t,bedStart}=build(plan);
+  for (let k=0;k<bedStart;k+=3) {
+    const a=3*t[k],b=3*t[k+1],c=3*t[k+2];
+    expect((p[b+2]-p[a+2])*(p[c]-p[a])-(p[b]-p[a])*(p[c+2]-p[a+2])).toBeGreaterThan(0);
+  }
+});
+test("the ordinary one-metre sculpt layer rests on measured terrain, including between two samples",()=>{
+  const plan=drawing(), tile=freshTile();
+  tile.w[13*TILE+3]=255; tile.d[13*TILE+3]=15;
+  const before=top(build(plan));
+  const changed=decode(encode({...plan,sculpt:{tiles:{"0,0":tile}}}));
+  const {positions:p,triangles:t,bedStart}=build(changed);
+  expect(t.subarray(0,bedStart).some(i=>p[3*i]===3 && p[3*i+1]===15 && p[3*i+2]===13)).toBe(true);
+  expect(top(build(plan))).toEqual(before);
+  expect(changed.heightMap).toEqual(plan.heightMap!);
+});
+test("only an explicit width clips the initial terrain, and Undo can reuse the complete map",()=>{
+  const plan=drawing(0,[patch(12),patch(155)]),before=top(build(plan));
+  expect(before).toHaveLength(64);
+  const cut={...plan,terrain:{...BUILT_TERRAIN,width:20,widthEdited:true as const}};
+  expect(top(build(cut))).toEqual(top(build(drawing(0,[patch(12)]))));
+  expect(top(build(plan))).toEqual(before);
+});
+test("a generated landscape depends only on the ordinary Studio recipe",()=>{
+  const design={...DEFAULT_DESIGN,world:"alpine" as const,generated:{...worldDefaults("alpine"),enabled:true}};
+  const plan={...drawing(),fastDesign:design};
+  expect(build(plan).positions).toEqual(build({...plan,heightMap:undefined}).positions);
+});

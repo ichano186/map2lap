@@ -25,7 +25,7 @@ function patterns() {
   }
   return cases;
 }
-const splitPatterns=patterns();
+export const splitPatterns=patterns();
 
 /** Insert each midpoint once, only when both neighbours are rock. Leave meadow borders whole. */
 function refine(points:number[],distance:number[],faces:number[],budgetScale:number,grip?:number[]) {

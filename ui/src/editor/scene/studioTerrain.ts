@@ -6,6 +6,7 @@ import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
 import {hasSidewalk} from "../../studio/dress";
 import {EDGE_LAYERS,type FastDesign} from "../../studio/fastDesign";
 import type {TerrainOptions} from "../../studio/landscape";
+import type {HeightMap} from "../../studio/measured/map";
 import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {partGeometry,roadFinish} from "./studioMaterials";
 import {linesOf,lineStrips,type RoadLook} from "../../studio/roadLook";
@@ -278,7 +279,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
    * of a design. Any other edit replaces the land in sight at once. */
   let reveal:ReturnType<typeof studioReveal>;
   const veil=new THREE.Group();
-  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook;lanes?:MostLanes};
+  type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook;lanes?:MostLanes;heightMap?:HeightMap};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
   let ownShade:Uint8Array|undefined;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
@@ -289,7 +290,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       // The room for a barrier before a sidewalk depends on whether there is one.
       hasSidewalk(d.world) && !!d.hidden?.includes("barriers"),JSON.stringify(d.edges)].join() : undefined;
   function samePlacement(next:Request) {
-    return last && last.surface===next.surface && last.opened===next.opened && last.settings===next.settings && last.memoryGb===next.memoryGb && last.sculpt===next.sculpt &&
+    return last && last.surface===next.surface && last.opened===next.opened && last.heightMap===next.heightMap && last.settings===next.settings && last.memoryGb===next.memoryGb && last.sculpt===next.sculpt &&
       last.paving?.surface===next.paving?.surface && last.paving?.colour===next.paving?.colour &&
       last.design?.world===next.design?.world && last.design?.seed===next.design?.seed &&
       last.design?.density===next.design?.density && last.design?.densityBase===next.design?.densityBase &&
@@ -316,14 +317,16 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     changed();
   }
   function send(next:Request) {
-    const {surface,opened,settings,memoryGb,design,sculpt,paving,lanes}=next;
+    const {surface,opened,settings,memoryGb,design,sculpt,paving,lanes,heightMap}=next;
     // The design also selects soil masks and forest clearings with Roadside off.
     const reuse=last && last.design?.world===design?.world && surface===last.surface && sculpt===last.sculpt && last.settings.width===settings.width &&
+      last.heightMap===heightMap && ("widthEdited" in last.settings && last.settings.widthEdited)===("widthEdited" in settings && settings.widthEdited) &&
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
     const {parts,length,paint,cleared,line,pits,looks,drawn}=surface, guide=reuse ? undefined : {parts,length,paint,cleared,line,pits,looks,drawn};
-    worker.postMessage({on:!!opened,net:reveal?.waits ? reveal.grid : undefined,opened:last?.opened===opened ? undefined : opened,surface:guide,settings,memoryGb,design,sculpt,paving,lanes} satisfies TerrainJob);
+    worker.postMessage({on:!!opened,net:reveal?.waits ? reveal.grid : undefined,opened:last?.opened===opened ? undefined : opened,
+      heightMap:last?.heightMap===heightMap ? undefined : heightMap ?? null,surface:guide,settings,memoryGb,design,sculpt,paving,lanes} satisfies TerrainJob);
     top.visible=soil.visible=!opened;
     last=next;
     busy=true;
@@ -691,8 +694,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     /** The map with all that was laid. */
     shaped:()=>sculpted ? hand?.relief() ?? drawn : null,
     plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=marks.visible=!value; },
-    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes) {
-      const next={surface,opened,settings,memoryGb,design,sculpt,paving,lanes};
+    update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes,heightMap?:HeightMap) {
+      const next={surface,opened,settings,memoryGb,design,sculpt,paving,lanes,heightMap};
       const prior=waiting ?? last, before=prior?.settings;
       if (!opened && !reveal?.waits && (!before || "enabled" in before!=="enabled" in settings || prior!.design?.world!==design?.world)) {
         endReveal();

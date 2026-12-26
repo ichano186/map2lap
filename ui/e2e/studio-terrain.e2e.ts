@@ -3,11 +3,47 @@ import {watchNet} from "./studioNet";
 import {worldDefaults} from "../src/studio/landscape";
 import {add,blank,type Layout} from "../src/studio/layout";
 import {STORAGE_KEY} from "../src/studio/project";
+import {encodeTile} from "../src/studio/measured/map";
 import {addObjects} from "../src/studio/objects/objects";
 import {unzipSync} from "fflate";
 
 // The land takes its place at once. Its way into sight has a test of its own.
 test.use({contextOptions:{reducedMotion:"reduce"}});
+
+test("the Blueprint height map reaches WebGL and a width edit clips it until Undo",async({page})=>{
+  // Look for two distinct XYZ samples in the actual position buffer, after the worker and the renderer.
+  await page.addInitScript(()=>{
+    const gl=WebGL2RenderingContext.prototype,put=gl.bufferData;
+    gl.bufferData=new Proxy(put,{apply(target,ctx,args){
+      const positions=args[1];
+      if (args[0]===ctx.ARRAY_BUFFER && positions instanceof Float32Array && positions.length%3===0) {
+        let close=false,far=false;
+        for (let k=0;k<positions.length;k+=3) if (positions[k]===48 && positions[k+1]===21.375) {
+          if (positions[k+2]===18) close=true;
+          if (positions[k+2]===165) far=true;
+        }
+        if (close) document.body.dataset.samples=far ? "both" : "near";
+      }
+      return Reflect.apply(target,ctx,args);
+    }});
+  });
+  const tiles=[18,165].map(z=>encodeTile({x:48,z,step:2,across:8,down:8,values:new Float32Array(81).fill(21.375),
+    faces:new Uint8Array(64).fill(3),edges:new Float32Array(),triangles:new Uint32Array()}));
+  const plan=add({...blank(),name:"Ridges",heightMap:{tiles}},[{x:0,y:0},{x:120,y:0}]);
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await page.getByTestId("studio-file").setInputFiles({name:"measured.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(plan.name);
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  const body=page.locator("body");
+  await expect(body).toHaveAttribute("data-samples","both");
+  const width=page.getByLabel("Terrain width",{exact:true});
+  await width.fill("50");
+  await width.press("Enter");
+  await expect(body).toHaveAttribute("data-samples","near");
+  await button(page,"Undo").click();
+  await expect(body).toHaveAttribute("data-samples","both");
+});
 
 test("only changing Terrain width sets a boundary and Undo removes it",async({page})=>{
   await page.goto("/");

@@ -5,6 +5,7 @@ import {reflectionLights} from "./glints";
 import {frayedSheet} from "./fringe";
 import {previewKeys,previewSheet,type Scans} from "./pictures";
 import type {TerrainOptions} from "./landscape";
+import type {HeightMap} from "./measured/map";
 import type {RoadGuide} from "./road";
 import {roadTile,type RoadLook} from "./roadLook";
 import type {MostLanes} from "./layout";
@@ -31,7 +32,10 @@ const library=workerKit<Kit>();
 
 /** surface and sculpt: only together, when one of them changed. opened: the land of an installed track, when it changed. on: whether the drawing lies on one.
  * net: the points whose heights the page wants ahead of everything else. */
-export interface TerrainJob {on?:boolean; net?:NetGrid; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook; lanes?:MostLanes}
+export interface TerrainJob {on?:boolean; net?:NetGrid; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook; lanes?:MostLanes;
+  /** Omit an unchanged base, use null when removing one. */
+  heightMap?:HeightMap|null;
+}
 /** The author's objects. guests: their models, once each. turn: counts the requests. floor: the land of an opened track below them, when it changed. */
 export interface ObjectJob {objects:Objects|undefined; gone?:Gone; guests:Guest[]; turn:number; floor?:Floor}
 /** A stroke of the group brush, with the models of its mixture that were not sent before. */
@@ -48,6 +52,7 @@ export type TerrainResult = TerrainMesh & Sown & {
   shells?:Shell[]; lane?:ReturnType<typeof pitSurface>; streets?:TerrainSites["streets"]};
 
 let sites:TerrainSites | undefined;
+let base:HeightMap | undefined;
 let land:Surroundings | undefined;
 let cached:{key:string;mesh:Ground;preview:ReturnType<typeof sceneryPreview>}|undefined;
 const sentModels=new Set<string>(),sentSheets=new Set<string>();
@@ -151,7 +156,7 @@ async function furnish({objects,gone,guests,turn,floor:below}:ObjectJob) {
   await placeOwn();
 }
 
-async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,paving,lanes}:TerrainJob) {
+async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap}:TerrainJob) {
   const kit=await library();
   const {models:bank,ground,shells:sections}=kit;
   // A new design can release all textures and GPU buffers of the previous one.
@@ -162,7 +167,8 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
     world=design?.world;
   }
   if (opened || !on) land=opened;
-  if (surface) sites=terrainSites(surface,settings.width,design,sculpt);
+  if (heightMap!==undefined) base=heightMap ?? undefined;
+  if (surface) sites=terrainSites(surface,settings.width,design,sculpt,base,!("enabled" in settings) && !!settings.widthEdited);
   const {course,facilities,streets}=sites!;
   const shells=surface ? fitted(facilities,sections) : undefined;
   const lane=pitSurface(sites!);

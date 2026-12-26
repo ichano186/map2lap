@@ -1,2 +1,0 @@
-import{Nh as n}from"./chunk-bq7j9yma.js";import{Gj as u}from"./chunk-wehdf0kf.js";import{xm as s}from"./chunk-21xz4nzy.js";var i=s(u(),1);function f(r,o,t,e="error"){n.post({id:r,title:o,message:t,tone:e,onDismiss:()=>n.remove(r)})}function m(r,o,t){i.useEffect(()=>{if(t)f(r,o,t);return()=>n.remove(r)},[r,o,t])}
-export{f as p,m as q};

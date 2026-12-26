@@ -3,7 +3,7 @@ import {modelParts,type Kit,type Mesh,type Paint,type Part} from "../model";
 import {roadGroups,type Paving} from "../streetPaving";
 import {scanned,type RoadTile} from "../terrainSkin";
 import {isLap, trace, type Layout} from "../layout";
-import {terrainFor} from "../landscape";
+import {measuredTerrain,terrainFor} from "../landscape";
 import {roadMesh, STRIPS} from "../pavement";
 import {profile} from "../profile";
 import type {RoadGuide} from "../road";
@@ -124,7 +124,9 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const tile=roadTile(kit,design,plan.paving,mostLanes(plan));
   const deck=roadMesh(surface,Infinity,tile?.metres,undefined,tile?.across,tile?.span);
   const skin=landSkin(kit.ground,design,settings);
-  const sites=terrainSites(surface,settings.width,design,plan.sculpt), land=shapeTerrain(sites,settings,skin);
+  const sites=terrainSites(surface,settings.width,design,plan.sculpt,measuredTerrain(plan),
+    !("enabled" in settings) && !!settings.widthEdited);
+  const land=shapeTerrain(sites,settings,skin);
   const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand},kit,memoryGb,format);
   const [top,...cliffs]=groundParts(land,sites.bounds,skin,format==="ac",plan.ground);
   // Blender has no shader that mixes textures by a picture, so the paint only goes to AC.

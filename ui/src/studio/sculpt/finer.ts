@@ -21,7 +21,7 @@ export function squares(count: number, box: (k: number) => Box | null) {
 }
 
 /** A longer copy of an array. Pure. */
-export function longer<T extends Float32Array | Uint32Array>(list: T, length: number) {
+export function longer<T extends Float32Array | Float64Array | Uint32Array | Uint8Array>(list: T, length: number) {
   const next = new (list.constructor as new (n: number) => T)(length);
   next.set(list);
   return next;
