@@ -107,7 +107,7 @@ export type LaneSide=ReturnType<typeof laneSides>[number];
 
 /** The road with its strips, pits, bridges and tunnels, and the outline that it leaves on the ground, whatever land lies around it. whole: as for edgeSite. Pure. */
 export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole=surface,heightMap?:HeightMap) {
-  const {course,facilities,pit,generated,driving,roadField,groundField,deckField,tubeField,site}=edgeSite(surface,design,whole);
+  const {course,facilities,pit,generated,driving,roadField,groundField,vergeField,deckField,tubeField,site}=edgeSite(surface,design,whole);
   const {open,guide,beside:entered,bridge,tunnel,off}=driving;
   const space=generated?.form==="space";
   // These gaps also separate the houses and lamp posts on an existing hillside.
@@ -123,11 +123,11 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   const paint=surface.paint?.length ? areaField(surface.paint) : undefined,painted=paint && ((x:number,z:number)=>paint(x,z).d<0);
   const gone=surface.cleared?.length ? areaField(surface.cleared) : undefined,cleared=gone && ((x:number,z:number)=>gone(x,z).d<0);
   const options={beside:entered,bridge,tunnel,deck:deckField,tube:tubeField,rails,painted,cleared};
-  const fitted=automatic && vergePlan(course,driving.points,groundField,forest,{...options,auto:true,dress});
+  const fitted=automatic && vergePlan(course,driving.points,vergeField,forest,{...options,auto:true,dress});
   // Entered edges and the shoulders of bridges and tunnels are part of the road. They stay without a design.
   // Only actual strips move the triangulation boundary. On a bare road the
   // same rows still locate lamps and rail panels just beyond the pavement.
-  const authored=()=>vergePlan(site,driving.points,groundField,forest,options);
+  const authored=()=>vergePlan(site,driving.points,vergeField,forest,options);
   const verges=fitted ? fitted.rows.some(r=>r.outer>0) ? fitted : undefined : (entered || off) && authored();
   const sockets=fitted ?? (course ? verges ?? authored() : undefined);
   // Triangulate up to the outside of the runoff. Placement and clearance
@@ -136,7 +136,7 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   const bay=generated?.form==="morocco" ? harbour(guide,points,width) : undefined;
   const base=generated ? undefined : heightMap;
   const stand=standing(driving,points,space,base),edges=verges ? stand.outline(points) : driving.edges,own=edgeField(edges);
-  const lanes=laneSides(surface.pits?.ways ?? [],own,groundField,space,base),fields=(key:"deck"|"tube")=>[stand[key],...lanes.map(l=>l[key])].flatMap(f=>f ?? []);
+  const lanes=laneSides(surface.pits?.ways ?? [],own,vergeField,space,base),fields=(key:"deck"|"tube")=>[stand[key],...lanes.map(l=>l[key])].flatMap(f=>f ?? []);
   const nearest=lanes.length ? joinedField(own,lanes.map(l=>edgeField(l.edges))) : verges ? own : groundField;
   const [deck,tube]=(["deck","tube"] as const).map((key):Field|undefined=>{ const [first,...rest]=fields(key); return first && joinedField(first,rest); });
   const structures=[stand,...lanes].map(l=>l.structures);

@@ -618,6 +618,8 @@ it, and Cut makes a shorter one.
   while the ground beside it rises at 1:1.5 to its roof. A tunnel shorter than two such mouths gets no ground on top. It also builds
   the lining, the portal frames and the ceiling lamps. Lining and portals collide. The lamps glow and light the road in the preview.
   In AC they only glow. A tunnel in Space is a free tube.
+- Before fitting shoulders and runoff, `roadEdges.ts` reserves each portal opening on the road and pit lane. An upper road may use
+  the roof beyond that opening. If its runoff overlaps the opening itself, the two terrain outlines intersect and fill the tunnel.
 - The view draws the edges of a tunnel through the hill, and the plan dashes them.
 - Pits, design tunnels, arches, lamps and guard rails stay off bridges and tunnels, and everything tall stays off the road below a
   bridge. A start or finish gate is left out inside a tunnel. Trees and houses may stand on top of one.

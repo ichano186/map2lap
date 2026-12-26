@@ -437,3 +437,19 @@ test("the bank stops at a wide bridge end even if the road narrows immediately",
     expect(height(.025,z)).toBeNull();
   }
 });
+
+test("the upper runoff leaves both tunnel portals open across the full width of the lower road", () => {
+  const plan = eight(6.5), all = crossings(surfaceOf(plan));
+  const below = carry(plan, all, all[0].lower, "tunnel")!, surface = surfaceOf(below.plan);
+  const design = designed("grandprix"), settings = design.generated!;
+  const sites = terrainSites(surface, settings.width, design), land = shapeTerrain(sites, settings);
+  const ground = terrainSampler({positions: land.positions, triangles: land.triangles.subarray(0, land.bedStart)});
+  const {rows, clear} = surface.parts[below.section];
+  for (let x = rows[0].x-2; x < rows.at(-1)!.x+2; x += .5) for (const z of [-4, 0, 4]) {
+    const h = ground(x, z);
+    if (h !== null) expect(h).toBeGreaterThanOrEqual(rows[0].h+clear);
+  }
+  // The crossing in the middle stays paved by the upper road.
+  expect(ground(100, 0)).toBeNull();
+  expect(crossings(surface)[0].gap).toBeCloseTo(6.5);
+});

@@ -7,18 +7,26 @@ import type {FastDesign} from "./fastDesign";
 import {clamp, type Vec} from "./curves";
 import type {Layout} from "./layout";
 import {generatedTerrain} from "./landscape";
-import type {RoadGuide} from "./road";
-import {boundary, edgeField, joinedField, roadBoundary} from "./terrainField";
+import type {RoadGuide, Row} from "./road";
+import {boundary, edgeField, joinedField, roadBoundary, type GroundPoint} from "./terrainField";
+import {mouths} from "./tunnelTube";
 import {atRow, automaticShoulder, paves, vergePlan, type VergeRow, type VergeSite} from "./vergePlan";
+
+/** Closed outlines of the portal cuts before fitting the shoulders. The road and the cuts have separate distance fields, so both
+ * ends of each cut need a cap even where the approach joins it. Pure. */
+function openings(guide: Row[], points: GroundPoint[], open: boolean, clear: number[], tunnel?: boolean[]) {
+  return tunnel?.some(Boolean) ? mouths(guide, points, tunnel, {open, clear, before: () => true, after: () => true}).edges : [];
+}
 
 /** The road and pit boundary with the structures that a design puts beside it. whole: the road with all its bridges and tunnels, where the
  * surface leaves out those that stand already. Pure. */
 export function edgeSite(surface: RoadGuide, design?: FastDesign, whole = surface) {
   const road = roadBoundary(surface), full = whole === surface ? road : roadBoundary(whole), generated = generatedTerrain(design);
   // The ways of the pit lane lie beside the road like another road: whatever a design builds and every shoulder keeps clear of them.
-  const lanes = (surface.pits?.ways ?? []).map(({rows, bridge, tunnel}) => {
+  const lanes = (surface.pits?.ways ?? []).map(({rows, bridge, tunnel, clear}) => {
     const points = edgesOf(rows), off = bridge.map((on, i) => on || tunnel[i]);
-    return {all: edgeField(boundary(points).edges), ground: edgeField(boundary(points, off).edges), above: edgeField(boundary(points, tunnel).edges)};
+    return {cuts: openings(rows, points, true, clear, tunnel), all: edgeField(boundary(points).edges),
+      ground: edgeField(boundary(points, off).edges), above: edgeField(boundary(points, tunnel).edges)};
   });
   const near = joinedField(edgeField(road.edges), lanes.map(l => l.above));
   const course = design?.roadside ? designCourse(road.guide, road.open, near, design.world, design.hidden, !!generated, blocked(full), full.tunnel, surface) : undefined;
@@ -30,8 +38,12 @@ export function edgeSite(surface: RoadGuide, design?: FastDesign, whole = surfac
   const {bridge, tunnel, off} = driving, ownField = edgeField(driving.edges);
   // Only the road on the ground shapes the terrain. Trees and houses also keep clear of a bridge.
   const paved = off ? edgeField(boundary(driving.points, off).edges) : ownField, groundField = joinedField(paved, lanes.map(l => l.ground));
+  // An upper runoff must stop before the lower road's opening, or the two terrain outlines intersect and fill in the portal.
+  // The roof beyond the opening still carries the upper road and its strips.
+  const cuts = openings(guide, driving.points, open, driving.clear, tunnel).concat(...lanes.map(l => l.cuts));
+  const vergeField = cuts.length && generated?.form !== "space" ? joinedField(groundField, [edgeField(cuts)]) : groundField;
   const alone = (rows?: boolean[]) => rows && edgeField(boundary(driving.points, rows.map(on => !on)).edges);
-  return {course, facilities, pit, generated, driving, roadField: joinedField(ownField, lanes.map(l => l.above)), groundField, deckField: alone(bridge), tubeField: alone(tunnel), site};
+  return {course, facilities, pit, generated, driving, roadField: joinedField(ownField, lanes.map(l => l.above)), groundField, vergeField, deckField: alone(bridge), tubeField: alone(tunnel), site};
 }
 
 /** Rows on a bridge, in a tunnel or close to one, where a design has no room for a pit, a tunnel of its own or anything over the
@@ -126,10 +138,10 @@ export function edgeStrips(surface: RoadGuide, design?: FastDesign): EdgeStrip[]
   // A design can be chosen before the road is drawn.
   if (!surface.parts.some(part => part.rows.length > 1 && (world || part.edges))) return [];
   // The tunnels do not move the edges and take the longest to place.
-  const {driving, site, groundField, deckField, tubeField} = edgeSite(surface, design && {...design, hidden: [...design.hidden ?? [], "tunnels"]});
+  const {driving, site, vergeField, deckField, tubeField} = edgeSite(surface, design && {...design, hidden: [...design.hidden ?? [], "tunnels"]});
   const paint = surface.paint?.length ? areaField(surface.paint) : undefined;
   const gone = surface.cleared?.length ? areaField(surface.cleared) : undefined;
-  const {rows} = vergePlan(site, driving.points, groundField, [], {beside: driving.beside, bridge: driving.bridge, tunnel: driving.tunnel, deck: deckField, tube: tubeField,
+  const {rows} = vergePlan(site, driving.points, vergeField, [], {beside: driving.beside, bridge: driving.bridge, tunnel: driving.tunnel, deck: deckField, tube: tubeField,
     painted: paint && ((x, z) => paint(x, z).d < 0), cleared: gone && ((x, z) => gone(x, z).d < 0), ...world && {auto: true, dress: shoulderDress(design!)}});
   const point = (d: (r: VergeRow) => number) => (r: VergeRow): EdgePoint => {
     const {x, z, h} = atRow(r, d(r));
