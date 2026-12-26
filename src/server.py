@@ -2266,6 +2266,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             return self._send(200, studiotrees.model(plant[1]), "application/octet-stream", headers={"Cache-Control": "no-cache"})
         if studio := STUDIO_TRACK_PATH.fullmatch(url.path):
             return self._studio_track(studio[1], studio[2], url.query)
+        if self.path.startswith("/api/studio/resources/"):
+            return self._studio_resource(self.path.removeprefix("/api/studio/resources/"))
         if self.path == "/api/studio/draft":
             return self._studio_draft()
         if saved := LAYOUT.fullmatch(self.path):
@@ -2479,6 +2481,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             return self._install_studio()
         if self.path == "/api/studio/textures":
             return self._studio_textures()
+        if self.path == "/api/studio/resources":
+            return self._studio_resource()
         if self.path == "/api/studio/draft":
             return self._studio_draft()
         if saved := LAYOUT.fullmatch(self.path):

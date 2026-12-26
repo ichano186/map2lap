@@ -11,6 +11,7 @@ import type {Objects} from "./objects/objects";
 import type {Anchor, Stroke} from "./brush/strokes";
 import type {GroundStroke} from "./ground/strokes";
 import type {Relief} from "./sculpt/relief";
+import type {Resources} from "./files/resources";
 import type {HeightMap} from "./measured/map";
 import type {Access, Grid, PitLane} from "./startPit";
 
@@ -75,6 +76,7 @@ export interface Layout extends TrackShape {
   terrain?: TerrainSettings;
   paving?: RoadLook; // the surface and lines of the road
   sculpt?: Relief; // the land shaped by hand
+  resources?: Resources; // immutable model and picture packs in the library
   heightMap?: HeightMap; // surveyed ground before any hand shaping
   land?: OpenedLand; // takes the place of the terrain
   fastDesign?: FastDesign;

@@ -4,7 +4,7 @@ import sqlite3
 import threading
 from urllib.parse import parse_qs, urlsplit
 
-from app import assetsync, layoutlibrary, materiallibrary, modeldata, objectlibrary, settings, studiodraft
+from app import assetsync, layoutlibrary, materiallibrary, modeldata, objectlibrary, settings, studiodraft, studioresources
 
 MODEL = r"/api/library/models/([a-f0-9]{64}|" + objectlibrary.OURS + r"[\w.-]+)"  # As a Studio layout names it (objectlibrary.current).
 LAYOUT = re.compile(r"/api/studio/layouts(?:/([a-f0-9]{32})(/delete)?)?")
@@ -13,6 +13,36 @@ MATERIAL_UPLOADS = threading.BoundedSemaphore(2)  # Bound queued input buffers a
 
 class LibraryHandlers:
     """Material, model, group and layout requests from the generator page."""
+
+    def _studio_resource(self, key=None):
+        """One shared binary pack by its digest, never by a user-supplied path."""
+        if not self._own_page("application/x-map2lap-resource"):
+            return self._send(403, {"error": "Only Track Studio can use project resources."})
+        try:
+            if key is None:
+                length = self.headers.get("Content-Length", "")
+                if not length.isdecimal() or len(length) > 10 or not 0 < int(length) <= studioresources.MAX_UPLOAD:
+                    return self._send(413, {"error": "This project resource is empty or too large."})
+                return self._send(200, {"id": studioresources.store(self.rfile, int(length))})
+            stream, size = studioresources.opened(key)
+            with stream:
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Length", str(size))
+                self.send_header("Cache-Control", "private, max-age=31536000, immutable")
+                self.end_headers()
+                try:
+                    while block := stream.read(studioresources.BLOCK):
+                        self.wfile.write(block)
+                except OSError:
+                    self.close_connection = True
+        except ValueError:
+            return self._send(400, {"error": "Invalid or incomplete project resource."})
+        except FileNotFoundError:
+            return self._send(404, {"error": "This blueprint needs a resource missing from the library."})
+        except OSError:
+            return self._send(500, {"error": "Could not access the project resource. Check the library folder and free space."})
 
     def _studio_draft(self):
         """Read a complete draft or commit changed pieces from a page holding the current revision."""

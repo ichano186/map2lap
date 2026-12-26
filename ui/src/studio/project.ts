@@ -1,6 +1,7 @@
 import {validGround, withIds} from "./ground/strokes";
 import {fromStrokes} from "./sculpt/convert";
 import {packRelief, unpackRelief, validRelief} from "./sculpt/relief";
+import {validResources} from "./files/resources";
 import {validHeightMap} from "./measured/map";
 import type {SculptStroke} from "./sculpt/sculpt";
 import {MAX_ROWS, storedRows, validBand} from "./band";
@@ -141,6 +142,7 @@ export function validate(value: unknown): Layout {
   if (plan.strokes !== undefined && !validStrokes(plan.strokes,ids)) throw invalid;
   if (plan.ground !== undefined && !validGround(plan.ground)) throw invalid;
   if (plan.sculpt !== undefined && !validRelief(plan.sculpt)) throw invalid;
+  if (plan.resources !== undefined && !validResources(plan.resources)) throw invalid;
   if (plan.heightMap !== undefined && !validHeightMap(plan.heightMap)) throw invalid;
   if (plan.grid !== undefined && !validGrid(plan.grid,ids) || plan.pit !== undefined && !validPit(plan.pit,ids,validShape)) throw invalid;
   const seen = new Set<string>();
