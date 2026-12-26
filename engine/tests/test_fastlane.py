@@ -132,6 +132,24 @@ class AILineTest(unittest.TestCase):
         np.testing.assert_allclose(start[:, 1], 1.)
         np.testing.assert_allclose(end[:, 1], 1.)
 
+    def test_drawn_studio_road_width_excludes_joining_side_street_and_gravel(self):
+        # A T-junction reaches the right edge, gravel touches the left. Both support wheels
+        # but neither widens the race line, even in the middle of the junction.
+        def rectangle(first, last, left, right):
+            points = [[first, 0, left], [first, 0, right], [last, 0, right], [last, 0, left]]
+            return None, np.array(points, float), None, np.array([[0, 1, 2], [0, 2, 3]])
+
+        meshes = {"1ROAD_studio_0": rectangle(-5, 65, -3.25, 4.75),
+                  "1ROAD_ground_studio_0": rectangle(24, 36, 4.75, 35),
+                  "1GRAVEL_ground_studio_0": rectangle(-5, 65, -12, -3.25)}
+        metres = np.array([0., 22., 26., 30., 34., 38., 60.])
+        path = np.column_stack((metres, np.zeros_like(metres)))
+        (start, end, half), _ = fastlane._leg_bands(path, metres, (np.array([0., 60.]), np.zeros(2)),
+                                                    fastlane._local_roads(meshes), [])
+        np.testing.assert_allclose(half, 4.)
+        np.testing.assert_allclose(start[:, 1], .75)
+        np.testing.assert_allclose(end[:, 1], .75)
+
     def test_pinned_crossing_keeps_its_original_failure(self):
         base, stations, road, ribbon = self.grafenstein_crossing()
         ribbon.fixed[:] = True
