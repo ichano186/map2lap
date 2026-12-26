@@ -258,7 +258,9 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
     const {d,h}=nearest(x,z,true);
     if (d>2.5) push(x,z,h,d);
   });
-  const bounds=space || measured ? footprint(points,remaining).bounds : landscapePoints(points,width,!!generated,(x,z,outer)=>{
+  const perimeter=space || measured ? footprint(points,remaining) : undefined;
+  const limit=measured && widthEdited ? perimeter : undefined;
+  const bounds=perimeter?.bounds ?? landscapePoints(points,width,!!generated,(x,z,outer)=>{
     const {d,h}=nearest(x,z,true);
     if (outer) rim.push(distances.length);
     if (outer || d>2.5 && !crowded(x,z)) push(x,z,h,d);
@@ -339,13 +341,12 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
   const apart=<T extends {d:number}>(field:(x:number,z:number,blend?:boolean)=>T)=>paint ?
     (x:number,z:number,blend?:boolean)=>{ const at=field(x,z,blend); return {...at,d:Math.min(at.d,paint(x,z).d)}; } : field;
   const levelled=[...surface.paint?.filter(a=>!a.drape) ?? [],...standArea(surface.looks,facilities,apart(treeless))],level=levelled.length ? areaField(levelled) : undefined;
-  const data=measured ? measuredGround(measured,{coords,edgeHeight,distances,indices,bed},edges,nearest,sculpt,
-    widthEdited ? footprint(points,width) : undefined) : {
+  const data=measured ? measuredGround(measured,{coords,edgeHeight,distances,indices,bed},edges,nearest,sculpt,limit) : {
     bounds,coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim),grip:undefined,tileEnds:undefined};
   const banks=level && data.distances.map((d,i)=>d>0 ? Math.max(0,Math.min(d,level(data.coords[2*i],data.coords[2*i+1]).d)) : d);
   return {width,sculpt,world:design?.world,course,facilities,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,forest,streets,bay,coast,
-    grid,...data,measured:!!measured};
+    grid,...data,limit,measured:!!measured};
 }
 
 export type TerrainSites=ReturnType<typeof terrainSites>;

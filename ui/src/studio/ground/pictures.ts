@@ -4,11 +4,14 @@ import {patchPicture} from "../pictures";
 import type {TerrainOptions} from "../landscape";
 import type {HeightChange} from "../scenery";
 import {normals} from "../terrainSkin";
+import type {Footprint} from "../footprint";
+import {withinLand} from "./trim";
 
 /** Each marking follows the ground under its vertices, keeping its original paint offset. Pure. */
-export function pavementDetails(parts:Part[],change?:HeightChange) {
-  if (!change) return parts;
-  return parts.map(part=>{
+export function pavementDetails(parts:Part[],change?:HeightChange,limit?:Footprint) {
+  const kept=limit ? parts.flatMap(part=>withinLand(part,limit)) : parts;
+  if (!change) return kept;
+  return kept.map(part=>{
     const p=part.position;
     let position:Float32Array|undefined;
     for (let i=0;i<p.length;i+=3) {

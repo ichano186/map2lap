@@ -88,7 +88,7 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,res
   if (lost.length) throw new Error("The library no longer has "+lost.join(", ")+". Import it again or delete its objects before exporting.");
   const skin=design && kit.ground?.[design.world], tile=design && kit.roads?.[design.world];
   const own=placedDesign(sites,design), wall=sites.facilities?.kit?.wall;
-  const planned=initialScenery(kit,resources?.scenery,design,own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [],change);
+  const planned=initialScenery(kit,resources?.scenery,design,own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [],change,sites);
   const kept=clearOf(planned,sitesOf(planned),{objects,...gone},kit.models);
   const items=objects ? kept.concat(placeObjects(objects,sites,land,kit.models,floor).items) : kept;
   const {batches,count}=packScenery(items,kit.models), guards=format==="ac" ? items.filter(p=>p.guard) : [];
@@ -182,7 +182,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const rims=format==="ac" ? paintedRunoffs(paintable,plan.ground,sites.bounds,kit.paints ?? {}) : undefined;
   if (pictures && rims) meshes[1]=rims.meshes[0];
   const details=sideStreets(kit,photos?.details,settings,!!design);
-  if (details?.length) meshes.push({name:"Pavement detail",parts:pavementDetails(details,change),collision:false});
+  if (details?.length) meshes.push({name:"Pavement detail",parts:pavementDetails(details,change,sites.limit),collision:false});
   meshes.push(...rims?.meshes.slice(pictures ? 1 : 0) ?? visible,...fitted(sites.facilities,kit.shells),...models);
   return {meshes,painted,rims,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
     bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};

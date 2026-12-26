@@ -49,6 +49,8 @@ export function previewCapacity(memoryGb:number,sites:TerrainSites,mesh:Ground,s
 }
 export interface Placement extends GroundPoint {
   layer?:DesignLayer;
+  /** Hidden by the current road or land boundary. Keep the site number for undo and clearings. */
+  hidden?:boolean;
   /** Explicit object identity, even when two models stand at the same point. */
   ref?:string;
   key:string;

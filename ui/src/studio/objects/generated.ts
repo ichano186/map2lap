@@ -126,7 +126,7 @@ export function clearOf(items: Placement[], sites: readonly Site[], {objects, cl
     else if (former) former.match = site;
   }
   for (const {match, ambiguous} of moved.values()) if (match && !ambiguous) omit(match);
-  return gone.size ? items.filter((_, i) => !gone.has(i)) : items;
+  return gone.size || items.some(p=>p.hidden) ? items.filter((p, i) => !p.hidden && !gone.has(i)) : items;
 }
 
 export {LANDSCAPE};

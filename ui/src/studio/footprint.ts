@@ -21,5 +21,6 @@ export function footprint(points:GroundPoint[],width:number) {
     return {x:(a.d*b.z-b.d*a.z)/det,z:(a.x*b.d-b.x*a.d)/det};
   });
   const bounds={x0:-planes[sides/2].d,z0:-planes[sides*3/4].d,x1:planes[0].d,z1:planes[sides/4].d};
-  return {corners,bounds,inside:(x:number,z:number)=>planes.every(p=>p.x*x+p.z*z<p.d-1)};
+  return {corners,bounds,planes,inside:(x:number,z:number,margin=1)=>planes.every(p=>p.x*x+p.z*z<=p.d-margin)};
 }
+export type Footprint=ReturnType<typeof footprint>;

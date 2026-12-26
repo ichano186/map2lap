@@ -201,12 +201,12 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   const verges=previous!==cached && !land ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
   const details=sideStreets(kit,pictures?.details,settings,!!design);
-  if (details?.length && verges) verges.push({name:"Pavement detail",parts:pavementDetails(details,change),collision:false,paintable:true});
+  if (details?.length && verges) verges.push({name:"Pavement detail",parts:pavementDetails(details,change,sites!.limit),collision:false,paintable:true});
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
   const placed=placedDesign(sites!,design);
   await attachScene(kit,resources?.scenery);
-  const items=initialScenery(kit,resources?.scenery,design,placed ? cached.preview({...placed,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : [],change);
+  const items=initialScenery(kit,resources?.scenery,design,placed ? cached.preview({...placed,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : [],change,sites);
   if (shells) fixedLights=reflectionLights(shells,course);
   if (planted?.items!==items) {
     const all=sitesOf(items);

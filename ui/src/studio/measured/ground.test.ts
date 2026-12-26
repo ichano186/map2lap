@@ -66,6 +66,34 @@ test("ground edits lift tilted objects and side street markings by the same amou
   expect(after.h).toEqual(Float32Array.of(13.02,13.02,13.02));
   expect(get(false)).toEqual(before);
 });
+test("narrow terrain hides only the objects outside it, trims street detail with its UVs and grows back intact",async()=>{
+  const ground="7".repeat(64),scenery="8".repeat(64),kit:Kit={models:{},sheets:{}};
+  const part={position:Float32Array.of(3,10,20,3,10,24,7,10,20),
+    normal:Float32Array.of(0,1,0,0,1,0,0,1,0),indices:Uint32Array.of(0,1,2),
+    uv:Float32Array.of(0,0,0,1,1,0),material:{name:"Mark"}};
+  const picture=packPictures({tiles:[{material:1,uv:[1,1,0,0]}],sheets:{[groundImage(1)]:new Blob(["map"])},patches:{},details:[part]});
+  const objects=packScene({models:[{name:"House",layer:"buildings",building:true,parts:[part]}],
+    sheets:{},keys:Uint32Array.of(0,0),poses:Float32Array.of(3,10,25,0,1,0,0,1,5,10,19,0,1,0,0,1)});
+  await attachPictures(kit,ground,async()=>picture);
+  await attachScene(kit,scenery,async()=>decodeScenery(scenery,objects));
+  const plan={...drawing(0,[patch(18)]),looks:{gate:"none" as const},resources:{ground,scenery}};
+  const cut={...plan,terrain:{...BUILT_TERRAIN,width:20,widthEdited:true as const}};
+  for (const kind of ["ac","glb"] as const) {
+    const show=(p:Layout)=>{
+      const {meshes}=trackScene(p,kit,8,kind);
+      return {poses:meshes.find(m=>m.name==="House")?.matrices,detail:meshes.find(m=>m.name==="Pavement detail")?.parts[0]};
+    };
+    const all=show(plan),narrow=show(cut);
+    expect(all.poses).toHaveLength(32);
+    expect(narrow.poses).toHaveLength(16);
+    expect(narrow.poses?.[14]).toBe(19);
+    const {position,indices,uv}=narrow.detail!;
+    expect(indices).toHaveLength(6);
+    expect(Math.max(...Array.from(indices,i=>position[3*i+2]))).toBe(22);
+    expect(Math.max(...Array.from(indices,i=>uv[2*i+1]))).toBe(.5);
+    expect(show(plan)).toEqual(all);
+  }
+});
 test("the cut preserves tile runs, pictures and each wheel surface through a brush edit and export",async()=>{
   const tiles=[patch(9),patch(30,1)];
   const initial=drawing(0,tiles),ground="e".repeat(64),kit:Kit={models:{},sheets:{}};
