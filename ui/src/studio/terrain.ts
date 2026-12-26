@@ -25,6 +25,7 @@ import {dressOf} from "./dress";
 import {markets,vergePlan,walled} from "./vergePlan";
 import {vergeMeshes} from "./verges";
 import {areaField,type Area} from "./brush/area";
+import {LAYERS} from "./brush/layers";
 import {liftPaint} from "./paintedGround";
 import {coastPaving,forestZones,paving,regionalPaving} from "./streetPaving";
 import {beach,harbour,water} from "./harbour";
@@ -419,6 +420,16 @@ function blended(steep:Float32Array,before:ShapedLand,after:ShapedLand) {
   return weights;
 }
 
+/** Metres behind a road or level strip that drain away at 2.5%. */
+const DRAIN=2;
+/** Blend the bank into the surrounding landscape. Manual terrain can extend
+ * the transition on a steep climb. Pure. */
+function bankHeight(edge:number,natural:number,bank:number,blend:number,extend=false) {
+  const low=edge-Math.min(DRAIN,bank)*.025;
+  const reach=extend ? Math.max(blend,Math.abs(natural-low)*1.25) : blend;
+  return low+(natural-low)*smooth(clamp((bank-DRAIN)/reach,0,1));
+}
+
 /** Smoothly cut down or fill up from the undisturbed landscape to each banked shoulder. Pure. */
 export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:TerrainSkin) {
   if (settings.form==="space") {
@@ -438,16 +449,21 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   for (let i=0;i<distances.length;i++) {
     const x=coords[i*2], z=coords[i*2+1], d=distances[i];
     let h=footing && i>=outerStart && d>=0 && d<settings.blend+2 ? footing(x,z,true).h : edgeHeight[i];
-    if (sites.measured && d>0) {
-      // The base already reaches the road. Only added relief fades out beside the pavement.
-      if (!("enabled" in settings) && settings.form!=="flat") h+=reliefAt(x,z,settings)*smooth(clamp(((banks?.[i] ?? d)-2)/settings.blend,0,1));
-    } else if (d>0) {
-      const natural=height(x,z,d,i);
-      // The first two metres slope gently away, then grade the bank into the surrounding hills.
-      const bank=banks ? banks[i] : d;
-      h-=Math.min(2,bank)*.025;
-      const reach=sites.grid ? settings.blend : Math.max(settings.blend,Math.abs(natural-h)*1.25);
-      h+=(natural-h)*smooth(clamp((bank-2)/reach,0,1));
+    if (d>0) {
+      const bank=banks?.[i] ?? d;
+      if (!sites.measured) {
+        h=bankHeight(h,height(x,z,d,i),bank,settings.blend,!sites.grid);
+      } else {
+        // A survey already meets the road. Only a closer level strip starts a new bank.
+        if (bank<d && bank<settings.blend+DRAIN) {
+          const slope=bankHeight(sites.outside(x,z,true).h,h,bank,settings.blend);
+          // Keep the drain behind even the narrowest strip. At its ends, fade back
+          // to the survey where the unpainted road becomes nearer than the strip.
+          const drain=clamp(d-LAYERS.runoff.width[0],0,DRAIN);
+          h=slope+(h-slope)*smooth(Math.max(0,bank-drain)/(d-drain));
+        }
+        if (!("enabled" in settings) && settings.form!=="flat") h+=reliefAt(x,z,settings)*smooth(clamp((bank-DRAIN)/settings.blend,0,1));
+      }
     }
     positions[3*i]=x;
     positions[3*i+1]=landform[i]=h;

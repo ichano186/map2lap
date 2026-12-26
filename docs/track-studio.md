@@ -375,8 +375,9 @@ stroke covers an earlier one.
   On measured ground, `measured/outlines.ts` splits only the faces crossed by an outline. A new point lies on the original plane
   and each unpainted fragment keeps its source tile, picture and tyre surface. Both sides share their vertices, so there is no gap.
   Preview and export use the same meshes.
-- **Height** belongs to each stroke. Road level puts the ground level with the nearest road edge and begins the slope behind it. Follow terrain (`drape`) leaves the heights
-  of the land as they are.
+- **Height** belongs to each stroke. Road level brings the strip to the height of the nearest road edge, including its banking. The bank
+  starts at the outer edge of the strip. On measured ground it blends back into the stored surface without changing the height map or
+  erasing brush edits. Follow terrain (`drape`) leaves the underlying heights in place.
 - The strips of a design end where painted ground lies beside the road, and scenery stays off it. Only the feet of a gate may stand there. Rails go around it:
   they stand behind its far side, up to 60 m away, and lead there at 45 degrees. Where the paint reaches another stretch of road they leave a gap.
 - **Erase** also ends the strip that a design or an older section lays beside the road (`clearedAreas`). The strip goes in its whole width wherever the
