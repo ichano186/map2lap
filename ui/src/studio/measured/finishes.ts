@@ -1,0 +1,54 @@
+import type {Paving} from "../streetPaving";
+import type {RoadFaces} from "./roadMesh";
+
+/** Match the finish at each facet's station without assuming a fixed number of
+ * triangles per row. Group by finish once for both the preview and the exporter. Pure. */
+export function roadFinishes({stations:s,indices:t,grip:g}:Pick<RoadFaces,"stations"|"indices"|"grip">,runs:Paving[]) {
+  const keys=new Uint32Array(g.length),counts=new Map<number,number>();
+  for (let i=0;i<t.length;i+=3) {
+    const at=(s[t[i]]+s[t[i+1]]+s[t[i+2]])/3;
+    let a=0,b=runs.length;
+    while (b>a+1) {
+      const m=(a+b)>>1;
+      if (runs[m].at<=at) a=m; else b=m;
+    }
+    const key=runs[a]?.finish ?? 0;
+    keys[i/3]=key;
+    counts.set(key,(counts.get(key) ?? 0)+3);
+  }
+  const next=new Map<number,number>();
+  let at=0;
+  const groups=[...counts].sort((a,b)=>a[0]-b[0]).map(([finish,count])=>{
+    const start=at;
+    next.set(finish,start); at+=count;
+    return {start,count,finish};
+  });
+  const indices=new Uint32Array(t.length),grip=new Uint8Array(g.length);
+  for (let i=0;i<t.length;i+=3) {
+    const key=keys[i/3],j=next.get(key)!;
+    indices[j]=t[i]; indices[j+1]=t[i+1]; indices[j+2]=t[i+2];
+    grip[j/3]=g[i/3]; next.set(key,j+3);
+  }
+  return {indices,grip,groups};
+}
+
+/** Direction of increasing U on the actual triangle for a normal-mapped road scan. Pure. */
+export function tangents({position:p,indices:t,uv}:Pick<RoadFaces,"position"|"indices"|"uv">) {
+  const out=new Float32Array(p.length/3*4);
+  for (let i=0;i<t.length;i+=3) {
+    const a=t[i],b=t[i+1],c=t[i+2];
+    const u=uv[2*b]-uv[2*a],v=uv[2*b+1]-uv[2*a+1],s=uv[2*c]-uv[2*a],w=uv[2*c+1]-uv[2*a+1];
+    const sign=Math.sign(u*w-v*s);
+    for (let j=0;j<3;j++) {
+      const delta=sign*((p[3*b+j]-p[3*a+j])*w-(p[3*c+j]-p[3*a+j])*v);
+      out[4*a+j]+=delta; out[4*b+j]+=delta; out[4*c+j]+=delta;
+    }
+  }
+  for (let i=0;i<out.length;i+=4) {
+    const length=Math.hypot(out[i],out[i+1],out[i+2]);
+    if (length) { out[i]/=length; out[i+1]/=length; out[i+2]/=length; }
+    else out[i]=1;
+    out[i+3]=1;
+  }
+  return out;
+}

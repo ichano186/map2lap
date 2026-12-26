@@ -5,7 +5,7 @@ import {acMap, routeText} from "./acMap";
 import {archive} from "./archive";
 import {backdrop,worldFiles,type Effects} from "./environment";
 import {kn5} from "./kn5";
-import {physicalGround} from "./grip";
+import {drivingMeshes} from "./grip";
 import type {Team} from "../team";
 import {lanesOf} from "../lanes";
 import {traffic} from "../traffic";
@@ -139,7 +139,7 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   const {plan,meshes,closed,surface}=scene;
   const grid=markers(scene), {nodes,slots}=grid;
   const {add,finish}=archive(name,undefined,team);
-  const main:Mesh[]=[{name:"1ROAD_studio",parts:meshes[0].parts},...physicalGround(meshes[1])];
+  const main=drivingMeshes(meshes[0],meshes[1]);
   main.push(markings(scene,grid));
   const sky=backdrop(scene);
   if (sky) main.push(sky);

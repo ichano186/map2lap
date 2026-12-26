@@ -3,7 +3,7 @@ import {type HeightTile} from "../measured/map";
 import {heightTriangles} from "../measured/triangles";
 import type {Mesh} from "../model";
 import {kn5Track} from "./kn5";
-import {physicalGround} from "./grip";
+import {drivingMeshes,physicalGround} from "./grip";
 
 const survey:HeightTile={x:-2,z:0,step:2,across:1,down:1,
   values:Float32Array.of(10,11,12,13),faces:Uint8Array.of(3|(1<<4)|(2<<6)),
@@ -13,6 +13,17 @@ const {position,indices,grip}=heightTriangles(survey);
 const part={position,indices,grip,normal:new Float32Array(position.length),uv:new Float32Array(position.length/3*2),
   material:{name:"Snow",texture:"snow"}};
 const ground:Mesh={name:"Terrain",parts:[part]};
+
+test("road and terrain keep each wheel contact exactly once under regular Studio mesh names",()=>{
+  const meshes=drivingMeshes({name:"Road",parts:[part]},ground);
+  const kn5=kn5Track(meshes,new Map([["snow",new Uint8Array([0])]]));
+  expect(kn5.meshes.map(m=>[m.name,m.indices.length]).sort()).toEqual([
+    ["1GRASS_studio_0",3],["1GRASS_studio_1",3],["1GRAVEL_ground_studio_0",3],["1GRAVEL_ground_studio_1",3],
+    ["1ROAD_ground_studio_0",6],["1ROAD_studio_0",6]]);
+  const normal=drivingMeshes({name:"Road",parts:[{...part,grip:undefined}]},ground);
+  expect(normal[0].name).toBe("1ROAD_studio");
+  expect(normal[0].parts[0].indices.length).toBe(part.indices.length);
+});
 test("physical meshes preserve both wheel surfaces in a cell and the surface of an extra triangle",()=>{
   const meshes=physicalGround(ground);
   const kn5=kn5Track(meshes,new Map([["snow",new Uint8Array([0])]]));

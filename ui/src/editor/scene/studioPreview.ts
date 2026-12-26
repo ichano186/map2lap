@@ -19,6 +19,7 @@ import type {HeightMap} from "../../studio/measured/map";
 import type {FastDesign} from "../../studio/fastDesign";
 import {pictureClock,studioPace} from "./studioPace";
 import {studioTerrain} from "./studioTerrain";
+import {bindSurface,courseFaces,courseGuide} from "./studioSurface";
 import type {GroundHit} from "./navigation";
 import {studioCamera} from "./studioCamera";
 import {studioImport} from "./studioImport";
@@ -123,8 +124,18 @@ function paintCourse(geometry:THREE.BufferGeometry, surface:Drawing, selected:nu
   const columns=STRIPS+1;
   let row=0;
   const stations:Float32Array=geometry.userData.stations, alert=new THREE.Color(0xf36067);
+  const measured=courseFaces(geometry);
   surface.parts.forEach(({warnings},i)=>{
     const ordinary=new THREE.Color(selected===i ? 0x38cabb : 0x65727a);
+    if (measured) {
+      // Vertices arrive in facet order. Adjacent ones need not be consecutive along the road.
+      for (;row<measured.ends[i];row++) {
+        const s=measured.stations[row];
+        const tint=warnings?.some(w=>s>=w.from && s<=w.to) ? alert : heightTint ? heightTint(position.getY(row)) : ordinary;
+        colour.setXYZ(row,tint.r,tint.g,tint.b);
+      }
+      return;
+    }
     let k=0;
     for (;row<ends[i];row++) {
       const first=row*columns;
@@ -139,10 +150,20 @@ function paintCourse(geometry:THREE.BufferGeometry, surface:Drawing, selected:nu
 
 /** Plan metres become XZ. Adjacent sections duplicate the seam so selection has a clean end. Pure. */
 export function courseGeometry(surface:Drawing, selected:number, paint?:HeightPaint) {
-  const {position,normal,uv,indices,ends,stations,split}=roadMesh(surface,EXTRA_PREVIEW_ROWS);
+  const deck=roadMesh(surface,EXTRA_PREVIEW_ROWS);
+  const {position,normal,uv,indices,ends,stations,split}=deck;
   const geometry=new THREE.BufferGeometry();
   geometry.userData.ends=ends;
   geometry.userData.stations=stations;
+  geometry.userData.lap=isLap(surface.plan);
+  geometry.userData.gone=surface.parts.map(({gap})=>!!gap);
+  if (deck.facets) {
+    geometry.userData.split=split;
+    bindSurface(geometry,deck,deck.facets);
+    paintCourse(geometry,surface,selected,paint);
+    geometry.computeBoundingBox();
+    return geometry;
+  }
   geometry.setAttribute("position",new THREE.BufferAttribute(position,3));
   geometry.setAttribute("color",new THREE.BufferAttribute(new Uint8Array(position.length),3,true));
   geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
@@ -160,8 +181,6 @@ export function courseGeometry(surface:Drawing, selected:number, paint?:HeightPa
     geometry.setAttribute("uv2",new THREE.BufferAttribute(lanes,2));
     geometry.userData.split=split;
   }
-  geometry.userData.lap=isLap(surface.plan);
-  geometry.userData.gone=surface.parts.map(({gap})=>!!gap);
   // The paving of a design counts faces by their row. Collapse those of a gap instead of taking them out.
   let first=0;
   surface.parts.forEach(({gap},i)=>{
@@ -178,11 +197,10 @@ export function courseGeometry(surface:Drawing, selected:number, paint?:HeightPa
 
 /** The lines between the lanes of the plain road, whose own picture has only the one of two lanes. Pure. */
 function laneLines(course:THREE.BufferGeometry) {
-  const {stations,ends,lap,gone,split}=course.userData as {stations:Float32Array;ends:number[];lap:boolean;gone:boolean[];split?:Float32Array};
+  const {lap,gone,split}=course.userData;
   const geometry=new THREE.BufferGeometry();
   if (!split) return geometry;
-  const array=(name:string)=>course.getAttribute(name).array as Float32Array;
-  const [strip]=lineStrips({position:array("position"),normal:array("normal"),stations,ends,split},{edge:"none",centre:"dashed",edgeColour:"white",centreColour:"white"},lap,gone);
+  const [strip]=lineStrips(courseGuide(course),{edge:"none",centre:"dashed",edgeColour:"white",centreColour:"white"},lap,gone);
   if (strip) geometry.setAttribute("position",new THREE.BufferAttribute(strip.position,3)).setIndex(new THREE.BufferAttribute(strip.indices,1));
   return geometry;
 }

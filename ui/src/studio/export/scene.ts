@@ -6,6 +6,7 @@ import {scanned,type RoadTile} from "../terrainSkin";
 import {isLap, trace, type Layout} from "../layout";
 import {measuredTerrain,terrainFor} from "../landscape";
 import {roadMesh, STRIPS} from "../pavement";
+import {roadFinishes,tangents} from "../measured/finishes";
 import {profile} from "../profile";
 import type {RoadGuide} from "../road";
 import {courseSurface} from "../courseSurface";
@@ -45,6 +46,15 @@ function roadTangents(p:Float32Array) {
 function streetParts(deck:ReturnType<typeof roadMesh>,tile?:RoadTile,runs?:Paving[]):Part[] {
   const asphalt:Paint={...tile ? scanned(tile) : {texture:"road"},name:"Asphalt",wet:tile?.wet,
     emissive:tile?.emissive ? [1.15,1.15,1.3] : undefined};
+  if (deck.facets) {
+    const {position,normal,uv,indices,grip}=deck.facets;
+    const base={position,normal,uv,tangent:tile?.normal ? tangents(deck.facets) : undefined};
+    if (!runs || runs.length===1 || !tile?.variants) return [{...base,indices,grip,material:asphalt}];
+    const paints=[asphalt,...tile.variants.map(({texture,normal,name=texture})=>({name,texture,normalMap:normal,wet:tile.wet}))];
+    const sorted=roadFinishes(deck.facets,runs);
+    return sorted.groups.map(({start,count,finish})=>({...base,indices:sorted.indices.subarray(start,start+count),
+      grip:sorted.grip.subarray(start/3,(start+count)/3),material:paints[finish]}));
+  }
   const tangent=tile?.normal ? roadTangents(deck.position) : undefined;
   if (!runs || runs.length===1 || !tile?.variants) return [{...deck,material:asphalt,tangent}];
   const paints=[asphalt,...tile.variants.map(({texture,normal,name=texture})=>({name,texture,normalMap:normal,wet:tile.wet}))];

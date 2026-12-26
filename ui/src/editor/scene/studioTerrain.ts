@@ -11,7 +11,8 @@ import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {partGeometry,roadFinish} from "./studioMaterials";
 import {linesOf,lineStrips,type RoadLook} from "../../studio/roadLook";
 import type {MostLanes} from "../../studio/layout";
-import {roadGroups,type Paving} from "../../studio/streetPaving";
+import type {Paving} from "../../studio/streetPaving";
+import {courseFinishes,courseGuide} from "./studioSurface";
 import type {RoadGuide} from "../../studio/road";
 import type {RoadTile} from "../../studio/terrainSkin";
 import type {Floor,Surroundings} from "../../studio/import/surroundings";
@@ -254,9 +255,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     for (const mesh of lines.children) (mesh as THREE.Mesh).geometry.dispose();
     lines.clear();
     if (!own) return;
-    const {stations,ends,lap,gone,split}=geometry.userData as {stations:Float32Array;ends:number[];lap:boolean;gone:boolean[];split?:Float32Array};
-    const array=(name:string)=>geometry.getAttribute(name).array as Float32Array;
-    for (const part of lineStrips({position:array("position"),normal:array("normal"),stations,ends,split},style,lap,gone)) {
+    const {lap,gone}=geometry.userData;
+    for (const part of lineStrips(courseGuide(geometry),style,lap,gone)) {
       const {name,colour}=part.material;
       if (!whites.has(name)) whites.set(name,new THREE.MeshLambertMaterial({color:new THREE.Color().fromArray(colour!),side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}));
       lines.add(new THREE.Mesh(partGeometry(part),whites.get(name)));
@@ -666,7 +666,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       draw(geometry);
       if (meta.streets!==streets) {
         geometry.clearGroups();
-        if (streets && meta.stations) for (const {start,count,finish} of roadGroups(meta.stations,meta.ends,streets)) {
+        if (streets && meta.stations) for (const {start,count,finish} of courseFinishes(geometry,streets)) {
           geometry.addGroup(start,count,finish);
         }
         meta.streets=streets;
