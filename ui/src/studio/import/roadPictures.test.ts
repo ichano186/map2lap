@@ -4,11 +4,22 @@ import {packResource,unpackResource} from "../files/resources";
 import {groundImage} from "../ground/pictures";
 import {attachRoad} from "../measured/roadPictures";
 import type {Kit} from "../model";
-import {DEFAULT_LINES,roadTile} from "../roadLook";
+import {DEFAULT_LINES,roadTile,visibleLines} from "../roadLook";
 import type {TrackSource} from "./files";
 import type {Kn5,Kn5Material} from "./kn5Read";
 import {roadPictures} from "./roadPictures";
 const design={...DEFAULT_DESIGN,world:"alpine" as const};
+
+test("the current line controls apply before another terrain job, including after Undo",()=>{
+  const tile={texture:"street",metres:12,pictures:[{name:"Paint"}]};
+  expect(visibleLines(tile,undefined)).toBeUndefined();
+  const lines={...DEFAULT_LINES,centre:"double" as const};
+  expect(visibleLines(tile,{lines})).toEqual(lines);
+  expect(visibleLines({...tile,lines},undefined)).toBeUndefined();
+  expect(visibleLines(tile,undefined,{plain:false,left:1,wide:3})).toEqual(DEFAULT_LINES);
+  expect(visibleLines({texture:"asphalt",metres:12,lines:DEFAULT_LINES},{lines})).toEqual(lines);
+  expect(visibleLines({texture:"design",metres:12,span:[1,2],lines:DEFAULT_LINES},{lines})).toEqual(DEFAULT_LINES);
+});
 
 function sourceOf() {
   const source:TrackSource={name:"drawing",files:new Map([["drawing.kn5",new Blob(["originalDDS-image"])]]),objects:{},handedOn:new Set()};

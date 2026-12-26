@@ -11,10 +11,11 @@ import type {Resources} from "../../studio/files/resources";
 import {photoMaterials,refinedGroups} from "./studioPhotos";
 import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {partGeometry,roadFinish} from "./studioMaterials";
-import {linesOf,lineStrips,type RoadLook} from "../../studio/roadLook";
+import {lineStrips,visibleLines,type RoadLook} from "../../studio/roadLook";
 import type {MostLanes} from "../../studio/layout";
 import type {Paving} from "../../studio/streetPaving";
-import {courseFinishes,courseGuide} from "./studioSurface";
+import {courseFaces,courseFinishes,courseGuide} from "./studioSurface";
+import {streetDetails} from "../../studio/measured/roadParts";
 import type {RoadGuide} from "../../studio/road";
 import type {RoadTile} from "../../studio/terrainSkin";
 import type {Floor,Surroundings} from "../../studio/import/surroundings";
@@ -252,15 +253,16 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   let drawnLines:{geometry:THREE.BufferGeometry|null;look:string}={geometry:null,look:""}, tile:RoadTile|undefined;
   /** Bring the lines to the drawn road. */
   function draw(geometry:THREE.BufferGeometry) {
-    const look=(waiting ?? last)?.paving,own=!!tile?.lines && !!geometry.userData.stations;
-    // The lines of the author follow at once. Those of a design come with its picture.
-    const style=tile?.span && tile.lines || linesOf(look),key=own ? JSON.stringify(style) : "";
+    const request=waiting ?? last,style=visibleLines(tile,request?.paving,request?.lanes);
+    const key=(tile?.pictures ? "picture" : "")+(style ? JSON.stringify(style) : "");
     if (drawnLines.geometry===geometry && drawnLines.look===key) return;
     drawnLines={geometry,look:key};
     for (const mesh of lines.children) (mesh as THREE.Mesh).geometry.dispose();
     lines.clear();
-    if (!own) return;
     const {lap,gone}=geometry.userData;
+    for (const part of streetDetails(courseFaces(geometry),tile && {...tile,lines:style},gone))
+      lines.add(new THREE.Mesh(partGeometry(part),scenery.paints.finish(part.material)));
+    if (!style || !geometry.userData.stations) return;
     for (const part of lineStrips(courseGuide(geometry),style,lap,gone)) {
       const {name,colour}=part.material;
       if (!whites.has(name)) whites.set(name,new THREE.MeshLambertMaterial({color:new THREE.Color().fromArray(colour!),side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4}));
@@ -455,12 +457,17 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     roadFinish(road,scans,data.road);
     tile=data.road;
     streets=data.road?.variants ? data.streets : undefined;
-    const variants=streets ? data.road!.variants! : [];
-    while (finishes.length>1+variants.length) finishes.pop()!.dispose();
+    const variants=data.road?.pictures?.map(p=>({texture:p.texture ?? "",metres:1,normal:p.normalMap})) ??
+      (streets ? data.road!.variants! : []);
+    while (finishes.length>1+variants.length) {
+      const old=finishes.pop()!;
+      roadFinish(old,new Map());
+      old.dispose();
+    }
     variants.forEach((tile,i)=>{
       const material=finishes[i+1] ??= new THREE.MeshPhongMaterial({side:THREE.DoubleSide,polygonOffset:true,polygonOffsetUnits:1});
       glows.bind(material);
-      roadFinish(material,scans,{...tile,span:data.road?.span,wet:data.road?.wet});
+      roadFinish(material,scans,{...tile,span:data.road?.span,wet:data.road?.wet},!!data.road?.pictures);
     });
     lane.visible=!!data.lane;
     lane.geometry.dispose();
@@ -676,15 +683,17 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     road(geometry:THREE.BufferGeometry) {
       const meta=geometry.userData;
       draw(geometry);
-      if (meta.streets!==streets) {
+      const pictures=tile?.pictures && courseFaces(geometry)?.picture ? tile.pictures : undefined;
+      if (meta.streets!==streets || meta.pictured!==!!pictures) {
         geometry.clearGroups();
-        if (streets && meta.stations) for (const {start,count,finish} of courseFinishes(geometry,streets)) {
+        if ((streets || pictures) && meta.stations) for (const {start,count,finish} of courseFinishes(geometry,streets ?? [],pictures)) {
           geometry.addGroup(start,count,finish);
         }
         meta.streets=streets;
+        meta.pictured=!!pictures;
       }
       canvas.dataset.paving=String(new Set(geometry.groups.map(g=>g.materialIndex)).size || 1);
-      return streets ? finishes : road.map ? road : null;
+      return streets || pictures ? finishes : road.map ? road : null;
     },
     /** Place and colour of each lamp that the design shows. */
     get lamps() { return shining; },

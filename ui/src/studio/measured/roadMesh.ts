@@ -12,6 +12,35 @@ interface Grid {
 }
 interface Run {section:number; first:number; last:number; profile?:{from:number; data:RoadFacets; current:(q:number)=>number}}
 
+/** Reposition the painted geometry with its band. It has no grip, so it remains
+ * outside the arrays used for both wheel contact and terrain boundaries. Pure. */
+function drawings(surface:Ribbon,runs:Run[]) {
+  let size=0,count=0;
+  for (const {profile} of runs) if (profile?.data.paint) {
+    size+=profile.data.paint.vertices.length/3;
+    count+=profile.data.paint.indices.length;
+  }
+  if (!count) return;
+  const position=new Float32Array(3*size),uv=new Float32Array(2*size),indices=new Uint32Array(count);
+  const materials=new Uint16Array(count/3),ends=new Array<number>(surface.parts.length).fill(0);
+  let vertex=0,face=0;
+  for (const {section,profile} of runs) {
+    if (!profile?.data.paint) continue;
+    const {vertices:v,indices:t,picture}=profile.data.paint,rows=surface.parts[section].rows;
+    uv.set(picture!.uv,vertex*2);
+    materials.set(picture!.materials,face/3);
+    for (const i of t) indices[face++]=i+vertex;
+    for (let k=0;k<v.length;k+=3) {
+      const q=profile.current(profile.from+v[k]),p=roadPoint(rows,q,v[k+1],v[k+2]);
+      position[3*vertex]=p.x; position[3*vertex+1]=p.h; position[3*vertex+2]=p.z;
+      vertex++;
+    }
+    ends[section]=vertex;
+  }
+  for (let i=1;i<ends.length;i++) if (!ends[i]) ends[i]=ends[i-1];
+  return {position,normal:normals(position,indices),uv,indices,materials,ends};
+}
+
 /** Unmeasured stretches are regular strips. At a join retain both copies of the shared row. Pure. */
 function runsOf(surface:Ribbon,grid:Grid) {
   const runs:Run[]=[];
@@ -104,12 +133,18 @@ export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,a
   const position=new Float32Array(3*size),uv=new Float32Array(2*size),indices=new Uint32Array(count);
   const stations=new Float32Array(size),metres=new Float32Array(size),lanes=grid.split && new Float32Array(size);
   const widths=new Float32Array(size),laneWidths=grid.split && new Float32Array(size);
+  const picture=runs.some(r=>r.profile?.data.picture) ?
+    {uv:new Float32Array(2*size),materials:new Uint16Array(count/3),paint:drawings(surface,runs)} : undefined;
   const grip=new Uint8Array(count/3),ends=new Array<number>(surface.parts.length).fill(0);
   let vertex=0,face=0;
   for (const run of runs) {
     const {section,profile,first,last}=run,offset=vertex,from=face;
     if (profile) {
       const {vertices:v,indices:t,grip:g}=profile.data,rows=surface.parts[section].rows,part=surface.road.sections[section];
+      if (profile.data.picture) {
+        picture!.uv.set(profile.data.picture.uv,vertex*2);
+        picture!.materials.set(profile.data.picture.materials,face/3);
+      }
       for (let k=0;k<v.length;k+=3) {
         const q=profile.current(profile.from+v[k]),r=Math.min(rows.length-2,Math.floor(q)),u=q-r;
         const a=rows[r],b=rows[r+1],s=a.s+u*(b.s-a.s),f=v[k+1];
@@ -127,12 +162,14 @@ export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,a
         vertex++;
       }
       grip.set(g,face/3);
+      if (picture && !profile.data.picture) picture.uv.set(uv.subarray(offset*2,vertex*2),offset*2);
       for (const i of t) indices[face++]=i+offset;
       contacts(grid,columns,run,position,indices,stations,from,face);
     } else {
       const start=first*columns,end=(last+1)*columns;
       position.set(grid.position.subarray(start*3,end*3),vertex*3);
       uv.set(grid.uv.subarray(start*2,end*2),vertex*2);
+      picture?.uv.set(grid.uv.subarray(start*2,end*2),vertex*2);
       for (let i=first;i<=last;i++) {
         const a=i*columns*3,b=a+strips*3,p=grid.position;
         const width=Math.hypot(p[a]-p[b],p[a+2]-p[b+2]);
@@ -153,7 +190,7 @@ export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,a
     ends[section]=vertex;
   }
   for (let i=1;i<ends.length;i++) if (!ends[i]) ends[i]=ends[i-1];
-  return {position,normal:normals(position,indices),uv,indices,grip,ends,stations,metres,lanes,widths,laneWidths};
+  return {position,normal:normals(position,indices),uv,indices,grip,ends,stations,metres,lanes,widths,laneWidths,picture};
 }
 
 export type RoadFaces=NonNullable<ReturnType<typeof roadFaces>>;

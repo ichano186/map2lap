@@ -42,6 +42,15 @@ function designRoad(tile:RoadTile,{left,wide,plain}:MostLanes):RoadTile {
   return counts ? {...rest,texture:counts[wide] ?? tile.texture,span:[left,wide]} : bare ? {...rest,...bare,span:[1,2]} : tile;
 }
 
+const pictureLines=(look:RoadLook|undefined,lanes:MostLanes)=>look?.lines ?? (lanes.plain ? undefined : DEFAULT_LINES);
+
+/** Selecting or undoing just the markings does not rebuild the terrain. Use the
+ * current setting with the last finished paving, retaining a design's baked lines. Pure. */
+export function visibleLines(tile?:RoadTile,look?:RoadLook,lanes=PLAIN_LANES) {
+  if (tile?.pictures) return pictureLines(look,lanes);
+  return tile?.span ? tile.lines : tile?.lines && linesOf(look);
+}
+
 /** The scan of the road. A design still decides whether it is wet and what its pit lane looks like. Pure. */
 export function roadTile(kit:Pick<Kit,"surfaces"|"roads">,design:FastDesign|undefined,look:RoadLook|undefined,lanes=PLAIN_LANES):RoadTile|undefined {
   const {surfaces,roads}=kit;
@@ -49,7 +58,7 @@ export function roadTile(kit:Pick<Kit,"surfaces"|"roads">,design:FastDesign|unde
   if (!ownRoad(design,look)) return theirs && designRoad(theirs,lanes);
   const pave=look?.surface ?? "asphalt",tile=surfaces?.[pave];
   const pictures=streetPictures(kit,design,look);
-  if (pictures) return {...tile ?? {texture:"road",metres:12},pictures,lines:look?.lines ?? (lanes.plain ? undefined : DEFAULT_LINES)};
+  if (pictures) return {...tile ?? {texture:"road",metres:12},pictures,lines:pictureLines(look,lanes)};
   return tile && {...tinted(tile,means[pave],look?.colour),mean:channels(means[pave]),lines:linesOf(look),wet:theirs?.wet,pit:theirs?.pit};
 }
 

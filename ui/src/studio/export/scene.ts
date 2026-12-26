@@ -27,6 +27,7 @@ import {coverPhotos,photoParts} from "../ground/pictures";
 import {landSkin} from "../terrainPalette";
 import {mostLanes} from "../lanes";
 import {lineStrips,roadTile} from "../roadLook";
+import {picturedRoad,streetDetails} from "../measured/roadParts";
 
 export {decodeBytes,type Kit,type Mesh,type Part,type Paint} from "../model";
 export type Textures=Map<string,Uint8Array<ArrayBuffer>>;
@@ -49,6 +50,7 @@ function streetParts(deck:ReturnType<typeof roadMesh>,tile?:RoadTile,runs?:Pavin
   const asphalt:Paint={...tile ? scanned(tile) : {texture:"road"},name:"Asphalt",wet:tile?.wet,
     emissive:tile?.emissive ? [1.15,1.15,1.3] : undefined};
   if (deck.facets) {
+    if (tile?.pictures && deck.facets.picture) return picturedRoad(deck.facets,tile.pictures,asphalt);
     const {position,normal,uv,indices,grip}=deck.facets;
     const base={position,normal,uv,tangent:tile?.normal ? tangents(deck.facets) : undefined};
     if (!runs || runs.length===1 || !tile?.variants) return [{...base,indices,grip,material:asphalt}];
@@ -153,6 +155,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   ];
   // The generated picture of the road, without scans, has its lines in it.
   const lines=tile?.lines ? lineStrips(deck,tile.lines,isLap(plan)) : [];
+  lines.push(...streetDetails(deck.facets,tile));
   if (lines.length) meshes.push({name:"road_lines",parts:lines,collision:false});
   const course=sites.course;
   if (land.hull) meshes.push({name:"Deck hull",parts:[land.hull],collision:false});

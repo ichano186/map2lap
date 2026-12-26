@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import {roadFinishes} from "../../studio/measured/finishes";
+import {byMaterial,roadFinishes} from "../../studio/measured/finishes";
+import type {Paint} from "../../studio/model";
 import type {RoadFaces} from "../../studio/measured/roadMesh";
 import type {roadMesh} from "../../studio/pavement";
 import {roadGroups,type Paving} from "../../studio/streetPaving";
@@ -14,7 +15,9 @@ export function bindSurface(geometry:THREE.BufferGeometry,deck:Deck,faces:RoadFa
   const {position,normal,stations,ends,split}=deck;
   measured.set(geometry,{guide:{position,normal,stations,ends,split,facets:faces},faces});
   const attribute=(name:string,data:Float32Array,size:number)=>geometry.setAttribute(name,new THREE.BufferAttribute(data,size));
-  attribute("position",faces.position,3); attribute("normal",faces.normal,3); attribute("uv",faces.uv,2);
+  attribute("position",faces.position,3); attribute("normal",faces.normal,3);
+  attribute("uv",faces.uv,2);
+  if (faces.picture) attribute("uv3",faces.picture.uv,2);
   geometry.setAttribute("color",new THREE.BufferAttribute(new Uint8Array(faces.position.length),3,true));
   function coordinate(name:string,values:Float32Array) {
     const data=new Float32Array(values.length*2);
@@ -38,10 +41,11 @@ export function courseGuide(geometry:THREE.BufferGeometry):Guide {
 }
 
 /** Apply the material order without changing the saved positions or contacts. */
-export function courseFinishes(geometry:THREE.BufferGeometry,streets:Paving[]) {
+export function courseFinishes(geometry:THREE.BufferGeometry,streets:Paving[],pictures?:Paint[]) {
   const faces=courseFaces(geometry);
-  if (!faces) return roadGroups(geometry.userData.stations,geometry.userData.ends,streets);
-  const {indices,groups}=roadFinishes(faces,streets);
+  if (!faces) return streets.length ? roadGroups(geometry.userData.stations,geometry.userData.ends,streets) : [];
+  const photo=pictures && faces.picture;
+  const {indices,groups}=photo ? byMaterial(faces.indices,faces.grip,photo.materials) : roadFinishes(faces,streets);
   geometry.index!.array.set(indices);
   geometry.index!.needsUpdate=true;
   return groups;

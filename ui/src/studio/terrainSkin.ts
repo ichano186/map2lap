@@ -4,7 +4,7 @@ import {clamp} from "./curves";
 import {isEarth,noise,smooth} from "./landscape";
 import {redwood} from "./songRules.json";
 import type {RoadLines} from "./roadLook";
-import type {Paint} from "./model";
+import type {StreetPaint} from "./measured/roadPictures";
 import type {ShapedLand} from "./terrainCliffs";
 
 /** Another colour for a scan, in display RGB. mean: how bright the scan is on average, so that its light and dark places stay. */
@@ -18,7 +18,7 @@ export interface RoadVariant extends SurfaceTile {name?:string}
  * stretched over the whole road. mean: its colour. lines: what is drawn on it,
  * where the picture has none. span: the picture lies on the lanes, with so many left of the middle and so many in all. bare, counts: other pictures of this road, see designRoad. */
 export interface RoadTile extends SurfaceTile {wet?:boolean; emissive?:boolean; variants?:RoadVariant[]; pit?:string; across?:number; mean?:number[]; lines?:RoadLines; span?:[number,number];
-  pictures?:Paint[];
+  pictures?:StreetPaint[];
   bare?:SurfaceTile & {lines:RoadLines;variants?:RoadVariant[]}; counts?:Record<number,string>}
 export type RoadKit=Partial<Record<SongDesign,RoadTile>>;
 /** layers: the scans of a design. base: the one ground of land without a design, which has no layers and meets the rock of cliff. */

@@ -3,10 +3,11 @@ import {getResource,packResource,unpackResource} from "../files/resources";
 import type {Kit,Paint} from "../model";
 import type {RoadLook} from "../roadLook";
 
-interface Palette {format:"road";version:1;paints:Paint[];sheets:string[]}
+export type StreetPaint=Paint & {marking?:boolean};
+interface Palette {format:"road";version:1;paints:StreetPaint[];sheets:string[]}
 
 /** Paving and line images are immutable, and referenced by every section using them. Pure. */
-export function packRoadPictures(paints:Paint[],sheets:Kit["sheets"]) {
+export function packRoadPictures(paints:StreetPaint[],sheets:Kit["sheets"]) {
   const keys=Object.keys(sheets).sort();
   return packResource<Palette>({format:"road",version:1,paints,sheets:keys},keys.map(k=>sheets[k]));
 }

@@ -1,4 +1,5 @@
 import {expect, test} from "bun:test";
+import * as THREE from "three";
 import {add,blank,patch,trace} from "../../studio/layout";
 import {packRoad} from "../../studio/measured/road";
 import {profile} from "../../studio/profile";
@@ -6,8 +7,12 @@ import {ribbon} from "../../studio/road";
 import {trackScene} from "../../studio/export/scene";
 import {roadMesh} from "../../studio/pavement";
 import {DEFAULT_LINES,lineStrips} from "../../studio/roadLook";
+import {attachRoad,packRoadPictures} from "../../studio/measured/roadPictures";
+import type {Kit} from "../../studio/model";
+import {readRoad} from "../../studio/measured/road";
 import {courseGeometry} from "./studioPreview";
-import {courseGuide} from "./studioSurface";
+import {roadFinish} from "./studioMaterials";
+import {courseFinishes,courseGuide} from "./studioSurface";
 
 const rows=[0,50,100].map(x=>[x,0,10,null,8,0] as const);
 const patchData=packRoad(0,2,{
@@ -18,6 +23,21 @@ const patchData=packRoad(0,2,{
 const plan=patch(add({...blank(),looks:{gate:"none",pit:"none"}},[{x:0,y:0},{x:100,y:0}]),
   0,{curve:{kind:"band",rows,surface:[patchData]}});
 const road=trace(plan),guide=ribbon(plan,road,profile(plan,road));
+
+test("the road and the ground share the unmodified image with independent texture coordinates",()=>{
+  const map=new THREE.Texture(),scans=new Map([["street",map]]),material=new THREE.MeshPhongMaterial();
+  roadFinish(material,scans,{texture:"street",metres:24},true);
+  expect(material.map!.source).toBe(map.source);
+  expect(map.channel).toBe(0);
+  expect(material.map!.channel).toBe(3);
+  expect(material.map!.repeat.y).toBe(1);
+  const before=material.map!;
+  roadFinish(material,scans,{texture:"street",metres:24},true);
+  expect(material.map).toBe(before);
+  roadFinish(material,scans,{texture:"street",metres:24,across:8});
+  expect(material.map!.channel).toBe(1);
+  expect(map.channel).toBe(0);
+});
 
 test("the preview draws and colours the actual measured triangles without a second banked layer",()=>{
   const geometry=courseGeometry({...guide,parts:[{...guide.parts[0],warnings:[{from:40,to:60}]}]},0);
@@ -75,5 +95,46 @@ test("the vertical side of a step has no lane marking of its own",()=>{
     const a=3*t[k],b=3*t[k+1],c=3*t[k+2];
     expect(Math.max(p[a],p[b],p[c])).toBeLessThanOrEqual(50);
     expect((p[b]-p[a])*(p[c+2]-p[a+2])-(p[c]-p[a])*(p[b+2]-p[a+2])).toBeLessThan(0);
+  }
+});
+
+test("the paving, clipped texture UVs and line work move with the road and return after a change of finish",async()=>{
+  const picture={uv:Float32Array.of(.1,.2, .3,.4, .5,.6, .7,.8, .9,1, 1.1,1.2),materials:Uint16Array.of(1,1,2,2)};
+  const data=readRoad(patchData),vertices=data.vertices.slice();
+  for (let k=2;k<vertices.length;k+=3) vertices[k]+=.03;
+  const paint={...data,vertices,picture:{uv:picture.uv,materials:Uint16Array.of(3,3,3,3)}};
+  const sheet=packRoad(0,2,{...data,picture,paint});
+  const mapped=patch(plan,0,{curve:{kind:"band",rows,surface:[sheet]}});
+  const path=trace(mapped),surface=ribbon(mapped,path,profile(mapped,path)),geometry=courseGeometry(surface,-1);
+  const kit:Kit={models:{},sheets:{},surfaces:{asphalt:{texture:"plain",metres:12},dark:{texture:"dark",metres:16}}};
+  const pictures=[{name:"Stone",texture:"street_image_0"},{name:"Slabs",texture:"street_image_1"},
+    {name:"White",texture:"street_image_2",marking:true}];
+  const pack=packRoadPictures(pictures,Object.fromEntries(pictures.map(p=>[p.texture,new Blob(["sheet"])])));
+  await attachRoad(kit,"street",undefined,undefined,async()=>pack);
+  const normalUv=geometry.getAttribute("uv").array.slice();
+  const preview=courseFinishes(geometry,[],pictures);
+  expect(preview.map(g=>g.finish)).toEqual([1,2]);
+  // The elevation view continues to use the ordinary longitudinal coordinates.
+  expect(geometry.getAttribute("uv").array).toEqual(normalUv);
+  expect(geometry.getAttribute("uv3").array).toEqual(picture.uv);
+  courseFinishes(geometry,[{at:0,finish:0}]);
+  expect(geometry.getAttribute("uv").array).toEqual(normalUv);
+  for (const format of ["ac","glb"] as const) {
+    const original=trackScene(mapped,kit,2,format);
+    const street=original.meshes[0].parts,line=original.meshes.find(m=>m.name==="road_lines")!;
+    expect(street.map(p=>p.material.texture)).toEqual(["street_image_0","street_image_1"]);
+    expect(street.map(p=>p.position.length)).toEqual([12,12]);
+    expect(street.map(p=>Array.from(p.grip!))).toEqual([[1,2],[1,0]]);
+    expect(street[0].uv.slice(0,4)).toEqual(picture.uv.slice(0,4));
+    expect(line.collision).toBe(false);
+    expect(line.parts[0].position[1]).toBeCloseTo(10.03,5);
+    expect(line.parts[0].material.texture).toBe("street_image_2");
+    const plain=trackScene({...mapped,paving:{surface:"dark"}},kit,2,format);
+    expect(plain.meshes[0].parts[0].material.texture).toBe("dark");
+    expect(plain.meshes.find(m=>m.name==="road_lines")!.parts[0].material.texture).toBeUndefined();
+    const erased=trackScene({...mapped,paving:{lines:{...DEFAULT_LINES,centre:"none",edge:"none"}}},kit,2,format);
+    expect(erased.meshes.find(m=>m.name==="road_lines")).toBeUndefined();
+    expect(erased.meshes[0].parts[0].material.texture).toBe("street_image_0");
+    expect(trackScene(mapped,kit,2,format).meshes[0]).toEqual(original.meshes[0]);
   }
 });

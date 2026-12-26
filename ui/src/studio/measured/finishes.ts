@@ -4,7 +4,7 @@ import type {RoadFaces} from "./roadMesh";
 /** Match the finish at each facet's station without assuming a fixed number of
  * triangles per row. Group by finish once for both the preview and the exporter. Pure. */
 export function roadFinishes({stations:s,indices:t,grip:g}:Pick<RoadFaces,"stations"|"indices"|"grip">,runs:Paving[]) {
-  const keys=new Uint32Array(g.length),counts=new Map<number,number>();
+  const keys=new Uint32Array(g.length);
   for (let i=0;i<t.length;i+=3) {
     const at=(s[t[i]]+s[t[i+1]]+s[t[i+2]])/3;
     let a=0,b=runs.length;
@@ -12,10 +12,15 @@ export function roadFinishes({stations:s,indices:t,grip:g}:Pick<RoadFaces,"stati
       const m=(a+b)>>1;
       if (runs[m].at<=at) a=m; else b=m;
     }
-    const key=runs[a]?.finish ?? 0;
-    keys[i/3]=key;
-    counts.set(key,(counts.get(key) ?? 0)+3);
+    keys[i/3]=runs[a]?.finish ?? 0;
   }
+  return byMaterial(t,g,keys);
+}
+
+/** Reorder by image while each triangle keeps its own grip. Pure. */
+export function byMaterial(t:Uint32Array,g:Uint8Array,keys:Uint16Array|Uint32Array) {
+  const counts=new Map<number,number>();
+  for (const key of keys) counts.set(key,(counts.get(key) ?? 0)+3);
   const next=new Map<number,number>();
   let at=0;
   const groups=[...counts].sort((a,b)=>a[0]-b[0]).map(([finish,count])=>{
