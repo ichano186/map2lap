@@ -92,6 +92,37 @@ export function shader(paint:Paint) {
   return {name:normalMap ? "ksPerPixelNM" : cutout ? "ksPerPixelAT" : "ksPerPixel",maps,props};
 }
 
+const privateSheet=(key:string)=>key.includes("/") || /^(?:survey_(?:picture|land|detail)|street_(?:image|blocks))_\d+$/.test(key);
+
+function sameBytes(a:Uint8Array,b:Uint8Array) {
+  if (a===b) return true;
+  if (a.length!==b.length) return false;
+  for (let i=0;i<a.length;i++) if (a[i]!==b[i]) return false;
+  return true;
+}
+
+/** Both KN5s share the export's image table. Number private sheets from that table so a
+ * building never aliases an unrelated road image. CSP selectors keep public kit names. Pure. */
+function sheetNames(textures:Textures) {
+  const reserved=new Set(Array.from(textures.keys(),key=>key.toLowerCase()));
+  const names=new Map<string,string>(),buckets=new Map<string,string[]>();
+  let next=0;
+  for (const [key,data] of textures) {
+    if (!privateSheet(key)) continue;
+    // A detail can also be the course's own image. Size and samples narrow the search
+    // among equally sized terrain tiles. Only a byte match permits reusing a slot.
+    const bucket=data.length+"_"+data[data.length>>>1]+"_"+data.at(-1);
+    const candidates=buckets.get(bucket) ?? [];
+    const same=candidates.find(other=>sameBytes(textures.get(other)!,data));
+    if (same) { names.set(key,names.get(same)!); continue; }
+    while (reserved.has("sheet_"+next)) next++;
+    names.set(key,"sheet_"+next++);
+    candidates.push(key);
+    buckets.set(bucket,candidates);
+  }
+  return names;
+}
+
 /** Pack each model before requesting the next so temporarily combined parts can be
  * released as soon as their KN5 vertices are ready. Keep paint slots in encounter order. */
 export function kn5Track(source:Iterable<Mesh>,textures:Textures,markers:Marker[]=[]):Kn5Track {
@@ -114,13 +145,12 @@ export function kn5Track(source:Iterable<Mesh>,textures:Textures,markers:Marker[
   }
   const paints=[...slots.keys()], shaders=paints.map(shader);
   const maps=[...new Set(shaders.flatMap(m=>Object.values(m.maps)))];
-  // Resource and library keys include private IDs. Only the local picture and material slots
-  // are meaningful inside a KN5. Keep the public kit names used by CSP selectors.
-  const files=new Map(maps.map((key,i)=>[key,pictureName(key.includes("/") ? "sheet_"+i : key,textures.get(key))]));
-  const file=(key:string)=>files.get(key)!;
-  const title=(paint:Paint)=>paint.light || paint.texture?.includes("/") ? "Material" : paint.name;
+  const names=sheetNames(textures);
+  const file=(key:string)=>pictureName(names.get(key) ?? key,textures.get(key));
+  const images=new Map(maps.map(key=>[file(key),textures.get(key)!]));
+  const title=(paint:Paint)=>paint.light || paint.texture && names.has(paint.texture) ? "Material" : paint.name;
   return {root:"Root",points:markers,
-    textures:maps.map(key=>({name:file(key),data:textures.get(key)!})),
+    textures:Array.from(images,([name,data])=>({name,data})),
     materials:paints.map((paint,i)=>({name:"studio_"+i+"_"+title(paint),shader:shaders[i].name,blend:Number(!!paint.transparent),alphaTest:!!paint.cutout,depth:0,
       props:Object.entries(shaders[i].props).map(([name,value])=>{
         const values=typeof value==="number" ? [value] : value;

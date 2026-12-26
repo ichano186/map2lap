@@ -547,6 +547,9 @@ Leaves come back as BC3 of the same size, with their alpha all or nothing in eac
 A picture whose sides are not multiples of four stays a PNG. If compression fails, the export keeps the original PNGs
 and includes the reason in the result.
 
+`export/kn5.ts` assigns each distinct project image one `studio_sheet_…` name across the track KN5 and
+the model KN5. Only byte-identical sheets share a slot. Public kit names stay available to CSP selectors.
+
 ## Bridges and tunnels
 
 A section lies on the ground, on a bridge or in a tunnel (`structure` on its first point). **Ground**, **Bridge** and **Tunnel** under **Structure** switch

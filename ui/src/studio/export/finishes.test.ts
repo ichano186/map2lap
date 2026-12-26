@@ -54,3 +54,55 @@ test("untouched PNG model sheets keep even the transparent texels",async()=>{
     expect(images.get("tile")).toEqual(data);
   }
 });
+
+test("road and terrain pictures use local KN5 slots even when the Blueprint omits ground sheets",async()=>{
+  const keys=["survey_picture_182","street_image_0","survey_land_182","survey_detail_4","street_blocks_182","project/local/snow"];
+  const images=new Map(keys.map((key,i)=>[key,bytes(i)]));
+  const parts=[...keys,keys[0]].map(texture=>part({name:"Street",texture}));
+  const result=new Blob([kn5([{name:"1ROAD_studio",parts}],images)]);
+  const {textures,materials}=await readKn5(result);
+  expect(textures).toHaveLength(keys.length);
+  for (const [i,t] of textures.entries()) {
+    expect(t.name).toBe("studio_sheet_"+i+".dds");
+    expect(new Uint8Array(await result.slice(t.at,t.at+t.size).arrayBuffer())).toEqual(bytes(i));
+  }
+  expect(materials.map(m=>m.maps[0].texture)).toEqual([...textures,textures[0]].map(t=>t.name));
+  expect(materials.map(m=>m.name)).toEqual(parts.map((_,i)=>"studio_"+i+"_Material"));
+});
+
+test("a public kit sheet and a numbered project sheet cannot alias",async()=>{
+  const keys=["project/own/oak","sheet_0"];
+  const images=new Map(keys.map((key,i)=>[key,bytes(i)]));
+  const parts=keys.map(texture=>part({name:"Bench",texture}));
+  const result=new Blob([kn5([{name:"nocol_studio_0",parts}],images)]);
+  const {textures,materials}=await readKn5(result);
+  expect(textures[1].name).toBe("studio_sheet_0.dds");
+  expect(textures[0].name).not.toBe(textures[1].name);
+  expect(materials.map(m=>m.maps[0].texture)).toEqual(textures.map(t=>t.name));
+});
+
+test("the track and its model bank number their private sheets together",async()=>{
+  const keys=["project/house/a","project/street/b","project/street/c"];
+  const images=new Map(keys.map((key,i)=>[key,bytes(i)]));
+  const bank=async (order:number[])=>{
+    const parts=order.map(i=>part({name:"private",texture:keys[i]}));
+    const {textures,materials}=await readKn5(new Blob([kn5([{name:"nocol_studio_0",parts}],images)]));
+    expect(materials.map(m=>m.name)).toEqual(order.map((_,i)=>"studio_"+i+"_Material"));
+    return textures.map(t=>t.name);
+  };
+  const [terrain,shared]=await bank([1,2]),[other,again]=await bank([0,2]);
+  expect(terrain).not.toBe(other);
+  expect(shared).toBe(again);
+});
+
+test("the same sheet used on the course and a side street is stored once",async()=>{
+  const keys=["street_image_1","survey_detail_19","survey_detail_20"];
+  const first=Uint8Array.of(...bytes(1),2,3),different=first.slice();
+  different[4]++;
+  const images=new Map([[keys[0],first],[keys[1],first.slice()],[keys[2],different]]);
+  const parts=keys.map(texture=>part({name:"Paint",texture}));
+  const result=new Blob([kn5([{name:"nocol_road_lines",parts}],images)]);
+  const {textures,materials}=await readKn5(result);
+  expect(textures).toHaveLength(2);
+  expect(materials.map(m=>m.maps[0].texture)).toEqual([textures[0].name,textures[0].name,textures[1].name]);
+});
