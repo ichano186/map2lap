@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {stackedVariationShader} from "./colourBlend";
-import {groundScan} from "../../studio/ground/library";
+import {groundScan,type GroundScan} from "../../studio/ground/library";
 import {dyed} from "../../studio/terrainPalette";
 import type {Dye} from "../../studio/terrainSkin";
 import {groundMask, squares} from "../../studio/ground/mask";
@@ -100,7 +100,7 @@ function stack() {
     put(layer: number, pixels: Uint8ClampedArray) {
       const data = map.image.data as Uint8Array<ArrayBuffer>;
       if ((layer+1)*LAYER > data.length) {
-        let depth = 4;
+        let depth = 1;
         while (depth <= layer) depth *= 2;
         const more = new Uint8Array(depth*LAYER);
         if (data.length >= LAYER) more.set(data);
@@ -144,24 +144,31 @@ export function studioGroundPaint(changed: () => void) {
   const empty = new THREE.DataTexture(new Uint8Array(4), 1, 1), mask = groundMask(), colours = stack(), reliefs = stack();
   empty.needsUpdate = true;
   const slots = Array.from({length: MAX_TEXTURES}, () => new THREE.Vector4(1, 1, 0, 0));
-  const uniforms = {paintMask: {value: empty}, paintMaps: {value: colours.map}, paintNormals: {value: reliefs.map}, paintBox: {value: new THREE.Vector3()},
+  const pavingSlot=new THREE.Vector4(1,1,0,0);
+  const uniforms = {pavingSlot:{value:pavingSlot},paintMask: {value: empty}, paintMaps: {value: colours.map}, paintNormals: {value: reliefs.map}, paintBox: {value: new THREE.Vector3()},
     paintSquares: {value: new THREE.Vector2(1, 1)}, paintCount: {value: 0}, paintDay: {value: true}, paintSlots: {value: slots}};
   /** The texture in each layer of the stacks and how many metres it covers. */
   const layers: {id: string; repeat: [number, number]}[] = [], asked = new Set<string>();
   let palette: string[] = [], sent = false, gone = false;
+  // The asphalt shares the brush's two samplers without taking up a palette entry.
+  let street=false;
+  const used=(id:string)=>id ? palette.includes(id) : street;
   /** Land under a texture that has not arrived shows as it is. */
   const arrange = () => {
+    const road=layers.findIndex(l=>!l.id);
+    if (street && road>=0) pavingSlot.set(...layers[road].repeat,road,1);
+    else pavingSlot.w=0;
     uniforms.paintCount.value = palette.length;
     palette.forEach((id, i) => {
       const layer = layers.findIndex(l => l?.id === id), [across, along] = layers[layer]?.repeat ?? [1, 1];
       slots[i].set(across, along, Math.max(0, layer), layer < 0 ? 0 : 1);
     });
   };
-  const load = async (id: string) => {
-    const {repeat, colour, normal, down, dye} = await groundScan(id), [paints, bumps] = await Promise.all([pixelsOf(colour, dye), pixelsOf(normal, undefined, down)]);
+  const load = async (id: string,scan?:GroundScan) => {
+    const {repeat, colour, normal, down, dye} = scan ?? await groundScan(id), [paints, bumps] = await Promise.all([pixelsOf(colour, dye), pixelsOf(normal, undefined, down)]);
     // Undone in the meantime. It is asked for again when it returns.
-    if (gone || !palette.includes(id)) { asked.delete(id); return; }
-    const free = layers.findIndex(l => !palette.includes(l.id)), layer = free < 0 ? layers.length : free;
+    if (gone || !used(id)) { asked.delete(id); return; }
+    const free = layers.findIndex(l => !used(l.id)), layer = free < 0 ? layers.length : free;
     if (free >= 0) asked.delete(layers[free].id);
     layers[layer] = {id, repeat};
     colours.put(layer, paints);
@@ -173,6 +180,13 @@ export function studioGroundPaint(changed: () => void) {
   };
   return {
     uniforms,
+    pavement(scan:GroundScan|null) {
+      street=!!scan;
+      arrange();
+      if (!scan || asked.has("")) return;
+      asked.add("");
+      return load("",scan);
+    },
     /** Returns whether the picture changed. */
     update(strokes: readonly GroundStroke[]) {
       const window = mask.update(strokes), {now} = mask;

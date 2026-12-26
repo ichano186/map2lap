@@ -9,6 +9,7 @@ import type {TerrainOptions} from "../../studio/landscape";
 import type {HeightMap} from "../../studio/measured/map";
 import type {Resources} from "../../studio/files/resources";
 import {photoMaterials,refinedGroups} from "./studioPhotos";
+import {studioPaving,PAVING_SHADER} from "./studioPaving";
 import {studioDetail} from "./studioDetail";
 import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {partGeometry,roadFinish} from "./studioMaterials";
@@ -61,7 +62,7 @@ function grassDetail() {
 }
 
 /** Warm grass on sunlit slopes, and exposed rock on steep cuts. It reaches the road as it is: a strip of another colour would look like a shoulder, with the grip of grass. */
-function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:ReturnType<typeof studioGroundPaint>["uniforms"]) {
+function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:ReturnType<typeof studioGroundPaint>["uniforms"] & ReturnType<typeof studioPaving>["uniforms"]) {
   return new THREE.ShaderMaterial({
     uniforms:{...paint,front:{value:Infinity},back:{value:0},edge:{value:1},ink:{value:new THREE.Color()},detail:{value:detail},heights:{value:new THREE.Vector2()},plan:{value:false},night:{value:false},
       palette:{value:landColours().map(()=>new THREE.Color())},pattern:{value:0},
@@ -108,6 +109,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
       varying vec3 n;
       varying float d;
       ${PAINT_SHADER}
+      ${PAVING_SHADER}
       ${ROCK_SHADER}
       /** A scan in another colour, or in its own without a mean. */
       vec3 dyed(vec3 scan,vec3 dye,float mean) {
@@ -191,6 +193,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
             colour=mix(colour,face,steep);
           }
         }
+        if (d>=0.) pave(p.xz,colour,relief);
         // Over ground and walls alike, and as bright as on the runoff beside it.
         if (d>=0.) paint(p.xz,1.,colour,relief);
         vec3 lit=normalize(up+relief-up*dot(relief,up));
@@ -276,8 +279,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const {scans}=scenery.paints;
   // Loading a finer texture alone never changes the frame that fits the course.
   const resolution=studioDetail(render,failed);
-  const paint=studioGroundPaint(changed);
-  const baseMaterial=groundMaterial(detail,new THREE.DataTexture(),paint.uniforms);
+  const paint=studioGroundPaint(changed),sideRoads=studioPaving();
+  const baseMaterial=groundMaterial(detail,new THREE.DataTexture(),{...paint.uniforms,...sideRoads.uniforms});
   const top=new THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial|THREE.ShaderMaterial[]>(new THREE.BufferGeometry(),baseMaterial);
   function releasePhotos() {
     if (Array.isArray(top.material)) for (const material of top.material) if (material!==baseMaterial) material.dispose();
@@ -440,6 +443,10 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     }
     scenery.load(data.models,data.scans,data.sky,data.shapes);
     resolution.load(scans,data.levels);
+    if (data.sideRoads!==undefined) {
+      sideRoads.update(data.sideRoads?.mask ?? null);
+      paint.pavement(data.sideRoads?.scan ?? null)?.catch(failed);
+    }
     wild.learn(data.shapes,data.models);
     if (data.verges) {
       verges.update(data.verges);
@@ -776,6 +783,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       if (!last?.opened) delete canvas.dataset.roadLights;
       glows.dispose();
       paint.dispose();
+      sideRoads.dispose();
       group.removeFromParent();
       detail.dispose();
       baseMaterial.uniforms.shade.value.dispose();

@@ -28,6 +28,9 @@ import {fittedKit} from "./objects/conform";
 import {attachScene,initialScenery} from "./objects/initial";
 import {attachPictures,coverPhotos,pavementDetails,type Photo} from "./ground/pictures";
 import {pavedLand,type GroundPaving} from "./ground/paving";
+import {pavingAtlas} from "./ground/pavingMask";
+import {pavingUpload,type PavingUpload} from "./ground/pavingUpload";
+import type {GroundScan} from "./ground/library";
 import {attachRoad,sideStreets} from "./measured/roadPictures";
 import type {Resources} from "./files/resources";
 import type {Pickable,Shape} from "../editor/scene/studioPicker";
@@ -56,6 +59,8 @@ export interface Wild extends Pickable {turn:number; models:string[]; layers:(De
 /** What a design placed, without what the author cleared. */
 export type Sown = ReturnType<typeof previewLayers> & {sources:{layer?:DesignLayer;lights:number[][]}[]; wild:Wild};
 export type TerrainResult = TerrainMesh & Sown & {
+  /** Omit an unchanged surface outline. Null removes it when returning to photos. */
+  sideRoads?:{mask:PavingUpload;scan:GroundScan}|null;
   photos?:(Photo|null)[];
   levels?:Record<string,PictureLevel>;
   models:ModelBank; shapes:Record<string,Shape>; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Scans;
@@ -63,6 +68,7 @@ export type TerrainResult = TerrainMesh & Sown & {
 
 let sites:TerrainSites | undefined;
 let base:HeightMap | undefined;
+let sentPaving:HeightMap["paving"];
 let land:Surroundings | undefined;
 let cached:{key:string;mesh:Ground;asphalt?:GroundPaving;change?:HeightChange;preview:ReturnType<typeof sceneryPreview>}|undefined;
 /** Ordinary shapes are immutable. Fitted ones belong to one placement in the current
@@ -222,13 +228,15 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   // An opened track brings its own road, on which only a design can lay another.
   const road=land ? design && kit.roads?.[design.world] : roadTile(kit,design,paving,lanes);
   const skin=pictures ? undefined : design || !land ? landSkin(ground,design,settings) : undefined;
+  const scan=kit.surfaces?.asphalt;
+  const outline=!pictures && sites!.measured && scan ? base?.paving : undefined;
   // Shuffling the objects, density or roadside must not recarve a mountain pass, and neither must a colour.
   const details=sideStreets(kit,pictures?.details,settings,!!design);
-  const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length,!!pictures,!!details?.length]);
+  const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length,!!pictures,!!details?.length,!!outline]);
   const previous=cached;
   if (surface || opened || cached?.key!==key) {
     const raw=land ? openedGround(sites!,land) : shapeTerrain(sites!,settings,skin);
-    const {mesh,asphalt}=pavedLand(raw,pictures ? undefined : kit.surfaces?.asphalt);
+    const {mesh,asphalt}=pavedLand(raw,pictures || outline ? undefined : scan);
     cached={mesh,asphalt,key,change:design ? undefined : heightChange(sites!,mesh),preview:sceneryPreview(sites!,mesh,bank)};
   }
   const {mesh,change,asphalt}=cached;
@@ -329,7 +337,17 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   delete shaped.opened;
   const drawn:typeof shaped=land ? {...shaped,positions:new Float32Array(),distances:new Float32Array(),triangles:none,verges:[]} : shaped;
   const tileEnds=asphalt ? Uint32Array.of(asphalt.end) : drawn.tileEnds;
-  self.postMessage({...drawn,photos,tileEnds,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
+  let sideRoads:TerrainResult["sideRoads"];
+  if (sentPaving!==outline) {
+    const atlas=outline && pavingAtlas(outline);
+    if (atlas && scan) {
+      const {texture,normal,metres,across=metres}=scan,mask=pavingUpload(atlas);
+      sideRoads={mask,scan:{repeat:[across,metres],colour:kit.sheets[texture],normal:normal ? kit.sheets[normal] : undefined,down:true}};
+      transfer.push(mask.pixels.buffer);
+    } else sideRoads=null;
+  }
+  self.postMessage({...drawn,photos,tileEnds,sideRoads,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
+  sentPaving=outline;
   if (previous!==cached) await placeOwn();
 }
 
