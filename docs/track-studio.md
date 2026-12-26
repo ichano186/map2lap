@@ -388,7 +388,9 @@ stroke covers an earlier one.
 - `terrain.ts` lays the outlines into the triangulation, and `paintedGround.ts` takes the painted triangles out into a mesh for each surface.
   On measured ground, `measured/outlines.ts` splits only the faces crossed by an outline. A new point lies on the original plane
   and each unpainted fragment keeps its source tile, picture and tyre surface. Both sides share their vertices, so there is no gap.
-  Preview and export use the same meshes.
+  Preview and export use the same meshes. After any cliff sorting, both check triangle centres only inside the bounds
+  of painted loops. The fringe reads nearby runs of unpainted faces in order, including neighbours of long edges
+  that extend beyond the loop. The other indices and tyre surfaces pass through together in contiguous runs.
 - **Height** belongs to each stroke. Road level brings the strip to the height of the nearest road edge, including its banking. The bank
   starts at the outer edge of the strip. On measured ground it blends back into the stored surface without changing the height map or
   erasing brush edits. Follow terrain (`drape`) leaves the underlying heights in place.

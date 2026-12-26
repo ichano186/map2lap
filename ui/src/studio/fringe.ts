@@ -14,6 +14,8 @@ const LIFT=.03;
 /** Longest piece along the edge, so the strip follows the land. */
 const STEP=1;
 const CELL=4;
+// A fringe sample looks up faces in its whole square. Include its full span on each axis.
+export const FRINGE_REACH=Math.max(INNER,...Object.values(FRINGE))+CELL;
 
 /** The height and the direction of these faces at a place, or undefined beside them. at: the places that will be asked for. Pure. */
 function surface(p:Float32Array,n:Float32Array,lists:readonly ArrayLike<number>[],at:readonly (readonly [number,number])[]) {
@@ -38,12 +40,12 @@ function surface(p:Float32Array,n:Float32Array,lists:readonly ArrayLike<number>[
 }
 
 /** The edges between the runoff and the land as lines, with the runoff on the same side of all. Pure. */
-function borders(own:ArrayLike<number>,rest:ArrayLike<number>) {
+function borders(own:ArrayLike<number>,rest:readonly Uint32Array[]) {
   const key=(a:number,b:number)=>a*2**26+b,land=new Set<number>(),mine=new Set<number>(),next=new Map<number,number>(),ends=new Set<number>();
   for (let f=0;f<own.length;f++) mine.add(own[f]);
   // Only faces at the runoff matter, which are few.
-  for (let f=0;f<rest.length;f+=3) for (let k=0;k<3;k++) {
-    const a=rest[f+k],b=rest[f+(k+1)%3];
+  for (const part of rest) for (let f=0;f<part.length;f+=3) for (let k=0;k<3;k++) {
+    const a=part[f+k],b=part[f+(k+1)%3];
     if (mine.has(a) && mine.has(b)) land.add(key(a,b));
   }
   for (let f=0;f<own.length;f+=3) for (let k=0;k<3;k++) {
@@ -62,8 +64,8 @@ function borders(own:ArrayLike<number>,rest:ArrayLike<number>) {
 
 /** A strip along the edge of a painted runoff that shows its scan with a ragged rim over the ground outside. p, n: the points of the land and their
  * normals, so the strip has the light of what lies under it. own: the
- * faces of the runoff. rest: those of the open ground. metres: how much one picture covers. Pure. */
-export function fringe(p:Float32Array,n:Float32Array,own:ArrayLike<number>,rest:ArrayLike<number>,type:EdgeSurface,material:Paint,metres:readonly [number,number]):Shell|undefined {
+ * faces of the runoff. rest: nearby runs of open ground in original face order. metres: how much one picture covers. Pure. */
+export function fringe(p:Float32Array,n:Float32Array,own:ArrayLike<number>,rest:readonly Uint32Array[],type:EdgeSurface,material:Paint,metres:readonly [number,number]):Shell|undefined {
   const width=FRINGE[type],across=[-INNER,0,width/2,width],wide=across.length;
   const rows:{x:number;z:number;u:number;v:number;s:number;on:boolean}[]=[];
   for (const line of borders(own,rest)) {
@@ -87,7 +89,7 @@ export function fringe(p:Float32Array,n:Float32Array,own:ArrayLike<number>,rest:
   // Every face runs the same way round, so the outside is on the same side of every edge. One face tells which.
   const [a,b,c]=[3*own[0],3*own[1],3*own[2]],turn=Math.sign((p[b]-p[a])*(p[c+2]-p[a+2])-(p[b+2]-p[a+2])*(p[c]-p[a]));
   const place=({x,z,u,v}:typeof rows[number],off:number)=>[x-turn*u*off,z-turn*v*off] as const;
-  const at=rows.flatMap(row=>across.map(off=>place(row,off))),ground=surface(p,n,[own,rest],at);
+  const at=rows.flatMap(row=>across.map(off=>place(row,off))),ground=surface(p,n,[own,...rest],at);
   const position=new Float32Array(3*at.length),normal=new Float32Array(3*at.length),uv=new Float32Array(2*at.length),there=at.map(([x,z],i)=>{
     const under=ground(x,z),[h,...up]=under ?? [0,0,1,0],length=Math.hypot(...up) || 1;
     position.set([x,h+LIFT,z],3*i);

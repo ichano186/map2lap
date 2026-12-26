@@ -1,11 +1,12 @@
 import {expect, test} from "bun:test";
-import {size2} from "../brush/area";
+import {areaField, size2} from "../brush/area";
 import {layAlong, spotsOf} from "../brush/strokes";
 import {trackScene} from "../export/scene";
 import {attachPictures, groundImage, packPictures} from "../ground/pictures";
 import {DEFAULT_TERRAIN} from "../landscape";
 import {add, blank, trace, type Layout} from "../layout";
 import type {Kit} from "../model";
+import {liftPaint} from "../paintedGround";
 import {profile} from "../profile";
 import {ribbon} from "../road";
 import {shapeTerrain, terrainSites} from "../terrain";
@@ -157,4 +158,46 @@ test("a small freehand patch wholly inside one coarse face leaves its surroundin
   const painted = area(runoff!.position, runoff!.indices);
   expect(painted).toBeCloseTo(size2(sites.paint!.areas[0].loops[0])/2, 3);
   expect(painted+area(land.positions, land.triangles.subarray(0, land.bedStart))).toBeCloseTo(32*32, 4);
+});
+
+test("a local runoff only asks for the finish inside its outline bounds, even across a tile seam", () => {
+  const base = plan(), strip = free(base, 6), hollow = free(strip, 2, true);
+  for (const edit of [strip, hollow, strip]) {
+    const {sites, land} = build(edit), paint = sites.paint!, check = paint.at;
+    const points = paint.areas.flatMap(a => a.loops.flat());
+    const xs = points.map(p => p.x), zs = points.map(p => p.y);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
+    let local = 0, remote = 0;
+    paint.at = (x, z) => {
+      if (x < x0 || x > x1 || z < z0 || z > z1) remote++;
+      else local++;
+      return check(x, z);
+    };
+    const again = shapeTerrain(sites, DEFAULT_TERRAIN);
+    expect(again.triangles).toEqual(land.triangles);
+    expect(again.tileEnds).toEqual(land.tileEnds!);
+    expect(again.grip).toEqual(land.grip!);
+    expect(again.verges).toEqual(land.verges);
+    expect(local).toBeGreaterThan(0);
+    expect(remote).toBe(0);
+  }
+});
+
+test("the fringe follows a coarse edge beyond the loop, across empty tiles and distant faces", () => {
+  const {sites} = build(plan());
+  const areas = [{...look, loops: [[{x: 9,y: 9}, {x: 11,y: 9}, {x: 11,y: 11}, {x: 9,y: 11}]]}];
+  sites.paint = {areas, at: areaField(areas)};
+  // The first face's centre is inside the loop. The next tile's shared edge
+  // is ten metres away. A copy below the road belongs to the preview bed.
+  const positions = Float32Array.of(0,0,0, 0,0,30, 30,0,0, -5,0,0, 128,0,0, 128,0,1, 129,0,0);
+  const far = Array.from({length: 512}, () => [4,5,6]).flat(), bedStart = far.length+6;
+  const triangles = Uint32Array.of(0,1,2, ...far, 1,0,3, 0,1,2), grip = new Uint8Array(bedStart/3).fill(1);
+  grip[grip.length-1] = 2;
+  const {land, meshes} = liftPaint({positions, triangles, grip, bedStart, cliffStart: bedStart,
+    tileEnds: Uint32Array.of(0, 3, 3, bedStart), rim: new Uint32Array(), distances: new Float32Array(7)}, sites);
+  expect(land.triangles).toEqual(triangles.subarray(3));
+  expect(land.tileEnds).toEqual(Uint32Array.of(0, 0, 0, bedStart-3));
+  expect(land.grip).toEqual(grip.subarray(1));
+  expect(meshes.map(m => m.name)).toEqual(["painted_gravel", "fringe_gravel"]);
+  expect(meshes[1].parts[0].position.some((v, i) => i%3 === 0 && v < -1)).toBe(true);
 });
