@@ -337,6 +337,23 @@ class StudioInstall(unittest.TestCase):
             with self.subTest(change=list(change)), self.assertRaises(ValueError):
                 studioinstall.install(self.ac, *self.archive(**(good | change)))
 
+    def test_project_plants_keep_their_species_and_distinct_crown(self):
+        from scenery import treefx
+
+        for species in ("spruce", "broadleaf_2"):
+            with self.subTest(species=species):
+                key = "forest_" + species
+                self.assertTrue(studiotrees.known(key))
+                name = "studio_" + key + "_g1.bin"
+                model = "extension/trees/" + name
+                raw = treefx.without_spots(treefx.bin_bytes(species))
+                line = f"tree: {name}; pos=4.00, 1.00, 5.00; angle=90; size=1.000; width=1.100\n"
+                plants = {studiotrees.LIST: studiotrees.MARK + line, "extension/ext_config.ini": studiotrees.CONFIG, model: raw}
+                track = studioinstall.install(self.ac, *self.archive(scenery=False, **plants))["name"]
+                self.assertEqual((self.tracks / track / model).read_bytes(), raw)
+        for key in ("forest_/tmp/file", "forest_../spruce", "forest_broadleaf_3", "forest_nothing"):
+            self.assertFalse(studiotrees.known(key))
+
     def test_a_track_with_plants_gives_way_to_its_next_version(self):
         """The trees of the old version go with it."""
         listing, model = studiotrees.LIST, "extension/trees/studio_halong_bush.bin"

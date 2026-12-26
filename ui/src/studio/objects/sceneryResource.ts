@@ -109,7 +109,7 @@ export async function decodeScenery(hash:string,blob:Blob,signal?:AbortSignal):P
       refs.push({...meta,id:library,key:guestKey(library)});
       return;
     }
-    if (!parts?.length || tree && (!/^[a-z_]+$/.test(tree.name) || !Number.isFinite(tree.width) || tree.width<=0)) throw broken();
+    if (!parts?.length || tree && (!/^[a-z][a-z0-9_]*$/.test(tree.name) || !Number.isFinite(tree.width) || tree.width<=0)) throw broken();
     const key=(tree ? "tree/" : "")+prefix+i, ready=parts.map(read);
     refs.push({...meta,id:key,key,...tree && {tree:tree.name}});
     const hulls=wall || kerb || gravel ? {wall:wall?.map(read),kerb:kerb?.map(read),gravel:gravel?.map(read)} : undefined;

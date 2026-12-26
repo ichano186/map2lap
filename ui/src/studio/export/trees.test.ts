@@ -53,3 +53,19 @@ test("without Map2Lap the plants stay models and the export says so", async () =
   expect(made.rest).toEqual(trees);
   expect(made.warning).toContain("far");
 });
+
+test("many widths of one project tree share the Studio file and the batch count, with no project ID in the path",async()=>{
+  const keys=["tree/project/alpha/0","tree/project/alpha/1"], asked=online();
+  const species:Parameters<typeof planted>[1]={};
+  keys.forEach((key,k)=>species[key]={size:[4,7,9],bottom:0,tree:{name:"forest_broadleaf_2",width:k ? 1.15 : .8}});
+  const near=Array.from({length:BATCH},(_,i)=>frame(i,10,-20,Math.PI/2,2,2));
+  const {list,files,rest}=await planted([mesh(keys[0],near),mesh(keys[1],[frame(22,5,-11,0,1.5,1.5)])],species);
+  expect(asked).toEqual(["/api/studio/trees/forest_broadleaf_2.bin"]);
+  expect(files.map(f=>f[0])).toEqual(["extension/trees/studio_forest_broadleaf_2.bin","extension/trees/studio_forest_broadleaf_2_g1.bin"]);
+  expect(rest).toHaveLength(0);
+  const trees=placedTrees(list);
+  expect(trees).toHaveLength(BATCH+1);
+  expect(trees[0]).toMatchObject({angle:90,size:2,width:.8,x:0,y:10,z:-20});
+  expect(trees.at(-1)).toMatchObject({angle:0,size:1.5,width:1.15,x:22,y:5,z:-11});
+  expect(list).not.toContain("alpha");
+});

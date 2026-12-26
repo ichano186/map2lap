@@ -15,13 +15,15 @@ CONFIG = "[TREES]\nLIST_0 = trees/trees.txt\n"
 MARK = "; Map2Lap: planted in Track Studio\n"
 MUSIC = Path(paths.ROOT, "assets/music")
 # A model comes in several files of at most 1,000 trees each (seasons.TREE_BATCH_SIZE), numbered from the second on.
-FILE = re.compile(r"extension/trees/studio_([a-z]+(?:_[a-z]+)*?)(?:_g([1-9][0-9]{0,3}))?\.bin")
+FILE = re.compile(r"extension/trees/studio_([a-z]+(?:_[a-z]+)*(?:_[0-9]+)?)(?:_g([1-9][0-9]{0,3}))?\.bin")
 _POS = r"-?[0-9]{1,7}\.[0-9]{2}"
 LINE = re.compile(rf"tree: (studio_[a-z0-9_]+\.bin); pos={_POS}, {_POS}, {_POS}; angle=[0-9]{{1,3}}; size=[0-9]{{1,3}}\.[0-9]{{3}}; width=[0-9]{{1,3}}\.[0-9]{{3}}")
 
 
 def known(name):
     """Whether a plant of the kit, by its key without tree/, has a TreeFX model."""
+    if name.startswith("forest_"):
+        return name.removeprefix("forest_") in treefx.OWNED_SPECIES
     return bool(re.fullmatch(r"[a-z_]+", name)) and ("alpine_" + name in treefx.ALPINE_TREES or (MUSIC / (name + ".bin")).is_file() or name in treefx.MODELS)
 
 
@@ -32,6 +34,9 @@ def model(name):
 
     if not known(name):
         raise ValueError("Unknown Studio plant.")
+    # The forest spruce is a different crown from the alpine spruce of the design kit.
+    if name.startswith("forest_"):
+        return treefx.without_spots(treefx.bin_bytes(name.removeprefix("forest_")))
     source = "alpine_" + name if "alpine_" + name in treefx.ALPINE_TREES else name
     if source in treefx.PASTURE_TREES or source.startswith(("halong_", "rio_")):
         raw = songkarst._model(source)

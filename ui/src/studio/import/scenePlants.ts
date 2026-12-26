@@ -79,23 +79,39 @@ function variant(parts:Part[],width:number):Part[] {
   return width===1 ? parts : parts.map(p=>({...p,position:p.position.map((v,i)=>i%3===1 ? v : v*width)}));
 }
 
+interface Plant {parts:Part[];widths:Map<number,number>;species?:string;name:string}
+
+/** A snapshot can wrap a normal library tree in a content-based filename.
+ * Keep the original label and the reusable species independently of that filename. */
+async function plantOf(scene:SceneBuild,files:TrackSource["files"],key:string,index:number):Promise<Plant> {
+  const snapshot=/^m2l_tree_([0-9a-f]{64})$/.exec(key);
+  let name=key[0].toUpperCase()+key.slice(1).replaceAll("_"," "), species:string|undefined=key;
+  if (snapshot) {
+    const text=await readText(files.get("data/map2lap_models/assets/"+snapshot[1]+"/asset.json"));
+    const meta=text ? JSON.parse(text) : undefined;
+    species=meta?.native_tree?.model;
+    name=meta?.name ?? "Plant";
+  }
+  if (species && !/^[a-z][a-z0-9_]*$/.test(species)) throw invalid();
+  return {name,species,parts:await treeParts(scene,files.get(folder+key+".bin"),"plant-"+index),widths:new Map()};
+}
+
 const planted=/^tree: ([a-z0-9_]+)\.bin; pos=([-\d.]+), ([-\d.]+), ([-\d.]+); angle=([-\d.]+); size=([-\d.]+); width=([-\d.]+)/gm;
 export async function buildPlants(scene:SceneBuild,{files}:TrackSource) {
   const text=await readText(files.get(folder+"trees.txt"));
-  const plants=new Map<string,{parts:Part[];widths:Map<number,number>}>();
+  const plants=new Map<string,Plant>();
   for (const [,name,x,y,z,angle,size,wide] of text.matchAll(planted)) {
     let plant=plants.get(name);
     if (!plant) {
       scene.signal?.throwIfAborted();
-      plant={parts:await treeParts(scene,files.get(folder+name+".bin"),"plant-"+plants.size),widths:new Map()};
+      plant=await plantOf(scene,files,name,plants.size);
       plants.set(name,plant);
     }
     const width=Number(wide);
     let key=plant.widths.get(width);
     if (key===undefined) {
-      const title=name[0].toUpperCase()+name.slice(1).replaceAll("_"," ");
-      const tree=/^[a-z_]+$/.test(name) ? {name:"forest_"+name,width} : undefined;
-      key=scene.model({name:title,layer:"vegetation",tree,variant:name,parts:variant(plant.parts,width)});
+      const tree=plant.species ? {name:"forest_"+plant.species,width} : undefined;
+      key=scene.model({name:plant.name,layer:"vegetation",tree,variant:plant.species,parts:variant(plant.parts,width)});
       plant.widths.set(width,key);
     }
     scene.place(key,+x,+y,+z,+angle*Math.PI/180,+size,0,0,width);

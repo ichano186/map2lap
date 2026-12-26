@@ -2260,7 +2260,7 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
             except (trackview.Unreadable, ValueError, OSError) as error:
                 return self._send(409, {"error": str(error)})
         url = urlsplit(self.path)
-        if plant := re.fullmatch(r"/api/studio/trees/([a-z_]+)\.bin", url.path):
+        if plant := re.fullmatch(r"/api/studio/trees/([a-z0-9_]+)\.bin", url.path):
             if not studiotrees.known(plant[1]):
                 return self._send(404, {"error": "Unknown Studio plant."})
             return self._send(200, studiotrees.model(plant[1]), "application/octet-stream", headers={"Cache-Control": "no-cache"})

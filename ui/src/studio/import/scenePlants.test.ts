@@ -1,4 +1,5 @@
 import {expect,test} from "bun:test";
+import {decodeScenery,packScene} from "../objects/sceneryResource";
 import {strToU8,zipSync} from "fflate";
 import {SceneBuild} from "./sceneBuild";
 import {buildPlants} from "./scenePlants";
@@ -47,4 +48,14 @@ test("a missing or damaged tree model fails before a half-filled resource can be
   await expect(buildPlants(new SceneBuild(),source)).rejects.toThrow();
   source.files.set(name,new Blob(["broken"]));
   await expect(buildPlants(new SceneBuild(),source)).rejects.toThrow();
+});
+
+test("an editor tree with a saved snapshot takes its reusable TreeFX model identity",async()=>{
+  const source=sourceOf(),scene=new SceneBuild(),id="7".repeat(64),folder="extension/trees/",name="m2l_tree_"+id;
+  source.files.set(folder+name+".bin",source.files.get(folder+"spruce.bin")!);
+  source.files.set(folder+"trees.txt",new Blob(["tree: "+name+".bin; pos=2, 3, 4; angle=180; size=0.900; width=1.000\n"]));
+  source.files.set("data/map2lap_models/assets/"+id+"/asset.json",new Blob([JSON.stringify({name:"Broadleaf 2",native_tree:{model:"broadleaf_2"}})]));
+  await buildPlants(scene,source);
+  const ready=await decodeScenery("8".repeat(64),packScene(scene.finish()));
+  expect(ready.refs[0]).toMatchObject({tree:"forest_broadleaf_2",name:"Broadleaf 2"});
 });
