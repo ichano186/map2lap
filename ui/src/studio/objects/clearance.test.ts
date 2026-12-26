@@ -7,7 +7,7 @@ import {terrainSites} from "../terrain";
 import {packResource,unpackResource} from "../files/resources";
 import {clearOf, sitesOf} from "./generated";
 import {attachScene, initialScenery} from "./initial";
-import {occupied} from "./clearance";
+import {newAsphalt,occupied} from "./clearance";
 import {decodeScenery, packScene} from "./sceneryResource";
 
 function road(z:number) {
@@ -57,4 +57,29 @@ test("the moving road clears only new intrusions, including walls, and undo rest
   expect(sitesOf(items(shifted))).toEqual(sitesOf(items(original)));
   expect(shown({...original,points:original.points.map(p=>p.x>40 ? {...p,z:p.z+1} : p)})).toEqual([0,20,30,40,50]);
   expect(shown(road(0))).toEqual([0,20,30,40,50]);
+});
+
+test("a millimetre edit indexes only the changed surface, including faces either side of a row",()=>{
+  const sites=road(0),points=sites.points;
+  const row=Float32Array.from(points.flatMap(p=>[p.x,p.h,p.z]));
+  const moved=points.map(p=>Math.abs(p.x)<3 ? {...p,z:p.z+.001} : p);
+  const next={...sites,points:moved};
+  const change=newAsphalt(next,row)!;
+  expect(change.current.over(52,1,53,2).size).toBe(0);
+  expect(change(0,3.0005,0,1)).toBe(true);
+  expect(change(0,2.9995,0,1)).toBe(false);
+  expect(change(0,3.002,0,1)).toBe(false);
+});
+
+test("distant trees need no box for a local road edit, but a long offset collision hull still counts",()=>{
+  const sites=road(0),row=Float32Array.from(sites.points.flatMap(p=>[p.x,p.h,p.z]));
+  const points=sites.points.map(p=>Math.abs(p.x)<4 ? {...p,z:p.z+12} : p);
+  const change=newAsphalt({...sites,points},row)!;
+  const p={x:51,z:12,h:0,yaw:0,scale:1,key:"tree"};
+  let boxes=0;
+  const model={get size():[number,number,number] {boxes++;return [1,6,1];},bottom:0,tree:{name:"ash",width:1}};
+  expect(occupied(p,model,change)).toBe(false);
+  expect(boxes).toBe(0);
+  const wall={...triangle,position:Float32Array.of(-51,0,0,-12,0,0,-12,4,0)};
+  expect(occupied(p,{...model,hulls:{wall:[wall]}},change)).toBe(true);
 });

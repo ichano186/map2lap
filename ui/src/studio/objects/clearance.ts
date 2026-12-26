@@ -11,14 +11,23 @@ export const DECK = 1.2;
 /** Side of a cell of the asphalt index in metres. */
 const CELL = 24;
 
+const matches=(p:GroundPoint,row:Float32Array,i:number)=>
+  Math.fround(p.x)===row[3*i] && Math.fround(p.h)===row[3*i+1] && Math.fround(p.z)===row[3*i+2];
+
 /** Heights of all asphalt at a place: on the ground, on bridges, in tunnels and of the pits. Pure. */
-export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">) {
+export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">,saved?:Float32Array) {
+  let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
   const cells = new Map<string, GroundPoint[][]>();
   const long:GroundPoint[][]=[];
   for (const edge of [points, ...lanes.map(l => l.own)]) for (let i = 0; i+3 < edge.length; i += 2) {
-    const [a, b, c, d] = edge.slice(i, i+4), xs = [a.x, b.x, c.x, d.x], zs = [a.z, b.z, c.z, d.z];
-    const left=Math.floor(Math.min(...xs)/CELL),right=Math.floor(Math.max(...xs)/CELL);
-    const near=Math.floor(Math.min(...zs)/CELL),far=Math.floor(Math.max(...zs)/CELL);
+    const a=edge[i],b=edge[i+1],c=edge[i+2],d=edge[i+3];
+    // An unchanged pair of rows contributes no new surface. A lane has no previous main-road rows.
+    if (saved && edge===points && matches(a,saved,i) && matches(b,saved,i+1) && matches(c,saved,i+2) && matches(d,saved,i+3)) continue;
+    const x0=Math.min(a.x,b.x,c.x,d.x),x1=Math.max(a.x,b.x,c.x,d.x);
+    const z0=Math.min(a.z,b.z,c.z,d.z),z1=Math.max(a.z,b.z,c.z,d.z);
+    minX=Math.min(minX,x0); maxX=Math.max(maxX,x1); minZ=Math.min(minZ,z0); maxZ=Math.max(maxZ,z1);
+    const left=Math.floor(x0/CELL),right=Math.floor(x1/CELL);
+    const near=Math.floor(z0/CELL),far=Math.floor(z1/CELL);
     // Normal road rows touch one to four cells. Indexing the entire bounding box of an
     // exceptionally long diagonal would take more memory than testing its two faces directly.
     if ((right-left+1)*(far-near+1)>64) {
@@ -33,8 +42,10 @@ export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">) {
     }
   }
   const near = (x: number, z: number) => cells.get(Math.floor(x/CELL)+"/"+Math.floor(z/CELL));
+  const reaches=(x:number,z:number,r=0)=>x+r>=minX && x-r<=maxX && z+r>=minZ && z-r<=maxZ;
   const heights=(x: number, z: number) => {
     const found: number[] = [];
+    if (!reaches(x,z)) return found;
     const local=near(x,z);
     for (const [a, b, c] of local ? long.length ? local.concat(long) : local : long) {
       const dx = b.x-a.x, dz = b.z-a.z, ex = c.x-a.x, ez = c.z-a.z, det = dx*ez-dz*ex;
@@ -47,6 +58,7 @@ export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">) {
   // A long walk can reach the road without a single corner on the asphalt.
   const over=(x0:number,z0:number,x1:number,z1:number)=>{
     const left=Math.floor(x0/CELL),right=Math.floor(x1/CELL),near=Math.floor(z0/CELL),far=Math.floor(z1/CELL);
+    if (x1<minX || x0>maxX || z1<minZ || z0>maxZ) return new Set<GroundPoint[]>();
     const found=new Set(long);
     if ((right-left+1)*(far-near+1)>cells.size) {
       for (const cell of cells.values()) for (const tri of cell) found.add(tri);
@@ -61,7 +73,7 @@ export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">) {
       Math.fround(x)===other[i].x && Math.fround(h)===other[i].h && Math.fround(z)===other[i].z);
     return local?.some(match) || long.some(match);
   };
-  return Object.assign(heights,{over,same});
+  return Object.assign(heights,{over,same,reaches});
 }
 
 /** Visit places all over a rectangle, given by its middle and half its sides before the turn. Three metres find the narrowest road below a
@@ -78,8 +90,34 @@ export function cover({x,z,yaw}: Pick<Placement,"x"|"z"|"yaw">, mx: number, mz: 
 /** A tall enough arch and a house below a viaduct both clear the road. Pure. */
 export const obstructs=(base:number,top:number,road:number)=>base<road+HEADROOM && top>road-DECK;
 
+type Solid=ModelSize & {hulls?:Hulls};
+type Check=((x:number,z:number,base:number,top:number)=>boolean) & {reaches?:(x:number,z:number,r:number)=>boolean};
+const radii=new WeakMap<Solid,number>();
+
+/** Conservative radius for every point that occupied can test, including rotated offset walls. Pure. */
+function reach(model:Solid) {
+  const walls=model.hulls?.wall;
+  if (!walls?.length && model.tree) return 0;
+  let r=radii.get(model);
+  if (r!==undefined) return r;
+  if (walls?.length) {
+    // Collision vertices may extend well past the visible model.
+    let max=0;
+    for (const {position:v} of walls) for (let i=0;i<v.length;i+=3) max=Math.max(max,v[i]**2+v[i+1]**2+v[i+2]**2);
+    r=Math.sqrt(max);
+  } else {
+    // Each axis of the upright box enclosing a tilted model is bounded by the original radius.
+    // Turning that box about the foot can bring the diagonal to either horizontal axis.
+    const {size:[w,h,d],middle=[0,0,0],bottom}=model;
+    r=Math.SQRT2*Math.hypot(Math.abs(middle[0])+w/2,Math.max(Math.abs(bottom),Math.abs(bottom+h)),Math.abs(middle[2])+d/2);
+  }
+  radii.set(model,r);
+  return r;
+}
+
 /** A tree stands on its trunk. A house needs the full rectangle, even with its centre off the street. Pure. */
-export function occupied(p:Placement,model:ModelSize & {hulls?:Hulls},at:(x:number,z:number,base:number,top:number)=>boolean,tilt=0,lean=0) {
+export function occupied(p:Placement,model:Solid,at:Check,tilt=0,lean=0) {
+  if (at.reaches && !at.reaches(p.x,p.z,reach(model)*p.scale)) return false;
   const {middle:[mx,my,mz],half:[w,tall,d]}=around(model,p.scale,tilt,lean);
   const base=p.h+my-tall,top=p.h+my+tall;
   const walls=model.hulls?.wall;
@@ -112,10 +150,7 @@ const initial=new WeakMap<Float32Array,Road>();
 /** Compare the actual sides, so changing a name, a design or a brush need not visit the objects. Pure. */
 function unchanged({points,lanes}:TerrainSites,row:Float32Array) {
   if (lanes.length || 3*points.length!==row.length) return false;
-  for (let i=0;i<points.length;i++) {
-    const {x,h,z}=points[i];
-    if (Math.fround(x)!==row[3*i] || Math.fround(h)!==row[3*i+1] || Math.fround(z)!==row[3*i+2]) return false;
-  }
+  for (let i=0;i<points.length;i++) if (!matches(points[i],row,i)) return false;
   return true;
 }
 
@@ -127,7 +162,7 @@ function compare(sites:TerrainSites,row:Float32Array) {
     const points=Array.from({length:row.length/3},(_,i)=>({x:row[3*i],h:row[3*i+1],z:row[3*i+2]}));
     initial.set(row,asphalt({points,lanes:[]}));
   }
-  const current=asphalt(sites),before=initial.get(row)!;
+  const current=asphalt(sites,row),before=initial.get(row)!;
   const blocked=(x:number,z:number,base:number,top:number)=>{
     const hit=(h:number)=>obstructs(base,top,h);
     return current(x,z).some(hit) && !before(x,z).some(hit);
@@ -139,7 +174,7 @@ function compare(sites:TerrainSites,row:Float32Array) {
     if (!changed.has(tri)) changed.set(tri,!before.same(tri));
     return changed.get(tri)!;
   };
-  return Object.assign(blocked,{current,before,fresh});
+  return Object.assign(blocked,{current,before,fresh,reaches:current.reaches});
 }
 
 export type RoadChange=NonNullable<ReturnType<typeof compare>>;
