@@ -8,8 +8,10 @@ import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
 import type {GroundStroke} from "../../studio/ground/strokes";
 import type {Relief} from "../../studio/sculpt/relief";
 import type {SculptStroke} from "../../studio/sculpt/sculpt";
-import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, rowWidth, STRIPS} from "../../studio/pavement";
-import {isLap, mostLanes, type MostLanes} from "../../studio/layout";
+import {PAINT_REPEAT,STRIPS} from "../../studio/pavement";
+import {previewQueue,previewRoad,type PreviewRoad as Pavement} from "../../studio/previewRoad";
+import {startWorker} from "../../studio/startWorker";
+import {mostLanes, type MostLanes} from "../../studio/layout";
 import {lineStrips, type RoadLook} from "../../studio/roadLook";
 import {DECK} from "../../studio/bridges";
 import {tickStep, type Camera, type Repair} from "../../studio/drawing";
@@ -31,6 +33,8 @@ import type {Strewn} from "../../studio/objects/useGroupBrush";
 import type {ScatterOptions} from "../tools/scatter";
 import type {ImportedTrack} from "../../studio/import/track";
 import type {Course} from "../../studio/import/deform";
+
+declare const STUDIO_PAVING_WORKER:string;
 
 interface HeightPaint {min:number; max:number; colours:[string,string,string]}
 
@@ -150,49 +154,24 @@ function paintCourse(geometry:THREE.BufferGeometry, surface:Drawing, selected:nu
 }
 
 /** Plan metres become XZ. Adjacent sections duplicate the seam so selection has a clean end. Pure. */
-export function courseGeometry(surface:Drawing, selected:number, paint?:HeightPaint) {
-  const deck=roadMesh(surface,EXTRA_PREVIEW_ROWS);
-  const {position,normal,uv,indices,ends,stations,split}=deck;
+export function courseGeometry(surface:Drawing,selected:number,paint?:HeightPaint,mesh=previewRoad(surface)) {
+  const {position,normal,uv,indices,ends,stations,split,metres,lanes,lap,gone,facets}=mesh;
   const geometry=new THREE.BufferGeometry();
-  geometry.userData.ends=ends;
-  geometry.userData.stations=stations;
-  geometry.userData.lap=isLap(surface.plan);
-  geometry.userData.gone=surface.parts.map(({gap})=>!!gap);
-  if (deck.facets) {
-    geometry.userData.split=split;
-    bindSurface(geometry,deck,deck.facets);
-    paintCourse(geometry,surface,selected,paint);
-    geometry.computeBoundingBox();
-    return geometry;
-  }
-  geometry.setAttribute("position",new THREE.BufferAttribute(position,3));
-  geometry.setAttribute("color",new THREE.BufferAttribute(new Uint8Array(position.length),3,true));
-  geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
-  // The same in metres, for the scans that keep their size on a wider road.
-  const metres=new Float32Array(uv.length);
-  for (let row=0,k=0;row<stations.length;row++) {
-    const wide=rowWidth(position,row);
-    for (let j=0;j<=STRIPS;j++) { metres[k++]=(j/STRIPS-.5)*wide; metres[k++]=stations[row]; }
+  geometry.userData={ends,stations,split,lap,gone};
+  if (facets) bindSurface(geometry,mesh,facets);
+  else {
+    geometry.setAttribute("position",new THREE.BufferAttribute(position,3));
+    geometry.setAttribute("color",new THREE.BufferAttribute(new Uint8Array(position.length),3,true));
+    geometry.setAttribute("uv",new THREE.BufferAttribute(uv,2));
+    geometry.setAttribute("normal",new THREE.BufferAttribute(normal,3));
+    geometry.setIndex(new THREE.BufferAttribute(indices,1));
   }
   geometry.setAttribute("uv1",new THREE.BufferAttribute(metres,2));
-  if (split) {
-    // In lanes from the line between the directions, for the pictures that lie on them.
-    const lanes=new Float32Array(uv.length);
-    for (let row=0,k=0;row<stations.length;row++) for (let j=0;j<=STRIPS;j++) { lanes[k++]=j/STRIPS*split[2*row+1]-split[2*row]; lanes[k++]=stations[row]; }
-    geometry.setAttribute("uv2",new THREE.BufferAttribute(lanes,2));
-    geometry.userData.split=split;
-  }
-  // The paving of a design counts faces by their row. Collapse those of a gap instead of taking them out.
-  let first=0;
-  surface.parts.forEach(({gap},i)=>{
-    const from=first;
-    first+=6*STRIPS*(ends[i]-(i ? ends[i-1] : 0)-1);
-    if (gap) indices.fill(0,from,first);
-  });
-  geometry.setIndex(new THREE.BufferAttribute(indices,1));
+  if (lanes) geometry.setAttribute("uv2",new THREE.BufferAttribute(lanes,2));
   paintCourse(geometry,surface,selected,paint);
-  geometry.setAttribute("normal",new THREE.BufferAttribute(normal,3));
-  geometry.computeBoundingBox();
+  const {min,max,radius}=mesh.bounds;
+  geometry.boundingBox=new THREE.Box3(new THREE.Vector3().fromArray(min),new THREE.Vector3().fromArray(max));
+  geometry.boundingSphere=new THREE.Sphere(geometry.boundingBox.getCenter(new THREE.Vector3()),radius);
   return geometry;
 }
 
@@ -510,17 +489,35 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   }
   /** Bring the drawn asphalt up to date once it is seen. It takes most of the time of an edit, and finished land has its own in its place. */
   let paved:PreviewRoad|null=null;
-  function pave() {
-    if (!current || current===paved || plan || !course.visible && !pools.visible) return;
-    const {surface,selected,extrema}=current, paint=heights(extrema);
-    if (paved?.surface!==surface) {
-      course.geometry.dispose();
-      course.geometry=pools.geometry=courseGeometry(surface,selected,paint);
-      seams.geometry.dispose();
-      seams.geometry=laneLines(course.geometry);
-    } else paintCourse(course.geometry,surface,selected,paint);
+  function install(surface:Ribbon,mesh:Pavement) {
+    if (!current || current.surface!==surface) return;
+    course.geometry.dispose();
+    course.geometry=pools.geometry=courseGeometry(current.surface,current.selected,heights(current.extrema),mesh);
+    seams.geometry.dispose();
+    seams.geometry=laneLines(course.geometry);
     paved=current;
     roadMaterial();
+  }
+  const paving=previewQueue(()=>startWorker("/src/studio/paving.worker.js",
+    typeof STUDIO_PAVING_WORKER==="undefined" ? undefined : STUDIO_PAVING_WORKER),(surface,mesh)=>{
+    install(surface,mesh);
+    render();
+  });
+  function pave() {
+    if (!current || current===paved || plan || !course.visible && !pools.visible) return;
+    const {surface,selected,extrema}=current;
+    if (paved?.surface!==surface) {
+      // At a quarter metre per row a two kilometre road already needs 136,000 vertices.
+      // Show its guide while a worker finishes the full pavement and markings.
+      const long=surface.road.length>2000;
+      install(surface,previewRoad(surface,long ? 0 : undefined));
+      if (long) paving.request(surface);
+      else paving.clear();
+    } else {
+      paintCourse(course.geometry,surface,selected,heights(extrema));
+      paved=current;
+      roadMaterial();
+    }
   }
   const look=(x:number,y:number,z:number)=>{ camera.lookAt(x,y,z); pilot.adopt(); };
   /** gently: glide there, for a view that changes by itself. */
@@ -874,6 +871,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       render();
     },
     dispose() {
+      paving.dispose();
       if (pending!==undefined) cancelAnimationFrame(pending);
       if (animation!==undefined) window.clearTimeout(animation);
       observer.disconnect();

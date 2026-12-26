@@ -22,6 +22,7 @@ Bun.serve({
     },
     "/src/studio/export.worker.js": () => studio("export"),
     "/src/studio/import.worker.js": () => studio("import"),
+    "/src/studio/paving.worker.js": () => studio("paving"),
     "/src/studio/terrain.worker.js": () => studio("terrain"),
     "/src/studio/helper.worker.js": () => studio("helper"),
     "/editorgeometry.wasm": () => new Response(Bun.file(import.meta.dir + "/assets/editorgeometry.wasm"), {headers: {"Content-Type": "application/wasm"}}),

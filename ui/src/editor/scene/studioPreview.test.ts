@@ -5,6 +5,22 @@ import {profile, setLevel} from "../../studio/profile";
 import {ribbon} from "../../studio/road";
 import {courseGeometry, heightNetGeometry} from "./studioPreview";
 
+import {previewRoad} from "../../studio/previewRoad";
+
+test("the finished road carries its exact culling bounds into the first frame",()=>{
+  const plan=setLevel(patch(add(blank(),[{x:-100,y:28},{x:160,y:-25},{x:225,y:45}]),1,{bank:10,width:16}),1,0,20);
+  const road=trace(plan),surface=ribbon(plan,road,profile(plan,road));
+  for (const mesh of [previewRoad(surface,0),previewRoad(surface)]) {
+    const geo=courseGeometry(surface,1,undefined,mesh);
+    const box=geo.boundingBox?.clone(),sphere=geo.boundingSphere?.clone();
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
+    expect(box).toEqual(geo.boundingBox!);
+    expect(sphere).toEqual(geo.boundingSphere!);
+    geo.dispose();
+  }
+});
+
 for (const heights of [false,true]) test("the red warning only colours the short affected stretches of a selected 3D section, heights "+heights,()=>{
   const plan=add(blank(),[{x:0,y:0},{x:600,y:0}]), road=trace(plan);
   const surface=ribbon(plan,road,profile(plan,road));

@@ -2,10 +2,10 @@ import * as THREE from "three";
 import {byMaterial,roadFinishes} from "../../studio/measured/finishes";
 import type {Paint} from "../../studio/model";
 import type {RoadFaces} from "../../studio/measured/roadMesh";
-import type {roadMesh} from "../../studio/pavement";
+import type {PreviewRoad} from "../../studio/previewRoad";
 import {roadGroups,type Paving} from "../../studio/streetPaving";
 
-type Deck=ReturnType<typeof roadMesh>;
+type Deck=PreviewRoad;
 type Guide=Pick<Deck,"position"|"normal"|"stations"|"ends"|"split"> & {facets?:RoadFaces};
 const measured=new WeakMap<THREE.BufferGeometry,{guide:Guide; faces:RoadFaces}>();
 
@@ -19,13 +19,6 @@ export function bindSurface(geometry:THREE.BufferGeometry,deck:Deck,faces:RoadFa
   attribute("uv",faces.uv,2);
   if (faces.picture) attribute("uv3",faces.picture.uv,2);
   geometry.setAttribute("color",new THREE.BufferAttribute(new Uint8Array(faces.position.length),3,true));
-  function coordinate(name:string,values:Float32Array) {
-    const data=new Float32Array(values.length*2);
-    for (let k=0;k<values.length;k++) { data[2*k]=values[k]; data[2*k+1]=faces.stations[k]; }
-    attribute(name,data,2);
-  }
-  coordinate("uv1",faces.metres);
-  if (faces.lanes) coordinate("uv2",faces.lanes);
   geometry.setIndex(new THREE.BufferAttribute(faces.indices.slice(),1));
 }
 

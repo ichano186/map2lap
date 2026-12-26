@@ -31,6 +31,22 @@ function built(plan:Layout) {
   return {height,guide,facets:facets!};
 }
 
+test("the unchanged edge survives another draw, not a change of position, bank or elevation",()=>{
+  const plan=drawing();
+  const edge=(p:Layout)=>built(p).guide.parts[0].rows[1].rim!;
+  const original=edge(plan);
+  expect(edge({...plan,levels:[]})).toBe(original);
+  expect(edge(patchPoint(plan,0,{bank:8})).left).toBeGreaterThan(original.left);
+  const lifted=built(setLevel(plan,0,.5,150)).guide.parts[0].rows;
+  expect(lifted.find(r=>r.s===5)!.rim!.left).toBe(150);
+  expect(edge(movePoint(plan,1,{x:10,y:2}))).not.toBe(original);
+  const road=trace(plan),level=profile(plan,road);
+  const withMarker=ribbon(plan,road,level,[3]).parts[0].rows;
+  expect(withMarker[1].s).toBe(3);
+  expect(withMarker[1].rim!.left).toBeCloseTo(123,9);
+  expect(original.left).toBe(125);
+});
+
 test("the road and the neighbouring ground share the measured edge even on a steep one-sided drop",()=>{
   const {height,guide,facets}=built(drawing());
   expect(facets.indices).toEqual(shape().indices);

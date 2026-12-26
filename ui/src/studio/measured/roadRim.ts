@@ -90,12 +90,48 @@ function sides(part:RoadPiece,data:RoadFacets) {
   return out;
 }
 
+interface Edge {shape:Float64Array; rims:Row["rim"][]}
+const drawn=new WeakMap<BandLine["s"],Edge>();
+
+/** Sharing a station table identifies one unchanged band, even if an earlier section
+ * changes length. Check the actual rows too: banking and a neighbour's fan can move
+ * either side of the road without moving the band. Store numbers, not past drawings. */
+function sameShape(rows:Row[],shape:Float64Array,write=false) {
+  let k=0;
+  for (const r of rows) {
+    const left=r.rim?.left ?? Infinity,right=r.rim?.right ?? Infinity;
+    if (write) {
+      shape[k++]=r.x; shape[k++]=r.y; shape[k++]=r.h; shape[k++]=r.rise;
+      shape[k++]=r.left.x; shape[k++]=r.left.y; shape[k++]=r.right.x; shape[k++]=r.right.y;
+      shape[k++]=left; shape[k++]=right;
+    } else if (shape[k++]!==r.x || shape[k++]!==r.y || shape[k++]!==r.h || shape[k++]!==r.rise ||
+      shape[k++]!==r.left.x || shape[k++]!==r.left.y || shape[k++]!==r.right.x || shape[k++]!==r.right.y ||
+      shape[k++]!==left || shape[k++]!==right) return false;
+  }
+  return true;
+}
+
 /** Give each new guide row its true edge heights and every intervening cut, so that
  * terrain, driving surface and the sides of a bridge share exactly the same points. */
 export function measuredRim(rows:Row[],line:BandLine,plan:TrackShape,section:number) {
   if (!line.surface) return;
+  // Stations added at the pits, or elevation marks that cut through existing faces,
+  // also need the position of each intervening cut.
+  const reuse=rows.length===line.rows.length && !plan.levels.some(mark=>mark.node===plan.nodes[section].id);
+  const edge=reuse ? drawn.get(line.s) : undefined;
+  if (edge && sameShape(rows,edge.shape)) {
+    for (let i=0;i<rows.length;i++) if (edge.rims[i]) rows[i].rim=edge.rims[i];
+    return;
+  }
+  const shape=reuse ? new Float64Array(10*rows.length) : undefined;
+  if (shape) sameShape(rows,shape,true);
+  measure(rows,line,plan,section,line.surface);
+  if (shape) drawn.set(line.s,{shape,rims:rows.map(r=>r.rim)});
+}
+
+function measure(rows:Row[],line:BandLine,plan:TrackShape,section:number,pieces:RoadPiece[]) {
   const {original,current}=frame(rows,line);
-  for (const part of line.surface) {
+  for (const part of pieces) {
     const edges=sides(part,markedRoad(part,line,plan,section)),first=Math.round(current(part.from)),last=Math.round(current(part.to));
     for (const side of ["left","right"] as const) {
       const samples=edges[side],v=side==="left" ? 0 : 1;

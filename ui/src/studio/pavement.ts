@@ -150,9 +150,8 @@ function splits({plan,road}:Ribbon,stations:Float32Array,ends:number[]) {
   return split;
 }
 
-/** The shared road surface in metres. Only the interactive view may limit its extra rows. across: how wide one repeat of a scan is that lies in metres,
- * from the middle of the road. span: a scan that lies on the lanes, with so many left of the middle and so many in all. Pure. */
-export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT,coarse?:(a:Row,b:Row)=>boolean,across?:number,span?:readonly [number,number]) {
+/** The grid shared by tools and the visible pavement. Pure. */
+function roadGrid(surface:Ribbon,extraBudget:number,repeat:number,coarse?:(a:Row,b:Row)=>boolean,across?:number,span?:readonly [number,number]) {
   const {position,stations,ends}=pavement(surface,extraBudget,coarse),split=splits(surface,stations,ends);
   const columns=STRIPS+1, size=stations.length;
   const uv=new Float32Array(size*columns*2);
@@ -171,7 +170,19 @@ export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT
       }
     }
   }
-  const guide={position,uv,indices,stations,ends,split};
+  return {position,uv,indices,stations,ends,split};
+}
+
+/** The guide rows for immediate feedback while the complete surface is drawn. Pure. */
+export function guideMesh(surface:Ribbon) {
+  const grid=roadGrid(surface,0,PAINT_REPEAT);
+  return {...grid,normal:courseNormals(grid.position,grid.ends,isLap(surface.plan))};
+}
+
+/** The shared road surface in metres. Only the interactive view may limit its extra rows. across: how wide one repeat of a scan is that lies in metres,
+ * from the middle of the road. span: a scan that lies on the lanes, with so many left of the middle and so many in all. Pure. */
+export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT,coarse?:(a:Row,b:Row)=>boolean,across?:number,span?:readonly [number,number]) {
+  const guide=roadGrid(surface,extraBudget,repeat,coarse,across,span),{position,ends}=guide;
   const facets=roadFaces(surface,guide,STRIPS,repeat,across,span);
   return {...guide,normal:courseNormals(position,ends,isLap(surface.plan)),...facets && {facets}};
 }

@@ -106,7 +106,7 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation, statio
   for (let k=(lap ? 2*n : n)-1; k>0; k--) { const a = parts[(k-1)%n], b = parts[k%n]; if (a.tunnel && b.tunnel) a.clear = Math.max(a.clear,b.clear); }
   const paint: Area[] = plan.strokes?.length ? paintedAreas({parts,plan,road},plan.strokes) : [];
   const cleared: Area[] = plan.strokes?.length ? clearedAreas({parts,plan,road},plan.strokes) : [];
-  return {parts,length,maxGrade,plan,road,paint,cleared};
+  return {parts,length,maxGrade,plan,road,paint,cleared,...stations.length && {extraStations:stations}};
 }
 
 export type Ribbon = ReturnType<typeof ribbon>;
