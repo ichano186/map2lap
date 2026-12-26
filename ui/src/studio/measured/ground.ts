@@ -6,6 +6,7 @@ import {splitPatterns} from "../terrainCliffs";
 import {edgeField,link,type Edge,type Field,type GroundPoint} from "../terrainField";
 import {readTile,type HeightMap,type HeightTile} from "./map";
 import {heightTriangles} from "./triangles";
+import {wallSlices} from "./wall";
 
 interface Bed {
   coords:number[];edgeHeight:number[];distances:number[];indices:number[];bed:number;
@@ -91,30 +92,37 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
   const refine=sculpt && refinement(sculpt);
   const half=(a:GroundPoint,b:GroundPoint)=>({x:(a.x+b.x)/2,z:(a.z+b.z)/2,h:(a.h+b.h)/2});
   const secondary=new Map<string,number>();
-  const vertex=(p:GroundPoint)=>{
-    const key=p.x+","+p.z+","+p.h;
+  const vertex=(p:GroundPoint,cut:boolean)=>{
+    const key=p.x+","+p.z+","+p.h+(cut ? "c" : "");
     let k=secondary.get(key);
     if (k===undefined) {
       const {d,h}=nearest(p.x,p.z);
-      k=out.point(p.x,p.z,Math.abs(d)<1e-7 ? h : p.h,Math.max(0,d));
+      // A cut already belongs to one particular edge. At a cliff the other bank
+      // can be just as near in plan, several metres above this one.
+      k=out.point(p.x,p.z,!cut && Math.abs(d)<1e-7 ? h : p.h,Math.max(0,d));
       secondary.set(key,k);
     }
     return k;
   };
-  const emit=([a,b,c]:Face,g:number)=>out.triangle(vertex(a),vertex(b),vertex(c),g);
+  const emit=([a,b,c]:Face,g:number,cut=false)=>out.triangle(vertex(a,cut),vertex(b,cut),vertex(c,cut),g);
   function clipped([a,b,c]:Face,g:number) {
     // A bend and both intersections may share a line in plan but not in height.
     // Use the winding at the actual precision of the position buffer on both sides.
     const r=Math.fround,x=r(a.x),z=r(a.z);
     const turn=(r(b.z)-z)*(r(c.x)-x)-(r(b.x)-x)*(r(c.z)-z);
-    if (turn<0) emit([a,c,b],g);
-    else emit([a,b,c],g);
+    if (turn<0) emit([a,c,b],g,true);
+    else emit([a,b,c],g,true);
   }
   const inside=([a,b,c]:Face,field:Field)=>field((a.x+b.x+c.x)/3,(a.z+b.z+c.z)/3).d<0;
   function road(face:Face,g:number) {
-    const parts=splitFace(face,near(face));
+    const nearby=near(face),parts=splitFace(face,nearby);
     if (parts) for (const part of parts.outside) clipped(part,g);
-    else if (!inside(face,nearest)) emit(face,g);
+    else {
+      const wall=nearby.length && wallSlices(face,nearby);
+      if (wall) {
+        for (const part of wall) if (!inside(part,nearest)) emit(part,g,true);
+      } else if (!inside(face,nearest)) emit(face,g);
+    }
   }
   function cut(face:Face,g:number) {
     if (refine) {
