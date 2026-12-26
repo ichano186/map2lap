@@ -6,6 +6,7 @@ import type {Kit} from "../model";
 import {profile} from "../profile";
 import {ribbon} from "../road";
 import {heightChange, landOf, type Ground, type Placement} from "../scenery";
+import {BLOCK} from "../sculpt/finer";
 import {prepareBrush} from "../sculpt/painter";
 import {freshTile, TILE} from "../sculpt/relief";
 import {shapeTerrain, terrainSites} from "../terrain";
@@ -90,6 +91,27 @@ test("a replacement model, shifted site number and a new height never take a sta
   expect(record(items,all,sites,mesh,bank)).toEqual(open);
   const shifted=[items[1],items[0],items[2],{...items[3],h:8}];
   expect(record(shifted,sitesOf(shifted),sites,mesh,bank)).toEqual(placement.standings(shifted,sitesOf(shifted),sites,mesh,bank));
+});
+
+test("seating feet across neighbouring squares reads a shared ground block only once",()=>{
+  const {mesh}=build(-30),watch=reading(mesh),local=landOf(watch.mesh);
+  // One foot per square on a two-metre grid. Besides the index only the triangles
+  // under those few feet are needed, even when a row straddles several squares.
+  for (let x=31;x<384;x+=64) for (let z=31;z<96;z+=64) expect(local(x,z)).toBe(5);
+  expect(watch.reads()).toBeLessThan(mesh.triangles.length);
+});
+
+test("overlapping floors keep mesh order through the high bit and a partial last block",()=>{
+  const {mesh}=build(-30),faces=BLOCK+32;
+  const positions=new Float32Array(9*faces),distances=new Float32Array(3*faces);
+  const triangles=Uint32Array.from(distances,(_,i)=>i);
+  for (let h=0;h<faces;h++) positions.set([0,h,0,2,h,0,0,h,2],9*h);
+  const sculpted=prepareBrush(mesh.sculpted!,positions,triangles);
+  const floor=landOf({...mesh,positions,triangles,distances,sculpted,verges:[]} as Ground);
+  expect(floor(.5,.5)).toBe(faces-1);
+  // A road bed at bit 31 rules out the plot even with other faces above it.
+  distances[3*31]=-1;
+  expect(floor(.5,.5)).toBeNull();
 });
 
 test("the prepared local index preserves ordered heights and the road bed at block and cell boundaries",()=>{

@@ -8,7 +8,8 @@ import {DEFAULT_TERRAIN,worldDefaults, type TerrainSettings} from "./landscape";
 import {setLevel, profile} from "./profile";
 import {ribbon} from "./road";
 import {terrainSites, shapeTerrain} from "./terrain";
-import {previewCapacity, scenery, terrainSampler} from "./scenery";
+import {prepareBrush} from "./sculpt/painter";
+import {placedDesign, previewCapacity, scenery, terrainSampler} from "./scenery";
 import {packScenery, previewLayers, visibleLayers, shadowField} from "./sceneryBatches";
 import {designLayers} from "./designLayers";
 import {SCENERY, worldModels, type ModelSizes} from "./sceneryCatalog";
@@ -39,6 +40,20 @@ function build(plan:Layout,settings:TerrainSettings,active:FastDesign=alpine) {
   return {...initial,generate};
 }
 
+test("placing a start gate uses the drawing alone without scanning all ground triangles",()=>{
+  const path=trace(route),road=ribbon(route,path,profile(route,path));
+  const sites=terrainSites({...road,drawn:true,looks:{gate:"jet"}},flat.width);
+  const design=placedDesign(sites)!,mesh=shapeTerrain(sites,flat);
+  const expected=scenery(sites,mesh,design,bank);
+  expect(expected.length).toBeGreaterThan(0);
+  let reads=0;
+  const triangles=new Proxy(mesh.triangles,{get:(a,k)=>{if (k!=="length") reads++;return Reflect.get(a,k);}});
+  expect(scenery(sites,{...mesh,triangles},design,bank)).toEqual(expected);
+  mesh.sculpted=prepareBrush(mesh.sculpted!,mesh.positions,mesh.triangles);
+  expect(scenery(sites,{...mesh,triangles},design,bank)).toEqual(expected);
+  expect(reads).toBe(0);
+});
+
 test("Fast Design leaves asphalt beside the route open for traffic, including lights and guard panels",()=>{
   const design:FastDesign={...alpine,world:"amalfi",roadside:true};
   const {sites,mesh}=build(route,flat,design);
@@ -46,6 +61,8 @@ test("Fast Design leaves asphalt beside the route open for traffic, including li
   const plots=()=>scenery(sites,{...mesh,grip},design,bank)
     .filter(p=>p.layer && ["lights","barriers","vegetation","buildings","props"].includes(p.layer));
   const grassy=plots();
+  mesh.sculpted=prepareBrush(mesh.sculpted!,mesh.positions,mesh.triangles);
+  expect(plots()).toEqual(grassy);
   expect(grassy.some(p=>p.layer==="lights")).toBe(true);
   expect(grassy.some(p=>p.guard)).toBe(true);
   expect(grassy.some(p=>p.layer==="vegetation")).toBe(true);
@@ -69,6 +86,8 @@ test("a narrow side lane between the posts and off the panel midpoint still cuts
     triangles:Uint32Array.from([n,n+1,n+2,...mesh.triangles])};
   const spans=()=>scenery(sites,land,design,bank).some(p=>p.guard && p.x===guard.x && p.z===guard.z);
   expect(spans()).toBe(false);
+  land.sculpted=prepareBrush(land.sculpted!,land.positions,land.triangles);
+  expect(spans()).toBe(false);
   grip[0]=2;
   expect(spans()).toBe(true);
 });
@@ -83,6 +102,8 @@ test("all song designs generate repeatable scenery with bounded costs, without t
     expect(items.length).toBeGreaterThan(10);
     expect(new Set(items.map(item=>item.key)).size).toBeGreaterThan(2);
     expect(items.every(i=>i.key in bank && Number.isFinite(i.x+i.h+i.z+i.scale+i.yaw))).toBe(true);
+    // The preview has brush bounds. A fresh export can place the same objects without them.
+    if (mesh.sculpted) mesh.sculpted=prepareBrush(mesh.sculpted,mesh.positions,mesh.triangles);
     expect(items).toEqual(generate(chosen));
     expect(items).not.toEqual(generate({...chosen,seed:42}));
     expect(generate({...chosen,density:0,roadside:false})).toHaveLength(0);

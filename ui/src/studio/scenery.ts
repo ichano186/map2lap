@@ -131,6 +131,53 @@ function localFaces(p:Float32Array,t:Uint32Array,faces:number[],x0:number,z0:num
   return (x:number,z:number)=>cells[row(z)*side+col(x)];
 }
 
+/** Index a shared block only on first contact. One bit per triangle per row and
+ * column. Their intersection filters the exact height test without reordering. Pure. */
+function blockFaces(p:Float32Array,t:Uint32Array,bounds:Float32Array) {
+  const masks:Uint32Array[]=[],hits:number[]=[];
+  // Two sets of eight masks cost two bytes per face. Subdividing a narrow block
+  // below the usual one-metre terrain spacing only duplicates more triangles.
+  const width=Math.ceil(BLOCK/32),side=8;
+  const scale=(span:number)=>(side-1)/Math.max(span,side-1);
+  function index(start:number,end:number,x0:number,z0:number,dx:number,dz:number) {
+    const mask=new Uint32Array(2*side*width);
+    for (let i=start,k=0;i<end;i+=3,k++) {
+      const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
+      const bit=1<<(k%32),word=k>>5;
+      const left=Math.floor((Math.min(p[a],p[b],p[c])-x0)*dx),right=Math.floor((Math.max(p[a],p[b],p[c])-x0)*dx);
+      const near=Math.floor((Math.min(p[a+2],p[b+2],p[c+2])-z0)*dz),far=Math.floor((Math.max(p[a+2],p[b+2],p[c+2])-z0)*dz);
+      for (let s=left;s<=right;s++) mask[s*width+word]|=bit;
+      for (let s=near;s<=far;s++) mask[(s+side)*width+word]|=bit;
+    }
+    return mask;
+  }
+  return (list:number[],x:number,z:number,X=x,Z=z)=>{
+    hits.length=0;
+    for (const block of list) {
+      const j=block*4,x0=bounds[j],z0=bounds[j+1],x1=bounds[j+2],z1=bounds[j+3];
+      if (x>x1 || z>z1 || X<x0 || Z<z0) continue;
+      const start=block*BLOCK*3,end=Math.min(t.length,start+BLOCK*3);
+      if (x!==X || z!==Z) {
+        // A guard rail can touch a street between its posts.
+        for (let i=start;i<end;i+=3) hits.push(i);
+        continue;
+      }
+      const dx=scale(x1-x0),dz=scale(z1-z0);
+      const mask=masks[block] ??= index(start,end,x0,z0,dx,dz);
+      const col=Math.floor((x-x0)*dx)*width,row=(side+Math.floor((z-z0)*dz))*width;
+      for (let k=0;k<width;k++) {
+        let m=mask[col+k]&mask[row+k];
+        // Take the lowest set bit first. The last overlapping face supplies the height.
+        while (m) {
+          hits.push(start+3*(k*32+31-Math.clz32(m&-m)));
+          m&=m-1;
+        }
+      }
+    }
+    return hits;
+  };
+}
+
 interface FaceOptions {
   base?:Float32Array; streets?:Uint8Array; area?:Bounds;
   ranges?:{first:number;end:number}[]; blocks?:Float32Array;
@@ -185,27 +232,18 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
     }
     for (let z=near;z<=far;z++) for (let x=left;x<=right;x++) buckets[z*stride+x].push(i);
   }
-  function expand(list:number[],c:number,r:number) {
-    const faces:number[]=[];
-    for (const block of list) {
-      const first=block*BLOCK*3,end=Math.min(t.length,first+BLOCK*3);
-      for (let i=first;i<end;i+=3) {
-        const a=3*t[i],b=3*t[i+1],d=3*t[i+2];
-        if (col(Math.min(p[a],p[b],p[d]))<=c && col(Math.max(p[a],p[b],p[d]))>=c &&
-            row(Math.min(p[a+2],p[b+2],p[d+2]))<=r && row(Math.max(p[a+2],p[b+2],p[d+2]))>=r) faces.push(i);
-      }
-    }
-    return faces;
-  }
+  const prepared=blocks && blockFaces(p,t,blocks);
+  const segment=(list:number[],x:number,z:number,X:number,Z:number)=>prepared ? prepared(list,x,z,X,Z) : list;
   const fine=new Map<number,NonNullable<ReturnType<typeof localFaces>>>();
   function candidates(x:number,z:number) {
     const c=col(x),r=row(z),k=r*stride+c;
+    if (prepared) return prepared(buckets[k],x,z);
     let local=fine.get(k);
     if (!local) {
       // Small buckets are cheap to scan and need no extra index. Keep road faces for segment checks.
-      if (!blocks && buckets[k].length<=256) return buckets[k];
-      const faces=blocks ? expand(buckets[k],c,r) : buckets[k];
-      local=faces.length<=256 ? ()=>faces : localFaces(p,t,faces,x0+c*cell,z0+r*cell,cell) ?? (()=>faces);
+      const faces=buckets[k];
+      if (faces.length<=256) return faces;
+      local=localFaces(p,t,faces,x0+c*cell,z0+r*cell,cell) ?? (()=>faces);
       fine.set(k,local);
       buckets[k]=streets ? faces.filter(i=>streets[i/3]===1) : [];
     }
@@ -241,9 +279,10 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
   // A guard panel can cross a lane between its posts. Clip the entire segment against
   // the three triangle sides, in the same spatial index as the plot height query.
   function crosses(a:{x:number;z:number},b=a) {
-    const left=Math.max(0,col(Math.min(a.x,b.x))),right=Math.min(stride-1,col(Math.max(a.x,b.x)));
-    const near=Math.max(0,row(Math.min(a.z,b.z))),far=Math.min(row(z1),row(Math.max(a.z,b.z)));
-    for (let r=near;r<=far;r++) for (let s=left;s<=right;s++) for (const i of buckets[r*stride+s]) {
+    const x=Math.min(a.x,b.x),z=Math.min(a.z,b.z),X=Math.max(a.x,b.x),Z=Math.max(a.z,b.z);
+    const left=Math.max(0,col(x)),right=Math.min(stride-1,col(X));
+    const near=Math.max(0,row(z)),far=Math.min(row(z1),row(Z));
+    for (let r=near;r<=far;r++) for (let s=left;s<=right;s++) for (const i of segment(buckets[r*stride+s],x,z,X,Z)) {
       if (streets![i/3]!==1) continue;
       const j=3*t[i],k=3*t[i+1],l=3*t[i+2];
       const sign=Math.sign((p[k]-p[j])*(p[l+2]-p[j+2])-(p[l]-p[j])*(p[k+2]-p[j+2]));
@@ -436,8 +475,12 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
   const settings={form:world,width:sites.width,seed,scale,relief};
   // Asphalt in the ground is a street even without a ground picture. Hand placements
   // and terrain editing still use the real height on every surface.
-  const plots=sampleFaces(mesh,{streets:mesh.grip});
-  const {bay,sea}=mesh,floor=terrainSampler(mesh,false,plots);
+  // A start gate follows the road. Only the first object that touches the land
+  // needs a triangle index, whether this is a preview or a one-off export.
+  let plots:ReturnType<typeof sampleFaces>|undefined,landAt:Sample|undefined;
+  const index=()=>plots ??= sampleFaces(mesh,{streets:mesh.grip,blocks:mesh.sculpted?.bounds?.faces});
+  const {bay,sea}=mesh;
+  const floor:Sample=(x,z,soil)=>(landAt ??= terrainSampler(mesh,false,index()))(x,z,soil);
   const reserve=footprints();
   const solid:Sample=bay ? (x,z,soil)=>radius(bay,x,z)<(soil ? 1.14 : 1) ? null : floor(x,z,soil)
     : sea===undefined ? floor : (x,z,soil)=>{
@@ -466,7 +509,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     // An anchored assembly can reuse a loose prop, e.g. a pier on the Favelas start gate.
     const light=p.key.startsWith("lamp_") || p.key==="streets:work" || p.key==="streets:sconce";
     const layer=fixture ? (light ? "lights" : undefined) : p.guard ? "barriers" : groups.get(p.key);
-    if (plots.crosses && (p.guard ? plots.crosses(p.guard.a,p.guard.b) : layer==="lights" && plots.crosses(p))) return;
+    if (mesh.grip && (p.guard ? index().crosses?.(p.guard.a,p.guard.b) : layer==="lights" && index().crosses?.(p))) return;
     // Give each anchor a stable threshold without consuming a planner's random roll.
     // Centimetre coordinates keep a redwood crown and its separate lower trunk together.
     const rank=pass && layer && Object.hasOwn(SCENERY_NAMES,layer)
