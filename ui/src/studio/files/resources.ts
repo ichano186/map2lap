@@ -15,6 +15,7 @@ const invalid=()=>new Error("This blueprint has a damaged project resource.");
 async function request(path:string,options:RequestInit) {
   const response=await fetch(address()+path,{...options,headers:{...headers,...options.headers}});
   if (!response.ok) {
+    if (path && response.status===404) throw new Error("A project file is missing from this computer. To edit this track, open its Blueprint file (.m2l.zip).");
     const {error}=await response.json().catch(()=>({})) as {error?:string};
     throw new Error(error ?? "Map2Lap could not open the project resource.");
   }
@@ -34,6 +35,16 @@ export async function putResource(blob:Blob,signal?:AbortSignal,expected?:string
 export async function getResource(id:string,signal?:AbortSignal):Promise<Blob> {
   if (!idOf(id)) throw invalid();
   return (await request("/"+id,{signal})).blob();
+}
+
+/** Before opening a loose JSON or exporting a scene, check the local packs without transferring
+ * their contents. An ordinary drawing without external files can still be used offline. */
+export async function requireResources(resources?:Resources,signal?:AbortSignal) {
+  if (!resources) return;
+  await Promise.all([...new Set(Object.values(resources))].map(async id=>{
+    if (!idOf(id)) throw invalid();
+    await request("/"+id+"/status",{cache:"no-store",signal});
+  }));
 }
 
 // "M2R1", followed by the byte length of the UTF-8 table. Keep the table itself bounded on damaged files.

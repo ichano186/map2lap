@@ -21,6 +21,7 @@ import {Icon} from "./StudioIcons";
 import type {Shelf} from "./files/kept";
 import {readShelf, saveFile} from "./files/useFiles";
 import {blueprintFile, extension, fileName} from "./files/blueprint";
+import {requireResources} from "./files/resources";
 import {needsModels, shippedModels} from "./files/blueprintModels";
 import type {Studio} from "./useStudio";
 import {groundScan} from "./ground/library";
@@ -104,12 +105,16 @@ function useExport(onInstalled:()=>void) {
   async function start(job:ExportJob,target?:Target) {
     setBusy(true);
     progress("Preparing "+(job.plan.name.trim() || "Untitled track"),null);
-    let guests:Guest[], stopped=false;
+    let guests:Guest[];
+    const controller=new AbortController(), {signal}=controller;
     // Until the worker runs, Cancel only has to end the wait.
-    running.current={terminate:()=>{ stopped=true; }};
+    running.current={terminate:()=>controller.abort()};
+    try { await requireResources(job.plan.resources,signal); }
+    catch (error) { if (!signal.aborted) fail((error as Error).message); return; }
+    if (signal.aborted) return;
     try { guests=await fetchGuests(job.plan.objects); }
-    catch { if (!stopped) fail("The object library could not be read. Check that Map2Lap is still running and try again."); return; }
-    if (stopped) return;
+    catch { if (!signal.aborted) fail("The object library could not be read. Check that Map2Lap is still running and try again."); return; }
+    if (signal.aborted) return;
     try {
       const worker=studioWorker("export",typeof STUDIO_EXPORT_WORKER==="undefined" ? undefined : STUDIO_EXPORT_WORKER);
       running.current=worker;

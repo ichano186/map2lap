@@ -42,6 +42,18 @@ class Resources(unittest.TestCase):
             data = json.loads(data)
         return code[0], data, headers
 
+    def test_status_checks_the_pack_without_streaming_it_or_reusing_a_stale_response(self):
+        body = b"picture" * 100000
+        key = self.call(body)[1]["id"]
+        path = key + "/status"
+        code, result, headers = self.call(key=path)
+        self.assertEqual((200, {"size": len(body)}), (code, result))
+        self.assertEqual("no-store", headers["Cache-Control"])
+        self.assertEqual(403, self.call(key=path, host="untrusted.test")[0])
+        self.assertEqual(400, self.call(key="../layouts/" + path)[0])
+        (self.root / "library" / "resources" / key).unlink()
+        self.assertEqual(404, self.call(key=path)[0])
+
     def test_hash_id_only_one_copy_and_bit_exact_stream(self):
         data = bytes(range(256))*10000
         expected = hashlib.sha256(data).hexdigest()

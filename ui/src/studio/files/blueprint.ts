@@ -1,6 +1,6 @@
 import type {Layout} from "../layout";
 import {checkProjectSize,decode,MAX_FILE,projectFile} from "../project";
-import {getResource,putResource,unpackResource} from "./resources";
+import {getResource,putResource,requireResources,unpackResource} from "./resources";
 import {makeZip,readZip} from "./blueprintZip";
 import {checkModel,includeModel,MAX_CARD,MAX_GLB,modelIds,needsModels,shippedModels} from "./blueprintModels";
 
@@ -42,7 +42,10 @@ export async function openBlueprint(file:Blob,signal?:AbortSignal) {
   let plan:Layout;
   try { plan=decode(text); }
   catch { throw new Error("Choose a Track Studio blueprint (.m2l.json or .m2l.zip)."); }
-  if (!zip) return plan;
+  if (!zip) {
+    await requireResources(plan.resources,signal);
+    return plan;
+  }
   const packs=new Map<string,Blob>();
   let scenery:unknown;
   for (const id of ids(plan)) {

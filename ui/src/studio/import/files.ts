@@ -1,6 +1,7 @@
 import {fetchBytes, fetchJson} from "../../editor/scene/requests";
 import type {ObjectList} from "../../editor/scene/inspect";
 import type {Layout} from "../layout";
+import {requireResources} from "../files/resources";
 import {checkProjectSize,decode} from "../project";
 
 /** One file of a track, read in pieces. A Blob is one too. */
@@ -18,13 +19,17 @@ export const readText=async(file:TrackFile|undefined)=>file ? new TextDecoder().
  * does a drawing know what the Editor saved later. */
 export async function drawingOf({files}:TrackSource):Promise<Layout|null> {
   if ([...files.keys()].some(path=>path.startsWith("data/map2lap_editor/"))) return null;
+  let plan:Layout;
   try {
     const file=files.get("data/studio.m2l.json");
     if (!file) return null;
     checkProjectSize(file.size);
-    const plan=decode(await readText(file));
-    return "source" in plan ? null : plan;
+    plan=decode(await readText(file));
   } catch { return null; }
+  if ("source" in plan) return null;
+  // A valid embedded Blueprint with missing files must never fall back to another conversion.
+  await requireResources(plan.resources);
+  return plan;
 }
 
 /** A file of an installed track on this computer's server. The revision refuses bytes of a track rebuilt in the meantime. */

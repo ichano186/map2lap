@@ -25,8 +25,13 @@ class LibraryHandlers:
                     return self._send(413, {"error": "This project resource is empty or too large."})
                 expected = self.headers.get("X-Studio-Resource")
                 return self._send(200, {"id": studioresources.store(self.rfile, int(length), expected)})
-            stream, size = studioresources.opened(key)
+            status = key.endswith("/status")
+            stream, size = studioresources.opened(key.removesuffix("/status"))
             with stream:
+                # The editor needs to know what is on this computer before replacing the draft.
+                # Cached bytes of a picture do not prove that the local file is still there.
+                if status:
+                    return self._send(200, {"size": size}, headers={"Cache-Control": "no-store"})
                 self.send_response(200)
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("X-Content-Type-Options", "nosniff")

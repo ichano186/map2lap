@@ -78,7 +78,10 @@ for (const placement of ["hand","scenery"]) test("Blueprint carries a user's own
     poses:new Float32Array([16,0,30,0,1,0,0,1,36,0,30,0,1,0,0,1])});
   const data=Buffer.from(await pack.arrayBuffer()),scenery=createHash("sha256").update(data).digest("hex");
   const route="**/api/studio/resources/"+scenery;
-  if (placement==="scenery") await page.route(route,r=>r.fulfill({body:data,contentType:"application/octet-stream"}));
+  if (placement==="scenery") {
+    await page.route(route+"/status",r=>r.fulfill({json:{size:data.length}}));
+    await page.route(route,r=>r.fulfill({body:data,contentType:"application/octet-stream"}));
+  }
   const plan=placement==="scenery" ? {...drawing,resources:{scenery}} :
     addObjects(drawing,model,[16,36].map(x=>({x,y:30,turn:25,raise:0,scale:1})))!;
   const input=page.getByTestId("studio-file");
@@ -97,6 +100,7 @@ for (const placement of ["hand","scenery"]) test("Blueprint carries a user's own
   if (placement==="scenery") {
     expect(Buffer.from(contents["resources/"+scenery])).toEqual(data);
     await page.unroute(route);
+    await page.unroute(route+"/status");
   }
   await button(page,"New blueprint").click();
   await expect(points(page)).toHaveCount(0);
@@ -123,6 +127,7 @@ test("Blueprint exports project files and restores them in an empty library",asy
   const plan=add({...blank(),name:"Raven",resources:{ground}},[{x:0,y:0},{x:120,y:0}]);
   // Only the sending computer has the picture. The receiving one has never seen this blueprint.
   const path="/api/studio/resources/"+ground;
+  await page.route("**"+path+"/status",r=>r.fulfill({json:{size:bytes.length}}));
   await page.route("**"+path,r=>r.fulfill({body:bytes,contentType:"application/octet-stream"}));
   const input=page.getByTestId("studio-file");
   await input.setInputFiles({name:"Raven.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
@@ -138,6 +143,7 @@ test("Blueprint exports project files and restores them in an empty library",asy
   expect(Buffer.from(contents["resources/"+ground])).toEqual(bytes);
   await expect(page.getByTestId("toast-studio-export")).toContainText("Blueprint exported");
   await page.unroute("**"+path);
+  await page.unroute("**"+path+"/status");
   await button(page,"New blueprint").click();
   await expect(points(page)).toHaveCount(0);
   const options={headers:{"Content-Type":"application/x-map2lap-resource"}};
@@ -248,6 +254,57 @@ test("an installed Studio track and a file of somebody else open from the same w
   await button(page,"Open file…").click();
   await (await chooser).setFiles({name:"wren.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({...plan,name:"Wren"}))});
   await expect(page.getByLabel("Blueprint name")).toHaveValue("Wren");
+});
+
+test("a missing pack asks for the Blueprint ZIP before replacing the draft and before export",async ({page})=>{
+  const pack=Buffer.from(await packResource({name:"Meadow"},[new Blob(["grass"])]).arrayBuffer());
+  const ground=createHash("sha256").update(pack).digest("hex"),track="m2l_studio_meadow";
+  const plan=add({...blank(),name:"Meadow",resources:{ground}},[{x:0,y:0},{x:120,y:0}]),text=JSON.stringify(plan);
+  const installed={track,group:"studio",replaceable:true,name:plan.name,closed:false,length_m:120,saved:1798217211,outline:[[0,0],[120,0]]};
+  await page.route("/api/studio/layouts",r=>r.fulfill({json:{saved:[],installed:[installed]}}));
+  await page.route("/api/studio/track/"+track,r=>r.fulfill({json:{objects:{},files:[
+    {path:"data/studio.m2l.json",size:text.length,revision:"1",handed_on:false}]}}));
+  await page.route("**/api/studio/track/"+track+"/file?*",r=>r.fulfill({body:text}));
+  await open(page);
+  await draw(page,[.3,.3],[.6,.3],[.6,.6]);
+  await button(page,"Open blueprint").click();
+  await button(shelves(page),"Meadow").click();
+  await button(question(page),"Don't save").click();
+  const error=page.getByTestId("toast-studio-import");
+  await expect(error).toContainText("Blueprint file (.m2l.zip)");
+  await expect(points(page)).toHaveCount(3);
+  const upload=await page.request.post("/api/studio/resources",{headers:{"Content-Type":"application/x-map2lap-resource"},data:pack});
+  await expect(upload).toBeOK();
+  await button(error,"Try again").click();
+  await button(question(page),"Don't save").click();
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Meadow");
+  await expect(points(page)).toHaveCount(2);
+  // The receiving computer loses a picture again after opening the project.
+  await page.route("**/api/studio/resources/"+ground+"/status",r=>r.fulfill({status:404}));
+  let installs=0;
+  await page.route("**/api/studio/install*",r=>{installs++;return r.abort();});
+  await button(page,"Export & install").click();
+  await button(page.getByRole("dialog",{name:"Export track"}),/^(Replace track|Install track|Download ZIP)$/).click();
+  await expect(page.getByTestId("toast-studio-export")).toContainText("Blueprint file (.m2l.zip)");
+  expect(installs).toBe(0);
+});
+
+test("a missing pack on the shelf or in a JSON file preserves the open blueprint",async ({page})=>{
+  const id="a".repeat(32),scenery="1".repeat(64),track="m2l_studio_coast";
+  const plan=add({...blank(),name:"Coast",resources:{scenery}},[{x:0,y:0},{x:120,y:0}]);
+  const card={track,name:plan.name,closed:false,length_m:120,saved:1798217211,outline:[[0,0],[120,0]]};
+  await page.route("/api/studio/layouts",r=>r.fulfill({json:{saved:[{...card,id}],installed:[{...card,group:"studio",replaceable:true}]}}));
+  await page.route("/api/studio/layouts/"+id,r=>r.fulfill({json:plan}));
+  await open(page);
+  const before=await page.getByLabel("Blueprint name").inputValue(),toast=page.getByTestId("toast-studio");
+  await button(page,"Open blueprint").click();
+  await button(shelves(page),"Coast").click();
+  await expect(toast).toContainText("Blueprint file (.m2l.zip)");
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(before);
+  await page.getByTestId("studio-file").setInputFiles({name:"Coast.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(toast).toContainText("Your draft is unchanged.");
+  await expect(toast).toContainText("Blueprint file (.m2l.zip)");
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(before);
 });
 
 test("the window has a tab each for Studio, Map2Lap and songs, and keeps its size",async ({page})=>{

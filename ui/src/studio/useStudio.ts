@@ -30,6 +30,7 @@ import {openedLand, terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, validate} from "./project";
 import {openBlueprint} from "./files/blueprint";
+import {requireResources} from "./files/resources";
 import {entitled, Kept, shelve, type Card, type Origin} from "./files/kept";
 import {openDraft} from "./files/draftStore";
 import {readSaved, readShelf, useFiles} from "./files/useFiles";
@@ -270,8 +271,9 @@ export function useStudio(active: boolean,controls:Controls) {
   const readLayout = async ({id,track}:Card) => {
     const signal=begin("opening");
     try {
-      const text=await readSaved(id!,signal);
-      if (!signal.aborted) replace(decode(text),{id:id!,clean:true,track});
+      const saved=decode(await readSaved(id!,signal));
+      await requireResources(saved.resources,signal);
+      if (!signal.aborted) replace(saved,{id:id!,clean:true,track});
     } catch (error) {
       if (!signal.aborted) notice("Could not open blueprint",(error as Error).message);
     } finally { finish(signal); }
