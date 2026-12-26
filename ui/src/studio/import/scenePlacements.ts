@@ -104,7 +104,7 @@ async function instances(scene:SceneBuild,source:TrackSource,bank:Bank) {
     if (key===undefined) {
       key=asset ? scene.model({name:asset.name,layer:asset.category==="building" ? "buildings" : "props",
         variant:asset.builtin?.name ?? asset.library,library:refOf({id:asset.library!,builtin:asset.builtin})}) :
-        scene.model({name:variant,variant,layer:"props",solid:bank===cars,parts:(winter ? snowy : shared)!.get(index)!});
+        scene.model({name:variant,variant,layer:"props",solid:bank===cars,vehicle:bank===cars,parts:(winter ? snowy : shared)!.get(index)!});
       keys.set(variant,key);
     }
     place(scene,key,row,asset);

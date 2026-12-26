@@ -14,11 +14,11 @@ JSON = {parse=function(path)
   local page = tonumber(path:match('map2lap_studio_(%d+)%.json'))
   pages[page] = pages[page]+1
   if page==1 then
-    return {{0,0,0,0,360,{row(1,2,3),row(4,5,6)}, {motion={2,4,1,0,0,0,0,0,0},light={4,1,.6,.35,18}}},
+    return {{0,0,0,0,360,{row(1,2,3),row(4,5,6)}, {motion={2,4,1,0,0,0,0,0,0},light={4,1,.6,.35,18},glow={{1,1},{2,-1},{3,0}}}},
       {2,0,0,270,500,forest,{room={2,10,1,.5,-2}}},
       {4,0,0,0,360,{row(20,1,6)},{light={0,1,.6,.35,15},offset={-9,5,2, 9,6,3}}}}
   end
-  return {{5,0,0,2200,400,{row(8,9,2200)},{motion={2,8,0,0,0,0,0,0,2}}}}
+  return {{5,0,0,2200,400,{row(8,9,2200)},{motion={2,8,0,0,0,0,0,0,2},light={2,6,4.92,3.6,25},night=true}}}
 end}
 local function vec() return {set=function(p,x,y,z) p.x,p.y,p.z=x,y,z end} end
 local sim = {cameraPosition=vec()}
@@ -33,9 +33,20 @@ package.preload.map2lap_rooms=function()
   end
 end
 local visible, count, root = {}, 0, {}
+local darkness, panes = 0, {}
+local function surface(_, name)
+  local pane = {
+    ensureUniqueMaterials = function(self) return self end,
+    applyShaderReplacements = function(self, shader) self.shader=shader end,
+    setDepthMode = function(self, mode) self.depth=mode end,
+    setMaterialProperty = function(self, key, colour) assert(key=='ksEmissive') self.glow=colour end
+  }
+  panes[name]=pane
+  return pane
+end
 function root:createNode(id)
   local m={side=vec(),up=vec(),look=vec(),position=vec()}
-  return {getTransformationRaw=function() return m end,dispose=function() end,
+  return {findMeshes=surface, getTransformationRaw=function() return m end,dispose=function() end,
     loadKN5=function(_,args)
       assert(args.filename=='map2lap_studio.kn5')
       assert(not visible[id])
@@ -46,6 +57,12 @@ function root:createNode(id)
     end}
 end
 ac = {findNodes=function() return root end,getSim=function() return sim end}
+ac.IncludeType={Track=1}
+render={DepthMode={LessEqual=2}}
+ac.TrackCondition=function(name)
+  assert(name=='NIGHT_SMOOTH')
+  return {get=function() return darkness end}
+end
 local lights={}
 function ac.LightSource()
   local item={dispose=function(self) lights[self]=nil end}
@@ -59,6 +76,15 @@ sim.cameraPosition:set(0,0,0)
 script.update()
 assert(pages[1]==1 and pages[2]==0, 'only read the nearby region')
 local first=assert(visible.M2L_STUDIO_1_1_1)
+local wall,pole,glass=panes.nocol_studio_0_1,panes.nocol_studio_0_2,panes.nocol_studio_0_3
+assert(wall and wall.shader:find('studio_window_1.png',1,true) and wall.glow.x==0)
+assert(glass and glass.shader:find('DIFFUSE_TEXTURE',1,true) and glass.depth==2)
+darkness=1
+script.update()
+assert(wall.glow.x==14 and wall.glow.y==10 and glass.glow.z==5 and pole.glow.x==20)
+darkness=0
+script.update()
+assert(pole.glow.x==0 and wall.glow.y==0 and glass.glow.z==0)
 assert(first.filter=='nocol_studio_0_?' and first.look.z==2 and first.side.y==.1 and first.position.y==2)
 assert(count>3 and count<73, 'defer distant trees across frames')
 local lamp,stand={},{}
@@ -88,6 +114,16 @@ sim.cameraPosition:set(0,0,2200)
 script.update()
 assert(next(lights)==nil,'unload the lights of distant cells')
 assert(count==1 and visible.M2L_STUDIO_2_1_1.filter=='nocol_studio_5_?')
+darkness=.5
+script.update()
+local street=assert(next(lights))
+assert(street.color.x==3 and street.spot==130)
+darkness=1
+script.update()
+assert(street.color.x==6, 'track the smooth night condition')
+darkness=0
+script.update()
+assert(next(lights)==nil, 'the street lights switch off again')
 -- At t=4 the bearing has crossed the 1.9 m diameter of the crank, in the local frame.
 local link = visible.M2L_STUDIO_2_1_1
 assert(math.abs(link.position.x-6.1)<1e-5 and math.abs(link.position.y-8.81)<1e-5, 'follow the pump eccentric')

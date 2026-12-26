@@ -313,3 +313,23 @@ test("visible rotors animate from immutable frames, leaving overhead editing and
   models.dispose();
   expect(models.group.children.length).toBe(0);
 });
+
+test("the lights of a placed lamp follow its head, and glow only at night",()=>{
+  const models=studioScenery(),key="Lamp",glass=triangle({name:"Lens",night:{kind:"lamp"}});
+  glass.position.set([0,5,0,1,6,0,.5,6,0]);
+  const bank={[key]:{size:[2,7,2] as [number,number,number],bottom:0,parts:[glass]}};
+  models.load(bank);
+  models.place(packScenery([{key,x:0,h:1,z:-15,yaw:0,scale:1}],bank));
+  const camera=new THREE.PerspectiveCamera(42,1,.1,1000);
+  const lit=()=>models.group.children.filter(o=>o instanceof THREE.PointLight && o.intensity>0);
+  models.follow(camera);
+  expect(lit()).toHaveLength(0);
+  models.night(true);
+  models.follow(camera);
+  expect(lit()).toHaveLength(1);
+  expect(lit()[0].position.y).toBeCloseTo(6.9);
+  models.night(false);
+  models.follow(camera);
+  expect(lit()).toHaveLength(0);
+  models.dispose();
+});

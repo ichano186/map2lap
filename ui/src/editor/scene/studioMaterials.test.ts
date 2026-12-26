@@ -52,3 +52,15 @@ test("a missing or unassigned window mask cannot light a whole building",()=>{
   }
   materials.reset();
 });
+
+test("separately modelled glass receives a warm tint without lighting the adjoining frame",()=>{
+  const materials=studioMaterials();
+  const pane=materials.finish({name:"Pane",night:{kind:"pane"}});
+  const trim=materials.finish({name:"Frame"});
+  expect(pane.emissiveIntensity).toBe(0);
+  materials.night(true);
+  expect(pane.emissiveIntensity).toBe(1);
+  expect(pane.emissive.getHexString()).toBe("d9a566");
+  expect(trim.emissive.getHex()).toBe(0);
+  materials.reset();
+});

@@ -66,14 +66,14 @@ local function rotate(item, row, motion)
 end
 
 -- offset: the lamps of the model as x, y, z after each other. Without it one hangs above its middle.
-local function lamp(item, row, spec, camera, offset)
+local function lamp(item, row, spec, camera, offset, level)
   -- Distant lights fade out before we free their handles. A large city only needs
   -- the handful of lamps within the next two hundred metres.
   local d = (row[10]-camera.x)^2+(row[11]-camera.y)^2+(row[12]-camera.z)^2
-  if d>220^2 and item.lights then
+  if (d>220^2 or level==0) and item.lights then
     for _, light in ipairs(item.lights) do light:dispose() end
     item.lights = nil
-  elseif d<200^2 and not item.lights then
+  elseif d<200^2 and level~=0 and not item.lights then
     item.lights = {}
     local places = offset or {0,spec[1],0}
     for i=1,#places,3 do
@@ -83,20 +83,66 @@ local function lamp(item, row, spec, camera, offset)
       end
       light.position = vec3(at(1),at(2),at(3))
       light.direction = vec3(0,-1,0)
-      light.color = rgb(spec[2],spec[3],spec[4])
-      light.range,light.spot = spec[5],145
+      local gain = level or 1
+      light.color = rgb(gain*spec[2],gain*spec[3],gain*spec[4])
+      light.range,light.spot = spec[5],level and 130 or 145
       light.fadeAt,light.fadeSmooth = 145,45
       light.shadows = false
       item.lights[#item.lights+1] = light
     end
+  elseif level and item.level~=level and item.lights then
+    for _,light in ipairs(item.lights) do light.color=rgb(level*spec[2],level*spec[3],level*spec[4]) end
+  end
+end
+
+-- These models are loaded after the static track configuration. Bind their RoomWindows shader
+-- on arrival, following scenery/facades.py. Only numeric mesh and mask slots cross the region file.
+local night
+local function lightGlass(item, id, parts)
+  item.panes = {}
+  for _, part in ipairs(parts) do
+    local name, slot = 'nocol_studio_'..id..'_'..part[1], part[2]
+    local glass = item.node:findMeshes(name):ensureUniqueMaterials()
+    if slot>=0 then
+      local mode, mask = 'DIFFUSE_TEXTURE', ''
+      if slot>0 then
+        mode = 'DIFFUSE_WITH_EMISSIVE'
+        mask = 'RESOURCE_0 = txEmissive\nRESOURCE_FILE_0 = studio_window_'..slot..'.png'
+      end
+      local shader = [=[[INCLUDE: common/materials_track.ini]
+
+[Material_RoomWindows]
+Meshes = %s
+EmissiveMode = %s
+EmissiveDiffuseEXP = 1
+NormalsFactor = 0
+InteriorBaseBrightness = 1
+InteriorVolumeBrightness = 0
+InteriorLightsBrightness = 0
+InteriorGlowBrightness = 0
+InteriorVolumeAmbientBrightness = 0
+%s
+]=]
+      glass:applyShaderReplacements(string.format(shader,name,mode,mask), ac.IncludeType.Track)
+      if slot==0 then glass:setDepthMode(render.DepthMode.LessEqual) end
+    end
+    item.panes[#item.panes+1] = {mesh=glass,lamp=slot<0}
   end
 end
 
 local function effects(camera)
+  local level = night and night:get()
   for cell, fx in pairs(active) do
     for i,item in ipairs(cell.items) do
       if fx.motion then rotate(item,cell[6][i],fx.motion) end
-      if fx.light then lamp(item,cell[6][i],fx.light,camera,fx.offset) end
+      if fx.light then lamp(item,cell[6][i],fx.light,camera,fx.offset,fx.night and level) end
+      if item.level~=level then
+        for _, pane in ipairs(item.panes or {}) do
+          local colour = pane.lamp and rgb(20*level,16.4*level,12*level) or rgb(14*level,10*level,5*level)
+          pane.mesh:setMaterialProperty('ksEmissive',colour)
+        end
+        item.level=level
+      end
     end
   end
 end
@@ -116,7 +162,9 @@ local function show(group, budget)
     local model = holder:loadKN5({filename='map2lap_studio.kn5', filter='nocol_studio_'..cell[1]..'_?'})
     items[i] = {node=holder, frame=frame, model=assert(model)}
     if cell[7] then
-      if cell[7].light or cell[7].motion then active[cell] = cell[7] end
+      if cell[7].glow or cell[7].night then night = night or ac.TrackCondition('NIGHT_SMOOTH') end
+      if cell[7].light or cell[7].motion or cell[7].glow then active[cell] = cell[7] end
+      if cell[7].glow then lightGlass(items[i],cell[1],cell[7].glow) end
       if cell[7].room then room(items[i],row,cell[7].room,i) end
       if cell[7].motion then items[i].axes = {frame.side,frame.up,frame.look} end
     end

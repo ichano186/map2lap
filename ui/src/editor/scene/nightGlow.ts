@@ -1,11 +1,10 @@
 import * as THREE from "three";
 import type {GroundMaterial} from "./colourBlend";
-import {glowFile,isLampGlass,LAMP_COLOUR,WINDOW_COLOUR} from "./glow";
+import {glassHeads,glowFile,isLampGlass,LAMP_COLOUR,WINDOW_COLOUR} from "./glow";
 export {glowFile,isLampGlass,WINDOW_COLOUR} from "./glow";
 
 const ON_BELOW_DEG = 2;                             // the sun's height at which CSP's lamps come on (NIGHT_SMOOTH: 88 degrees from the zenith)
 const CONE_COLOUR = new THREE.Color("#ffd9a0");
-const SAME_HEAD_M = 2;                              // all glass within this is one lamp (the track's CLUSTER_THRESHOLD)
 const CONE_HEIGHT_M = 10, CONE_RADIUS_M = 7;        // from a head down to the ground, and as wide as CSP's light falls there
 const CONE_BRIGHTEST = 0.35;                        // at its tip: the road stays visible through it
 const MOST_CONES = 1024;                            // (only tiles near enough to show their lamps count: a city's few hundred)
@@ -87,20 +86,7 @@ function release(texture: THREE.Texture | null) {
  * a deleted lamp's are all 0 (view.leaveOutIn). Pure. */
 export function lampHeads(mesh: THREE.Mesh) {
   const index = mesh.geometry.getIndex()!, position = mesh.geometry.getAttribute("position");
-  const heads: [number, number, number][] = [];
-  let n = 0, x = 0, z = 0, top = -Infinity;
-  const finish = () => { if (n) heads.push([x / n, top, z / n]); n = 0; x = 0; z = 0; top = -Infinity; };
-  for (let t = 0; t + 2 < index.count; t += 3) {
-    const corners = [index.getX(t), index.getX(t + 1), index.getX(t + 2)];
-    if (corners[0] === corners[1] && corners[1] === corners[2]) continue;
-    if (n && Math.hypot(position.getX(corners[0]) - x / n, position.getZ(corners[0]) - z / n) > SAME_HEAD_M) finish();
-    for (const corner of corners) {
-      x += position.getX(corner); z += position.getZ(corner); n++;
-      top = Math.max(top, position.getY(corner));
-    }
-  }
-  finish();
-  return heads;
+  return glassHeads(index.array, (i, axis) => position.getComponent(i, axis));
 }
 
 function coneGeometry() {

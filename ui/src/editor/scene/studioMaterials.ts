@@ -155,6 +155,10 @@ export function studioMaterials() {
       if (p.night) {
         const {mask,kind}=p.night;
         if (kind==="lamp") material.emissive.set(LAMP_COLOUR);
+        if (kind==="pane") {
+          material.emissive.set(WINDOW_COLOUR);
+          material.emissiveMap=map ?? null;
+        }
         if (kind==="windows" && mask && scans.has(mask)) {
           material.emissive.set(WINDOW_COLOUR);
           material.emissiveMap=scans.get(mask)!;

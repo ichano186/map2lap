@@ -9,13 +9,15 @@ import {physicalGround} from "./grip";
 import type {Team} from "../team";
 import {lanesOf} from "../lanes";
 import {traffic} from "../traffic";
+import {glassOf,windowSheets} from "./glass";
+import {drivableHulls,solidWalls} from "./hulls";
 import {guardWalls} from "./guardWalls";
 import {markings} from "./markings";
 import {frame, markers} from "./markers";
 import type {Mesh, Paint, Part, Scene, Textures} from "./scene";
 import {LIST,TREES,type Planted} from "./trees";
 
-export interface AcFiles {files:Record<string,string>; effects?:Effects; version:string; trackVersion:string}
+export interface AcFiles {sheets?:Record<string,Blob>;files:Record<string,string>; effects?:Effects; version:string; trackVersion:string}
 
 /** One invisible, double-sided physics plane per visible guardrail. Its ends follow
  * the pitch and exact stretch from the same world matrix as the scenery. Pure. */
@@ -55,26 +57,6 @@ export function shellWalls(meshes:Mesh[],material:Paint):Part[] {
   }));
 }
 
-/** Every face of a placed model at all its places, for cars from both sides. Pure. */
-function solidWalls({matrices:m,parts}:Mesh,material:Paint):Part[] {
-  const n=m!.length/16;
-  return parts.map(({position:p,normal:q,indices:t})=>{
-    const position=new Float32Array(n*p.length),normal=new Float32Array(n*p.length),indices=new Uint32Array(2*n*t.length);
-    for (let i=0;i<n;i++) {
-      const k=16*i,first=i*p.length;
-      for (let v=0;v<p.length;v+=3) for (let d=0;d<3;d++) {
-        position[first+v+d]=m![k+d]*p[v]+m![k+4+d]*p[v+1]+m![k+8+d]*p[v+2]+m![k+12+d];
-        normal[first+v+d]=m![k+d]*q[v]+m![k+4+d]*q[v+1]+m![k+8+d]*q[v+2];
-      }
-      for (let j=0;j<t.length;j+=3) {
-        const [a,b,c]=[t[j],t[j+1],t[j+2]].map(v=>v+first/3);
-        indices.set([a,b,c,a,c,b],2*(i*t.length+j));
-      }
-    }
-    return {position,normal,uv:new Float32Array(position.length/3*2),indices,material};
-  });
-}
-
 /** Everything along the road that is fitted to it, by the name that tells AC what a car feels there. Pure. */
 export const fittedMeshes=(meshes:readonly Mesh[]):Mesh[]=>meshes.filter(m=>m.collision!==undefined).map(({name,surface,parts})=>
   ({name:name.startsWith("KS_START_LIGHT_") ? name : (surface ? "1"+surface.toUpperCase()+"_studio_edge_" : "nocol_")+name,parts}));
@@ -97,6 +79,7 @@ function frames(matrices:Float32Array,{start,count}:InstanceCell) {
  * The manifest covers every cell's entire draw distance even if its centre sits at the region edge. */
 export function writeRegions(models:Mesh[],add:(path:string,data:string)=>void) {
   const size=4*CELL_M;
+  const {glow,masks}=glassOf(models), effects=models.map(({name,parts})=>effect(name,parts));
   let houses=0;
   const first=models.map(({matrices,windows})=>{
     const n=houses;
@@ -120,13 +103,15 @@ export function writeRegions(models:Mesh[],add:(path:string,data:string)=>void) 
   for (const {x,z,range,groups} of regions.values()) {
     index.push([x,z,range]);
     const cells=groups.map(({id,cell,range})=>{
-      const {name,windows}=models[id];
-      const fx=windows ? {...effect(name),room:[windows.id,first[id]+cell.start,...windows.origin]} : effect(name);
+      const {windows}=models[id];
+      const base=windows ? {...effects[id],room:[windows.id,first[id]+cell.start,...windows.origin]} : effects[id];
+      const fx=glow[id].length ? {...base,glow:glow[id]} : base;
       return [id,cell.x,cell.h,cell.z,range,frames(models[id].matrices!,cell),...(fx ? [fx] : [])];
     });
     add("extension/map2lap_studio_"+index.length+".json",JSON.stringify(cells));
   }
   add("extension/map2lap_studio.json",JSON.stringify(index));
+  return masks;
 }
 
 /** The invisible walls along the rails and shells of a design. material: any, nobody sees them. Pure. */
@@ -134,16 +119,17 @@ export function designWalls({meshes,guardKeys,guardLinks}:Pick<Scene,"meshes"|"g
   const walls=meshes.filter(m=>m.matrices && m.barrier && !guardKeys.has(m.name) && !(guardLinks.length && m.name.endsWith("_cap")))
     .flatMap(model=>barriers(model,material).parts);
   if (guardLinks.length) walls.push(guardWalls(guardLinks,material));
-  walls.push(...meshes.filter(m=>m.solid).flatMap(m=>solidWalls(m,material)));
+  walls.push(...meshes.flatMap(m=>solidWalls(m,material)));
   return [...walls,...shellWalls(meshes,material)];
 }
 
 /** The models of a design in a library of their own, and the lists that place them while driving. Pure except for add. */
 export function placeModels(models:Mesh[],textures:Textures,script:string,add:(path:string,data:string|Uint8Array<ArrayBuffer>)=>void) {
-  if (!models.length) return;
+  if (!models.length) return [];
   add("extension/map2lap_studio.kn5",kn5(models.map(({parts},i)=>({name:"nocol_studio_"+i,parts})),textures));
-  writeRegions(models,add);
+  const masks=writeRegions(models,add);
   add(SCRIPT,script);
+  return masks;
 }
 export const SCRIPT="extension/map2lap_studio.lua", CONFIG="extension/ext_config.ini";
 
@@ -164,10 +150,12 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   if (main.some(m=>m.name==="KS_START_LIGHT_0")) {
     add("data/startinglights.ini",kit.files["data/startinglights.ini"]);
   }
+  main.push(...drivableHulls(meshes,main[0].parts[0].material));
   const walls=designWalls(scene,main[0].parts[0].material);
   if (walls.length) main.push({name:"1WALL_studio",parts:walls});
   add(name+".kn5",kn5(main,textures,nodes));
-  placeModels(models,textures,kit.files[SCRIPT],add);
+  const masks=placeModels(models,textures,kit.files[SCRIPT],add);
+  await windowSheets(masks,kit.sheets,add);
   for (const [path,data] of plants?.files ?? []) add(path,data);
   if (plants?.list) add(LIST,plants.list);
   worldFiles(scene,kit.effects,(models.length ? kit.files[CONFIG] : "")+(plants?.list ? TREES : ""),add,kit.files["data/surfaces.ini"]);

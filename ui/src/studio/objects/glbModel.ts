@@ -3,7 +3,7 @@ import type {Kit, Paint, Part} from "../model";
 
 /** A model of the library on its way to a worker. metres: metres per unit of the file. anchor: the point of the file that stands on the
  * ground. solid: cars hit it. building: it gets a foundation on a slope. Without glb the library has no such model any more. */
-export interface Guest {id: string; name: string; glb?: ArrayBuffer; metres: number; anchor: number[]; solid: boolean; building: boolean}
+export interface Guest {id: string; name: string; glb?: ArrayBuffer; metres: number; anchor: number[]; solid: boolean; building: boolean; vehicle?: boolean}
 /** The name of a library model among the models of the Studio kit. */
 export const guestKey = (id: string) => "own/"+id;
 
@@ -13,7 +13,7 @@ interface Document {
   meshes: {primitives: {attributes: Record<string, number>; indices?: number; material?: number}[]}[];
   accessors: {bufferView: number; byteOffset?: number; componentType: number; count: number; normalized?: boolean}[];
   bufferViews: {byteOffset?: number; byteLength: number; byteStride?: number}[];
-  materials?: {name?: string; alphaMode?: string; emissiveFactor?: number[]; emissiveTexture?: {index: number};
+  materials?: {name?: string; extras?: {map2lapLamp?: boolean}; alphaMode?: string; emissiveFactor?: number[]; emissiveTexture?: {index: number};
     pbrMetallicRoughness?: {baseColorFactor?: number[]; baseColorTexture?: {index: number}}}[];
   textures?: {source: number}[]; images?: {bufferView?: number; uri?: string; mimeType?: string}[]; buffers: {uri?: string}[];
 }
@@ -66,6 +66,7 @@ function paintOf(document: Document, key: string, index?: number): Paint {
     paint.texture = key+"/"+source+(dyed ? "/"+colour.slice(0, 3).map(v => v.toFixed(3)).join("_") : "");
     paint.colour = [1, 1, 1, paint.colour![3]];
   }
+  if (material.extras?.map2lapLamp) paint.night = {kind: "lamp"};
   if (alphaMode === "MASK") paint.cutout = true;
   if (alphaMode === "BLEND") paint.transparent = true;
   // Another picture just for the glow has no place in AC's materials. Its lamps would light the whole model.
@@ -158,10 +159,10 @@ function box(): Part {
 }
 
 /** Take a library model into the kit, so that it is drawn and exported like a model of a design. */
-export async function admit(kit: Kit, {id, name, glb, metres, anchor, solid, building}: Guest) {
+export async function admit(kit: Kit, {id, name, glb, metres, anchor, solid, building, vehicle}: Guest) {
   const key = guestKey(id), {parts, sheets, dyes, ...shape} = glb ? readGlb(glb, key, metres, anchor)
     : {parts: [box()], sheets: {} as Record<string, Blob>, dyes: {}, size: [2, 2, 2], middle: [0, 1, 0], bottom: 0};
   for (const [sheet, colour] of Object.entries(dyes)) sheets[sheet] = await dyed(sheets[sheet], colour);
   Object.assign(kit.sheets, sheets);
-  kit.models[key] = {...shape, size: shape.size as [number, number, number], parts: [], ready: parts, guest: {name, solid, building, missing: !glb}};
+  kit.models[key] = {...shape, size: shape.size as [number, number, number], parts: [], ready: parts, guest: {name, solid, building, vehicle, missing: !glb}};
 }

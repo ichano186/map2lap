@@ -112,7 +112,7 @@ export function kn5Track(meshes:Mesh[],textures:Textures,markers:Marker[]=[]):Kn
       const shadows=mesh.name.startsWith("nocol_studio_") && mesh.name!=="nocol_studio_lines";
       return mesh.parts.flatMap(part=>[...splitMesh(part,mesh.name)].map(piece=>({...piece,part}))).map(({vertices,indices,sphere,part},number)=>({
         name:exact ? mesh.name : mesh.name+"_"+number,vertices,indices,sphere,material:slots.get(part.material)!,active:true,shadows,visible:true,
-        transparent:!!part.material.transparent,renderable:!mesh.name.startsWith("1WALL_"),layer:0,lodIn:0,lodOut:0}));
+        transparent:!!part.material.transparent,renderable:!mesh.invisible && !mesh.name.startsWith("1WALL_"),layer:0,lodIn:0,lodOut:0}));
     })};
 }
 

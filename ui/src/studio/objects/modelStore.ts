@@ -9,7 +9,7 @@ async function load({id, name}: ModelRef): Promise<Guest> {
   const url = (globalThis.location?.protocol==="blob:" ? location.origin : "")+"/api/library/models/"+id, answer = await fetch(url), gone: Guest = {id, name, metres: 1, anchor: [0, 0, 0], solid: false, building: false};
   if (!answer.ok) return gone;
   const {category, collision, metres_per_unit: metres, anchor} = await answer.json() as Description, file = await fetch(url+"/original");
-  return file.ok ? {id, name, glb: await file.arrayBuffer(), metres, anchor, solid: collision === "mesh", building: category === "building"} : gone;
+  return file.ok ? {id, name, glb: await file.arrayBuffer(), metres, anchor, solid: collision === "mesh", vehicle: category === "vehicle", building: category === "building"} : gone;
 }
 
 /** A model of the library with its geometry, fetched once. One that the library no longer has comes without geometry. */

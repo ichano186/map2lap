@@ -28,10 +28,10 @@ export function pictureSize(triangles:number[],total:number,now=0,room=MOST) {
 }
 
 /** One transform buffer per asset, including buildings with multiple textured material groups. */
-function original(parts:Part[],paints:ReturnType<typeof studioMaterials>) {
+function original(key:string,parts:Part[],paints:ReturnType<typeof studioMaterials>) {
   const materials=parts.map(p=>paints.finish(p.material));
   const geometry=parts.length===1 ? partGeometry(parts[0]) : mergeGeometries(parts.map(partGeometry),true);
-  return {geometry,material:materials.length===1 ? materials[0] : materials};
+  return {geometry,material:materials.length===1 ? materials[0] : materials,fx:effect(key,parts)};
 }
 
 /** Copy entire cell ranges only when crossing a visibility boundary. */
@@ -120,7 +120,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
           animate(fx.motion,matrices,k,near.instanceMatrix.array as Float32Array,offset,active ? time : 0);
           moving ||= active;
         }
-        if (fx.light && distance<120) for (const place of lampPlaces(fx)) {
+        if (fx.light && (!fx.night || dark) && distance<120) for (const place of lampPlaces(fx)) {
           const point=socketPoint(matrices,k,place),{x,y,z}=camera.position;
           bulbs.push({distance:Math.hypot(point[0]-x,point[1]-y,point[2]-z),spec:fx.light,point});
         }
@@ -194,7 +194,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
     bare(test?:(cell:InstanceCell)=>boolean) { bare=test; },
     load(models:ModelBank,sheets:Scans={},sky?:string) {
       paints.load(sheets,sky);
-      for (const [key,{parts}] of Object.entries(models)) assets.set(key,original(parts,paints));
+      for (const [key,{parts}] of Object.entries(models)) assets.set(key,original(key,parts,paints));
     },
     hide(hidden:DesignLayer[]=[]) {
       for (const batch of batches) {
@@ -208,7 +208,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
       for (const batch of packet.batches) {
         const near=instances(batch.key,batch.matrices.length/16);
         near.instanceMatrix.array.set(batch.matrices);
-        const fx=effect(batch.key);
+        const fx=assets.get(batch.key)?.fx;
         const cacheable=!!renderer && !fx && !!batch.key && worthCaching(near);
         batches.push({...batch,fx,detail:new Uint8Array(batch.cells.length).fill(1),pixels:new Float32Array(batch.cells.length),near,cacheable});
       }

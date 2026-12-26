@@ -1,3 +1,4 @@
+import {collisionBytes,hullsOf} from "./hulls";
 import {fitted} from "../designShells";
 import {modelParts,type Kit,type Mesh,type Paint,type Part} from "../model";
 import {roadGroups,type Paving} from "../streetPaving";
@@ -89,10 +90,10 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,...
       }
     }
     const windows=live && model?.windows && model.origin ? {id:model.windows.id,origin:model.origin} : undefined;
-    return {name:model?.guest?.name || key || "Foundation",solid:model?.guest?.solid,matrices,cells,parts,windows,barrier:key===wall || !!design && railModel(key,design.world)};
+    return {name:model?.guest?.name || key || "Foundation",solid:model?.guest?.solid,hulls:format==="ac" ? hullsOf(model) : undefined,
+      matrices,cells,parts,windows,barrier:key===wall || !!design && railModel(key,design.world)};
   });
-  // AC needs every face of a solid object at each of its places: 32 bytes per corner and 24 per triangle seen from both sides.
-  const walls=format==="ac" ? meshes.filter(m=>m.solid).reduce((n,m)=>n+m.matrices!.length/16*m.parts.reduce((sum,p)=>sum+p.position.length/3*32+p.indices.length*8,0),0) : 0;
+  const walls=format==="ac" ? meshes.reduce((n,m)=>n+collisionBytes(m),0) : 0;
   if (walls>Math.min(memoryGb*1024**3/4,2**30)) {
     throw new Error("The objects that cars can hit are too detailed for this export. Place fewer of them, import them again without collision, or increase the memory setting.");
   }

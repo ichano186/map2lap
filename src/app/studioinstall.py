@@ -41,7 +41,8 @@ LIGHTS = "data/startinglights.ini"
 # The lanes for traffic, on a road whose lanes are wide enough for a car. The most lanes: LANES in ui/src/studio/roadLook.ts.
 TRAFFIC, LANES = "data/traffic.json", 6
 PANEL = re.compile(r"Lane ([1-9]) \(([1-9][0-9]{0,4})\)")
-MODEL = re.compile(r"nocol_studio_([0-9]+)_[0-9]+")
+MODEL = re.compile(r"nocol_studio_([0-9]+)_([0-9]+)")
+WINDOW = re.compile(r"extension/studio_window_([1-9][0-9]{0,4})\.png")
 ANCHOR = re.compile(r"anchor -?\d{1,2}(\.\d+)? -?\d{1,3}(\.\d+)?")
 GLINTS = {"extension/map2lap_glints.json", "extension/map2lap_glints.png"}
 
@@ -176,7 +177,7 @@ def _converted(archive, stage, project, ac):
 
 def _unpack(archive, stage, project):
     """Allow one exact tree and copy its validated members without interpreting archive paths."""
-    name, seen, regions, plants, size = None, set(), set(), set(), 0
+    name, seen, regions, plants, windows, size = None, set(), set(), set(), set(), 0
     fixed, visuals = _bundle(archive, project)
     for entry in archive.infolist():
         match = ROOT.fullmatch(entry.filename)
@@ -187,7 +188,9 @@ def _unpack(archive, stage, project):
             regions.add(path)
         if studiotrees.FILE.fullmatch(path):
             plants.add(path)
-        if path in seen or path not in regions | plants | {studiotrees.LIST} and path not in FILES | SCENERY | visuals | {name+".kn5", TRAFFIC}:
+        if WINDOW.fullmatch(path):
+            windows.add(path)
+        if path in seen or path not in regions | plants | windows | {studiotrees.LIST} and path not in FILES | SCENERY | visuals | {name+".kn5", TRAFFIC}:
             raise ValueError("Unexpected Studio archive file.")
         seen.add(path)
         size += entry.file_size
@@ -218,7 +221,7 @@ def _unpack(archive, stage, project):
         if not grown.startswith(studiotrees.MARK) or plants != {f"extension/trees/{model}" for model in studiotrees.models(grown)}:
             raise ValueError("The Studio track is incomplete.")
         seen -= plants | {studiotrees.LIST}
-    if not name or seen - regions - {TRAFFIC} != FILES | {name+".kn5"} | required | visuals:
+    if not name or windows and LIBRARY not in seen or seen - regions - windows - {TRAFFIC} != FILES | {name+".kn5"} | required | visuals:
         raise ValueError("The Studio track is incomplete.")
     if GLINTS <= visuals:
         _check_glints(stage / "extension")
@@ -300,8 +303,21 @@ def _numbers(values):
 
 def _effect(fx):
     """Only numeric motion, light and template coordinates enter the local visibility script. Pure."""
-    if not isinstance(fx, dict) or not fx or set(fx) - {"light", "motion", "room", "offset"}:
+    if not isinstance(fx, dict) or not fx or set(fx) - {"light", "motion", "room", "offset", "night", "glow"}:
         return False
+    if "night" in fx and ("light" not in fx or fx["night"] is not True):
+        return False
+    if "glow" in fx:
+        # A part and a sheet ordinal, 0 for a pane and -1 for a lens. No supplied file or selector strings.
+        glow = fx["glow"]
+        if not isinstance(glow, list) or not glow:
+            return False
+        previous = -1
+        for pair in glow:
+            if not (isinstance(pair, list) and len(pair) == 2 and type(pair[0]) is type(pair[1]) is int
+                    and previous < pair[0] <= 65535 and -1 <= pair[1] <= 65535):
+                return False
+            previous = pair[0]
     if "offset" in fx:
         p = fx["offset"]
         # x, y, z of each lamp. A grandstand has up to 20.
@@ -345,7 +361,9 @@ def _check_cells(cells, models):
 def _check_scenery(folder):
     """Validate the region index and then read only one area of the track at a time."""
     library = _check_meshes(folder / "map2lap_studio.kn5", scenery=True)
-    models = {int(MODEL.fullmatch(mesh["name"])[1]) for mesh in library["meshes"]}
+    parts = {tuple(map(int, MODEL.fullmatch(mesh["name"]).groups())) for mesh in library["meshes"]}
+    models = {model for model, _ in parts}
+    masks = set()
     regions = _json(folder / "map2lap_studio.json")
     if not (isinstance(regions, list) and regions and len(regions) == len(list(folder.glob("map2lap_studio_*.json")))):
         raise ValueError("Incomplete Studio region index.")
@@ -353,7 +371,23 @@ def _check_scenery(folder):
         path = folder / f"map2lap_studio_{i}.json"
         if not (isinstance(area, list) and len(area) == 3 and _numbers(area) and area[2] > 0 and path.is_file()):
             raise ValueError("Invalid Studio region.")
-        _check_cells(_json(path), models)
+        cells = _json(path)
+        _check_cells(cells, models)
+        for cell in cells:
+            if len(cell) == 7:
+                for part, sheet in cell[6].get("glow", []):
+                    if (cell[0], part) not in parts:
+                        raise ValueError("Missing Studio light surface.")
+                    if sheet > 0:
+                        masks.add(f"studio_window_{sheet}.png")
+    if masks != {p.name for p in folder.glob("studio_window_*.png")}:
+        raise ValueError("Incomplete Studio window masks.")
+    for name in masks:
+        try:
+            with Image.open(folder / name, formats=("PNG",)) as image:
+                image.verify()
+        except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+            raise ValueError("Invalid Studio window mask.") from exc
 
 
 def _check_map(stage, anchored=False):

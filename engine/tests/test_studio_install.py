@@ -430,6 +430,26 @@ class StudioInstall(unittest.TestCase):
         result = studioinstall.install(self.ac, *self.archive(scenery=True, **paths))
         self.assertEqual((self.tracks / result["name"] / image).read_bytes(), paths[image])
 
+    def test_window_masks_are_local_numbered_pictures_and_must_match_an_existing_model_part(self):
+        image = io.BytesIO()
+        Image.new("L", (4, 4), 192).save(image, "PNG")
+        png = image.getvalue()
+        sheet = "extension/studio_window_1.png"
+        area = "extension/map2lap_studio_1.json"
+
+        def cell(glow):
+            return json.dumps([[0, 0, 0, 0, 300, [[1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 5]], {"glow": glow}]])
+
+        good = {sheet: png, area: cell([[0, 1]])}
+        made = studioinstall.install(self.ac, *self.archive(scenery=True, **good))
+        self.assertEqual((self.tracks / made["name"] / sheet).read_bytes(), png)
+        for changes in ({sheet: b"bad"}, {area: cell([[7, 1]])}, {area: cell([[0, 3]])}, {area: cell([[0, 0]])},
+                        {"extension/studio_window_2.png": png}, {area: cell([[0, "x"]])}, {area: cell([[0, 1], [0, 1]])}):
+            with self.subTest(changes=list(changes)), self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(scenery=True, **(good | changes)))
+        with self.assertRaises(ValueError):
+            studioinstall.install(self.ac, *self.archive(scenery=True, **{area: cell([[0, 1]])}))
+
     def test_cells_can_only_request_numeric_animation_and_light_parameters(self):
         row = [0, 0, 0, 0, 300, [[1, 0, 0, 0, 1, 0, 0, 0, 1, 4, 0, 5]]]
         motion, light = [2, 6, 1, 0, 0, 0, 0, .6, 0], [4, 1, .6, .3, 18]
@@ -437,6 +457,11 @@ class StudioInstall(unittest.TestCase):
         studioinstall._check_cells([[*row, {"room": [3, 0, 0, .35, -1.5]}]], {0})
         studioinstall._check_cells([[*row, {"light": light, "offset": [-1, 7.5, 0]}]], {0})
         studioinstall._check_cells([[*row, {"light": light, "offset": [-9, 5, 2, 9, 5, 2]}]], {0})
+        studioinstall._check_cells([[*row, {"light": light, "night": True, "glow": [[0, -1]]}]], {0})
+        for fx in ({"night": True}, {"glow": [[1, True]]}, {"glow": [[-1, 1]]}, {"glow": [[1, -2]]},
+                   {"glow": [[1, "../../../file.png"]]}, {"glow": []}, {"light": light, "night": "true"}):
+            with self.assertRaises(ValueError):
+                studioinstall._check_cells([[*row, fx]], {0})
         for bad in ([1, "lamp", 0], [1, 2], [1, 0, 500], [], [1, 2, 3, 4], [1, 2, 3]*33):
             with self.assertRaises(ValueError):
                 studioinstall._check_cells([[*row, {"light": light, "offset": bad}]], {0})

@@ -14,7 +14,7 @@ interface Description {
 }
 /** The first distribution of a project. A model comes from the library or carries local geometry once. */
 export interface SceneModel extends Description {
-  library?:string; tree?:ModelSize["tree"]; building?:boolean; solid?:boolean; parts?:Part[]; hulls?:Hulls;
+  library?:string; tree?:ModelSize["tree"]; vehicle?:boolean; building?:boolean; solid?:boolean; parts?:Part[]; hulls?:Hulls;
 }
 export interface SceneRef extends ModelRef,Description {key:string;tree?:string}
 /** The model index, then x, height, z, turn, scale, tilt, lean and relative width. Angles in radians. */
@@ -102,7 +102,7 @@ export async function decodeScenery(hash:string,blob:Blob,signal?:AbortSignal):P
     return {position:new Float32Array(b,offset,3*n),normal:new Float32Array(b,offset+12*n,3*n),uv:new Float32Array(b,offset+24*n,2*n),
       indices:new Uint32Array(b,offset+32*n,count),material:paints[material]};
   };
-  info.items.forEach(({library,parts,wall,kerb,gravel,building,solid,tree,...meta},i)=>{
+  info.items.forEach(({library,parts,wall,kerb,gravel,building,vehicle,solid,tree,...meta},i)=>{
     if (!Object.hasOwn(SCENERY_NAMES,meta.layer) || typeof meta.name!=="string") throw broken();
     if (library!==undefined) {
       if (typeof library!=="string" || !id.test(library) || parts) throw broken();
@@ -115,7 +115,7 @@ export async function decodeScenery(hash:string,blob:Blob,signal?:AbortSignal):P
     const hulls=wall || kerb || gravel ? {wall:wall?.map(read),kerb:kerb?.map(read),gravel:gravel?.map(read)} : undefined;
     if (hulls) bounds([...(hulls.wall ?? []),...(hulls.kerb ?? []),...(hulls.gravel ?? [])]);
     models[key]={...bounds(ready),tree,parts:[],ready,hulls,
-      guest:tree ? undefined : {name:meta.name,solid:!!(solid || wall?.length),building:!!building,missing:false}};
+      guest:tree ? undefined : {name:meta.name,solid:!!(solid || wall?.length),building:!!building,vehicle,missing:false}};
   });
   const raw=await parts[0].arrayBuffer(), count=raw.byteLength/(4*(1+POSE_SIZE));
   const keys=new Uint32Array(raw,0,count), poses=new Float32Array(raw,count*4);

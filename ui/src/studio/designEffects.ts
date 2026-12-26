@@ -1,3 +1,5 @@
+import {glassHeads} from "../editor/scene/glow";
+import type {Part} from "./model";
 import {modelEffects} from "../designCatalog";
 import {bulbs} from "./songRules.json";
 
@@ -7,7 +9,7 @@ export type Motion=[axis:number,period:number,turns:number,swing:number,bob:numb
   pivotA:number,pivotB:number,linkage:0|1|2];
 export type Light=[height:number,r:number,g:number,b:number,range:number];
 /** offset: the lamps' own places as x, y, z after each other. A street lamp has one, a grandstand many. */
-export interface Effect {motion?:Motion;light?:Light;offset?:number[]}
+export interface Effect {motion?:Motion;light?:Light;offset?:number[];night?:boolean}
 // The same model keeps its mounting point, animation and light in every world.
 const effects=new Map<string,Effect>();
 for (const {models,...fx} of modelEffects) for (const key of models) {
@@ -21,8 +23,17 @@ export function socketPoint(m:Float32Array,k:number,[x,y,z]:number[]) {
   return [at(0),at(1),at(2)];
 }
 
-export function effect(key:string) {
-  return effects.get(key);
+/** Keep authored sockets. A lamp model can also define its own light by its glass, as in scenery/lamps.py. Pure. */
+export function effect(key:string,parts?:Part[]):Effect|undefined {
+  const own=effects.get(key);
+  if (own || !parts) return own;
+  const offset:number[]=[];
+  for (const {indices,position,material} of parts) if (material.night?.kind==="lamp") {
+    const heads=glassHeads(indices,(i,axis)=>position[3*i+axis]);
+    // The bulb sits 10 cm below its lens, casting warm light 25 m along the road.
+    for (const [x,h,z] of heads) offset.push(x,h-.1,z);
+  }
+  if (offset.length) return {light:[0,6,6*.82,6*.6,25],offset,night:true};
 }
 
 /** Where the lamps of a model hang in its own metres. Without places of their own there is one above its middle. Pure. */

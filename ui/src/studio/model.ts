@@ -11,7 +11,7 @@ interface RoomStyle {grid:boolean;share:number}
 export interface Kit {
   /** ready, guest: a model of the library that the author placed. Its parts are unpacked already (objects/glbModel.ts). */
   models:Record<string,ModelSize & {parts:PackedPart[];windows?:PackedPart & {id:number;windows:RoomStyle};
-    ready?:Part[];hulls?:Hulls;guest?:{name:string;solid:boolean;building:boolean;missing:boolean}}>;
+    ready?:Part[];hulls?:Hulls;guest?:{name:string;solid:boolean;building:boolean;missing:boolean;vehicle?:boolean}}>;
   sheets:Record<string,Blob>;
   /** What the texture brush painted with, by its id in the Library. */
   paints?:Record<string,GroundScan>;
@@ -32,7 +32,7 @@ export interface Paint {
   /** Ambient, diffuse, specular and exponent for an authored material. */
   light?:readonly [number,number,number,number];
   /** Cut a lit pattern out of the lit wall, or light the whole lens of a lamp. */
-  night?:{kind:"windows"|"lamp"|"emissive";mask?:string};
+  night?:{kind:"windows"|"pane"|"lamp"|"emissive";mask?:string};
   /** One source sheet can supply the original roadside colour and a neutral terrain detail. */
   source?:string;
   dye?:Dye;
@@ -61,7 +61,7 @@ export interface Mesh {
   windows?:{id:number;origin:number[]};
   /** Places of lamps within a fitted shell, each with an optional colour behind it. */
   reflections?:number[][];
-  barrier?:boolean; collision?:boolean; surface?:Surface;
+  barrier?:boolean; collision?:boolean; surface?:Surface; invisible?:boolean;
   /** Cars hit every face of it at each of its places. */
   solid?:boolean;
 }

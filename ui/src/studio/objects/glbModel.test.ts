@@ -74,6 +74,7 @@ test("colours, cutouts, glass and glow become paints", () => {
   expect(paint({name: "Wall", pbrMetallicRoughness: {baseColorFactor: [.5, .25, 0, 1]}})).toMatchObject({name: "Wall", colour: [.5, .25, 0, 1]});
   expect(paint({alphaMode: "BLEND", pbrMetallicRoughness: {baseColorFactor: [1, 1, 1, .3]}})).toMatchObject({transparent: true, colour: [1, 1, 1, .3]});
   expect(paint({alphaMode: "MASK"}).cutout).toBe(true);
+  expect(paint({name: "lamp_glass", extras: {map2lapLamp: true}}).night).toEqual({kind: "lamp"});
   expect(paint({emissiveFactor: [1, .5, 0]}).emissive).toEqual([1, .5, 0]);
   expect(paint({emissiveFactor: [0, 0, 0]}).emissive).toBeUndefined();
   const picture = read(glb({material: {pbrMetallicRoughness: {baseColorTexture: {index: 0}}}, images: true}));
@@ -88,6 +89,8 @@ test("a model joins the kit under a name of its own, and one that is gone is a b
   const kit: Kit = {models: {}, sheets: {}};
   await admit(kit, guest({glb: glb()}));
   await admit(kit, guest({id: "y", name: "Gone"}));
+  await admit(kit, guest({id: "car", vehicle: true, building: false, glb: glb()}));
+  expect(kit.models[guestKey("car")].guest?.vehicle).toBe(true);
   expect(kit.models[guestKey("x")]).toMatchObject({size: [4, 0, 2], guest: {name: "House", solid: true, building: true, missing: false}});
   expect(kit.models[guestKey("y")]).toMatchObject({guest: {name: "Gone", missing: true}});
   expect(kit.models[guestKey("y")].ready![0].indices).toHaveLength(36);
