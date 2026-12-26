@@ -2,6 +2,24 @@ import {getResource,packResource,unpackResource} from "../files/resources";
 import type {Kit,Paint,Part} from "../model";
 import {patchPicture} from "../pictures";
 import type {TerrainOptions} from "../landscape";
+import type {HeightChange} from "../scenery";
+import {normals} from "../terrainSkin";
+
+/** Each marking follows the ground under its vertices, keeping its original paint offset. Pure. */
+export function pavementDetails(parts:Part[],change?:HeightChange) {
+  if (!change) return parts;
+  return parts.map(part=>{
+    const p=part.position;
+    let position:Float32Array|undefined;
+    for (let i=0;i<p.length;i+=3) {
+      const dh=change(p[i],p[i+2]);
+      if (!dh) continue;
+      position ??= p.slice();
+      position[i+1]+=dh;
+    }
+    return position ? {...part,position,normal:normals(position,part.indices)} : part;
+  });
+}
 
 /** One world-space projection per surveyed tile. UV = (x,z) * scale + offset. */
 export interface GroundImage {

@@ -87,10 +87,23 @@ export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distanc
   return (x:number,z:number,soil?:Soil)=>land(x,z,soil) ?? verge(x,z,soil);
 }
 
+export type HeightChange=(x:number,z:number)=>number|null;
+
+/** Vertical change from the stored terrain, using the same triangles as the brush.
+ * The top before cliff decoration also includes the road, bridge and tunnel limits. Pure. */
+export function heightChange(sites:TerrainSites,land:Ground):HeightChange|undefined {
+  if (!sites.measured) return;
+  const {triangles,base,bedStart}=sites;
+  const positions=land.sculpted?.cut?.positions ?? land.positions;
+  for (let i=0;i<base.length;i++) if (base[i]!==positions[3*i+1]) {
+    return sampleFaces({positions,triangles:triangles.subarray(0,bedStart)},base);
+  }
+}
+
 /** Query the exact, piecewise linear surface in the preview. Index the road bed too, since
  * the nearest edge of a crossing can belong to a different leg than the road underneath. Pure. */
 function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"positions"|"triangles">&
-  Partial<Pick<Ground,"distances"|"weights">>) {
+  Partial<Pick<Ground,"distances"|"weights">>,base?:Float32Array) {
   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
   for (let i=0;i<p.length;i+=3) {
     x0=Math.min(x0,p[i]); x1=Math.max(x1,p[i]);
@@ -104,6 +117,8 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
   const buckets:number[][]=Array.from({length:stride*(row(z1)+1)},()=>[]);
   for (let i=0;i<t.length;i+=3) {
     const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
+    // A small brush stroke needs only its incident faces in the height change index.
+    if (base && p[a+1]===base[t[i]] && p[b+1]===base[t[i+1]] && p[c+1]===base[t[i+2]]) continue;
     const left=col(Math.min(p[a],p[b],p[c])),right=col(Math.max(p[a],p[b],p[c]));
     const near=row(Math.min(p[a+2],p[b+2],p[c+2])),far=row(Math.max(p[a+2],p[b+2],p[c+2]));
     for (let z=near;z<=far;z++) for (let x=left;x<=right;x++) buckets[z*stride+x].push(i);
@@ -121,6 +136,7 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
       if (u<0 || v<0 || u+v>1) continue;
       if (distances && (distances[t[i]]<0 || distances[t[i+1]]<0 || distances[t[i+2]]<0)) return null;
       height=(1-u-v)*p[a+1]+u*p[b+1]+v*p[c+1];
+      if (base) height-=(1-u-v)*base[t[i]]+u*base[t[i+1]]+v*base[t[i+2]];
       if (soil) {
         const l=4*t[i],m=4*t[i+1],n=4*t[i+2];
         soil.meadow=weights ? (1-u-v)*weights[l]+u*weights[m]+v*weights[n] : 1;

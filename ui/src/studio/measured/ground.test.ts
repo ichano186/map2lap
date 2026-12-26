@@ -12,6 +12,8 @@ import {encodeTile,readTile} from "./map";
 import {heightTriangles} from "./triangles";
 import {decode,encode} from "../project";
 import {attachPictures,groundImage,packPictures} from "../ground/pictures";
+import {attachScene} from "../objects/initial";
+import {decodeScenery,packScene} from "../objects/sceneryResource";
 import type {Kit} from "../model";
 
 function patch(z:number,step=2) {
@@ -37,6 +39,33 @@ function tuples(p:Float32Array,t:Uint32Array,grip?:Uint8Array) {
   return out.sort();
 }
 const top=(land:ReturnType<typeof build>)=>tuples(land.positions,land.triangles.subarray(0,land.bedStart),land.grip);
+test("ground edits lift tilted objects and side street markings by the same amount, with their original offsets",async()=>{
+  const ground="b".repeat(64),scenery="a".repeat(64),kit:Kit={models:{},sheets:{}};
+  const part={position:Float32Array.of(3,10.02,13,3,10.02,14,4,10.02,13),
+    normal:Float32Array.of(0,1,0,0,1,0,0,1,0),indices:Uint32Array.of(0,1,2),
+    uv:Float32Array.of(1,0,0,0,1,1),material:{name:"Stripe"}};
+  const picture=packPictures({tiles:[{material:1,uv:[1,1,0,0]}],sheets:{[groundImage(1)]:new Blob(["map"])},patches:{},details:[part]});
+  const objects=packScene({models:[{name:"Plant",layer:"props",parts:[part]}],
+    sheets:{},keys:Uint32Array.of(0,0),poses:Float32Array.of(3.2,9.7,13.4,0,1,.1,.2,1,5,10,16,0,1,0,0,1)});
+  await attachPictures(kit,ground,async()=>picture);
+  await attachScene(kit,scenery,async()=>decodeScenery(scenery,objects));
+  const tile=readTile(patch(9)); tile.values.fill(10);
+  const plan={...drawing(0,[encodeTile(tile)]),looks:{gate:"none" as const},resources:{ground,scenery}};
+  const brush=freshTile();
+  for (const i of [13*TILE+3,14*TILE+3,13*TILE+4,14*TILE+4]) { brush.w[i]=255; brush.d[i]=13; }
+  const get=(paint:boolean)=>{
+    const {meshes}=trackScene({...plan,sculpt:paint ? {tiles:{"0,0":brush}} : undefined},kit,8);
+    const poses=meshes.find(m=>m.name==="Plant")!.matrices!;
+    const stripe=meshes.find(m=>m.name==="Pavement detail")!.parts[0];
+    return {poses,h:stripe.position.filter((_,i)=>i%3===1)};
+  };
+  const before=get(false),after=get(true);
+  expect(before.poses[13]).toBeCloseTo(9.7);
+  expect(after.poses[13]).toBeCloseTo(12.7);
+  expect(after.poses.filter((_,i)=>i!==13)).toEqual(before.poses.filter((_,i)=>i!==13));
+  expect(after.h).toEqual(Float32Array.of(13.02,13.02,13.02));
+  expect(get(false)).toEqual(before);
+});
 test("the cut preserves tile runs, pictures and each wheel surface through a brush edit and export",async()=>{
   const tiles=[patch(9),patch(30,1)];
   const initial=drawing(0,tiles),ground="e".repeat(64),kit:Kit={models:{},sheets:{}};

@@ -1,6 +1,6 @@
 import type {FastDesign} from "../fastDesign";
 import type {Kit} from "../model";
-import type {Placement} from "../scenery";
+import type {HeightChange,Placement} from "../scenery";
 import {readScenery,scenePlacement,type SceneResource} from "./sceneryResource";
 
 interface Distribution {
@@ -28,10 +28,23 @@ export async function attachScene(kit:Kit,id?:string,read=readScenery) {
   distributions.set(kit,{id,source,items});
 }
 
+/** Keep the original depth of roots and foundations, including tilted placements. Pure. */
+function lifted(p:Placement,change:HeightChange) {
+  const delta=change(p.x,p.z);
+  if (!delta) return p;
+  const next={...p,h:p.h+delta};
+  if (p.pose) {
+    next.pose=p.pose.slice();
+    next.pose[13]+=delta;
+  }
+  return next;
+}
+
 /** Use the saved distribution until a Fast Design supplies one. Road furniture remains independent. Pure. */
-export function initialScenery(kit:Kit,id:string|undefined,design:FastDesign|undefined,placed:Placement[]) {
+export function initialScenery(kit:Kit,id:string|undefined,design:FastDesign|undefined,placed:Placement[],change?:HeightChange) {
   if (!id || design) return placed;
   const saved=distributions.get(kit);
   if (!saved || saved.id!==id) throw new Error("The Blueprint's scenery is missing.");
-  return placed.length ? saved.items.concat(placed) : saved.items;
+  const items=change ? saved.items.map(p=>lifted(p,change)) : saved.items;
+  return placed.length ? items.concat(placed) : items;
 }

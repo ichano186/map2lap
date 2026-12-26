@@ -13,7 +13,7 @@ import {courseSurface} from "../courseSurface";
 import type {FastDesign} from "../fastDesign";
 import {openedGround} from "../import/placing";
 import type {Floor, Surroundings} from "../import/surroundings";
-import {placedDesign, previewCapacity, scenery, type Ground} from "../scenery";
+import {heightChange, placedDesign, previewCapacity, scenery, type Ground, type HeightChange} from "../scenery";
 import type {Objects} from "../objects/objects";
 import {clearOf, sitesOf, type Gone} from "../objects/generated";
 import {missingModels, placeObjects} from "../objects/place";
@@ -23,7 +23,7 @@ import {railModel, worldModels} from "../sceneryCatalog";
 import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
 import {paintedLand,paintedRunoffs,reached} from "../ground/pieces";
-import {coverPhotos,photoParts} from "../ground/pictures";
+import {coverPhotos,pavementDetails,photoParts} from "../ground/pictures";
 import {landSkin} from "../terrainPalette";
 import {mostLanes} from "../lanes";
 import {lineStrips,roadTile} from "../roadLook";
@@ -82,12 +82,12 @@ function pitLane(sites:Sites,kit:Kit,tile?:RoadTile):Mesh[] {
 }
 
 /** Everything that a design and the author place on the ground, one mesh per model with all its places. Pure. */
-function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,resources,...gone}:Gone & Pick<Layout,"objects"|"resources">,kit:Kit,memoryGb:number,format:Format,floor?:Floor) {
+function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,resources,...gone}:Gone & Pick<Layout,"objects"|"resources">,kit:Kit,memoryGb:number,format:Format,floor?:Floor,change?:HeightChange) {
   const lost=objects ? missingModels(objects,kit.models) : [];
   if (lost.length) throw new Error("The library no longer has "+lost.join(", ")+". Import it again or delete its objects before exporting.");
   const skin=design && kit.ground?.[design.world], tile=design && kit.roads?.[design.world];
   const own=placedDesign(sites,design), wall=sites.facilities?.kit?.wall;
-  const planned=initialScenery(kit,resources?.scenery,design,own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : []);
+  const planned=initialScenery(kit,resources?.scenery,design,own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [],change);
   const kept=clearOf(planned,sitesOf(planned),{objects,...gone},kit.models);
   const items=objects ? kept.concat(placeObjects(objects,sites,land,kit.models,floor).items) : kept;
   const {batches,count}=packScenery(items,kit.models), guards=format==="ac" ? items.filter(p=>p.guard) : [];
@@ -143,7 +143,8 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const sites=terrainSites(surface,settings.width,design,plan.sculpt,measuredTerrain(plan),
     !("enabled" in settings) && !!settings.widthEdited);
   const land=shapeTerrain(sites,settings,skin);
-  const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand,resources:plan.resources},kit,memoryGb,format);
+  const change=design ? undefined : heightChange(sites,land);
+  const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand,resources:plan.resources},kit,memoryGb,format,undefined,change);
   const [top,...cliffs]=groundParts(land,sites.bounds,skin,format==="ac",plan.ground);
   // Blender has no shader that mixes textures by a picture, so the paint only goes to AC.
   const pictures=photos && land.tileEnds ? photoParts(top,land.tileEnds,photos.tiles) : undefined;
@@ -179,7 +180,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const paintable=pictures ? [{...meshes[1],paintable:true},...visible] : visible;
   const rims=format==="ac" ? paintedRunoffs(paintable,plan.ground,sites.bounds,kit.paints ?? {}) : undefined;
   if (pictures && rims) meshes[1]=rims.meshes[0];
-  if (photos?.details.length) meshes.push({name:"Pavement detail",parts:photos.details,collision:false});
+  if (photos?.details.length) meshes.push({name:"Pavement detail",parts:pavementDetails(photos.details,change),collision:false});
   meshes.push(...rims?.meshes.slice(pictures ? 1 : 0) ?? visible,...fitted(sites.facilities,kit.shells),...models);
   return {meshes,painted,rims,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
     bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};

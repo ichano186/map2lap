@@ -11,7 +11,7 @@ import {roadTile,type RoadLook} from "./roadLook";
 import type {MostLanes} from "./layout";
 import {openedGround} from "./import/placing";
 import type {Floor,Surroundings} from "./import/surroundings";
-import {placedDesign, previewCapacity, sceneryPreview, type Ground, type Placement} from "./scenery";
+import {heightChange, placedDesign, previewCapacity, sceneryPreview, type Ground, type HeightChange, type Placement} from "./scenery";
 import {packScenery,previewLayers,shadowField,type SceneryPacket} from "./sceneryBatches";
 import {modelParts,type Kit,type ModelBank,type Paint,type Part} from "./model";
 import type {Relief} from "./sculpt/relief";
@@ -24,7 +24,7 @@ import type {OwnObjects} from "../editor/scene/studioObjects";
 import {admit,guestKey,type Guest} from "./objects/glbModel";
 import {clearOf,isBuilding,LANDSCAPE,modelKey,sitesOf,type Gone,type Site} from "./objects/generated";
 import {attachScene,initialScenery} from "./objects/initial";
-import {attachPictures,coverPhotos,type Photo} from "./ground/pictures";
+import {attachPictures,coverPhotos,pavementDetails,type Photo} from "./ground/pictures";
 import {attachRoad} from "./measured/roadPictures";
 import type {Resources} from "./files/resources";
 import type {Pickable,Shape} from "../editor/scene/studioPicker";
@@ -60,7 +60,7 @@ export type TerrainResult = TerrainMesh & Sown & {
 let sites:TerrainSites | undefined;
 let base:HeightMap | undefined;
 let land:Surroundings | undefined;
-let cached:{key:string;mesh:Ground;preview:ReturnType<typeof sceneryPreview>}|undefined;
+let cached:{key:string;mesh:Ground;change?:HeightChange;preview:ReturnType<typeof sceneryPreview>}|undefined;
 const sentModels=new Set<string>(),sentSheets=new Set<string>();
 let set:string|undefined;
 let fixedLights:number[][]=[];
@@ -190,9 +190,9 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   const previous=cached;
   if (surface || opened || cached?.key!==key) {
     const mesh=land ? openedGround(sites!,land) : shapeTerrain(sites!,settings,skin);
-    cached={mesh,key,preview:sceneryPreview(sites!,mesh,bank)};
+    cached={mesh,key,change:design ? undefined : heightChange(sites!,mesh),preview:sceneryPreview(sites!,mesh,bank)};
   }
-  const {mesh}=cached;
+  const {mesh,change}=cached;
   // Planning the scenery and reading the pictures takes as long again as the land itself.
   if (net) {
     const risen=netHeights(mesh,net);
@@ -200,12 +200,12 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   }
   const verges=previous!==cached && !land ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
-  if (pictures?.details.length && verges) verges.push({name:"Pavement detail",parts:pictures.details,collision:false,paintable:true});
+  if (pictures?.details.length && verges) verges.push({name:"Pavement detail",parts:pavementDetails(pictures.details,change),collision:false,paintable:true});
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
   const placed=placedDesign(sites!,design);
   await attachScene(kit,resources?.scenery);
-  const items=initialScenery(kit,resources?.scenery,design,placed ? cached.preview({...placed,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : []);
+  const items=initialScenery(kit,resources?.scenery,design,placed ? cached.preview({...placed,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : [],change);
   if (shells) fixedLights=reflectionLights(shells,course);
   if (planted?.items!==items) {
     const all=sitesOf(items);
