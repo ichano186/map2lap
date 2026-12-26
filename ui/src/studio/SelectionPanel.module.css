@@ -19,7 +19,8 @@
 .block { border-top: 1px solid var(--line); padding-top: 12px; display: flex; flex-direction: column; gap: 9px; }
 .block fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
 .block .fields { display: flex; flex-direction: column; gap: 8px; }
-.block .shape { min-height: 128px; }
+/* Keep Shoulder in place across sections and points, including the Along road row. */
+.block .shape { min-height: 165px; }
 .fields:disabled > *, .fields:enabled fieldset:disabled, .fields:enabled button:disabled { opacity: .45; }
 .fields:enabled fieldset:disabled button { opacity: 1; }
 .name { flex: 0 0 72px; white-space: nowrap; }
@@ -34,6 +35,9 @@
 .field { display: flex; align-items: center; gap: 6px; }
 .field > span:first-child { margin-right: auto; font-size: 13px; white-space: nowrap; }
 .field input { width: 52px; }
+.slide { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+.slide .note { margin-right: auto; }
+.slide input { width: 88px; }
 .shapes { display: grid; grid-template-columns: repeat(5,minmax(0,1fr)); gap: 6px; }
 .kinds { grid-template-columns: 1fr 1fr; }
 :is(.pair,.thirds,.shapes) button { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 31px; padding: 2px 6px; font-size: 13px;

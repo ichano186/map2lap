@@ -1,8 +1,9 @@
 import {useEffect, useEffectEvent, useRef, useState, type MouseEvent, type PointerEvent} from "react";
-import {curveAt, distance, dot, minus, mul, nearest, plus, point, right, sectionAt, station, type Route, type Section, type Vec} from "./curves";
+import {curveAt, distance, dot, handlePair, minus, mul, nearest, plus, point, right, sectionAt, station, type Route, type Section, type Vec} from "./curves";
 import {drawStroke, type Camera} from "./drawing";
 import {pull} from "./bends";
 import {erasePoint} from "./cut";
+import {boundaryAt,boundaryRange,slideBoundary} from "./sectionBoundary";
 import {add, blank, closable, dragHandle, movePoint, translate, type Layout} from "./layout";
 import type {Side} from "./edges";
 import {edgeShoulder, setShoulder} from "./roadEdges";
@@ -26,6 +27,7 @@ type Action =
   | {kind:"way"; end: PitEnd; piece: number; t: number; linked: boolean; shape: PitShape}
   | {kind:"sketch"; stroke: Vec[]; zoom: number; end?: PitEnd}
   | {kind:"point"; index: number}
+  | {kind:"slide"; index:number; road:Route}
   | {kind:"bend" | "move"; index: number; t: number; linked: boolean; part: Section}
   | {kind:"edge"; index: number; side: Side; part: Section}
   | {kind:"brush"; press: BrushPress}
@@ -70,6 +72,7 @@ function beside(part: Section, p: Vec, side: Side) {
 function reshape(g: Gesture, delta: Vec) {
   switch (g.kind) {
     case "point": return movePoint(g.plan,g.index,plus(g.plan.nodes[g.index],delta));
+    case "slide": return slideBoundary(g.plan,g.road,g.index,boundaryAt(g.road,g.index,plus(g.plan.nodes[g.index],delta)));
     case "pit": return movePit(g.plan,g.road,g.part,plus(g.from,delta),g.reach,g.shape);
     case "way": return bendWay(g.plan,g.shape,g.end,g.piece,g.t,delta,g.linked);
     case "move": return translate(g.plan,g.index,delta,g.part);
@@ -80,7 +83,7 @@ function reshape(g: Gesture, delta: Vec) {
       return setShoulder(g.plan,g.index,g.side,Math.round(2*(edgeShoulder(g.plan,g.index,g.side)+pull))/2);
     }
     case "handle": {
-      const start = "c" in g.part ? (g.side==="out" ? g.part.c : g.part.d) : g.start;
+      const start = handlePair(g.part)?.[g.side==="out" ? 0 : 1] ?? g.start;
       return dragHandle(g.plan,g.index,g.side,plus(start,delta),g.linked,g.part);
     }
     default: return g.plan;
@@ -180,7 +183,10 @@ export function usePlanGesture(model: Studio, space: Space) {
       const index = +strip!;
       return {action:{kind:"edge",index,side:edge,part:road.sections[index]},h:space.rim?.(e,index,edge) ?? 0};
     }
-    if (node !== undefined) return {action:{kind:"point",index:+node},h};
+    if (node !== undefined) {
+      if (e.shiftKey && boundaryRange(plan,road,+node)) return {action:{kind:"slide",index:+node,road},h};
+      return {action:{kind:"point",index:+node},h};
+    }
     if (hit) {
       if (plan.nodes[hit.i].gap) return {action:{kind:"tap",at},h};
       if (plan.nodes[hit.i].curve.kind === "corner") return {action:{kind:"point",index:hit.i},h};
@@ -198,7 +204,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     // Above the horizon there is only the camera to move.
     if (!start && action.kind !== "tap" && action.kind !== "object") return false;
     if (e.button === 1) e.preventDefault();
-    if (action.kind === "point") select({point:action.index});
+    if (action.kind === "point" || action.kind==="slide") select({point:action.index});
     if (action.kind === "bend" || action.kind === "move") select({section:action.index,t:action.t});
     if (action.kind === "way") select({lane:action.end,piece:action.piece});
     if (action.kind === "edge") {

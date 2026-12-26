@@ -108,7 +108,7 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   const ref = useRef<HTMLCanvasElement>(null);
   const scene = useRef<ReturnType<typeof studioPreview> | null>(null);
   const [screen,setScreen] = useState<ProjectedHeights|null>(null);
-  const {surface,section,road,elevation,heightScale,showHeights,showGrid,terrain,showTerrain,strips,tool} = model;
+  const {surface,drawing,section,road,elevation,heightScale,showHeights,showGrid,terrain,showTerrain,strips,tool,overProfile} = model;
   useImperativeHandle(heights,()=>p=>scene.current?.landHeight(p) ?? null,[]);
   const {fastDesign:design,sculpt,paving,cleared}=model.plan,memoryGb=model.controls.memoryGb,noStand=model.plan.looks?.noStand;
   const gone=useMemo(()=>cleared || noStand ? {cleared,noStand} : undefined,[cleared,noStand]);
@@ -134,7 +134,7 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   useEffect(()=>{ scene.current?.plan(planCamera); },[planCamera]);
   // A new view fits itself. In 2D the plan has the camera.
   const fitted=useRef(model.fit);
-  useEffect(()=>{ if (fitted.current!==model.fit) { fitted.current=model.fit; scene.current?.fit(); } },[model.fit]);
+  useEffect(()=>{ if (fitted.current!==model.fit) { fitted.current=model.fit; scene.current?.fit(model.fit.spot); } },[model.fit]);
   // Opened land that is still being read leaves its place empty.
   const shaped=showTerrain && !model.land;
   useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design,sculpt,paving); },
@@ -165,12 +165,12 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
     if (inPlan) return;
     const pin = ({s,h}:{s:number;h:number}) => ({...sectionAt(road,s).position,h});
     const range = showHeights && heightScale ? {low:pin(heightScale.low),high:pin(heightScale.high)} : null;
-    scene.current?.update(surface,section,range);
-  },[surface,section,road,heightScale,showHeights,inPlan]);
+    scene.current?.update(drawing,section,range);
+  },[drawing,section,road,heightScale,showHeights,inPlan]);
   useEffect(()=>{
     if (inPlan) return;
-    scene.current?.mark(cursor===null || !road.length ? null : {...sectionAt(road,cursor).position,h:elevation.at(cursor).height});
-  },[cursor,road,elevation,inPlan]);
+    scene.current?.mark(cursor===null || !road.length ? null : {...sectionAt(road,cursor).position,h:elevation.at(cursor).height},overProfile);
+  },[cursor,overProfile,road,elevation,inPlan]);
 
   return <div data-testid="studio-preview" className={styles.preview} data-plan={inPlan} data-design={model.design}>
     <Tools model={model} on={!inPlan} scene={scene} canvas={ref} screen={screen}>

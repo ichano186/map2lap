@@ -4,9 +4,10 @@ import {isLap, type Layout, type Level, type TrackShape} from "./layout";
 export interface HeightKey extends Level {s: number}
 
 /** Keep an elevation mark independent of the number of plan points. Pure. */
-export function setLevel(plan: Layout, i: number, t: number, h: number): Layout {
+export function setLevel(plan: Layout, i: number, t: number, h: number, datum?:true): Layout {
   const end = t >= 1, node = plan.nodes[end ? (i+1) % plan.nodes.length : i].id;
-  const key = {node, t:end ? 0 : t, h};
+  const key:Level = {node, t:end ? 0 : t, h};
+  if (datum || plan.levels.some(k=>k.datum && k.node===node && k.t===key.t)) key.datum=true;
   return {...plan, levels:[...plan.levels.filter(k => k.node !== node || k.t !== key.t), key]};
 }
 
@@ -18,7 +19,7 @@ export function dropLevel(plan: Layout, key: Level): Layout {
 const REACH = 60, SPREAD = 30;
 
 /** Heights and grades that the bands of a road bring along. Between two bands the road leads from one height to the other. */
-interface Base {s: number[]; h: number[]; inside: boolean[]; length: number; lap: boolean; drawn?: Set<number>}
+interface Base {s: number[]; h: number[]; inside: boolean[]; length: number; lap: boolean; drawn?: Set<number>; level?: boolean; linear?: boolean}
 const NO_BASE = {height: 0, grade: 0};
 const bases = new WeakMap<Route, Base | null>();
 function baseOf(road: Route, lap: boolean) {
@@ -30,7 +31,7 @@ function baseOf(road: Route, lap: boolean) {
       if (again) inside[inside.length-1] = true;
       for (let i = again ? 1 : 0; i<line.rows.length; i++) { s.push(part.s+line.s[i]); h.push(line.rows[i][2]); inside.push(i < line.rows.length-1); }
     }
-    base = s.length ? {s, h, inside, length: road.length, lap} : null;
+    base = s.length ? {s, h, inside, length: road.length, lap, level:h.every(v=>v===h[0]),linear:road.sections.every(part=>"line" in part)} : null;
     bases.set(road, base);
   }
   return base;
@@ -49,11 +50,17 @@ function withMarks(base: Base, marks: {s: number; h: number}[]): Base {
   return {s: all.map(p => p.s), h: all.map(p => p.h), inside: all.map(p => p.inside), length, lap,
     drawn: new Set(all.flatMap((p, i) => p.drawn ? [i] : []))};
 }
+/** Last sample no further along the road than at. Pure. */
+function row(s:number[],at:number) {
+  let i=-1, hi=s.length;
+  while (hi>i+1) { const mid=(i+hi)>>1; if (s[mid]<=at) i=mid; else hi=mid; }
+  return i;
+}
+
 function baseAt(base: Base | null, at: number): {height: number; grade: number} {
   if (!base) return NO_BASE;
   const {s, h, inside, length, lap, drawn} = base, n = s.length, rise = (i: number) => (h[i+1]-h[i])/(s[i+1]-s[i] || 1);
-  let i = -1, hi = n;
-  while (hi > i+1) { const mid = (i+hi) >> 1; if (s[mid] <= at) i = mid; else hi = mid; }
+  const i=row(s,at);
   if (i >= 0 && i < n-1 && inside[i]) return {height: h[i]+rise(i)*(at-s[i]), grade: rise(i)};
   if (i === n-1 && !drawn?.has(i) && at-s[i] < 1e-9) return {height: h[i], grade: inside[i-1] ? rise(i-1) : 0};
   // Outside the bands: the end of the one before, and the start of the one behind.
@@ -85,7 +92,7 @@ function heightKeys(plan: TrackShape, road: Route, base: Base | null) {
     keys.push({...mark, s:part ? station(part, mark.t) : road.length});
   }
   const datum = isLap(plan) && plan.datum ? plan.datum : first;
-  if (!keys.some(k => k.node===datum && !k.t)) {
+  if (!keys.some(k => k.node===datum && !k.t || isLap(plan) && k.datum)) {
     const {s} = road.sections[indices.get(datum)!];
     keys.push({s,node:datum,t:0,h:baseAt(base,s).height});
   }
@@ -111,16 +118,42 @@ function slope(a: number, b: number) {
   return a*b <= 0 ? 0 : 2*a*b / (a+b);
 }
 
+/** Grade of a linear base plus a cubic. Its extremes are at the ends of each row and where the quadratic grade turns.
+ * Under a grade lock, discount an existing excess on its own interval only. A 20% hill cannot allow
+ * the same grade on an adjoining flat. Include spans across a lap's timing line. Pure. */
+function grades({s,h,length}:Base,from:number,to:number,a:number,b:number,m:number,limit?:number) {
+  let climb=0, descent=0;
+  if (limit!==undefined && !a && !b && !m) return {from,to,climb,descent};
+  const width=to-from || 1, turn=-b/(3*a), slope=(t:number)=>(3*a*t+2*b)*t+m;
+  const read=(lo:number,hi:number,offset:number)=>{
+    let t=(lo+offset-from)/width, start=slope(t);
+    for (let i=row(s,lo);i>=0 && i+1<s.length && s[i]<hi;i++) {
+      const d=s[i+1]-s[i];
+      if (!d) continue;
+      const u=(Math.min(hi,s[i+1])+offset-from)/width, end=slope(u), base=(h[i+1]-h[i])/d;
+      const peak=turn>t && turn<u ? slope(turn) : end;
+      const excess=limit===undefined ? 0 : Math.max(0,Math.abs(base)-limit);
+      climb=Math.max(climb,base+Math.max(start,end,peak)-excess);
+      descent=Math.min(descent,base+Math.min(start,end,peak)+excess);
+      t=u; start=end;
+    }
+  };
+  if (from<length) read(from,Math.min(to,length),0);
+  if (to>length) read(Math.max(0,from-length),to-length,length);
+  return {from,to,climb,descent};
+}
+
 /** Elevation and instantaneous grade over horizontal travel, with a continuous seam for laps. On bands the marks change the heights
  * that the road has there. Pure. */
 export function profile(plan: TrackShape, road: Route) {
   const given = baseOf(road, isLap(plan)), indices = new Map(plan.nodes.map((node, i) => [node.id, i]));
-  const own = given && withMarks(given, plan.levels.flatMap(mark => {
+  // A level road needs only its end heights and authored marks. Their scope is the same at sea level or on a plateau.
+  const own = !given || given.level ? null : given.linear ? given : withMarks(given, plan.levels.flatMap(mark => {
     const part = road.sections[indices.get(mark.node)!];
     return !part && mark.t ? [] : [{s: part ? station(part, mark.t) : road.length, h: mark.h}];
   }));
-  const base = (s: number) => baseAt(own, s).height, wrapped = (s: number) => s > road.length ? s-road.length : s;
-  const marks = heightKeys(plan, road, own);
+  const base = (s: number) => baseAt(own ?? given, s).height, wrapped = (s: number) => s > road.length ? s-road.length : s;
+  const marks = heightKeys(plan, road, own ?? given);
   const keys = own ? fading(marks.map(k => ({...k, h:k.h-base(wrapped(k.s))}))) : marks;
   const secants = keys.slice(1).map((b, i) => (b.h - keys[i].h) / (b.s - keys[i].s || 1));
   const seam = slope(secants[0], secants.at(-1)!);
@@ -145,19 +178,22 @@ export function profile(plan: TrackShape, road: Route) {
   };
   const real = own ? keys.map(k => ({...k, h:k.h+base(wrapped(k.s))})) : keys;
   /** Middles of the pieces between the rows of all bands, and the same every two metres beside them. */
-  const pieces = () => own ? road.sections.flatMap(part => part.samples.slice(1).map((p, i) => (p.s+part.samples[i].s)/2)) : [];
+  const pieces = (visit:(s:number)=>void) => {
+    for (const {samples} of road.sections) for (let i=1;i<samples.length;i++) visit((samples[i-1].s+samples[i].s)/2);
+  };
   // Real climb and descent between two marks. A cubic is steepest at an end or where its grade turns.
-  const steepness = () => {
+  const steepness = (limit?:number) => {
+    if (own?.linear) return cubics.map(({a,b},i)=>grades(own,keys[i].s,keys[i+1].s,a,b,slopes[i],limit));
     const spans = cubics.map(({a,b},i) => {
       const t = -b/(3*a), grades = own ? [] : [0,slopes[i],slopes[i+1]];
       if (!own && t>0 && t<1) grades.push((3*a*t+2*b)*t+slopes[i]);
       return {from:keys[i].s, to:keys[i+1].s, climb:Math.max(0,...grades), descent:Math.min(0,...grades)};
     });
-    for (const s of pieces()) {
+    if (own) pieces(s=>{
       const {grade} = at(s), span = spans[Math.min(indexAt(keys, s<keys[0].s ? s+road.length : s), spans.length-1)];
       span.climb = Math.max(span.climb, grade);
       span.descent = Math.min(span.descent, grade);
-    }
+    });
     return spans;
   };
   let markers = real.filter(k => k.node >= 0);
@@ -171,31 +207,32 @@ export function profile(plan: TrackShape, road: Route) {
     const t = -b/(3*a);
     if (t>0 && t<1) stations.push(wrapped(keys[i].s + (keys[i+1].s-keys[i].s)*t));
   });
-  const sum = () => {
-    let ascent=0, descent=0;
-    // Monotone intervals have no unrecorded rises or dips. Include the return to the start on a lap. A band has hills between its marks.
-    const heights = own ? [0,...pieces(),road.length].map(s=>at(s).height) : keys.map(k=>k.h);
-    for (let i=1; i<heights.length; i++) {
-      const dh = heights[i]-heights[i-1];
+  /** One walk gives the height ruler and the totals for the selection. Include the return to the start on a lap. */
+  const summary = () => {
+    let ascent=0, descent=0, last = own ? at(0).height : keys[0]?.h;
+    let low: HeightKey | undefined, high: HeightKey | undefined;
+    const visit=(h:number)=>{
+      const dh=h-last;
       if (dh>0) ascent+=dh;
       else descent-=dh;
-    }
-    return {ascent,descent};
-  };
-  /** The marks, and the lowest and the highest place of the bands. */
-  const outermost = () => {
-    let low: HeightKey | undefined, high: HeightKey | undefined;
-    for (const s of pieces()) {
-      const h = at(s).height;
-      if (!low || h<low.h) low={node:-1,t:0,s,h};
-      if (!high || h>high.h) high={node:-1,t:0,s,h};
-    }
-    return low && high ? [...markers,low,high] : markers;
+      last=h;
+    };
+    if (own) {
+      pieces(s=>{
+        const h = at(s).height;
+        visit(h);
+        if (!low || h<low.h) low={node:-1,t:0,s,h};
+        if (!high || h>high.h) high={node:-1,t:0,s,h};
+      });
+      visit(at(road.length).height);
+    } else for (let i=1;i<keys.length;i++) visit(keys[i].h);
+    return {ascent,descent,extremes:low && high ? [...markers,low,high] : markers};
   };
   const once = <T,>(make:()=>T) => { let value:{made:T}|undefined; return () => (value??={made:make()}).made; };
-  const spans = once(steepness), climbs = once(sum), extremes = once(outermost);
-  return {keys:markers,knots:real,stations:stations.sort((a,b)=>a-b),at,base,
-    get spans() { return spans(); }, get extremes() { return extremes(); },
+  const spans = once(steepness), climbs = once(summary);
+  return {keys:markers,knots:real,stations:stations.sort((a,b)=>a-b),at,base,hasRelief:!!own,
+    lockedSpans:(limit:number)=>own?.linear ? steepness(limit) : spans(),
+    get spans() { return spans(); }, get extremes() { return climbs().extremes; },
     get ascent() { return climbs().ascent; }, get descent() { return climbs().descent; }};
 }
 

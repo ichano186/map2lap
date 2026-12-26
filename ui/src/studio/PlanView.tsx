@@ -1,28 +1,25 @@
 import {memo, useEffect, useEffectEvent, useMemo, useRef, useState} from "react";
 import {ErrorBoundary} from "../components/ErrorBoundary";
 import {StudioPreview,type LandHeight} from "./StudioPreview";
-import {curveAt, point, sectionAt, type Section, type Vec} from "./curves";
-import {fitCamera, tickStep, toWorld, zoomAt, type Size} from "./drawing";
+import {curveAt, point, sectionAt, type Vec} from "./curves";
+import {fitCamera, planCoords as coords, repairCamera, samePlanSection, tickStep, toWorld, zoomAt, type PlanSection, type Size} from "./drawing";
 import {EdgeBands, EdgeGrips} from "./EdgeBands";
 import {HeightBands, HeightLabels} from "./PlanHeights";
 import {BankMark, Handles, Points, Sketch, StartMarks, type Placing} from "./PlanMarks";
-import type {Ribbon} from "./road";
 import {seams} from "./lanes";
 import {ObjectRing, ObjectWheel, SelectFrame} from "./objects/ObjectMarks";
 import {BrushMarks, BrushRing, PaintedAreas} from "./brush/BrushMarks";
 import {Icon} from "./StudioIcons";
+import {warningEdges} from "./warnings";
 import {NORMAL_SPEED} from "../editor/scene/controls";
 import {useCameraKeys} from "./useCameraKeys";
 import {gripping, pixel, usePlanGesture} from "./usePlanGesture";
 import {metres, useSize, type Studio} from "./useStudio";
 import styles from "./PlanView.module.css";
 
-const coords = (p: Vec) => p.x.toFixed(3)+","+p.y.toFixed(3);
 const place = (p: Vec, zoom: number) => "translate("+p.x+" "+p.y+") scale("+1/zoom+")";
 
-const RoadSection = memo(function RoadSection({part, strip, index, active, zoom, width, lines}: {
-  part: Section; strip: Ribbon["parts"][number]; index: number; active: boolean; zoom: number; width:number; lines?: Vec[][];
-}) {
+const RoadSection = memo(function RoadSection({part, strip, index, active, zoom, width, lines}: PlanSection) {
   const centre = part.samples.map(coords).join(" ");
   const target = <polyline data-testid={strip.gap ? "studio-gap" : "studio-section"} data-section={index} points={centre} className={styles.target}
     strokeWidth={Math.max(20/zoom,width)}/>;
@@ -34,23 +31,31 @@ const RoadSection = memo(function RoadSection({part, strip, index, active, zoom,
   const edge = strip.rows.map(row => coords(row.right)).reverse().join(" ");
   const heading = curveAt(part,.5).direction;
   const angle = Math.atan2(heading.y,heading.x)*180/Math.PI;
-  return <g className={styles.part} data-active={active || undefined} data-buried={strip.tunnel || undefined} data-warning={strip.tooTight || undefined}>
+  return <g className={styles.part} data-active={active || undefined} data-buried={strip.tunnel || undefined}>
     {strip.bridge && <path data-testid="studio-bridge" d={"M"+left+"M"+edge} className={styles.deck} vectorEffect="non-scaling-stroke"/>}
     {strip.tunnel && <path data-testid="studio-tunnel" d={"M"+left+"M"+edge} className={styles.bore} vectorEffect="non-scaling-stroke"/>}
     <polygon points={left+" "+edge} data-section={index} className={styles.asphalt}/>
     <path d={"M"+left+"M"+edge} className={styles.edges} vectorEffect="non-scaling-stroke"/>
+    {warningEdges(strip).map(([a,b],k)=><polygon key={k} className={styles.warning} data-testid="studio-road-warning"
+      points={a.concat(b.reverse()).map(coords).join(" ")} vectorEffect="non-scaling-stroke"/>)}
     {(lines?.map(line=>line.map(coords).join(" ")) ?? [centre]).map((points,k)=><polyline key={k} points={points} data-testid={lines && "studio-lane-line"} className={styles.centre} vectorEffect="non-scaling-stroke"/>)}
     {part.length*zoom > 65 && <path transform={place(point(part,.5),zoom)+" rotate("+angle+")"}
       d="M-5 -4 5 0 -5 4 -3 0Z" className={styles.arrow}/>}
     {target}
   </g>;
-});
+},samePlanSection);
 
 function Canvas({model,size}: {model: Studio; size: Size}) {
   const [camera,move] = useState(()=> fitCamera(model.road,model.plan.nodes,size));
-  // The loaded scene stays, so the plan is fitted in place.
-  const [fitted,setFitted] = useState(model.fit);
-  if (fitted!==model.fit) { setFitted(model.fit); move(fitCamera(model.road,model.plan.nodes,size)); }
+  // The elevation panel can take its space after the first fit. A pan or zoom replaces the camera
+  // and keeps that view through later resizes until the next Fit view.
+  const [fitted,setFitted] = useState({fit:model.fit,size,camera});
+  const resized = fitted.size.width!==size.width || fitted.size.height!==size.height;
+  if (fitted.fit!==model.fit || resized && fitted.camera===camera) {
+    const next = model.fit.spot ? repairCamera(model.fit.spot,size) : fitCamera(model.road,model.plan.nodes,size);
+    setFitted({fit:model.fit,size,camera:next});
+    move(next);
+  }
   const svg = useRef<SVGSVGElement>(null);
   const {zoom} = camera, cx = size.width/2, cy = size.height/2;
   const tx = cx-camera.x*zoom, ty = cy-camera.y*zoom;
@@ -110,7 +115,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
         <EdgeBands strips={model.strips} dressed={model.design}/>
         {/* A tunnel lies under the other road and a bridge over it. */}
         {[-1,0,1].flatMap(level => road.sections.map((part,i) => Number(surface.parts[i].bridge)-Number(surface.parts[i].tunnel)===level &&
-          <RoadSection key={plan.nodes[i].id} part={part} strip={surface.parts[i]} index={i} active={i===section} zoom={zoom} width={plan.width} lines={lines?.[i]}/>))}
+          <RoadSection key={plan.nodes[i].id} part={part} strip={model.drawing.parts[i]} index={i} active={i===section} zoom={zoom} width={plan.width} lines={lines?.[i]}/>))}
         {!model.design && gripping(tool) && <EdgeGrips strips={model.strips} width={12/zoom}/>}
         {gestures.ink && <Sketch plan={gestures.ink.plan ?? plan} ink={gestures.ink} smoothing={model.smoothing} view={marks}/>}
         {!model.design && model.start && <StartMarks shape={model.start} pen={model.pen} lane={model.lane} view={marks} named={!model.closed}/>}

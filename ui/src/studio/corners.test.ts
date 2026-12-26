@@ -1,6 +1,8 @@
 import {expect, test} from "bun:test";
+import {cornerAtFold} from "./bends";
 import {cornerInfo, makeCorner, settleCorners, setCornerRadius} from "./corners";
 import {curveAt, distance, type Curve, type Vec} from "./curves";
+import {resetHeights} from "./grades";
 import {add, applyCurve, blank, dissolve, isLap, movePoint, remove, reverse, setStart, split, trace, translate, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 import {decode} from "./project";
@@ -137,4 +139,28 @@ test("dissolving a corner keeps the width and bank of the outgoing band",()=>{
   const span={width:12,bank:3};
   const nodes=corner.nodes.map((p,i)=>i===2 ? {...p,span,curve:{kind:"band" as const,rows:[[p.x,p.y,0,0],[0,150,0,150]] as const}} : p);
   expect(dissolve({...corner,nodes},1).nodes[1].span).toEqual(span);
+});
+
+test("a corner can shorten the end of a sampled section and its opposite while keeping the rest of the road",()=>{
+  const plan=applyCurve(applyCurve(bend(),0,{kind:"band",rows:[[-200,0,80,0],[-100,0,85,100],[0,0,90,200]]}),
+    1,{kind:"band",rows:[[0,0,90,200],[0,75,95,275],[0,150,100,350]]});
+  const turn=makeCorner(plan,1);
+  expect(turn).not.toBeNull();
+  const rounded=settleCorners(setCornerRadius(turn!,1,12));
+  smooth(rounded);
+  expect(cornerInfo(rounded,1)).toMatchObject({radius:12,reduced:false});
+  expect(dissolve(rounded,1).nodes).toEqual(plan.nodes);
+});
+
+test("resetting elevation also clears the measurements hidden under a wider corner",()=>{
+  const rows=Array.from({length:201},(_,i)=>[Math.min(0,2*i-200),Math.max(0,2*i-200),i===90 || i===110 ? 1 : i<70 ? 6 : 0,2*i] as const);
+  const plan=applyCurve(add(blank(),[{x:-200,y:0},{x:0,y:200}]),0,{kind:"band",rows});
+  const corner=cornerAtFold(plan,0,.5)!;
+  const wide=setCornerRadius(corner,1,25);
+  // Both one metre bumps now lie under the corner. Neither may reappear after saving and reducing its radius.
+  const flat=decode(JSON.stringify(resetHeights(wide)));
+  const reduced=setCornerRadius(flat,1,6);
+  expect(reduced.nodes[1].curve).toMatchObject({kind:"corner",radius:6});
+  const restored=reduced.nodes.flatMap(n=>n.curve.kind==="band" ? n.curve.rows.filter(r=>r[3]===180 || r[3]===220) : []);
+  expect(restored.map(r=>r[2])).toEqual([0,0]);
 });

@@ -1,11 +1,9 @@
 import {angle, biarc, curveAt, distance, dot, minus, mul, norm, point, sectionAt, spiral, station, sweepOf, type Curve, type Route, type Section, type Vec} from "./curves";
 import {settle} from "./arcs";
 import {bandLine, joinBands, type BandRow} from "./band";
-import {cornerOf, count, crossSection, dressed, handles, isLap, levelFraction, next, remove, split, tidy, trace, without, type Knot, type Layout} from "./layout";
+import {cornerOf, count, crossSection, dressed, handles, isLap, leavesSection, levelFraction, next, remove, split, tidy, trace, without, type Knot, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 
-// A cut this close to a point in metres would leave a stub of road behind.
-const STUB = 1;
 // Two arcs count as one circle if the point between them lies this close to it, in metres.
 const SAME = .05;
 
@@ -18,7 +16,7 @@ export const gaps = (plan: Pick<Layout, "nodes" | "closed">) =>
 /** Divide a section at a place without changing the road. Null beside a point and in a gap. Pure. */
 export function cut(plan: Layout, i: number, t: number, road: Route = trace(plan)): Layout | null {
   const part = road.sections[i], s = part && station(part, t)-part.s;
-  return !part || plan.nodes[i].gap || s < STUB || part.length-s < STUB ? null : split(plan, i, t);
+  return !part || plan.nodes[i].gap || !leavesSection(s) || !leavesSection(part.length-s) ? null : split(plan, i, t);
 }
 
 /** Take a section out of the road. In the middle of a route a gap stays, at an end the route gets shorter, and a lap opens into
@@ -65,7 +63,7 @@ function rejoined(a: Section, b: Section): {curve: Curve; t: number} | null {
 
 /** One curve for two that follow each other, and where on it they met. A section that was cut gets its old curve back. Any other
  * pair keeps the direction at both ends. Pure. */
-function joined(a: Section, b: Section, first: Curve, second: Curve): {curve: Curve; t: number} {
+export function joined(a: Section, b: Section, first: Curve, second: Curve): {curve: Curve; t: number} {
   if (first.kind === "line" && second.kind === "line" && Math.abs(angle(minus(a.b, a.a), minus(b.b, b.a))) < .1) {
     return {curve: first, t: a.length/(a.length+b.length)};
   }

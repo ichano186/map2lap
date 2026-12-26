@@ -1,4 +1,4 @@
-import {handlePair, type Vec} from "./curves";
+import {handlePair, manual, type Vec} from "./curves";
 import {drawStroke} from "./drawing";
 import {closable, cornerOf, crossSection, sectionAtPoint, trace, type Layout} from "./layout";
 import {MAX_NODES} from "./project";
@@ -34,7 +34,7 @@ export function Sketch({plan,ink,smoothing,view}: {plan:Layout; ink:{stroke:Vec[
 /** The two handles of the selected Bézier section. */
 export function Handles({model,view}: {model:Studio; view:Placing}) {
   const part = model.road.sections[model.section], node = model.plan.nodes[model.section];
-  const controls = part && node.curve.kind === "bezier" && !node.gap && handlePair(part);
+  const controls = part && manual(node.curve) && !node.gap && handlePair(part);
   return controls && <g className={styles.arms}>
     {controls.map((p,i) => {
       const s = i ? part.s+part.length : part.s, at = view.place(p,s);

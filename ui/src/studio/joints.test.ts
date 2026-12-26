@@ -1,5 +1,6 @@
 import {expect, test} from "bun:test";
 import {makeCorner, settleCorners} from "./corners";
+import {folded} from "./bends";
 import {curveAt, distance, type Curve} from "./curves";
 import {jointAngle, kinks, problems, smoothJoint} from "./joints";
 import {add, applyCurve, blank, trace, type Layout} from "./layout";
@@ -25,6 +26,46 @@ test("a joint is a kink from one degree, and automatic curves never have one", (
   expect(kinks(lap)).toEqual([1]);
   expect(kinks(applyCurve(lap,2,line))).toEqual([0,1,2]);
   expect(kinks(makeCorner(plan3(line,line),1)!)).toEqual([]);
+});
+
+test("Smooth turns the longer section even when it and its neighbour are measured",()=>{
+  const rows=Array.from({length:101},(_,i)=>[-200+i*2,0,500+Math.sin(i/50),i*2] as const);
+  for (const second of [line,{kind:"band" as const,rows:Array.from({length:76},(_,i)=>[0,i*2,500+Math.sin(2),200+i*2] as const)}]) {
+    const plan=plan3({kind:"band",rows},second), smooth=smoothJoint(plan,1);
+    expect(smooth).not.toBeNull();
+    expect(kinks(smooth!)).toEqual([]);
+    expect(smooth!.nodes[1].curve).toBe(second);
+    expect(smooth!.nodes[0].curve).toMatchObject({kind:"band",rows,bend:{in:{}}});
+  }
+});
+
+test("a measured hairpin narrower than the road offers the same fold warning and repair",()=>{
+  const rows=Array.from({length:101},(_,i)=>[-200+2*Math.sin(i*Math.PI/100),2-2*Math.cos(i*Math.PI/100),0,null] as const);
+  const plan=applyCurve(add(blank(),[{x:-200,y:0},{x:-200,y:4}]),0,{kind:"band",rows});
+  expect(folded(plan)).toEqual([0]);
+  expect(check(plan)).toContainEqual({kind:"fold",section:0,t:expect.any(Number)});
+});
+
+test("a measured section reports each tight turn at the point where its inside edge folds",()=>{
+  const rows=Array.from({length:601},(_,i)=>
+    [Math.min(i,200)+Math.max(0,i-400),Math.min(200,Math.max(0,i-200)),0,i] as const);
+  const plan=applyCurve(add(blank(),[{x:0,y:0},{x:400,y:200}]),0,{kind:"band",rows});
+  const road=trace(plan), strip=ribbon(plan,road,profile(plan,road)).parts[0];
+  expect(check(plan)).toEqual([{kind:"fold",section:0,t:1/3},{kind:"fold",section:0,t:2/3}]);
+  expect(strip.foldsAt).toEqual([{from:199,to:201,t:1/3},{from:399,to:401,t:2/3}]);
+});
+
+test("an uninterrupted fold over a cut or the lap seam gets one visit",()=>{
+  const circle=add({...blank(),closed:true},[{x:4,y:0},{x:-4,y:0}]);
+  const half=(sign:number)=>({kind:"band" as const,rows:Array.from({length:41},(_,i)=>
+    [sign*4*Math.cos(i*Math.PI/40),sign*4*Math.sin(i*Math.PI/40),0,null] as const),
+    ends:[{x:0,y:sign},{x:0,y:-sign}] as [{x:number;y:number},{x:number;y:number}]});
+  const full=applyCurve(applyCurve(circle,0,half(1)),1,half(-1));
+  expect(check(full).filter(p=>p.kind==="fold")).toHaveLength(1);
+  // Narrow the road midway through one turn. The two remaining pieces touch at the lap seam.
+  const thin=applyCurve(full,1,{...half(-1),rows:half(-1).rows.map(([x,y,h,s],i)=>
+    [x,y,h,s,i>5 && i<35 ? 6 : 10,0] as const)});
+  expect(check(thin).filter(p=>p.kind==="fold")).toHaveLength(1);
 });
 
 test("smoothing turns the arc into the straight before touching any other shape", () => {
@@ -61,7 +102,7 @@ test("problems name the kink or the folded section once, and a corner has none",
   expect(check(plan3(line,line,{x:-190,y:20}))).toEqual([{kind:"kink",point:1}]);
   expect(check(makeCorner(plan3(line,line),1)!)).toEqual([]);
   const tight=applyCurve(add(blank(),[{x:0,y:0},{x:8,y:0}]),0,{kind:"arc",sweep:180});
-  expect(check(tight)).toEqual([{kind:"fold",section:0}]);
+  expect(check(tight)).toEqual([{kind:"fold",section:0,t:expect.any(Number)}]);
 });
 
 test("a straight gets the entered length by moving its end alone", () => {

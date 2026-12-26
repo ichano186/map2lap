@@ -3,7 +3,7 @@ import {Seg} from "../components/Seg";
 import {add, applyCurve, blank, closable, next as nextPoint, reverse, setClosed, type Layout} from "./layout";
 import {setLevel} from "./profile";
 import {Icon} from "./StudioIcons";
-import {NumberBox, Slider} from "./StudioFields";
+import {AutoNumbers, NumberBox, Slider} from "./StudioFields";
 import {BaseGround, Cliffs} from "./BaseGround";
 import {LandscapePicker} from "./LandscapePicker";
 import {OpenDialog} from "./files/OpenDialog";
@@ -320,7 +320,7 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
     <TrackGenerator model={model}/>
     {workspace==="fast" ? <FastDesignControls model={model}/> : workspace==="design" ? <><SculptControls model={model}/><GroundControls model={model}/><ObjectControls model={model}/><BrushControls model={model}/></> : <>
     <TrackGroup model={model}/>
-    <StartGroup model={model}/>
+    <AutoNumbers value={model}><StartGroup model={model}/></AutoNumbers>
     <Tools model={model}/>
     {!plan.nodes.length && <button type="button" className={styles.example} onClick={() => begins(example())}>
       <svg viewBox="0 0 75 50" fill="none" stroke="currentColor" strokeWidth="3" strokeLinejoin="round" aria-hidden="true">

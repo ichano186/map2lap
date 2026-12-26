@@ -1,6 +1,6 @@
 import type {Looks} from "./looks";
 import {curveAt, dot, minus, mul, plus, right, sectionAt, unit, type Sample, type Route, type Vec} from "./curves";
-import {crossSection, isLap, type TrackShape} from "./layout";
+import {crossSections, isLap, type TrackShape} from "./layout";
 import type {Elevation} from "./profile";
 import {clearedAreas, paintedAreas, type Area} from "./brush/area";
 import {stretchOf} from "./brush/strokes";
@@ -16,6 +16,10 @@ export interface Row extends Vec {
   crossSlope: number;
 }
 
+/** A continuous run where the inside edge doubles back. Distances are along the road, t is the
+ * section parameter of the row with the least room inside. */
+export interface Fold {from:number; to:number; t:number}
+
 /** Free height inside a tunnel in metres where none is entered, with room for lamps over a truck. */
 export const CLEAR = 5.5;
 
@@ -24,7 +28,7 @@ export const CLEAR = 5.5;
  * Join different explicit curves on their bisector so neighbouring sections share the same end row. Pure. */
 export function ribbon(plan: TrackShape, road: Route, profile: Elevation, stations: number[] = []) {
   let length = 0, maxGrade = 0;
-  const {sections} = road;
+  const {sections} = road, across=crossSections(plan);
   const extra = new Map<number,Sample[]>();
   // Painted ground needs rows of its own at its ends, and often enough for the strips beside the road to make room for it.
   const painted = (plan.strokes ?? []).flatMap(stroke=>{
@@ -39,15 +43,25 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation, statio
     extra.get(i)!.push({...position,t,s});
   }
   const parts = sections.map((part, i) => {
-    let radius = Infinity, folds = false, tight = false, prev: Row | undefined;
+    let radius = Infinity, tight = false, prev: Row | undefined;
+    let foldsAt:Fold[]|undefined, fold:Fold|undefined, least=Infinity;
     const inserts = extra.get(i);
     const samples = inserts ? [...part.samples,...inserts].sort((a,b)=>a.s-b.s)
       .filter((p,j,all)=>!j || p.s-all[j-1].s>1e-6) : part.samples;
     const rows = samples.map((p): Row => {
-      const curve = curveAt(part,p.t), {width,bank} = crossSection(plan,i,p.t);
+      const curve = curveAt(part,p.t), {width,bank} = across(i,p.t);
       radius = Math.min(radius,curve.radius);
-      // A band is a road that exists. A hairpin mapped with a sharp point is no mistake of the author.
-      if (curve.radius <= width/2 && !("line" in part)) folds = tight = true;
+      const room=curve.radius-width/2;
+      if (room<=0) {
+        tight=true;
+        if (!fold) {
+          fold={from:p.s,to:p.s,t:p.t};
+          (foldsAt ??= []).push(fold);
+          least=room;
+        }
+        fold.to=p.s;
+        if (room<least) { least=room; fold.t=p.t; }
+      } else fold=undefined;
       let normal = right(curve.direction);
       if (p.t === 0 || p.t === 1) {
         const k = i + (p.t ? 1 : -1);
@@ -70,7 +84,7 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation, statio
     });
     // The rows of a gap keep the course and its heights continuous. Nothing is drawn or reported there.
     if (plan.nodes[i].gap) return {rows, radius, folds:false, tooTight:false, edges:undefined, gap:true, bridge:false, tunnel:false, clear:CLEAR};
-    return {rows, radius, folds, tooTight:tight, edges:plan.nodes[i].edges, gap:false, bridge:plan.nodes[i].structure==="bridge",
+    return {rows, radius, folds:!!foldsAt, ...foldsAt && {foldsAt}, tooTight:tight, edges:plan.nodes[i].edges, gap:false, bridge:plan.nodes[i].structure==="bridge",
       tunnel:plan.nodes[i].structure==="tunnel", clear:plan.nodes[i].clear ?? CLEAR};
   });
   // A tunnel of several sections is one tube, as high as its highest.

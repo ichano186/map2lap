@@ -12,7 +12,8 @@ import {EXTRA_PREVIEW_ROWS, PAINT_REPEAT, roadMesh, rowWidth, STRIPS} from "../.
 import {isLap, mostLanes, type MostLanes} from "../../studio/layout";
 import {lineStrips, type RoadLook} from "../../studio/roadLook";
 import {DECK} from "../../studio/bridges";
-import {tickStep, type Camera} from "../../studio/drawing";
+import {tickStep, type Camera, type Repair} from "../../studio/drawing";
+import type {Drawing} from "../../studio/warnings";
 import type {TerrainOptions} from "../../studio/landscape";
 import type {FastDesign} from "../../studio/fastDesign";
 import {pictureClock,studioPace} from "./studioPace";
@@ -85,15 +86,19 @@ export function heightNetGeometry(surface:Ribbon) {
 }
 
 /** Only the coarse edge chords are needed for mouse hits and white edge lines. Pure. */
-function guideGeometry(surface: Ribbon, selected: number, painted: boolean) {
+function guideGeometry(surface: Drawing, selected: number, painted: boolean) {
   const size = surface.parts.reduce((n,part)=>n+part.rows.length,0);
   const position = new Float32Array(size*6), uv = new Float32Array(size*4);
   const borders = new Float32Array(size*6);
   let v = 0;
-  surface.parts.forEach(({rows,tooTight},i)=>{
-    const edge = new THREE.Color(tooTight ? 0xff6875 : selected===i ? 0xffffff : painted ? 0x456268 : 0xe9f9f4);
+  const alert=new THREE.Color(0xff6875);
+  surface.parts.forEach(({rows,warnings},i)=>{
+    const ordinary = new THREE.Color(selected===i ? 0xffffff : painted ? 0x456268 : 0xe9f9f4);
+    let k=0;
     for (let j=0; j<rows.length; j++) {
       const row = rows[j];
+      while (warnings && k<warnings.length && row.s>warnings[k].to) k++;
+      const edge=warnings && k<warnings.length && row.s>=warnings[k].from ? alert : ordinary;
       position.set([row.left.x,row.h+row.rise,row.left.y,row.right.x,row.h-row.rise,row.right.y],v*3);
       edge.toArray(borders,v*3);
       edge.toArray(borders,v*3+3);
@@ -110,17 +115,21 @@ function guideGeometry(surface: Ribbon, selected: number, painted: boolean) {
 }
 
 /** Recolour existing rows without retessellating the layout on every click. */
-function paintCourse(geometry:THREE.BufferGeometry, surface:Ribbon, selected:number, paint?:HeightPaint) {
+function paintCourse(geometry:THREE.BufferGeometry, surface:Drawing, selected:number, paint?:HeightPaint) {
   const ends:number[]=geometry.userData.ends;
   const position=geometry.getAttribute("position"), colour=geometry.getAttribute("color");
   const heightTint=paint && makeTint(paint);
   const columns=STRIPS+1;
   let row=0;
-  surface.parts.forEach(({tooTight},i)=>{
-    const ordinary=new THREE.Color(tooTight ? 0xf36067 : selected===i ? 0x38cabb : 0x65727a);
+  const stations:Float32Array=geometry.userData.stations, alert=new THREE.Color(0xf36067);
+  surface.parts.forEach(({warnings},i)=>{
+    const ordinary=new THREE.Color(selected===i ? 0x38cabb : 0x65727a);
+    let k=0;
     for (;row<ends[i];row++) {
       const first=row*columns;
-      const tint=heightTint ? heightTint(position.getY(first+STRIPS/2)) : ordinary;
+      while (warnings && k<warnings.length && stations[row]>warnings[k].to) k++;
+      const tint=warnings && k<warnings.length && stations[row]>=warnings[k].from ? alert :
+        heightTint ? heightTint(position.getY(first+STRIPS/2)) : ordinary;
       for (let j=first;j<first+columns;j++) colour.setXYZ(j,tint.r,tint.g,tint.b);
     }
   });
@@ -128,7 +137,7 @@ function paintCourse(geometry:THREE.BufferGeometry, surface:Ribbon, selected:num
 }
 
 /** Plan metres become XZ. Adjacent sections duplicate the seam so selection has a clean end. Pure. */
-export function courseGeometry(surface:Ribbon, selected:number, paint?:HeightPaint) {
+export function courseGeometry(surface:Drawing, selected:number, paint?:HeightPaint) {
   const {position,normal,uv,indices,ends,stations,split}=roadMesh(surface,EXTRA_PREVIEW_ROWS);
   const geometry=new THREE.BufferGeometry();
   geometry.userData.ends=ends;
@@ -381,7 +390,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     ground.visible=shade.visible=bands.visible=!landed && !(land && !opened);
   };
   lay();
-  let current: {surface:Ribbon;selected:number;extrema:Extrema|null} | null = null;
+  type PreviewRoad = {surface:Drawing;selected:number;extrema:Extrema|null};
+  let current:PreviewRoad|null=null;
   let focus:Pin|null = null;
   const screen = (pin?: Pin|null) => {
     if (!pin) return null;
@@ -479,7 +489,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       low:screen(current.extrema?.low),high:screen(current.extrema?.high),readout:screen(focus)});
   }
   /** Bring the drawn asphalt up to date once it is seen. It takes most of the time of an edit, and finished land has its own in its place. */
-  let paved:{surface:Ribbon;selected:number;extrema:Extrema|null}|null=null;
+  let paved:PreviewRoad|null=null;
   function pave() {
     if (!current || current===paved || plan || !course.visible && !pools.visible) return;
     const {surface,selected,extrema}=current, paint=heights(extrema);
@@ -492,26 +502,12 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     paved=current;
     roadMaterial();
   }
-  let arrived=false;
-  const first=({parts}:Ribbon):Pin|null=>parts[0]?.rows[0] ?? null;
   const look=(x:number,y:number,z:number)=>{ camera.lookAt(x,y,z); pilot.adopt(); };
-  /** The camera may leave the road by a few kilometres, to draw on. */
-  const roam=({parts}:Ribbon)=>pilot.area(finished()?.area ?? parts.flatMap(({rows})=>[rows[0],rows[rows.length>>1],rows.at(-1)!])
-    .map(({x,h,y})=>({name:"",center:[x,h,y],radius:5000})));
   /** gently: glide there, for a view that changes by itself. */
   const fit = (gently=false) => {
     if (plan) return;
     const before=way;
     way=null;
-    const near=landed && (focus ?? (arrived ? null : current && first(current.surface)));
-    if (near) {
-      // One place of a kilometres-long track: close enough to see the road, the verge and what stands beside it.
-      arrived=true;
-      camera.position.set(near.x+45,near.h+45,near.y+60);
-      look(near.x,near.h,near.y);
-      render();
-      return;
-    }
     autoFit=true;
     const terrain=land?.net ?? terrained()?.top.geometry ?? null;
     const box = (terrain ?? guide.geometry).boundingBox;
@@ -542,7 +538,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       }
     }
     camera.position.copy(target).addScaledVector(direction,distance);
-    camera.far = Math.max(distance*24,50000);
+    camera.far = Math.max(distance*24,camera.far);
     camera.updateProjectionMatrix();
     look(target.x,target.y,target.z);
     if (gently) {
@@ -559,7 +555,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     if (!w || !h) return;
     renderer.setSize(w,h,false);
     camera.aspect=w/h;
-    camera.updateProjectionMatrix();
+    pilot.resize();
     render();
   };
   const ray = new THREE.Raycaster();
@@ -586,14 +582,13 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     const css = getComputedStyle(canvas), colour = (name:string) => css.getPropertyValue("--height-"+name).trim();
     return {min:extrema.low.h,max:extrema.high.h,colours:[colour("low"),colour("mid"),colour("high")]};
   };
-  const update = (surface:Ribbon, selected:number, extrema:Extrema|null) => {
+  const update = (surface:Drawing, selected:number, extrema:Extrema|null) => {
     const first = !current;
     const changed = current?.surface!==surface;
     current = {surface,selected,extrema};
     const css = getComputedStyle(canvas), paint = heights(extrema);
     net.material.uniforms.ink.value.set(css.getPropertyValue("--accent").trim());
     canvas.dataset.gaps=String(surface.parts.filter(p=>p.gap).length);
-    if (changed) roam(surface);
     guide.geometry.dispose();
     guide.geometry=shade.geometry=guideGeometry(surface,selected,!!paint);
     guide.geometry.computeBoundingBox();
@@ -613,13 +608,16 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     edges.geometry.setAttribute("position",guide.geometry.getAttribute("position"));
     edges.geometry.setAttribute("color",guide.geometry.getAttribute("border"));
     edges.geometry.setIndex(new THREE.BufferAttribute(lines,1));
-    telling=selected>=0 || !landed && surface.parts.some(p=>p.tooTight);
+    telling=selected>=0 || !landed && surface.parts.some(p=>p.warnings);
+    // On finished land the drawing is hidden, so pave() never gets to switch off its outline.
+    if (landed) edges.visible=telling;
     const box = guide.geometry.boundingBox!;
     // Without a road the ground reaches past the edges of the starting view.
     const extent = surface.parts.length ? box.getSize(new THREE.Vector3()).length() : 500;
     const centre = box.getCenter(new THREE.Vector3());
     const cell = tickStep(Math.max(1,extent/24));
     if (changed) {
+      pilot.area(box);
       const {geometry,floor} = heightNetGeometry(surface);
       net.geometry.dispose();
       net.geometry=geometry;
@@ -740,7 +738,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (!opened || show===landed) return;
       landed=show;
       lay();
-      if (current) { roam(current.surface); update(current.surface,current.selected,current.extrema); }
+      if (current) update(current.surface,current.selected,current.extrema);
     },
     /** What a design puts on the land of an opened track, or null. */
     dress(next:typeof dress) {
@@ -831,15 +829,27 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     grid(show:boolean) {
       if (show===net.visible) return;
       net.visible=show;
-      render();
+      // Fitting includes the foot of the height grid. Keep that framing in step with the grid until the author moves the camera.
+      if (autoFit && current && !plan) fit(!!way);
+      else render();
     },
-    mark(p:Pin|null) {
+    mark(p:Pin|null,overProfile:boolean) {
       focus=p;
-      marker.visible=!!p;
-      if (p) marker.position.set(p.x,p.h,p.y);
+      marker.visible=!!p && overProfile;
+      if (p && overProfile) marker.position.set(p.x,p.h,p.y);
       render();
     },
-    fit:()=>fit(),
+    fit(spot?:Repair) {
+      if (!spot) return fit();
+      if (plan) return;
+      manual();
+      // Look steeply down at the road so nearby banks do not hide the chosen place.
+      const distance=spot.span/(2*Math.tan(camera.fov*Math.PI/360)*Math.min(1,camera.aspect));
+      camera.position.set(spot.x,spot.h,spot.y).addScaledVector(new THREE.Vector3(0,3,1).normalize(),distance);
+      camera.lookAt(spot.x,spot.h,spot.y);
+      pilot.adopt(spot.h);
+      render();
+    },
     dispose() {
       if (pending!==undefined) cancelAnimationFrame(pending);
       if (animation!==undefined) window.clearTimeout(animation);

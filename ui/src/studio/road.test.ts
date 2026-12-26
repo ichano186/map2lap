@@ -1,7 +1,21 @@
-import {expect, test} from "bun:test";
+import {expect, spyOn, test} from "bun:test";
+import * as band from "./band";
 import {add, applyCurve, blank, patch, trace} from "./layout";
 import {profile, setLevel} from "./profile";
 import {ribbon} from "./road";
+
+test("the ribbon reads the ends of a taper once per section while sampling all widths and banks",()=>{
+  const rows=Array.from({length:501},(_,i)=>[i*2,0,i/10,i*2,8+i/500,i/20000] as const);
+  const plan=patch(add(blank(),[{x:0,y:0},{x:1000,y:0}]),0,{curve:{kind:"band",rows}});
+  const road=trace(plan), elevation=profile(plan,road);
+  const reading=spyOn(band,"bandLine");
+  try {
+    const middle=ribbon(plan,road,elevation).parts[0].rows[250];
+    expect(middle.right.y).toBeCloseTo(4.25,8);
+    expect(middle.crossSlope).toBeCloseTo(.0125,8);
+    expect(reading.mock.calls.length).toBeLessThanOrEqual(3);
+  } finally { reading.mockRestore(); }
+});
 
 test("plan and 3D share variable width, height and cross slope", () => {
   const base = add(blank(), [{x:0,y:0},{x:100,y:0}]);

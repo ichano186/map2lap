@@ -1,12 +1,12 @@
 import {crossings} from "./bridges";
 import {fitArc, settle} from "./arcs";
 import {angle, curveAt, minus, mul, norm, type Curve, type Route} from "./curves";
-import {applyCurve, count, handles, isLap, next, trace, type Layout, type TrackShape} from "./layout";
+import {count, crossSections, handles, isLap, next, trace, withHandles, type Layout, type TrackShape} from "./layout";
 import {profile} from "./profile";
-import {ribbon, type Ribbon} from "./road";
+import {ribbon, type Fold, type Ribbon} from "./road";
 import type {StartProblem} from "./startPit";
 
-export type Problem = StartProblem | {kind: "gap"; section: number} | {kind: "kink"; point: number} | {kind: "fold"; section: number}
+export type Problem = StartProblem | {kind: "gap"; section: number} | {kind: "kink"; point: number} | {kind: "fold"; section: number; t:number}
   // A crossing in one level, or a bridge or tunnel without enough height between both roads. The section is the upper one.
   | {kind: "crossing"; section: number; t: number; other: number; missing: number; depth: number; bridged: boolean; buried: boolean};
 type Crossed = Extract<Problem, {kind: "crossing"}>;
@@ -28,13 +28,35 @@ export function kinks(plan: TrackShape, road: Route = trace(plan)) {
   return plan.nodes.map((_, i) => i).filter(i => !plan.nodes[i].gap && !plan.nodes[previous(plan, i)]?.gap && Math.abs(jointAngle(plan, i, road)) > KINK);
 }
 
+/** A continuous fold can cross a cut or the seam of a lap. Pure. */
+export function foldGroups({parts,road,plan}:Ribbon) {
+  const bends:(Fold & {section:number})[][]=[];
+  parts.forEach(({foldsAt},section)=>foldsAt?.forEach(fold=>{
+    const now={...fold,section}, last=bends.at(-1);
+    if (last && last.at(-1)!.to===now.from) last.push(now);
+    else bends.push([now]);
+  }));
+  if (bends.length>1 && isLap(plan) && !bends[0][0].from && bends.at(-1)!.at(-1)!.to===road.length)
+    bends[0]=bends.pop()!.concat(bends[0]);
+  return bends;
+}
+
+/** Visit the tightest row of each bend once, in driving order. Pure. */
+function folds(surface:Ribbon) {
+  const across=crossSections(surface.plan);
+  const room=({section,t}:{section:number;t:number})=>curveAt(surface.road.sections[section],t).radius-across(section,t).width/2;
+  return foldGroups(surface).map(group=>{
+    const {section,t}=group.reduce((a,b)=>room(a)<=room(b) ? a : b);
+    return {kind:"fold" as const,section,t};
+  }).sort((a,b)=>a.section-b.section || a.t-b.t);
+}
+
 /** Everything the author should look at, in driving order within each kind. A fold that a kink causes is not repeated. Pure. */
 export function problems(plan: TrackShape, road: Route, surface: Ribbon): Problem[] {
   return [...road.sections.flatMap((_, section) => plan.nodes[section].gap ? [{kind: "gap" as const, section}] : []),
     ...kinks(plan, road).map(point => ({kind: "kink" as const, point})),
-    ...surface.parts.flatMap(({folds}, section) => folds ? [{kind: "fold" as const, section}] : []),
-    // Bands are roads that exist. Where one passes itself there is a junction, or a bridge whose heights are those of the ground.
-    ...crossings(surface).filter(c => [c.upper, c.lower].some(({section}) => plan.nodes[section].curve.kind !== "band") && (!c.bridged || c.missing > SLACK)).map(({upper, lower, missing, depth, bridged, buried}): Crossed =>
+    ...folds(surface),
+    ...crossings(surface).filter(c => !c.bridged || c.missing > SLACK).map(({upper, lower, missing, depth, bridged, buried}): Crossed =>
       ({kind: "crossing", section: upper.section, t: upper.t, other: lower.section, missing, depth, bridged, buried}))];
 }
 
@@ -55,10 +77,10 @@ export function smoothJoint(plan: Layout, i: number): Layout | null {
   for (const section of [i, k]) if (plan.nodes[section].curve.kind === "arc") drafts.push(settle(fitArc(plan, section)));
   const bend = (section: number) => {
     const {kind} = plan.nodes[section].curve;
-    if (kind === "corner" || kind === "band") return;
+    if (kind === "corner") return;
     const curve = handles(road.sections[section]);
     const shape: Curve = section === i ? {...curve, out: mul(incoming, norm(curve.out))} : {...curve, in: mul(outgoing, -norm(curve.in))};
-    drafts.push(settle(applyCurve(plan, section, shape)));
+    drafts.push(settle(withHandles(plan, section, shape)));
   };
   for (const section of before.length >= after.length ? [k, i] : [i, k]) bend(section);
   const old = troubles(plan).length;

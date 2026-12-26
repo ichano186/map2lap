@@ -27,6 +27,12 @@ function eight(height: number) {
 }
 const line = add(blank(), [0,100,200,300].map(x => ({x, y: 0})));
 
+test("two samples at one station do not create a crossing",()=>{
+  const surface=surfaceOf(line), {rows}=surface.parts[0];
+  rows.splice(4,0,rows[4]);
+  expect(crossings(surface)).toEqual([]);
+});
+
 test("a road that passes over itself is found once, with the free height between both levels", () => {
   const found = crossings(surfaceOf(eight(8)));
   expect(found).toHaveLength(1);
@@ -358,4 +364,15 @@ test("a piece of an opened road rises with all of its rows", () => {
   const plan = cut(cut(whole, 0, .4)!, 1, 1/3)!, before = heightOf(plan), after = heightOf(liftSection(plan, [], 1, 2)!.plan);
   for (let s = 320; s <= 480; s += 10) expect(after(s)-before(s)).toBeCloseTo(2, 3);
   for (const s of [0, 100, 200, 600, 700, 800]) expect(after(s)).toBeCloseTo(before(s), 6);
+});
+
+test("the same level road has identical ramps whether its height came from marks or from rows",()=>{
+  for (const height of [0,810]) {
+    const written=setLevel(setLevel(add(blank(),[{x:0,y:0},{x:250,y:0}]),0,0,height),1,0,height);
+    const rows=Array.from({length:126},(_,i)=>[i*2,0,height,i*2,7,0] as const);
+    const sampled:Layout={...blank(),nextId:3,nodes:[{id:1,x:0,y:0,curve:{kind:"band",rows}},{id:2,x:250,y:0,curve:{kind:"auto"}}]};
+    const lifted=(plan:Layout)=>heightOf(liftSection(cut(cut(plan,0,.3)!,1,4/7)!,[],1,7)!.plan);
+    const wanted=lifted(written), actual=lifted(sampled);
+    for (let s=0;s<=250;s++) expect(actual(s)).toBeCloseTo(wanted(s),5);
+  }
 });

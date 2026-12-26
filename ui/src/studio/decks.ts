@@ -93,7 +93,8 @@ function shape(plan: Layout, road: Route, deck: Deck, {ends, off, grade, room, f
   const ground = fresh ? was : profile(without(k => k.behind < .5 || k.ahead < .5), road);
   const mark = (to: Layout, s: number, h: number) => markAt(to, road, s, h);
   // The road has a height of its own at its start and end, even without a mark there.
-  const fixed = [road.sections[Math.max(0, plan.nodes.findIndex(p => p.id === (deck.lap ? plan.datum : undefined)))].s, ...deck.lap ? [] : [road.length]];
+  const reference=deck.lap ? keys.find(k=>k.key.datum)?.s : undefined;
+  const fixed = [reference ?? road.sections[Math.max(0, plan.nodes.findIndex(p => p.id === (deck.lap ? plan.datum : undefined)))].s, ...deck.lap ? [] : [road.length]];
   const build = (by: number, ramps: [number, number]) => {
     const [a, b] = ends.map(h => h+by), feet = ([["behind", -ramps[0]], ["ahead", length+ramps[1]]] as const).map(([side, x], k) => {
       const s = place(deck, x), old_ = old[side];
@@ -238,7 +239,7 @@ export function liftSection(plan: Layout, all: Crossing[], section: number, by: 
   if (!by) return {plan, grade: 0};
   if (plan.nodes[section].structure) return setDeck(plan, all, section, {height: deckValues(plan, road, was, section, all).height+by});
   const room = roomFor(plan, road, deck, []), wanted = Math.max(60, 1.5*Math.abs(by)/gentle(plan));
-  const banded = (s: number) => "line" in road.sections[sectionAt(road, s).i];
+  const banded = (s: number) => was.hasRelief && "line" in road.sections[sectionAt(road, s).i];
   /** Length of the ramp on one side. */
   const ramps = room.map((free, k) => {
     const least = Math.min(wanted, Math.max(free, 1)), at = place(deck, k ? length+least : -least);
@@ -250,7 +251,7 @@ export function liftSection(plan: Layout, all: Crossing[], section: number, by: 
     const {behind, ahead} = beside(deck, s), u = clamp(1-Math.min(behind/ramps[0], ahead/ramps[1]), 0, 1);
     return u*u*(3-2*u);
   };
-  const nodes = plan.nodes.map((node, i) => {
+  const nodes = !was.hasRelief ? plan.nodes : plan.nodes.map((node, i) => {
     const {curve} = node, part = road.sections[i];
     if (curve.kind !== "band" || !part) return node;
     const {s} = bandLine(curve, node, plan.nodes[next(plan, i)]), shares = curve.rows.map((_, k) => share(part.s+s[k]));
@@ -261,6 +262,6 @@ export function liftSection(plan: Layout, all: Crossing[], section: number, by: 
   const free = was.knots.filter(k => k.node >= 0 && k.s <= road.length).map(k => k.s), feet = [-ramps[0], 0, length, length+ramps[1]].map(x => place(deck, x));
   for (const s of [...free, ...feet]) if (s !== null && !banded(s) && !plan.levels.some(key => { const at = stationOf(plan, road, key); return at !== null && Math.abs(at-s) < 1e-6; }))
     result = markAt(result, road, s, was.at(s).height+by*share(s));
-  const now = profile(result, road);
+  const now = profile(result, nodes===plan.nodes ? road : trace(result));
   return {plan: result, grade: Math.max(steepest(deck, now, -ramps[0], 0), steepest(deck, now, length, length+ramps[1]))};
 }

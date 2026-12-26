@@ -1,12 +1,66 @@
 import {folded, roundOff} from "./bends";
-import {clamp, distance, minus, mul, plus, type Route, type Vec} from "./curves";
-import {add, type Layout} from "./layout";
+import {clamp, curveAt, distance, minus, mul, plus, point, station, type Route, type Section, type Vec} from "./curves";
+import type {MarkedPart} from "./warnings";
+import {add, crossSections, type Layout} from "./layout";
+import type {Elevation} from "./profile";
+import type {Problem} from "./joints";
+import type {Ribbon} from "./road";
 import {closeCircuit} from "./startPit";
 import {simplify} from "./project";
 
 export interface Camera extends Vec {zoom: number}
 export interface Size {width: number; height: number}
 const limitZoom = (zoom: number) => clamp(zoom,.00001,32);
+
+/** The centre of a repair and how many metres to show across the shorter side of the view. */
+export interface Repair extends Vec {h:number; span:number}
+
+/** Frame the place that failed the check. A bend can fold far from the middle of its section. Pure. */
+export function problemView({plan,road}:Ribbon,elevation:Elevation,issue:Problem) {
+  const section=issue.kind==="kink" ? issue.point : issue.section, part=road.sections[section];
+  const across=crossSections(plan);
+  const t=issue.kind==="kink" ? 0 : "t" in issue ? issue.t : .5;
+  const width=across(section,t).width;
+  // Five road widths on each side show the approach and exit. Leave both ends of a longer gap in reach.
+  const span=Math.max(10*width,issue.kind==="gap" ? part.length+4*width : 0);
+  const spot:Repair={...point(part,t),h:elevation.at(station(part,t)).height,span};
+  return {spot,select:issue.kind==="kink" ? {point:issue.point} : {section,t}};
+}
+
+/** A repair remains centred when the height panel opens or the view changes size. Pure. */
+export function repairCamera({x,y,span}:Repair,size:Size):Camera {
+  return {x,y,zoom:limitZoom(Math.min(size.width,size.height)/span)};
+}
+
+/** Match toFixed(3) without formatting and parsing every value twice. Scaling can round a number onto
+ * the half-millimetre boundary, where the original value decides the tie. Pure. */
+function millimetres(value:number) {
+  const scaled=value*1000, mm=Math.round(scaled);
+  return mm-scaled===.5 ? Number(value.toFixed(3)) : mm/1000;
+}
+/** Compact SVG coordinates shared by the road and its height overlay. Pure. */
+export const planCoords = (p: Vec) => millimetres(p.x)+","+millimetres(p.y);
+
+export interface PlanSection {
+  part: Section; strip: MarkedPart; index: number; active: boolean; zoom: number; width:number; lines?: Vec[][];
+}
+const samePoint=(a:Vec,b:Vec)=>a.x===b.x && a.y===b.y;
+const sameLine=(a:Vec[],b:Vec[])=>a===b || a.length===b.length && a.every((p,i)=>samePoint(p,b[i]));
+
+/** Only the plan projection matters to a section's SVG. A hill changes the height overlay, and dragging
+ * another section changes the distances to the start, without redrawing these same edges. Pure. */
+export function samePlanSection(a:PlanSection,b:PlanSection) {
+  if (a.index!==b.index || a.active!==b.active || a.zoom!==b.zoom || a.width!==b.width) return false;
+  const {strip:x,part:p}=a, {strip:y,part:q}=b;
+  if (x.warnings!==y.warnings) return false;
+  if (x.gap!==y.gap || x.tunnel!==y.tunnel || x.bridge!==y.bridge || x.tooTight!==y.tooTight) return false;
+  if (p!==q && (p.length!==q.length || !sameLine(p.samples,q.samples) || !samePoint(point(p,.5),point(q,.5)) ||
+    !samePoint(curveAt(p,.5).direction,curveAt(q,.5).direction))) return false;
+  if (x!==y && (x.rows.length!==y.rows.length || x.rows.some(({left,right},i)=>
+    !samePoint(left,y.rows[i].left) || !samePoint(right,y.rows[i].right)))) return false;
+  const {lines}=b;
+  return a.lines===lines || !!a.lines && !!lines && a.lines.length===lines.length && a.lines.every((line,i)=>sameLine(line,lines[i]));
+}
 
 /** World position of a pixel relative to the plan viewport. Pure. */
 export function toWorld(camera: Camera, pixel: Vec, size: Size) {

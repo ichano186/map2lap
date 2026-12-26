@@ -1,7 +1,7 @@
 import type {RoadLook} from "./roadLook";
 import {INSIDE, makeRoom} from "./autoCurve";
-import {bandLine, cutBand, dressBand, fade, ownSection, pullBand, reach, reverseBand, shiftBand, type BandLine} from "./band";
-import {angle, biarc, clamp, curveAt, distance, handlePair, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
+import {bandControls, bandLine, controlAt, cutBand, dressBand, fade, ownSection, reach, reverseBand, shiftBand, type BandLine} from "./band";
+import {angle, biarc, clamp, curveAt, distance, handlePair, manual, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
   type Biarc, type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
 import {mirrored, type Edges} from "./edges";
 import type {TerrainSettings} from "./landscape";
@@ -23,8 +23,15 @@ export type Structure = typeof STRUCTURES[number];
 export interface Span {width?: number; bank?: number}
 /** Metres: the narrowest and widest road. */
 export const WIDTH = [3, 40] as const;
+/** Largest bank an author can set at a point, in degrees. */
+export const BANK = 35;
 /** How many lanes a road can have, and has unless the author says so. */
 export const LANES = [1, 6] as const, USUAL_LANES = 2;
+// Cutting closer than this many metres to the next point would leave a stub of road.
+export const STUB = 1;
+/** A fitted tangent can be a fraction of a micrometre short of a full metre.
+ * A pre-existing shorter piece may stay or grow. Pure. */
+export const leavesSection=(length:number,previous=STUB)=>length>=Math.min(STUB,previous)-1e-6;
 /** The lanes on the left of the line between the directions, and all of them. Inside a stretch where lanes open these are no whole numbers. */
 export type LaneSplit = readonly [left: number, all: number];
 export interface Knot extends Vec {
@@ -42,7 +49,7 @@ export interface Knot extends Vec {
   gap?: true;    // the outgoing segment is missing. Its curve shows where Merge would lay the road
 }
 /** Anchor to the section's stable start ID, so editing earlier corners never moves this mark to a different bend. */
-export interface Level {node: number; t: number; h: number}
+export interface Level {node: number; t: number; h: number; datum?:true} // the original height reference when its section boundary slid away
 /** A level inside a section stays there when its new fraction rounds to 1, which belongs to the next point. Pure. */
 export const levelFraction = (t: number) => Math.min(1-Number.EPSILON/2, t);
 
@@ -145,6 +152,16 @@ export function trace(plan: TrackShape): Route {
   return {sections, length};
 }
 
+/** Move anchored height marks, paint and pit connections together when a boundary slides. Pure. */
+export function moveAnchors(plan:Layout,shift:<A extends Anchor>(anchor:A)=>A,marks=plan.levels) {
+  const levels=marks.map(shift), strokes=plan.strokes?.map(p=>p.kind==="along" ?
+    {...p,from:shift(p.from),to:shift(p.to)} : {...p,spots:p.spots.map(shift)});
+  const {pit}=plan, access=(a:Access)=>a.on ? {...a,on:shift(a.on)} : a;
+  return {levels,...strokes && {strokes},...pit && pit!=="none" && {pit:{
+    ...pit,...pit.place && {place:shift(pit.place)},entry:access(pit.entry),exit:access(pit.exit)
+  }}};
+}
+
 /** Change one knot without disturbing the other IDs. Pure. */
 export function patch(plan: Layout, index: number, patch: Partial<Knot>): Layout {
   return {...plan, nodes: plan.nodes.map((node, i) => index === i ? {...node, ...patch} : node)};
@@ -208,24 +225,46 @@ export function dissolve(plan: Layout, i: number): Layout {
   return {...plan, nodes, levels, datum: plan.datum === b.id ? a.id : plan.datum};
 }
 
+/** A new horizontal shape keeps the end heights and cross sections even if it replaces the last sampled road. Pure. */
 export function applyCurve(plan: Layout, index: number, curve: Curve) {
-  return patch(plan, index, {curve});
+  const previous = plan.nodes[index].curve;
+  if (previous.kind !== "band" || curve.kind === "band") return patch(plan, index, {curve});
+  let edited = patch(plan, index, {curve, span: undefined});
+  const last = next(plan, index);
+  for (const i of [index, last]) {
+    const {id} = plan.nodes[i], own = sectionAtPoint(plan, i), now = sectionAtPoint(edited, i);
+    if (own.width !== now.width) edited = patch(edited, i, {width: clamp(own.width, ...WIDTH)});
+    if (own.bank !== now.bank) edited = patch(edited, i, {bank: clamp(own.bank, -BANK, BANK)});
+    const beside = i === index ? i ? i-1 : isLap(plan) ? plan.nodes.length-1 : -1 : last;
+    if (edited.nodes[beside]?.curve.kind === "band" || plan.levels.some(k => k.node === id && !k.t)) continue;
+    const h = (i === index ? previous.rows[0] : previous.rows.at(-1)!)[2];
+    if (h || edited.nodes.some(p => p.curve.kind === "band")) edited = {...edited, levels: [...edited.levels, {node: id, t: 0, h}]};
+  }
+  return edited;
 }
 
 /** Freeze the automatic controls at their current positions. Spiral conversion keeps the end tangents. Pure. */
 export function handles(g: Geometry): Extract<Curve, {kind:"bezier"}> {
+  if ("line" in g) return {kind:"bezier",...bandControls(g.line)};
   const arms = handlePair(g);
   if (arms) return {kind:"bezier", out: minus(arms[0], g.a), in: minus(arms[1], g.b)};
   const length = distance(g.a, g.b)/3;
   return {kind:"bezier", out: mul(curveAt(g, 0).direction, length), in: mul(curveAt(g, 1).direction, -length)};
 }
 
+/** Move a cubic pair without throwing away the road's own samples, cross slopes or heights. Pure. */
+export function withHandles(plan:Layout,i:number,curve:Extract<Curve,{kind:"bezier"}>) {
+  const shape=plan.nodes[i].curve;
+  return applyCurve(plan,i,shape.kind==="band" ? {...shape,bend:{out:curve.out,in:curve.in}} : curve);
+}
+
 /** Move a whole section while keeping its original shape, even between automatic neighbours. Pure. */
 export function translate(plan: Layout, i: number, delta: Vec, part?: Section) {
   const j = next(plan, i);
   if (plan.nodes[i].curve.kind === "corner") return movePoint(plan, i, plus(plan.nodes[i], delta));
-  const {kind} = plan.nodes[i].curve, own = kind === "auto" || kind === "band" ? part ?? trace(plan).sections[i] : undefined;
-  const fixed = own ? applyCurve(plan, i, "line" in own ? shiftBand(own.line, delta) : handles(own)) : plan;
+  const {curve} = plan.nodes[i];
+  const fixed = curve.kind==="band" ? applyCurve(plan,i,shiftBand(curve,delta)) :
+    curve.kind==="auto" ? applyCurve(plan,i,handles(part ?? trace(plan).sections[i])) : plan;
   if (i === j) return movePoint(fixed, i, plus(plan.nodes[i], delta));
   return movePoint(movePoint(fixed, i, plus(plan.nodes[i], delta)), j, plus(plan.nodes[j], delta));
 }
@@ -236,17 +275,16 @@ export function dragCurve(plan: Layout, i: number, t: number, delta: Vec, linked
   if (!norm(delta)) return plan;
   const shape = plan.nodes[i].curve;
   if (shape.kind === "corner") return movePoint(plan, i, plus(plan.nodes[i], delta));
-  if ("line" in g) return applyCurve(plan, i, pullBand(g.line, t, delta));
   if (shape.kind === "spiral" || shape.kind === "arc") {
     const ratio = shape.kind==="arc" ? 1 : shape.ratio;
     const sweep = sweepThrough(g.a,g.b,plus(point(g,t),delta),ratio,t,shape.sweep);
     return applyCurve(plan, i, shape.kind === "arc" ? {kind: "arc", sweep, ...shape.fit && {fit: {ratio: 1}}} : {...shape, sweep});
   }
-  const u = clamp(t, .08, .92), v = 1-u;
+  const u = clamp("line" in g ? controlAt(g.line,t) : t, .08, .92), v = 1-u;
   const left = 3*v*v*u, end = 3*v*u*u, total = left*left + end*end;
   const {out, in: incoming} = handles(g);
   const curve = {kind:"bezier", out:plus(out,mul(delta,left/total)), in:plus(incoming,mul(delta,end/total))} as const;
-  const edited = applyCurve(plan,i,curve);
+  const edited = withHandles(plan,i,curve);
   if (!linked) return edited;
   return align(align(edited,i,"out",curve.out),i,"in",curve.in);
 }
@@ -256,14 +294,15 @@ function align(plan: Layout, i: number, side: "out" | "in", offset: Vec) {
   const other = side==="out" ? (i-1+plan.nodes.length)%plan.nodes.length : next(plan,i);
   const opposite = side==="out" ? "in" : "out";
   const shape = plan.nodes[other].curve;
-  if (other>=count(plan) || shape.kind!=="bezier" || norm(offset)===0) return plan;
-  return applyCurve(plan,other,{...shape,[opposite]:mul(unit(offset),-norm(shape[opposite]))});
+  if (other===i || other>=count(plan) || !manual(shape) || norm(offset)===0) return plan;
+  const arms = shape.kind==="bezier" ? shape : handles(trace(plan).sections[other]);
+  return withHandles(plan,other,{...arms,[opposite]:mul(unit(offset),-norm(arms[opposite]))});
 }
 
 /** Move a control handle, aligning its paired manual handle unless the user breaks the tangent. Pure. */
 export function dragHandle(plan: Layout, i: number, side: "out" | "in", to: Vec, linked: boolean, g = trace(plan).sections[i]) {
   const index = side==="out" ? i : next(plan,i), offset = minus(to,plan.nodes[index]);
-  const edited = applyCurve(plan,i,{...handles(g),[side]:offset});
+  const edited = withHandles(plan,i,{...handles(g),[side]:offset});
   return linked ? align(edited,i,side,offset) : edited;
 }
 
@@ -332,19 +371,38 @@ function transition(t: number, taper?: Knot["taper"]) {
 
 /** Smooth change of road width and bank between authored cross sections. An opened road has its own along the way. What was entered at
  * either end runs out beside it, over a stretch that grows with the change of the edge, since its sections can be kilometres long. Pure. */
-export function crossSection(plan: TrackShape, i: number, t: number) {
-  const j = next(plan, i), a = plan.nodes[i], b = plan.nodes[j], u = transition(t, a.taper), start = sectionAtPoint(plan, i), end = sectionAtPoint(plan, j);
-  if (a.curve.kind === "band") {
-    const line = bandLine(a.curve, a, b), own = ownAt(plan, i, line, t), from = ownAt(plan, i, line, 0), to = ownAt(plan, i, line, 1);
-    const part = (change: number, share: number, edge = 0) => change ? change*fade(share*line.length/Math.min(line.length, reach(Math.abs(edge)))) : 0;
-    const w0 = start.width-from.width, w1 = end.width-to.width;
-    return {width: own.width + part(w0, t, w0/2) + part(w1, 1-t, w1/2), bank: own.bank + part(start.bank-from.bank, t) + part(end.bank-to.bank, 1-t)};
-  }
-  return {width: start.width*(1-u) + end.width*u, bank: start.bank*(1-u) + end.bank*u};
+function acrossSection(plan: TrackShape, i: number) {
+  const j = next(plan, i), a = plan.nodes[i], b = plan.nodes[j], start = sectionAtPoint(plan, i), end = sectionAtPoint(plan, j);
+  const between = (t: number) => {
+    const u = transition(t, a.taper);
+    return {width:start.width*(1-u)+end.width*u, bank:start.bank*(1-u)+end.bank*u};
+  };
+  if (a.curve.kind !== "band") return between;
+  const line = bandLine(a.curve, a, b), from = ownAt(plan, i, line, 0), to = ownAt(plan, i, line, 1);
+  const part = (change: number, share: number, edge = 0) => change ? change*fade(share*line.length/Math.min(line.length, reach(Math.abs(edge)))) : 0;
+  const w0 = start.width-from.width, w1 = end.width-to.width;
+  // User lanes open over this whole section (splitAt). A local taper would squeeze them back into the old width in the middle.
+  const entered = a.lanes !== undefined || b.lanes !== undefined;
+  // On a uniform road an authored transition spans the entire section. Preserve local changes of the road itself elsewhere.
+  const wide = entered || line.uniform && (a.width!==undefined || b.width!==undefined);
+  const tilted = line.uniform && (a.bank!==undefined || b.bank!==undefined);
+  return (t: number) => {
+    const own = ownAt(plan,i,line,t);
+    return {width: wide ? between(t).width : own.width + part(w0, t, w0/2) + part(w1, 1-t, w1/2),
+      bank: tilted ? between(t).bank : own.bank + part(start.bank-from.bank, t) + part(end.bank-to.bank, 1-t)};
+  };
+}
+
+export const crossSection = (plan:TrackShape, i:number, t:number) => acrossSection(plan,i)(t);
+
+/** Width and banking over many rows of one drawing. Each section shares its end widths, slopes and taper. Pure. */
+export function crossSections(plan:TrackShape) {
+  const each: ReturnType<typeof acrossSection>[] = [];
+  return (i:number,t:number) => (each[i] ??= acrossSection(plan,i))(t);
 }
 
 /** A band with the width and bank that the road has on it as its own. Pure. */
-export const dressed = (plan: TrackShape, i: number, line: BandLine) => dressBand(line, t => crossSection(plan, i, t));
+export const dressed = (plan: TrackShape, i: number, line: BandLine) => dressBand(line, acrossSection(plan,i));
 
 /** Curves of the two pieces of a two-radius arc. The piece with the join keeps two radii. Null where a remaining piece turns too
  * little for the ratio of its tangents, which is only possible in a loop of two large circles. Pure. */
@@ -371,14 +429,15 @@ export function split(plan: Layout, i: number, t: number): Layout {
   const start = sectionAtPoint(plan, i), finish = sectionAtPoint(plan, next(plan, i));
   const [lo,hi] = a.taper ?? [0,1], mid = lo+t*(hi-lo);
   const lanes = splitAt(plan, i, t), opening = splitAt(plan, i, 0)[1] !== splitAt(plan, i, 1)[1];
-  const taper = !("line" in section) && (opening || start.width !== finish.width || start.bank !== finish.bank);
+  const taper = opening || (!("line" in section) || section.line.uniform) && (start.width !== finish.width || start.bank !== finish.bank);
   let across: Partial<Knot> = {width: a.width || b.width || width !== plan.width ? width : undefined, bank}, span: Span | undefined;
   if ("line" in section) {
     const own = ownAt(plan, i, section.line, t), plain = Math.abs(own.width-width) < 1e-9 && Math.abs(own.bank-bank) < 1e-9;
     // Where a change runs out the pieces keep what the road has there as their own.
-    [left, end] = cutBand(plain ? section.line : dressed(plan, i, section.line), t);
-    across = {};
-    span = plain ? a.span : undefined;
+    const keep = plain || section.line.uniform;
+    [left, end] = cutBand(keep ? section.line : dressed(plan, i, section.line), t);
+    across = {...(opening || taper && start.width !== finish.width) && {width}, ...taper && start.bank !== finish.bank && {bank}};
+    span = keep ? a.span : undefined;
   } else if ("join" in section && shape.kind === "arc" && shape.fit?.ends) {
     const parts = splitArc(section, t, shape.fit.ends);
     if (!parts) return split(plan, i, section.at);

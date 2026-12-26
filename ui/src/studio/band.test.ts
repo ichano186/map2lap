@@ -3,11 +3,11 @@ import {layAlong, reanchor, stretchOf} from "./brush/strokes";
 import {pitOf, reanchorPit} from "./startPit";
 import {expect, test} from "bun:test";
 import {pull} from "./bends";
-import {bandLine, bandRows, pullBand, type BandRow} from "./band";
-import {distance, point, sectionAt} from "./curves";
+import {MAX_ROWS, type BandRow} from "./band";
+import {curveAt, distance, handlePair, sectionAt} from "./curves";
 import {cut, drop, erasePoint, merge, mergeable} from "./cut";
 import {troubles} from "./joints";
-import {applyCurve, count, crossSection, isLap, movePoint, patch, patchPoint, patchSection, reverse, setRoadWidth, trace, translate, type Layout} from "./layout";
+import {applyCurve, count, crossSection, dragHandle, isLap, movePoint, patch, patchPoint, patchSection, reverse, setRoadWidth, trace, translate, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 import {validate} from "./project";
 import {ribbon} from "./road";
@@ -35,6 +35,16 @@ test("a band has its own course and heights with two points, and nothing to comp
   expect(troubles(plan)).toEqual([]);
   const surface = ribbon(plan,road,profile(plan,road));
   expect(Math.max(...surface.parts[0].rows.map(r=>r.h))).toBeCloseTo(120,1);
+});
+
+test("the plan reads direction and turn from the line without interpolating the full road section",()=>{
+  const part=trace(route()).sections[0];
+  if (!("line" in part)) throw new Error("Missing sampled line");
+  const {line}=part;
+  let visits=0;
+  const copy={...part,line:{...line,get rows(){visits++; return line.rows;}}};
+  for (const t of [0,.001,.10983,.5,.98,1]) expect(curveAt(copy,t)).toEqual(curveAt(part,t));
+  expect(visits).toBe(0);
 });
 
 test("a cut through a band moves nothing, wherever it goes, and merging gives the same band back",()=>{
@@ -72,19 +82,33 @@ test("a lap is one band with a single point, and can be cut, merged and opened",
   expect(drop(plan,0).nodes).toEqual([]);
 });
 
-test("a pull bends the road around the pointer. The rest and both ends stay where they are",()=>{
-  const plan = route(), road = trace(plan), t = .5, from = point(road.sections[0],t), delta = {x:0,y:10};
-  const bent = validate(pull(plan,0,t,delta)), now = trace(bent);
-  expect(Math.min(...now.sections[0].samples.map(p=>distance(p,{x:from.x,y:from.y+10})))).toBeLessThan(1.1);
-  const rows = bandRows(bent.nodes[0].curve as never);
-  expect(rows).toHaveLength(1001);
-  const changed = rows.flatMap((r,i)=>Math.hypot(r[0]-wave[i][0],r[1]-wave[i][1]) > 1e-9 ? [i] : []);
-  expect(changed[0]).toBeGreaterThan(400);
-  expect(changed.at(-1)!).toBeLessThan(600);
+test("a drag uses the two cubic handles as on a drawing and keeps all measured rows and their heights",()=>{
+  const plan=route(), road=trace(plan), delta={x:0,y:10};
+  const bent=validate(pull(plan,0,.5,delta)), part=trace(bent).sections[0];
+  expect(bent.nodes[0].curve).toMatchObject({kind:"band"});
+  if (bent.nodes[0].curve.kind!=="band" || !("line" in part)) throw new Error("Missing samples");
+  expect(bent.nodes[0].curve.rows).toBe(wave);
+  expect(handlePair(part)).not.toBeNull();
+  const old=road.sections[0];
+  if (!("line" in old)) throw new Error("Missing samples");
+  for (const i of [0,50,250,500,700,990,1000]) {
+    const [x,y,...rest]=part.line.rows[i], t=old.line.s[i]/old.length;
+    expect(x).toBeCloseTo(wave[i][0],6);
+    expect(y).toBeCloseTo(wave[i][1]+40*t*(1-t),6);
+    expect([...rest]).toEqual(wave[i].slice(2));
+  }
+  const [a,b]=handlePair(part)!, moved=validate(dragHandle(bent,0,"out",{x:a.x+5,y:a.y-12},false));
+  const controls=handlePair(trace(moved).sections[0])!;
+  expect(controls[0].x).toBeCloseTo(a.x+5,6);
+  expect(controls[0].y).toBeCloseTo(a.y-12,6);
+  expect(controls[1]).toEqual(b);
+  expect(validate(JSON.parse(JSON.stringify(moved)))).toEqual(moved);
+  expect(()=>validate({...moved,nodes:[{...moved.nodes[0],curve:{...moved.nodes[0].curve,bend:{out:0}}},moved.nodes[1]]} as never)).toThrow();
+  for (const restored of [reverse(reverse(moved)),validate(merge(cut(moved,0,.4)!,{point:1})!.plan)]) {
+    expect(handlePair(trace(restored).sections[0])).not.toBeNull();
+    for (const s of [0,160,530,900,1750]) near(at(restored,s),at(moved,s),5);
+  }
   expect(troubles(bent)).toEqual([]);
-  // Close to an end there is no room for the whole pull.
-  const edge = trace(pull(plan,0,.004,{x:0,y:40}));
-  expect(distance(edge.sections[0].samples[4],trace(plan).sections[0].samples[4])).toBeLessThan(4);
 });
 
 test("moving a point carries the road beside it on both sides without a kink",()=>{
@@ -129,10 +153,10 @@ test("a reversed band runs the other way over the same ground",()=>{
   for (const s of [0,111,900,length]) near(at(back,length-s),at(plan,s));
 });
 
-test("an opened road may pass the same junction twice, a drawn one may not cross itself",()=>{
+test("the same junction offers a bridge or tunnel on measured and drawn sections",()=>{
   const line = [[0,0],[200,0],[200,100],[100,100],[100,-100]] as const, rows = line.flatMap(([x,y],k)=>k ? Array.from({length:50},(_,i): BandRow=>{
     const [a,b] = line[k-1]; return [a+(x-a)*(i+1)/50,b+(y-b)*(i+1)/50,5,null]; }) : [[x,y,5,null] as BandRow]);
-  expect(troubles(route(rows)).filter(p=>p.kind==="crossing")).toEqual([]);
+  expect(troubles(route(rows)).filter(p=>p.kind==="crossing")).toHaveLength(1);
   expect(troubles(applyCurve(cut(route(rows),0,.2)!,0,{kind:"line"})).filter(p=>p.kind==="crossing")).toHaveLength(1);
 });
 
@@ -158,8 +182,8 @@ test("a band keeps the width and cross slope of the road it came from, and an en
   // Turned round, the same edge is still the higher one.
   expect(Math.tan(crossSection(reverse(plan),0,.8).bank*Math.PI/180)).toBeCloseTo(-.03,6);
   expect(crossSection(reverse(plan),0,.8).width).toBeCloseTo(9,6);
-  const bent=pullBand(bandLine({kind:"band",rows},{x:0,y:0},{x:200,y:0}),.5,{x:0,y:3});
-  expect(bent.rows[50].slice(4)).toEqual([5,.03]);
+  const bent=trace(pull(plan,0,.5,{x:0,y:3})).sections[0];
+  expect("line" in bent && bent.line.rows[50].slice(4)).toEqual([5,.03]);
 });
 
 test("new road takes the width and slope of the opened road it joins",()=>{
@@ -292,4 +316,55 @@ test("fit view includes a whole opened lap with one point",()=>{
     expect(Math.abs(p.x-camera.x)*camera.zoom).toBeLessThan(350);
     expect(Math.abs(p.y-camera.y)*camera.zoom).toBeLessThan(175);
   }
+});
+
+test("choosing a shape on a mountain road keeps its end heights, widths, cross slopes and explicit marks",()=>{
+  const plan=route([[0,0,782,0,6,.02],[50,15,785,52,7,0],[100,0,793,105,8,-.01]]);
+  const changed=validate(applyCurve(plan,0,{kind:"line"}));
+  expect(at(changed,0).h).toBe(782);
+  expect(at(changed,100).h).toBe(793);
+  for (const t of [0,1]) expect(crossSection(changed,0,t)).toEqual(crossSection(plan,0,t));
+  const explicit=setLevel(setLevel(plan,0,1,796),0,.4,786);
+  const turned=validate(applyCurve(explicit,0,{kind:"arc",sweep:37}));
+  expect(at(turned,trace(turned).length).h).toBe(796);
+  expect(turned.levels.filter(mark=>mark.node===2)).toHaveLength(1);
+  expect(turned.levels).toContainEqual({node:1,t:.4,h:786});
+});
+
+test("a short last piece cut from a curved band keeps the tangent of the preceding measurement",()=>{
+  const rows=Array.from({length:25},(_,i)=>[12*Math.sin(i/12),12*(1-Math.cos(i/12)),50,i,8,0] as const);
+  const base=route(rows), middle=trace(base).sections[0];
+  expect(troubles(base)).toEqual([]);
+  for (const cutAt of [12.02,11.98]) {
+    const plan=validate(cut(base,0,cutAt/24)!);
+    const part=trace(plan).sections[cutAt>12 ? 0 : 1], index=cutAt>12 ? 12 : 1;
+    const was=curveAt(middle,.5).direction, now=curveAt(part,part.samples[index].t).direction;
+    expect(distance(was,now)).toBeLessThan(1e-6);
+    expect(troubles(plan)).toEqual([]);
+  }
+});
+
+test("the project validates adjacent headings and counts measurements on both sides of each cut",()=>{
+  const plan=route([[0,0,50,0],[20,0,51,20]]), [a,b]=plan.nodes;
+  const direction={x:1,y:0}, tip={rows:[[20,0,51,20],[21,0,52,21]],direction};
+  const read=(extra:object)=>validate({...plan,nodes:[{...a,curve:{...a.curve,...extra}},b]});
+  expect(()=>read({beside:[null,direction],trimmed:{end:tip}})).not.toThrow();
+  for (const beside of [null,[],[direction],[direction,{x:2,y:0}]]) expect(()=>read({beside})).toThrow();
+  for (const end of [null,{}, {...tip,direction:{x:1,y:1}},{...tip,beside:{x:0,y:0}},
+    {...tip,rows:[[0,0,0,0],[2,0,1e9,2]]},{...tip,rows:[[0,0,0,0],[2,0,0,2,6,2]]}])
+    expect(()=>read({trimmed:{end}})).toThrow();
+  const half={...tip,rows:Array(MAX_ROWS/2).fill(tip.rows[0])};
+  expect(()=>read({trimmed:{start:half,end:half}})).toThrow();
+});
+
+test("moving the remote end of a long approach keeps the heading beside its cut",()=>{
+  const arc=Array.from({length:25},(_,i)=>[12*Math.sin(i/12),12*(1-Math.cos(i/12)),50,i+100,8,0] as const);
+  const rows=Array.from({length:100},(_,i)=>[i-100,0,50,i,8,0] as const);
+  const plan=route([...rows,...arc]), length=trace(plan).length;
+  const cutAt=100+(length-100)*12.02/24, divided=cut(plan,0,cutAt/length)!;
+  const moved=movePoint(divided,0,{x:-100,y:1});
+  expect(troubles(divided)).toEqual([]);
+  expect(troubles(moved)).toEqual([]);
+  const joined=merge(divided,{point:1})!.plan;
+  expect(troubles(joined)).toEqual([]);
 });

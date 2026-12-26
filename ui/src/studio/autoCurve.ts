@@ -6,6 +6,12 @@ const STEPS = 20;
 
 /** The smallest radius along a curve. Pure. */
 export function smallest(g: Geometry) {
+  if ("line" in g) {
+    // Its turn interpolates between measured rows. A tight place can lie between two samples of the usual cubic test.
+    let sharpest=0;
+    for (const turn of g.line.turn) sharpest=Math.max(sharpest,Math.abs(turn));
+    return sharpest ? 1/sharpest : Infinity;
+  }
   let radius = Infinity;
   for (let k=0; k<=2*STEPS; k++) radius = Math.min(radius, curveAt(g, k/2/STEPS).radius);
   return radius;

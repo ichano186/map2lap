@@ -337,11 +337,11 @@ export class Navigation {
   }
 
   /** Go on from where the scene has just put the camera, also above the highest place it could go to by itself. */
-  adopt() {
+  adopt(groundWhileLoading = this.lastGround) {
     this.zoomLeft = 0;
     this.camera.updateMatrixWorld();
-    const ground = this.groundBelow();
-    if (ground !== null) this.lastGround = ground;
+    // The start can lie thousands of metres above sea level. Flight speed depends on clearance.
+    this.lastGround = this.groundBelow() ?? groundWhileLoading;
     this.height = this.clearance = this.camera.position.y - this.lastGround;
     this.highest = Math.max(this.highest, this.height);
   }

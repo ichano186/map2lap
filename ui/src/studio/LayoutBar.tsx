@@ -1,8 +1,9 @@
-import {useRef} from "react";
+import {useMemo, useRef} from "react";
 import {ToolAction, ToolOptions, ToolValue} from "../editor/tools/ToolOptions";
-import {cornerInfo, CORNER_RADIUS, setCornerRadius} from "./corners";
+import {cornerInfo, CORNER_RADIUS} from "./corners";
 import {clamp, curveAt} from "./curves";
-import {fixBend} from "./bends";
+import {cornerAtFold, fixBend} from "./bends";
+import {foldHere} from "./warnings";
 import {jointAngle, smoothJoint} from "./joints";
 import {WIDTH, crossSection, sectionAtPoint, patchPoint, patchSection, pointNumber, setStart, trace, type Layout, type Structure} from "./layout";
 import {BANK, CORNER} from "./project";
@@ -11,7 +12,7 @@ import {lean} from "./selectionInfo";
 import {setLength, setRadius} from "./sizes";
 import {Icon} from "./StudioIcons";
 import {laneModel} from "./laneModel";
-import {useShapeKeys} from "./useShapeKeys";
+import {requestRadius, useShapeKeys} from "./useShapeKeys";
 import {useBarWheel, useShortcuts} from "./useShortcuts";
 import {notice, type Studio} from "./useStudio";
 import styles from "./LayoutBar.module.css";
@@ -24,7 +25,7 @@ const stepped = (value:number,by:number,step:number,[min,max]:readonly number[])
 const METRES = [1,1e5] as const, TILT = [-BANK,BANK] as const;
 
 /** Turn one size of the selected point or section by one notch.
- * Null: this selection has no such size. Pure. */
+ * Null if this selection has no such size. */
 export function turned(plan:Layout, at:{point:number; section:number}, keys:WheelKeys, by:number): Layout | null {
   const {point,section:i} = at;
   if (keys==="ctrlAlt") return null;
@@ -32,7 +33,7 @@ export function turned(plan:Layout, at:{point:number; section:number}, keys:Whee
     const p = plan.nodes[point];
     if (keys==="ctrl") return patchPoint(plan,point,{width:stepped(sectionAtPoint(plan,point).width,by,.5,WIDTH)});
     if (keys==="alt") return patchPoint(plan,point,{bank:stepped(sectionAtPoint(plan,point).bank,by,.5,TILT)});
-    return p.curve.kind==="corner" ? setCornerRadius(plan,point,stepped(p.curve.radius,by,.5,CORNER)) : null;
+    return p.curve.kind==="corner" ? requestRadius(plan,point,stepped(p.curve.radius,by,.5,CORNER)) : null;
   }
   const {width,bank} = crossSection(plan,i,.5), {kind} = plan.nodes[i].curve;
   if (keys==="ctrl") return patchSection(plan,i,{width:stepped(width,by,.5,WIDTH)});
@@ -105,21 +106,31 @@ function wanted({plan,selectedNode}: Studio) {
 }
 
 function SectionActions({model}: {model:Studio}) {
-  const {plan,section:i,surface,selection,change,divide} = model;
-  const {folds} = surface.parts[i];
+  const {plan,section:i,surface,selection,change,divide,select} = model;
   const t = selection && "section" in selection ? selection.t : .5;
+  const fold=useMemo(()=>foldHere(surface,i,t),[surface,i,t]);
   const crossing = useCrossing(model,i);
-  const fix = () => {
-    const next = fixBend(plan,i);
-    if (next) change(next);
-    else notice("This bend has no room","Move its points further apart, or narrow the road.");
+  const fix = (corner:boolean) => {
+    if (!fold) return;
+    const next = (corner ? cornerAtFold : fixBend)(plan,fold.section,fold.t);
+    if (!next) {
+      if (corner) notice("No room for a corner here","Try Fix bend or move the adjoining points.");
+      else notice("This bend has no room","Move its points further apart, or narrow the road.");
+      return;
+    }
+    if (!change(next)) return;
+    const at=next.nodes.findIndex(p=>p.curve.kind==="corner" ? !plan.nodes.some(old=>old.id===p.id && old.curve.kind==="corner")
+      : p.curve.kind==="arc" && p.id>=plan.nextId);
+    if (at>=0) select(next.nodes[at].curve.kind==="corner" ? {point:at} : {section:at,t:.5});
+    else if (!next.nodes[i]) select(null);
   };
   const add = () => divide(i,clamp(t,.02,.98),true);
-  useShortcuts(model.active,{t:add,r:folds && fix});
+  useShortcuts(model.active,{t:add,r:!!fold && (()=>fix(false))});
   return <>
-    {folds && <span className={styles.group}>
+    {fold && <span className={styles.group}>
       <span className={styles.warning}>The road folds</span>
-      <button type="button" className={styles.fix} title="Make this bend as wide as the road needs" onClick={fix}>Fix bend<Key>R</Key></button>
+      <button type="button" className={styles.fix} title="Widen this bend where the inside edge folds" onClick={()=>fix(false)}>Fix bend<Key>R</Key></button>
+      <button type="button" className={styles.fix} title="Cut around this turn and give it an editable inside radius" onClick={()=>fix(true)}>Make corner</button>
     </span>}
     {crossing}
     <span className={styles.group}>
@@ -138,8 +149,8 @@ function SelectionBar({model}: {model:Studio}) {
   const corner = point>=0 ? cornerInfo(plan,point) : null;
   useBarWheel(host,(keys,by)=>{
     // Notches can arrive faster than React draws. Continue from the last one.
-    const next = turned(draft.current ?? plan,{point,section},keys,by);
-    if (next && change(next,true)) draft.current = next;
+    const before=draft.current ?? plan, next=turned(before,{point,section},keys,by);
+    if (next && next!==before && change(next,true)) draft.current=next;
     return !!next;
   },()=>{
     if (draft.current) change(draft.current);

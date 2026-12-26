@@ -1,26 +1,52 @@
-import {useRef} from "react";
+import {createContext, useContext, useLayoutEffect, useRef} from "react";
 import {clamp} from "./curves";
+import type {Studio} from "./useStudio";
 import styles from "./StudioFields.module.css";
 
-/** Keep partially typed numbers local until Enter or blur so minus signs and decimals can be typed. */
+/** Only Layout and the land dimensions in Design apply typed numbers during a pause. */
+export const AutoNumbers = createContext<Studio | null>(null);
+
+/** Leave typing to the native field. A pause keeps its focus, Enter and blur finish the edit. */
 export function NumberBox({label, value, min, max, step = .1, suffix, set}: {
   label:string; value:number; min:number; max:number; step?:number; suffix:string; set:(v:number)=>void;
 }) {
   const text = String(Number(value.toFixed(suffix === "×" ? 3 : 2)));
+  const target = useContext(AutoNumbers);
+  const box = useRef<HTMLInputElement>(null), dirty = useRef(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const cancel = () => {
+    clearTimeout(timer.current);
+    dirty.current = false;
+  };
+  // Two sections can show the same number. Discard the old draft even then.
+  useLayoutEffect(() => {
+    const input = box.current!;
+    if (input.valueAsNumber !== Number(text)) input.value = text;
+    return cancel;
+  }, [text,label,target?.active,target?.plan,target?.selection,target?.edgeSides]);
+  const apply = (input:HTMLInputElement, finish:boolean) => {
+    const v = clamp(input.valueAsNumber,min,max), changed = dirty.current;
+    cancel();
+    if (finish) input.value = text;
+    if (changed && Number.isFinite(v) && v !== Number(text)) set(v);
+  };
   return <span className={styles.number}>
-    <input key={text} type="number" step={step} min={min} max={max} aria-label={label} defaultValue={text}
+    <input ref={box} type="number" step={step} min={min} max={max} aria-label={label} defaultValue={text}
+      onInput={e => {
+        clearTimeout(timer.current);
+        dirty.current = true;
+        if (!target?.active) return;
+        const input = e.currentTarget, v = input.valueAsNumber;
+        // Chrome already reports 3 for "3.". Wait for the fraction, or a full value in range.
+        const {data,isComposing} = e.nativeEvent as InputEvent;
+        if (isComposing || /[.,]$/.test(data ?? "") || !Number.isFinite(v) || v < min || v > max) return;
+        timer.current = setTimeout(()=>apply(input,false),400);
+      }}
       onKeyDown={e => {
-        if (e.key === "Escape") { e.currentTarget.value=text; e.currentTarget.blur(); }
+        if (e.key === "Escape") { cancel(); e.currentTarget.blur(); }
         if (e.key === "Enter") e.currentTarget.blur();
       }}
-      onBlur={e => {
-        const input = e.currentTarget;
-        if (!Number.isFinite(input.valueAsNumber)) { input.value=text; return; }
-        const v = clamp(input.valueAsNumber,min,max);
-        // A setter may hold the value back. The field then keeps showing what is true.
-        input.value = text;
-        if (v !== Number(text)) set(v);
-      }} />
+      onBlur={e => apply(e.currentTarget,true)} />
     <span>{suffix}</span>
   </span>;
 }

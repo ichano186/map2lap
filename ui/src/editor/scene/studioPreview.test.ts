@@ -5,6 +5,22 @@ import {profile, setLevel} from "../../studio/profile";
 import {ribbon} from "../../studio/road";
 import {courseGeometry, heightNetGeometry} from "./studioPreview";
 
+for (const heights of [false,true]) test("the red warning only colours the short affected stretches of a selected 3D section, heights "+heights,()=>{
+  const plan=add(blank(),[{x:0,y:0},{x:600,y:0}]), road=trace(plan);
+  const surface=ribbon(plan,road,profile(plan,road));
+  const part={...surface.parts[0],tooTight:true,warnings:[{from:95,to:105},{from:154,to:165}]};
+  const mesh=courseGeometry({...surface,parts:[part]},0,heights ? {min:-1,max:1,colours:["#0000ff","#00ff00","#ff0000"]} : undefined);
+  const colour=mesh.getAttribute("color");
+  const red=(s:number)=>{
+    const columns=colour.count/mesh.userData.stations.length;
+    const j=(mesh.userData.stations as Float32Array).findIndex(v=>Math.abs(v-s)<.13)*columns;
+    expect(j).toBeGreaterThanOrEqual(0);
+    return colour.getX(j)>colour.getY(j);
+  };
+  expect([1,94,100,106,159,166,599].map(red)).toEqual([false,false,true,false,true,false,false]);
+  mesh.dispose();
+});
+
 test("Studio pairs each left and right edge in the preview with the authored elevation and banking", () => {
   const plan = setLevel(patch(add(blank(), [{x:0,y:0},{x:120,y:0},{x:210,y:0}]),1,{bank:10,width:16}),1,0,20);
   const road = trace(plan);

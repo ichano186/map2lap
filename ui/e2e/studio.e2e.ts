@@ -356,8 +356,11 @@ test("a folded bend is repaired with one key, also while the right panel is clos
   await expect(page.getByText("The road folds")).toBeVisible();
   await page.keyboard.press("r");
   await expect(button(page,/problem/)).toHaveCount(0);
+  // The cut isolates this turn. Its two Bézier approaches keep their original shape.
+  const shapes = async () => (await saved(page)).nodes.map(node=>node.curve.kind);
+  expect(await shapes()).toEqual(["line","bezier","arc","bezier","line","auto"]);
   await page.keyboard.press("1");
-  expect((await saved(page)).nodes[1].curve.kind).toBe("auto");
+  expect(await shapes()).toEqual(["line","bezier","auto","bezier","line","auto"]);
 });
 
 test("deleting a section of a lap opens it, and every group of the panel stays in its place", async ({page}) => {
@@ -670,8 +673,11 @@ test("shoulder, kerb and barrier belong to one side of a section, and the should
   const equipment = page.getByRole("region",{name:"Kerb & barrier"}), kerb = equipment.getByRole("group",{name:"Kerb"}).getByRole("button",{name:"On"});
   await expect(kerb).toBeDisabled();
   await button(page,"2D").click();
-  await page.mouse.click(road.x,road.y);
+  // Design gives the plan a different height when it opens the editing tools.
+  const section=await centre(page.getByTestId("studio-section"));
+  await page.mouse.click(section.x,section.y);
   await expect(button(equipment,"Both")).toHaveAttribute("aria-pressed","true");
+  await expect(kerb).toBeEnabled();
   await kerb.click();
   await equipment.getByRole("group",{name:"Barrier"}).getByRole("button",{name:"On"}).click();
   expect(await first()).toEqual({left:{kerb:true,barrier:true},right:{shoulderSurface:"gravel",shoulder:2,kerb:true,barrier:true}});
@@ -721,7 +727,9 @@ test("a kink is reported, becomes a street corner with an exact radius and turns
   expect(corner.nodes[1].y).toBeCloseTo(y-17.5);
   expect(corner.nodes[2].x).toBeCloseTo(x+17.5);
   const handle=await centre(page.getByTestId("studio-point").nth(1));
-  await dragMouse(page,handle,{x:handle.x+24,y:handle.y-30});
+  // Visiting the kink zooms in. Drag the same number of metres at any scale.
+  const metre=await page.getByTestId("studio-section").first().evaluate(p=>(p as SVGGraphicsElement).getScreenCTM()!.a);
+  await dragMouse(page,handle,{x:handle.x+8*metre,y:handle.y-10*metre});
   const moved=await saved(page);
   expect((moved.nodes[1].curve as {at:{x:number}}).at.x).toBeGreaterThan(x+5);
   expect(moved.nodes[0]).toEqual(corner.nodes[0]);

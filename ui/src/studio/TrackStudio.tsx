@@ -4,6 +4,7 @@ import type {Controls} from "../editor/scene/controls";
 import {BrushSettings, DockTabs, inUse} from "./BrushSettings";
 import type {Installation} from "./ExportDialog";
 import {ElevationView} from "./ElevationView";
+import {AutoNumbers} from "./StudioFields";
 import {SaveDialog} from "./files/SaveDialog";
 import {heightText} from "./heightMap";
 import {LayoutBar} from "./LayoutBar";
@@ -29,12 +30,11 @@ export default function TrackStudio({active,panel,controls,open,...installation}
   // The part below the view, in every tab. Taking up a tool or selecting what one has made brings its values into sight there.
   const [low,setLow] = useState(true), use = inUse(model), [seen,setSeen] = useState(use);
   if (use!==seen) { setSeen(use); if (use) { model.setGraph(false); setLow(true); } }
-  const visited = useRef(0);
   const {issues,travel,canUndo,canRedo} = model;
+  const visited = useRef({issues,next:0});
   const visit = () => {
-    const issue = issues[visited.current++ % issues.length];
-    model.select(issue.kind==="kink" ? {point:issue.point} : {section:issue.section,t:issue.kind==="crossing" ? issue.t : .5});
-    model.fitView();
+    if (visited.current.issues!==issues) visited.current={issues,next:0};
+    model.visit(issues[visited.current.next++ % issues.length]);
   };
   const problem = !model.design && issues.length>0;
   useShortcuts(active,{n:problem && visit});
@@ -63,11 +63,13 @@ export default function TrackStudio({active,panel,controls,open,...installation}
         {!model.design && <LayoutBar model={model}/>}
       </div>
       <div className={styles.low}>
-        <ElevationView model={model} open={low} setOpen={setLow} docked={painting} away={painting && !model.graph}/>
+        <AutoNumbers value={model.design ? null : model}>
+          <ElevationView model={model} open={low} setOpen={setLow} docked={painting} away={painting && !model.graph}/>
+        </AutoNumbers>
         {painting && <><BrushSettings model={model} open={low} away={model.graph}/><DockTabs model={model} open={low} setOpen={setLow}/></>}
       </div>
       {painting && <ObjectLibrary model={model}/>}
     </div>
-    {panelOpen && <StudioInfoPanel model={model} collapse={()=>setPanelOpen(false)}/>}
+    {panelOpen && <AutoNumbers value={model}><StudioInfoPanel model={model} collapse={()=>setPanelOpen(false)}/></AutoNumbers>}
   </div>;
 }

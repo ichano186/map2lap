@@ -3,6 +3,7 @@ import {INSIDE, smallest} from "./autoCurve";
 import {makeCorner} from "./corners";
 import {curveAt, dot, indexAt, minus, mul, norm, plus, point, right, unit, type Section, type Vec} from "./curves";
 import {foldEnds, troubles} from "./joints";
+import {bendAt,keepsTurns,localBend} from "./localBend";
 import {applyCurve, cornerOf, dragCurve, isLap, movePoint, next, remove, trace, translate, type Layout} from "./layout";
 import {setRadius} from "./sizes";
 export {smallest} from "./autoCurve";
@@ -17,8 +18,7 @@ export function pull(plan: Layout, i: number, t: number, delta: Vec, linked = tr
   const bend = (part: number) => plan.nodes[i].curve.kind === "arc" ? dragArc(plan, i, t, mul(delta, part), g) :
     dragCurve(plan, i, t, mul(delta, part), linked, g);
   const whole = bend(1);
-  // A band bends over as much road as the pull needs.
-  if (plan.nodes[i].curve.kind === "corner" || plan.nodes[i].curve.kind === "band") return whole;
+  if (plan.nodes[i].curve.kind === "corner") return whole;
   // A bend that is already too tight may not get any tighter.
   const least = Math.min(needed(plan, i), smallest(g))-1e-6;
   const fits = (value: Layout) => smallest(trace(settle(value)).sections[i]) >= least;
@@ -48,7 +48,7 @@ export function hairpin(plan: Layout, i: number): Layout {
 
 /** Sections whose bend is tighter than the road is wide. Pure. */
 export const folded = (plan: Layout) => trace(plan).sections.flatMap((part, i) =>
-  !plan.nodes[i].gap && !("line" in part) && smallest(part) < needed(plan, i)-INSIDE+.2 ? [i] : []);
+  !plan.nodes[i].gap && smallest(part) < needed(plan, i)-INSIDE+.2 ? [i] : []);
 /** Whether only automatic curves meet at this point, so that it may move or go. Pure. */
 function loose(plan: Layout, k: number) {
   const n = plan.nodes.length, lap = isLap(plan);
@@ -144,7 +144,7 @@ export function roundOff(plan: Layout, from: number): Layout {
 
 /** The repair of a folded bend: a corner where the road turns at one point, a wider arc, fewer points or a hairpin. The one
  * that leaves the fewest problems wins. Null where none helps. Pure. */
-export function fixBend(plan: Layout, i: number): Layout | null {
+function reshapeBend(plan: Layout, i: number): Layout | null {
   const {kind} = plan.nodes[i].curve, part = trace(plan).sections[i];
   const old = troubles(plan).length;
   const drafts: (() => Layout | null)[] = kind === "arc" || kind === "spiral" ?
@@ -157,4 +157,27 @@ export function fixBend(plan: Layout, i: number): Layout | null {
     if (left < least) { best = value; least = left; }
   }
   return best;
+}
+
+/** Cut out just the chosen fold and fit a street corner between its legs. Pure. */
+export function cornerAtFold(plan:Layout,i:number,t?:number) {
+  return localBend(plan,bendAt(plan,i,t),true).fixed;
+}
+
+/** A hairpin may need room on the other side of a cut or the timing line. Try the whole
+ * bend only when one turn accounts for this section and both approaches are short. Pure. */
+export function fixBend(plan: Layout,i:number,t?:number):Layout|null {
+  const bend=bendAt(plan,i,t), {fixed,tryWhole}=localBend(plan,bend,false);
+  if (fixed || !tryWhole) return fixed;
+  for (const {section,from,to} of bend.selected) {
+    const {road,parts}=bend.surface, {s,length}=road.sections[section];
+    if (parts[section].foldsAt!.length>1 || from-s>LEG || s+length-to>LEG) continue;
+    // The full-bend repairs can move either end. Neither may carry a portal or abutment.
+    const n=parts.length, structure=plan.nodes[section].structure;
+    const joins=(k:number)=>!isLap(plan) && (k<0 || k>=n) || plan.nodes[(k+n)%n].structure===structure;
+    if (!joins(section-1) || !joins(section+1)) continue;
+    const other=reshapeBend(plan,section);
+    if (other && keepsTurns(bend,other)) return other;
+  }
+  return null;
 }

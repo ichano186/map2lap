@@ -1,4 +1,4 @@
-import {useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState, type RefObject} from "react";
+import {useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState, type RefObject} from "react";
 import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import type {Controls} from "../editor/scene/controls";
 import {settle} from "./arcs";
@@ -9,7 +9,9 @@ import {edgeStrips} from "./roadEdges";
 import {holdLevel, over} from "./grades";
 import {crossings, type Crossing} from "./bridges";
 import {buildStructure, carry, setDeck, setTube} from "./decks";
-import {problems} from "./joints";
+import {problems,type Problem} from "./joints";
+import {problemView,type Repair} from "./drawing";
+import {markProblems} from "./warnings";
 import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type OpenedLand, type Structure} from "./layout";
 import {courseSurface} from "./courseSurface";
 import {drawingOf,installedTrack} from "./import/files";
@@ -89,7 +91,10 @@ export function useStudio(active: boolean,controls:Controls) {
   // The point that the last cut made, so the piece between two cuts can be picked.
   const lastCut = useRef<number | null>(null);
   const [smoothing, setSmoothing] = useState(5);
-  const [cursor, setCursor] = useState<number | null>(null);
+  // The graph and the road share a height readout. Only the graph points back at the 3D road.
+  const [pointer,setPointer] = useState<{s:number; overProfile:boolean} | null>(null);
+  const cursor=pointer?.s ?? null, overProfile=!!pointer?.overProfile;
+  const setCursor=useCallback((s:number|null,overProfile=false)=>setPointer(s===null ? null : {s,overProfile}),[]);
   const [heightMode, setHeightMode] = useStored("map2lap.studio.elevation","on",["on","off"] as const);
   const [gridMode, setGridMode] = useStored("map2lap.studio.heightGrid","on",["on","off"] as const);
   const [chosen,setWorkspace]=useState<Workspace>("layout");
@@ -101,7 +106,8 @@ export function useStudio(active: boolean,controls:Controls) {
   const [graph,setGraph]=useState(false);
   const [terrainVisible,setTerrainVisible]=useState(!!(initial.plan.terrain || initial.plan.fastDesign || initial.plan.land));
   const [imported,setImported]=useState<ImportedTrack|null>(null);
-  const [fit, fitView] = useReducer((n: number) => n+1, 0);
+  const [fit,setFit] = useState<{spot?:Repair}>({});
+  const fitView=()=>setFit({});
   // Counts the layouts that took the place of another. Each one gets a view of its own.
   const [layout, renew] = useReducer((n: number) => n+1, 0);
   const lastSaved = useRef(initial.plan);
@@ -119,6 +125,12 @@ export function useStudio(active: boolean,controls:Controls) {
   const start = useMemo(() => shape.nodes.length && (!plan.land || grid || pit) ? startShape({...blank(),...shape,grid,pit},road,elevation) : null, [shape, road, elevation, grid, pit, plan.land]);
   const surface = useMemo(() => courseSurface({...blank(),...shape,grid,pit,looks,land:plan.land}, road, elevation, start), [shape, road, elevation, start, grid, pit, looks, plan.land]);
   const issues = useMemo(() => [...problems(shape, road, surface), ...start?.problems ?? []], [shape, road, surface, start]);
+  const drawing = useMemo(()=>markProblems(surface,issues),[surface,issues]);
+  const visit=(issue:Problem)=>{
+    const target=problemView(surface,elevation,issue);
+    select(target.select);
+    setFit({spot:target.spot});
+  };
   const strips = useMemo(() => edgeStrips(surface, plan.fastDesign), [surface, plan.fastDesign]);
   // The finished land under the drawing, and the same as soon as it is read. A generated landscape takes its place.
   const land=openedLand(plan), linked=land && imported?.owns(plan) ? imported : null;
@@ -474,7 +486,7 @@ export function useStudio(active: boolean,controls:Controls) {
   }, [active]);
   return {imported:linked, land, reading:!!reading, onLand, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, workspace, graph, setGraph, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
-    cursor, setCursor, location, pointStation, missing, preview3D, setPreview3D, layout, fit, fitView, change, cancel, travel, canUndo:!!timeline.past.length,
+    cursor, setCursor, overProfile, location, pointStation, missing, preview3D, setPreview3D, layout, fit, fitView, drawing, visit, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, files, guard, begins, forget, save, open, openSaved, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, resizeTube, show, closed:isLap(plan)};
 }
 export type Studio = ReturnType<typeof useStudio>;

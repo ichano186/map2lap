@@ -1,4 +1,4 @@
-import {onBand, type Band, type BandLine} from "./band";
+import {bandHeading, onBand, type Band, type BandLine} from "./band";
 
 /** Layout coordinates are metres in plan, +x right, +y down (the AC XZ plane). */
 export interface Vec {x: number; y: number}
@@ -93,7 +93,7 @@ export function point(g: Geometry, t: number): Vec {
 
 /** Travel direction and local radius of curvature. Pure. */
 export function curveAt(g: Geometry, t: number): {direction: Vec; radius: number} {
-  if ("line" in g) { const {direction, turn} = onBand(g.line, t); return {direction, radius: turn ? 1/Math.abs(turn) : Infinity}; }
+  if ("line" in g) { const {direction, turn} = bandHeading(g.line, t); return {direction, radius: turn ? 1/Math.abs(turn) : Infinity}; }
   if ("join" in g) return curveAt(...half(g, t));
   if ("pole" in g) {
     const arm = minus(point(g, t), g.pole);
@@ -109,8 +109,12 @@ export function curveAt(g: Geometry, t: number): {direction: Vec; radius: number
 
 /** Control points for a cubic. Pure. */
 export function handlePair(g: Geometry): [Vec, Vec] | null {
+  if ("line" in g && g.line.bend) return [plus(g.a,g.line.bend.out),plus(g.b,g.line.bend.in)];
   return "c" in g ? [g.c, g.d] : null;
 }
+
+/** Whether the author can drag a pair of cubic control points on this shape. Pure. */
+export const manual = (curve:Curve) => curve.kind==="bezier" || curve.kind==="band" && !!curve.bend;
 
 /** Arc length up to t on a spiral, including a constant radius, and on two circles. Pure. */
 function arcLength(g: Spiral | Biarc, t: number): number {

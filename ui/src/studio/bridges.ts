@@ -60,9 +60,12 @@ export function crossings({parts, plan, road}: Pick<Ribbon, "parts" | "plan" | "
       if (apart(one.box, two.box)) continue;
       for (let i = 1; i < one.rows.length; i++) for (let j = m === k ? i+2 : 1; j < two.rows.length; j++) {
         const a = one.rows[i-1], b = one.rows[i], c = two.rows[j-1], d = two.rows[j];
+        // Most pairs in the same run lie next to one another along a road. Disjoint chords cannot cross.
+        if (Math.max(a.x,b.x)<Math.min(c.x,d.x) || Math.max(c.x,d.x)<Math.min(a.x,b.x) ||
+            Math.max(a.y,b.y)<Math.min(c.y,d.y) || Math.max(c.y,d.y)<Math.min(a.y,b.y)) continue;
         const x = b.x-a.x, y = b.y-a.y, p = d.x-c.x, q = d.y-c.y, det = x*q-y*p;
         // Successive chords of a straight differ from parallel only by rounding.
-        if (Math.abs(det) < 1e-6*Math.hypot(x, y)*Math.hypot(p, q)) continue;
+        if (!det || Math.abs(det) < 1e-6*Math.hypot(x, y)*Math.hypot(p, q)) continue;
         const u = ((c.x-a.x)*q-(c.y-a.y)*p)/det, v = ((c.x-a.x)*y-(c.y-a.y)*x)/det;
         // Half open, so a crossing exactly on a shared row counts once.
         if (u < 0 || u >= 1 || v < 0 || v >= 1) continue;

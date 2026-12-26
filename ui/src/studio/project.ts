@@ -3,9 +3,9 @@ import {fromStrokes} from "./sculpt/convert";
 import {packRelief, unpackRelief, validRelief} from "./sculpt/relief";
 import {validHeightMap} from "./measured/map";
 import type {SculptStroke} from "./sculpt/sculpt";
-import {MAX_ROWS, validBand} from "./band";
+import {MAX_ROWS, storedRows, validBand} from "./band";
 import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
-import {count, next, STRUCTURES, validLanes, WIDTH, type Layout} from "./layout";
+import {BANK, count, next, STRUCTURES, validLanes, WIDTH, type Layout} from "./layout";
 import {validLook} from "./roadLook";
 import {TERRAIN_LIMITS,validCliff,validCover,worldLimits,type GeneratedTerrain,type TerrainOptions} from "./landscape";
 import {worlds} from "../designCatalog";
@@ -27,7 +27,7 @@ export const MAX_LEVELS = 4096;
 /** Bytes of a layout file. Studio must open whatever it saves: 4000 tiles of shaped land take 110 MB at worst and 2000 strokes of the texture brush
  * 90 MB. Usual files have a few megabytes. It only keeps a wrong file, such as a video, from filling the memory. */
 export const MAX_FILE = 256*1024*1024;
-export const BANK = 35;
+export {BANK};
 // Inside edge in metres: from a yard entrance to a wide bend, where an arc is the better tool.
 export const CORNER = [2, 50] as const;
 
@@ -78,7 +78,7 @@ function validShape(shape: Curve) {
   switch (shape?.kind) {
     case "auto": case "line": return true;
     case "bezier": return vec(shape.out) && vec(shape.in);
-    case "band": return validBand(shape);
+    case "band": return validBand(shape) && (shape.bend===undefined || !!shape.bend && vec(shape.bend.out) && vec(shape.bend.in));
     case "corner": return vec(shape.at) && valid(shape.radius, ...CORNER);
     case "arc": case "spiral":
       return valid(Math.abs(shape.sweep), 1e-8, 330) && Number.isFinite(shape.sweep)
@@ -134,7 +134,7 @@ export function validate(value: unknown): Layout {
   for (let i=0; i<count(plan); i++) {
     if (plan.nodes[i].curve.kind !== "band" && !distance(plan.nodes[i],plan.nodes[next(plan,i)])) throw invalid;
   }
-  if (plan.nodes.reduce((n,{curve})=>n+(curve.kind==="band" ? curve.rows.length : 0),0) > MAX_ROWS) throw invalid;
+  if (plan.nodes.reduce((n,{curve})=>n+(curve.kind==="band" ? storedRows(curve) : 0),0) > MAX_ROWS) throw invalid;
   if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
   if (plan.cleared !== undefined && !validCleared(plan.cleared)) throw invalid;
   if (plan.objects !== undefined && !validObjects(plan.objects,plan.nextId,ids)) throw invalid;
@@ -145,7 +145,7 @@ export function validate(value: unknown): Layout {
   if (plan.grid !== undefined && !validGrid(plan.grid,ids) || plan.pit !== undefined && !validPit(plan.pit,ids,validShape)) throw invalid;
   const seen = new Set<string>();
   for (const k of plan.levels) {
-    if (!k || !ids.has(k.node) || !valid(k.t, 0, 1) || k.t >= 1 || !valid(k.h, -10000, 10000)) throw invalid;
+    if (!k || !ids.has(k.node) || !valid(k.t, 0, 1) || k.t >= 1 || !valid(k.h, -10000, 10000) || k.datum!==undefined && k.datum!==true) throw invalid;
     const id = k.node+"/"+k.t;
     if (seen.has(id)) throw invalid;
     seen.add(id);

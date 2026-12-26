@@ -63,6 +63,9 @@ Fast Design. The saved file contains the resulting points, curves, height marks 
 
 ## Views
 
+The orange marker in the 3D view follows the pointer over the elevation graph. Leaving the graph clears the marker.
+The plan adjusts its initial fit when the elevation panel takes up space. A manual pan or zoom keeps the chosen view.
+
 The 3D view has the camera control of the Editor. `studioCamera.ts` runs the Editor's own `navigation.ts`: the held wheel turns around
 the place under the pointer, a right drag carries the ground along, the wheel zooms to the pointer and WASD flies. Change a control
 there, for both. In the plan `useCameraKeys.ts` pans with WASD along its axes. Camera movement leaves history unchanged.
@@ -88,15 +91,29 @@ while Shift, Ctrl or Alt is held: length or radius, width and banking. One turn 
 **Points** and **Freehand** draw, and with either a click on the start closes the circuit, as **Close circuit** does. A section's width and banking set both of its ends, so its neighbours taper to their own values.
 
 - **Cut** divides a section at the click and selects the piece between the last two cuts. The road keeps its shape.
+- **Shift** and a drag slide a point along its two adjoining sections. **Along road** sets the position in metres.
+  At the timing line, **Move start by** accepts negative distances into the closing section.
+  `sectionBoundary.ts` rejoins a subdivided curve or uses the existing rows where no single curve fits.
+  Height marks, paint and pit entries keep their places. Point settings travel with the point. In a taper, an
+  unedited cut inherits the width, banking and lanes at its new position.
 - **Delete** takes the selected section out. In the middle of a route a gap stays, at an end the route gets shorter, and a lap opens
   into a route that starts behind the missing section. The rest of the road stays where it is.
 - **Merge** joins the selected section with the next one, or the two sections at the selected point. Beside a gap it lays new road.
   The dashed line in the plan already shows its course.
 - `joints.ts` lists the problems: a gap, a joint that turns by more than one degree without a curve, a bend tighter than half the
-  road width, and a place where the road crosses itself without a bridge or tunnel of enough height. The button above the view visits them in turn and the bar offers the repairs. Only a gap blocks the export.
-- `bends.ts` keeps bends round. A pull follows the pointer until the tip is as tight as the road allows. From there the whole bend
-  moves on and its neighbours get longer. **Fix bend** compares fewer points, a wider tip, a corner, a wider arc and a hairpin, and takes
-  the one that leaves the fewest problems. A finished freehand stroke is rounded the same way, which can take out or move points at a tip.
+  road width, and a place where the road crosses itself without a bridge or tunnel of enough height.
+  `road.ts` records each run of folded rows and its tightest place. `joints.ts` joins continuous runs across cuts
+  and the timing line, so the two entries of a roundabout can have separate warnings within a single section.
+  `warnings.ts` marks the affected stretch plus five metres on either side in both views. The problems button
+  and **N** select and centre each place in turn. Only a gap blocks export.
+- **Fix bend** rounds the selected turn. **Make corner** gives it an editable inside radius. `localBend.ts`
+  places cuts where the new curve meets the approaches. It stops at another fold, an existing arc or corner,
+  a tunnel portal or the end of a bridge. A full bend repair in `bends.ts` is available for a single short
+  turn with little room for cuts. A finished freehand stroke can also lose or move points at a tight tip.
+
+Layout numbers and the terrain and relief fields in Design apply after 400 ms without typing. Enter or leaving
+the field applies the value immediately. Escape cancels a pending edit. `StudioFields.tsx` drops unfinished
+input when the selection or blueprint changes.
 
 `usePlanGesture.ts` runs every tool in both views. A view supplies a `Space`, which turns pixels into metres. In the plan that is the
 SVG scale. In 3D `StudioPreview.tsx` moves the pointer on a level plane at the height of whatever it grabbed, finds the road by ray and
@@ -127,8 +144,12 @@ but not steeper. Shortening the road is never blocked. Steep places show red in 
 dips by the same amount until all of them fit. The start keeps its height.
 
 A strip on top of the elevation graph names the sections, with bridges and tunnels in their own colour. A click there selects one, and the
-stretch under the pointer lights up. The wheel zooms around the pointer, and Shift with the wheel or the bar below moves along the road. The upper
-edge of the panel sets the height of the graph, which the browser keeps.
+stretch under the pointer lights up.
+The wheel zooms along the road around the pointer. The height axis fits the visible part of the climb,
+including the profile between the marks. Shift with the wheel or the bar below moves along the road.
+Alt with the wheel, or the wheel over the height labels, zooms the height axis independently. Drag the labels
+to pan vertically. `elevationScale.ts` fixes the scale at the start of a drag, at most 25 cm per pixel or
+10 cm with Shift. The upper edge of the panel sets the height of the graph, which the browser keeps.
 
 **Point**, **Section** and **Whole curve** below the graph choose what a drag moves. A section rises with the hills on it, a bridge or tunnel
 as a whole, and the road beside it runs back to its own height (`liftSection`). The selected section takes the drag where it begins on it, otherwise
@@ -138,6 +159,10 @@ gets the change in the heights of its rows (`moveHeights`), since a mark only ch
 
 ## Geometry
 
+- A sampled section (`band.ts`) stores its centreline, heights and optional widths and banking. Splitting it
+  preserves the directions at the cut and on the adjoining rows. Bézier handles change the sampled curve by
+  the difference between the original and new handles. `corners.ts` keeps the samples covered by a wider
+  corner so reducing the radius can restore them even after saving. **Reset elevation** clears their heights too.
 - `layout.ts` owns ordered knots in metres. Plan X points right and Y points down, mapping to world X and Z with Y up. Each stable
   knot ID owns its outgoing section. A circuit closes from the last knot to the first when at least three knots exist.
 - `curves.ts` evaluates automatic cubics, straight lines, manual Béziers, arcs and logarithmic spirals. Manual handles

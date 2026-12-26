@@ -132,3 +132,22 @@ test("a scene that places its camera itself keeps it there until it is moved, ho
   nav.settle();
   expect(camera.position.y).toBe(1005);
 });
+
+test("flying while the first tiles arrive uses clearance at the start, including high passes and places below sea level", () => {
+  for (const metres of [1574, -312]) {
+    const {nav, camera} = navigation(null);
+    camera.position.set(45, metres + 45, 60);
+    camera.lookAt(0, metres, 0);
+    nav.adopt(metres);
+    expect(nav.height).toBe(45);
+    nav.flying.add("KeyW");
+    const start = camera.position.clone();
+    nav.fly(0.1);
+    expect(camera.position.distanceTo(start)).toBeCloseTo(9);
+    expect(nav.height).toBe(45);
+  }
+  const {nav, camera} = navigation(1510);
+  camera.position.y = 1550;
+  nav.adopt(1574);
+  expect(nav.height).toBe(40);
+});

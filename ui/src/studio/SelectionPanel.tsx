@@ -3,9 +3,9 @@ import {Seg} from "../components/Seg";
 import {CLEARS, crossings, setStructure} from "./bridges";
 import {deckValues} from "./decks";
 import {CLEAR} from "./road";
-import {cornerInfo, CORNER_RADIUS, makeCorner, setCornerRadius} from "./corners";
+import {cornerInfo, CORNER_RADIUS, makeCorner} from "./corners";
 import {fitArc, twoRadii} from "./arcs";
-import {curveAt, distance, PHI} from "./curves";
+import {curveAt, distance, manual, PHI} from "./curves";
 import {applyCurve, crossSection,sectionAtPoint, movePoint, next, patchPoint, patchSection, setRoadWidth, LANES, WIDTH, type Layout} from "./layout";
 import {edgeOf, setEdge, SHOULDER_WIDTH, type Edge, type EdgeGroup} from "./edges";
 import {laneAt, laneLimits, setLanes, setLaneWidth, type Place} from "./lanes";
@@ -13,13 +13,14 @@ import {BANK, CORNER} from "./project";
 import {edgeShoulder, edgeWorld} from "./roadEdges";
 import {worlds} from "../designCatalog";
 import {gradeText, selectionInfo, trackInfo} from "./selectionInfo";
+import {boundaryRange,slideBoundary} from "./sectionBoundary";
 import {heightText} from "./heightMap";
 import type {P3, PitDeck} from "./startPit";
 import {setLength, setRadius} from "./sizes";
 import {Pick, Reset, Shape, shapes, switches} from "./StudioPanel";
 import {NumberBox} from "./StudioFields";
 import {Icon} from "./StudioIcons";
-import {canReshape, reshape, toCorner, toCurve} from "./useShapeKeys";
+import {canReshape, requestRadius, reshape, toCorner, toCurve} from "./useShapeKeys";
 import {laneDeck, laneModel} from "./laneModel";
 import {type Studio} from "./useStudio";
 import styles from "./SelectionPanel.module.css";
@@ -118,8 +119,9 @@ function SectionShape({model,on}: {model:Studio; on:boolean}) {
   const golden = !!spiral && Math.abs(factor-PHI)<1e-6;
   const resize = (step:(plan:Layout,i:number,v:number)=>Layout | null) => (v:number) => { const done = step(plan,i,v); if (done) change(done); };
   return <Block title="Shape" off={!on} className={styles.shape}>
-    <fieldset disabled={!canReshape(plan,i)} title={!on || canReshape(plan,i) ? undefined : "Cut out the piece that should get another shape"} className={styles.shapes}>{shapes.map(([kind,name,path],k)=><Pick key={kind} name={name} icon={<Shape path={path}/>} title={name+" ("+(k+1)+")"}
-      on={shape?.kind===kind} onClick={()=>reshape(model,kind)}/>)}</fieldset>
+    <fieldset className={styles.shapes}>{shapes.map(([kind,name,path],k)=><Pick key={kind} name={name} icon={<Shape path={path}/>}
+      disabled={!canReshape(plan,i,kind)} title={!on || canReshape(plan,i,kind) ? name+" ("+(k+1)+")" : "Cut out the piece that should get another shape"}
+      on={!!shape && (kind==="bezier" ? manual(shape) : shape.kind===kind)} onClick={()=>reshape(model,kind)}/>)}</fieldset>
     <div className={styles.two}>
       {straight ? <Field name="Length"><NumberBox label="Section length" value={part.length} min={1} max={1e5} step={1} suffix="m" set={resize(setLength)}/></Field> :
         <Field name={bent && twoRadii(bent,part) ? "Start radius" : bent || !on ? "Radius" : "Min radius"} off={!bent} title={bent ? undefined : "Can be set for Arc and Spiral"}>
@@ -143,6 +145,11 @@ function PointShape({model}: {model:Studio}) {
   const {plan,road,change,selectedNode:i} = model, p = plan.nodes[i];
   const corner = p.curve.kind==="corner" ? p.curve : null, info = cornerInfo(plan,i), at = corner?.at ?? p, draft = corner ? null : makeCorner(plan,i);
   const h = plan.levels.find(key=>key.node===p.id && !key.t)?.h ?? model.elevation.at(road.sections[i]?.s ?? road.length).height;
+  const range=boundaryRange(plan,road,i);
+  const resize=(radius:number)=>{
+    const next=requestRadius(plan,i,radius);
+    if (next!==plan) change(next);
+  };
   const move = (x:number,y:number) => change(movePoint(plan,i,{x:p.x+x-at.x,y:p.y+y-at.y}));
   return <Block title="Shape" className={styles.shape}>
     <div className={styles.shapes+" "+styles.kinds}>
@@ -153,10 +160,16 @@ function PointShape({model}: {model:Studio}) {
     <div className={styles.two}>
       <Field name="Elevation"><NumberBox label="Point elevation" value={h} min={-10000} max={10000} suffix="m" set={v=>change(model.raise(i,0,v))}/></Field>
       <Field name="Inside radius" off={!corner} title={corner ? undefined : "For Corner"}><NumberBox label="Inside radius" min={CORNER[0]} max={CORNER[1]} step={.5} suffix="m"
-        value={corner ? info?.reduced ? Math.max(0,info.radius) : corner.radius : CORNER_RADIUS} set={v=>change(setCornerRadius(plan,i,v))}/></Field>
+        value={corner ? info?.reduced ? Math.max(0,info.radius) : corner.radius : CORNER_RADIUS} set={resize}/></Field>
       <Field name="X"><NumberBox label="Point X" value={at.x} min={-1e7} max={1e7} suffix="m" set={x=>move(x,at.y)}/></Field>
       <Field name="Y"><NumberBox label="Point Y" value={at.y} min={-1e7} max={1e7} suffix="m" set={y=>move(at.x,y)}/></Field>
     </div>
+    <fieldset className={styles.slide} disabled={!range} title={range ? "Slide this boundary along the road between its neighbours" : "Select a point between two sections"}>
+      <span>{i===0 && model.closed ? "Move start by" : "Along road"}</span>
+      <span className={styles.note}>Shift + drag</span>
+      <NumberBox label="Point position along road" value={road.sections[i]?.s ?? road.length} min={range?.min ?? 0}
+        max={range?.max ?? road.length} suffix="m" set={s=>change(slideBoundary(plan,road,i,s))}/>
+    </fieldset>
   </Block>;
 }
 

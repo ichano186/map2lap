@@ -1,8 +1,10 @@
-import {expect, test} from "bun:test";
+import {expect, spyOn, test} from "bun:test";
+import {toasts} from "../components/toastStore";
 import {makeCorner} from "./corners";
 import {curveAt} from "./curves";
 import {add, applyCurve, blank, trace} from "./layout";
 import {turned} from "./LayoutBar";
+import {requestRadius} from "./useShapeKeys";
 import {lean} from "./selectionInfo";
 
 const line = {kind:"line"} as const;
@@ -38,4 +40,30 @@ test("the runoff is not turned in Layout", () => {
 
 test("banking names the higher side", () => {
   expect([lean(3), lean(-2.5), lean(0)]).toEqual(["+3°","-2.5°","0°"]);
+});
+
+test("typing and the wheel warn when a larger corner cannot meet both measured streets",()=>{
+  // The current 4 m corner turns through 143 degrees. An extra half metre
+  // would take the entry further along the bend and beyond 150 degrees.
+  const path=Array.from({length:9},(_,i)=>{
+    const t=Math.asin(.8)+(8-i)/24;
+    return [-18*Math.sin(t),18*(1-Math.cos(t)),0,100+i] as const;
+  });
+  const plan=add(blank(),[{x:-60,y:120},{x:-14.4,y:7.2},{x:0,y:12},{x:0,y:180}]);
+  plan.width=8;
+  plan.nodes[0].curve={kind:"band",rows:[[-60,120,0,0],...path],ends:[{x:0,y:-1},{x:.6,y:-.8}]};
+  plan.nodes[1].curve={kind:"corner",at:{x:0,y:-12},radius:4};
+  plan.nodes[2].curve={kind:"band",rows:[[0,12,0,148],[0,180,0,316]],ends:[{x:0,y:1},{x:0,y:1}]};
+  const post=spyOn(toasts,"post").mockImplementation(()=>{});
+  try {
+    const at={point:1,section:1};
+    expect(turned(plan,at,"shift",1)===plan).toBe(true);
+    expect(requestRadius(plan,1,8)===plan).toBe(true);
+    expect(requestRadius(plan,1,4)===plan).toBe(true);
+    expect(turned(plan,at,"shift",-1)!.nodes[1].curve).toMatchObject({kind:"corner",radius:3.5});
+    expect(post).toHaveBeenCalledTimes(2);
+    for(const [toast] of post.mock.calls) expect(toast).toMatchObject({
+      id:"studio",tone:"warning",title:"This inside radius does not fit",message:expect.stringContaining("smaller radius")
+    });
+  } finally { post.mockRestore(); }
 });
