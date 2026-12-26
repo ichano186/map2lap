@@ -18,7 +18,7 @@ function samples(map:HeightMap) {
   return tiles;
 }
 
-interface History {input:Inputs; pieces:Piece[]; data:Assembled}
+interface History {input:Inputs; data:Assembled & {pieces:Piece[]}}
 const cache=new WeakMap<HeightMap,History>();
 
 /** Only subdivide where a one-metre sculpt sample can affect the surface. The
@@ -110,7 +110,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
     road(face,g);
   }
   for (const [j,tile] of tiles.entries()) {
-    const last=previous?.pieces[j];
+    const last=previous?.data.pieces[j];
     if (previous && last && keep(last)) {
       const copy=out.append(previous.data,last,secondary);
       if (copy) {
@@ -140,7 +140,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
     out.end(j,piece);
     pieces.push(piece);
   }
-  const data=out.finish();
-  cache.set(map,{input,pieces,data});
+  const data={...out.finish(),pieces};
+  cache.set(map,{input,data});
   return data;
 }

@@ -1,8 +1,9 @@
 import {expect,test} from "bun:test";
-import {add,blank,trace,type Layout} from "../layout";
+import {add,blank,movePoint,trace,type Layout} from "../layout";
 import {profile} from "../profile";
 import {ribbon} from "../road";
 import {shapeTerrain,terrainSites} from "../terrain";
+import {setStructure} from "../bridges";
 import {measuredTerrain,terrainFor,DEFAULT_TERRAIN,worldDefaults} from "../landscape";
 import {DEFAULT_DESIGN} from "../fastDesign";
 import {freshTile,TILE} from "../sculpt/relief";
@@ -24,10 +25,14 @@ function patch(z:number,step=2) {
 function drawing(z=0,tiles=[patch(9)]) {
   return add({...blank(),width:4,heightMap:{tiles}},[{x:-60,y:z},{x:60,y:z}]);
 }
-function build(plan:Layout) {
+function build(plan:Layout,checked?:(key:string,x:number,z:number)=>void) {
   const path=trace(plan),road=ribbon(plan,path,profile(plan,path)),settings=terrainFor(plan);
   const sites=terrainSites(road,settings.width,plan.fastDesign,plan.sculpt,measuredTerrain(plan),
     !("enabled" in settings) && !!settings.widthEdited);
+  if (checked) for (const key of ["tube","deck"] as const) {
+    const field=sites[key];
+    if (field) sites[key]=(x,z,...rest)=>{ checked(key,x,z); return field(x,z,...rest); };
+  }
   return shapeTerrain(sites,settings);
 }
 function tuples(p:Float32Array,t:Uint32Array,grip?:Uint8Array) {
@@ -160,6 +165,68 @@ test("the ordinary one-metre sculpt layer rests on measured terrain, including b
   expect(t.subarray(0,bedStart).some(i=>p[3*i]===3 && p[3*i+1]===15 && p[3*i+2]===13)).toBe(true);
   expect(top(build(plan))).toEqual(before);
   expect(changed.heightMap).toEqual(plan.heightMap!);
+});
+test("repeated strokes keep the bridge and tunnel clearances until a structure or its ground changes",()=>{
+  const path=add({...blank(),width:4,heightMap:{tiles:[patch(9),patch(135)]}},
+    [-180,-60,0,60,180].map(x=>({x,y:0})));
+  const plan=setStructure(setStructure(path,1,"bridge"),2,"tunnel");
+  function lift(h:number) {
+    const tile=freshTile();
+    tile.d[11*TILE+3]=h;
+    return {...plan,sculpt:{tiles:{"0,2":tile}}};
+  }
+  const touched=new Set<number>(),before=build(plan),first=build(lift(5),(_key,_x,z)=>touched.add(Math.floor(z/TILE))),next=build(lift(7));
+  expect([...touched]).toEqual([2]);
+  expect(next.positions).not.toEqual(first.positions);
+  expect(first.sculpted!.floor!.length).toBeGreaterThan(before.sculpted!.floor!.length);
+  expect(next.sculpted!.floor).toBe(first.sculpted!.floor!);
+  expect(next.sculpted!.roof).toBe(first.sculpted!.roof!);
+  const moved={...lift(7),nodes:plan.nodes.map((n,i)=>i===2 ? {...n,y:12} : n)};
+  const fresh=(p:Layout)=>build({...p,heightMap:{tiles:p.heightMap!.tiles}});
+  const higher={...plan,nodes:plan.nodes.map((n,i)=>i===2 ? {...n,clear:11} : n)};
+  const hills={...plan,terrain:{...DEFAULT_TERRAIN,form:"hills" as const}};
+  for (const p of [moved,lift(7),plan,higher,plan,hills,plan,setStructure(plan,1,undefined),setStructure(plan,2,undefined)]) {
+    const a=build(p),b=fresh(p);
+    expect(a.positions).toEqual(b.positions);
+    expect(a.sculpted!.roof).toEqual(b.sculpted!.roof!);
+    expect(a.sculpted!.floor).toEqual(b.sculpted!.floor!);
+  }
+});
+test("moving one bridge and undoing it leaves the clearance near the other bridge untouched",()=>{
+  const tiles=[-278,260].map(x=>encodeTile({...readTile(patch(9)),x}));
+  const path=add({...blank(),width:4,heightMap:{tiles}},[-380,-300,-220,0,220,300,380].map(x=>({x,y:0})));
+  const plan=setStructure(setStructure(path,1,"bridge"),4,"bridge");
+  build(plan);
+  for (const p of [movePoint(plan,1,{x:-300,y:2}),plan]) {
+    const checked=[0,0];
+    const land=build(p,(_key,x)=>checked[Number(x>0)]++);
+    expect(checked[0]).toBeGreaterThan(1);
+    expect(checked[1]).toBeLessThanOrEqual(1); // The centre bounds every vertex in the distant tile.
+    expect(land.sculpted!.roof).toEqual(build({...p,heightMap:{tiles}}).sculpted!.roof!);
+  }
+});
+test("a tunnel's changed bank invalidates its cover without remeasuring the same bridge",()=>{
+  const path=add({...blank(),width:4,heightMap:{tiles:[patch(9)]}},[-180,-60,0,60,180].map(x=>({x,y:0})));
+  const plan=setStructure(setStructure(path,1,"bridge"),2,"tunnel");
+  const road=trace(plan),surface=ribbon(plan,road,profile(plan,road));
+  const sites=terrainSites(surface,120,undefined,undefined,plan.heightMap);
+  const a=shapeTerrain(sites,DEFAULT_TERRAIN),b=shapeTerrain({...sites,lean:1},DEFAULT_TERRAIN);
+  expect(a.sculpted!.floor).not.toEqual(b.sculpted!.floor!);
+  expect(a.sculpted!.roof).toBe(b.sculpted!.roof!);
+});
+test("reading a brush stroke skips distant ground but includes the metre across a tile border",()=>{
+  const plan=drawing(0,[patch(9),patch(127.5)]),brush=freshTile();
+  brush.d[3]=5;
+  const read=new Set<string>(),tiles=new Proxy({"0,2":brush},{get(target,key){
+    if (typeof key==="string") read.add(key);
+    return Reflect.get(target,key);
+  }});
+  const land=build({...plan,sculpt:{tiles}});
+  expect(read.has("0,0")).toBe(false);
+  expect(read.has("0,2")).toBe(true);
+  const at=land.distances.findIndex((_d,i)=>land.positions[i*3]===3 && land.positions[i*3+2]===127.5);
+  expect(at).toBeGreaterThan(-1);
+  expect(land.positions[3*at+1]-land.sculpted!.base[at]).toBeCloseTo(2.5);
 });
 test("only an explicit width clips the initial terrain, and Undo can reuse the complete map",()=>{
   const plan=drawing(0,[patch(12),patch(155)]),before=top(build(plan));

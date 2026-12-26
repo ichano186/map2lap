@@ -24,7 +24,7 @@ const identical=(a:Bed,b:Bed)=>a.bed===b.bed && equal(a.coords,b.coords) && equa
 
 /** Neither the number nor the order of the changed sections is fixed. Keep both the
  * former and the current extents, so a road leaving a tile also uncovers the land. Pure. */
-function changes(old:Edge[],now:Edge[]) {
+export function changes(old:Edge[],now:Edge[]) {
   const changed:Bounds[]=[];
   const match=(a:Edge,b:Edge)=>a.cap===b.cap && same(a.a,b.a) && same(a.b,b.b);
   // Caps at bridges and tunnel mouths come after the two kerbs, often
@@ -77,6 +77,11 @@ export function reach({x0,x1,z0,z1}:Bounds,field:Field) {
   return Math.abs(field((x0+x1)/2,(z0+z1)/2).d)+Math.hypot(x1-x0,z1-z0)/2;
 }
 
+/** Whether a changed edge can be within r metres of a vertex in e. Pure. */
+export function reaches(edges:Bounds[],e:Bounds,r:number) {
+  return edges.some(s=>Math.max(0,s.x0-e.x1,e.x0-s.x1)**2+Math.max(0,s.z0-e.z1,e.z0-s.z1)**2<=r*r);
+}
+
 function inside({x0,z0,x1,z1}:Bounds,limit?:Limit) {
   // The cut also visits whole triangles within one face-span of a boundary.
   // Those still share the boundary vertex table even if the mask misses them.
@@ -103,7 +108,7 @@ export function reuse(previous:Inputs|undefined,bed:Bed,edges:Edge[],sculpt?:Rel
   function keep({extent:e,reach:r}:Piece) {
     if (border && !(inside(e,limit) && inside(e,previous!.limit))) return false;
     if (strokes.some(s=>e.x1>=s.x0 && e.x0<=s.x1 && e.z1>=s.z0 && e.z0<=s.z1)) return false;
-    return !roads.some(s=>Math.max(0,s.x0-e.x1,e.x0-s.x1)**2+Math.max(0,s.z0-e.z1,e.z0-s.z1)**2<=r*r);
+    return !reaches(roads,e,r);
   }
   return {input,all,keep};
 }

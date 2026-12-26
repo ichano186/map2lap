@@ -545,14 +545,17 @@ it, and Cut makes a shorter one.
   ramps. They replace the height marks on the bridge and its ramps. All other marks stay.
 - `terrainField.ts` gives two sets of edges. The whole road (`nearest`) keeps trees and houses away. The road on the ground
   (`road`, `outside`) shapes the terrain and is capped at both ends of a bridge as at the end of a route.
-- `terrain.ts` holds the ground 5.7 m below the deck, rising at 1:2 beside it. Next to a road on the ground it falls no faster than
+- `terrainClearance.ts` holds the ground 5.7 m below the deck, rising at 1:2 beside it. Next to a road on the ground it falls no faster than
   1:1.5, which forms the banks at the ends and leaves the lower road at its level.
 - `vergePlan.ts` gives a bridge a one-metre shoulder, or that of the design, and a parapet. Barrier Off removes the parapet. Strips on
   a bridge are separate meshes with the prefix `bridge_`, so `terrainSampler` never takes a deck for the ground below it.
 - `bridgeDeck.ts` builds the slab, the abutments and a pier about every 30 m. A pier that would stand on a road moves aside or is left
   out. Decks in Space have none. Piers and parapets collide.
 - A tunnel leaves the ground alone in the same way (`off` marks the rows of both). The hill stays as it is, and where it is too low
-  `terrain.ts` fills it up to half a metre over the roof, falling at 1:2 to both sides.
+  `terrainClearance.ts` fills it up to half a metre over the roof, falling at 1:2 to both sides.
+- On measured land, these limits stop at the original landform. Shaping the ground uses the same limits
+  until its vertices, the landform or a nearby structure change. Bridge and tunnel limits are independent.
+  An unchanged tile can keep them even when a new cut elsewhere shifts its vertex indices.
 - `tunnelTube.ts` opens the ground at the portals. A height field has no upright faces, so the tube stands free for about nine metres
   while the ground beside it rises at 1:1.5 to its roof. A tunnel shorter than two such mouths gets no ground on top. It also builds
   the lining, the portal frames and the ceiling lamps. Lining and portals collide. The lamps glow and light the road in the preview.

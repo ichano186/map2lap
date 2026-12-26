@@ -12,7 +12,8 @@ import {clamp} from "./curves";
 import {isEarth,reliefAt,smooth,type TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {bridgeShells} from "./bridgeDeck";
-import {BANK_RUN,COVER,DECK,HEADROOM,ROOF,TUBE} from "./bridges";
+import {ROOF,TUBE} from "./bridges";
+import {clearances} from "./terrainClearance";
 import {mouths,tunnelShells} from "./tunnelTube";
 import {steepness} from "./rockEdge";
 import {carveCliffs,type ShapedLand} from "./terrainCliffs";
@@ -29,7 +30,7 @@ import {coastPaving,forestZones,paving,regionalPaving} from "./streetPaving";
 import {beach,harbour,water} from "./harbour";
 import {layerWeights,normals,type TerrainSkin} from "./terrainSkin";
 import {liftOf,type Sculpted} from "./sculpt/painter";
-import {finePoints,reader,type Relief} from "./sculpt/relief";
+import {finePoints,placeOf,reader,TILE,type Relief} from "./sculpt/relief";
 import {footprint} from "./footprint";
 import {measuredGround} from "./measured/ground";
 import type {HeightMap} from "./measured/map";
@@ -82,11 +83,11 @@ function standing({guide,open,off,bridge,tunnel,clear}:Pick<ReturnType<typeof ro
     if (!mouth) return own;
     return own.filter(edge=>!edge.cap || !mouth.rows.includes(edge.row)).concat(mouth.edges);
   };
-  const alone=(rows:boolean[]|undefined,at:GroundPoint[])=>rows && edgeField(boundary(at,rows.map(on=>!on)).edges);
+  const alone=(rows:boolean[]|undefined,at:GroundPoint[])=>rows && boundary(at,rows.map(on=>!on)).edges;
   // The field of the tunnels tells the height of their roofs. A row at the end of one belongs to the stretch before it.
   const roof=(i:number)=>Math.max(...[i-1,i].map(k=>tunnel?.[k] ? clear[k]+ROOF : 0)) || TUBE;
   const deck=alone(bridge,points),tube=space ? undefined : alone(tunnel,tunnel ? points.map((p,k)=>({...p,h:p.h+roof(k>>1)})) : points);
-  return {over,before,after,floating,mouth,outline,deck,tube};
+  return {over,before,after,floating,mouth,outline,deck:deck && edgeField(deck),tube:tube && edgeField(tube),structures:{deck,tube}};
 }
 
 /** Lay the ways of the pit lane beside the paved road. ground: the outline of everything on the ground. Pure. */
@@ -136,7 +137,8 @@ export function roadside(surface:RoadGuide,width:number,design?:FastDesign,whole
   const lanes=laneSides(surface.pits?.ways ?? [],own,groundField,space),fields=(key:"deck"|"tube")=>[stand[key],...lanes.map(l=>l[key])].flatMap(f=>f ?? []);
   const nearest=lanes.length ? joinedField(own,lanes.map(l=>edgeField(l.edges))) : verges ? own : groundField;
   const [deck,tube]=(["deck","tube"] as const).map((key):Field|undefined=>{ const [first,...rest]=fields(key); return first && joinedField(first,rest); });
-  return {...stand,course,facilities,pit,generated,driving,roadField,groundField,site,space,forest,coast,streets,paint,sockets,verges,points,bay,edges:edges.concat(...lanes.map(l=>l.edges)),nearest,deck,tube,lanes};
+  const structures=[stand,...lanes].map(l=>l.structures);
+  return {...stand,course,facilities,pit,generated,driving,roadField,groundField,site,space,forest,coast,streets,paint,sockets,verges,points,bay,edges:edges.concat(...lanes.map(l=>l.edges)),nearest,deck,tube,lanes,structures};
 }
 export type Roadside=ReturnType<typeof roadside>;
 
@@ -153,7 +155,7 @@ function standArea(looks:RoadGuide["looks"],course:Course|undefined,nearest:(x:n
 /** Triangulate the shared land once for a road footprint and margin. Keep the samples for
  * subsequent hill, scale and slope edits, which only move vertices vertically. sculpt: the land shaped by hand. Pure. */
 export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,sculpt?:Relief,heightMap?:HeightMap,widthEdited=false) {
-  const {course,facilities,generated,driving,roadField,groundField,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube,lanes,pit}=roadside(surface,width,design);
+  const {course,facilities,generated,driving,roadField,groundField,space,forest,coast,streets,paint,sockets,verges,points,bay,floating,over,before,after,mouth,outline,edges,nearest,deck,tube,lanes,pit,structures}=roadside(surface,width,design);
   const {open,guide,bridge,tunnel,clear,off}=driving, end=guide.length-1;
   // The roof of a banked tunnel is higher in the middle than over its lower edge.
   const lean=[{guide,tunnel},...lanes].reduce((h,l)=>l.tunnel ?
@@ -344,10 +346,10 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
   const levelled=[...surface.paint?.filter(a=>!a.drape) ?? [],...standArea(surface.looks,facilities,apart(treeless))],level=levelled.length ? areaField(levelled) : undefined;
   const data=measured ? measuredGround(measured,{coords,edgeHeight,distances,indices,bed},edges,nearest,sculpt,limit) : {
     bounds,coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,bedStart,
-    distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim),grip:undefined,tileEnds:undefined};
+    distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim),grip:undefined,tileEnds:undefined,pieces:undefined};
   const banks=level && data.distances.map((d,i)=>d>0 ? Math.max(0,Math.min(d,level(data.coords[2*i],data.coords[2*i+1]).d)) : d);
   return {width,sculpt,world:design?.world,course,facilities,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,forest,streets,bay,coast,
-    grid,...data,limit,measured:!!measured,originalGate:!design && projectGate(surface.looks)};
+    grid,...data,limit,structures,survey:measured,measured:!!measured,originalGate:!design && projectGate(surface.looks)};
 }
 
 export type TerrainSites=ReturnType<typeof terrainSites>;
@@ -428,7 +430,7 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
   }
   const bay=settings.relief>0 ? sites.bay : undefined;
   const {coords,edgeHeight,base,distances,triangles,rim,bedStart,outerStart,banks}=sites;
-  const positions=new Float32Array(distances.length*3);
+  const positions=new Float32Array(distances.length*3),landform=new Float32Array(distances.length);
   const {height,crest}="enabled" in settings ? generatedHeights(sites.grid!,settings,sites.coast)
     : {height:(x:number,z:number,_d:number,i:number)=>base[i]+reliefAt(x,z,settings),crest:undefined};
   const earth="enabled" in settings && isEarth(settings.form) ? settings.form : undefined;
@@ -448,39 +450,29 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
       h+=(natural-h)*smooth(clamp((bank-2)/reach,0,1));
     }
     positions[3*i]=x;
-    positions[3*i+1]=h;
+    positions[3*i+1]=landform[i]=h;
     positions[3*i+2]=z;
   }
-  const landform=Float32Array.from(distances,(_,i)=>positions[3*i+1]),beside=banks ?? distances,read=reader(sites.sculpt ?? {tiles:{}});
-  if (sites.sculpt) for (let i=0;i<distances.length;i++) if (beside[i]>0) {
-    const [d,w]=read(coords[i*2],coords[i*2+1]);
-    positions[3*i+1]=landform[i]+liftOf(landform[i],beside[i],d,w);
-  }
-  const floor=sites.tube && new Float32Array(distances.length).fill(-Infinity),roof=sites.deck && new Float32Array(distances.length).fill(Infinity);
-  // What the water, the tunnels and the bridges need holds for shaped land as well.
-  if (bay || sites.tube || sites.deck) for (let i=0;i<distances.length;i++) {
-    const x=coords[i*2], z=coords[i*2+1], d=distances[i];
-    if (d>0) {
-      let h=positions[3*i+1];
-      if (bay) h=beach(bay,x,z,h,d);
-      if (sites.tube) {
-        // Cover a tunnel where the hill is too low. The fill falls at 1:2 to both sides and rises no steeper than 1:1.5
-        // from any road on the ground, which also shapes the slope around the portals.
-        const under=sites.tube(x,z);
-        floor![i]=Math.min(under.h+COVER+sites.lean-Math.max(0,under.d)/2,edgeHeight[i]+d/BANK_RUN);
-        if (sites.measured) floor![i]=Math.min(floor![i],landform[i]);
-        h=Math.max(h,floor![i]);
+  const beside=banks ?? distances,read=reader(sites.sculpt ?? {tiles:{}});
+  if (sites.sculpt) {
+    const strokes=Object.keys(sites.sculpt.tiles).map(placeOf);
+    for (const {from,to,bounds} of sites.pieces ?? [{from:0,to:distances.length,bounds:undefined}]) {
+      // The bilinear brush reads the first node up to a metre outside its square.
+      if (bounds && !strokes.some(([x,z])=>bounds.x1>=x-1 && bounds.x0<=x+TILE && bounds.z1>=z-1 && bounds.z0<=z+TILE)) continue;
+      for (let i=from;i<to;i++) if (beside[i]>0) {
+        const [d,w]=read(coords[i*2],coords[i*2+1]);
+        positions[3*i+1]=landform[i]+liftOf(landform[i],beside[i],d,w);
       }
-      if (sites.deck) {
-        // Keep a truck's height free below a bridge and grade it into the surroundings at 1:2. Next to the road on the
-        // ground the bank falls no faster than 1:1.5, which also carries the ends of the bridge.
-        const over=sites.deck(x,z);
-        roof![i]=Math.max(over.h-DECK-HEADROOM+Math.max(0,over.d)/2,edgeHeight[i]-d/BANK_RUN);
-        if (sites.measured) roof![i]=Math.max(roof![i],landform[i]);
-        h=Math.min(h,roof![i]);
-      }
-      positions[3*i+1]=h;
     }
+  }
+  const {floor,roof}=clearances(sites,landform);
+  // What the water, the tunnels and the bridges need holds for shaped land as well.
+  if (bay || floor || roof) for (let i=0;i<distances.length;i++) if (distances[i]>0) {
+    let h=positions[3*i+1];
+    if (bay) h=beach(bay,coords[i*2],coords[i*2+1],h,distances[i]);
+    if (floor) h=Math.max(h,floor[i]);
+    if (roof) h=Math.min(h,roof[i]);
+    positions[3*i+1]=h;
   }
   const top={positions,triangles,distances,rim,bedStart,cliffStart:bedStart,grip:sites.grip,tileEnds:sites.tileEnds};
   // Without a design one rock meets one ground.
