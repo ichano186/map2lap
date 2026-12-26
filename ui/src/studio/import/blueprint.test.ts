@@ -7,6 +7,7 @@ import {readTile} from "../measured/map";
 import {heightTriangles} from "../measured/triangles";
 import {decodeScenery,scenePlacement} from "../objects/sceneryResource";
 import {attachScene} from "../objects/initial";
+import {attachPictures,pictureSet} from "../ground/pictures";
 import {trackScene,type Kit} from "../export/scene";
 import {encode,decode} from "../project";
 import type {TrackSource} from "./files";
@@ -23,8 +24,11 @@ function built():TrackSource {
       active:true,visible:true,shadows:false,transparent:false,renderable:true,layer:0,lodIn:0,lodOut:500};
   }
   const meshes=[mesh("1ROAD_ground_0_0",4,12),mesh("1GRASS_ground_0_0",12,24),mesh("nocol_prop",18,22,1)];
-  const materials=["ground_0_-1","stone"].map(name=>({name,shader:"ksPerPixel",depth:0,props:[],maps:[],alphaTest:false,blend:0}));
-  const source=new Blob([...kn5Pieces({root:"source",meshes,materials,points:[],textures:[]})] as BlobPart[]);
+  const materials=["ground_0_-1","stone"].map((name,i)=>({name,shader:"ksPerPixel",depth:0,props:[],
+    maps:i ? [] : [{name:"txDiffuse",slot:0,texture:"meadow.dds"}],alphaTest:false,blend:0}));
+  const pixels=new Uint8Array(136);
+  pixels.set([68,68,83,32]);
+  const source=new Blob([...kn5Pieces({root:"source",meshes,materials,points:[],textures:[{name:"meadow.dds",data:pixels}]})] as BlobPart[]);
   const roads={tile:[0,0],features:[{id:"1",layer:"roads",spec:{width:8},geometry:[[[0,8],[100,8]]]}]};
   return {name:"test",handedOn:new Set(),files:new Map([
     ["test.kn5",source],["data/map2lap_route.txt",new Blob(["anchor 46 15\n0 8\n100 8\n"])],
@@ -57,6 +61,11 @@ test("the first layout is visible before a complete independent Blueprint replac
   expect(scene.keys).toHaveLength(1);
   expect(scenePlacement(scene,0)).toMatchObject({x:50,z:20,h:35.1875});
   const kit:Kit={models:{},sheets:{}};
+  const ground=saved.resources?.ground;
+  expect(ground).toBeDefined();
+  await attachPictures(kit,ground,async key=>blobs.get(key)!);
+  const image=pictureSet(kit,ground)!.tiles[0]!;
+  expect(kit.sheets[image.texture].size).toBe(136);
   await attachScene(kit,id,async()=>scene);
   await attachScene(kit,id,async()=>{throw new Error("re-read the same scene");});
   const original=()=>trackScene(saved,kit,8).meshes.filter(m=>m.matrices);

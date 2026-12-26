@@ -1,10 +1,13 @@
-import {putResource} from "../files/resources";
-import type {Layout} from "../layout";
+import {putResource,type Resources} from "../files/resources";
+import {trace,type Layout} from "../layout";
+import {courseSurface} from "../courseSurface";
+import {profile} from "../profile";
 import {packScene} from "../objects/sceneryResource";
 import {validate} from "../project";
 import {deckEdges} from "./deckEdges";
 import {readText,type TrackSource} from "./files";
 import {roadFootprint} from "./footprint";
+import {collectPictures} from "./groundPictures";
 import {extendGround} from "./horizon";
 import {readKn5,STRIDE,type Kn5} from "./kn5Read";
 import {routeOf,withRunUp} from "./line";
@@ -57,10 +60,13 @@ export async function toBlueprint(source:TrackSource,{name=source.name,signal,pr
   // Extract the objects with their original mesh numbers, before extending the measured boundary.
   const scenery=collectScenery(source,kn,meshes,signal);
   extendGround(kn,meshes);
-  const heightMap=survey(meshes,materials,mask);
-  const scene=await scenery;
+  const pages:number[]=[],heightMap=survey(meshes,materials,mask,pages);
+  const routePath=trace(road),surface=courseSurface(road,routePath,profile(road,routePath));
+  const [scene,photos]=await Promise.all([scenery,collectPictures(source,kn,meshes,pages,mask,surface,signal)]);
   signal?.throwIfAborted();
-  const resources=scene.keys.length ? {scenery:await store(packScene(scene),signal)} : undefined;
+  const resources:Resources={};
+  if (scene.keys.length) resources.scenery=await store(packScene(scene),signal);
+  if (photos) resources.ground=await store(photos,signal);
   // The gates and buildings already stand at their measured places.
-  return validate({...road,heightMap,resources,looks:{gate:"none",pit:"none"}});
+  return validate({...road,heightMap,resources:Object.keys(resources).length ? resources : undefined,looks:{gate:"none",pit:"none"}});
 }

@@ -45,7 +45,13 @@ export function roadFootprint(roads:readonly RoadSegment[],decks?:Vec[][]) {
     }
     return hit;
   }
-  return {picture:(x:number,z:number)=>at(x,z,PHOTO), wheel:(x:number,z:number)=>at(x,z,WHEEL)};
+  // Only visit blocks in the corridor. A whole city contains millions of untouched blocks per image.
+  const pictureAreas=function*(left:number,top:number,metres:number) {
+    for (let x=left;x<left+metres;x+=size) for (let z=top;z<top+metres;z+=size) {
+      if (grid.get(key(x,z,size))?.some(s=>s.main)) yield {x,z,size};
+    }
+  };
+  return {picture:(x:number,z:number)=>at(x,z,PHOTO),wheel:(x:number,z:number)=>at(x,z,WHEEL),pictureAreas};
 }
 export type Footprint=ReturnType<typeof roadFootprint>;
 

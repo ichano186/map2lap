@@ -72,8 +72,8 @@ export const scanTile=(sheets:Sheet[],square?:Square)=>encodeTile(measureTile(sh
 
 /** One continuous terrain per square, even where the installed track used different
  * materials to tell tyres what they were driving over. No road or pavement decal. Pure. */
-export function survey(meshes:readonly (Sheet & {source:{name:string;material:number}})[],materials:readonly {name:string}[],mask?:Footprint):HeightMap {
-  const tiles:HeightTile[]=[], squares=new Map<string,{sheets:Sheet[];square:Square}>();
+export function survey(meshes:readonly (Sheet & {source:{name:string;material:number}})[],materials:readonly {name:string}[],mask?:Footprint,pages?:number[]):HeightMap {
+  const tiles:HeightTile[]=[], squares=new Map<string,{sheets:Sheet[];square:Square;material:number}>();
   for (const mesh of meshes) {
     const {name,material}=mesh.source;
     const match=GROUND.exec(name);
@@ -85,18 +85,22 @@ export function survey(meshes:readonly (Sheet & {source:{name:string;material:nu
     const sheet:Sheet={vertices:mesh.vertices,indices:mesh.indices,grip:kind==="ROAD" ? 1 : kind==="GRAVEL" ? 2 : 0};
     if (!at || name.startsWith(OUTER_GROUND)) {
       tiles.push(measureTile([sheet]));
+      pages?.push(material);
       continue;
     }
     let entry=squares.get(label);
     if (!entry) {
       // The generator measures terrain in 256 m squares, positive north. Studio's z points south.
       const metres=256;
-      entry={sheets:[],square:{x:Number(at[1])*metres,z:-(Number(at[2])+1)*metres,metres}};
+      entry={sheets:[],material,square:{x:Number(at[1])*metres,z:-(Number(at[2])+1)*metres,metres}};
       squares.set(label,entry);
     }
     entry.sheets.push(sheet);
   }
-  for (const {sheets,square} of squares.values()) tiles.push(measureTile(sheets,square));
+  for (const {sheets,square,material} of squares.values()) {
+    tiles.push(measureTile(sheets,square));
+    pages?.push(material);
+  }
   if (!tiles.length) throw new Error("This track contains no terrain.");
   if (mask) underRoad(tiles,mask);
   return {tiles:tiles.map(encodeTile)};
