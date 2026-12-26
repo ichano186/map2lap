@@ -1,5 +1,6 @@
 /** The model catalogue of tools/studio_scenery.py --export. */
 export interface Catalogue {
+  cutouts?:Record<string,{width:number;height:number;data:string}>;
   models:Record<string,unknown>; sheets:Record<string,string>; shells:Record<string,unknown>; ground:Record<string,unknown>;
   roads:Record<string,unknown>; surfaces:Record<string,unknown>; files:Record<string,string>; version:string; trackVersion:string;
   effects:{assets:Record<string,string>; worlds:Record<string,unknown>};
@@ -42,6 +43,8 @@ export function splitKit(c:Catalogue,worlds:Record<string,Set<string>>,grounds:R
   const models=Object.keys(worlds).filter(world=>Object.values(owner).includes(world))
     .map(world=>pack("world-"+world,{models:pick(c.models,key=>owner[key]===world)}));
   models.push(pack("shared",{models:pick(c.models,key=>!owner[key])}));
+  // Share the leaf silhouettes across worlds without replacing their model and picture files.
+  if (c.cutouts) models.push(pack("cutouts",{cutouts:c.cutouts}));
   const {assets,worlds:scripts}=c.effects, text=(key:string)=>isText(assets[key]);
   models.push(pack("parts",{shells:c.shells,ground:c.ground,roads:c.roads,surfaces:c.surfaces,effects:{assets:pick(assets,key=>!text(key))}}));
   const sheets=Object.fromEntries(Object.entries(c.sheets).map(([name,base64])=>[name,store("picture",new Uint8Array(Buffer.from(base64,"base64")),"webp")]));

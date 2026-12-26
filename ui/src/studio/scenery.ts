@@ -1,5 +1,6 @@
 import {BLOCK} from "./sculpt/finer";
 import {placementRandom} from "./scenerySites";
+import {guardPlants} from "./objects/canopy";
 import {populate} from "./placement";
 import {moorings,radius} from "./harbour";
 import {offshore} from "./coast";
@@ -463,7 +464,7 @@ export function assembly(base:Placement,bank:ModelSizes,parts:string[]) {
 
 /** Scatter the original population first, then fill free plots with an independent sequence.
  * The two passes share all reservations, including objects hidden by a switch or a slider. Pure. */
-function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,capacity:number,room:number,base:number,upper:number) {
+function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,capacity:number,room:number,base:number,upper:number,cutouts?:Kit["cutouts"]) {
   const {world}=design,items:Placement[]=[],ranks:number[]=[];
   if (!capacity || !upper && !design.roadside) return {items,ranks};
   const groups=modelLayers(world);
@@ -553,6 +554,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     if (bay) moorings(group,bay,floor);
     populate(group,sea);
   }
+  guardPlants(items,sites,bank,cutouts);
   return {items,ranks};
 }
 
@@ -563,7 +565,7 @@ export const placedDesign=(sites:TerrainSites,design?:FastDesign)=>design ?? (si
 
 /** Cache one set of plots for the current ground. Dragging a slider only filters
  * the list once the extra plots above the original density have been planned. */
-export function sceneryPreview(sites:TerrainSites,mesh:Ground,bank:ModelSizes) {
+export function sceneryPreview(sites:TerrainSites,mesh:Ground,bank:ModelSizes,cutouts?:Kit["cutouts"]) {
   let cached:({key:string;upper:number} & ReturnType<typeof plots>)|undefined;
   return (design:FastDesign,capacity=Infinity)=>{
     const {world,seed,roadside,density,layerDensity,hidden,edges}=design,base=densityBase(design);
@@ -576,7 +578,7 @@ export function sceneryPreview(sites:TerrainSites,mesh:Ground,bank:ModelSizes) {
     const key=JSON.stringify([world,seed,roadside,capacity,room,base,edges?.barrier]);
     if (cached?.key!==key || cached.upper<upper) {
       cached=undefined;
-      cached={key,upper,...plots(sites,mesh,bank,design,capacity,room,base,upper)};
+      cached={key,upper,...plots(sites,mesh,bank,design,capacity,room,base,upper,cutouts)};
     }
     const {items,ranks}=cached;
     if (!hidden && !layerDensity && density===cached.upper) return items;
@@ -585,6 +587,6 @@ export function sceneryPreview(sites:TerrainSites,mesh:Ground,bank:ModelSizes) {
 }
 
 /** Use the same reservations and selection for a one-off export as in the preview. Pure. */
-export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:ModelSizes,capacity=Infinity) {
-  return sceneryPreview(sites,mesh,bank)(design,capacity);
+export function scenery(sites:TerrainSites,mesh:Ground,design:FastDesign,bank:ModelSizes,capacity=Infinity,cutouts?:Kit["cutouts"]) {
+  return sceneryPreview(sites,mesh,bank,cutouts)(design,capacity);
 }

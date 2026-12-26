@@ -577,3 +577,23 @@ test("an entered barrier decides about the guard rails of its section, and enter
     expect(items.filter(p=>!p.guard && p.x>300 && p.x<320 && Math.abs(p.z)<rim-1)).toHaveLength(0);
   }
 });
+
+test("a low crown is hidden after Fast Design places every tree, with stable site numbers for undo and export",()=>{
+  const {sites,mesh}=build(route,flat);
+  const original=scenery(sites,mesh,alpine,bank);
+  const i=original.findIndex(p=>p.layer==="vegetation" && p.x>10 && p.x<240);
+  expect(i).toBeGreaterThan(-1);
+  const {key,z,h,yaw,scale}=original[i];
+  // One branch tip just above the middle of the road, rotated with this tree.
+  const branch=(height:number)=>{
+    const x=Math.sin(yaw)*z/scale,y=(height-h)/scale,w=-Math.cos(yaw)*z/scale;
+    const ready=[{position:Float32Array.of(x,y,w,x+.2,y,w,x,y+.2,w),uv:new Float32Array(6),
+      normal:new Float32Array(9),indices:Uint32Array.of(0,1,2),material:{name:"Branch"}}];
+    return {...bank,[key]:{...bank[key],size:[120,20,120] as [number,number,number],ready}};
+  };
+  const low=scenery(sites,mesh,alpine,branch(1));
+  expect(low[i]?.hidden).toBe(true);
+  expect(low.map(p=>({...p,hidden:undefined}))).toEqual(original.map(p=>({...p,hidden:undefined})));
+  expect(scenery(sites,mesh,alpine,branch(8))[i]).toEqual(original[i]);
+  expect(scenery(sites,mesh,alpine,bank)).toEqual(original);
+});

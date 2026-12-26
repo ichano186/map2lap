@@ -1,6 +1,6 @@
 """Bake previews and indexed export meshes from the same song models for Track Studio."""
 import argparse
-from base64 import b64encode
+from base64 import b64decode, b64encode
 from functools import lru_cache
 import hashlib
 import io
@@ -563,6 +563,19 @@ def _job(kind, part):
     return make[kind](), sheets, _opened, _code()
 
 
+def _cutouts(models, sheets):
+    """One opaque bit per texel of a shared leaf card, in the same row order as the packed image. Pure."""
+    names = {p["texture"] for model in models.values() for p in model["parts"] if p.get("texture") and p.get("cutout")}
+    masks = {}
+    for name in sorted(names):
+        with Image.open(io.BytesIO(b64decode(sheets[name]))) as image:
+            # The KN5 and GLB alpha reference is 0.4. A transparent corner must leave the road clear.
+            alpha = np.asarray(image.convert("RGBA"))[:, :, 3]
+            bits = np.packbits(alpha >= 102, bitorder="little")
+            masks[name] = dict(width=image.width, height=image.height, data=b64encode(zlib.compress(bits)).decode("ascii"))
+    return masks
+
+
 def bake(keys):
     """The whole export, on as many cores as the free memory allows. The parts are put together in a fixed order, so the number of processes
     changes nothing. Returns it with the files and modules that the workers used."""
@@ -586,6 +599,7 @@ def bake(keys):
     ground = {world: tile for _, value in part("ground") for world, tile in value.items()}
     result = dict(models={key: model for _, value in part("models") for key, model in value.items()}, sheets=sheets,
                   shells=part("shells")[0][1], ground=ground, roads=_by_world(dict(part("road"))), surfaces=surface_kit(sheets, True, ground))
+    result["cutouts"] = _cutouts(result["models"], sheets)
     return result, opened, code
 
 

@@ -80,3 +80,12 @@ test("a model that no world uses stops the build",()=>{
   c.models.lost={parts:[]};
   expect(()=>split(c)).toThrow("lost");
 });
+
+test("leaf masks add one small file and leave every model and picture byte-identical",async ()=>{
+  const before=split(), cutouts={pine:{width:2,height:1,data:"packed"}};
+  const after=split({...catalogue(),cutouts});
+  expect(names(after).filter(name=>names(before).includes(name))).toEqual(names(before));
+  expect(after.files.size).toBe(before.files.size+1);
+  expect((await read(after)).cutouts).toEqual(cutouts);
+  expect((await read(before)).cutouts).toBeUndefined();
+});

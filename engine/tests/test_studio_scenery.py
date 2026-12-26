@@ -17,6 +17,23 @@ import studio_scenery
 
 
 class StudioScenery(unittest.TestCase):
+    def test_cutouts_keep_one_opacity_bit_per_original_texel(self):
+        from base64 import b64encode
+        # The alpha reference in KN5 and GLB is 0.4. Padding at the end of one row
+        # must not shift texels in the next. Two plants sharing a picture share the mask.
+        rgba = np.zeros((2, 5, 4), dtype=np.uint8)
+        rgba[:, :, 3] = [[0, 101, 102, 103, 255], [255, 0, 255, 0, 0]]
+        pic = io.BytesIO()
+        Image.fromarray(rgba).save(pic, format="PNG")
+        leaf = dict(texture="leaf", cutout=True)
+        models = {"fir": dict(parts=[leaf]), "ash": dict(parts=[leaf, dict(texture="bark")])}
+        masks = studio_scenery._cutouts(models, dict(leaf=b64encode(pic.getvalue())))
+        self.assertEqual(list(masks), ["leaf"])
+        mask = masks["leaf"]
+        self.assertEqual((mask["width"], mask["height"]), (5, 2))
+        bits = np.frombuffer(zlib.decompress(b64decode(mask["data"])), "u1")
+        np.testing.assert_array_equal(np.unpackbits(bits, bitorder="little")[:10], [0, 0, 1, 1, 1, 1, 0, 1, 0, 0])
+
     def test_night_pass_is_local_to_the_same_house_as_the_daytime_mesh(self):
         import json
         from app import studiodesign

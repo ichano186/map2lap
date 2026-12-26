@@ -307,7 +307,7 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
     }
     if (mesh.sculpted) mesh.sculpted=local ? {...mesh.sculpted,bounds:previous!.mesh.sculpted!.bounds}
       : prepareBrush(mesh.sculpted,mesh.positions,mesh.triangles);
-    cached={mesh,asphalt,key,change:design ? undefined : heightChange(sites!,mesh),preview:sceneryPreview(sites!,mesh,bank)};
+    cached={mesh,asphalt,key,change:design ? undefined : heightChange(sites!,mesh),preview:sceneryPreview(sites!,mesh,bank,kit.cutouts)};
   }
   const {mesh,change,asphalt}=cached;
   // Planning the scenery and reading the pictures takes as long again as the land itself.

@@ -5,7 +5,7 @@ import {DECK,HEADROOM,type RoadChange} from "./clearance";
 
 /** The same vertical interval as the point test in clearance.ts, sloped with the asphalt.
  * Express the three sides, underside and ceiling in the individual model's frame. Pure. */
-function volume(face:GroundPoint[],p:GroundPoint,m:number[]) {
+export function volume(face:GroundPoint[],p:GroundPoint,m:number[],top=HEADROOM,depth=DECK) {
   const [a,b,c]=face;
   const dx=b.x-a.x,dz=b.z-a.z,ex=c.x-a.x,ez=c.z-a.z,det=dx*ez-dz*ex;
   if (!det) return [];
@@ -20,7 +20,7 @@ function volume(face:GroundPoint[],p:GroundPoint,m:number[]) {
   });
   const x=((b.h-a.h)*ez-(c.h-a.h)*dz)/det,z=(dx*(c.h-a.h)-ex*(b.h-a.h))/det;
   const h=a.h-x*a.x-z*a.z;
-  return [...sides,plane(-x,1,-z,h+HEADROOM),plane(x,-1,z,DECK-h)];
+  return [...sides,plane(-x,1,-z,h+top),plane(x,-1,z,depth-h)];
 }
 
 /** Cut one convex polygon into its part in a road prism and disjoint pieces outside. Pure. */

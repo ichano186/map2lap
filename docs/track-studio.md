@@ -798,6 +798,12 @@ from the road edges, including any pit apron, without changing the layout, eleva
   assembly. Reducing one group leaves the other positions and quotas intact. The available ground and memory
   bound the number of additions. The terrain worker caches the current plots for repeated slider edits.
   AC and Blender regenerate the same selection from the saved recipe.
+- `objects/canopy.ts` checks the final Fast Design vegetation against the driving space of each
+  road and pit lane. It clips nearby plant triangles between the banked asphalt and the truck clearance
+  or tunnel ceiling. One shared `cutouts-*.bin` pack holds a bit per texel at the exported alpha threshold.
+  Transparent corners leave room for traffic. A low branch can reach a bridge from below, while a forest
+  on the hill above a tunnel stays visible. The final check hides the whole plant at its reserved site
+  so that other placements and saved clearing numbers stay put. Survey and hand placements keep their own poses.
 - The UI build runs `tools/studio_scenery.py --export` once and keeps the result in `cache/studio-scenery` with a hash of every file that
   it read. It exports again only after one of them changed, on as many cores as the free memory allows (`bake`). The parts are put
   together in a fixed order, so the number of processes does not change the result. The preview and export workers share a compressed

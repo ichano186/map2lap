@@ -96,6 +96,13 @@ class MaterialUpdatesTest(unittest.TestCase):
             (studio / "picture-7g.webp").write_bytes(b"picture")
             self.assertEqual(["assets/studio/index-5e.json", "assets/studio/parts-4d.bin", "assets/studio/picture-7g.webp", "assets/studio/shared-3c.bin",
                               "assets/studio/world-alpine-1a.bin", "assets/studio/world-space-2b.bin"], [rel for _path, rel in make_release.studio_packs()])
+            # Newer pages share leaf coverage across worlds. An old kit can still have no masks.
+            page = page.replace('"parts-4d.bin"', '"parts-4d.bin","cutouts-9h.bin"')
+            (web / "chunk-a.js").write_text(page, encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "cutouts-9h.bin"):
+                make_release.studio_packs()
+            (studio / "cutouts-9h.bin").write_bytes(b"mask")
+            self.assertIn("assets/studio/cutouts-9h.bin", [rel for _path, rel in make_release.studio_packs()])
             (web / "chunk-a.js").write_text(page.replace('index:"index-5e.json",', ""), encoding="utf-8")
             with self.assertRaisesRegex(SystemExit, "index"):
                 make_release.studio_packs()

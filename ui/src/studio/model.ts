@@ -15,6 +15,8 @@ export interface Kit {
     conform?:{radius:number;road?:Float32Array; anchors:{x:number;h:number;z:number;yaw:number;scale:number}[]};
     ready?:Part[];hulls?:Hulls;guest?:{name:string;solid:boolean;building:boolean;missing:boolean;vehicle?:boolean;vegetation?:boolean}}>;
   sheets:Record<string,Blob>;
+  /** One bit per texel of a shared leaf card, in UV row order. */
+  cutouts?:Record<string,{width:number;height:number;data:string}>;
   /** What the texture brush painted with, by its id in the Library. */
   paints?:Record<string,GroundScan>;
   ground?:GroundKit;

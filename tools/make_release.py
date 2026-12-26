@@ -185,7 +185,7 @@ def studio_names():
     """The names of Track Studio's files that the built page asks for: [name below assets/studio], without the pictures, which the index
     names. The page's scripts hold them as {models:[...],index:"...",texts:"..."} (ui/tools/studioPacks.ts)."""
     names = {name for script in Path(HERE, "src", "web").glob("*.js")
-             for name in re.findall(r"""["'`]((?:world-[a-z0-9_]+|shared|parts|index)-[a-z0-9]+\.(?:bin|json))["'`]""", script.read_text(encoding="utf-8"))}
+             for name in re.findall(r"""["'`]((?:world-[a-z0-9_]+|shared|parts|cutouts|index)-[a-z0-9]+\.(?:bin|json))["'`]""", script.read_text(encoding="utf-8"))}
     lacking = [kind for kind in ("shared", "parts", "index") if not any(n.startswith(kind+"-") for n in names)]
     if lacking:
         raise SystemExit(f"The built page names no Track Studio files ({', '.join(lacking)}): run bun run build in ui/ first")

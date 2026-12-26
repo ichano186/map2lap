@@ -86,7 +86,7 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,res
   if (lost.length) throw new Error("The library no longer has "+lost.join(", ")+". Import it again or delete its objects before exporting.");
   const skin=design && kit.ground?.[design.world], tile=design && kit.roads?.[design.world];
   const own=placedDesign(sites,design), wall=sites.facilities?.kit?.wall;
-  const planned=initialScenery(kit,resources?.scenery,design,own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [],change,sites);
+  const planned=initialScenery(kit,resources?.scenery,design,own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile),kit.cutouts) : [],change,sites);
   const kept=clearOf(planned,sitesOf(planned),{objects,...gone},kit.models);
   const items=objects ? kept.concat(placeObjects(objects,sites,land,kit.models,change).items) : kept;
   kit=fittedKit(kit,items);
