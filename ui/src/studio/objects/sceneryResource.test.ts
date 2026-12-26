@@ -60,3 +60,8 @@ test("corrupt project packs cannot point outside the model bank or into a librar
   broken.parts![0].indices[1]=7;
   await expect(load(broken)()).rejects.toThrow();
 });
+
+test("the order in which the image reads finish cannot change the resource ID",async()=>{
+  const models=[model()], a={models,...places,sheets}, b={...a,sheets:{glass:sheets.glass,wall:sheets.wall}};
+  expect(await packScene(a).arrayBuffer()).toEqual(await packScene(b).arrayBuffer());
+});

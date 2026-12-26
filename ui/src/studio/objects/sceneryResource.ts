@@ -48,8 +48,8 @@ export function packScene({models,sheets,keys,poses}:Instances & {models:SceneMo
   };
   const items=models.map(({parts,hulls,...meta}):Item=>({...meta,parts:parts?.map(write),wall:hulls?.wall?.map(write),kerb:hulls?.kerb?.map(write),gravel:hulls?.gravel?.map(write)}));
   flush();
-  const table:Table={format:"scenery",version:1,items,sheets:Object.keys(sheets),paints:[...paints.keys()]};
-  return packResource(table,[new Blob([keys as Uint32Array<ArrayBuffer>,poses as Float32Array<ArrayBuffer>]),...Object.values(sheets),...blocks]);
+  const table:Table={format:"scenery",version:1,items,sheets:Object.keys(sheets).sort(),paints:[...paints.keys()]};
+  return packResource(table,[new Blob([keys as Uint32Array<ArrayBuffer>,poses as Float32Array<ArrayBuffer>]),...table.sheets.map(name=>sheets[name]),...blocks]);
 }
 
 /** A straight box around the local mesh including its foot below ground. Pure. */
