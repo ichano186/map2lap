@@ -527,6 +527,7 @@ export function tidy(plan: Layout): Layout {
 export function setClosed(plan: Layout, closed: boolean): Layout {
   const {nodes} = plan, [first] = nodes, last = nodes.at(-1);
   if (closed === plan.closed || !last) return {...plan, closed};
+  if (plan.grid?.places) plan={...plan,grid:{...plan.grid,places:undefined}};
   if (!closed) {
     if (last.curve.kind !== "band" || last.gap) return tidy({...plan, closed});
     const {x, y, width, bank} = first, id = plan.nextId, end: Knot = {id, x, y, ...width !== undefined && {width}, ...bank !== undefined && {bank}, curve: {kind: "auto"}};
@@ -543,9 +544,9 @@ export const closable = (plan: Layout) => !plan.closed && isLap({...plan, closed
 
 /** Rotate the lap ordering, leaving all section IDs in place. Pure. */
 export function setStart(plan: Layout, i: number) {
-  if (!isLap(plan) || !i) return plan;
+  if (!isLap(plan) || !i && !plan.grid?.places) return plan;
   const datum = plan.levels.length ? plan.datum ?? plan.nodes[0].id : undefined;
-  return {...plan,datum,nodes:[...plan.nodes.slice(i), ...plan.nodes.slice(0, i)], ...plan.grid && {grid: {...plan.grid, line: plan.nodes[i].id}}};
+  return {...plan,datum,nodes:[...plan.nodes.slice(i), ...plan.nodes.slice(0, i)], ...plan.grid && {grid: {...plan.grid, line: plan.nodes[i].id, places:undefined}}};
 }
 
 /** The same curve driven the other way. Pure. */
@@ -591,5 +592,5 @@ export function reverse(plan: Layout): Layout {
   const boxes: Layout["pit"] = pit && pit !== "none" ? {...pit, side: pit.side === "left" ? "right" : "left",
     ...pit.place && {place: turn(pit.place)}, entry: access(pit.exit), exit: access(pit.entry)} : pit;
   // The line of a route now lies at the other end.
-  return {...plan, nodes, levels, ...strokes && {strokes}, ...boxes && {pit: boxes}, ...plan.grid && !isLap(plan) && {grid: {...plan.grid, line: undefined, laid: undefined}}};
+  return {...plan, nodes, levels, ...strokes && {strokes}, ...boxes && {pit: boxes}, ...plan.grid && (!isLap(plan) || plan.grid.places) && {grid: {...plan.grid, line: undefined, laid: undefined, places:undefined}}};
 }

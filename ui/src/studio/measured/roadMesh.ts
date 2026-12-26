@@ -1,5 +1,5 @@
 import {splitAt} from "../layout";
-import type {Ribbon} from "../road";
+import type {Ribbon,RoadGuide} from "../road";
 import type {RoadFacets} from "./road";
 import {roadPoint} from "./roadFrame";
 import {markedRoad} from "./roadMarks";
@@ -184,7 +184,8 @@ export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,a
     ends[section]=vertex;
   }
   for (let i=1;i<ends.length;i++) if (!ends[i]) ends[i]=ends[i-1];
-  return {position,normal:normals(position,indices),uv,indices,grip,ends,stations,metres,lanes,widths,laneWidths,picture};
+  const prints=(surface as RoadGuide).grid?.places?.prints?.map(p=>({...p,normal:normals(p.position,p.indices)}));
+  return {position,normal:normals(position,indices),uv,indices,grip,ends,stations,metres,lanes,widths,laneWidths,picture,prints};
 }
 
 export type RoadFaces=NonNullable<ReturnType<typeof roadFaces>>;

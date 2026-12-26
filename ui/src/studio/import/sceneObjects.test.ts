@@ -23,6 +23,7 @@ async function sourceOf() {
     {name:"nocol_rail_wood_0_2",parts:[face("wood",8)]},
     {name:"nocol_guardrail_0_3",parts:[face("steel",9)]},
     {name:"nocol_lamp",parts:[face("lamp",10)]},
+    {name:"nocol_gate_band_start",parts:[face("checker",11)]},
   ] as never,new Map([["tile",Uint8Array.of(68,68,83,32)],["asphalt",Uint8Array.of(99,98,97)]]))]);
   const kn=await readKn5(blob);
   kn.materials[0].name="fac_03_1";
@@ -40,6 +41,7 @@ test("all built objects become reusable project models with related parts, expli
   const scene=await collectScenery(source,kn,mesh);
   expect(scene.keys.length).toBe(8);
   expect(scene.models.filter(m=>m.role).map(m=>m.role).sort()).toEqual(["gate","guard","rail","walk","water"]);
+  expect(scene.models.find(m=>m.role==="gate")?.parts).toHaveLength(1);
   expect(scene.models.find(m=>m.role==="walk")?.hulls?.kerb).toHaveLength(1);
   expect(Object.keys(scene.sheets)).toHaveLength(2);
   const bytes=packScene(scene);

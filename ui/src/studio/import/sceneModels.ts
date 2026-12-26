@@ -38,6 +38,8 @@ function listed({kinds,sorts,at,parents,faces}:ObjectList,fittings?:Map<number,M
 /** Meshes without a picking entry. The start arch, its banner, feet and stripe move together.
  * Walk and rail surfaces share a tile with their hidden physical counterparts. */
 function standalone(name:string) {
+  // The paint is part of the grid and follows the road independently of the gantry.
+  if (name.startsWith("nocol_gate_band_")) return;
   const gate=/^(?:nocol|\d*WALL)_gate_[a-z]+_(start|finish|circuit)/.exec(name);
   if (gate) return {role:"gate",kind:gate[1]+" gate",group:gate[1]};
   const tile=/_(-?\d+)_(-?\d+)(?:_\d+)?$/.exec(name);

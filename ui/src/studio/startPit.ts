@@ -10,10 +10,11 @@ import type {Side} from "./edges";
 import {add, crossSection, isLap, movePoint, remove, reverseWay, setClosed, setStart, split, STRUCTURES, trace, type Deck, type Layout, type Structure, type TrackShape} from "./layout";
 import {profile, type Elevation} from "./profile";
 import {CLEAR, type GridGuide} from "./road";
+import {placeGrid,spotBox,validPlaces,type GridPlaces} from "./grid";
 
 /** Starting places: how many, metres from one row to the next, how many side by side, and on a route the point with the start line. A lap has
  * its line at its first point. laid: the route begins with a start area, which is as long as the grid and the boxes need and ends its grid at the line. */
-export interface Grid {slots: number; gap: number; columns?: number; line?: number; laid?: true}
+export interface Grid {slots: number; gap: number; columns?: number; line?: number; laid?: true; places?: GridPlaces}
 /** Where the pit lane leaves or joins the road. Without a place on the road its end is loose, at `at` or straight ahead of the boxes.
  * via: points of the way between the road and the boxes, in driving direction. curves and structures: of the pieces between them, automatic
  * and on the ground without. decks: what is set of their bridges and tunnels. */
@@ -32,7 +33,7 @@ export const columnsOf = ({columns = 2}: Grid) => columns;
 /** Metres from one place to the next. The places of a row are set back evenly, so each car sees past the one beside it. Pure. */
 const stepOf = (grid: Grid) => grid.gap/columnsOf(grid);
 /** Length of a grid from the line to behind the last car. Pure. */
-const lengthOf = (grid: Grid) => (grid.slots-1)*stepOf(grid)+2*BEHIND;
+const lengthOf = (grid: Grid) => grid.places ? Math.max(...grid.places.cars.map(c=>c.back))+BEHIND : (grid.slots-1)*stepOf(grid)+2*BEHIND;
 /** The first car stands this far behind the line, as in the export. */
 const BEHIND = 4;
 /** The middle of the cars in their boxes in metres from the edge of the road. The Song pit has its line between them and the lane at 9.75 m. */
@@ -85,6 +86,7 @@ function roomOf(plan: Layout, road: Route) {
 
 /** Distance of the start line from the first point. A route keeps the room for its grid behind the line. Pure. */
 export function lineAt(plan: Layout, road: Route) {
+  if (plan.grid?.places) return Math.min(road.length,plan.grid.places.start.at);
   if (isLap(plan)) return 0;
   const grid = gridOf(plan, road), {line} = grid, at = line === undefined ? null : stationOf(plan, road, {node: line, t: 0});
   return Math.min(road.length, grid.laid ? roomOf(plan, road) : Math.max(at ?? 0, lengthOf(grid)));
@@ -100,7 +102,7 @@ export function boxesOf(plan: Layout, road: Route, pit: PitLane) {
 
 type Frame = ReturnType<ReturnType<typeof framesOf>>;
 /** The road at any distance: a lap goes round, and a route runs straight on beyond both ends. Pure. */
-function framesOf(plan: TrackShape, road: Route, elevation?: Elevation) {
+export function framesOf(plan: TrackShape, road: Route, elevation?: Elevation) {
   const lap = isLap(plan), {length} = road;
   return (wanted: number) => {
     const s = lap ? (wanted%length+length)%length : clamp(wanted, 0, length), {i, t, position} = sectionAt(road, s);
@@ -151,7 +153,9 @@ export function startShape(plan: Layout, road: Route, elevation: Elevation): Sta
   const frame = framesOf(plan, road, elevation), lap = isLap(plan), grid = gridOf(plan, road), {slots} = grid, line = lineAt(plan, road);
   const front = frame(line), problems: StartProblem[] = [];
   const report = (kind: StartProblem["kind"], {i, t}: {i: number; t: number}, text: string) => problems.push({kind, section: i, t, text});
+  const arranged=grid.places && placeGrid(grid.places,line,road.length,frame);
   const places = Array.from({length: slots}, (_, k) => {
+    if (arranged) return spotBox(arranged.cars[k],frame,2,4.6);
     const f = frame(line-BEHIND-k*stepOf(grid)), wanted = columnsOf(grid);
     // A narrow road takes a grid that nobody has set in single file.
     const columns = plan.grid || 2*f.half >= wanted*ABREAST ? wanted : 1, out = ((k%columns+.5)/columns-.5)*2*f.half;
@@ -164,7 +168,7 @@ export function startShape(plan: Layout, road: Route, elevation: Elevation): Sta
     if (2*Math.min(front.half, last.half) < columnsOf(grid)*ABREAST) report("grid", front, `The road is too narrow for ${columnsOf(grid)} columns.`);
   }
   const own = pitOf(plan), pit = own ? pitShape(plan, own, road, frame, report) : null;
-  return {line, across: [front.at(-front.half), front.at(front.half)], slots: places, pit, problems, grid: {slots, first: BEHIND, step: stepOf(grid), columns: columnsOf(grid)}, ground: pit?.ground ?? null, stations: pit?.stations ?? []};
+  return {line, across: [front.at(-front.half), front.at(front.half)], slots: places, pit, problems, grid: {slots, first: BEHIND, step: stepOf(grid), columns: columnsOf(grid), ...arranged && {places:arranged}}, ground: pit?.ground ?? null, stations: pit?.stations ?? []};
 }
 
 function pitShape(plan: Layout, pit: PitLane, road: Route, frame: (s: number) => Frame, report: (kind: StartProblem["kind"], at: {i: number; t: number}, text: string) => void): PitShape | null {
@@ -395,6 +399,9 @@ export function layStart(plan: Layout, p: Vec): Layout | null {
 /** Change the grid or the pits of a layout and give them the road they need. A start area grows and shrinks with them: its line and the road that
  * was drawn on from it stay. Pure. */
 export function fitStart(before: Layout, after: Layout): Layout {
+  const {grid}=after;
+  if (grid?.places && (grid.slots!==before.grid?.slots || grid.gap!==before.grid.gap || columnsOf(grid)!==columnsOf(before.grid)))
+    after={...after,grid:{...grid,places:undefined}};
   const plan = after.closed ? growLap(before, after) : growRoute(before, after);
   return (["entry", "exit"] as const).reduce((value, name) => followBoxes(before, value, name), plan);
 }
@@ -498,7 +505,7 @@ export function setLine(plan: Layout, i: number, t: number): Layout | null {
   const road = trace(plan), divided = cut(plan, i, t, road), base = divided ?? plan;
   // Beside a point no stub is cut off. The line goes to the point then.
   const index = divided ? i+1 : t < .5 ? i : (i+1)%plan.nodes.length, {id} = base.nodes[index];
-  const next: Layout = {...setStart(base, index), grid: {...gridOf(plan, road), line: id, laid: undefined}};
+  const next: Layout = {...setStart(base, index), grid: {...gridOf(plan, road), line: id, laid: undefined,places:undefined}};
   return {...next, pit: next.pit ?? newPit("right")};
 }
 
@@ -636,7 +643,8 @@ export function reanchorPit(before: Layout, after: Layout): Layout {
 const within = (v: number, [low, high]: readonly [number, number]) => Number.isFinite(v) && v >= low && v <= high;
 /** Pure. */
 export const validGrid = (grid: Grid, ids: Set<number>) =>
-  !!grid && Number.isInteger(grid.slots) && within(grid.slots, SLOTS) && within(grid.gap, GAP) && (grid.columns === undefined || Number.isInteger(grid.columns) && within(grid.columns, COLUMNS)) && (grid.line === undefined || ids.has(grid.line)) && (grid.laid === undefined || grid.laid === true);
+  !!grid && Number.isInteger(grid.slots) && within(grid.slots, SLOTS) && within(grid.gap, GAP) && (grid.columns === undefined || Number.isInteger(grid.columns) && within(grid.columns, COLUMNS)) && (grid.line === undefined || ids.has(grid.line)) && (grid.laid === undefined || grid.laid === true) &&
+  (grid.places===undefined || validPlaces(grid.places,grid.slots));
 /** Pure. */
 export function validPit(pit: Layout["pit"], ids: Set<number>, shape: (curve: Curve) => boolean) {
   if (pit === "none") return true;

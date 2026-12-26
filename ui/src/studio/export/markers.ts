@@ -3,6 +3,7 @@ import {BOX} from "../startPit";
 import {STRIPS} from "../pavement";
 import type {PitWay} from "../pitWays";
 import type {RoadGuide,Row} from "../road";
+import type {GridSpot,PlacedGrid} from "../grid";
 import type {Scene} from "./scene";
 
 export interface Marker {name:string; matrix:number[]}
@@ -52,11 +53,16 @@ export function frame({position:p,stations:s}:Scene["deck"],metres:number) {
 /** The lane solver follows the saved route polyline through staggered starts. Even the
  * sideways component of a normal lift on a bank can put a guide outside its 2 cm tolerance. */
 function centreGuide(guide:Marker,rows:Row[],s:number) {
-  const j=rows.findIndex(row=>row.s>=s), a=rows[j-1], b=rows[j];
-  const t=(s-a.s)/(b.s-a.s);
+  const j=Math.max(1,rows.findIndex(row=>row.s>=s)), a=rows[j-1], b=rows[j];
+  const t=(s-a.s)/(b.s-a.s || 1);
   guide.matrix[12]=a.x+(b.x-a.x)*t;
   guide.matrix[14]=a.y+(b.y-a.y)*t;
   return guide;
+}
+
+/** Individually placed cars and gates stand level and face along their saved heading. Pure. */
+function placed(name:string,{x,y,h,direction:d}:GridSpot):Marker {
+  return {name,matrix:[d.y,0,-d.x,0,0,1,0,0,d.x,0,d.y,0,x,h,y,1]};
 }
 
 /** A timing gate catches every car on its line, so it does not reach out to a pit lane that runs further away than this in metres. */
@@ -84,18 +90,21 @@ export function markers({deck,closed,surface,course}:Scene) {
   const length=deck.stations.at(-1)!;
   if (length<16) throw new Error("Assetto Corsa needs at least 16 m for a car and two timing gates.");
   const {grid:own,line,pits}=surface as RoadGuide;
-  const start=closed ? length : own && line ? line.start : gridSlots(length,closed)*8, finish=closed ? length : length-4;
+  const places=own?.places;
+  const start=places?.start.s ?? (closed ? length : own && line ? line.start : gridSlots(length,closed)*8);
+  const finish=places?.finish?.s ?? (closed ? start : length-4);
   // A grid that is longer than its road, which the plan reports, gets only the places with road under them.
-  const slots=own ? Math.max(1,Math.min(own.slots,Math.floor((start-2*own.first)/own.step+1e-6)+1)) : gridSlots(length,closed);
+  const slots=places?.cars.length ?? (own ? Math.max(1,Math.min(own.slots,Math.floor((start-2*own.first)/own.step+1e-6)+1)) : gridSlots(length,closed));
   const rows=surface.parts.flatMap(({rows},i)=>i ? rows.slice(1) : rows);
   const nodes:Marker[]=[], grid:{s:number;offset:number;width:number}[]=[];
   for (let i=0;i<slots;i++) {
-    const s=own ? start-own.first-i*own.step : start-4-i*8;
+    const car=places?.cars[i],s=car?.s ?? (own ? start-own.first-i*own.step : start-4-i*8);
     const {node,width}=frame(deck,s);
     // Without a pit lane each pit shares its corresponding grid slot, as on a mapped route.
-    const offset=own ? (i%own.columns+.5)/own.columns-.5 : width>=5.2 ? (i%2 ? 1 : -1)*(width+2.6)/(6*width) : 0;
+    const offset=car?.offset ?? (own ? (i%own.columns+.5)/own.columns-.5 : width>=5.2 ? (i%2 ? 1 : -1)*(width+2.6)/(6*width) : 0);
     grid.push({s,offset,width});
-    const pit=node("AC_PIT_"+i,offset);
+    const spot=(name:string)=>car ? placed(name+i,car) : node(name+i,offset);
+    const pit=spot("AC_PIT_");
     const yard=pits ? pits.yard : course?.pit;
     if (yard && (!pits || pits.open) && i<yard.slots) {
       // The stop is 12 m from the race edge, centred on the Song pit paving. The first car stands next to the way out.
@@ -103,14 +112,19 @@ export function markers({deck,closed,surface,course}:Scene) {
       const p=f.at((pitSide(yard) ? 1 : -1)*(f.half+BOX),.15);
       pit.matrix=[...f.right.map(v=>-v),0,...f.up,0,...f.forward,0,p.x,p.h,p.z,1];
     }
-    nodes.push(node("AC_START_"+i,offset),pit,centreGuide(node("M2_GRID_"+i,0),rows,s));
+    nodes.push(spot("AC_START_"),pit,centreGuide(node("M2_GRID_"+i,0),rows,s));
   }
-  nodes.push(frame(deck,start-4).node("AC_HOTLAP_START_0",0));
+  nodes.push(places?.solo ? placed("AC_HOTLAP_START_0",places.solo) : frame(deck,start-4).node("AC_HOTLAP_START_0",0));
   function gate(name:string,s:number) {
     const {node,width}=frame(deck,s), [left,right]=gateReach(rows,s,pits===undefined ? course?.pit : pits?.yard,pits?.ways);
     nodes.push(node(name+"_L",-left/width),node(name+"_R",right/width));
   }
-  if (closed) {
+  if (places) {
+    const line=(name:string,p:PlacedGrid["start"])=>nodes.push(placed(name+"_L",p.left),placed(name+"_R",p.right));
+    line(closed ? "AC_TIME_0" : "AC_AB_START",places.start);
+    if (!closed && places.finish) line("AC_AB_FINISH",places.finish);
+    places.splits.forEach((g,i)=>line("AC_TIME_"+(i+1),g));
+  } else if (closed) {
     for (let i=0;i<3;i++) gate("AC_TIME_"+i,length*i/3);
   } else {
     gate("AC_AB_START",start);

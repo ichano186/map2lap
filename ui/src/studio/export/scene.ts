@@ -30,7 +30,7 @@ import {sideStreets} from "../measured/roadPictures";
 import {landSkin} from "../terrainPalette";
 import {mostLanes} from "../lanes";
 import {lineStrips,roadTile} from "../roadLook";
-import {picturedRoad,streetDetails} from "../measured/roadParts";
+import {gridPaint,picturedRoad,streetDetails} from "../measured/roadParts";
 
 export {decodeBytes,type Kit,type Mesh,type Part,type Paint} from "../model";
 export type Textures=Map<string,Uint8Array<ArrayBuffer>>;
@@ -191,5 +191,5 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   if (details?.length) meshes.push({name:"Pavement detail",parts:pavementDetails(details,change,sites.limit),collision:false});
   meshes.push(...rims?.meshes.slice(scans ? 1 : 0) ?? visible,...fitted(sites.facilities,kit.shells),...models);
   return {meshes,painted,rims,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
-    bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};
+    gridPaint:gridPaint(deck.facets,tile),bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};
 }

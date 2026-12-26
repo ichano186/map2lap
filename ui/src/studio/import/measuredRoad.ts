@@ -7,6 +7,7 @@ import {TILED} from "./horizon";
 import {STRIDE, type Kn5Mesh, type Kn5Point} from "./kn5Read";
 import {distances, fillGaps, routeOf, surveyLine, withRunUp} from "./line";
 import {surveyRoad} from "./surveyRoad";
+import {withGrid} from "./grid";
 import type {Palette} from "./roadWriter";
 import {mappedStructures, projectRoute, widthsAlong, withStructures, type MappedRoad, type Stretch} from "./roads";
 
@@ -157,5 +158,5 @@ export function measuredRoad(input:Survey):Layout {
     return [...row,Math.atan2(way.x*dir.y-way.y*dir.x,way.x*dir.x+way.y*dir.y)];
   });
   if (closed) rows[rows.length-1]=rows[0];
-  return surveyRoad(layout(name,line,closed,width,rows,spans,deck),input,plates);
+  return withGrid(surveyRoad(layout(name,line,closed,width,rows,spans,deck),input,plates),points,input.meshes,input.pictures);
 }

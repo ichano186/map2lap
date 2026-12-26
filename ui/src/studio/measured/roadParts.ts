@@ -42,11 +42,20 @@ export function picturedRoad(faces:RoadFaces,pictures:Paint[],asphalt:Paint) {
   return parts({...faces,uv},materials,key=>key ? pictures[key-1] ?? asphalt : asphalt);
 }
 
+/** Only use individual prints if their whole palette is present. AC paints its
+ * standard stripes and brackets when the chosen paving supplies no pictures. Pure. */
+export function gridPaint(faces?:RoadFaces,tile?:RoadTile) {
+  return !!faces?.prints?.length && faces.prints.every(p=>tile?.pictures?.[p.material-1]);
+}
+
 /** Movement, width and banking move the whole layer. Changing only the markings
  * leaves the other applied finishes in place. Pure. */
 export function streetDetails(faces?:RoadFaces,tile?:RoadTile,gone?:readonly boolean[]) {
   const layer=faces?.picture?.paint,paints=tile?.pictures;
-  if (!layer || !paints) return [];
+  if (!paints) return [];
+  const grid:Part[]=gridPaint(faces,tile) ? faces!.prints!.flatMap(({section,material,position,normal,uv,indices})=>
+    gone?.[section] ? [] : [{position,normal,uv,indices,material:paints[material-1]}]) : [];
+  if (!layer) return grid;
   let keys=layer.materials;
   if (gone?.some(Boolean)) {
     keys=keys.slice();
@@ -59,5 +68,5 @@ export function streetDetails(faces?:RoadFaces,tile?:RoadTile,gone?:readonly boo
   return parts(layer,keys,key=>{
     const material=paints[key-1];
     return tile.lines && material?.marking ? undefined : material;
-  });
+  }).concat(grid);
 }

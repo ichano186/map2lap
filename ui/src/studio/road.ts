@@ -6,6 +6,7 @@ import {clearedAreas, paintedAreas, type Area} from "./brush/area";
 import {stretchOf} from "./brush/strokes";
 import type {PitGround} from "./pitWays";
 import type {GroundPoint} from "./terrainField";
+import type {PlacedGrid} from "./grid";
 import {joinInside} from "./insideEdges";
 import {measuredRim} from "./measured/roadRim";
 
@@ -115,4 +116,4 @@ export type Ribbon = ReturnType<typeof ribbon>;
 /** drawn: the road lies on land of its own, so its start and its pits get buildings without a design too. An opened track has those it was built with. */
 export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]; cleared?: Area[]; line?: {start: number; finish: number}; pits?: PitGround | null; grid?: GridGuide; looks?: Looks; drawn?: true};
 /** The starting places of the author: metres from the start line to the first car and from one place to the next, and how many stand side by side. */
-export interface GridGuide {slots: number; first: number; step: number; columns: number}
+export interface GridGuide {slots: number; first: number; step: number; columns: number; places?:PlacedGrid}

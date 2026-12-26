@@ -12,6 +12,7 @@ const RUNOUT = 4;
 export function courseSurface(plan: Layout, road: Route, elevation: Elevation, start = startShape(plan, road, elevation)): ReturnType<typeof ribbon> & RoadGuide {
   const looks = plan.looks && {looks: plan.looks};
   if (plan.land || !start) return {...ribbon(plan, road, elevation), ...looks};
-  const pits = plan.pit === undefined ? undefined : start.ground, line = plan.grid && !isLap(plan) ? {start: start.line, finish: road.length-RUNOUT} : undefined;
+  const pits = plan.pit === undefined ? undefined : start.ground, {places}=start.grid;
+  const line = plan.grid && (!isLap(plan) || places) ? {start:start.line,finish:places?.finish?.s ?? (isLap(plan) ? start.line : road.length-RUNOUT)} : undefined;
   return {...ribbon(plan, road, elevation, start.stations), ...pits !== undefined && {pits}, ...line && {line}, ...plan.grid && {grid: start.grid}, ...looks, drawn: true};
 }
