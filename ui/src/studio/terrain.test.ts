@@ -171,7 +171,7 @@ test("the edge of a long narrow route follows the same sampling budget even with
 
 test("hills and ridges are deterministic, with a choice of scale, relief and variation",()=>{
   const sites=terrainSites(strip(route),120);
-  const settings=DEFAULT_TERRAIN;
+  const settings:TerrainSettings={...DEFAULT_TERRAIN,form:"hills"};
   const original=shapeTerrain(sites,settings);
   expect(shapeTerrain(sites,{...settings}).positions).toEqual(original.positions);
   const difference = (changes:Partial<TerrainSettings>) => {

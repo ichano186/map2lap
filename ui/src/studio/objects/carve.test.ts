@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import {trackScene} from "../export/scene";
-import {BUILT_TERRAIN} from "../landscape";
+import {DEFAULT_TERRAIN} from "../landscape";
 import {add,blank} from "../layout";
 import type {Kit, Part} from "../model";
 import type {Ground} from "../scenery";
@@ -111,7 +111,7 @@ test("the upper and lower boundaries follow a banked road rather than a single h
 
 test("AC and Blender see the same two remaining ends and AC clips the kerb too",async()=>{
   const {kit}=await project(lane(-30));
-  const plan=add({...blank(),width:4,looks:{gate:"none"},terrain:BUILT_TERRAIN,resources:{scenery:hash}},[{x:0,y:-20},{x:0,y:20}]);
+  const plan=add({...blank(),width:4,looks:{gate:"none"},terrain:DEFAULT_TERRAIN,resources:{scenery:hash}},[{x:0,y:-20},{x:0,y:20}]);
   for (const kind of ["ac","glb"] as const) {
     const strips=trackScene(plan,kit,8,kind).meshes.filter(m=>m.name==="Sidewalk");
     const cut=strips.find(m=>m.parts[0].indices.length>6)!;

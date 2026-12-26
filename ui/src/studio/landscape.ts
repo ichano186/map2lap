@@ -41,7 +41,7 @@ export interface TerrainSettings {
 }
 
 export const DEFAULT_TERRAIN: TerrainSettings = {
-  form:"hills", width:120, relief:28, scale:140, blend:26, seed:1,
+  form:"flat", width:120, relief:28, scale:140, blend:26, seed:1,
 };
 
 // Keep a verge even on narrow layouts. The same two-kilometre reach is available
@@ -138,12 +138,9 @@ export const openedLand=({land,fastDesign}:{land?:OpenedLand;fastDesign?:FastDes
 /** The survey stays in the Blueprint while a design generates its own terrain. Pure. */
 export const measuredTerrain=({heightMap,fastDesign}:Pick<Layout,"heightMap"|"fastDesign">)=>generatedTerrain(fastDesign) ? undefined : heightMap;
 
-/** Measured heights start without added hills. */
-export const BUILT_TERRAIN:TerrainSettings={...DEFAULT_TERRAIN,form:"flat"};
-
 /** Use the same saved variation in preview, GLB and AC, even with roadside objects hidden. Pure. */
-export function terrainFor({terrain,fastDesign,land,heightMap}:Pick<Layout,"terrain"|"fastDesign"|"land"|"heightMap">):TerrainOptions {
-  return generatedTerrain(fastDesign) ?? terrain ?? (land || heightMap ? BUILT_TERRAIN : DEFAULT_TERRAIN);
+export function terrainFor({terrain,fastDesign}:Pick<Layout,"terrain"|"fastDesign"|"land"|"heightMap">):TerrainOptions {
+  return generatedTerrain(fastDesign) ?? terrain ?? DEFAULT_TERRAIN;
 }
 
 /** Repeatable lattice samples anchored in world metres, independent of the order of the road points. Pure. */

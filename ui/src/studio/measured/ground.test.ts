@@ -3,7 +3,7 @@ import {add,blank,trace,type Layout} from "../layout";
 import {profile} from "../profile";
 import {ribbon} from "../road";
 import {shapeTerrain,terrainSites} from "../terrain";
-import {measuredTerrain,terrainFor,BUILT_TERRAIN,worldDefaults} from "../landscape";
+import {measuredTerrain,terrainFor,DEFAULT_TERRAIN,worldDefaults} from "../landscape";
 import {DEFAULT_DESIGN} from "../fastDesign";
 import {freshTile,TILE} from "../sculpt/relief";
 import {trackScene} from "../export/scene";
@@ -77,7 +77,7 @@ test("narrow terrain hides only the objects outside it, trims street detail with
   await attachPictures(kit,ground,async()=>picture);
   await attachScene(kit,scenery,async()=>decodeScenery(scenery,objects));
   const plan={...drawing(0,[patch(18)]),looks:{gate:"none" as const},resources:{ground,scenery}};
-  const cut={...plan,terrain:{...BUILT_TERRAIN,width:20,widthEdited:true as const}};
+  const cut={...plan,terrain:{...DEFAULT_TERRAIN,width:20,widthEdited:true as const}};
   for (const kind of ["ac","glb"] as const) {
     const show=(p:Layout)=>{
       const {meshes}=trackScene(p,kit,8,kind);
@@ -164,7 +164,7 @@ test("the ordinary one-metre sculpt layer rests on measured terrain, including b
 test("only an explicit width clips the initial terrain, and Undo can reuse the complete map",()=>{
   const plan=drawing(0,[patch(12),patch(155)]),before=top(build(plan));
   expect(before).toHaveLength(64);
-  const cut={...plan,terrain:{...BUILT_TERRAIN,width:20,widthEdited:true as const}};
+  const cut={...plan,terrain:{...DEFAULT_TERRAIN,width:20,widthEdited:true as const}};
   expect(top(build(cut))).toEqual(top(build(drawing(0,[patch(12)]))));
   expect(top(build(plan))).toEqual(before);
 });

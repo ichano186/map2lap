@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import {footprint} from "../footprint";
 import {add,blank} from "../layout";
 import {trackScene} from "../export/scene";
-import {BUILT_TERRAIN} from "../landscape";
+import {DEFAULT_TERRAIN} from "../landscape";
 import {encodeTile} from "../measured/map";
 import {freshTile,TILE} from "../sculpt/relief";
 import {fittedKit} from "./conform";
@@ -189,7 +189,7 @@ test("the landscape and the same author-owned strip use the edited end in AC and
   const all=add({...blank(),width:4,heightMap:{tiles:[tile]},resources:{scenery:hash},looks:{gate:"none"}},[{x:-60,y:0},{x:60,y:0}]);
   const brush=freshTile();
   for (let z=12;z<=14;z++) for (let x=2;x<=6;x++) { brush.w[z*TILE+x]=255; brush.d[z*TILE+x]=11; }
-  const edited={...all,terrain:{...BUILT_TERRAIN,width:20,widthEdited:true as const},sculpt:{tiles:{"0,0":brush}}};
+  const edited={...all,terrain:{...DEFAULT_TERRAIN,width:20,widthEdited:true as const},sculpt:{tiles:{"0,0":brush}}};
   const moved=adopt(edited,[{id:key,number:-1,pose:{x:4,y:25,turn:90,raise:0,scale:1}}])!.plan;
   for (const kind of ["ac","glb"] as const) {
     const show=(plan:typeof all)=>trackScene(plan,kit,8,kind).meshes.find(m=>m.name==="Sidewalk")!;

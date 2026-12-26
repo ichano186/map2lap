@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import {blank} from "../layout";
 import {decode,edit,encode,history} from "../project";
-import {BUILT_TERRAIN,DEFAULT_TERRAIN,setGeneration,terrainFor} from "../landscape";
+import {DEFAULT_TERRAIN,setGeneration,terrainFor} from "../landscape";
 import {DEFAULT_DESIGN} from "../fastDesign";
 import {encodeTile, readTile, atMetre, measuredWidth, type HeightTile} from "./map";
 import {encodePaving} from "../ground/pavingMask";
@@ -23,7 +23,7 @@ test("the full width follows used grid corners and loose triangles relative to t
   const heightMap={tiles:[encodeTile(tile)]};
   expect(measuredWidth(heightMap,edge)).toBe(2400);
   expect(measuredWidth(heightMap,[...edge,{x:0,z:15,h:0}])).toBe(2390);
-  const terrain={...BUILT_TERRAIN,width:2300,widthEdited:true as const};
+  const terrain={...DEFAULT_TERRAIN,width:2300,widthEdited:true as const};
   expect(decode(encode({...blank(),heightMap,terrain})).terrain).toEqual(terrain);
   expect(()=>decode(encode({...blank(),heightMap,terrain:{...terrain,width:5000}}))).toThrow();
 });
@@ -37,9 +37,9 @@ test("a measurement starts without added hills and follows Keep, Generate, Remov
   const {measuredTerrain}=await import("../landscape");
   const heightMap={tiles:[encodeTile(hillside())]},plan={...blank(),heightMap};
   expect(terrainFor(blank())).toBe(DEFAULT_TERRAIN);
-  expect(terrainFor(plan)).toBe(BUILT_TERRAIN);
+  expect(terrainFor(plan)).toBe(DEFAULT_TERRAIN);
   expect(terrainFor(plan)).not.toHaveProperty("widthEdited");
-  const terrain={...BUILT_TERRAIN,width:2000,widthEdited:true as const};
+  const terrain={...DEFAULT_TERRAIN,width:2000,widthEdited:true as const};
   const timeline=edit(history(plan),{commit:{...plan,terrain}});
   const saved=decode(encode(timeline.saved));
   const generated=setGeneration({...DEFAULT_DESIGN,world:"alpine"},true);
@@ -48,7 +48,7 @@ test("a measurement starts without added hills and follows Keep, Generate, Remov
   expect(measuredTerrain(kept)).toBe(saved.heightMap!);
   expect(terrainFor(kept)).toEqual(terrain);
   expect(measuredTerrain(saved)).toEqual(heightMap);
-  expect(terrainFor(edit(timeline,"undo").saved)).toBe(BUILT_TERRAIN);
+  expect(terrainFor(edit(timeline,"undo").saved)).toBe(DEFAULT_TERRAIN);
 });
 test("a layout stores the measured land independently of brush strokes, source and files",()=>{
   const base=hillside(), saved=encode({...blank(),heightMap:{tiles:[encodeTile(base)]}});

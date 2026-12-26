@@ -567,7 +567,8 @@ landscape beneath the drawing with five-metre contours.
   Measured surfaces retain the grip of each triangle even when the picture changes.
 - `landscape.ts` defines the optional version 1 terrain settings. They include the margin around the road, the width
   of the transition to natural ground, the landform, hill height, hill size and variation seed. Opening Design
-  uses the defaults without editing the project. `cover` (**Base ground**) and `cliff` (**Cliffs**) are the ground and
+  starts on Flat unless the author saved a different relief or asked a design to generate terrain. Opening the panel leaves
+  the project untouched. `cover` (**Base ground**) and `cliff` (**Cliffs**) are the ground and
   the rock of land without a design, both in `BaseGround.tsx`: scans of the designs (`landSkin` in `terrainPalette.ts`), tinted by `dye`. Rock begins at about
   40 degrees with a ragged border (`rockEdge.ts`), whose noise is the same in the shader and in the exported mask. `carveCliffs` makes walls only of faces that are rock
   at every corner, so no single steep face stands out. The texture brush covers walls

@@ -71,6 +71,7 @@ test("Start grid, grade limit and Design relief use the same pause as the select
   await page.clock.fastForward(400);
   await expect.poll(async()=>(await saved(page)).maxGrade,{timeout:2000}).toBe(8);
   await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await button(page,"Hills").click();
   const height=field(page,"Hill height");
   await height.fill("24");
   await page.clock.fastForward(400);
@@ -88,6 +89,7 @@ test("Start grid, grade limit and Design relief use the same pause as the select
 
 test("closing Design cancels pending relief edits and Fast Design keeps its own inputs",async({page})=>{
   await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await button(page,"Hills").click();
   const before=await saved(page);
   await field(page,"Distance to hills").fill("46");
   await page.getByRole("tab",{name:"Fast Design",exact:true}).dispatchEvent("click");

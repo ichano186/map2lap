@@ -1328,6 +1328,20 @@ test("generated landscapes follow every Fast Design offline and remember the con
   expect(requests).toEqual([]);
 });
 
+test("Design starts flat and remembers a chosen relief after reloading the drawing",async ({page})=>{
+  await open(page);
+  await button(page,/Try an example/).click();
+  const design=page.getByRole("tab",{name:"Design",exact:true});
+  await design.click();
+  await expect(button(page,"Flat")).toHaveAttribute("aria-pressed","true");
+  await button(page,"Hills").click();
+  expect((await saved(page)).terrain?.form).toBe("hills");
+  await page.reload();
+  await page.getByTestId("nav-studio").click();
+  await design.click();
+  await expect(button(page,"Hills")).toHaveAttribute("aria-pressed","true");
+});
+
 test("Alpine can generate mountains offline and restore the original land after edits and reload",async ({page})=>{
   test.slow();
   await open(page);

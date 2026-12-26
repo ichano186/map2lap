@@ -13,7 +13,7 @@ import {DesignPicker} from "./DesignPicker";
 import type {FastDesign} from "./fastDesign";
 import {LaneFields} from "./LaneFields";
 import {SceneryControls} from "./SceneryControls";
-import {BUILT_TERRAIN,chooseWorld,generatedTerrain,LANDSCAPES,measuredTerrain,setGeneration,TERRAIN_LIMITS,worldLimits,type TerrainSettings} from "./landscape";
+import {DEFAULT_TERRAIN,chooseWorld,generatedTerrain,LANDSCAPES,measuredTerrain,setGeneration,TERRAIN_LIMITS,worldLimits,type TerrainSettings} from "./landscape";
 import {measuredWidth} from "./measured/map";
 import {roadBoundary} from "./terrainField";
 import {stands,worlds} from "../designCatalog";
@@ -152,7 +152,7 @@ export function TerrainControls({model,action}:{model:Studio; action:ReactNode})
         if (patch.width===full) {
           // At the last stop keep even a fractional outer triangle, also after moving the road.
           delete next.widthEdited;
-          next.width=BUILT_TERRAIN.width;
+          next.width=DEFAULT_TERRAIN.width;
         } else next.widthEdited=true;
       }
       change({...plan,terrain:next},preview);

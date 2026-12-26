@@ -9,6 +9,16 @@ import {decode, edit, history, simplify, validate, type Timeline} from "./projec
 
 const stroke = Array.from({length:301}, (_, x) => ({x, y: 25*Math.sin(x/35) + .4*Math.cos(x)}));
 
+test("Design starts flat on any road and respects a saved relief choice",()=>{
+  const drawing=add(blank(),[{x:0,y:0},{x:160,y:0}]);
+  expect(terrainFor(drawing).form).toBe("flat");
+  expect(terrainFor({...drawing,heightMap:{tiles:[]}})).toBe(terrainFor(drawing));
+  for (const form of ["hills","ridges"] as const) {
+    const saved=decode(JSON.stringify({...drawing,terrain:{...DEFAULT_TERRAIN,form}}));
+    expect(terrainFor(saved).form).toBe(form);
+  }
+});
+
 test("manual and generated terrain extend up to two kilometres and Space keeps its deck limits",async()=>{
   const {worldDefaults}=await import("./landscape");
   const plan=blank(), terrain={...DEFAULT_TERRAIN,width:2000,widthEdited:true as const};
