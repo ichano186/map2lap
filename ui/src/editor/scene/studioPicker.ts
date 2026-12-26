@@ -2,11 +2,12 @@ import * as THREE from "three";
 import {MeshBVH} from "three-mesh-bvh";
 import {fittedKey, type ModelBank, type Part} from "../../studio/model";
 import {frame} from "../../studio/objects/frame";
+import {panelAxes} from "../../studio/objects/panel";
 
 export interface Shape {size: number[]; middle?: number[]; bottom: number}
 /** Objects that can be clicked. ids, keys (into names), poses (x, height, z, angle, size) and hidden have one entry each. tilts: tilt and lean of
  * each, where any can have them. fixed: those that can only be deleted. */
-export interface Pickable {ids: Int32Array; keys: ArrayLike<number>; names: string[]; poses: Float32Array; tilts?: Float32Array; hidden: Uint8Array; fixed?: Uint8Array}
+export interface Pickable {ids: Int32Array; keys: ArrayLike<number>; names: string[]; poses: Float32Array; tilts?: Float32Array; hidden: Uint8Array; fixed?: Uint8Array; panels?:Map<number,number[]>}
 
 /** The corners of a box in pairs, one for each of its twelve edges. */
 const EDGES = [0, 1, 2].flatMap(axis => [[0, 0], [0, 1], [1, 0], [1, 1]].flatMap(([u, v]) => [0, 1].map(w => {
@@ -32,7 +33,12 @@ export function studioPicker() {
     return {low: [middle[0]-size[0]/2, bottom, middle[2]-size[2]/2], size};
   };
   /** axes: the directions of its side, its up and its front. */
-  const pose = (i: number) => { const [x, h, z, yaw, scale] = now!.poses.subarray(5*i, 5*i+5), [tilt, lean] = now!.tilts?.subarray(2*i, 2*i+2) ?? []; return {x, h, z, axes: frame(yaw, tilt, lean), scale}; };
+  const fits=new Map<number,{axes:number[];inverse:number[]}>();
+  const pose = (i: number) => {
+    const [x,h,z,yaw,scale]=now!.poses.subarray(5*i,5*i+5),[tilt,lean]=now!.tilts?.subarray(2*i,2*i+2) ?? [];
+    const fit=fits.size ? fits.get(i) : undefined;
+    return {x,h,z,axes:fit?.axes ?? frame(yaw,tilt,lean),scale,inverse:fit?.inverse};
+  };
   /** From the frame of an object into the world, and back. */
   const outwards = (m: number[], a: number, b: number, d: number) => [m[0]*a+m[3]*b+m[6]*d, m[1]*a+m[4]*b+m[7]*d, m[2]*a+m[5]*b+m[8]*d] as const;
   const inwards = (m: number[], x: number, y: number, z: number) => [m[0]*x+m[1]*y+m[2]*z, m[3]*x+m[4]*y+m[5]*z, m[6]*x+m[7]*y+m[8]*z] as const;
@@ -88,20 +94,36 @@ export function studioPicker() {
       for (const key of temporary) if (!supplied.has(key) && !next?.names.includes(key)) {
         temporary.delete(key); parts.delete(key); trees.delete(key); shapes.delete(key);
       }
-      now = next; off=excluded; draw();
+      now=next; off=excluded;
+      fits.clear();
+      // The bank and stretch of a fitted panel make the transpose alone insufficient
+      // to take a ray back to its model. Cache the inverse for subsequent clicks.
+      for (const [i,panel] of next?.panels ?? []) {
+        const axes=panelAxes(pose(i).axes,panel);
+        fits.set(i,{axes,inverse:new THREE.Matrix3().fromArray(axes).invert().transpose().toArray()});
+      }
+      draw();
     },
     /** The object under a ray that ends after `reach` metres, with the height at which it is hit and how far away. fixed: whether those count that can only be deleted. */
     at(ray: THREE.Ray, reach: number, fixed = false): {id: number; h: number; way: number} | null {
       const local = new THREE.Ray(), bounds = new THREE.Box3(), hit = new THREE.Vector3(), found: {i: number; way: number}[] = [];
+      let metres=1;
       const enter = (i: number) => {
-        const {x, h, z, axes, scale} = pose(i), {origin: o, direction: d} = ray;
-        local.origin.set(...inwards(axes, o.x-x, o.y-h, o.z-z)).divideScalar(scale);
-        local.direction.set(...inwards(axes, d.x, d.y, d.z));
+        const {x,h,z,axes,scale,inverse}=pose(i),{origin:o,direction:d}=ray;
+        local.origin.set(...inwards(inverse ?? axes,o.x-x,o.y-h,o.z-z)).divideScalar(scale);
+        local.direction.set(...inwards(inverse ?? axes,d.x,d.y,d.z));
+        metres=scale;
+        if (inverse) {
+          const length=local.direction.length();
+          if (!length) return Infinity;
+          local.direction.divideScalar(length);
+          metres/=length;
+        }
         const {low, size} = box(i), wide = Math.max(size[0], size[2])*scale < SLIM ? .2/scale : 0;
         bounds.min.set(low[0]-wide, low[1], low[2]-wide);
         bounds.max.set(low[0]+size[0]+wide, low[1]+size[1], low[2]+size[2]+wide);
         const inside = bounds.containsPoint(local.origin);
-        return inside ? 0 : local.intersectBox(bounds, hit) ? hit.distanceTo(local.origin)*scale : Infinity;
+        return inside ? 0 : local.intersectBox(bounds, hit) ? hit.distanceTo(local.origin)*metres : Infinity;
       };
       for (let i = 0; i < (now?.ids.length ?? 0); i++) if (now!.ids[i] && !now!.hidden[i] && !off?.(i) && (fixed || !now!.fixed?.[i])) { const way = enter(i); if (way < reach) found.push({i, way}); }
       let best: {id: number; way: number} | null = null;
@@ -110,7 +132,7 @@ export function studioPicker() {
         const {scale} = pose(i), {size} = box(i);
         enter(i);
         const key = now!.names[now!.keys[i]];
-        const point = !fittedKey(key) && Math.max(size[0], size[2])*scale < SLIM ? way : (tree(key).raycastFirst(local, THREE.DoubleSide)?.distance ?? Infinity)*scale;
+        const point = !fits.has(i) && !fittedKey(key) && Math.max(size[0], size[2])*scale < SLIM ? way : (tree(key).raycastFirst(local, THREE.DoubleSide)?.distance ?? Infinity)*metres;
         if (point < Math.min(reach, best?.way ?? Infinity)) best = {id: now!.ids[i], way: point};
       }
       return best && {...best, h: ray.origin.y+ray.direction.y*best.way};

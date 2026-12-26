@@ -407,7 +407,10 @@ so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl
   preview until the author's objects are drawn with them. Undo before the answer takes the stroke back. `objects/useGroupBrush.ts` adds the answer to the layout as it is by then.
 - The grandstand is taken up and deleted like a house. That sets `looks.noStand` instead of a place in `cleared`, because the grandstand moves with the road and
   would come back. Another choice under **Stand** brings a new one.
-- Rails, lamps, gates and pits follow the road and cannot be clicked. What floats, leans or stands over the road can only be deleted.
+- Each barrier panel of Fast Design is one object, including both ends of a tapered guard rail. `objects/panel.ts` keeps its fitted axes and both
+  contact ends in local coordinates on the object row. Transform and Copy apply the same change to the model and its AC collision. Panels still
+  in place keep their shared posts. The collision surface stops at a removed panel.
+- Lamps, gates and pits follow the road and cannot be clicked. What floats, leans or stands over the road can only be deleted.
 - A house of another design than the chosen one gets panes that shine by themselves in AC, since the rooms behind windows belong to the design.
 
 ## Ground textures

@@ -20,7 +20,7 @@ export function pickUp({objects}: Layout, ids: readonly number[]): Stamp {
 /** The poses of a stamp at a place. A group turns and grows as a whole. Each of its objects tips over its own foot. Pure. */
 function laid(stamp: Stamp, at: Vec, {turn, raise, scale, tilt = 0, lean = 0}: Look): Pose[] {
   const angle = turn*Math.PI/180, c = Math.cos(angle)*scale, s = Math.sin(angle)*scale;
-  return stamp.map(({pose: p}) => settled({x: at.x+c*p.x+s*p.y, y: at.y-s*p.x+c*p.y, turn: p.turn+turn, raise: p.raise+raise, scale: p.scale*scale,
+  return stamp.map(({pose: p}) => settled({...p, x: at.x+c*p.x+s*p.y, y: at.y-s*p.x+c*p.y, turn: p.turn+turn, raise: p.raise+raise, scale: p.scale*scale,
     tilt: (p.tilt ?? 0)+tilt, lean: (p.lean ?? 0)+lean}));
 }
 

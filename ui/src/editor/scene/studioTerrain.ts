@@ -669,7 +669,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
         const i=now?.ids.indexOf(number) ?? -1;
         if (i<0) return [];
         const [x,,y,yaw,scale]=now!.poses.subarray(5*i,5*i+5);
-        return [{number,id:now!.models[i],pose:settled({x,y,turn:yaw*180/Math.PI,raise:now!.raise[i],scale})}];
+        return [{number,id:now!.models[i],pose:settled({x,y,turn:yaw*180/Math.PI,raise:now!.raise[i],scale,panel:now!.panels?.get(i)})}];
       });
     },
     /** The generated objects at a place that a test accepts, but those of a layer that is switched off. */

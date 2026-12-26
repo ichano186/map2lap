@@ -1,4 +1,5 @@
 import type {Layout} from "../layout";
+import {validPanel} from "./panel";
 
 /** Saving stays far below the 5 million characters that a browser keeps for the draft. */
 export const MAX_OBJECTS = 20_000;
@@ -16,13 +17,16 @@ export interface ModelRef {id: string; name: string}
 export const refOf = ({id, builtin}: {id: string; builtin?: {name: string}}) => builtin ? "map2lap/"+builtin.name : id;
 export const ofLibrary = (id: string) => /^([0-9a-f]{64}|map2lap\/.+)$/.test(id);
 /** Number, place in the list of models, place on the map in metres, turn in degrees counter-clockwise, metres above the ground, and size. Only an
- * object that does not stand upright also has the degrees by which it tips forwards and leans to its right (frame.ts). */
-export type ObjectRow = [id: number, model: number, x: number, y: number, turn: number, raise: number, scale: number, ...tipped: [] | [tilt: number, lean: number]];
+ * object that tips or leans needs two angles in degrees. A fitted barrier also keeps its local shape and both contact ends (panel.ts). */
+export type ObjectRow = [id: number, model: number, x: number, y: number, turn: number, raise: number, scale: number, ...tipped: [] | [tilt: number, lean: number, ...panel: number[]]];
 /** What the author has placed by hand. Each model is named once, since its id is longer than the rest of a row. */
 export interface Objects {models: ModelRef[]; rows: ObjectRow[]}
-export interface Pose {x: number; y: number; turn: number; raise: number; scale: number; tilt?: number; lean?: number}
+export interface Pose {x: number; y: number; turn: number; raise: number; scale: number; tilt?: number; lean?: number; panel?:number[]}
 
-export const poseOf = ([,, x, y, turn, raise, scale, tilt, lean]: ObjectRow): Pose => ({x, y, turn, raise, scale, ...tilt !== undefined && {tilt, lean}});
+export function poseOf(row:ObjectRow):Pose {
+  const [,,x,y,turn,raise,scale,tilt,lean]=row;
+  return {x,y,turn,raise,scale,...tilt!==undefined && {tilt,lean},...row.length>9 && {panel:row.slice(9)}};
+}
 const round = (v: number, digits: number) => Math.round(v*10**digits)/10**digits+0;
 const within = (v: number, low: number, high: number) => Math.min(high, Math.max(low, v));
 
@@ -33,13 +37,14 @@ function angle(v: number) {
 }
 
 /** A pose as it is saved: millimetres, hundredths of a degree, and never beyond the limits. Pure. */
-export function settled({x, y, turn, raise, scale, tilt = 0, lean = 0}: Pose): Pose {
+export function settled({x, y, turn, raise, scale, tilt = 0, lean = 0, panel}: Pose): Pose {
   const tipped = {tilt: angle(tilt), lean: angle(lean)};
-  return {x: round(x, 3), y: round(y, 3), turn: angle(turn), raise: round(within(raise, -RAISE, RAISE), 3), scale: round(within(scale, ...SCALE), 4), ...(tipped.tilt !== 0 || tipped.lean !== 0) && tipped};
+  return {x: round(x, 3), y: round(y, 3), turn: angle(turn), raise: round(within(raise, -RAISE, RAISE), 3), scale: round(within(scale, ...SCALE), 4), ...(tipped.tilt !== 0 || tipped.lean !== 0) && tipped,...panel && {panel}};
 }
 /** A pose as a row of the list. Pure. */
 export function rowOf(id: number, model: number, pose: Pose): ObjectRow {
-  const {x, y, turn, raise, scale, tilt, lean = 0} = settled(pose);
+  const {x, y, turn, raise, scale, tilt, lean = 0, panel} = settled(pose);
+  if (panel) return [id,model,x,y,turn,raise,scale,tilt ?? 0,lean,...panel];
   return [id, model, x, y, turn, raise, scale, ...tilt === undefined ? [] as [] : [tilt, lean] as [number, number]];
 }
 
@@ -80,10 +85,11 @@ export function validObjects(objects: Objects, nextId: number, taken: ReadonlySe
   const {models, rows} = objects, seen = new Set<number>(), number = (v: number, low: number, high: number) => Number.isFinite(v) && v >= low && v <= high;
   return models.every(m => m && validModel(m.id) && typeof m.name === "string" && m.name.length <= 200) && new Set(models.map(m => m.id)).size === models.length &&
     rows.every(r => {
-      if (!Array.isArray(r) || r.length !== 7 && r.length !== 9) return false;
-      const [id, model, x, y, turn, raise, scale, ...tipped] = r;
+      if (!Array.isArray(r) || r.length !== 7 && r.length < 9) return false;
+      const [id, model, x, y, turn, raise, scale] = r;
       if (!Number.isSafeInteger(id) || id < 1 || id >= nextId || taken.has(id) || seen.has(id)) return false;
       seen.add(id);
-      return Number.isInteger(model) && !!models[model] && number(x, -1e7, 1e7) && number(y, -1e7, 1e7) && number(turn, -180, 180) && number(raise, -RAISE, RAISE) && number(scale, ...SCALE) && tipped.every(v => number(v, -180, 180));
+      return Number.isInteger(model) && !!models[model] && number(x, -1e7, 1e7) && number(y, -1e7, 1e7) && number(turn, -180, 180) && number(raise, -RAISE, RAISE) && number(scale, ...SCALE) &&
+        r.slice(7,9).every(v=>number(v,-180,180)) && (r.length<=9 || validPanel(models[model].id,r.slice(9)));
     });
 }

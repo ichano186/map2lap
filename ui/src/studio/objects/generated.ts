@@ -40,11 +40,12 @@ export function membersOf(id: string, base: Placement, bank: Kit["models"]): Pla
 
 /** One object that a design has placed: the placements from..to of its list. loose: whether it can be moved by hand. */
 export interface Site {id: string; from: number; to: number; loose: boolean}
-/** What stands in the landscape by itself, and the grandstand. Rails, lamps, gates and pits follow the road and are left out. Pure. */
+/** What stands in the landscape by itself, and the grandstand. Fitted panels follow the other sites to preserve the saved numbers of existing clearings. Pure. */
 export function sitesOf(items: readonly Placement[]): Site[] {
-  const sites: Site[] = [];
+  const sites: Site[] = [],panels:Site[]=[];
   for (let i = 0; i < items.length;) {
     const from = i++, base = items[from], key = base.key;
+    if (base.guard) { panels.push({id:key,from,to:i,loose:true}); continue; }
     if (base.ref) { sites.push({id:base.ref, from, to:i, loose:!base.pose}); continue; }
     // It leans a little with the road, and stands upright once it is the author's.
     if (STANDS.has(key)) { sites.push({id: key, from, to: i, loose: true}); continue; }
@@ -58,7 +59,7 @@ export function sitesOf(items: readonly Placement[]): Site[] {
     }
     sites.push({id, from, to: i, loose});
   }
-  return sites;
+  return panels.length ? sites.concat(panels) : sites;
 }
 
 /** Metres around a cleared place in which nothing generated stands. Ferns grow a metre apart. */

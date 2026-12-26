@@ -6,6 +6,7 @@ import {burial} from "../scenerySites";
 import type {TerrainSites} from "../terrain";
 import {asphalt, cover, HEADROOM, newAsphalt, obstructs, occupied} from "./clearance";
 import {goesIntoSlope, isBuilding, kitKeys, membersOf, modelKey, type Picked, type Site} from "./generated";
+import {fittedPanel,panelOf} from "./panel";
 import {around, frame} from "./frame";
 import {poseOf, RAISE, SCALE, type ObjectRow, type Objects} from "./objects";
 
@@ -22,7 +23,7 @@ function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],floor?:Floor,
   let checked = !!change || positionsOnly;
   const blocked=(x:number,z:number,base:number,top:number)=>roads(x,z).some(road=>obstructs(base,top,road));
   const models=positionsOnly ? new Map<string,ReturnType<typeof resolve>>() : undefined;
-  return (id:string,x:number,z:number,turn:number,scale:number,raise=0,number=0,tilt=0,lean=0)=>{
+  return (id:string,x:number,z:number,turn:number,scale:number,raise=0,number=0,tilt=0,lean=0,panel?:number[])=>{
     let resolved=models?.get(id);
     if (!resolved) {
       resolved=resolve(id,bank);
@@ -62,6 +63,10 @@ function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],floor?:Floor,
     }
     h += raise;
     const item: Placement = {key, x, z, h, yaw, scale, foundation};
+    if (panel) {
+      const link=fittedPanel(item,panel,tilt,lean);
+      return {item:link,hidden:foot===null || occupied(link,model,blocked,tilt,lean)};
+    }
     if (!positionsOnly) {
       const c = Math.cos(yaw), s = Math.sin(yaw), {middle: [mx, , mz], half: [w, , d]} = around(model, scale, tilt, lean);
       item.shade=Math.hypot(w,d);
@@ -81,8 +86,8 @@ export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["model
   type Stood = {row: ObjectRow; id: string; item: Placement; members: Placement[]; hidden: boolean};
   let before = new Map<number, Stood>();
   function stand(row:ObjectRow,id:string):Stood {
-    const {x,y,turn,raise,scale,tilt=0,lean=0}=poseOf(row);
-    const {item,hidden}=probe(id,x,y,turn,scale,raise,row[0],tilt*Math.PI/180,lean*Math.PI/180);
+    const {x,y,turn,raise,scale,tilt=0,lean=0,panel}=poseOf(row);
+    const {item,hidden}=probe(id,x,y,turn,scale,raise,row[0],tilt*Math.PI/180,lean*Math.PI/180,panel);
     const members=hidden ? [] : item.fitted ? [item] : membersOf(id,item,bank);
     return {row,id,item,members,hidden};
   }
@@ -96,7 +101,7 @@ export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["model
       if (stood.item.fitted) fitted.set(i,stood.item.key);
       if (stood.hidden) hidden[i] = 1; else items.push(...stood.members);
       poses.set([x, h, z, yaw, scale], 5*i);
-      if (row.length > 7) tilts.set(row.slice(7).map(v => v*Math.PI/180), 2*i);
+      if (row.length > 7) tilts.set(row.slice(7,9).map(v => v*Math.PI/180), 2*i);
     });
     before = now;
     return {items, poses, tilts, hidden, fitted};
@@ -114,9 +119,10 @@ export function standings(items: readonly Placement[], all: readonly Site[], sit
   const probe=footing(sites,mesh,bank,undefined,undefined,true);
   return all.map(({id,from,loose})=>{
     const {x,z,h,yaw,scale}=items[from],turn=yaw*180/Math.PI;
-    const {item,hidden}=probe(id,x,z,turn,scale);
+    const panel=panelOf(items[from]);
+    const {item,hidden}=probe(id,x,z,turn,scale,0,0,0,0,panel);
     // Match the Float32 pose that Studio will actually place when this site is taken up.
     const raise=h-Math.fround(item.h);
-    return {id,pose:{x,y:z,turn,raise,scale},loose:loose && !hidden && Math.abs(raise)<=RAISE && scale>=SCALE[0] && scale<=SCALE[1]};
+    return {id,pose:{x,y:z,turn,raise,scale,...panel && {panel}},loose:loose && !hidden && Math.abs(raise)<=RAISE && scale>=SCALE[0] && scale<=SCALE[1]};
   });
 }

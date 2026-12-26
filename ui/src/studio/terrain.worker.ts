@@ -139,13 +139,17 @@ async function placeOwn() {
   if (placer?.mesh!==mesh) placer={mesh,place:objectPlacer(sites!,mesh,kit.models,land && floor,cached.change)};
   const {items,poses,tilts,hidden,fitted}=placer.place(objects),view=fittedKit(kit,items);
   const {packet,layers}=layerBatches(items,view.models,land ? undefined : sites!.bounds);
-  const names=objects.models.map(m=>modelKey(m.id)),keys=objects.rows.map(r=>r[1]);
+  const panels=new Map<number,number[]>();
+  const names=objects.models.map(m=>modelKey(m.id)),keys=objects.rows.map((r,i)=>{
+    if (r.length>9) panels.set(i,r.slice(9));
+    return r[1];
+  });
   for (const [i,key] of fitted) keys[i]=names.push(key)-1;
   const ids=Int32Array.from(objects.rows,r=>r[0]), transfer:Transferable[]=[ids.buffer,poses.buffer,tilts.buffer,hidden.buffer,...packet.batches.map(b=>b.matrices.buffer)];
   for (const {shade} of layers) if (shade) transfer.push(shade.buffer);
   const {models,shapes,scans}=await forOwn(view,[...names,...packet.batches.map(b=>b.key)],transfer);
   standing={...standing,objects:own.objects,hidden:hidden.slice()};
-  self.postMessage({own:{turn:own.turn,ids,keys,names,poses,tilts,hidden,packet,layers,models,shapes,scans} satisfies OwnObjects},{transfer});
+  self.postMessage({own:{turn:own.turn,ids,keys,names,poses,tilts,hidden,packet,layers,models,shapes,scans,...panels.size && {panels}} satisfies OwnObjects},{transfer});
 }
 
 /** Leave out what the author cleared, and pack the rest. Null while that is what the page already shows. */
@@ -166,8 +170,13 @@ function sow(again:boolean):Sown|null {
     const parts=name==="tunnel_lit:glass" ? modelParts(kit,name) : [], lights=reflectionLights([{name,matrices,parts}]);
     if (lights.length) sources.push({layer,lights});
   }
+  const panels=new Map<number,number[]>();
   const wild:Wild={turn,ids:Int32Array.from(there,i=>-(turn*LANDSCAPE+i+1)),keys:Uint32Array.from(there,i=>place.get(keyOf(i))!),names,
-    poses:Float32Array.from(there.flatMap(i=>{ const {x,h,z,yaw,scale}=items[all[i].from]; return [x,h,z,yaw,scale]; })),hidden:new Uint8Array(there.length),
+    poses:Float32Array.from(there.flatMap((i,j)=>{
+      const {x,h,z,yaw,scale}=items[all[i].from],panel=seen[i].pose.panel;
+      if (panel) panels.set(j,panel);
+      return [x,h,z,yaw,scale];
+    })),hidden:new Uint8Array(there.length),...panels.size && {panels},
     fixed:Uint8Array.from(there,i=>Number(!seen[i].loose)),raise:Float32Array.from(there,i=>seen[i].pose.raise),layers:there.map(i=>items[all[i].from].layer),models:there.map(i=>all[i].id)};
   return {packet,shadows,layers,sources,wild};
 }

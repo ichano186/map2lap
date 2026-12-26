@@ -175,3 +175,20 @@ test("the picked tip of a trimmed strip follows its edited faces and releases th
   expect(disposed).toBe(true);
   layer.dispose();
 });
+
+test("fitted panels are picked and outlined at their actual length and bank",()=>{
+  const layer=studioObjects();
+  const panel=[1.5,.4,0, 0,1,0, 0,0,.5];
+  layer.show({turn:1,ids:Int32Array.of(9),keys:[0],names:["rail"],poses:Float32Array.of(0,0,0,0,1),
+    panels:new Map([[0,panel]]),hidden:new Uint8Array(1),packet:{batches:[],count:0,trees:0},
+    models:{rail:{parts:[wall()]}},shapes:{rail:shape},scans:{}});
+  const edge=ray(2.8,3.55,10);
+  expect(layer.at(edge,10)?.id).toBe(9);
+  expect(layer.at(edge,10)?.way).toBeCloseTo(9.95,4);
+  expect(layer.at(edge,9.94)).toBeNull();
+  layer.outline([9]);
+  const {geometry}=layer.group.getObjectByName("Outlines") as THREE.LineSegments;
+  geometry.computeBoundingBox();
+  [3,3.8,.05].forEach((s,i)=>expect(geometry.boundingBox!.max.getComponent(i)).toBeCloseTo(s,4));
+  layer.dispose();
+});

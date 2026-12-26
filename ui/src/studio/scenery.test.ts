@@ -158,11 +158,11 @@ test("roadside modules follow the two separately banked pavement edges and clear
 });
 
 test("trees stand on the rendered triangles and move vertically with the relief",()=>{
-  const {sites,mesh,generate}=build(route,DEFAULT_TERRAIN);
+  const {sites,mesh,generate}=build(route,{...DEFAULT_TERRAIN,form:"hills"});
   const trees=generate(alpine).filter(p=>p.key.startsWith("tree/"));
   expect(trees.length).toBeGreaterThan(10);
   const ground=terrainSampler(mesh);
-  const changed=terrainSampler(shapeTerrain(sites,{...DEFAULT_TERRAIN,relief:0}));
+  const changed=terrainSampler(shapeTerrain(sites,{...DEFAULT_TERRAIN,form:"hills",relief:0}));
   expect(trees.some(p=>Math.abs(p.h-changed(p.x,p.z)!)>2)).toBe(true);
   for (const item of trees) {
     expect(item.h).toBeCloseTo(ground(item.x,item.z)!,4);
@@ -187,7 +187,7 @@ test("crossing road beds and tight returns stay empty even when another edge is 
 });
 
 test("a hilly City finds sites for tower blocks, with a plinth under each sloping base",()=>{
-  const {sites,mesh}=build(route,DEFAULT_TERRAIN,{...alpine,world:"city"});
+  const {sites,mesh}=build(route,{...DEFAULT_TERRAIN,form:"hills"},{...alpine,world:"city"});
   const towers={...bank};
   for (const key of worldModels("city")) {
     if (key.startsWith("towers")) towers[key]={...bank[key],size:[29,68,18],bottom:0};
