@@ -465,6 +465,14 @@ scale on screen lives in `heightMap.ts`. Survey storage lives in `measured/map.t
   The separate Studio road carries its own asphalt. Beneath it the ground takes grass or gravel from the adjacent
   verge. Crossing streets keep their own surface, including those under a bridge. A mapped tunnel may use a
   separate deck or lie directly on the ground. Only a separate deck leaves the intervening ground untouched.
+- Optional `heightMap.paving` holds the visible outlines of paved side streets. `import/paving.ts` combines
+  asphalt, cobble and concrete masks at half opacity and removes only the moving road. Each occupied 256 m
+  tile uses the same compression and checksum as the survey. Four Int32 values give the version (1), west X,
+  north Z and pixel width. Each row then gives a Uint16 edge count and pairs of Uint16 columns [start, end).
+  An empty list means no paving. Without this field, older drawings use the limits of the tyre surfaces.
+- The original photos already show these streets. Without photos or under **Keep terrain**, the preview samples
+  a signed distance field and AC uses the normal ground paint mask, area-filtered from the saved pixel spans.
+  Strokes cover that paint and erasing reveals it. **Generate terrain** replaces the whole surveyed base.
 - The grip byte travels with the triangle through clipping, cliff refinement and paint. Both halves of a split
   face inherit its value. `export/grip.ts` groups the indices into `1GRASS_studio`, `1GRAVEL_ground_studio`
   and `1ROAD_ground_studio`. Only numbered `1ROAD_studio` meshes define the width of the AI line.

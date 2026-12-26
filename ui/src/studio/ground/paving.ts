@@ -5,7 +5,12 @@ import type {Photo} from "./pictures";
 /** One Studio scan on the paved faces of the ground, before the ordinary ground and cliffs. */
 export interface GroundPaving {end:number;tile:SurfaceTile;photo:Photo}
 
-/** In the absence of a picture, match the tyre surface exactly. Move indices only.
+/** The same road scan can lie in the paint mask or on a whole ground face. Pure. */
+export function asphaltTile({texture,metres,normal,across=metres}:RoadTile):SurfaceTile {
+  return {texture,normal,metres:across,along:metres};
+}
+
+/** When no finer outline is available, match the tyre surface exactly. Move indices only.
  * The ordinary terrain shader can then draw the entire pavement in one group, including
  * the steep edges of side streets. Brush subdivision inherits the same groups. Pure. */
 export function pavedLand<T extends ShapedLand>(land:T,scan?:RoadTile):{mesh:T;asphalt?:GroundPaving} {
@@ -27,8 +32,8 @@ export function pavedLand<T extends ShapedLand>(land:T,scan?:RoadTile):{mesh:T;a
     else other+=3;
   }
   triangles.set(t.subarray(bedStart),bedStart);
-  const {texture,metres,normal,across=metres}=scan;
-  const tile={texture,normal,metres:across,along:metres};
+  const {texture,metres,across=metres}=scan;
+  const tile=asphaltTile(scan);
   const photo:Photo={material:0,texture,uv:[1/across,1/metres,0,0]};
   return {mesh:{...land,triangles,grip,cliffStart:cliff,tileEnds:undefined},asphalt:{end,tile,photo}};
 }

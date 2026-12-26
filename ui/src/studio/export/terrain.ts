@@ -81,12 +81,13 @@ function named(tile:SurfaceTile):SurfaceTile {
 }
 
 /** Exclude the preview bed and skirts. The road and cliff boundaries share exact edge positions. Pure. */
-export function groundParts(land:ReturnType<typeof shapeTerrain>,{x0,z0,x1,z1}:TerrainSites["bounds"],skin:TerrainSkin|undefined,ac:boolean,strokes?:readonly GroundStroke[],paving?:GroundPaving) {
+export function groundParts(land:ReturnType<typeof shapeTerrain>,{x0,z0,x1,z1}:TerrainSites["bounds"],skin:TerrainSkin|undefined,ac:boolean,
+  strokes?:readonly GroundStroke[],paving?:GroundPaving,base?:readonly string[]) {
   const {positions:p,triangles:t,distances,cliffStart,bedStart}=land;
   const count=distances.indexOf(-1);
   const position=p.subarray(0,count*3),steep=t.subarray(cliffStart,bedStart);
   // Paint covers walls too, in AC and in the preview.
-  const [painted,walls,paintedGrip,wallGrip]=reached(p,steep,ac ? strokes : undefined,land.grip?.subarray(cliffStart/3));
+  const [painted,walls,paintedGrip,wallGrip]=reached(p,steep,ac ? strokes : undefined,land.grip?.subarray(cliffStart/3),base);
   const start=paving?.end ?? 0;
   let grip=land.grip?.subarray(start/3,cliffStart/3);
   if (grip && paintedGrip?.length) {

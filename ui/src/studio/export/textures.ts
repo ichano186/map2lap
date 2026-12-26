@@ -123,8 +123,8 @@ async function landscape(scene:Scene,result:Textures,drawn:()=>void,team?:Team) 
   else if (material.layers) result.set("ground_mask",maskPng(1,1,Uint8Array.of(255,0,0,0)));
   if (!painted) return;
   result.set("paint_white",maskPng(1,1,Uint8Array.of(255,255,255,255)));
-  const {pieces,strokes,palette:paints,grid}=painted;
-  (await bakeAll(pieces,{strokes,palette:paints,grid,pixels,mask},drawn,team)).forEach((baked,i)=>{
+  const {pieces,strokes,palette:paints,grid,paving}=painted;
+  (await bakeAll(pieces,{strokes,palette:paints,grid,pixels,mask,paving},drawn,team)).forEach((baked,i)=>{
     result.set("paint_ground_"+i,baked.light);
     result.set("paint_mask_"+i,baked.mask);
   });

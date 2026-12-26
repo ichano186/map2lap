@@ -1,4 +1,5 @@
 import {pack,unpack} from "../measured/packet";
+import type {Raster} from "./strokes";
 
 /** Ground colour follows the visible outline, independently of tyre grip. Rows of a 256 m square
  * store covered horizontal intervals [a,b) in the source image's own pixels, west to east. */
@@ -162,4 +163,42 @@ export function pavingAtlas(paving:readonly string[]):PavingAtlas|undefined {
   const atlas={index,left,top,across,down,size,tiles};
   atlases.set(paving,atlas);
   return atlas;
+}
+
+/** Call mark for the brush cells under the original coverage. A cell can be touched by several spans. */
+export function pavingCells(paving:readonly string[],step:number,mark:(i:number,j:number)=>void) {
+  for (const {x,z,size,rows,edges} of decode(paving).values()) {
+    const pixel=TILE/size;
+    for (let j=0;j<size;j++) for (let e=rows[j];e<rows[j+1]-1;e+=2) {
+      const a=Math.floor((x+pixel*edges[e])/step),b=Math.ceil((x+pixel*edges[e+1])/step);
+      const m=Math.ceil((z+pixel*(j+1))/step);
+      for (let l=Math.floor((z+pixel*j)/step);l<m;l++) for (let k=a;k<b;k++) mark(k,l);
+    }
+  }
+}
+
+/** The covered fraction of each export pixel. Area-filter the source spans directly, so the
+ * AC paint mask keeps sub-metre edges and thin streets independently of the preview scale. Pure. */
+export function pavingPixels(paving:readonly string[],{x,z,w,h,dx,dz}:Raster) {
+  const source=decode(paving),x1=x+w*dx,z1=z+h*dz;
+  let shares:Float32Array|undefined;
+  for (let top=Math.floor(z/TILE)*TILE;top<z1;top+=TILE) for (let left=Math.floor(x/TILE)*TILE;left<x1;left+=TILE) {
+    const tile=source.get(key(left,top));
+    if (!tile) continue;
+    const {size,rows,edges}=tile,pixel=TILE/size;
+    const first=Math.max(0,Math.floor((z-top)/pixel)),last=Math.min(size,Math.ceil((z1-top)/pixel));
+    for (let j=first;j<last;j++) {
+      const a=Math.max(0,(top+pixel*j-z)/dz),b=Math.min(h,(top+pixel*(j+1)-z)/dz);
+      for (let e=rows[j];e<rows[j+1]-1;e+=2) {
+        const l=Math.max(0,(left+pixel*edges[e]-x)/dx),r=Math.min(w,(left+pixel*edges[e+1]-x)/dx);
+        if (l>=r) continue;
+        shares ??= new Float32Array(w*h);
+        for (let row=Math.floor(a);row<b;row++) {
+          const height=Math.min(row+1,b)-Math.max(row,a);
+          for (let i=Math.floor(l);i<r;i++) shares[row*w+i]+=height*(Math.min(i+1,r)-Math.max(i,l));
+        }
+      }
+    }
+  }
+  return shares;
 }

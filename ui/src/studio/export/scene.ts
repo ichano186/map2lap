@@ -25,7 +25,7 @@ import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
 import {paintedLand,paintedRunoffs,reached} from "../ground/pieces";
 import {coverPhotos,pavementDetails,photoParts} from "../ground/pictures";
-import {pavedLand} from "../ground/paving";
+import {asphaltTile,pavedLand} from "../ground/paving";
 import {sideStreets} from "../measured/roadPictures";
 import {landSkin} from "../terrainPalette";
 import {mostLanes} from "../lanes";
@@ -149,11 +149,13 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const land=shapeTerrain(sites,settings,skin);
   const change=design ? undefined : heightChange(sites,land);
   const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand,resources:plan.resources},kit,memoryGb,format,undefined,change);
-  const paved=pavedLand(land,photos ? undefined : kit.surfaces?.asphalt);
-  const {parts:[top,...cliffs],asphalt}=groundParts(paved.mesh,sites.bounds,skin,format==="ac",plan.ground,paved.asphalt);
+  const paving=format==="ac" && !photos ? measuredTerrain(plan)?.paving : undefined,scan=kit.surfaces?.asphalt;
+  const base=paving?.length && scan ? {paving,tile:asphaltTile(scan)} : undefined;
+  const paved=pavedLand(land,photos || paving ? undefined : scan);
+  const {parts:[top,...cliffs],asphalt}=groundParts(paved.mesh,sites.bounds,skin,format==="ac",plan.ground,paved.asphalt,base?.paving);
   // Blender has no shader that mixes textures by a picture, so the paint only goes to AC.
   const pictures=photos && land.tileEnds ? photoParts(top,land.tileEnds,photos.tiles) : undefined;
-  const painted=format==="ac" && !pictures ? paintedLand(top,plan.ground,sites.bounds,kit.paints ?? {},top.material.layers?.tiles) : undefined;
+  const painted=format==="ac" && !pictures ? paintedLand(top,plan.ground,sites.bounds,kit.paints ?? {},top.material.layers?.tiles,base) : undefined;
   const meshes:Mesh[]=[
     {name:"Road",parts:streetParts(deck,tile,sites.streets)},
     {name:"Terrain",parts:pictures ? [] : [...painted?.parts ?? [top],...cliffs],

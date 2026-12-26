@@ -1,6 +1,7 @@
 import type {Kit, Mesh, Paint, Part} from "../model";
 import type {SurfaceTile} from "../terrainSkin";
 import {groundCover, paletteOf, reliefOf, sheetOf, type GroundStroke, type Raster} from "./strokes";
+import {pavingCells,pavingPixels} from "./pavingMask";
 
 /** The picture of the whole land: its corner, the size of a pixel in metres and how many there are. */
 export interface GroundGrid {x0: number; z0: number; dx: number; dz: number; w: number; h: number}
@@ -42,8 +43,12 @@ function lightGrid({x0, z0, dx, dz, w, h}: GroundGrid): GroundGrid & {each: numb
 
 /** Which strokes reach which square of so many metres, in the order they were laid. Pure. */
 const CELL = 32, keyOf = (i: number, j: number) => (i+32768)*65536+j+32768;
-function strokeCells(strokes: readonly GroundStroke[]) {
+function strokeCells(strokes: readonly GroundStroke[],paving?:readonly string[]) {
   const cells = new Map<number, GroundStroke[]>();
+  if (paving) pavingCells(paving,CELL,(i,j)=>{
+    const key=keyOf(i,j);
+    if (!cells.has(key)) cells.set(key,[]);
+  });
   for (const stroke of strokes) for (let k = 0, r = stroke.size/2, {path} = stroke; k < Math.max(1, path.length-1); k++) {
     const [ax, az] = path[k], [bx, bz] = path[k+1] ?? path[k], i1 = Math.floor((Math.max(ax, bx)+r)/CELL), j1 = Math.floor((Math.max(az, bz)+r)/CELL);
     for (let i = Math.floor((Math.min(ax, bx)-r)/CELL); i <= i1; i++) for (let j = Math.floor((Math.min(az, bz)-r)/CELL); j <= j1; j++) {
@@ -54,12 +59,29 @@ function strokeCells(strokes: readonly GroundStroke[]) {
   return cells;
 }
 
+/** The last paint slot can supply a base coat. Erasing strokes reveals this coat again. Pure. */
+const PAVING="@paving";
+function paintCover(strokes:readonly GroundStroke[],palette:readonly string[],raster:Raster,paving?:readonly string[]) {
+  let cover=groundCover(strokes,palette,raster);
+  if (!paving) return cover;
+  const shares=pavingPixels(paving,raster);
+  if (!shares) return cover;
+  const n=palette.length;
+  cover ??= new Uint8Array(shares.length*n);
+  for (let i=0,k=0;i<shares.length;i++,k+=n) if (shares[i]>0) {
+    let spare=255;
+    for (let j=k;j<k+n-1;j++) spare-=cover[j];
+    cover[k+n-1]=Math.max(0,Math.round(spare*shares[i]));
+  }
+  return cover;
+}
+
 /** Squares whose pixels are kept while faces are cut, at up to 64 kB each. */
 const KEPT = 2000;
 /** What the brush left on each face. most: the strongest share of each texture of the palette, 0 to 255. sum: the same over all of its pixels.
  * bare: the strongest share of the land. painted: whether anything shows. Seen from above, with the rim that filtering reaches. laid: strokeCells of
  * the strokes. kept: the pixels of squares that were looked at before, which fills up to its limit. Changes only kept. */
-function facePaint(p: Float32Array, t: Uint32Array, palette: readonly string[], laid: ReturnType<typeof strokeCells>, kept?: Map<number, Uint8Array | null>) {
+function facePaint(p: Float32Array, t: Uint32Array, palette: readonly string[], laid: ReturnType<typeof strokeCells>, kept?: Map<number, Uint8Array | null>,paving?:readonly string[]) {
   // Two pixels per metre are finer than the narrowest brush.
   const FINE = 2, w = CELL*FINE, n = palette.length, count = t.length/3, faces = new Map<number, number[]>();
   const most = new Uint8Array(count*n), sum = new Float32Array(count*n), bare = new Uint8Array(count), painted = new Uint8Array(count);
@@ -74,7 +96,7 @@ function facePaint(p: Float32Array, t: Uint32Array, palette: readonly string[], 
   // Square by square, so the pixels of only one are kept.
   for (const [key, own] of faces) {
     const x0 = (Math.floor(key/65536)-32768)*w, z0 = (key%65536-32768)*w;
-    const cover = kept?.has(key) ? kept.get(key)! : groundCover(laid.get(key)!, palette, {x: x0/FINE, z: z0/FINE, dx: 1/FINE, dz: 1/FINE, w, h: w});
+    const cover = kept?.has(key) ? kept.get(key)! : paintCover(laid.get(key)!, palette, {x: x0/FINE, z: z0/FINE, dx: 1/FINE, dz: 1/FINE, w, h: w},paving);
     if (kept && kept.size < KEPT) kept.set(key, cover);
     if (!cover) { for (const f of own) bare[f] = 255; continue; }
     const total = new Uint16Array(w*w);
@@ -217,11 +239,13 @@ export function refined<T extends Pick<Part, "position" | "normal" | "uv" | "ind
 
 /** Take the painted faces out of the land, in pieces that show four textures at most. Where more meet, faces with the same ones share a piece. The
  * pieces follow the paint: large where it is wide, small where much of a large one would be unpainted land. No face is cut, so the land stays closed. shown: from refined, if that ran. Pure. */
-export function splitGround(top: Top, strokes: readonly GroundStroke[] | undefined, grid: GroundGrid, shown?: Shown): {rest: Uint32Array; restGrip?: Uint8Array; pieces: Piece[]; palette: string[]} {
+export function splitGround(top: Top, strokes: readonly GroundStroke[] | undefined, grid: GroundGrid, shown?: Shown,paving?:readonly string[]): {rest: Uint32Array; restGrip?: Uint8Array; pieces: Piece[]; palette: string[]} {
   const {position: p, indices: t, weights, grip} = top;
   const palette = paletteOf(strokes ?? []);
-  if (!strokes || !palette.length) return {rest: t, restGrip: grip, pieces: [], palette};
-  const layers = weights ? 4 : 1, n = palette.length, paint = shown ?? facePaint(p, t, palette, strokeCells(strokes)), light = lightGrid(grid), {fine} = light;
+  if (paving) palette.push(PAVING);
+  if (!palette.length) return {rest: t, restGrip: grip, pieces: [], palette};
+  const layers = weights ? 4 : 1, n = palette.length, light = lightGrid(grid), {fine} = light;
+  const paint = shown && !paving ? shown : facePaint(p,t,palette,strokeCells(strokes ?? [],paving),undefined,paving);
   const cost = (pieces: Piece[]) => pieces.reduce((sum, {cols, rows}) => sum+EACH+cols*rows*fine*fine, 0);
   /** The faces by their middle, in squares of a size. */
   const sorted = (faces: number[], size: number) => {
@@ -301,11 +325,12 @@ export function piecePart({position: p, normal: n}: Pick<Part, "position" | "nor
 
 /** Sort faces into those that the brush reached and the rest. Steep ones have their scan from the side and the paint has not, so a painted wall
  * must become ground. Pure. */
-export function reached(p: Float32Array, faces: Uint32Array, strokes: readonly GroundStroke[] | undefined, grip?: Uint8Array):
+export function reached(p: Float32Array, faces: Uint32Array, strokes: readonly GroundStroke[] | undefined, grip?: Uint8Array,paving?:readonly string[]):
     [painted: Uint32Array, rest: Uint32Array, paintedGrip?: Uint8Array, restGrip?: Uint8Array] {
   const palette = paletteOf(strokes ?? []);
-  if (!strokes || !palette.length) return [new Uint32Array(), faces, undefined, grip];
-  const paint = facePaint(p, faces, palette, strokeCells(strokes)).painted, painted: number[] = [], rest: number[] = [];
+  if (paving) palette.push(PAVING);
+  if (!faces.length || !palette.length) return [new Uint32Array(), faces, undefined, grip];
+  const paint = facePaint(p,faces,palette,strokeCells(strokes ?? [],paving),undefined,paving).painted, painted: number[] = [], rest: number[] = [];
   const paintedGrip: number[] = [], restGrip: number[] = [];
   for (let f = 0; f < faces.length; f += 3) {
     (paint[f/3] ? painted : rest).push(faces[f], faces[f+1], faces[f+2]);
@@ -316,17 +341,19 @@ export function reached(p: Float32Array, faces: Uint32Array, strokes: readonly G
 
 /** The painted land of an export: the whole of it for the pictures, what stays, and its pieces with their materials. tiles: the scans of the
  * design, or none where the land has colours only. paints: the scans of the brush. Pure. */
-export function paintedLand(whole: Part, strokes: readonly GroundStroke[] | undefined, bounds: Parameters<typeof groundGrid>[0], paints: NonNullable<Kit["paints"]>, tiles: readonly SurfaceTile[] = []) {
-  const {part: top, shown} = refined(whole, strokes), grid = groundGrid(bounds), {rest, restGrip, pieces, palette} = splitGround(top, strokes, grid, shown);
+export function paintedLand(whole: Part, strokes: readonly GroundStroke[] | undefined, bounds: Parameters<typeof groundGrid>[0], paints: NonNullable<Kit["paints"]>, tiles: readonly SurfaceTile[] = [],
+  base?:{paving:readonly string[];tile:SurfaceTile}) {
+  const {part: top, shown} = refined(whole, strokes), grid = groundGrid(bounds), {rest, restGrip, pieces, palette} = splitGround(top, strokes, grid, shown,base?.paving);
   if (!pieces.length) return;
   const layers = top.weights ? 4 : 1;
   const parts = pieces.map((piece, i): Part => ({...piecePart(top, piece, grid), material: {name: "Painted ground "+i, texture: "paint_ground_"+i, layers: {
     width: piece.width, height: piece.height, mask: "paint_mask_"+i, tiles: piece.slots.map((slot): SurfaceTile => {
       const own = palette[slot-layers];
       if (!own) return tiles[slot] ?? {texture: "paint_white", metres: piece.width};
+      if (own===PAVING && base) return base.tile;
       return paintOf(own, paints);
     })}}}));
-  return {whole: top, grid, pieces, palette, strokes: strokes!, parts: [{...top, indices: rest, grip: restGrip}, ...parts]};
+  return {whole: top, grid, pieces, palette, strokes: strokes ?? [], paving:base?.paving, parts: [{...top, indices: rest, grip: restGrip}, ...parts]};
 }
 
 const paintOf = (id: string, paints: NonNullable<Kit["paints"]>): SurfaceTile => {
@@ -396,10 +423,10 @@ export function partOf({pixels, mask, w}: LandPart, piece: Piece, grid: GroundGr
  * them away, as finely as it lies. Without pixels it is a runoff, whose scan has its full brightness. part: where pixels and mask lie in the land,
  * if they are not all of it. Pure. */
 export function bakePiece(piece: Piece, strokes: readonly GroundStroke[], palette: readonly string[], grid: GroundGrid, pixels: Uint8ClampedArray | null, mask: Uint8Array | null,
-  part: Pick<LandPart, "left" | "top" | "w"> = {left: 0, top: 0, w: grid.w}) {
+  part: Pick<LandPart, "left" | "top" | "w"> = {left: 0, top: 0, w: grid.w},paving?:readonly string[]) {
   const {each, fine, x0, z0, dx, dz} = lightGrid(grid), w = piece.cols*fine, h = piece.rows*fine, layers = mask ? 4 : 1, {slots} = piece, n = palette.length;
   const raster: Raster = {x: x0+piece.left*dx, z: z0+piece.top*dz, dx: dx/fine, dz: dz/fine, w, h};
-  const cover = groundCover(strokes, palette, raster) ?? new Uint8Array(w*h*n), shares = new Uint8Array(w*h*4);
+  const cover = paintCover(strokes,palette,raster,paving) ?? new Uint8Array(w*h*n), shares = new Uint8Array(w*h*4);
   const clamp = (v: number, most: number) => Math.max(0, Math.min(most, v)), wrap = (v: number, n: number) => (v%n+n)%n;
   const lw = mask ? piece.cols : w, lh = mask ? piece.rows : h, light = new Uint8Array(lw*lh*4), own = new Float64Array(slots.length);
   /** The land at a place in pixels of the light, blended between its own pixels as the graphics card does. */
@@ -414,12 +441,25 @@ export function bakePiece(piece: Piece, strokes: readonly GroundStroke[], palett
     let painted = 0;
     for (let k = 0; k < n; k++) painted += cover[pixel+k];
     const bare = Math.max(0, 1-painted/255);
-    let sum = 0, best = 0;
+    let best = 0, ground = 0, retained = 0, strongest = -1;
     for (let k = 0; k < slots.length; k++) {
       const slot = slots[k];
-      sum += own[k] = slot >= layers ? cover[pixel+slot-layers] : bare && bare*(mask ? at(mask, slot) : 255);
+      if (slot >= layers) retained += own[k] = cover[pixel+slot-layers];
+      else {
+        ground += own[k] = bare && bare*(mask ? at(mask, slot) : 255);
+        if (strongest < 0 || own[k] > own[strongest]) strongest = k;
+      }
       if (own[k] > own[best]) best = k;
     }
+    // A paint slot can displace one of AC's four ground scans. Redistribute the
+    // unpainted fraction among the remaining scans without widening the stroke.
+    if (mask && painted && ground) {
+      const factor = (255-painted)/ground;
+      for (let k = 0; k < slots.length; k++) if (slots[k] < layers) own[k] *= factor;
+      ground = 255-painted;
+      if (retained === painted) best = strongest;
+    }
+    const sum = ground+retained;
     // The pictures start at the corner of the land and repeat.
     const to = 4*(wrap(piece.top*fine+j, h)*w+wrap(piece.left*fine+i, w));
     let left = 255;
