@@ -151,8 +151,12 @@ input when the selection or blueprint changes.
 
 `usePlanGesture.ts` runs every tool in both views. A view supplies a `Space`, which turns pixels into metres. In the plan that is the
 SVG scale. In 3D `StudioPreview.tsx` moves the pointer on a level plane at the height of whatever it grabbed, finds the road by ray and
-draws points, handles and the edges of the selected section over the canvas (`PlanMarks.tsx`). New points lie at height zero. A tool
+draws points, handles and the edges of the selected section over the canvas (`PlanMarks.tsx`). A tool
 takes its press before the camera controls see it. The left button never moves the 3D camera, and the held wheel always turns it.
+
+Points and Freehand place the free end of an open road at zero metres, including when extending a measured
+road. The `drawnEnd` flag moves with the pen. An explicit elevation mark holds its height when that end becomes
+a joint. Older Blueprints without the flag keep the end height supplied by the neighbouring measured section.
 
 ## View bar and right panel
 
@@ -228,8 +232,9 @@ gets the change in the heights of its rows (`moveHeights`), since a mark only ch
 - `sizes.ts` gives a straight its length and an arc or spiral its radius by moving the section's end point. `smoothJoint`
   first fits an adjoining arc and otherwise bends the longer section. It rejects a repair that causes a new problem.
 - `profile.ts` anchors height keys to a knot ID and a fraction of its outgoing curve parameter. The graph uses horizontal
-  distance. A steady climb or descent along a complete measured route uses the same end heights and mark
-  interpolation as a drawing, including the ramps beside a lifted section. A measured dip or crest still
+  distance. A steady measured climb or descent uses the same end heights and mark interpolation as
+  a drawing, including the ramps beside a lifted section. This also applies after extending the road when
+  marks anchor the joins between measured and drawn sections. A measured dip or crest still
   travels with the rows of that section. Splitting and reversing remap keys. Moving the lap start keeps the
   original zero-height datum in place.
   The profile wraps across the timing line with matching grade. Resetting elevation sets all authored heights to zero

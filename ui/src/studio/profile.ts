@@ -26,9 +26,9 @@ const bases = new WeakMap<Route, Base | null>();
 /** A steady grade needs just its two end heights. Allow roundoff from subtracting, dividing, multiplying
  * and adding the height back. Even a small measured dip or crest needs the actual rows. Pure. */
 function steadyGrade(s: number[], h: number[]) {
-  const end = h.at(-1)!, grade = (end-h[0])/s.at(-1)!;
+  const end = h.at(-1)!, grade = (end-h[0])/(s.at(-1)!-s[0]);
   const rounding = 4*Number.EPSILON*Math.max(1, Math.abs(end), Math.abs(h[0]));
-  return h.every((v, i) => Math.abs(v-(h[0]+s[i]*grade)) <= rounding);
+  return h.every((v, i) => Math.abs(v-(h[0]+(s[i]-s[0])*grade)) <= rounding);
 }
 
 function baseOf(road: Route, lap: boolean) {
@@ -48,13 +48,15 @@ function baseOf(road: Route, lap: boolean) {
   return base;
 }
 /** The same road with the height marks beside its bands. There they do not change a given height but are the only ones. Pure. */
-function withMarks(base: Base, marks: {s: number; h: number}[]): Base {
+function withMarks(base: Base, marks: {s: number; h: number}[], ends: number[]): Base {
   const {s, h, inside, length, lap} = base, n = s.length;
   const free = marks.filter(m => m.s >= 0 && m.s <= length && !(lap && m.s === length)).filter(m => {
-    let i = n-1;
-    while (i >= 0 && s[i] > m.s+1e-6) i--;
+    const i = row(s, m.s+1e-6);
     return !(i >= 0 && (inside[i] || m.s-s[i] < 1e-6)) && !(i+1 < n && s[i+1]-m.s < 1e-6);
   });
+  // The drawing defaults to zero at a free end. Include it in the interpolation
+  // outside the measured rows, so no change in level spills back onto a hill.
+  for (const s of ends) if (!free.some(m => m.s===s)) free.push({s, h: 0});
   if (!free.length) return base;
   const all = [...s.map((at, i) => ({s: at, h: h[i], inside: inside[i], drawn: false})), ...free.map(m => ({s: m.s, h: m.h, inside: false, drawn: true}))]
     .sort((a, b) => a.s-b.s);
@@ -154,17 +156,32 @@ function grades({s,h,length}:Base,from:number,to:number,a:number,b:number,m:numb
   return {from,to,climb,descent};
 }
 
+/** A steady grade can follow ordinary cubic interpolation when its ends are height marks.
+ * An unmarked joint still needs the neighbouring row to hold the height there. Pure. */
+function followsMarks(plan: TrackShape, road: Route, base: Base) {
+  if (base.steady && !base.h[0]) return true;
+  if (!steadyGrade(base.s, base.h)) return false;
+  const marked = new Set(plan.levels.filter(k => !k.t).map(k => k.node));
+  return road.sections.every((part, i) => !i || ("line" in part) === ("line" in road.sections[i-1]) || marked.has(plan.nodes[i].id));
+}
+
 /** Elevation and instantaneous grade over horizontal travel, with a continuous seam for laps. On bands the marks change the heights
  * that the road has there. Pure. */
 export function profile(plan: TrackShape, road: Route) {
   const given = baseOf(road, isLap(plan)), indices = new Map(plan.nodes.map((node, i) => [node.id, i]));
-  // A steady grade needs only its end heights and authored marks, as on a drawn road.
-  const own = !given || given.steady ? null : given.linear ? given : withMarks(given, plan.levels.flatMap(mark => {
+  // Older free ends without a datum inherit the neighbouring band height.
+  const drawnEnds: number[] = [];
+  if (given && !given.linear && !given.lap) {
+    if (plan.nodes[0].drawnEnd && given.s[0]>0) drawnEnds.push(0);
+    if (plan.nodes.at(-1)!.drawnEnd && given.s.at(-1)!<road.length) drawnEnds.push(road.length);
+  }
+  const shape = !given || given.linear || given.steady && !drawnEnds.length ? given : withMarks(given, plan.levels.flatMap(mark => {
     const part = road.sections[indices.get(mark.node)!];
     return !part && mark.t ? [] : [{s: part ? station(part, mark.t) : road.length, h: mark.h}];
-  }));
-  const base = (s: number) => baseAt(own ?? given, s).height, wrapped = (s: number) => s > road.length ? s-road.length : s;
-  const marks = heightKeys(plan, road, own ?? given);
+  }), drawnEnds);
+  const own = !given || (drawnEnds.length ? followsMarks(plan, road, given) : given.steady) ? null : shape;
+  const base = (s: number) => baseAt(shape, s).height, wrapped = (s: number) => s > road.length ? s-road.length : s;
+  const marks = heightKeys(plan, road, shape);
   const keys = own ? fading(marks.map(k => ({...k, h:k.h-base(wrapped(k.s))}))) : marks;
   const secants = keys.slice(1).map((b, i) => (b.h - keys[i].h) / (b.s - keys[i].s || 1));
   const seam = slope(secants[0], secants.at(-1)!);
@@ -241,7 +258,7 @@ export function profile(plan: TrackShape, road: Route) {
   };
   const once = <T,>(make:()=>T) => { let value:{made:T}|undefined; return () => (value??={made:make()}).made; };
   const spans = once(steepness), climbs = once(summary);
-  return {keys:markers,knots:real,stations:stations.sort((a,b)=>a-b),at,base,hasRelief:!!own,
+  return {keys:markers,knots:real,stations:stations.sort((a,b)=>a-b),at,base,hasRelief:!!own,drawnEnds,
     lockedSpans:(limit:number)=>own?.linear ? steepness(limit) : spans(),
     get spans() { return spans(); }, get extremes() { return climbs().extremes; },
     get ascent() { return climbs().ascent; }, get descent() { return climbs().descent; }};

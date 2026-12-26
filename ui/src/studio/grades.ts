@@ -161,7 +161,7 @@ export function flatten(plan: Layout, road: Route, limit: number): Layout {
  * its heights in its rows, where a mark would only change the road near it. Pure. */
 export function moveHeights(plan: Layout, road: Route, start: number, end: number): Layout {
   const by = (s: number) => start+(end-start)*s/(road.length || 1);
-  const {knots,hasRelief} = profile(plan, road);
+  const {knots,hasRelief,drawnEnds} = profile(plan, road);
   const nodes = !hasRelief ? plan.nodes : plan.nodes.map((node, i) => {
     const {curve} = node, part = road.sections[i];
     if (curve.kind !== "band" || !part || !("line" in part)) return node;
@@ -169,9 +169,16 @@ export function moveHeights(plan: Layout, road: Route, start: number, end: numbe
     return {...node, curve: {...curve, rows: curve.rows.map((row, k) => [row[0], row[1], row[2]+by(part.s+s[k]), ...row.slice(3)] as unknown as BandRow)}};
   });
   const at = new Map(knots.filter(k => k.node >= 0 && k.s <= road.length).map(k => [k.node+"/"+k.t, k]));
-  const levels = plan.levels.map(level => { const known = at.get(level.node+"/"+level.t); return {...level, h: level.h+by(known?.s ?? 0)}; });
-  // A drawn road is at 0 m where it starts and ends without a mark.
-  if (!hasRelief) for (const {node, t, s, h} of at.values()) if (!plan.levels.some(k => k.node === node && k.t === t)) levels.push({node, t, h: h+by(s)});
+  const levels = plan.levels.map(level => {
+    const id = level.node+"/"+level.t, known = at.get(id);
+    at.delete(id);
+    return {...level, h: level.h+by(known?.s ?? 0)};
+  });
+  // A drawn end defaults to zero even beside measured hills. It needs a mark
+  // to move with the rest of the road, as no row holds its new height.
+  for (const {node, t, s, h} of at.values()) {
+    if (!hasRelief || drawnEnds.includes(s)) levels.push({node, t, h: h+by(s)});
+  }
   return {...plan, nodes, levels};
 }
 

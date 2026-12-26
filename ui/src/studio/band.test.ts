@@ -1,5 +1,7 @@
+import {liftSection} from "./decks";
 import {fitCamera} from "./drawing";
 import {layAlong, reanchor, stretchOf} from "./brush/strokes";
+import {moveHeights, resetHeights} from "./grades";
 import {pitOf, reanchorPit} from "./startPit";
 import {expect, test} from "bun:test";
 import {pull} from "./bends";
@@ -7,9 +9,9 @@ import type {BandRow} from "./band";
 import {curveAt, distance, handlePair, sectionAt} from "./curves";
 import {cut, drop, erasePoint, merge, mergeable} from "./cut";
 import {troubles} from "./joints";
-import {applyCurve, count, crossSection, dragHandle, isLap, movePoint, patch, patchPoint, patchSection, reverse, setRoadWidth, trace, translate, type Layout} from "./layout";
+import {add, applyCurve, count, crossSection, dragHandle, isLap, movePoint, patch, patchPoint, patchSection, reverse, setRoadWidth, trace, translate, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
-import {decode,projectFile,validate} from "./project";
+import {decode,edit,history,projectFile,validate} from "./project";
 import {ribbon} from "./road";
 
 /** A wavy road of two kilometres over a hill, as one band. */
@@ -384,4 +386,73 @@ test("moving the remote end of a long approach keeps the heading beside its cut"
   expect(troubles(moved)).toEqual([]);
   const joined=merge(divided,{point:1})!.plan;
   expect(troubles(joined)).toEqual([]);
+});
+
+test("extending a steady measured grade follows the drawn height marks, also after lifting a section", () => {
+  for (const change of [0, -.28, 8]) {
+    const rows = Array.from({length: 101}, (_, i) => [258*i/100, 0, 32.24+change*i/100, null, 8, .03] as const);
+    const marked = setLevel(setLevel(route(rows), 0, 0, 32.24), 1, 0, 32.24+change);
+    const line = patch(marked, 0, {curve: {kind: "line"}});
+    const pieces = (plan: Layout) => cut(cut(plan, 0, .32)!, 1, .36/.68)!;
+    for (const rise of [0, 4.3]) {
+      const extend = (plan: Layout) => {
+        const first = liftSection(pieces(plan), [], 1, rise)!.plan;
+        const next = add(first, [{x: 310, y: 0}]);
+        expect(next.nodes.slice(0, -1)).toEqual(first.nodes);
+        const saved = decode(new TextDecoder().decode(projectFile(next)));
+        return profile(saved, trace(saved));
+      };
+      const actual = extend(marked), expected = extend(line);
+      expect(actual.at(310).height).toBe(0);
+      expect(actual.at(258).height).toBeCloseTo(expected.at(258).height, 9);
+      for (let k=0; k<=500; k++) {
+        const a = actual.at(k*310/500), b = expected.at(k*310/500);
+        expect(a.height).toBeCloseTo(b.height, 9);
+        expect(a.grade).toBeCloseTo(b.grade, 9);
+      }
+    }
+  }
+});
+
+test("Whole curve moves the unmarked drawn end together with a measured crest", () => {
+  const measured=route([[0,0,45,null],[50,0,50,null],[100,0,47,null]]);
+  const extended=add(measured,[{x:210,y:0}]);
+  for (const plan of [extended,reverse(extended)]) {
+    const road=trace(plan),raised=moveHeights(plan,road,6,6),before=profile(plan,road),after=profile(raised,trace(raised));
+    for (let s=0; s<=210; s++) expect(after.at(s).height).toBeCloseTo(before.at(s).height+6,8);
+    const flat=resetHeights(raised),zero=profile(flat,trace(flat));
+    expect(zero.hasRelief).toBe(false);
+  }
+});
+
+test("an older blueprint with a free end beyond a band keeps its height through save and reversal", () => {
+  const section=route([[0,0,32.24,0],[129,0,32.1,129],[258,0,31.96,258]]);
+  const older=JSON.stringify({...section,nextId:4,nodes:[...section.nodes,{id:3,x:310,y:0,curve:{kind:"auto"}}],
+    levels:[{node:1,t:0,h:32.24},{node:2,t:0,h:31.96}]});
+  const loaded=decode(older);
+  for (const before of [loaded,decode(new TextDecoder().decode(projectFile(loaded)))]) {
+    expect(at(before,310).h).toBe(31.96);
+    expect(at(before,284).h).toBe(31.96);
+    expect(at(reverse(before),0).h).toBe(31.96);
+    expect(at(add(before,[{x:340,y:0}]),340).h).toBe(0);
+  }
+});
+
+test("a run of points draws the same height curve as a single stroke without pinning extra heights", () => {
+  const initial=route([[0,0,32,0],[258,0,31,258]]);
+  const points=Array.from({length:200},(_,i)=>({x:260+2*i,y:0}));
+  const stroke=add(initial,points),clicks=points.reduce((p,q)=>add(p,[q]),initial);
+  expect(clicks).toEqual(stroke);
+  expect(clicks.levels).toHaveLength(0);
+  expect(clicks.nodes.filter(k=>k.drawnEnd)).toHaveLength(1);
+  const state=edit(history(initial),{commit:clicks}),undone=edit(state,"undo");
+  expect(undone.saved).toBe(initial);
+  const restored=edit(undone,"redo").saved;
+  expect(projectFile(structuredClone(restored))).toEqual(projectFile(stroke));
+  expect(()=>validate({...clicks,nodes:[...clicks.nodes.slice(0,-1),{...clicks.nodes.at(-1)!,drawnEnd:2}]} as never)).toThrow();
+  const loaded=decode(new TextDecoder().decode(projectFile(restored))),heights=profile(loaded,trace(loaded));
+  expect(heights.at(658).height).toBe(0);
+  expect(heights.at(460).height).toBeGreaterThan(0);
+  expect(heights.at(460).height).toBeLessThan(31);
+  expect(at(setLevel(loaded,loaded.nodes.length-1,0,22),658).h).toBe(22);
 });

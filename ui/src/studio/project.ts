@@ -144,7 +144,7 @@ export function validate(value: unknown): Layout {
       !hidden.every(k=>typeof k==="string" && Object.hasOwn(LAYER_NAMES,k)))) throw invalid;
   for (const p of plan.nodes) {
     if (!vec(p) || !validShape(p.curve) || !Number.isSafeInteger(p.id) || ids.has(p.id) ||
-        p.id < 1 || p.id >= plan.nextId || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||
+        p.id < 1 || p.id >= plan.nextId || (p.drawnEnd !== undefined && p.drawnEnd !== true) || (p.width !== undefined && !valid(p.width, ...WIDTH)) ||
         (p.lanes !== undefined && !validLanes(p.lanes)) || (p.bank !== undefined && !valid(p.bank, -BANK, BANK)) || (p.edges !== undefined && !validEdges(p.edges)) || (p.clear !== undefined && !valid(p.clear, ...CLEARS)) ||
         (p.span !== undefined && !(p.span && (p.span.width === undefined || valid(p.span.width, ...WIDTH)) && (p.span.bank === undefined || valid(p.span.bank, -BANK, BANK)))) ||
         (p.structure !== undefined && !STRUCTURES.includes(p.structure)) || (p.gap !== undefined && p.gap !== true)) throw invalid;

@@ -39,6 +39,7 @@ export type LaneSplit = readonly [left: number, all: number];
 export interface Knot extends Vec {
   id: number;
   curve: Curve; // outgoing segment
+  drawnEnd?: true; // a free end on the drawing plane until its author gives it a height
   width?: number;
   bank?: number;
   lanes?: number | LaneSplit; // in place of those of the track. A cut where lanes open leaves both numbers
@@ -99,6 +100,12 @@ export function add(plan: Layout, points: Vec[]): Layout {
   const nodes = [...plan.nodes];
   for (const {x, y} of points) {
     nodes.push({x, y, id: nextId++, curve: {kind: "auto"}});
+  }
+  if (points.length || plan.closed) {
+    // The free end moves with the pen. An explicit elevation mark stays put.
+    const last = plan.nodes.length-1;
+    if (nodes[last]?.drawnEnd) nodes[last] = without(nodes[last], "drawnEnd");
+    if (!plan.closed && nodes.length>1) nodes.at(-1)!.drawnEnd = true;
   }
   return {...plan, nextId, nodes};
 }
@@ -494,7 +501,7 @@ export function remove(plan: Layout, i: number): Layout {
 }
 
 /** A copy of the point without one of its optional values. Pure. */
-export function without(node: Knot, key: "edges" | "gap" | "span" | "structure" | "clear" | "deck"): Knot {
+export function without(node: Knot, key: "edges" | "gap" | "span" | "structure" | "clear" | "deck" | "drawnEnd"): Knot {
   const copy = {...node};
   delete copy[key];
   return copy;

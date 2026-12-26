@@ -201,3 +201,22 @@ test("raising a section keeps its measured transverse shape, banking, width and 
   expect(after.facets.indices).toEqual(before.facets.indices);
   expect(edit(state,"undo").saved).toBe(plan);
 });
+
+test("a new route end defaults to zero without carrying the grade through the measured ground",()=>{
+  for (const crest of [120,125,133]) {
+    const plan=drawing(),rows=[band(plan).rows[0],[5,0,crest,null,8,.03] as const,band(plan).rows[2]];
+    const original=patch(plan,0,{curve:{...band(plan),rows}});
+    const extended=add(original,[{x:60,y:0},{x:160,y:0}]);
+    const loaded=decode(encode(extended));
+    const a=profile(loaded,trace(loaded)),back=reverse(loaded),b=profile(back,trace(back));
+    expect(a.at(160).height).toBe(0);
+    expect(b.at(0).height).toBe(0);
+    expect(a.at(10).height).toBe(130);
+    expect(a.at(60).height).toBeGreaterThan(0);
+    expect(a.at(60).height).toBeLessThan(130);
+    expect(b.at(100).height).toBeCloseTo(a.at(60).height,9);
+    expect(piece(extended)).toBe(piece(original));
+    const before=built(original).facets,after=built(loaded).facets;
+    for (const key of ["position","indices","grip"] as const) expect(after[key].slice(0,before[key].length)).toEqual(before[key]);
+  }
+});
