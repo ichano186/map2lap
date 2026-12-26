@@ -47,6 +47,15 @@ def _folder(id):
     return builtinobjects.folder(ROOT, id) or folder
 
 
+def shipped():
+    """Model ids every copy of this release has, even if the user hid one in the library."""
+    root = libraryfolders.shipped(ROOT, "objects")
+    if not root.is_dir():
+        return []
+    return sorted(p.name for p in root.iterdir() if materiallibrary.KEY.fullmatch(p.name)
+                  and (p / "asset.json").is_file() and (p / "original/model.glb").is_file())
+
+
 def _cache(token):
     return Path(ROOT, "cache", "models", str(PREPARATION), _key(token))
 
@@ -182,15 +191,31 @@ def add(settings):
         lighting = settings.get('material_lighting', 'model')
         side = _side(settings.get('texture_side', modelimport.TEXTURE_SIDES[0]))
         percentage = modelsimplify.level(settings.get('simplify_level', 100))
-        glb = modelimport.material_lighting(modelimport.material_colours(_variant(staged, side, percentage), colour_space), lighting)
+        restoring = "restore_id" in settings
+        if restoring:
+            # A Blueprint carries the verified, canonical GLB. Applying colour, lighting or geometry
+            # choices a second time would change its bytes and invalidate every reference to it.
+            if colour_space not in ("linear", "srgb") or lighting not in ("model", "matte"):
+                raise ValueError("Invalid model material settings")
+            glb = (staged / "model.glb").read_bytes()
+        else:
+            glb = modelimport.material_lighting(modelimport.material_colours(_variant(staged, side, percentage), colour_space), lighting)
         model_sha = hashlib.sha256(glb).hexdigest()
         meta = _settings(settings, data["geometry"])
         id = identity(model_sha, meta)
+        if restoring and (id != _key(settings["restore_id"]) or model_sha != token):
+            raise ValueError("The model does not match the id in this blueprint")
         if (_folder(id) / "asset.json").is_file():
+            if restoring:
+                # The recipient may have chosen their own name and tags. Never replace that package.
+                local = get(id)
+                if identity(model_sha, local) != id or original(id) != glb:
+                    raise ValueError("The existing library model does not match this blueprint")
+                return {"model": local, "duplicate": True}
             libraryfolders.show(ROOT, "objects", id)
             return {"model": get(id), "duplicate": True}
         target = libraryfolders.own(ROOT, "objects", id)
-        geometry = data['geometry'] if percentage == 100 else _summary(modeldata.load(glb))
+        geometry = data['geometry'] if restoring or percentage == 100 else _summary(modeldata.load(glb))
         asset = {"schema": SCHEMA, "kind": "model", "id": id, **meta, "geometry": geometry,
                  "model": {"file": "original/model.glb", "filename": Path(filename).stem + '.glb',
                            "sha256": model_sha, "bytes": len(glb)}, "texture_side": side}

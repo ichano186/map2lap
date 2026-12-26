@@ -24,6 +24,59 @@ class LibraryTest(unittest.TestCase):
         raw = encode(*fixture())
         return raw, objectlibrary.prepare("tree.glb", raw)
 
+    def test_blueprint_restores_an_import_once_without_processing_its_glb_again(self):
+        _, prepared = self.prepare()
+        options = dict(filename="cabin.glb", name="Cabin", category="building", anchor=[-4, 2, 1],
+                       metres_per_unit=0.25, collision="mesh", material_colours="srgb", material_lighting="matte",
+                       tags=["night"], creator="Artist", license="CC0", source="https://example.org/cabin")
+        original = objectlibrary.add(dict(options, token=prepared["token"]))["model"]
+        key = original["id"]
+        raw = objectlibrary.original(key)
+        self.assertTrue(objectlibrary.remove(key))
+        token = objectlibrary.prepare("cabin.glb", raw)["token"]
+        settings = dict(options, token=token, restore_id=key)
+        restored = objectlibrary.add(settings)
+        self.assertFalse(restored["duplicate"])
+        self.assertEqual(restored["model"], original)
+        self.assertEqual(objectlibrary.original(key), raw)
+        retry = objectlibrary.add(dict(settings, name="New label"))
+        self.assertTrue(retry["duplicate"])
+        self.assertEqual(retry["model"], original)
+
+    def test_only_complete_shipped_models_can_be_left_out_of_a_blueprint(self):
+        _, prepared = self.prepare()
+        card = objectlibrary.add(dict(filename="tree.glb", name="My tree", token=prepared["token"]))["model"]
+        key = card["id"]
+        self.assertEqual(objectlibrary.shipped(), [])
+        shipped = Path(self.temporary.name, "assets/library/objects", key)
+        shipped.parent.mkdir(parents=True)
+        shutil.copytree(Path(self.temporary.name, "library/objects", key), shipped)
+        objectlibrary.libraryfolders.hide(self.temporary.name, "objects", key)
+        self.assertEqual(objectlibrary.shipped(), [key])
+        (shipped / "original/model.glb").unlink()
+        self.assertEqual(objectlibrary.shipped(), [])
+
+    def test_blueprint_rejects_mismatched_imports_and_protects_local_files(self):
+        raw, prepared = self.prepare()
+        settings = dict(filename="tree.glb", name="My tree", token=prepared["token"])
+        card = objectlibrary.add(settings)["model"]
+        key = card["id"]
+        folder = Path(self.temporary.name, "library/objects", key)
+        for change in ({"collision": "mesh"}, {"anchor": [2, 2, 2]}, {"category": "rock"}, {"metres_per_unit": 8},
+                       {"restore_id": "../tree"}, {"restore_id": "f" * 64}, {"material_lighting": "night"}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                objectlibrary.add({**settings, "restore_id": key, **change})
+        self.assertEqual([folder.name], [p.name for p in folder.parent.iterdir()])
+        (folder / "original/model.glb").write_bytes(b"keep this")
+        with self.assertRaises(ValueError):
+            objectlibrary.add(dict(settings, restore_id=key))
+        self.assertEqual((folder / "original/model.glb").read_bytes(), b"keep this")
+        (folder / "original/model.glb").write_bytes(raw)
+        (folder / "asset.json").write_text(json.dumps({**card, "category": "rock"}))
+        with self.assertRaises(ValueError):
+            objectlibrary.add(dict(settings, restore_id=key))
+        self.assertEqual(objectlibrary.get(key)["category"], "rock")
+
     def test_named_paints_keep_an_ordinary_library_id_without_the_source_track(self):
         manifest = Path(self.temporary.name, "assets/builtin-objects.json")
         manifest.parent.mkdir()

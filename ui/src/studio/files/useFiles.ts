@@ -56,7 +56,8 @@ export function useFiles({plan,length,kept,remember,rename,each}:{plan:Layout; l
     } catch (error) {
       toasts.post({id,tone:"error",title:"Could not save blueprint",message:(error as Error).message,action:{label:"Download blueprint",run:async ()=>{
         try {
-          saveFile(await blueprintFile(drawing),fileName(drawing));
+          const file=await blueprintFile(drawing);
+          saveFile(file,fileName(drawing,file));
           toasts.remove(id);
         } catch (problem) {
           toasts.post({id,tone:"error",title:"Could not download blueprint",message:(problem as Error).message});

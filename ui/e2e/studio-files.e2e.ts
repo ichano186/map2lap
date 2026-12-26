@@ -1,9 +1,12 @@
 import {readFileSync} from "node:fs";
+import {join} from "node:path";
 import {createHash} from "node:crypto";
 import {unzipSync} from "fflate";
 import type {Page} from "@playwright/test";
 import {button, expect, test} from "./fixtures";
 import {add, blank, type Layout} from "../src/studio/layout";
+import {addObjects} from "../src/studio/objects/objects";
+import {packScene} from "../src/studio/objects/sceneryResource";
 import {kn5Pieces} from "../src/studio/export/kn5Pack";
 import type {Shelf} from "../src/studio/files/kept";
 import {STORAGE_KEY} from "../src/studio/project";
@@ -55,6 +58,62 @@ test("Blueprint exports an editable .m2l.json while Layout remains the road work
   await button(question(page),"Don't save").click();
   await expect(points(page)).toHaveCount(2);
   await expect(button(page,"Save blueprint")).toBeEnabled();
+});
+
+for (const placement of ["hand","scenery"]) test("Blueprint carries a user's own model once from "+placement+" and restores its library package",async ({page})=>{
+  test.slow();
+  await open(page);
+  const source=readFileSync(join(import.meta.dirname,"../../assets/library/objects/0ac89b4b21853d518fef11af9ef00ae0fcdff3e8717ec9fa8b47d8af32def6b2/original/model.glb"));
+  const upload=await page.request.post("/api/library/model-imports?filename=stone.glb",{headers:{"Content-Type":"application/x-map2lap-glb"},data:source});
+  await expect(upload).toBeOK();
+  const settings={token:(await upload.json()).token,filename:"stone.glb",name:"Handmade stone",category:"rock",collision:"mesh",metres_per_unit:1.75,
+    anchor:[.125,-.5,.25],material_lighting:"matte",tags:["family"],creator:"Tester",license:"CC0"};
+  const added=await page.request.post("/api/library/models",{data:settings});
+  await expect(added).toBeOK();
+  const {model}=await added.json(),path="/api/library/models/"+model.id;
+  const glb=await (await page.request.get(path+"/original")).body();
+  expect(glb.equals(source)).toBe(false);
+  const drawing=add({...blank(),name:"Rocks"},[{x:0,y:0},{x:120,y:0}]);
+  const pack=packScene({models:[{name:model.name,library:model.id,layer:"props"}],sheets:{},keys:new Uint32Array([0,0]),
+    poses:new Float32Array([16,0,30,0,1,0,0,1,36,0,30,0,1,0,0,1])});
+  const data=Buffer.from(await pack.arrayBuffer()),scenery=createHash("sha256").update(data).digest("hex");
+  const route="**/api/studio/resources/"+scenery;
+  if (placement==="scenery") await page.route(route,r=>r.fulfill({body:data,contentType:"application/octet-stream"}));
+  const plan=placement==="scenery" ? {...drawing,resources:{scenery}} :
+    addObjects(drawing,model,[16,36].map(x=>({x,y:30,turn:25,raise:0,scale:1})))!;
+  const input=page.getByTestId("studio-file");
+  await input.setInputFiles({name:"Rocks.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(points(page)).toHaveCount(2);
+  await button(page,"Export & install").click();
+  const dialog=page.getByRole("dialog",{name:"Export track"});
+  await button(dialog,/^Blueprint\s*\.m2l\.zip$/).click({timeout:6000});
+  const download=page.waitForEvent("download");
+  await button(dialog,"Download blueprint").click();
+  const file=await download;
+  expect(file.suggestedFilename()).toBe("Rocks.m2l.zip");
+  const buffer=readFileSync(await file.path()),contents=unzipSync(buffer);
+  expect(Object.keys(contents).filter(path=>path.endsWith(".glb"))).toEqual(["models/"+model.id+".glb"]);
+  expect(Buffer.from(contents["models/"+model.id+".glb"]).equals(glb)).toBe(true);
+  if (placement==="scenery") {
+    expect(Buffer.from(contents["resources/"+scenery])).toEqual(data);
+    await page.unroute(route);
+  }
+  await button(page,"New blueprint").click();
+  await expect(points(page)).toHaveCount(0);
+  await expect(await page.request.post(path+"/delete",{data:{}})).toBeOK();
+  expect((await page.request.get(path)).ok()).toBe(false);
+  const receive=async()=>{
+    await input.setInputFiles({name:file.suggestedFilename(),mimeType:"application/zip",buffer});
+    await expect(points(page)).toHaveCount(2);
+    expect((await (await page.request.get(path+"/original")).body()).equals(glb)).toBe(true);
+    return (await page.request.get(path)).json();
+  };
+  expect(await receive()).toEqual(model);
+  await button(page,"New blueprint").click();
+  await expect(points(page)).toHaveCount(0);
+  await expect(await page.request.post(path+"/delete",{data:{}})).toBeOK();
+  await expect(await page.request.post("/api/library/models",{data:{...settings,name:"Existing stone"}})).toBeOK();
+  expect((await receive()).name).toBe("Existing stone");
 });
 
 test("Blueprint exports project files and restores them in an empty library",async ({page})=>{

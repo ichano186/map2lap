@@ -133,6 +133,8 @@ class LibraryHandlers:
             if (path.path in ("/api/library/models", "/api/library/model-imports")
                     or path.path.startswith(("/api/library/models/", "/api/library/model-imports/"))):
                 if self.command == "GET":
+                    if path.path == "/api/library/models/shipped":
+                        return self._send(200, objectlibrary.shipped())
                     prepared = re.fullmatch(r"/api/library/model-imports/([a-f0-9]{64})/(preview|info)", path.path)
                     if prepared:
                         args = (prepared[1], q.get('material_colours', ['linear'])[0], q.get('material_lighting', ['model'])[0],

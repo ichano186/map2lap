@@ -2,20 +2,34 @@ import type {Layout} from "../layout";
 import {checkProjectSize,decode,MAX_FILE,projectFile} from "../project";
 import {getResource,putResource,unpackResource} from "./resources";
 import {makeZip,readZip} from "./blueprintZip";
+import {checkModel,includeModel,MAX_CARD,MAX_GLB,modelIds,needsModels,shippedModels} from "./blueprintModels";
 
 const JSON_NAME="blueprint.m2l.json";
 const ids=(plan:Layout)=>[...new Set(Object.values(plan.resources ?? {}))].sort();
-export const extension=(plan:Layout)=>plan.resources ? ".m2l.zip" : ".m2l.json";
-export const fileName=(plan:Layout)=>(plan.name.trim().replace(/[^\p{L}\p{N} _-]/gu,"") || "Track")+extension(plan);
+export const extension=(plan:Layout,shipped?:ReadonlySet<string>)=>plan.resources || needsModels(plan,shipped) ? ".m2l.zip" : ".m2l.json";
+export function fileName(plan:Layout,file?:Blob) {
+  const name=plan.name.trim().replace(/[^\p{L}\p{N} _-]/gu,"") || "Track";
+  if (!file) return name+extension(plan);
+  return name+(file.type==="application/zip" ? ".m2l.zip" : ".m2l.json");
+}
 
 /** A plain project file unless this blueprint also needs its own pictures or models. */
 export async function blueprintFile(plan:Layout,signal?:AbortSignal) {
   signal?.throwIfAborted();
   const json=new Blob([projectFile(plan)],{type:"application/json"});
-  if (!plan.resources) return json;
   const parts=new Map([[JSON_NAME,json]]);
-  for (const id of ids(plan)) parts.set("resources/"+id,await getResource(id,signal));
-  return makeZip(parts,signal);
+  let scenery:unknown;
+  for (const id of ids(plan)) {
+    const pack=await getResource(id,signal);
+    if (id===plan.resources?.scenery) scenery=(await unpackResource(pack)).info;
+    parts.set("resources/"+id,pack);
+  }
+  const models=modelIds(plan,scenery);
+  if (models.length) {
+    const shipped=await shippedModels(signal);
+    for (const id of models) if (!shipped.has(id)) await includeModel(parts,id,signal);
+  }
+  return parts.size===1 ? json : makeZip(parts,signal);
 }
 
 /** Check the whole directory and all resource tables before uploading. The server verifies each
@@ -30,12 +44,27 @@ export async function openBlueprint(file:Blob,signal?:AbortSignal) {
   catch { throw new Error("Choose a Track Studio blueprint (.m2l.json or .m2l.zip)."); }
   if (!zip) return plan;
   const packs=new Map<string,Blob>();
+  let scenery:unknown;
   for (const id of ids(plan)) {
     const blob=await zip.take("resources/"+id);
-    await unpackResource(blob);
+    const {info}=await unpackResource(blob);
+    if (id===plan.resources?.scenery) scenery=info;
     packs.set(id,blob);
+  }
+  const models=[];
+  let shipped:Set<string>|undefined;
+  if (!zip.legacy) for (const id of modelIds(plan,scenery)) {
+    const base="models/"+id;
+    if (await zip.next(base+".json")) {
+      const card=await zip.take(base+".json",MAX_CARD),glb=await zip.take(base+".glb",MAX_GLB);
+      models.push(await checkModel(id,card,glb));
+    } else {
+      shipped ??= await shippedModels(signal);
+      if (!shipped.has(id)) throw new Error("This blueprint is missing a required library model.");
+    }
   }
   await zip.finish();
   for (const [id,blob] of packs) await putResource(blob,signal,id);
+  for (const importModel of models) await importModel(signal);
   return plan;
 }

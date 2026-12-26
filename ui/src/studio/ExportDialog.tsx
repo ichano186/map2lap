@@ -21,6 +21,7 @@ import {Icon} from "./StudioIcons";
 import type {Shelf} from "./files/kept";
 import {readShelf, saveFile} from "./files/useFiles";
 import {blueprintFile, extension, fileName} from "./files/blueprint";
+import {needsModels, shippedModels} from "./files/blueprintModels";
 import type {Studio} from "./useStudio";
 import {groundScan} from "./ground/library";
 import {paletteOf} from "./ground/strokes";
@@ -137,13 +138,13 @@ function useExport(onInstalled:()=>void) {
     const controller=new AbortController();
     running.current={terminate:()=>controller.abort()};
     setBusy(true);
-    if (plan.resources) toasts.post({id,tone:"info",title:"Exporting blueprint",message:"Packing project files",
+    if (extension(plan)===".m2l.zip") toasts.post({id,tone:"info",title:"Exporting blueprint",message:"Packing project files",
       progress:{label:"Export blueprint",value:null},action:{label:"Cancel",run:stop},dismissible:false});
     try {
       const file=await blueprintFile(plan,controller.signal);
       if (controller.signal.aborted) return;
       running.current=null;
-      await deliver(file,fileName(plan));
+      await deliver(file,fileName(plan,file));
     } catch (error) {
       if (!controller.signal.aborted) fail((error as Error).message,"Could not export blueprint");
     }
@@ -166,9 +167,12 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
   const [shelf,setShelf]=useState<Shelf|null>(null), [place,setPlace]=useState<"replace"|"new">("replace");
   const track=model.files.trackOf(plan), there=shelf?.installed.find(c=>c.track===track), earlier=there?.replaceable && track!==land?.track ? there : undefined;
   const replacing=direct && !!earlier && place==="replace";
+  const [shipped,setShipped]=useState<Set<string>>();
+  const suffix=extension(plan,shipped);
   const open=()=>{
     setShelf(null);
     setPlace("replace");
+    if (!plan.resources && !shipped && needsModels(plan)) void shippedModels().then(setShipped).catch(()=>{});
     dialog.current?.showModal();
     // Without the list a new track is still possible.
     readShelf(new AbortController().signal).then(setShelf).catch(()=>setShelf({saved:[],installed:[]}));
@@ -198,7 +202,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
           <Icon name="cube" size={27}/><span>Blender<small>GLB scene</small></span>
         </button>
         <button type="button" aria-pressed={format==="layout"} onClick={()=>setFormat("layout")}>
-          <Icon name="points" size={27}/><span>Blueprint<small>{extension(plan)}</small></span>
+          <Icon name="points" size={27}/><span>Blueprint<small>{suffix}</small></span>
         </button>
       </div>
       <div className={styles.settings}>
@@ -211,7 +215,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
             ? (replacing ? `“${earlier.name}” gets this version.` : "Existing tracks are kept.")+" Close the game before installing." : "Open the ZIP in Content Manager to install the track."}
             {" "}Requires Custom Shaders Patch.</p>
           {shut && <p className={styles.warning}>{places?.ground ? "The pit lane is not connected to the road" : "The pit boxes do not fit"}, so all cars start on the grid.</p>}
-        </> : format==="layout" ? <p>{plan.resources ? "The ZIP includes the blueprint and its project files." : "Keep an editable copy of your track."}
+        </> : format==="layout" ? <p>{suffix===".m2l.zip" ? "The ZIP includes the blueprint and its project files." : "Keep an editable copy of your track."}
           {" "}To reopen it, choose Open blueprint, then Open file.</p>
           : <p>Road and terrain are separate meshes in metres. {imported
           ? "Trees and parked cars are individually movable objects with shared mesh data. The ground shows its colours without the fine grain that the game adds."
