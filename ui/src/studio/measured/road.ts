@@ -14,7 +14,7 @@ export interface RoadPicture {uv:Float32Array; materials:Uint16Array}
  * the row of a near-vertical facet can move a wheel contact by metres. */
 export interface RoadFacets {
   vertices:Float64Array; indices:Uint32Array; grip:Uint8Array; picture?:RoadPicture;
-  /** Visible markings above the road, never a driving layer. */
+  /** Visible markings may overhang the rim. They never define a driving layer. */
   paint?:RoadFacets;
 }
 const HEADER=16,PLAIN=1,PICTURED=2;
@@ -24,10 +24,12 @@ const MAX_BYTES=8*1024*1024;
 const invalid=()=>new Error("Choose a valid Track Studio road surface.");
 const known=new WeakMap<RoadPiece,{data:string;paint?:string;span:number;facets:RoadFacets}>();
 
-function check(span:number,{vertices:v,indices:t,grip,picture}:RoadFacets) {
+function check(span:number,{vertices:v,indices:t,grip,picture}:RoadFacets,paint:boolean) {
   if (!Number.isInteger(span) || span<1 || !v.length || v.length%3 || !grip.length || t.length!==3*grip.length) throw invalid();
+  // The paint layer can reach the virtual half-width column on either side.
+  const extra=paint ? .5 : 0;
   for (let i=0;i<v.length;i+=3) {
-    if (!(v[i]>=0 && v[i]<=span && v[i+1]>=0 && v[i+1]<=1 && Math.abs(v[i+2])<=1e7)) throw invalid();
+    if (!(v[i]>=0 && v[i]<=span && v[i+1]>=-extra && v[i+1]<=1+extra && Math.abs(v[i+2])<=1e7)) throw invalid();
   }
   for (const i of t) if (i>=v.length/3) throw invalid();
   for (const g of grip) if (g>=GRIP.length) throw invalid();
@@ -39,9 +41,9 @@ function check(span:number,{vertices:v,indices:t,grip,picture}:RoadFacets) {
 }
 
 /** Write the geometry of one stretch. The header stores version, row span and vertex and face counts. Pure. */
-function packet(span:number,facets:RoadFacets):string {
+function packet(span:number,facets:RoadFacets,paint=false):string {
   const {vertices,indices,grip,picture}=facets,n=vertices.length/3,T=n<=65536 ? Uint16Array : Uint32Array;
-  check(span,facets);
+  check(span,facets,paint);
   const uv=HEADER+vertices.byteLength,at=uv+(picture?.uv.byteLength ?? 0),materials=at+indices.length*T.BYTES_PER_ELEMENT;
   const length=materials+(picture?.materials.byteLength ?? 0)+grip.length;
   if (length>MAX_BYTES) throw invalid();
@@ -62,12 +64,12 @@ export function packRoad(from:number,to:number,facets:RoadFacets):RoadPiece {
   const part:RoadPiece={from,to,data:packet(to-from,facets)};
   if (facets.paint) {
     if (!facets.picture || !facets.paint.picture || facets.paint.paint) throw invalid();
-    part.paint=packet(to-from,facets.paint);
+    part.paint=packet(to-from,facets.paint,true);
   }
   return part;
 }
 
-function decode(data:string,span:number):RoadFacets {
+function decode(data:string,span:number,paint=false):RoadFacets {
   const raw=unpack(data,HEADER,MAX_BYTES,invalid),[version,rows,n,faces]=new Uint32Array(raw.buffer,0,4);
   const painted=version===PICTURED,uv=HEADER+n*24,at=uv+(painted ? n*8 : 0),T=n<=65536 ? Uint16Array : Uint32Array;
   const materials=at+faces*3*T.BYTES_PER_ELEMENT;
@@ -76,7 +78,7 @@ function decode(data:string,span:number):RoadFacets {
   const facets:RoadFacets={vertices:new Float64Array(raw.buffer,HEADER,n*3),
     indices:index instanceof Uint32Array ? index : Uint32Array.from(index),grip:raw.subarray(raw.length-faces)};
   if (painted) facets.picture={uv:new Float32Array(raw.buffer,uv,n*2),materials:new Uint16Array(raw.buffer,materials,faces)};
-  check(span,facets);
+  check(span,facets,paint);
   return facets;
 }
 
@@ -87,7 +89,7 @@ export function readRoad(piece:RoadPiece):RoadFacets {
   const facets=decode(data,span);
   if (paint!==undefined) {
     if (!facets.picture || typeof paint!=="string") throw invalid();
-    facets.paint=decode(paint,span);
+    facets.paint=decode(paint,span,true);
     if (!facets.paint.picture) throw invalid();
   }
   known.set(piece,{data,paint,span,facets});

@@ -1,7 +1,7 @@
 import {type Vec} from "../curves";
 import {trace,type Layout} from "../layout";
 import {packRoad} from "../measured/road";
-import {plane} from "../measured/roadFrame";
+import {column,plane} from "../measured/roadFrame";
 import {profile} from "../profile";
 import {ribbon,type Row} from "../road";
 import {faceEdges,splitFace,type Face} from "../surfaceClip";
@@ -9,6 +9,7 @@ import {link,type Edge,type GroundPoint} from "../terrainField";
 import {cornerKey,type Slab} from "./deckEdges";
 import {GROUND,OUTER_GROUND,TILED} from "./horizon";
 import {STRIDE} from "./kn5Read";
+import {edgeMaterial} from "../ground/verge";
 import type {RoadMesh} from "./measuredRoad";
 import {roadWriter,type Palette,type Place,type TextureFace} from "./roadWriter";
 
@@ -68,16 +69,15 @@ const unit=(t:number)=>t<JOIN ? 0 : t>1-JOIN ? 1 : t;
 
 /** Locate a point on one half of a road cell. Use both diagonally opposed triangles,
  * so a turn that collapses one edge to a point still has a well-defined coordinate. Pure. */
-function locate(p:GroundPoint,a:Row,b:Row,i:number,left:boolean,back:boolean):Place|undefined {
-  const x0=left ? a.left : a,x1=left ? b : b.right;
-  const next=left ? b.left : b,side=left ? a : a.right;
+function locate(p:GroundPoint,a:Row,b:Row,i:number,k:number,back:boolean):Place|undefined {
+  const x0=column(a,k),x1=column(b,k+1),next=column(b,k),side=column(a,k+1);
   const from=back ? x1 : x0,to=back ? side : next,across=back ? next : side;
   const dx=to.x-from.x,dz=to.y-from.y,ex=across.x-from.x,ez=across.y-from.y;
   const x=p.x-from.x,z=p.z-from.y,det=dx*ez-dz*ex;
   if (!det) return;
   const t=(x*ez-z*ex)/det,f=(z*dx-x*dz)/det;
   if (t< -JOIN || f< -JOIN || t+f>1+JOIN) return;
-  const u=unit(back ? 1-t : t),v=((left ? 0 : 1)+unit(back ? 1-f : f))/2;
+  const u=unit(back ? 1-t : t),v=(k+unit(back ? 1-f : f))/2;
   return {q:i+u,v,offset:p.h-plane(a,b,u,v)};
 }
 
@@ -93,12 +93,32 @@ function piece(rows:Row[],plate?:Slab,pictures?:Palette) {
     }
     for (const i of near) {
       const a=rows[i],b=rows[i+1];
-      const hit=locate(p,a,b,i,true,false) ?? locate(p,a,b,i,true,true) ??
-        locate(p,a,b,i,false,false) ?? locate(p,a,b,i,false,true);
+      const hit=locate(p,a,b,i,0,false) ?? locate(p,a,b,i,0,true) ??
+        locate(p,a,b,i,1,false) ?? locate(p,a,b,i,1,true);
       if (hit) return hit;
     }
   }
-  const pavement=roadWriter(position,pictures),details=roadWriter(position,pictures);
+  function ink(p:GroundPoint) {
+    const inside=position(p);
+    if (inside) return inside;
+    for (const i of near) {
+      const a=rows[i],b=rows[i+1];
+      const hit=locate(p,a,b,i,-1,false) ?? locate(p,a,b,i,-1,true) ??
+        locate(p,a,b,i,2,false) ?? locate(p,a,b,i,2,true);
+      if (hit) return hit;
+    }
+  }
+  const marks=new WeakMap<GroundPoint,Place>();
+  const pavement=roadWriter(position,pictures),details=roadWriter(p=>marks.get(p) ?? position(p),pictures);
+  /** A source stripe rounds the inside of a bend independently of the mapped
+   * chord. Keep all three exact corners together when they belong to this road. */
+  function stripe(face:Face,art:TextureFace) {
+    if (plate) return false;
+    const a=ink(face[0]),b=ink(face[1]),c=ink(face[2]);
+    if (!a || !b || !c) return false;
+    marks.set(face[0],a); marks.set(face[1],b); marks.set(face[2],c);
+    return details.append(face,0,false,art);
+  }
   function add(face:Face,contact:number,art?:TextureFace,detail=false) {
     if (plate && !detail && !plate.corners.has(cornerKey(face[0].x,face[0].h,face[0].z))) return;
     if (plate && detail) {
@@ -132,7 +152,7 @@ function piece(rows:Row[],plate?:Slab,pictures?:Palette) {
     if (paint) data.paint=paint;
     return packRoad(0,rows.length-1,data);
   }
-  return {rows,near,add,finish,plate};
+  return {rows,near,add,finish,plate,stripe};
 }
 
 type Piece=ReturnType<typeof piece>;
@@ -169,8 +189,9 @@ export function surveyRoad(plan:Layout,{meshes,materials,pictures}:Source,slabs:
   let mark=0;
   for (const {vertices:v,indices:t,source:{name,material,visible,active:enabled,renderable},shown} of meshes) {
     const detail=!!pictures && shown!==false && enabled!==false && visible!==false && renderable!==false &&
-      DETAIL.test(name) && materials[material]?.name!=="edge_dirt";
+      DETAIL.test(name) && !edgeMaterial(materials[material]?.name);
     const marking=detail && (/(?:_paint|_arrows)_/.test(name) || materials[material]?.name==="paint");
+    const match=marking && !name.includes("_arrows_") && pictures?.mask && pictures.taken;
     const deck=/^\d*ROAD_deck_/.test(name) && !name.includes("_deck_junction_"),ground=GROUND.exec(name);
     if (!detail && !deck && (!ground || name.startsWith(OUTER_GROUND) || ground[2]!=="ground" && !TILED.test(materials[material].name))) continue;
     const on=detail ? grids : [grids[deck ? 1 : 0]],contact=deck || ground?.[1]==="ROAD" ? 1 : ground?.[1]==="GRAVEL" ? 2 : 0;
@@ -178,8 +199,11 @@ export function surveyRoad(plan:Layout,{meshes,materials,pictures}:Source,slabs:
     const point=(k:number)=>({x:v[k],h:v[k+1],z:v[k+2]});
     for (let k=0;k<t.length;k+=3) {
       const a=t[k]*FLOATS,b=t[k+1]*FLOATS,c=t[k+2]*FLOATS;
-      const x0=Math.min(v[a],v[b],v[c]),x1=Math.max(v[a],v[b],v[c]);
-      const z0=Math.min(v[a+2],v[b+2],v[c+2]),z1=Math.max(v[a+2],v[b+2],v[c+2]);
+      const stripe=match && pictures.mask!.wheel((v[a]+v[b]+v[c])/3,(v[a+2]+v[b+2]+v[c+2])/3);
+      // Include the same metre of margin as the wheel footprint for paint only.
+      const margin=stripe ? 1 : 0;
+      const x0=Math.min(v[a],v[b],v[c])-margin,x1=Math.max(v[a],v[b],v[c])+margin;
+      const z0=Math.min(v[a+2],v[b+2],v[c+2])-margin,z1=Math.max(v[a+2],v[b+2],v[c+2])+margin;
       mark++;
       for (const grid of on) for (let x=Math.floor(x0/SIZE);x<=x1/SIZE;x++) for (let z=Math.floor(z0/SIZE);z<=z1/SIZE;z++) {
         const list=grid.get(key(x,z));
@@ -194,6 +218,13 @@ export function surveyRoad(plan:Layout,{meshes,materials,pictures}:Source,slabs:
       if (!active.length) continue;
       const face:Face=[point(a),point(b),point(c)];
       const art=pictures && {v,a,b,c,material,marking};
+      if (match && stripe && active.length===1 && active[0].stripe(face,art!)) {
+        if (!match.has(v)) match.set(v,new Uint8Array(t.length/3));
+        match.get(v)![k/3]=1;
+        active[0].near.length=0;
+        active.length=0;
+        continue;
+      }
       for (const part of active) { part.add(face,contact,art,detail); part.near.length=0; }
       active.length=0;
     }

@@ -837,6 +837,8 @@ untouched. An unresolved draft is kept for recovery when a new one takes its pla
   `band.surface` locates each original triangle by fractional row, share across the road and offset from the
   banked plane. The grip, UVs and markings follow edits. `measured/roadRim.ts` also keeps the intermediate
   contacts of steep edges so the ground joins the pavement at the right height.
+  A painted stripe can round a bend outside its road chord. Its visual layer may extend by half a
+  road width either side to retain the original corners. The driving surface always stays between the rims.
 - `bandTurns.ts` measures changes of heading between the middles of the measured chords on both sides
   of a section boundary. A cut through a straight chord contributes no new curvature measurement.
 - The [measured terrain](#measured-terrain) and `sculpt` store the land and later brush changes separately.
@@ -860,7 +862,11 @@ all work independently of the installed source.
   object without deleting it. A design supplies a new distribution. Objects the author has adopted or added
   stay in `plan.objects` across design changes.
 - `road` holds the road palette and pavement details. `import/roadDetails.ts` cuts the main carriageway out
-  of the secondary markings. `ground` holds optional original terrain sheets with their UV projections.
+  of the secondary markings. The inward edge of a gravel decal identifies its street. At a bend where
+  this edge misses the mapped road, the next sample follows the same texture coordinate into the lane.
+  At a junction the direction across the strip distinguishes two intersecting kerbs.
+  Earlier packs can identify residual gravel by the original road edges stored in `scenery`.
+  `ground` holds optional original terrain sheets with their UV projections.
   `import/groundPictures.ts` records replacements for the compressed image blocks under the editable road.
   Each replacement takes the colour of the neighbouring verge. The unmodified sheet remains available to
   the road. A download without the terrain sheets retains the blocks needed for the road.

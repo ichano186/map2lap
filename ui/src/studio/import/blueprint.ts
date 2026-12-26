@@ -11,8 +11,7 @@ import {roadFootprint} from "./footprint";
 import {collectPictures} from "./groundPictures";
 import {extendGround} from "./horizon";
 import {readKn5,STRIDE,type Kn5} from "./kn5Read";
-import {routeOf,withRunUp} from "./line";
-import {measuredRoad,previewRoad} from "./measuredRoad";
+import {mappedCourse,measuredRoad,previewRoad} from "./measuredRoad";
 import {roadPictures} from "./roadPictures";
 import {trackMetadata} from "./metadata";
 import {mappedRoads,projectRoute,roadSegments} from "./roads";
@@ -60,12 +59,11 @@ export async function toBlueprint(source:TrackSource,{name=source.name,memoryGb,
   const layers:PavingInput[]=[];
   const [kn,roads,metadata]=await Promise.all([readKn5(main),mappedRoads(source.files,layers),trackMetadata(source,route)]);
   const {points,materials}=kn, meshes=takeMeshes(kn);
-  const path=routeOf(route),places=points.filter(p=>/^M2_GRID_\d+$/.test(p.name))
-    .sort((a,b)=>Number(a.name.slice(8))-Number(b.name.slice(8))).map(p=>({x:p.matrix[12],y:p.matrix[14]}));
-  const pictures=roadPictures(source,kn,signal);
-  const road=measuredRoad({name,route,memoryGb,meshes,points,materials,roads,pictures});
-  const line=road.closed ? path : withRunUp(path,places);
+  const {line}=mappedCourse(route,points);
   const mask=roadFootprint(roadSegments(roads,line),deckEdges(meshes,projectRoute(line)));
+  const taken=new WeakMap<Float32Array,Uint8Array>();
+  const pictures={...roadPictures(source,kn,signal),mask,taken};
+  const road=measuredRoad({name,route,memoryGb,meshes,points,materials,roads,pictures});
   signal?.throwIfAborted();
   // Extract the objects with their original mesh numbers, before extending the measured boundary.
   const scenery=collectScenery(source,kn,meshes,signal);
@@ -73,7 +71,7 @@ export async function toBlueprint(source:TrackSource,{name=source.name,memoryGb,
   const pages:number[]=[],heightMap=survey(meshes,materials,mask,pages);
   const paint=layers.length ? surveyPaving(layers,mask,signal) : undefined;
   const routePath=trace(road),surface=courseSurface(road,routePath,profile(road,routePath));
-  const [scene,ground,paving]=await Promise.all([scenery,collectPictures(source,kn,meshes,pages,mask,surface,signal),paint]);
+  const [scene,ground,paving]=await Promise.all([scenery,collectPictures(source,kn,meshes,pages,mask,surface,taken,signal),paint]);
   if (paving) heightMap.paving=paving;
   const {photos,skin}=await pictures.packs(road,ground);
   signal?.throwIfAborted();

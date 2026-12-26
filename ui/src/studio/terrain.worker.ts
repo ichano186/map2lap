@@ -24,7 +24,7 @@ import type {OwnObjects} from "../editor/scene/studioObjects";
 import {admit,guestKey,type Guest} from "./objects/glbModel";
 import {clearOf,isBuilding,LANDSCAPE,modelKey,sitesOf,type Gone,type Site} from "./objects/generated";
 import {fittedKit} from "./objects/conform";
-import {attachScene,initialScenery} from "./objects/initial";
+import {attachScene,initialRoad,initialScenery} from "./objects/initial";
 import {attachPictures,coverPhotos,pavementDetails,type Photo} from "./ground/pictures";
 import {pavedLand,type GroundPaving} from "./ground/paving";
 import {pavingAtlas} from "./ground/pavingMask";
@@ -266,11 +266,14 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
   if (net) rise(net);
   const verges=previous!==cached ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
-  if (details?.length && verges) verges.push({name:"Pavement detail",parts:pavementDetails(details,change,sites!.limit),collision:false,paintable:true});
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
   const placed=placedDesign(sites!,design);
   await attachScene(kit,resources?.scenery);
+  if (details?.length && verges) {
+    const parts=pavementDetails(details,change,sites!.limit,initialRoad(kit));
+    if (parts.length) verges.push({name:"Pavement detail",parts,collision:false,paintable:true});
+  }
   const items=initialScenery(kit,resources?.scenery,design,placed ? cached.preview({...placed,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : [],change,sites);
   if (shells) fixedLights=reflectionLights(shells,course);
   if (planted?.items!==items) {

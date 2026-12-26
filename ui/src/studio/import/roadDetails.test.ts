@@ -91,6 +91,69 @@ test("the mapped picture owns the old edge line even if the Studio road is narro
   expect(output).toHaveLength(1);
 });
 
+test("the rounded inside of a bend leaves no pieces of the old gravel band",()=>{
+  // The mapped kerb follows a chord. On its rounded decal even the inner
+  // (U=1) edge can lie past the twenty centimetres of the road picture.
+  const bent=strip("nocol_road_edge_dirt_1_0",7,8,2.22,3.82);
+  for (let i=0;i<4;i++) {
+    bent.vertices[11*i+6]=1-i%2;
+    bent.vertices[11*i+7]=i>>1;
+    if (i>=2) bent.vertices[11*i+2]+=.17;
+  }
+  const branch=strip("nocol_road_edge_dirt_0_0",-2.5,-.9,2.8,5.1);
+  const result=roadDetails([bent,branch],mask,surface);
+  expect(result).toHaveLength(1);
+  expect(result[0].vertices).toEqual(branch.vertices);
+});
+
+test("the side street owns its verge even when the next sample projects into the main road",()=>{
+  const branch=strip("nocol_road_edge_dirt_0_0",0,1,0,1);
+  for (let i=0;i<4;i++) {
+    const outward=i%2,along=i>>1;
+    branch.vertices[11*i]=.9-1.2*outward+.1*along;
+    branch.vertices[11*i+2]=2.4+outward+.12*along;
+    branch.vertices[11*i+6]=1-outward;
+    branch.vertices[11*i+7]=along;
+  }
+  const result=roadDetails([branch],mask,surface);
+  expect(result).toHaveLength(1);
+  expect(result[0].vertices).toEqual(branch.vertices);
+});
+
+test("the rounded end of a side street cannot claim the adjoining main road's gravel",()=>{
+  const approach={...side,a:{x:8,y:0},b:{x:8,y:-10},half:2.2};
+  const band=strip("nocol_road_edge_dirt_0_0",7.5,8.5,1.95,3.55);
+  for (let i=0;i<4;i++) {
+    band.vertices[11*i+6]=1-i%2;
+    band.vertices[11*i+7]=i>>1;
+  }
+  const cap=roadFootprint([approach,main]);
+  expect(roadDetails([band],cap,surface)).toHaveLength(0);
+});
+
+test("the direction into the lane identifies a gravel strip where road edges cross",()=>{
+  const fork={...side,a:{x:8,y:0},b:{x:16,y:4},half:1.75};
+  const band=strip("nocol_road_edge_dirt_0_0",7.95,8.05,1.95,3.55);
+  for (let i=0;i<4;i++) {
+    band.vertices[11*i+6]=1-i%2;
+    band.vertices[11*i+7]=i>>1;
+  }
+  expect(roadDetails([band],roadFootprint([fork,main]),surface)).toHaveLength(0);
+});
+
+test("a stitched shoulder still belongs to the road if only its material survived",()=>{
+  const cut=strip("nocol_stitchcut_41",4,6,2.1,3.7);
+  cut.source.material=0;
+  for (let i=0;i<4;i++) {
+    cut.vertices[11*i+6]=1-i%2;
+    cut.vertices[11*i+7]=i>>1;
+  }
+  for (const name of ["edge_dirt","map2lap_verge_matte_deed"]) {
+    expect(roadDetails([cut],mask,surface,[{name}])).toHaveLength(0);
+  }
+  expect(roadDetails([cut],mask,surface,[{name:"concrete"}])).toHaveLength(1);
+});
+
 test("the cut keeps the winding of the source and renormalises interpolated directions",()=>{
   const painted=strip("nocol_road_paint_0_1",-.5,.5,-6,6);
   painted.indices.reverse();

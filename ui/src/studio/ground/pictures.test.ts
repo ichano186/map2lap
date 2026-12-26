@@ -1,12 +1,32 @@
 import {expect,test} from "bun:test";
 import type {Kit} from "../model";
 import {DDS} from "../pictures";
-import {attachPictures,groundImage,packPictures,pictureSet,type GroundImage} from "./pictures";
+import {attachPictures,groundImage,packPictures,pavementDetails,pictureSet,type GroundImage} from "./pictures";
 import {pictureBytes} from "../pictures";
 
 const view:GroundImage={material:4,uv:[1/256,1/256,0,0],light:[.4,.6,.1,10]};
 const photo=new Blob([Uint8Array.from({length:40},(_,i)=>i)],{type:DDS});
 const id="1".repeat(64);
+
+test("earlier picture packs drop only gravel facing the original road, even after the road moves",()=>{
+  const original=Float32Array.of(0,0,-2, 0,0,2, 32,0,-2, 32,0,2);
+  const strip=(x:number,h:number,z:number,into:number)=>({
+    position:Float32Array.of(x,h,z, x,h,z+into, x+1,h,z, x+1,h,z+into),
+    uv:Float32Array.of(1,0, 0,0, 1,1, 0,1),indices:Uint32Array.of(0,1,2,2,1,3),
+    normal:new Float32Array(12),material:{name:"edge_dirt"}
+  });
+  const old=strip(3,0,2.25,1.6),side=strip(12,0,3,-1.6),under=strip(9,-8,2.25,1.6);
+  const paint={...old,material:{name:"paint"}};
+  const mixed={...old,position:Float32Array.of(...old.position,...side.position),
+    uv:Float32Array.of(...old.uv,...side.uv),normal:new Float32Array(24),indices:Uint32Array.of(...old.indices,...side.indices.map(i=>i+4))};
+  const all=[old,side,under,paint,mixed];
+  const result=pavementDetails(all,undefined,undefined,original);
+  expect(result).toHaveLength(4);
+  expect(result.slice(0,3)).toEqual([side,under,paint]);
+  expect(result[3].indices).toEqual(Uint32Array.of(4,5,6,6,5,7));
+  expect(pavementDetails(all)).toEqual(all);
+  expect(mixed.indices).toHaveLength(12);
+});
 
 test("the road and the editable land share their source image without sharing the changed blocks",async()=>{
   const blob=packPictures({tiles:[view,null],sheets:{[groundImage(4)]:photo},patches:{4:Uint32Array.of(8,24,8)},details:[]});

@@ -16,6 +16,8 @@ interface Distribution {
 }
 const distributions=new WeakMap<Kit,Distribution>();
 
+export const initialRoad=(kit:Kit)=>distributions.get(kit)?.source.road;
+
 /** Load the project's models once per worker. Moved objects keep using them under another design. */
 export async function attachScene(kit:Kit,id?:string,read=readScenery) {
   const previous=distributions.get(kit);

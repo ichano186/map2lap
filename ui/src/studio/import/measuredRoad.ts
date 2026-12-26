@@ -24,12 +24,18 @@ interface Survey extends RouteFile {
   points:readonly Pick<Kn5Point,"name"|"matrix">[];
 }
 
-function course({route,memoryGb}:RouteFile,points:Survey["points"]=[]) {
+/** Mapped centre including the start grid on point-to-point roads. Pure. */
+export function mappedCourse(route:string,points:Survey["points"]) {
   const saved=routeOf(route);
   const closed=saved.length>3 && distance(saved[0],saved.at(-1)!)<1;
   const places=points.flatMap(({name,matrix:m})=>/^M2_GRID_\d+$/.test(name) ?
     [{at:Number(name.slice(8)),x:m[12],y:m[14]}] : []).sort((a,b)=>a.at-b.at);
-  const line=surveyLine(closed ? saved : withRunUp(saved,places),closed,memoryGb);
+  return {line:closed ? saved : withRunUp(saved,places),closed};
+}
+
+function course({route,memoryGb}:RouteFile,points:Survey["points"]=[]) {
+  const {line:path,closed}=mappedCourse(route,points);
+  const line=surveyLine(path,closed,memoryGb);
   if (line.length<2) throw new Error("The saved route of this track is empty.");
   return {line,closed};
 }

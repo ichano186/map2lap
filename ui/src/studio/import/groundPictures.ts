@@ -1,4 +1,5 @@
 import {groundImage,type GroundImage,type GroundPictures} from "../ground/pictures";
+import {edgeMaterial} from "../ground/verge";
 import type {Part} from "../model";
 import type {RoadGuide} from "../road";
 import type {TrackSource} from "./files";
@@ -72,7 +73,8 @@ export function pictureChanges(header:DataView,[u,v,ox,oz]:UV,left:number,top:nu
 
 /** Keep ground pictures, the nearby part of the horizon and surface detail on side streets.
  * Each image is read once and the main carriageway gets its own material reference. */
-export async function collectPictures(source:TrackSource,kn:Kn5,meshes:SceneMesh[],pages:number[],mask:Footprint,surface:RoadGuide,signal?:AbortSignal) {
+export async function collectPictures(source:TrackSource,kn:Kn5,meshes:SceneMesh[],pages:number[],mask:Footprint,surface:RoadGuide,
+  taken:WeakMap<Float32Array,Uint8Array>,signal?:AbortSignal) {
   const build=new SceneBuild(signal);
   const files=materialsOf(kn,source.files.get(source.name+".kn5")!,source,build,"survey_detail_");
   const geometry=new Map(meshes.filter(m=>m.indices.length).map(m=>[m.source.material,m.vertices]));
@@ -84,10 +86,11 @@ export async function collectPictures(source:TrackSource,kn:Kn5,meshes:SceneMesh
     const props=kn.materials[material].props,scale=props.find(p=>p.name==="m2lUVScale")?.values[0];
     pictures.set(material,{material,light:paint.light,uv:projection(geometry.get(material)!,scale)});
   }
-  const strips=roadDetails(meshes,mask,surface),details:Part[]=[];
+  const strips=roadDetails(meshes,mask,surface,kn.materials,taken),details:Part[]=[];
   for (const [i,m] of strips.entries()) {
     const paint=files.paint(m.source.material);
-    const part=localPart(strips,[[i,0,m.indices.length/3]],paint,[0,0,0],0);
+    const material=edgeMaterial(paint.name) ? {...paint,name:"Side street gravel"} : paint;
+    const part=localPart(strips,[[i,0,m.indices.length/3]],material,[0,0,0],0);
     if (part) details.push(part);
   }
   if (!pictures.size && !details.length) return;

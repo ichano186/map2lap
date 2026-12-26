@@ -95,7 +95,29 @@ export function roadFootprint(roads:readonly RoadSegment[],decks?:Vec[][]) {
     for (const main of [true,false]) for (const road of nearby) if (road.main===main) stripe(road,left,top,metres/n,n,scratch);
     for (let k=0;k<alpha.length;k++) if (scratch[k]) alpha[k]=0;
   }
-  return {picture:(x:number,z:number)=>at(x,z,PHOTO),wheel:(x:number,z:number)=>at(x,z,WHEEL),pictureAreas,clearPicture};
+  // Match a verge to the closest actual edge. The round cap in the ground
+  // picture at a junction can cover a different street's edge as well.
+  function owner(x:number,z:number,intoX:number,intoZ:number) {
+    let best=Infinity,street:"main"|"side"|undefined;
+    for (const {a,b,half,main} of grid.get(key(x,z,size)) ?? []) {
+      const dx=b.x-a.x,dz=b.y-a.y,length=Math.hypot(dx,dz);
+      if (!length) continue;
+      const along=((x-a.x)*dx+(z-a.y)*dz)/length;
+      const past=Math.max(0,-along,along-length);
+      const across=Math.abs((x-a.x)*dz-(z-a.y)*dx)/length;
+      if (past*past+across*across>(half+PHOTO)**2) continue;
+      // U crosses the verge at right angles to its kerb. Where two kerbs
+      // intersect, count the drift along each road over that strip width.
+      const drift=(intoX*dx+intoZ*dz)/length;
+      const distance=past*past+(across-half)**2+drift*drift;
+      if (distance<best || distance===best && !main) {
+        best=distance;
+        street=main ? "main" : "side";
+      }
+    }
+    return street;
+  }
+  return {picture:(x:number,z:number)=>at(x,z,PHOTO),wheel:(x:number,z:number)=>at(x,z,WHEEL),owner,pictureAreas,clearPicture};
 }
 export type Footprint=ReturnType<typeof roadFootprint>;
 

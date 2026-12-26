@@ -2,8 +2,14 @@ import type {RoadFacets} from "../measured/road";
 import type {Face} from "../surfaceClip";
 import type {GroundPoint} from "../terrainField";
 import {cornerKey} from "./deckEdges";
+import type {Footprint} from "./footprint";
 
-export interface Palette {material:(index:number,marking?:boolean)=>number}
+export interface Palette {
+  material:(index:number,marking?:boolean)=>number;
+  mask?:Footprint;
+  /** Whole painted faces already stored on the editable road, keyed by source vertex array. */
+  taken?:WeakMap<Float32Array,Uint8Array>;
+}
 export interface TextureFace {v:Float32Array; a:number; b:number; c:number; material:number; marking:boolean}
 export interface Place {q:number; v:number; offset:number}
 

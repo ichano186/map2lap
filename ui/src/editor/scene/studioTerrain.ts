@@ -76,13 +76,14 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
       varying vec4 layers;
       varying vec3 p;
       varying vec3 n;
-      varying float d;
+      varying vec2 vergeDistance;
       void main() {
         p=position;
         n=normal;
-        d=verge;
+        vergeDistance=vec2(max(0.,verge),min(0.,verge));
         layers=weights;
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        // Use the road material's operation order on shared edge vertices.
+        gl_Position=projectionMatrix*(modelViewMatrix*vec4(position,1.));
         // The underside needs a few extra depth units when the entire track spans kilometres.
         if (verge<0.) gl_Position.z+=gl_Position.w*.000002;
       }`,
@@ -107,7 +108,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
       uniform bool night;
       varying vec3 p;
       varying vec3 n;
-      varying float d;
+      varying vec2 vergeDistance;
       ${PAINT_SHADER}
       ${PAVING_SHADER}
       ${ROCK_SHADER}
@@ -117,6 +118,10 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
       }
       vec3 stone(vec2 uv) { return dyed(texture2D(wall,uv).rgb,wallDye,wallMean); }
       void main() {
+        // A multisampled pixel can be shaded outside its triangle. Extrapolating
+        // the distance past the asphalt must never select the untextured bed.
+        // Its negative component is identically zero on every land triangle.
+        float d=vergeDistance.y<0. ? vergeDistance.y : max(0.,vergeDistance.x);
         if (d>front || d>=0. && d<back) discard;
         vec3 up=normalize(n);
         float level=clamp((p.y-heights.x)/heights.y,0.,1.);

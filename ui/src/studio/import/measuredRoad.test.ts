@@ -7,8 +7,9 @@ import {roadMesh} from "../pavement";
 import {checkBandBuffers} from "../roadBuffers";
 import {measuredRoad, previewRoad} from "./measuredRoad";
 import {STRIDE} from "./kn5Read";
-import type {MappedRoad} from "./roads";
+import {roadSegments,type MappedRoad} from "./roads";
 import {readRoad} from "../measured/road";
+import {roadFootprint} from "./footprint";
 import {roadPoint} from "../measured/roadFrame";
 import type {Band} from "../band";
 
@@ -95,6 +96,28 @@ test("a bridge keeps its own paint and never the street markings beneath the dec
   const data=readRoad((plan.nodes[1].curve as Band).surface![0]);
   expect(new Set(data.picture!.materials)).toEqual(new Set([2]));
   expect(new Set(data.paint!.picture!.materials)).toEqual(new Set([4]));
+});
+
+test("an edge stripe crossing the measured rim keeps its source geometry while the driving surface stays put",()=>{
+  const ground=strip(0,100,()=>10,6);
+  const paint=strip(24,28,()=>10.01,.06,"nocol_road_paint_0_0",1);
+  // The mapped edge runs straight, the original stripe rounds the corner.
+  for (let i=0;i<6;i++) paint.vertices[11*i+2]+=i%2 ? 4.18 : 3.8;
+  const other=strip(23,29,()=>10.01,.06,"nocol_road_paint_0_0",1);
+  for (let i=0;i<6;i++) other.vertices[11*i+2]+=5.5;
+  const mask=roadFootprint(roadSegments(base.roads,base.route));
+  const pictures={material:(i:number)=>i+1,mask,taken:new WeakMap<Float32Array,Uint8Array>()};
+  const plan=decode(encode(measuredRoad({...base,meshes:[ground,paint,other],pictures})));
+  expect(facets(plan)).toEqual(facets(measuredRoad({...base,meshes:[ground]})));
+  for (const layout of [plan,reverse(plan),split(plan,0,.26)]) {
+    const art=roadMesh(surface(layout)).facets!.picture!.paint!;
+    const z=art.position.filter((_,k)=>k%3===2);
+    expect(Math.max(...z)).toBeCloseTo(4.24,5);
+    expect(Math.min(...z)).toBeCloseTo(3.74,5);
+    for (let i=1;i<art.position.length;i+=3) expect(art.position[i]).toBeCloseTo(10.01,5);
+  }
+  expect(pictures.taken.get(paint.vertices)).toEqual(new Uint8Array(4).fill(1));
+  expect(pictures.taken.has(other.vertices)).toBe(false);
 });
 
 test("the blueprint carries the original triangles, including a one-sided drop and a gravel contact",()=>{

@@ -14,7 +14,7 @@ import {heightChange, placedDesign, previewCapacity, scenery, type Ground, type 
 import {clearOf, sitesOf, type Gone} from "../objects/generated";
 import {missingModels, placeObjects} from "../objects/place";
 import {fittedKit} from "../objects/conform";
-import {initialScenery} from "../objects/initial";
+import {initialRoad,initialScenery} from "../objects/initial";
 import {packScenery, shadowField} from "../sceneryBatches";
 import {railModel, worldModels} from "../sceneryCatalog";
 import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
@@ -171,7 +171,10 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const rims=format==="ac" ? paintedRunoffs(paintable,plan.ground,sites.bounds,kit.paints ?? {}) : undefined;
   if (scans) meshes[1].parts.push(...rims?.meshes[0].parts ?? scans);
   const details=sideStreets(kit,photos?.details,settings,!!design);
-  if (details?.length) meshes.push({name:"Pavement detail",parts:pavementDetails(details,change,sites.limit),collision:false});
+  if (details?.length) {
+    const parts=pavementDetails(details,change,sites.limit,initialRoad(kit));
+    if (parts.length) meshes.push({name:"Pavement detail",parts,collision:false});
+  }
   meshes.push(...rims?.meshes.slice(scans ? 1 : 0) ?? visible,...fitted(sites.facilities,kit.shells),...models);
   return {meshes,painted,rims,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
     gridPaint:gridPaint(deck.facets,tile),bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};

@@ -1,4 +1,5 @@
 import type {RoadGuide} from "../road";
+import {edgeMaterial,vergeSamples} from "../ground/verge";
 import {faceEdges,splitFace,type Face} from "../surfaceClip";
 import {edgeField,roadBoundary,type GroundPoint} from "../terrainField";
 import type {Footprint} from "./footprint";
@@ -18,15 +19,13 @@ function onOtherLevel({guide,off}:Road,row:number,d:number,delta:number) {
   return Math.abs(delta)>.3+Math.abs(d*guide[row].crossSlope);
 }
 
-/** A dirt strip projects beyond the asphalt. Read its road at U=1, on the inside
- * of the strip, keeping V fixed even where a tile boundary cut through it. Pure. */
+/** A dirt strip projects beyond the asphalt. Its U=1 edge follows a rounded
+ * bend and can miss the mapped chord. Sample one strip width further into its
+ * own lane too, keeping V fixed even at a cut through the strip. Pure. */
 function mainVerge(mask:Footprint,v:Float32Array,a:number,b:number,c:number,x:number,z:number) {
-  const u=v[a+6],du=v[b+6]-u,eu=v[c+6]-u,dv=v[b+7]-v[a+7],ev=v[c+7]-v[a+7];
-  const det=du*ev-eu*dv;
-  if (!det) return !!mask.picture(x,z);
-  const f=(1-u-(du+eu)/3)/det;
-  const shift=(i:number)=>((v[b+i]-v[a+i])*ev-(v[c+i]-v[a+i])*dv)*f;
-  return !!mask.picture(x+shift(0),z+shift(2));
+  const step=(k:number,s:number,t:number)=>s*(v[b+k]-v[a+k])+t*(v[c+k]-v[a+k]);
+  return vergeSamples(v,a+6,b+6,c+6,(s,t,ds,dt)=>mask.owner(
+    x+step(0,s,t),z+step(2,s,t),step(0,ds,dt),step(2,ds,dt)));
 }
 
 /** The original triangle supplies all attributes, including the small height of paint above the land.
@@ -78,15 +77,19 @@ function writer(mesh:SceneMesh,output:SceneMesh[]) {
 /** Keep the visible details on side roads as a ground layer. The mapped footprint
  * identifies the old verge. The exact drawn outline clips even large faces that
  * cross the road with all three corners outside it. No collision geometry. Pure. */
-export function roadDetails(meshes:readonly SceneMesh[],mask:Footprint,surface:RoadGuide):SceneMesh[] {
+export function roadDetails(meshes:readonly SceneMesh[],mask:Footprint,surface:RoadGuide,
+  materials?:readonly {name:string}[],taken?:WeakMap<Float32Array,Uint8Array>):SceneMesh[] {
   const road=roadBoundary(surface), nearest=edgeField(road.edges), near=faceEdges(road.edges);
   const output:SceneMesh[]=[],verges=new Set(meshes.filter(m=>verge.test(m.source.name)).map(m=>m.source.material));
   for (const mesh of meshes) {
     const {indices:t,vertices:v,source}=mesh;
     if (!mesh.shown || !source.active || !source.visible || !detail.test(source.name)) continue;
-    const edge=verge.test(source.name) || source.name.startsWith("nocol_stitchcut_") && verges.has(source.material);
+    const edge=verge.test(source.name) || source.name.startsWith("nocol_stitchcut_") &&
+      (verges.has(source.material) || edgeMaterial(materials?.[source.material]?.name));
+    const onRoad=taken?.get(v);
     const out=writer(mesh,output), point=(i:number)=>({x:v[i],h:v[i+1],z:v[i+2]});
     for (let k=0;k<t.length;k+=3) {
+      if (onRoad?.[k/3]) continue;
       const a=t[k]*floats,b=t[k+1]*floats,c=t[k+2]*floats;
       if (a===b || b===c || a===c) continue;
       const x=(v[a]+v[b]+v[c])/3,z=(v[a+2]+v[b+2]+v[c+2])/3,h=(v[a+1]+v[b+1]+v[c+1])/3;

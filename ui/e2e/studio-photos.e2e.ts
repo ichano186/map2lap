@@ -1,3 +1,4 @@
+import type {Page} from "@playwright/test";
 import {button,expect,test} from "./fixtures";
 import {add,blank} from "../src/studio/layout";
 import {encodeTile} from "../src/studio/measured/map";
@@ -20,7 +21,42 @@ function picture() {
   return new Blob(levels,{type:DDS});
 }
 
+async function groundPhoto(page:Page) {
+  const pack=packPictures({tiles:[{material:1,uv:[1/512,1/512,0,0]}],sheets:{[groundImage(1)]:picture()},patches:{},details:[]});
+  const upload=await page.request.post("/api/studio/resources",{headers:{"Content-Type":"application/x-map2lap-resource"},data:Buffer.from(await pack.arrayBuffer())});
+  await expect(upload).toBeOK();
+  return (await upload.json()).id;
+}
+
 test.use({contextOptions:{reducedMotion:"reduce"}});
+test("the ground picture reaches a diagonal road without a coloured hairline",async({page})=>{
+  const ground=await groundPhoto(page);
+  const tile=encodeTile({x:0,z:0,step:2,across:64,down:64,values:new Float32Array(65*65),
+    faces:new Uint8Array(64*64).fill(3),edges:new Float32Array(),triangles:new Uint32Array()});
+  const plan=add({...blank(),name:"Stone",heightMap:{tiles:[tile]},resources:{ground},looks:{gate:"none",pit:"none"}},
+    [{x:6,y:40},{x:122,y:88}]);
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await page.getByTestId("studio-file").setInputFiles({name:"stone.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(plan.name);
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  const png=await canvas.screenshot({style:'[data-testid="studio-preview"] svg {visibility:hidden}'});
+  const yellow=await page.evaluate(async data=>{
+    const bitmap=await createImageBitmap(await (await fetch("data:image/png;base64,"+data)).blob());
+    const ctx=new OffscreenCanvas(bitmap.width,bitmap.height).getContext("2d")!;
+    ctx.drawImage(bitmap,0,0);
+    const p=ctx.getImageData(bitmap.width/3,bitmap.height/3,bitmap.width/3,bitmap.height/3).data;
+    let count=0;
+    // Inside this crop there is only grey asphalt and the black photograph.
+    for (let i=0;i<p.length;i+=4) if (Math.min(p[i],p[i+1])>p[i+2]+12) count++;
+    return count;
+  },png.toString("base64"));
+  // Allow isolated samples at triangle joins. A hairline runs across the crop.
+  expect(yellow).toBeLessThan(5);
+});
+
 test("the original visible DDS reaches WebGL after the overview and again after Remove",async({page})=>{
   await page.addInitScript(()=>{
     const gl=WebGL2RenderingContext.prototype;
@@ -35,10 +71,7 @@ test("the original visible DDS reaches WebGL after the overview and again after 
       }})});
     }
   });
-  const pack=packPictures({tiles:[{material:1,uv:[1/512,1/512,0,0]}],sheets:{[groundImage(1)]:picture()},patches:{},details:[]});
-  const upload=await page.request.post("/api/studio/resources",{headers:{"Content-Type":"application/x-map2lap-resource"},data:Buffer.from(await pack.arrayBuffer())});
-  await expect(upload).toBeOK();
-  const ground=(await upload.json()).id;
+  const ground=await groundPhoto(page);
   const tile=encodeTile({x:0,z:16,step:2,across:64,down:64,values:new Float32Array(65*65),
     faces:new Uint8Array(64*64).fill(3),edges:new Float32Array(),triangles:new Uint32Array()});
   const plan=add({...blank(),name:"Stone",heightMap:{tiles:[tile]},resources:{ground}},[{x:0,y:0},{x:120,y:0}]);

@@ -154,15 +154,20 @@ function unchanged({points,lanes}:TerrainSites,row:Float32Array) {
   return true;
 }
 
-/** Baseline overlaps are part of the authored scene. Only a new road contact hides the object.
- * The old survey uses the same precision as placements and the exported surface. Pure. */
-function compare(sites:TerrainSites,row:Float32Array) {
-  if (unchanged(sites,row)) return;
+/** Share one index of the baseline across the scene and its pavement details. Pure. */
+export function originalAsphalt(row:Float32Array) {
   if (!initial.has(row)) {
     const points=Array.from({length:row.length/3},(_,i)=>({x:row[3*i],h:row[3*i+1],z:row[3*i+2]}));
     initial.set(row,asphalt({points,lanes:[]}));
   }
-  const current=asphalt(sites,row),before=initial.get(row)!;
+  return initial.get(row)!;
+}
+
+/** Baseline overlaps are part of the authored scene. Only a new road contact hides the object.
+ * The old survey uses the same precision as placements and the exported surface. Pure. */
+function compare(sites:TerrainSites,row:Float32Array) {
+  if (unchanged(sites,row)) return;
+  const current=asphalt(sites,row),before=originalAsphalt(row);
   const blocked=(x:number,z:number,base:number,top:number)=>{
     const hit=(h:number)=>obstructs(base,top,h);
     return current(x,z).some(hit) && !before(x,z).some(hit);
