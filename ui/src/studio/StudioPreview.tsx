@@ -136,9 +136,16 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   useEffect(()=>{
     // Escape restores the saved plan. A cut that already finished belongs to
     // the same sampled road even if React rebuilt the ribbon during the drag.
+    const first=!stable.current;
     const guide=settled && stable.current?.plan===plan ? stable.current.surface : surface;
     if (settled) stable.current={plan,surface:guide};
-    scene.current?.terrain({show:showTerrain,settled,ahead},guide,road.length ? terrain : null,memoryGb,design,sculpt,paving,heightMap,resources);
+    const start=()=>scene.current?.terrain({show:showTerrain,settled,ahead},guide,road.length ? terrain : null,memoryGb,design,sculpt,paving,heightMap,resources);
+    // Let the new layout paint before preparing its hidden terrain. Switching to
+    // Design or editing before that frame cancels this job and uses the latest road.
+    if (!first || showTerrain || !settled || !road.length) { start(); return; }
+    let timer:number|undefined;
+    const frame=requestAnimationFrame(()=>{ timer=window.setTimeout(start,0); });
+    return ()=>{ cancelAnimationFrame(frame); clearTimeout(timer); };
   },[surface,road.length,terrain,showTerrain,plan,settled,ahead,memoryGb,design,sculpt,paving,heightMap,resources]);
   // After the terrain, so that the land keeps its shape under a finished stroke until the new one arrives.
   useEffect(()=>{ scene.current?.sculpt(null); },[sculpt]);

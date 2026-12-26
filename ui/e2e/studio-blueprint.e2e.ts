@@ -9,7 +9,22 @@ test("an installed road opens in Layout and its Blueprint never reads the source
   await backend.post("/__test/rebuild",{name:"alpha",title:"Alpha Test",asphalt:true,trees:false,house:true});
   await page.goto("/");
   await page.getByTestId("nav-my-tracks").click();
+  // The provisional road already has the title. Opening only ends when the
+  // complete drawing and its first undo step have committed together.
+  await page.evaluate(()=>{
+    let opening=false;
+    const observer=new MutationObserver(()=>{
+      if (document.body.textContent?.includes("Opening track")) opening=true;
+      else if (opening) {
+        const undo=document.querySelector<HTMLButtonElement>('button[aria-label="Undo"]');
+        document.body.dataset.opened=undo && !undo.disabled ? "editable" : "preview";
+        observer.disconnect();
+      }
+    });
+    observer.observe(document.body,{childList:true,subtree:true});
+  });
   await page.getByTestId("my-tracks-studio").click();
+  await expect(page.locator("body")).toHaveAttribute("data-opened","editable");
   const plan=()=>page.evaluate(async()=>{
     const response=await fetch("/api/studio/draft",{headers:{"Content-Type":"application/x-map2lap-draft"}});
     return (response.status===204 ? {} : await response.json()) as Layout;
@@ -113,9 +128,22 @@ test("failed resource storage releases the unfinished preview and retry claims o
   await page.getByTestId("my-tracks-studio").click();
   await expect(page.getByText("Could not open track")).toBeVisible();
   expect(await page.locator("body").getAttribute("data-preparing")).toBe("start stopped ");
+  // Pause the final write so Design is chosen on the provisional road, even
+  // on machines that would otherwise finish the entire read before the click.
+  const path="**/api/studio/resources",design=page.getByRole("tab",{name:"Design",exact:true});
+  let resume!:()=>void;
+  const wait=new Promise<void>(ok=>{ resume=ok; });
+  await page.route(path,async request=>{ await wait; await request.continue(); },{times:1});
+  const pending=page.waitForRequest(path);
   await button(page,"Try again").click();
-  await expect(page.getByLabel("Blueprint name")).toHaveValue("Alpha Test");
-  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await pending;
+  try {
+    await expect(page.getByLabel("Blueprint name")).toHaveValue("Alpha Test");
+    await design.click();
+    await expect(design).toHaveAttribute("aria-selected","true");
+  } finally { resume(); }
+  await expect(page.getByText("Opening track",{exact:true})).toHaveCount(0);
+  await expect(design).toHaveAttribute("aria-selected","true");
   const canvas=page.getByTestId("studio-preview").locator("canvas");
   await expect(canvas).toHaveAttribute("data-terrain","ready");
   await expect.poll(async()=>Number(await canvas.getAttribute("data-instances"))).toBeGreaterThan(0);

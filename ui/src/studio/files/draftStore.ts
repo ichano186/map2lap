@@ -4,6 +4,7 @@ import {checkProjectSize,decode,encode,STORAGE_KEY} from "../project";
 import {update,type Commit,type Snapshot} from "./draft";
 import {Kept,KEPT_KEY,type Origin} from "./kept";
 import {localBlueprint} from "./resources";
+import {decodeFile,InvalidBlueprint} from "./read";
 
 const path="/api/studio/draft", headers={"Content-Type":"application/x-map2lap-draft"};
 const receipt="map2lap.studio.writing.v1", warning="studio-storage";
@@ -24,9 +25,12 @@ async function disk():Promise<Draft|null> {
   if (!valid(revision)) throw new Error();
   checkProjectSize(Number(response.headers.get("Content-Length")));
   // A dropped connection says nothing about the health of the stored draft.
-  const text=await response.text();
-  try { return {plan:decode(text),origin:Kept.read(JSON.stringify(origin)),revision}; }
-  catch { return unreadable(revision); }
+  const file=await response.blob();
+  try { return {plan:await decodeFile(file),origin:Kept.read(JSON.stringify(origin)),revision}; }
+  catch (error) {
+    if (error instanceof InvalidBlueprint) return unreadable(revision);
+    throw error;
+  }
 }
 
 /** The server knows the latest committed revision. During a reload an upload can still be

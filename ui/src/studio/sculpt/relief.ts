@@ -94,6 +94,16 @@ export const unpackRelief = ({tiles}: {tiles: Record<string, string>}): Relief =
 }))});
 
 const sound = new WeakSet<ReliefTile>();
+
+/** Move a verified tile's packed bytes with its brush buffers so autosave can reuse them. */
+export function checkedTile(tile:ReliefTile) {
+  return sound.has(tile) ? packed.get(tile) : undefined;
+}
+export function rememberTile(tile:ReliefTile,text:string) {
+  sound.add(tile);
+  packed.set(tile,text);
+}
+
 /** Pure. */
 export function validRelief(relief: Relief) {
   if (!relief?.tiles || typeof relief.tiles !== "object") return false;

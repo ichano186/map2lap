@@ -21,6 +21,7 @@ Bun.serve({
       return file ? new Response(file) : new Response("Not found", {status: 404});
     },
     "/src/studio/export.worker.js": () => studio("export"),
+    "/src/studio/read.worker.js": () => studio("read"),
     "/src/studio/import.worker.js": () => studio("import"),
     "/src/studio/paving.worker.js": () => studio("paving"),
     "/src/studio/terrain.worker.js": () => studio("terrain"),

@@ -109,7 +109,7 @@ function Canvas({model,size}: {model: Studio; size: Size}) {
       <rect width="100%" height="100%" fill="url(#studio-dots)"/>
       <path d="M-7 0H7 M0 -7V7" transform={"translate("+tx+" "+ty+")"} className={styles.origin}/>
       <g transform={"translate("+tx+" "+ty+") scale("+zoom+")"}>
-        {showHeights && heightScale && <HeightBands surface={surface} range={heightScale}/>}
+        {!model.preview3D && showHeights && heightScale && <HeightBands surface={surface} range={heightScale}/>}
         {/* Layout shows the road alone. What Design adds beside it shows there. */}
         {model.design && <PaintedAreas areas={surface.paint}/>}
         <EdgeBands strips={model.strips} dressed={model.design}/>

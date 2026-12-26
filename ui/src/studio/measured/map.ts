@@ -1,3 +1,4 @@
+import {extents} from "./checked";
 import {pack,unpack} from "./packet";
 import {validPaving} from "../ground/pavingMask";
 import {directions,support} from "../footprint";
@@ -100,11 +101,10 @@ function extend(reach:Float64Array,{across,down,x,z,step,faces,edges,triangles}:
   for (const i of triangles) if (!used[i]) { used[i]=1; point(edges[3*i],edges[3*i+2]); }
 }
 
-const checked=new WeakMap<HeightMap,Float64Array>();
 /** A blueprint may be externally edited. Check each immutable survey once, before replacing the open project. */
 export function validHeightMap(map:HeightMap) {
   if (!map || !Array.isArray(map.tiles) || !map.tiles.length) return false;
-  if (checked.has(map)) return true;
+  if (extents.has(map)) return true;
   if (map.paving!==undefined && !validPaving(map.paving)) return false;
   const reach=new Float64Array(directions.length).fill(-Infinity);
   try {
@@ -117,21 +117,21 @@ export function validHeightMap(map:HeightMap) {
       extend(reach,data);
     }
   } catch { return false; }
-  checked.set(map,reach);
+  extents.set(map,reach);
   return true;
 }
 
 /** Greatest outward extent of the full terrain relative to the current road, in whole metres. Pure. */
 export function measuredWidth(map:HeightMap,points:GroundPoint[]) {
   if (!points.length || !validHeightMap(map)) return 0;
-  const reach=checked.get(map)!;
+  const reach=extents.get(map)!;
   return Math.round(Math.max(0,...support(points).map((edge,i)=>reach[i]-edge)));
 }
 
 /** Allow stored widths up to the span of the survey, including if the road moves off its edge. Pure. */
 export function widthLimit(map:HeightMap,anchor?:{x:number;y:number}) {
   if (!validHeightMap(map)) return 0;
-  const reach=checked.get(map)!,half=reach.length/2;
+  const reach=extents.get(map)!,half=reach.length/2;
   let span=0;
   for (let i=0;i<reach.length;i++) {
     const {x,z}=directions[i];

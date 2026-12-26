@@ -46,6 +46,11 @@ routes or circuits without a saved blueprint under Studio, Map2Lap and Songs (`s
 stay references. **Include ground pictures** shows the size before ZIP compression. Turning it off changes
 only the download. The local drawing keeps all its files.
 
+`files/read.ts` runs the normal Blueprint decoder in an embedded worker for large files, including disk drafts and
+the JSON member of an archive. An installed track has its own reader. Both pass the checked survey extent and
+the decoded road buffers alongside the drawing in one message (`measured/checked.ts`). The page can reuse them
+for those same immutable parts. The checks never enter a file. Opening another drawing stops the pending reader.
+
 On opening, a missing ground picture pack falls back to Studio ground with a warning. Fast Design's
 **Remove** can restore only pictures present in the project. Missing road or scenery packs, damaged files
 and library errors remain errors. Opening a draft with unavailable pictures leaves its disk copy untouched

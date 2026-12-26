@@ -151,6 +151,35 @@ function survey() {
   return {buffer,tiles};
 }
 
+test("opening a second file offline stops the first reader and needs no installed track",async({page,context})=>{
+  await open(page);
+  // Hold just the first file. The next click must be able to supersede its read.
+  await page.evaluate(()=>{
+    let held:Worker|undefined;
+    Worker.prototype.postMessage=new Proxy(Worker.prototype.postMessage,{apply(send,worker,args){
+      if (!held && args[0] instanceof Blob) {
+        held=worker;
+        document.body.dataset.reader="waiting";
+        return;
+      }
+      return Reflect.apply(send,worker,args);
+    }});
+    Worker.prototype.terminate=new Proxy(Worker.prototype.terminate,{apply(stop,worker,args){
+      if (held===worker) document.body.dataset.reader="stopped";
+      return Reflect.apply(stop,worker,args);
+    }});
+  });
+  const choose=(buffer:Buffer)=>page.getByTestId("studio-file").setInputFiles({name:"drawing.m2l.json",mimeType:"application/json",buffer});
+  await context.setOffline(true);
+  await choose(Buffer.from(JSON.stringify({...blank(),name:"Earlier"})+" ".repeat(1024*1024)));
+  await expect(page.locator("body")).toHaveAttribute("data-reader","waiting");
+  await choose(survey().buffer);
+  await expect(page.locator("body")).toHaveAttribute("data-reader","stopped");
+  await expect(title(page)).toHaveValue("Survey");
+  await expect(points(page)).toHaveCount(2);
+  await expect(page.getByText("Could not open blueprint")).toHaveCount(0);
+});
+
 test("a survey larger than browser storage survives a reload, a rename sends only changed rows",async({page})=>{
   const {buffer,tiles}=survey();
   const uploads:number[]=[];
@@ -179,7 +208,7 @@ test("a survey larger than browser storage survives a reload, a rename sends onl
 });
 
 test("a complete but unreadable draft is backed up when the next drawing is saved", async({page})=>{
-  const plan={...blank(),name:"Broken survey",heightMap:{tiles:["bad"]}};
+  const plan={...blank(),name:"Broken survey",heightMap:{tiles:["bad".repeat(100000)]}};
   const revision="2".repeat(32), note=JSON.stringify({id:null,clean:false});
   const payload=await update({plan,revision,note},{revision:null});
   expect((await page.request.post(path,{headers,data:await payload.text()})).ok()).toBe(true);

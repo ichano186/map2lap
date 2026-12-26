@@ -1,3 +1,4 @@
+import {checkedRoad,rememberRoad} from "./checked";
 import {GRIP} from "./map";
 import {pack,unpack} from "./packet";
 
@@ -22,7 +23,6 @@ const HEADER=16,PLAIN=1,PICTURED=2;
 // and their triangles while bounding allocations on malformed blueprints.
 const MAX_BYTES=8*1024*1024;
 const invalid=()=>new Error("Choose a valid Track Studio road surface.");
-const known=new WeakMap<RoadPiece,{data:string;paint?:string;span:number;facets:RoadFacets}>();
 
 function check(span:number,{vertices:v,indices:t,grip,picture}:RoadFacets,paint:boolean) {
   if (!Number.isInteger(span) || span<1 || !v.length || v.length%3 || !grip.length || t.length!==3*grip.length) throw invalid();
@@ -84,15 +84,15 @@ function decode(data:string,span:number,paint=false):RoadFacets {
 
 /** Decode and check each immutable piece once. Pure. */
 export function readRoad(piece:RoadPiece):RoadFacets {
-  const {data,paint,from,to}=piece,span=to-from,old=known.get(piece);
-  if (old && old.data===data && old.paint===paint && old.span===span) return old.facets;
+  const {data,paint,from,to}=piece,span=to-from,old=checkedRoad(piece);
+  if (old) return old;
   const facets=decode(data,span);
   if (paint!==undefined) {
     if (!facets.picture || typeof paint!=="string") throw invalid();
     facets.paint=decode(paint,span,true);
     if (!facets.paint.picture) throw invalid();
   }
-  known.set(piece,{data,paint,span,facets});
+  rememberRoad(piece,facets);
   return facets;
 }
 

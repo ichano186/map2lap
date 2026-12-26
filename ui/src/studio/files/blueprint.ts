@@ -1,5 +1,6 @@
 import type {Layout} from "../layout";
-import {checkProjectSize,decode,MAX_FILE,projectFile} from "../project";
+import {decodeFile,InvalidBlueprint} from "./read";
+import {checkProjectSize,MAX_FILE,projectFile} from "../project";
 import {getResource,localBlueprint,picturesOnly,putResource,unpackResource,withoutGroundPictures} from "./resources";
 import {makeZip,readZip} from "./blueprintZip";
 import {checkModel,includeModel,MAX_CARD,MAX_GLB,modelIds,needsModels,shippedModels} from "./blueprintModels";
@@ -37,11 +38,12 @@ export async function blueprintFile(plan:Layout,signal?:AbortSignal) {
 export async function openBlueprint(file:Blob,signal?:AbortSignal,missingGround?:()=>void) {
   const zip=await readZip(file,signal), json=zip ? await zip.take(JSON_NAME,MAX_FILE) : file;
   checkProjectSize(json.size);
-  const text=await json.text();
-  signal?.throwIfAborted();
   let plan:Layout;
-  try { plan=decode(text); }
-  catch { throw new Error("Choose a Track Studio blueprint (.m2l.json or .m2l.zip)."); }
+  try { plan=await decodeFile(json,signal); }
+  catch (error) {
+    if (error instanceof InvalidBlueprint) throw new Error("Choose a Track Studio blueprint (.m2l.json or .m2l.zip).");
+    throw error;
+  }
   if (!zip) return localBlueprint(plan,signal,missingGround);
   if ("land" in plan || "source" in plan) throw new Error("This older blueprint cannot be restored from a combined package.");
   const packs=new Map<string,Blob>();

@@ -33,7 +33,7 @@ async function ask(path:string,init?:RequestInit) {
   return response;
 }
 export const readShelf = async (signal:AbortSignal) => await (await ask("",{signal})).json() as Shelf;
-export const readSaved = async (layout:string,signal:AbortSignal) => (await ask("/"+layout,{signal})).text();
+export const readSaved = async (layout:string,signal:AbortSignal) => (await ask("/"+layout,{signal})).blob();
 export const deleteSaved = (layout:string) => ask("/"+layout+"/delete",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
 
 /** Save into Map2Lap, and the question before another layout takes the place of unsaved work.

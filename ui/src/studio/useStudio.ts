@@ -1,4 +1,4 @@
-import {use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState, type RefObject} from "react";
+import {startTransition, use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState, type RefObject} from "react";
 import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import type {Controls} from "../editor/scene/controls";
 import {settle} from "./arcs";
@@ -28,7 +28,8 @@ import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
 import {terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
-import {decode, edit, history, MAX_LEVELS, MAX_NODES, validate} from "./project";
+import {decodeFile} from "./files/read";
+import {edit, history, MAX_LEVELS, MAX_NODES, validate} from "./project";
 import {openBlueprint} from "./files/blueprint";
 import {localBlueprint} from "./files/resources";
 import {entitled, Kept, shelve, type Card, type Origin} from "./files/kept";
@@ -214,9 +215,15 @@ export function useStudio(active: boolean,controls:Controls) {
     pending.current=null;
     setOutline(null);
     setReading(false);
-    toasts.remove("studio-import");
   };
+  // Removing the progress toast updates the external store synchronously.
+  // Leave the opening message in place until the editable drawing has committed.
+  useEffect(()=>{
+    if (!reading && !pending.current && toasts.toasts().some(t=>t.id==="studio-import" && t.progress))
+      toasts.remove("studio-import");
+  },[reading]);
   const begin=()=>{
+    toasts.remove("studio-import");
     supersede();
     pending.current=new AbortController();
     setReading(true);
@@ -236,22 +243,32 @@ export function useStudio(active: boolean,controls:Controls) {
     dispatch(by);
   };
   /** Put another layout in place of the drawing. from: where it is kept already. */
-  const replace = (value: Layout, from?: Origin, missingGround=false, prepared=false) => {
+  const replace = (value: Layout, from?: Origin, missingGround=false, previewed=false) => {
     try { checkBandBuffers(value,controls.memoryGb); }
     catch (error) { notice("Could not open blueprint",(error as Error).message); return; }
     const plan = settle(value);
     kept.start(plan,from);
-    supersede(prepared ? plan.heightMap : undefined);
-    clearSelection();
-    lastCut.current=null;
-    setTool(restingTool(value));
-    setWorkspace("layout");
-    setTerrainVisible(!!(value.terrain || value.fastDesign));
-    // Another layout is no edit of this one: its own Fast Design must not count as a new one, which would empty its list of cleared places.
-    put(plan,false);
-    if (missingGround) missingPictures();
-    renew();
-    fitView();
+    const publish=()=>{
+      supersede(previewed ? plan.heightMap : undefined);
+      clearSelection();
+      lastCut.current=null;
+      setTool(restingTool(value));
+      // The preview already chose Layout. Respect any switch to Design or
+      // Terrain made while the rest of the same drawing was arriving.
+      if (!previewed) {
+        setWorkspace("layout");
+        setTerrainVisible(!!(value.terrain || value.fastDesign));
+      }
+      // Another layout is no edit of this one: its own Fast Design must not count as a new one, which would empty its list of cleared places.
+      put(plan,false);
+      if (missingGround) missingPictures();
+      renew();
+      fitView();
+    };
+    // While opening a file, let React yield between the road and its controls.
+    // Local commands such as New still finish in the click that issued them.
+    if (pending.current) startTransition(publish);
+    else publish();
   };
   const remember = (plan:Layout) => draft.remember(plan,kept.note(plan));
   const files = useFiles({plan:timeline.saved,length:surface.length,kept,
@@ -276,7 +293,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const readLayout = async ({id,track}:Card) => {
     const signal=begin();
     try {
-      const saved=decode(await readSaved(id!,signal));
+      const saved=await decodeFile(await readSaved(id!,signal),signal);
       let missingGround=false;
       const available=await localBlueprint(saved,signal,()=>{ missingGround=true; });
       if (!signal.aborted) replace(available,{id:id!,clean:true,track},missingGround);
@@ -295,7 +312,9 @@ export function useStudio(active: boolean,controls:Controls) {
     const title=shelf?.installed.find(c=>c.track===name)?.name;
     toasts.post({id,tone:"info",title:"Opening track",message:title ?? "Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
     try {
+      let previewed=false;
       const {layout,installed,missingGround}=await openInstalled({name,title,memoryGb:controls.memoryGb},signal,preview=>{
+        previewed=true;
         clearSelection();
         setWorkspace("layout");
         setTerrainVisible(false);
@@ -304,7 +323,7 @@ export function useStudio(active: boolean,controls:Controls) {
         fitView();
       },ahead.prepare);
       if (signal.aborted) return;
-      replace(title ? entitled(layout,title) : layout,{id:null,clean:true,track:installed ? name : null},missingGround,true);
+      replace(title ? entitled(layout,title) : layout,{id:null,clean:true,track:installed ? name : null},missingGround,previewed);
     } catch (error) {
       if (!signal.aborted) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
         action:{label:"Try again",run:()=>openTrack(name)}});
