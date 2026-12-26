@@ -902,6 +902,10 @@ all work independently of the installed source.
   reusable shapes of local models alongside their own material sheets and collision parts. Version 3 saves
   the two XYZ road edges at each row to distinguish new intersections from existing ones. Versions 1 and 2
   have no road reference.
+- `import/sceneWalks.ts` separates the sidewalks that a source tile batches by material. Slabs, kerbs and
+  wheel surfaces join along shared 3D edges, even across texture seams. A corner contact or a crossing
+  at a different height keeps two pieces independent. If a collision surface has no identifiable owner,
+  the tile keeps its group. Saved scenery packs retain their original placements and clearing indices.
 - `objects/initial.ts` keeps the stable site numbers of this distribution for selection, clearings and Undo.
   Changes of height preserve the original planting depth. A narrower terrain or a moved road can hide an
   object without deleting it. A design supplies a new distribution. Objects the author has adopted or added

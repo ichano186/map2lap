@@ -4,10 +4,11 @@ import {transformedParts,type Member} from "../transformParts";
 import {guardKind,type SceneModel} from "../objects/sceneryResource";
 import {STRIDE,type Kn5Mesh} from "./kn5Read";
 import type {SceneBuild} from "./sceneBuild";
+import {walkPieces} from "./sceneWalks";
 
 export interface SceneMesh {source:Kn5Mesh;vertices:Float32Array;indices:Uint16Array;shown:boolean}
 type Spot=[number,number,number];
-type Face=[mesh:number,first:number,count:number];
+export type Face=[mesh:number,first:number,count:number];
 type Mount=(at:Spot,yaw:number)=>Member;
 export type Fittings=Map<string,Map<number,Mount[]>>;
 interface Item {kind:string;sort:string;at?:Spot;faces:Face[];role?:SceneModel["role"]; fittings?:Mount[]}
@@ -60,7 +61,7 @@ function others(meshes:readonly SceneMesh[],used:Set<number>):Item[] {
     if (!groups.has(key)) groups.set(key,{kind:match.kind,sort:match.kind,role:match.role as Item["role"],faces:[]});
     groups.get(key)!.faces.push([index,0,indices.length/3]);
   });
-  return [...groups.values()];
+  return [...groups.values()].flatMap(item=>item.role==="walk" ? walkPieces(meshes,item.faces).map(faces=>({...item,faces})) : item);
 }
 
 /** Walk all live indexed faces, omitting collapsed triangles that mark a deleted object. */
@@ -76,6 +77,24 @@ function visit(meshes:readonly SceneMesh[],faces:Face[],take:(i:number,v:Float32
   }
 }
 
+// Subtract a whole metre towards zero to retain the precision of world coordinates
+// even for a tile that straddles the origin or sea level.
+const wholeMetres=(lo:number,hi:number)=>lo>0 ? Math.floor(lo) : hi<0 ? Math.ceil(hi) : 0;
+
+/** Prefer the middle as a pivot. Near zero that subtraction can cost a wheel contact
+ * its last bits, so use a whole-metre offset on any affected axis. Pure. */
+function walkOrigin(meshes:readonly SceneMesh[],faces:Face[],lo:Spot,hi:Spot) {
+  const at:Spot=[Math.fround((lo[0]+hi[0])/2),lo[1],Math.fround((lo[2]+hi[2])/2)];
+  visit(meshes,faces,(_,v,a,b,c)=>{
+    for (const i of [a,b,c]) for (let d=0;d<3;d++) {
+      const value=v[i*step+d];
+      if (Math.fround(Math.fround(value-at[d])+at[d])!==value) at[d]=wholeMetres(lo[d],hi[d]);
+    }
+  });
+  // Keeping the street axes also preserves the original normals.
+  return {at,yaw:0};
+}
+
 /** Find the common direction of vertical walls. Four times their angle treats perpendicular
  * walls as parallel. A local model keeps the inverse rotation so the world geometry is unchanged. */
 function origin(item:Item,meshes:readonly SceneMesh[]) {
@@ -88,7 +107,7 @@ function origin(item:Item,meshes:readonly SceneMesh[]) {
       minH=Math.min(minH,v[a+1],v[b+1],v[c+1]);
       minZ=Math.min(minZ,v[a+2],v[b+2],v[c+2]); maxZ=Math.max(maxZ,v[a+2],v[b+2],v[c+2]);
     }
-    if (item.role==="water") { maxH=Math.max(maxH,v[a+1],v[b+1],v[c+1]); return; }
+    if (item.role==="water" || item.role==="walk") { maxH=Math.max(maxH,v[a+1],v[b+1],v[c+1]); return; }
     const dx=v[b]-v[a],dy=v[b+1]-v[a+1],dz=v[b+2]-v[a+2];
     const ux=v[c]-v[a],uy=v[c+1]-v[a+1],uz=v[c+2]-v[a+2];
     const nx=dy*uz-dz*uy,nz=dx*uy-dy*ux,ny=dz*ux-dx*uz, flat=Math.hypot(nx,nz);
@@ -99,11 +118,9 @@ function origin(item:Item,meshes:readonly SceneMesh[]) {
     z+=2*p*q/flat;
   });
   if (item.role==="water") {
-    // The survey uses a metre grid, with arbitrary levels even on a tile that straddles
-    // sea level. Subtract a whole metre towards zero so each Float32 height stays exact.
-    const level=minH>0 ? Math.floor(minH) : maxH<0 ? Math.ceil(maxH) : 0;
-    return {at:[(minX+maxX)/2,level,(minZ+maxZ)/2] as Spot,yaw:0};
+    return {at:[(minX+maxX)/2,wholeMetres(minH,maxH),(minZ+maxZ)/2] as Spot,yaw:0};
   }
+  if (item.role==="walk") return walkOrigin(meshes,item.faces,[minX,minH,minZ],[maxX,maxH,maxZ]);
   const at:Spot=item.at ?? [(minX+maxX)/2,minH,(minZ+maxZ)/2];
   // Localise against the exact pose Studio stores. Using an unrounded origin would shift a distant
   // model by a fraction of a millimetre when its float32 placement is applied again.
