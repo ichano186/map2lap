@@ -103,6 +103,7 @@ export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,a
   }
   const position=new Float32Array(3*size),uv=new Float32Array(2*size),indices=new Uint32Array(count);
   const stations=new Float32Array(size),metres=new Float32Array(size),lanes=grid.split && new Float32Array(size);
+  const widths=new Float32Array(size),laneWidths=grid.split && new Float32Array(size);
   const grip=new Uint8Array(count/3),ends=new Array<number>(surface.parts.length).fill(0);
   let vertex=0,face=0;
   for (const run of runs) {
@@ -118,7 +119,8 @@ export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,a
           (1-u)*(a.right.y-a.left.y)+u*(b.right.y-b.left.y));
         const [left,all]=lanes ? splitAt(surface.plan,section,(s-part.s)/part.length) : [1,2];
         metres[vertex]=(f-.5)*width;
-        if (lanes) lanes[vertex]=f*all-left;
+        widths[vertex]=width;
+        if (lanes && laneWidths) { lanes[vertex]=f*all-left; laneWidths[vertex]=width/all; }
         stations[vertex]=s;
         uv[2*vertex]=across ? .5+metres[vertex]/across : span ? (f*all-left+span[0])/span[1] : f;
         uv[2*vertex+1]=s/repeat;
@@ -136,7 +138,11 @@ export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,a
         const width=Math.hypot(p[a]-p[b],p[a+2]-p[b+2]);
         for (let j=0;j<columns;j++) {
           stations[vertex]=grid.stations[i]; metres[vertex]=(j/strips-.5)*width;
-          if (lanes && grid.split) lanes[vertex]=j/strips*grid.split[i*2+1]-grid.split[i*2];
+          widths[vertex]=width;
+          if (lanes && laneWidths && grid.split) {
+            lanes[vertex]=j/strips*grid.split[i*2+1]-grid.split[i*2];
+            laneWidths[vertex]=width/grid.split[i*2+1];
+          }
           vertex++;
         }
       }
@@ -147,7 +153,7 @@ export function roadFaces(surface:Ribbon,grid:Grid,strips:number,repeat:number,a
     ends[section]=vertex;
   }
   for (let i=1;i<ends.length;i++) if (!ends[i]) ends[i]=ends[i-1];
-  return {position,normal:normals(position,indices),uv,indices,grip,ends,stations,metres,lanes};
+  return {position,normal:normals(position,indices),uv,indices,grip,ends,stations,metres,lanes,widths,laneWidths};
 }
 
 export type RoadFaces=NonNullable<ReturnType<typeof roadFaces>>;

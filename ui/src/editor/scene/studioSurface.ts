@@ -5,14 +5,14 @@ import type {roadMesh} from "../../studio/pavement";
 import {roadGroups,type Paving} from "../../studio/streetPaving";
 
 type Deck=ReturnType<typeof roadMesh>;
-type Guide=Pick<Deck,"position"|"normal"|"stations"|"ends"|"split">;
+type Guide=Pick<Deck,"position"|"normal"|"stations"|"ends"|"split"> & {facets?:RoadFaces};
 const measured=new WeakMap<THREE.BufferGeometry,{guide:Guide; faces:RoadFaces}>();
 
 /** Install the same triangles that drive the car. Keep the regular samples for the
  * lines and tools, without uploading or displaying a second driving surface. */
 export function bindSurface(geometry:THREE.BufferGeometry,deck:Deck,faces:RoadFaces) {
   const {position,normal,stations,ends,split}=deck;
-  measured.set(geometry,{guide:{position,normal,stations,ends,split},faces});
+  measured.set(geometry,{guide:{position,normal,stations,ends,split,facets:faces},faces});
   const attribute=(name:string,data:Float32Array,size:number)=>geometry.setAttribute(name,new THREE.BufferAttribute(data,size));
   attribute("position",faces.position,3); attribute("normal",faces.normal,3); attribute("uv",faces.uv,2);
   geometry.setAttribute("color",new THREE.BufferAttribute(new Uint8Array(faces.position.length),3,true));

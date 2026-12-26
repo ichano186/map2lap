@@ -5,6 +5,8 @@ import type {Kit,Part} from "./model";
 import {rowWidth,STRIPS} from "./pavement";
 import {channels,parsed,tinted} from "./terrainPalette";
 import type {RoadTile} from "./terrainSkin";
+import {paintLine} from "./measured/roadPaint";
+import type {RoadFaces} from "./measured/roadMesh";
 
 /** What the road can be paved with. The grip stays that of asphalt. */
 export const PAVES=["asphalt","dark","racing","bleached","patched","cracked","concrete","setts","gravel","dirt"] as const;
@@ -81,7 +83,7 @@ function needed(p:Float32Array,first:number,end:number,s:Float32Array,split?:Flo
 
 /** The painted lines of the road, one part per colour. The line of the middle parts the two directions. Lines between lanes of one direction are dashed.
  * lap: the road has no ends, so the dashes come out even. gone: the sections that are not drawn. split: the lanes in each row, see roadMesh. Pure. */
-export function lineStrips({position:p,normal:n,stations:s,ends,split}:{position:Float32Array;normal:Float32Array;stations:Float32Array;ends:readonly number[];split?:Float32Array},
+export function lineStrips({position:p,normal:n,stations:s,ends,split,facets}:{position:Float32Array;normal:Float32Array;stations:Float32Array;ends:readonly number[];split?:Float32Array;facets?:RoadFaces},
                            {edge,centre,edgeColour,centreColour}:RoadLines,lap=false,gone?:readonly boolean[]):Part[] {
   const stride=3*(STRIPS+1),length=s.length ? s[s.length-1] : 0;
   const lists=new Map<RoadLines["edgeColour"],{position:number[];normal:number[];indices:number[]}>();
@@ -98,7 +100,7 @@ export function lineStrips({position:p,normal:n,stations:s,ends,split}:{position
       }
     }
   }
-  const sections=ends.map((end,k)=>({end,first:k ? ends[k-1] : 0,gone:gone?.[k]})).filter(q=>!q.gone && q.end-q.first>1).map(q=>needed(p,q.first,q.end,s,split));
+  const sections=facets ? [] : ends.map((end,k)=>({end,first:k ? ends[k-1] : 0,gone:gone?.[k]})).filter(q=>!q.gone && q.end-q.first>1).map(q=>needed(p,q.first,q.end,s,split));
   /** Where the line beside lane k ahead of the middle lies between both edges of a row. Below zero and above one it is not on the road. */
   const between=(k:number)=>(i:number,j:number,t:number)=>{
     if (!split) return (1+k)/2;
@@ -110,6 +112,7 @@ export function lineStrips({position:p,normal:n,stations:s,ends,split}:{position
   function lay(colour:RoadLines["edgeColour"],at:number|ReturnType<typeof between>,a:number,b:number,dash?:readonly [number,number],k?:number) {
     if (!lists.has(colour)) lists.set(colour,{position:[],normal:[],indices:[]});
     const out=lists.get(colour)!,period=dash && (lap ? length/Math.max(1,Math.round(length/dash[1])) : dash[1]),on=dash && period!*dash[0]/dash[1];
+    if (facets) return paintLine(out,facets,{side:typeof at==="number" ? at : undefined,lane:k ?? 0,a,b,period,on,clearance:INSET+2*LINE,lift:LIFT},gone);
     for (const rows of sections) {
       let open=false;
       const put=(i:number,j:number,t:number)=>{
@@ -144,7 +147,7 @@ export function lineStrips({position:p,normal:n,stations:s,ends,split}:{position
   if (split) for (let r=0;r<split.length;r+=2) most=Math.max(most,split[r],split[r+1]-split[r]);
   if (centre!=="none") for (let k=1-Math.ceil(most);k<most;k++) {
     const place=between(k);
-    if (k) lay(edgeColour,place,-LINE/2,LINE/2,DASH.lane);
+    if (k) lay(edgeColour,place,-LINE/2,LINE/2,DASH.lane,k);
     else if (centre==="double") for (const a of [-APART/2-LINE,APART/2]) lay(centreColour,place,a,a+LINE,undefined,k);
     else lay(centreColour,place,-LINE/2,LINE/2,centre==="dashed" ? DASH.centre : undefined,k);
   }
