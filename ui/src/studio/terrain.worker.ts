@@ -23,6 +23,8 @@ import {workerKit,type StudioPacks} from "./workerKit";
 import type {OwnObjects} from "../editor/scene/studioObjects";
 import {admit,guestKey,type Guest} from "./objects/glbModel";
 import {clearOf,isBuilding,LANDSCAPE,modelKey,sitesOf,type Gone,type Site} from "./objects/generated";
+import {attachScene,initialScenery} from "./objects/initial";
+import type {Resources} from "./files/resources";
 import type {Pickable,Shape} from "../editor/scene/studioPicker";
 import type {Objects} from "./objects/objects";
 import {objectPlacer,standings} from "./objects/place";
@@ -35,6 +37,7 @@ const library=workerKit<Kit>();
 export interface TerrainJob {on?:boolean; net?:NetGrid; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook; lanes?:MostLanes;
   /** Omit an unchanged base, use null when removing one. */
   heightMap?:HeightMap|null;
+  resources?:Resources;
 }
 /** The author's objects. guests: their models, once each. turn: counts the requests. floor: the land of an opened track below them, when it changed. */
 export interface ObjectJob {objects:Objects|undefined; gone?:Gone; guests:Guest[]; turn:number; floor?:Floor}
@@ -156,7 +159,7 @@ async function furnish({objects,gone,guests,turn,floor:below}:ObjectJob) {
   await placeOwn();
 }
 
-async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap}:TerrainJob) {
+async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources}:TerrainJob) {
   const kit=await library();
   const {models:bank,ground,shells:sections}=kit;
   // A new design can release all textures and GPU buffers of the previous one.
@@ -193,7 +196,8 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
   const placed=placedDesign(sites!,design);
-  const items=placed ? cached.preview({...placed,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : [];
+  await attachScene(kit,resources?.scenery);
+  const items=initialScenery(kit,resources?.scenery,design,placed ? cached.preview({...placed,hidden:undefined},previewCapacity(memoryGb,sites!,mesh,skin,road)) : []);
   if (shells) fixedLights=reflectionLights(shells,course);
   if (planted?.items!==items) {
     const all=sitesOf(items);

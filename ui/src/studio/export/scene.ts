@@ -17,6 +17,7 @@ import {placedDesign, previewCapacity, scenery, type Ground} from "../scenery";
 import type {Objects} from "../objects/objects";
 import {clearOf, sitesOf, type Gone} from "../objects/generated";
 import {missingModels, placeObjects} from "../objects/place";
+import {initialScenery} from "../objects/initial";
 import {packScenery, shadowField} from "../sceneryBatches";
 import {railModel, worldModels} from "../sceneryCatalog";
 import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
@@ -78,14 +79,14 @@ function pitLane(sites:Sites,kit:Kit,tile?:RoadTile):Mesh[] {
 }
 
 /** Everything that a design and the author place on the ground, one mesh per model with all its places. Pure. */
-function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,...gone}:Gone & Pick<Layout,"objects">,kit:Kit,memoryGb:number,format:Format,floor?:Floor) {
+function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,resources,...gone}:Gone & Pick<Layout,"objects"|"resources">,kit:Kit,memoryGb:number,format:Format,floor?:Floor) {
   const lost=objects ? missingModels(objects,kit.models) : [];
   if (lost.length) throw new Error("The library no longer has "+lost.join(", ")+". Import it again or delete its objects before exporting.");
   const skin=design && kit.ground?.[design.world], tile=design && kit.roads?.[design.world];
   const own=placedDesign(sites,design), wall=sites.facilities?.kit?.wall;
-  const planned=own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [];
-  const items=clearOf(planned,sitesOf(planned),{objects,...gone},kit.models);
-  if (objects) items.push(...placeObjects(objects,sites,land,kit.models,floor).items);
+  const planned=initialScenery(kit,resources?.scenery,design,own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : []);
+  const kept=clearOf(planned,sitesOf(planned),{objects,...gone},kit.models);
+  const items=objects ? kept.concat(placeObjects(objects,sites,land,kit.models,floor).items) : kept;
   const {batches,count}=packScenery(items,kit.models), guards=format==="ac" ? items.filter(p=>p.guard) : [];
   const meshes=batches.map(({key,matrices,cells}):Mesh=>{
     // The rooms behind windows belong to the design. A house of another one gets panes that shine by themselves, as in Blender.
@@ -138,7 +139,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const sites=terrainSites(surface,settings.width,design,plan.sculpt,measuredTerrain(plan),
     !("enabled" in settings) && !!settings.widthEdited);
   const land=shapeTerrain(sites,settings,skin);
-  const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand},kit,memoryGb,format);
+  const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand,resources:plan.resources},kit,memoryGb,format);
   const [top,...cliffs]=groundParts(land,sites.bounds,skin,format==="ac",plan.ground);
   // Blender has no shader that mixes textures by a picture, so the paint only goes to AC.
   const painted=format==="ac" ? paintedLand(top,plan.ground,sites.bounds,kit.paints ?? {},top.material.layers?.tiles) : undefined;

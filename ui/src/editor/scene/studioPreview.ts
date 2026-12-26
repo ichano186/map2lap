@@ -16,6 +16,7 @@ import {tickStep, type Camera, type Repair} from "../../studio/drawing";
 import type {Drawing} from "../../studio/warnings";
 import type {TerrainOptions} from "../../studio/landscape";
 import type {HeightMap} from "../../studio/measured/map";
+import type {Resources} from "../../studio/files/resources";
 import type {FastDesign} from "../../studio/fastDesign";
 import {pictureClock,studioPace} from "./studioPace";
 import {studioTerrain} from "./studioTerrain";
@@ -680,7 +681,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     else land.objects(own.objects,own.gone,own.placed);
   };
   let coat:readonly GroundStroke[]=[];
-  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes,heightMap?:HeightMap) {
+  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes,heightMap?:HeightMap,resources?:Resources) {
     if (!settings) {
       if (!land) return;
       removeTerrain();
@@ -709,7 +710,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (!opened) asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=0;
     }
     const before=land.net;
-    land.update(surface,settings,memoryGb,design,around,sculpt,paving,lanes,heightMap);
+    land.update(surface,settings,memoryGb,design,around,sculpt,paving,lanes,heightMap,resources);
     if (land.net && land.net!==before && current && autoFit) fit(true);
     render();
   }
@@ -737,7 +738,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (!plan && autoFit && current) fit();
       else render();
     },
-    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,heightMap?:HeightMap)=>terrain(surface,settings,memoryGb,design,undefined,sculpt,paving,mostLanes(surface.plan),heightMap),
+    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,heightMap?:HeightMap,resources?:Resources)=>terrain(surface,settings,memoryGb,design,undefined,sculpt,paving,mostLanes(surface.plan),heightMap,resources),
     /** The stroke under the mouse that shapes the land. */
     shaped:()=>land?.shaped() ?? null,
     sculpt(stroke:SculptStroke|null) {

@@ -73,6 +73,23 @@ test("a dense forest can be thinned out far beyond the number of objects that an
   expect(clear(all, trees(1))).toBeNull();
 });
 
+test("the starting distribution keeps library IDs and independent co-located objects", () => {
+  const items = [HOUSE, BENCH].map(({id}) => item(guestKey(id), 20, 40, {ref:id}));
+  expect(sitesOf(items)).toEqual([HOUSE, BENCH].map(({id},from)=>({id,from,to:from+1,loose:true})));
+});
+
+test("removing a third design after saving keeps the author's original clearing", () => {
+  const base = {...road(), resources:{scenery:"1".repeat(64)}, cleared:[[10,20]] as [number,number][]};
+  let plan:typeof base|ReturnType<typeof replanned> = base;
+  for (const world of ["alpine","norway","alpine"] as const) {
+    plan = replanned(plan, {...plan, fastDesign:{world,seed:1,density:100,roadside:true}});
+    expect(plan.cleared).toBeUndefined();
+    plan = {...plan,cleared:[[30,40]]};
+  }
+  const restored = validate(JSON.parse(JSON.stringify(plan)));
+  expect(replanned(restored,{...restored,fastDesign:undefined}).cleared).toEqual([[10,20]]);
+});
+
 test("cleared places last until another variation or design is chosen", () => {
   const design = {world: "alpine" as const, seed: 1, density: 100, roadside: true}, before = {...road(), fastDesign: design, cleared: [[10, 20]] as [number, number][]};
   expect(replanned(before, {...before, name: "x"}).cleared).toEqual([[10, 20]]);

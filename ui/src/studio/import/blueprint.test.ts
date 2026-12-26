@@ -6,6 +6,8 @@ import {profile} from "../profile";
 import {readTile} from "../measured/map";
 import {heightTriangles} from "../measured/triangles";
 import {decodeScenery,scenePlacement} from "../objects/sceneryResource";
+import {attachScene} from "../objects/initial";
+import {trackScene,type Kit} from "../export/scene";
 import {encode,decode} from "../project";
 import type {TrackSource} from "./files";
 import {toBlueprint} from "./blueprint";
@@ -54,6 +56,15 @@ test("the first layout is visible before a complete independent Blueprint replac
   const scene=await decodeScenery(id,blobs.get(id)!);
   expect(scene.keys).toHaveLength(1);
   expect(scenePlacement(scene,0)).toMatchObject({x:50,z:20,h:35.1875});
+  const kit:Kit={models:{},sheets:{}};
+  await attachScene(kit,id,async()=>scene);
+  await attachScene(kit,id,async()=>{throw new Error("re-read the same scene");});
+  const original=()=>trackScene(saved,kit,8).meshes.filter(m=>m.matrices);
+  expect(original()).toHaveLength(1);
+  expect(Array.from(original()[0].matrices!.slice(12,15))).toEqual([50,35.1875,20]);
+  expect(trackScene({...saved,cleared:[[50,20]]},kit,8).meshes.filter(m=>m.matrices)).toHaveLength(0);
+  expect(original()).toHaveLength(1);
+  expect(trackScene({...saved,resources:undefined},kit,8).meshes.filter(m=>m.matrices)).toHaveLength(0);
 });
 
 test("a cancelled transfer never creates a new project or stores a partial resource",async()=>{

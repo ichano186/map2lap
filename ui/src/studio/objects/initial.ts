@@ -1,0 +1,37 @@
+import type {FastDesign} from "../fastDesign";
+import type {Kit} from "../model";
+import type {Placement} from "../scenery";
+import {readScenery,scenePlacement,type SceneResource} from "./sceneryResource";
+
+interface Distribution {
+  id:string;
+  source:SceneResource;
+  items:Placement[];
+}
+const distributions=new WeakMap<Kit,Distribution>();
+
+/** Load the project's models once per worker. Moved objects keep using them under another design. */
+export async function attachScene(kit:Kit,id?:string,read=readScenery) {
+  const previous=distributions.get(kit);
+  if (previous?.id===id) return;
+  const source=id && await read(id);
+  if (previous) {
+    // Shared library models can still be in use by hand-placed objects.
+    for (const {key,id} of previous.source.refs) if (key===id) delete kit.models[key];
+    for (const key of Object.keys(previous.source.sheets)) if (key.startsWith("project/")) delete kit.sheets[key];
+    distributions.delete(kit);
+  }
+  if (!id || !source) return;
+  Object.assign(kit.models,source.models);
+  Object.assign(kit.sheets,source.sheets);
+  const items=Array.from(source.keys,(n,i)=>({...scenePlacement(source,i),ref:source.refs[n].id}));
+  distributions.set(kit,{id,source,items});
+}
+
+/** Use the saved distribution until a Fast Design supplies one. Road furniture remains independent. Pure. */
+export function initialScenery(kit:Kit,id:string|undefined,design:FastDesign|undefined,placed:Placement[]) {
+  if (!id || design) return placed;
+  const saved=distributions.get(kit);
+  if (!saved || saved.id!==id) throw new Error("The Blueprint's scenery is missing.");
+  return placed.length ? saved.items.concat(placed) : saved.items;
+}

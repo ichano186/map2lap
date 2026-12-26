@@ -138,9 +138,9 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   useEffect(()=>{ if (fitted.current!==model.fit) { fitted.current=model.fit; scene.current?.fit(model.fit.spot); } },[model.fit]);
   // Opened land that is still being read leaves its place empty.
   const shaped=showTerrain && !model.land;
-  const heightMap=measuredTerrain(model.plan);
-  useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design,sculpt,paving,heightMap); },
-    [track,surface,terrain,shaped,memoryGb,design,sculpt,paving,heightMap]);
+  const heightMap=measuredTerrain(model.plan), resources=model.plan.resources;
+  useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design,sculpt,paving,heightMap,resources); },
+    [track,surface,terrain,shaped,memoryGb,design,sculpt,paving,heightMap,resources]);
   // After the terrain, so that the land keeps its shape under a finished stroke until the new one arrives.
   useEffect(()=>{ scene.current?.sculpt(null); },[sculpt]);
   const watch=useEffectEvent(model.sculpt.watch);

@@ -140,6 +140,7 @@ export function validate(value: unknown): Layout {
   if (plan.nodes.reduce((n,{curve})=>n+(curve.kind==="band" ? storedRows(curve) : 0),0) > MAX_ROWS) throw invalid;
   if (plan.datum !== undefined && !ids.has(plan.datum)) throw invalid;
   if (plan.cleared !== undefined && !validCleared(plan.cleared)) throw invalid;
+  if (plan.initialCleared !== undefined && !validCleared(plan.initialCleared)) throw invalid;
   if (plan.objects !== undefined && !validObjects(plan.objects,plan.nextId,ids)) throw invalid;
   if (plan.strokes !== undefined && !validStrokes(plan.strokes,ids)) throw invalid;
   if (plan.ground !== undefined && !validGround(plan.ground)) throw invalid;

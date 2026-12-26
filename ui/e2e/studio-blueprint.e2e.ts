@@ -26,6 +26,7 @@ test("an installed road opens in Layout and its Blueprint never reads the source
   await expect(page.getByLabel("Blueprint name")).toHaveValue("Alpha Test");
   await page.getByRole("tab",{name:"Design",exact:true}).click();
   await expect(canvas).toHaveAttribute("data-terrain","ready");
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-instances"))).toBeGreaterThan(0);
   await button(page,"Ridges").click();
   await expect.poll(async()=>(await plan()).terrain?.form).toBe("ridges");
   await button(page,"Undo").click();

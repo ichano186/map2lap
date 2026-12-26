@@ -49,6 +49,8 @@ export function previewCapacity(memoryGb:number,sites:TerrainSites,mesh:Ground,s
 }
 export interface Placement extends GroundPoint {
   layer?:DesignLayer;
+  /** Explicit object identity, even when two models stand at the same point. */
+  ref?:string;
   key:string;
   scale:number;
   yaw:number;

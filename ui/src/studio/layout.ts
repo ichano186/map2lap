@@ -83,6 +83,7 @@ export interface Layout extends TrackShape {
   looks?: Looks;
   objects?: Objects; // placed by hand
   cleared?: [x: number, y: number][]; // where nothing generated may stand
+  initialCleared?: [x: number, y: number][]; // original places kept free while a Fast Design is active
 }
 export const blank = (): Layout => ({version: 1, name: "Untitled track", closed: false, width: 10, nextId: 1, nodes: [], levels: []});
 /** A band has a shape of its own, so one or two points are enough for a lap with one. */

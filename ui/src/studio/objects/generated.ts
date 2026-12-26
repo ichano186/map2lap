@@ -40,13 +40,14 @@ export function sitesOf(items: readonly Placement[]): Site[] {
   const sites: Site[] = [];
   for (let i = 0; i < items.length;) {
     const from = i++, base = items[from], key = base.key;
+    if (base.ref) { sites.push({id:base.ref, from, to:i, loose:!base.pose}); continue; }
     // It leans a little with the road, and stands upright once it is the author's.
     if (STANDS.has(key)) { sites.push({id: key, from, to: i, loose: true}); continue; }
     if (!base.layer || !Object.hasOwn(SCENERY_NAMES, base.layer)) continue;
     i += PARTS.get(key)?.length ?? 0;
     let id = key, loose = !base.pose && !base.tilt && !base.stretch;
     // A second model on the same foot belongs to it, like the detailed trunk of a redwood.
-    for (; i < items.length && items[i].x === base.x && items[i].z === base.z && items[i].layer === base.layer; i++) {
+    for (; i < items.length && !items[i].ref && items[i].x === base.x && items[i].z === base.z && items[i].layer === base.layer; i++) {
       id += "|"+items[i].key;
       loose &&= items[i].h === base.h && items[i].yaw === base.yaw && items[i].scale === base.scale;
     }
@@ -139,7 +140,9 @@ export function adopt(plan: Layout, picked: readonly Picked[]): {plan: Layout; i
 /** Another design or variation places everything anew, also where the author had cleared a place. Pure. */
 export function replanned(before: Layout, next: Layout): Layout {
   const recipe = ({fastDesign: d}: Layout) => [d?.world, d?.seed, d?.generated?.seed].join();
-  if (!next.cleared || recipe(before) === recipe(next)) return next;
-  const {cleared, ...rest} = next;
-  return cleared && rest;
+  if (recipe(before) === recipe(next)) return next;
+  const {cleared, initialCleared, ...rest} = next;
+  if (!next.fastDesign) return initialCleared ? {...rest, cleared:initialCleared} : rest;
+  const saved = before.fastDesign ? initialCleared : cleared;
+  return saved ? {...rest, initialCleared:saved} : rest;
 }
