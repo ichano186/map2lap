@@ -396,12 +396,31 @@ export function layStart(plan: Layout, p: Vec): Layout | null {
   return {...drawn, nodes: drawn.nodes.map((node, i) => i ? node : {...node, curve: straight})};
 }
 
+/** Reposition the cars, independently of timing and solo starts. A change to the count alone
+ * leaves existing places untouched. New rows use the ordinary Studio spacing. Pure. */
+function resizedGrid(previous:Grid,grid:Grid):Grid {
+  const places=grid.places!, step=stepOf(grid),columns=columnsOf(grid);
+  const keep=step===stepOf(previous) && columns===columnsOf(previous);
+  const cars=Array.from({length:grid.slots},(_,i)=>{
+    if (keep && places.cars[i]) return places.cars[i];
+    // Match the car centre and 15 cm spawn clearance in export/markers.
+    const back=keep && i ? places.cars.at(-1)!.back+step*(i-places.cars.length+1) : BEHIND+i*step;
+    return {back,offset:(i%columns+.5)/columns-.5,along:0,lift:.15,turn:0};
+  });
+  const prints=places.prints?.filter(p=>typeof p.owner!=="number" || p.owner<grid.slots);
+  if (prints && places.cars.length<grid.slots) {
+    const bracket=prints.filter(p=>p.owner===places.cars.length-1);
+    for (let i=places.cars.length;i<grid.slots;i++) for (const print of bracket) prints.push({...print,owner:i});
+  }
+  return {...grid,places:{...places,cars,prints}};
+}
+
 /** Change the grid or the pits of a layout and give them the road they need. A start area grows and shrinks with them: its line and the road that
  * was drawn on from it stay. Pure. */
 export function fitStart(before: Layout, after: Layout): Layout {
   const {grid}=after;
-  if (grid?.places && (grid.slots!==before.grid?.slots || grid.gap!==before.grid.gap || columnsOf(grid)!==columnsOf(before.grid)))
-    after={...after,grid:{...grid,places:undefined}};
+  if (grid?.places && before.grid && (grid.slots!==before.grid.slots || grid.gap!==before.grid.gap || columnsOf(grid)!==columnsOf(before.grid)))
+    after={...after,grid:resizedGrid(before.grid,grid)};
   const plan = after.closed ? growLap(before, after) : growRoute(before, after);
   return (["entry", "exit"] as const).reduce((value, name) => followBoxes(before, value, name), plan);
 }
@@ -512,8 +531,18 @@ export function setLine(plan: Layout, i: number, t: number): Layout | null {
 /** Give a route enough road behind its start line for the grid and the boxes beside it. The line and all the road ahead stay. Finished road
  * of an opened track is not made longer. Pure. */
 export function growStart(plan: Layout): Layout {
-  const {line} = plan.grid ?? {}, road = trace(plan);
-  if (line === undefined || plan.closed || plan.land || !road.length) return plan;
+  const {line,places} = plan.grid ?? {}, road = trace(plan);
+  if (plan.closed || plan.land || !road.length) return plan;
+  if (places) {
+    // Extra road behind the grid changes station numbers, never the positions of the clocks.
+    const next=lengthen(plan,Math.max(0,roomOf(plan,road)-places.start.at));
+    if (next===plan) return plan;
+    const length=trace(next).length,extra=length-road.length;
+    const start={...places.start,at:places.start.at+extra};
+    const splits=places.splits.map(split=>({...split,at:(split.at*road.length+extra)/length}));
+    return {...next,grid:{...next.grid!,places:{...places,start,splits}}};
+  }
+  if (line === undefined) return plan;
   const s = stationOf(plan, road, {node: line, t: 0});
   return s === null ? plan : lengthen(plan, Math.max(0, roomOf(plan, road)-s));
 }

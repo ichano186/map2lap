@@ -246,7 +246,9 @@ the line and the pits beside it. Its end turns it, and the next points go on fro
 that is there, a click puts the line at that place.
 
 - `grid` holds the number of places (20 in a new start area), the spacing of the rows, the columns (two without a value), and on a route the point with the line. A lap has its line at its first point, and closing
-  a route makes the line that point. A route moves the line on where its grid needs more room behind it.
+  a route makes the line that point. An individual grid (`grid.places`) can have its timing line inside a section.
+  Changing the car count keeps existing places. Changing the columns or spacing reflows the cars. Both keep the timing
+  lines, splits and solo start. An open route extends behind the grid when necessary.
 - `pit` holds the side, and the number of boxes and their place on the road where the author changed them. Until then there is a box for each
   grid place, and they stand beside the start line and move with it. `"none"` stands for a track without pits. Without a value a design adds
   pits of its own where they fit.

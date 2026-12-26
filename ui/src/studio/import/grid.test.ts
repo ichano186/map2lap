@@ -55,6 +55,10 @@ test("changing the grid or choosing another start uses the ordinary controls, un
   const before=withGrid(stage,points),after=fitStart(before,{...before,grid:{...before.grid!,slots:3,gap:12}});
   const state=edit(history(before),{commit:after});
   const changed=grid(state.saved);
+  expect(changed.start.line).toBeCloseTo(44,5);
+  expect(changed.at("AC_AB_FINISH_R")).toEqual(grid(before).at("AC_AB_FINISH_R"));
+  expect(changed.at("AC_TIME_1_L")).toEqual(grid(before).at("AC_TIME_1_L"));
+  expect(changed.at("AC_HOTLAP_START_0")).toEqual(grid(before).at("AC_HOTLAP_START_0"));
   expect(changed.result.slots).toBe(3);
   expect(changed.at("AC_START_0")[12]-changed.at("AC_START_1")[12]).toBeCloseTo(6,5);
   expect(changed.at("AC_START_0")[14]).toBeCloseTo(-2,5);
@@ -64,6 +68,35 @@ test("changing the grid or choosing another start uses the ordinary controls, un
   expect(moved.start.line).toBeCloseTo(129,5);
   expect(moved.at("AC_AB_START_L")[12]).toBeCloseTo(129,5);
   expect(grid(reverse(before)).at("AC_START_0")[8]).toBeLessThan(-.99);
+});
+
+test("changing only the car count keeps the timed lap and each existing car at its own station",()=>{
+  const loop=add({...blank(),width:8,closed:true},[{x:0,y:0},{x:120,y:0},{x:120,y:100},{x:-100,y:100},{x:-100,y:0}]);
+  const road={...loop,nodes:loop.nodes.map(p=>({...p,curve:{kind:"line" as const}}))};
+  const before=withGrid(road,[...gate("AC_TIME_0",28,-9,10),...gate("AC_TIME_1",66),...gate("AC_TIME_2",94),
+    point("AC_START_0",24,-1.7),point("AC_START_1",16,1.8),point("AC_HOTLAP_START_0",-4,0)]);
+  const original=grid(before);
+  for (const slots of [1,3,6]) {
+    const changed=grid(decode(encode(fitStart(before,{...before,grid:{...before.grid!,slots}}))));
+    expect(changed.result.slots).toBe(slots);
+    expect(changed.start.line).toBeCloseTo(28,5);
+    for (const {name,matrix} of original.result.nodes) {
+      if (name.startsWith("AC_TIME_") || name==="AC_START_0" || name==="AC_HOTLAP_START_0") expect(changed.at(name)).toEqual(matrix);
+    }
+    if (slots===6) expect(changed.at("AC_START_5")[12]).toBeCloseTo(-16,5);
+  }
+});
+
+test("an open grid grows behind its timing line and keeps the finish, splits and solo start in world space",()=>{
+  const before=withGrid(stage,points);
+  const longer=fitStart(before,{...before,grid:{...before.grid!,slots:10}});
+  const after=grid(decode(encode(longer)));
+  expect(after.result.slots).toBe(10);
+  for (const {name,matrix} of points) if (name.startsWith("AC_")) {
+    const actual=after.at(name);
+    for (let k=12;k<15;k++) expect(actual[k]).toBeCloseTo(matrix[k],5);
+  }
+  expect(after.at("AC_START_9")[12]).toBeCloseTo(-32,5);
 });
 
 test("the placements follow the current road width, height and direction",()=>{
