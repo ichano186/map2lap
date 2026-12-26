@@ -1,7 +1,7 @@
 import {expect, test} from "bun:test";
 import {footprint} from "../footprint";
 import {freshTile, type Relief} from "../sculpt/relief";
-import {boundary, edgeField, type Field} from "../terrainField";
+import {boundary, distanceTo, edgeField, joinedField, type Field} from "../terrainField";
 import {measuredGround} from "./ground";
 import {encodeTile, type HeightMap} from "./map";
 
@@ -13,6 +13,38 @@ function tile(x:number,z=0) {
 }
 const drawing=()=>({tiles:[tile(0),tile(16),tile(32),tile(256),tile(272),tile(0,128)]});
 const bed={bed:1,coords:[0,0,1,1,2,2],edgeHeight:[3,4,5],distances:[0,-1,-1],indices:[0,1,2]};
+
+test("the distance pass over a hillside reuses road segments between samples",()=>{
+  const points=Array.from({length:513},(_,i)=>i/2-128).flatMap(x=>[3,9].map(z=>({x,z:z+x,h:2})));
+  let visits=0;
+  const edges=boundary(points).edges.map(e=>({...e,get length2(){visits++;return e.length2;}}));
+  const field=edgeField(edges),tiles=[tile(-8,-180),tile(8,-180)];
+  const fast=measuredGround({tiles},bed,edges,field);
+  const first=visits;
+  visits=0;
+  const plain=measuredGround({tiles},bed,edges,(x,z)=>field(x,z));
+  expect(fast).toEqual(plain);
+  expect(first).toBeLessThan(visits/2);
+});
+
+test("inside bends, caps, pit ways and negative coordinates match single-point queries",()=>{
+  const points=Array.from({length:81},(_,i)=>i*Math.PI/80).flatMap(t=>[12,18].map(r=>({
+    x:r*Math.cos(t)-4,z:6-r*Math.sin(t),h:t})));
+  const road=boundary(points).edges,way=boundary([-40,28].flatMap(x=>[-1,2].map(z=>({x,z,h:3})))).edges;
+  const tiles=[tile(-24,-16),tile(-8,-16),tile(8,-16),tile(-24),tile(-8),tile(8)];
+  for (const pit of [false,true]) {
+    const edges=pit ? road.concat(way) : road;
+    const nearest=joinedField(edgeField(road),pit ? [edgeField(way)] : []);
+    const distance=distanceTo(nearest);
+    for (const {x,z} of points) {
+      // Jump between far corners, the exact kerb and either side of the bend.
+      for (const d of [-2100,0,.001,2100,-.001]) expect(distance(x+d,z)).toBe(nearest(x+d,z).d);
+    }
+    const actual=measuredGround({tiles},bed,edges,nearest);
+    expect(actual).toEqual(measuredGround({tiles},bed,edges,(x,z)=>nearest(x,z)));
+  }
+});
+
 function draw(map:HeightMap,delta=0,sculpt?:Relief,width?:number,plate=bed) {
   const points=[-10,15,20,245,295].flatMap(x=>[3,9].map(z=>({x,z:z+(x===15 ? delta : 0),h:2})));
   const {edges}=boundary(points),field=edgeField(edges),visited=new Set<number>();

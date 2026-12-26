@@ -114,6 +114,10 @@ function tree(edges:Edge[],from:number,to:number):Branch {
   return {from,to,x0,z0,x1,z1};
 }
 
+// Shared by the full field and distance-only sampling. At a corner the more
+// lateral of two equally near edges determines the side of the road.
+const TIE=1e-12;
+
 function boxDistance(b:Bounds,x:number,z:number) {
   const dx=Math.max(0,b.x0-x,x-b.x1), dz=Math.max(0,b.z0-z,z-b.z1);
   return dx*dx+dz*dz;
@@ -143,10 +147,10 @@ export function edgeField(edges:Edge[]) {
       const {a,b,dx,dz,length2}=edges[i], px=x-a.x, pz=z-a.z;
       const t=clamp((px*dx+pz*dz)/length2,0,1);
       const ux=px-t*dx, uz=pz-t*dz, d=ux*ux+uz*uz;
-      if (d>best*(1+1e-12)) continue;
+      if (d>best*(1+TIE)) continue;
       // Two edges meet in the nearest corner. The one that the place lies further beside tells its side.
       const beside=Math.abs(dx*pz-dz*px)/Math.sqrt(length2);
-      if (d>=best*(1-1e-12) && beside<=across) continue;
+      if (d>=best*(1-TIE) && beside<=across) continue;
       if ((oppositeX || oppositeZ) && (ux*oppositeX+uz*oppositeZ>=0 || dx*pz>dz*px)) continue;
       best=d;
       across=beside;
@@ -157,7 +161,7 @@ export function edgeField(edges:Edge[]) {
       inside=dx*pz>dz*px;
     }
   }
-  return (x:number,z:number,blend=false,reach=Infinity)=>{
+  const field=(x:number,z:number,blend=false,reach=Infinity)=>{
     best=reach*reach;
     across=0;
     inside=false;
@@ -176,14 +180,24 @@ export function edgeField(edges:Edge[]) {
     const weight=smooth(clamp((d/(d+Math.sqrt(best))-.125)/.75,0,.5));
     return {d,h:h+(height-h)*weight,row};
   };
+  searches.set(field,()=>distanceIndex(root,edges,field));
+  return field;
 }
 
 export type Field=ReturnType<typeof edgeField>;
+type Distance=(x:number,z:number)=>number;
+const searches=new WeakMap<Field,()=>Distance>();
+
+/** The same signed distance as a scalar field query. Build the packed index only
+ * for sustained sampling, and let it go as soon as the cut is complete. Pure. */
+export function distanceTo(field:Field):Distance {
+  return searches.get(field)?.() ?? ((x,z)=>field(x,z).d);
+}
 /** The distance to the nearest of several outlines that lie beside each other. Across a narrow gap the heights of two of them blend as within
  * one field. The row belongs to the first field, whose guide is the road. Pure. */
 export function joinedField(first:Field,others:Field[]):Field {
   if (!others.length) return first;
-  return (x,z,blend=false,reach=Infinity)=>{
+  const field:Field=(x,z,blend=false,reach=Infinity)=>{
     let at=first(x,z,blend,reach);
     for (const field of others) {
       const b=field(x,z,blend,reach),[near,far]=b.d<at.d ? [b,at] : [at,b];
@@ -194,6 +208,18 @@ export function joinedField(first:Field,others:Field[]):Field {
     }
     return at;
   };
+  searches.set(field,()=>{
+    const parts=[first,...others].map(distanceTo);
+    return (x,z)=>{
+      let d=parts[0](x,z);
+      for (let i=1;i<parts.length;i++) {
+        const other=parts[i](x,z);
+        if (other<d) d=other;
+      }
+      return d;
+    };
+  });
+  return field;
 }
 
 /** Blur the road levels over roughly a city block. The surrounding land follows long climbs
@@ -216,5 +242,80 @@ export function regionalHeight(bounds:Bounds, nearest:ReturnType<typeof edgeFiel
     const u=x/cell-xStart, v=z/cell-zStart, i=Math.floor(u), j=Math.floor(v), k=j*w+i;
     const f=smooth(u-i), g=smooth(v-j);
     return (values[k]*(1-f)+values[k+1]*f)*(1-g)+(values[k+w]*(1-f)+values[k+w+1]*f)*g;
+  };
+}
+
+/** A diagonal road can occupy a tiny strip of its axis-aligned box. Enclose
+ * both edges in a second box along their mean direction. It can only reject
+ * distant branches, so equal distances still resolve in field traversal order. */
+function distanceIndex(root:Branch,edges:Edge[],field:Field):Distance {
+  if (!edges.length) return ()=>Infinity;
+  const segments=new Float64Array(edges.length*5);
+  for (let i=0,k=0;i<edges.length;i++) {
+    const {a,dx,dz,length2}=edges[i];
+    if (!length2) return (x,z)=>field(x,z).d;
+    segments[k++]=a.x; segments[k++]=a.z; segments[k++]=dx; segments[k++]=dz; segments[k++]=length2;
+  }
+  interface Slab extends Bounds {
+    left?:Slab;right?:Slab;first:number;end:number;
+    ux:number;uz:number;cx:number;cz:number;rx:number;rz:number;
+  }
+  function build({left,right,x0,x1,z0,z1,from,to}:Branch):Slab {
+    const first=from*5,end=to*5;
+    // The two kerbs face in opposite directions. A winding road can have
+    // any direction here, since every endpoint participates in the bounds.
+    let u=0,v=0;
+    for (let i=first;i<end;i+=5) {
+      const dx=segments[i+2],dz=segments[i+3];
+      if (u*dx+v*dz<0) {u-=dx;v-=dz;} else {u+=dx;v+=dz;}
+    }
+    const length=Math.hypot(u,v)||1,ux=u/length,uz=v/length;
+    let xMin=Infinity,xMax=-Infinity,zMin=Infinity,zMax=-Infinity;
+    for (let i=first;i<end;i+=5) {
+      const x=segments[i],z=segments[i+1],dx=segments[i+2],dz=segments[i+3],a=ux*x+uz*z,b=ux*z-uz*x;
+      const c=a+ux*dx+uz*dz,d=b+ux*dz-uz*dx;
+      xMin=Math.min(xMin,a,c);xMax=Math.max(xMax,a,c);
+      zMin=Math.min(zMin,b,d);zMax=Math.max(zMax,b,d);
+    }
+    // A tenth of a micrometre covers projection roundoff at survey coordinates.
+    return {x0,x1,z0,z1,left:left && build(left),right:right && build(right),first,end,ux,uz,
+      cx:(xMin+xMax)/2,cz:(zMin+zMax)/2,rx:(xMax-xMin)/2+1e-7,rz:(zMax-zMin)/2+1e-7};
+  }
+  const start=build(root);
+  // Allow for one near tie per edge, even if they all meet at a corner.
+  const margin=1+2*TIE*(edges.length+1);
+  let best=Infinity,inside=false,across=0,near=0;
+  function visit(branch:Slab,x:number,z:number) {
+    const {left,right,first,end,ux,uz,cx,cz,rx,rz}=branch;
+    const sx=Math.max(0,Math.abs(ux*x+uz*z-cx)-rx),sz=Math.max(0,Math.abs(ux*z-uz*x-cz)-rz);
+    if (sx*sx+sz*sz>best*(1+TIE)) return;
+    if (left && right) {
+      const a=boxDistance(left,x,z), b=boxDistance(right,x,z);
+      if (Math.min(a,b)<=best) visit(a<b ? left : right,x,z);
+      if (Math.max(a,b)<=best) visit(a<b ? right : left,x,z);
+      return;
+    }
+    for (let i=first;i<end;i+=5) {
+      const px=x-segments[i],pz=z-segments[i+1],dx=segments[i+2],dz=segments[i+3],length2=segments[i+4];
+      const t=clamp((px*dx+pz*dz)/length2,0,1);
+      const ax=px-t*dx,az=pz-t*dz,d=ax*ax+az*az;
+      if (d>best*(1+TIE)) continue;
+      const beside=Math.abs(dx*pz-dz*px)/Math.sqrt(length2);
+      if (d>=best*(1-TIE) && beside<=across) continue;
+      near=i; best=d; across=beside; inside=dx*pz>dz*px;
+    }
+  }
+  return (x,z)=>{
+    inside=false;
+    across=0;
+    // The last winner is a real segment and bounds the next search even on
+    // the other side of a bend. Leave room for ties and for a point exactly
+    // on the edge. The winning distance is always measured afresh.
+    const px=x-segments[near],pz=z-segments[near+1],dx=segments[near+2],dz=segments[near+3],length2=segments[near+4];
+    const t=clamp((px*dx+pz*dz)/length2,0,1);
+    const ax=px-t*dx,az=pz-t*dz;
+    best=(ax*ax+az*az)*margin+1e-12;
+    visit(start,x,z);
+    return Math.sqrt(best)*(inside ? -1 : 1);
   };
 }

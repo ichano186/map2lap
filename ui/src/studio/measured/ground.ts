@@ -2,7 +2,7 @@ import type {footprint} from "../footprint";
 import {placeOf,TILE,type Relief} from "../sculpt/relief";
 import {faceEdges,splitFace,type Face} from "../surfaceClip";
 import {splitPatterns} from "../terrainCliffs";
-import {edgeField,link,type Edge,type Field,type GroundPoint} from "../terrainField";
+import {distanceTo,edgeField,link,type Edge,type Field,type GroundPoint} from "../terrainField";
 import {readTile,type HeightMap,type HeightTile} from "./map";
 import {heightTriangles} from "./triangles";
 import {wallSlices} from "./wall";
@@ -46,6 +46,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
   const previous=cache.get(map),{input,all,keep}=reuse(previous?.input,bed,edges,sculpt,limit);
   if (previous && all) return previous.data;
   const tiles=samples(map),out=mesh(tiles,bed,edges.length*2),near=faceEdges(edges);
+  const roadDistance=distanceTo(nearest);
   const pieces:Piece[]=[];
   let piece:Piece;
   const corners=limit?.corners.map(p=>({...p,h:0}));
@@ -123,7 +124,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
     const {position:p,indices:t,grip}=heightTriangles(tile);
     const ix=new Uint32Array(p.length/3),distance=new Float32Array(ix.length).fill(NaN);
     const at=(i:number)=>({x:p[i*3],z:p[i*3+2],h:p[i*3+1]});
-    const d=(i:number)=>Number.isNaN(distance[i]) ? distance[i]=nearest(p[i*3],p[i*3+2]).d : distance[i];
+    const d=(i:number)=>Number.isNaN(distance[i]) ? distance[i]=roadDistance(p[i*3],p[i*3+2]) : distance[i];
     const add=(i:number)=>ix[i] || (ix[i]=out.point(p[3*i],p[3*i+2],p[3*i+1],Math.max(0,d(i)))+1);
     for (let k=0;k<t.length;k+=3) {
       const a=t[k],b=t[k+1],c=t[k+2],g=grip[k/3],x=p[3*a],z=p[3*a+2];
