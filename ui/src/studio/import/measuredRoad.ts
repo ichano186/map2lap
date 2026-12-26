@@ -6,6 +6,7 @@ import {deckEdges,withDecks,type DeckRow} from "./deckEdges";
 import {TILED} from "./horizon";
 import {STRIDE, type Kn5Mesh, type Kn5Point} from "./kn5Read";
 import {distances, fillGaps, routeOf, surveyLine, withRunUp} from "./line";
+import {surveyRoad} from "./surveyRoad";
 import {mappedStructures, projectRoute, widthsAlong, withStructures, type MappedRoad, type Stretch} from "./roads";
 
 interface RouteFile {name:string; route:string}
@@ -44,7 +45,7 @@ function layout(name:string,line:Vec[],closed:boolean,width:number,rows:BandRow[
     const s=distances(line);
     for (const [i,p] of line.entries()) {
       const direction=deck.get(p)?.direction;
-      if (direction) joints.set(s[i],direction);
+      if (direction && !rows[i][6]) joints.set(s[i],direction);
     }
   }
   return validate(withStructures(plan,spans,joints));
@@ -116,7 +117,9 @@ function bank(heights:number[],half:number) {
 export function measuredRoad(input:Survey):Layout {
   const {name,route,points,roads}=input, {line:path,closed}=course(route,points);
   const project=projectRoute(path), marked=mappedStructures(roads,project);
-  const {line,deck,sections:spans}=withDecks(path,distances(path),marked,marked.length ? deckEdges(input.meshes,project) : []);
+  const groups=new Map<DeckRow[],Set<string>>();
+  const {line,deck,sections:spans,plates}=withDecks(path,distances(path),marked,
+    marked.length ? deckEdges(input.meshes,project,groups) : [],groups);
   const s=distances(line);
   const widths=fillGaps(widthsAlong(roads,line).map((w,i)=>deck.get(line[i])?.width ?? (w===null ? NaN : clamp(w,...WIDTH))),s) ?? line.map(()=>7);
   const width=widths.slice().sort((a,b)=>a-b)[widths.length>>1];
@@ -139,7 +142,15 @@ export function measuredRoad(input:Survey):Layout {
   }),s);
   if (!heights) throw new Error("The saved route has no measurable road surface.");
   const slope=fillGaps(slopes,s);
-  const rows=line.map(({x,y},i):BandRow=>[x,y,heights[i],null,widths[i],slope?.[i] ?? 0]);
+  const rows=line.map((p,i):BandRow=>{
+    const row=[p.x,p.y,heights[i],null,widths[i],slope?.[i] ?? 0] as const;
+    const dir=deck.get(p)?.direction;
+    // At an abutment both approaches already share its direction. Inside a slab the transverse
+    // edges of the triangles may be oblique to the measured centre line.
+    if (!dir || !deck.has(line[i-1]) || !deck.has(line[i+1])) return row;
+    const way=tangent(line,i,closed);
+    return [...row,Math.atan2(way.x*dir.y-way.y*dir.x,way.x*dir.x+way.y*dir.y)];
+  });
   if (closed) rows[rows.length-1]=rows[0];
-  return layout(name,line,closed,width,rows,spans,deck);
+  return surveyRoad(layout(name,line,closed,width,rows,spans,deck),input,plates);
 }

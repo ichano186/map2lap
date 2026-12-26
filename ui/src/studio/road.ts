@@ -79,6 +79,10 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation, statio
           if (dot(other,curve.direction) < 0) tight = true;
         }
       }
+      if (curve.skew) {
+        const c=Math.cos(curve.skew),s=Math.sin(curve.skew);
+        normal={x:c*normal.x-s*normal.y,y:s*normal.x+c*normal.y};
+      }
       const offset = mul(normal,width/2), {height:h, grade} = profile.at(p.s);
       const crossSlope = Math.tan(bank*Math.PI/180);
       const row = {...p, left:minus(p,offset), right:plus(p,offset), h, grade, crossSlope, rise:crossSlope*width/2};

@@ -1,6 +1,6 @@
 import type {RoadLook} from "./roadLook";
 import {INSIDE, makeRoom} from "./autoCurve";
-import {bandControls, bandLine, controlAt, cutBand, dressBand, fade, ownSection, reach, reverseBand, shiftBand, type BandLine} from "./band";
+import {bandControls, bandLine, controlAt, cutBand, dressBand, dressRow, fade, ownSection, reach, reverseBand, shiftBand, type BandLine} from "./band";
 import {angle, biarc, clamp, curveAt, distance, handlePair, manual, minus, mix, mul, norm, plus, point, sample, spiral, sweepOf, sweepThrough, unit,
   type Biarc, type Curve, type Geometry, type Route, type Section, type Vec} from "./curves";
 import {mirrored, type Edges} from "./edges";
@@ -359,7 +359,7 @@ export function sectionAtPoint(plan: TrackShape, i: number) {
 /** The width of the whole track. An opened road takes it in place of its own widths, a width entered at a point stays. Pure. */
 export function setRoadWidth(plan: Layout, width: number): Layout {
   return {...plan, width, nodes: plan.nodes.map(p => p.curve.kind !== "band" || p.curve.rows[0][4] === undefined ? p :
-    {...p, curve: {...p.curve, rows: p.curve.rows.map(r => [r[0], r[1], r[2], r[3], width, r[5]] as const)}})};
+    {...p, curve: {...p.curve, rows: p.curve.rows.map(r => dressRow(r,width))}})};
 }
 
 /** Part of a smoothstep between two cuts. Restarting at zero slope at each cut would move both edges of the road. Pure. */

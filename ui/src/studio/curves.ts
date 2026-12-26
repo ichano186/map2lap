@@ -92,8 +92,8 @@ export function point(g: Geometry, t: number): Vec {
 }
 
 /** Travel direction and local radius of curvature. Pure. */
-export function curveAt(g: Geometry, t: number): {direction: Vec; radius: number} {
-  if ("line" in g) { const {direction, turn} = bandHeading(g.line, t); return {direction, radius: turn ? 1/Math.abs(turn) : Infinity}; }
+export function curveAt(g: Geometry, t: number): {direction: Vec; radius: number; skew?:number} {
+  if ("line" in g) { const {direction, turn, skew} = bandHeading(g.line, t); return {direction, radius: turn ? 1/Math.abs(turn) : Infinity,skew}; }
   if ("join" in g) return curveAt(...half(g, t));
   if ("pole" in g) {
     const arm = minus(point(g, t), g.pole);

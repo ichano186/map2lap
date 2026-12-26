@@ -3,8 +3,9 @@ import {validRoad,type RoadPiece} from "./measured/road";
 import {cutRoad,flatRoad,offsetRoad,reindexRoad,reverseRoad} from "./measured/roadEdit";
 
 /** Plan x and y, height, and the distance along the opened track that this row had there. Null on road that is new. An opened road
- * also has a width of its own in metres and a cross slope, positive where the left edge is the higher one. */
-export type BandRow = readonly [x: number, y: number, h: number, origin: number | null, width?: number, slope?: number];
+ * also has a width of its own in metres and a cross slope, positive where the left edge is the higher one.
+ * The last angle, in radians, turns an oblique cross section away from the normal to the road. */
+export type BandRow = readonly [x: number, y: number, h: number, origin: number | null, width?: number, slope?: number, skew?:number];
 /** A stretch of road that stores its own line and heights, about every two metres. The rows lie in the world.
  * Where the points at its ends move, the road beside them follows. A cut keeps the original directions
  * at the ends and, where needed, at the measurements beside them. */
@@ -18,7 +19,7 @@ interface Trim {rows:readonly BandRow[]; direction:Vec; beside?:Vec; hidden?:{la
 interface Arms {out: Vec; in: Vec}
 /** A band as it lies between its two points: per row its place, height, distance, direction and signed turn per metre. */
 export interface BandLine {rows: readonly BandRow[]; s: Float64Array; dx: Float64Array; dy: Float64Array; turn: Float64Array; length: number; uniform: boolean;
-  bend?: Arms; before?: Float64Array; trimmed?: Band["trimmed"]; surface?:RoadPiece[]}
+  bend?: Arms; before?: Float64Array; trimmed?: Band["trimmed"]; surface?:RoadPiece[]; skew?:Float64Array}
 
 /** At least this much road, in metres, follows a pulled place to either side. */
 const REACH = 60;
@@ -94,7 +95,8 @@ export function bandLine(band: Band, a: Vec, b: Vec): BandLine {
     turn[i] = Math.atan2(dx[p]*dy[q]-dy[p]*dx[q], dx[p]*dx[q]+dy[p]*dy[q])/(s[q]-s[p] || 1);
   }
   const uniform = rows.every(r=>r[4]===first[4] && r[5]===first[5]);
-  const line = {rows, s, dx, dy, turn, length: s[n-1], uniform, bend, before, trimmed:band.trimmed,surface:band.surface};
+  const skew=rows.some(r=>r[6]) ? Float64Array.from(rows,r=>r[6] ?? 0) : undefined;
+  const line = {rows, s, dx, dy, turn, length: s[n-1], uniform, bend, before, trimmed:band.trimmed,surface:band.surface,skew};
   known.set(band, {a: {x: a.x, y: a.y}, b: {x: b.x, y: b.y}, line});
   return line;
 }
@@ -121,13 +123,20 @@ export function controlAt(line:BandLine,t:number) {
 function between(a: BandRow, b: BandRow, u: number): BandRow {
   const mix = (v: number, w: number) => v+(w-v)*u;
   const place = [mix(a[0], b[0]), mix(a[1], b[1]), mix(a[2], b[2]), a[3] === null || b[3] === null ? null : mix(a[3], b[3])] as const;
-  return a[4] === undefined || b[4] === undefined ? place : [...place, mix(a[4], b[4]), mix(a[5] ?? 0, b[5] ?? 0)];
+  return a[4] === undefined || b[4] === undefined ? place :
+    dressRow(place,mix(a[4],b[4]),mix(a[5] ?? 0,b[5] ?? 0),mix(a[6] ?? 0,b[6] ?? 0));
+}
+
+/** Change the width and bank while keeping the direction of the cross section. Pure. */
+export function dressRow(r:BandRow,width:number,slope=r[5] ?? 0,skew=r[6]):BandRow {
+  const row=[r[0],r[1],r[2],r[3],width,slope] as const;
+  return skew ? [...row,skew] : row;
 }
 
 function heading(line:BandLine,i:number,u:number) {
   const mix = (v: Float64Array) => v[i]+(v[i+1]-v[i])*u;
   const dx = mix(line.dx), dy = mix(line.dy), d = Math.hypot(dx, dy) || 1;
-  return {direction: {x: dx/d, y: dy/d}, turn: mix(line.turn)};
+  return {direction: {x: dx/d, y: dy/d}, turn: mix(line.turn),skew:line.skew && mix(line.skew)};
 }
 
 /** Direction and signed turn per metre when the road row already gives the position. Pure. */
@@ -153,9 +162,9 @@ export function ownSection(line: BandLine, t: number) {
 
 /** The band with other widths and cross slopes. at: both at a share of its length, the slope as an angle in degrees. Pure. */
 export function dressBand(line: BandLine, at: (t: number) => {width: number; bank: number}): BandLine {
-  return {...line, rows: line.rows.map(([x, y, h, origin], i) => {
+  return {...line, rows: line.rows.map((row, i) => {
     const {width, bank} = at(line.s[i]/(line.length || 1));
-    return [x, y, h, origin, width, Math.tan(bank*Math.PI/180)] as const;
+    return dressRow(row,width,Math.tan(bank*Math.PI/180));
   })};
 }
 
@@ -308,7 +317,7 @@ export function withHeights(band:Band,line:BandLine,shifted:BandRow[],marks:read
 
 export function reverseBand({rows, ends,beside,bend,trimmed,surface}: Band): Band {
   const turned = ({x, y}: Vec) => ({x: -x, y: -y});
-  const flip=(r:BandRow)=>r[5] ? [r[0],r[1],r[2],r[3],r[4],-r[5]] as const : r;
+  const flip=(r:BandRow)=>r[5] ? dressRow(r,r[4]!,-r[5]) : r;
   const tip=(v:Trim)=>({rows:v.rows.map(flip),direction:turned(v.direction),...v.beside && {beside:turned(v.beside)},
     ...v.hidden && {hidden:{...v.hidden,surface:reverseRoad(v.hidden.surface,v.hidden.last)!}}});
   return {kind: "band", rows: rows.map(flip).reverse(),
@@ -332,7 +341,8 @@ export function validBand({rows, ends, beside, trimmed,surface}: Band) {
   const number = (v: number, most: number) => Number.isFinite(v) && Math.abs(v) <= most;
   const direction=(p:Vec)=>!!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(Math.hypot(p.x,p.y)-1)<1e-6;
   const measured=(rows:readonly BandRow[])=>Array.isArray(rows) && rows.length>=2 && rows.length<=MAX_ROWS &&
-    rows.every((r: BandRow)=>Array.isArray(r) && (r.length===4 || r.length===6 && number(r[4]!,100) && r[4]!>0 && number(r[5]!,1))
+    rows.every((r: BandRow)=>Array.isArray(r) && (r.length===4 || (r.length===6 || r.length===7 && number(r[6]!,Math.PI))
+      && number(r[4]!,100) && r[4]!>0 && number(r[5]!,1))
       && number(r[0],1e7) && number(r[1],1e7) && number(r[2],1e4) && (r[3]===null || number(r[3],1e7)));
   const tip=(end?:Trim)=>end===undefined || !!end && measured(end.rows) && direction(end.direction) && (end.beside===undefined || direction(end.beside))
     && (end.hidden===undefined || !!end.hidden && Number.isInteger(end.hidden.last) && end.hidden.last<MAX_ROWS &&

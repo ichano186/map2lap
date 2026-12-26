@@ -6,6 +6,9 @@ import {ribbon} from "../road";
 import {measuredRoad, previewRoad} from "./measuredRoad";
 import {STRIDE} from "./kn5Read";
 import type {MappedRoad} from "./roads";
+import {readRoad} from "../measured/road";
+import {roadPoint} from "../measured/roadFrame";
+import type {Band} from "../band";
 
 /** A measured strip and the same two triangles on each half as a deck in a KN5. */
 function strip(from:number,to:number,height:(x:number,z:number)=>number,half=5,name="1ROAD_ground_0_0",material=0) {
@@ -23,6 +26,56 @@ function surface(plan:Layout) {
   const path=trace(plan);
   return ribbon(plan,path,profile(plan,path));
 }
+
+function facets(plan:Layout,index=0) {
+  const {rows}=surface(plan).parts[index],cut=(plan.nodes[index].curve as Band).surface![0];
+  const {vertices:v,indices,grip}=readRoad(cut);
+  const points=Array.from({length:v.length/3},(_,k)=>roadPoint(rows,cut.from+v[3*k],v[3*k+1],v[3*k+2]));
+  return {points,indices,grip};
+}
+
+test("the blueprint carries the original triangles, including a one-sided drop and a gravel contact",()=>{
+  const stripRight=strip(0,100,(_,z)=>60-Math.max(0,z)*.625,4),stripLeft=strip(0,100,()=>60,4,"1GRAVEL_ground_0_0");
+  stripRight.indices=stripRight.indices.slice(6);
+  stripLeft.indices=stripLeft.indices.slice(0,6);
+  const plan=decode(encode(measuredRoad({...base,meshes:[stripLeft,stripRight]})));
+  const data=facets(plan);
+  expect(data.indices.length).toBe(12);
+  expect(data.grip).toEqual(Uint8Array.of(2,2,1,1));
+  for (const {x,z,h} of data.points) {
+    expect([0,100]).toContain(x);
+    expect(h).toBe(60-Math.max(0,z)*.625);
+  }
+});
+
+test("only the outside of an original face is cut along the actual road edges",()=>{
+  const plan=measuredRoad({...base,meshes:[strip(0,100,(_,z)=>40-z*.25,6)]});
+  const {points}=facets(plan);
+  expect(points.some(p=>p.z===4)).toBe(true);
+  expect(points.some(p=>p.z===-4)).toBe(true);
+  for (const p of points) {
+    expect(Math.abs(p.z)).toBeLessThanOrEqual(4);
+    expect(p.h).toBeCloseTo(40-p.z*.25,10);
+  }
+});
+
+test("a rounded edge less than a micrometre past an end never removes a whole driving triangle",()=>{
+  const plan=measuredRoad({...base,meshes:[strip(-2e-8,100,()=>50,4)]});
+  const {points,indices}=facets(plan);
+  let area=0;
+  for (let k=0;k<indices.length;k+=3) {
+    const [a,b,c]=[points[indices[k]],points[indices[k+1]],points[indices[k+2]]];
+    area+=Math.abs((b.x-a.x)*(c.z-a.z)-(c.x-a.x)*(b.z-a.z))/2;
+  }
+  expect(area).toBeCloseTo(800,7);
+});
+
+test("the selected slab owns a bridge while a mapped tunnel cut in the ground keeps its road",()=>{
+  const meshes=[strip(0,100,()=>7,4),strip(20,40,()=>19,4,"1ROAD_deck_asphalt_0_0",1)];
+  const plan=measuredRoad({...base,meshes,roads:[road(8,[[.2,.4,"bridge"],[.6,.8,"tunnel"]])]});
+  expect(facets(plan,1).points.every(p=>p.h===19)).toBe(true);
+  expect(facets(plan,3).points.every(p=>p.h===7)).toBe(true);
+});
 
 test("a blueprint keeps exact centre heights and banking after the measurements are gone",()=>{
   const hill=(x:number,z:number)=>71.015625+Math.abs(x-50)*.0625-z*.03125;
@@ -129,6 +182,25 @@ test("the approach meets a skewed abutment at its exact height, in both directio
     expect(edge.left.y).toBeCloseTo(forward ? -4.8 : 4.8,5);
     expect(parts[0].rows.at(-1)!.left.x).toBeCloseTo(edge.left.x,6);
     expect(parts[0].rows.at(-1)!.h).toBe(edge.h);
+  }
+});
+
+test("the interior rows of an oblique slab keep their cross sections and their original triangles",()=>{
+  const slabs=[20,50].map(x=>strip(x,x+30,(_,z)=>60-z*.125,5,"1ROAD_deck_asphalt_0_0",1));
+  for (const slab of slabs) for (let i=0;i<slab.vertices.length;i+=STRIDE/4) {
+    const z=slab.vertices[i+2];
+    slab.vertices[i]+=z*7/25;
+    slab.vertices[i+2]=z*24/25;
+  }
+  const plan=decode(encode(measuredRoad({...base,meshes:[strip(0,100,()=>3),...slabs],roads:[road(8,[[.2,.8,"bridge"]])]})));
+  for (const current of [plan,reverse(plan)]) {
+    const profile=facets(current,1);
+    const row=surface(current).parts[1].rows[1],edge=current===plan ? row.left : row.right;
+    expect(edge.x).toBeCloseTo(48.6,5);
+    expect(edge.y).toBeCloseTo(-4.8,5);
+    expect(profile.indices.length).toBe(24);
+    expect(profile.points.some(p=>Math.abs(p.x-48.6)<1e-5 && Math.abs(p.z+4.8)<1e-5 && p.h===60.625)).toBe(true);
+    expect(profile.points.some(p=>Math.abs(p.x-51.4)<1e-5 && Math.abs(p.z-4.8)<1e-5 && p.h===59.375)).toBe(true);
   }
 });
 

@@ -7,6 +7,8 @@ import type {projectRoute, Stretch} from "./roads";
 type Project=ReturnType<typeof projectRoute>;
 interface Corner extends Vec {h:number; across:Set<Corner>; adjacent:Set<Corner>}
 export interface DeckRow extends Vec {s:number; h:number; width:number; slope:number; direction:Vec}
+export interface Slab {from:number; to:number; corners:Set<string>}
+export const cornerKey=(x:number,h:number,z:number)=>x+","+h+","+z;
 const FLOATS=STRIDE/4;
 
 /** The slab is split longitudinally into two strips whose centre vertices can have different UVs.
@@ -19,7 +21,7 @@ function corners(meshes:readonly RoadMesh[]) {
     const points:Corner[]=[];
     function point(i:number) {
       if (points[i]) return points[i];
-      const x=v[i],h=v[i+1],y=v[i+2],key=x+","+h+","+y;
+      const x=v[i],h=v[i+1],y=v[i+2],key=cornerKey(x,h,y);
       let p=all.get(key);
       if (!p) all.set(key,p={x,y,h,across:new Set(),adjacent:new Set()});
       return points[i]=p;
@@ -60,18 +62,21 @@ function rowOf(row:Corner[],project:Project):DeckRow|undefined {
 }
 
 /** Contiguous slabs that lie along this route. Pure. */
-export function deckEdges(meshes:readonly RoadMesh[],project:Project) {
+export function deckEdges(meshes:readonly RoadMesh[],project:Project,groups?:Map<DeckRow[],Set<string>>) {
   const seen=new Set<Corner>(), across=new Set<Corner>(), strips:DeckRow[][]=[];
   for (const first of corners(meshes)) {
     if (seen.has(first)) continue;
-    const rows:DeckRow[]=[];
-    for (const p of connected(first,seen,"adjacent")) {
+    const rows:DeckRow[]=[],points=connected(first,seen,"adjacent");
+    for (const p of points) {
       if (across.has(p)) continue;
       const row=rowOf(connected(p,across,"across"),project);
       if (row) rows.push(row);
     }
     rows.sort((a,b)=>a.s-b.s);
-    if (rows.length>1) strips.push(rows);
+    if (rows.length>1) {
+      strips.push(rows);
+      groups?.set(rows,new Set(points.map(p=>cornerKey(p.x,p.h,p.y))));
+    }
   }
   return strips;
 }
@@ -93,9 +98,9 @@ function match(strips:DeckRow[][],[from,to,kind]:Stretch) {
 
 /** Replace the route between surveyed abutments by the actual slab. The resulting section distances
  * are measured on this new polyline, so slight differences in centre lines never accumulate. Pure. */
-export function withDecks(path:Vec[],s:number[],spans:Stretch[],strips:DeckRow[][]) {
-  const line:Vec[]=[], deck=new Map<Vec,DeckRow>(), sections:Stretch[]=[];
-  if (!spans.length) return {line:path,deck,sections};
+export function withDecks(path:Vec[],s:number[],spans:Stretch[],strips:DeckRow[][],groups?:Map<DeckRow[],Set<string>>) {
+  const line:Vec[]=[], deck=new Map<Vec,DeckRow>(), sections:Stretch[]=[],plates:Slab[]=[];
+  if (!spans.length) return {line:path,deck,sections,plates};
   const slabs=spans.map(span=>match(strips,span));
   const bounds=spans.map(([a,b],i)=>[slabs[i]?.[0].s ?? a,slabs[i]?.at(-1)?.s ?? b]);
   // One joint may be both the end of a bridge and the portal of the following tunnel.
@@ -134,8 +139,9 @@ export function withDecks(path:Vec[],s:number[],spans:Stretch[],strips:DeckRow[]
     }
     boundary(to,slab?.at(-1) ?? (bounds[i+1]?.[0]===to ? slabs[i+1]?.[0] : undefined));
     sections.push([start,length,spans[i][2]]);
+    if (slab && groups) plates.push({from:start,to:length,corners:groups.get(slab)!});
     while (k<path.length && s[k]<to+apart) k++;
   }
   while (k<path.length) add(path[k++]);
-  return {line,deck,sections};
+  return {line,deck,sections,plates};
 }
