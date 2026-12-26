@@ -16,8 +16,10 @@ import {atRow,type VergeRow} from "./vergePlan";
 const LAMP_ROOM=1.95;
 /** Grass between an authored outer edge and the inner face of a fitted rail. */
 export const RAIL_SETBACK=.72;
+/** A panel contact starts ten centimetres below its fitted feet to keep a tyre from slipping underneath. */
+export const GUARD_TOE=.1;
 
-interface Foot extends GroundPoint {up:number[];across:number[];rise:number;half:number;height:number}
+interface Foot extends GroundPoint {up:number[];across:number[];rise:number;half:number;height:number;uphill?:true}
 export interface GuardLink {a:Foot;b:Foot}
 
 /** Interpolate the actual outside of the pit and its shoulder chords, including
@@ -235,7 +237,12 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
       if (y===null || sites.road(p.x,p.z).d<d/2+.5) return;
       const edge=Math.min(s-start,end-s);
       const rise=access ? .02+.98*smooth(clamp(edge/rules.ramp,0,1)) : 1;
-      return {...p,h:y-.02,up:f.up,across:f.right,rise,half:d/2,height:h+bottom+(origin?.[1] ?? 0)};
+      const height=h+bottom+(origin?.[1] ?? 0);
+      // Compare with this post's own banked rim. The nearest edge can belong
+      // to another leg of a hairpin, several metres below the one we protect.
+      const foot:Foot={...p,h:y-.02,up:f.up,across:f.right,rise,half:d/2,height};
+      if (!access && foot.h>p.h+height) foot.uphill=true;
+      return foot;
     }
     let a=previous ?? post(start);
     function join(station:number,key:string,pitch:number) {
@@ -304,7 +311,23 @@ function rails(scene:Landscape,side:number,put:(p:Placement,fixed?:boolean)=>voi
   for (const {start,end,style} of sections(course,design.seed)) previous=run(start,end,style,false,previous);
 }
 
-export function streetEquipment(scene:Landscape,budget:number,standWidth:number) {
+/** After crossing streets have cut the runs, a lone panel can hang from a rock
+ * face. Both feet must be a whole barrier above their verge and even the buried
+ * collision toe must miss the ground at midspan. Retain the site for saved edits. */
+function cliffPanels({sites,ground,bank}:Landscape,items:Placement[],from:number) {
+  for (let i=from;i<items.length;i++) {
+    const p=items[i],guard=p.guard;
+    if (p.layer!=="barriers" || !guard?.a.uphill || !guard.b.uphill) continue;
+    if (items[i-1]?.guard?.b===guard.a || items[i+1]?.guard?.a===guard.b) continue;
+    const {a,b}=guard,x=(a.x+b.x)/2,z=(a.z+b.z)/2;
+    if (sites.course?.blocked?.(x,z)) continue;
+    const y=ground(x,z);
+    if (y===null || y<=sites.outside(x,z).h+Math.max(a.height,b.height)) continue;
+    if (y<Math.min((a.h+b.h)/2-GUARD_TOE,p.h+bank[p.key].bottom*p.pose![5])) p.hidden=true;
+  }
+}
+
+export function streetEquipment(scene:Landscape,budget:number,standWidth:number,items:Placement[]) {
   /** A barrier that the author entered stays when the design hides its own. */
   function put(p:Placement,fixed=false) {
     if (budget<=0) return;
@@ -320,6 +343,8 @@ export function streetEquipment(scene:Landscape,budget:number,standWidth:number)
   posts(scene,put,standWidth);
   const race=scene.design.world==="grandprix" ? braking(scene.sites.course!) : undefined;
   if (race) boards(scene,race.boards,put);
+  const first=items.length;
   rails(scene,0,put,standWidth,race?.speed);
   rails(scene,1,put,standWidth,race?.speed);
+  cliffPanels(scene,items,first);
 }

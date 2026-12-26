@@ -452,6 +452,9 @@ so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl
 - Each barrier panel of Fast Design is one object, including both ends of a tapered guard rail. `objects/panel.ts` keeps its fitted axes and both
   contact ends in local coordinates on the object row. Transform and Copy apply the same change to the model and its AC collision. Panels still
   in place keep their shared posts. The collision surface stops at a removed panel.
+  After street openings split a run, an isolated panel can end up perched on a cliff. Studio hides the panel and its
+  collision when both feet and the ground midway stand more than a panel height above their verge and even the
+  collision toe hangs in the air there. The site stays numbered for saved edits.
 - Lamps, gates and pits follow the road and cannot be clicked. What floats, leans or stands over the road can only be deleted.
 - A house of another design than the chosen one gets panes that shine by themselves in AC, since the rooms behind windows belong to the design.
 

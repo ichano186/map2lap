@@ -99,3 +99,45 @@ test("every fitted Fast Design barrier has its own site, including caps and catc
     expect(validate(adopt(base,[{...seen[p],number:-p-1}])!.plan)).toBeDefined();
   }
 });
+
+test("an isolated guard high on an uphill rock face keeps its number but cannot be hit or picked",()=>{
+  const design={world:"alpine" as const,density:0,seed:1,roadside:true};
+  const plots=terrainSites(surface,120,design);
+  const piece=(level:number,end=5,dip=.6,at=plots)=>{
+    // The four-metre modules run from x=0 to 4, 4 to 8, etc. A gap on each
+    // side leaves the first standing alone, as beside a rocky hairpin.
+    const positions=Float32Array.from([-1,0,2,4,end].flatMap(x=>{
+      const h=x===2 ? level-dip : level;
+      return [x,h,-8,x,h,-5];
+    }));
+    const triangles=Uint32Array.from([0,2,4,6].flatMap(i=>[i,i+1,i+2,i+1,i+3,i+2]));
+    const mesh={...land,positions,triangles,distances:new Float32Array(10)};
+    const items=scenery(at,mesh,design,models),all=sitesOf(items);
+    const rails=items.filter(p=>p.guard),shown=clearOf(items,all,{},models).filter(p=>p.guard);
+    return {all,rails,shown,items,mesh};
+  };
+  const low=piece(0),high=piece(2);
+  expect(low.shown).toHaveLength(1);
+  expect(high.all).toEqual(low.all);
+  expect(high.rails).toHaveLength(1);
+  expect(high.shown).toHaveLength(0);
+  expect(piece(2,5,0).shown).toHaveLength(1);
+  expect(piece(-2).shown).toHaveLength(1);
+  expect(piece(.4).shown).toHaveLength(1);
+  // A bank raises this rim above the opposite carriageway of a return.
+  const sockets=plots.sockets!,rows=sockets.rows.map(r=>({...r,p:{...r.p,h:r.p.h+(r.p.z<0 ? 1.5 : 0)}}));
+  expect(piece(2,5,.6,{...plots,sockets:{...sockets,rows}}).shown).toHaveLength(1);
+  expect(piece(2,9).shown).toHaveLength(2);
+  expect(piece(2,5,.6,{...plots,course:{...plots.course!,blocked:()=>true}}).shown).toHaveLength(1);
+  // A clearing stays on that piece when the terrain is lowered again. A
+  // transformed object belongs to the author even when its old site is hidden.
+  const k=low.all.findIndex(({from})=>low.items[from].guard);
+  const old=standings(low.items,low.all,plots,low.mesh,models)[k];
+  const taken=adopt(base,[{...old,number:-k-1}])!;
+  const moved=changeObjects(taken.plan,new Set(taken.ids),p=>({...p,raise:2}));
+  expect(clearOf(low.items,low.all,moved,models).some(p=>p.guard)).toBe(false);
+  const placed=placeObjects(moved.objects!,plots,high.mesh,models);
+  expect(placed.items).toHaveLength(1);
+  expect(placed.items[0].guard).toBeDefined();
+  expect(placed.items[0].h).toBeCloseTo(2-.6+2,4);
+});

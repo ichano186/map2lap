@@ -1,11 +1,11 @@
-import type {GuardLink} from "../streetEquipment";
+import {GUARD_TOE,type GuardLink} from "../streetEquipment";
 import type {Paint,Part} from "../model";
 
 /** Two longitudinal contact lines per beam at the visible faces. Keep the
  * 12 cm toe buried, with no end caps for a wheel to snag at a pit taper. Pure. */
 function corners({x,h,z,across,up,rise,half,height}:GuardLink["a"]) {
   const centre=[x,h,z],values:number[]=[];
-  for (const sign of [-1,1]) for (const lift of [-.1,(height+.02)*rise]) {
+  for (const sign of [-1,1]) for (const lift of [-GUARD_TOE,(height+.02)*rise]) {
     for (let k=0;k<3;k++) values.push(centre[k]+sign*half*across[k]+lift*up[k]);
   }
   return values;

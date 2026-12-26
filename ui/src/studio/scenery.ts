@@ -584,7 +584,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     if (sites.course) streetCrossings(scene);
   }
   runoffs(sites,reserve);
-  if (sites.sockets && design.roadside) streetEquipment(scene,room,standWidth);
+  if (sites.sockets && design.roadside) streetEquipment(scene,room,standWidth,items);
   if (!passes.length) return {items,ranks};
   if (worlds[world].structures.type==="city" && sites.course) overpasses(sites.course,reserve);
   for (const pass of passes) {
