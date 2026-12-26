@@ -1,5 +1,5 @@
 import {smooth} from "../landscape";
-import {cutter, longer, squares, type Box} from "./finer";
+import {blocks, cutter, longer, squares, type Box} from "./finer";
 import {freshTile, placeOf, reader, TILE, type Relief, type ReliefTile} from "./relief";
 import {bySpeed, presses, type SculptStroke} from "./sculpt";
 
@@ -22,7 +22,14 @@ export const liftOf = (base: number, bank: number, d: number, w: number) => Math
 /** What a brush needs to go on from a shaped land. For each vertex: banks: metres beside the road, or beside what is level with it, base: the height of the
  * landform, floor and roof: the least height over a tunnel and the greatest below a bridge. cut: the land before cliffs were carved into it, if any were. */
 export interface Sculpted {banks: Float32Array; base: Float32Array; floor?: Float32Array; roof?: Float32Array;
+  bounds?: {faces: Float32Array; points: Float32Array; cut?: Float32Array};
   cut?: {positions: Float32Array; triangles: Uint32Array; banks: Float32Array; base: Float32Array}}
+
+/** Bounds for the shown mesh and, under cliffs, its original landform. Pure. */
+export function prepareBrush(land: Sculpted, positions: Float32Array, triangles: ArrayLike<number>) {
+  const cut = land.cut && blocks(land.cut.positions, land.cut.triangles);
+  return {...land, bounds: {faces: blocks(positions, triangles), points: blocks(positions), cut}};
+}
 
 /** One pass of a sliding mean along the rows or columns of a square of n nodes. count: how many nodes with land each sum has. Changes both. */
 function slide(sum: Float64Array, count: Float64Array, n: number, reach: number, along: 1 | 0) {
@@ -40,27 +47,31 @@ interface Sheet {pressed: Set<number>; x: number; z: number; t: Float32Array; w:
 
 /** Lays strokes into the map of the shaped land and shows it at once at the vertices of a mesh. p and triangles: that mesh, which shows `relief`. */
 export function painter(land: Sculpted, mesh: Float32Array, triangles: ArrayLike<number>, relief: Relief = {tiles: {}}) {
-  let {banks, base, floor, roof} = land, p = mesh, before: Float32Array = Float32Array.from(banks, (_, i) => p[3*i+1]);
+  let {banks, base, floor, roof} = land, p = mesh;
+  // Only vertices reached by a brush need a copy of their original height.
+  const before = new Map<number, number>(), original = (i: number) => before.get(i) ?? p[3*i+1];
+  const bounds = land.bounds ?? prepareBrush(land, mesh, triangles).bounds;
   const ground = land.cut ?? {positions: p, triangles, banks, base}, first = reader(relief), done: {box: Box; most: number}[] = [];
   let finer: ReturnType<typeof cutter> | undefined;
-  const shown = () => finer ??= cutter(p, triangles, i => land.banks[i] >= 0);
-  let now = relief, near: ReturnType<typeof squares> | undefined, faces: ReturnType<typeof squares> | undefined;
+  const shown = () => finer ??= cutter(p, triangles, i => land.banks[i] >= 0, bounds.faces);
+  const near = squares(banks.length, i => banks[i] > 0 ? [p[3*i], p[3*i+2], p[3*i], p[3*i+2]] : null, bounds.points);
+  let now = relief;
   const sheets = new Map<string, Sheet>();
 
   /** The triangles of the landform by their place. The bed below the road is none of them. */
-  const under = () => faces ??= squares(ground.triangles.length/3, k => {
+  const under = squares(ground.triangles.length/3, k => {
       const {positions: q, triangles: t} = ground, [a, b, c] = [3*t[3*k], 3*t[3*k+1], 3*t[3*k+2]];
       // The bed below the road is no land.
       if (Math.min(ground.banks[a/3], ground.banks[b/3], ground.banks[c/3]) < 0) return null;
       return [Math.min(q[a], q[b], q[c]), Math.min(q[a+2], q[b+2], q[c+2]), Math.max(q[a], q[b], q[c]), Math.max(q[a+2], q[b+2], q[c+2])];
-  });
+  }, bounds.cut ?? bounds.faces);
   /** The heights of the landform at the nodes of a tile, from the triangles over it. */
   function sheet(key: string): Sheet {
     const known = sheets.get(key);
     if (known) return known;
     const [x, z] = placeOf(key), {positions: q, triangles: t} = ground, tile = now.tiles[key] ?? freshTile(), size = TILE*TILE;
     const made: Sheet = {pressed: new Set(), x, z, t: new Float32Array(size).fill(NaN), w: Float32Array.from(tile.w, v => v/255), base: new Float32Array(size), bank: new Float32Array(size), tile, own: !now.tiles[key]};
-    for (const k of under().find([x, z, x+TILE-1, z+TILE-1])) {
+    for (const k of under.find([x, z, x+TILE-1, z+TILE-1])) {
       const [a, b, c] = [t[3*k], t[3*k+1], t[3*k+2]], ax = q[3*a], az = q[3*a+2], ux = q[3*b]-ax, uz = q[3*b+2]-az, vx = q[3*c]-ax, vz = q[3*c+2]-az, area = ux*vz-uz*vx;
       if (!area) continue;
       const x0 = Math.max(x, Math.ceil(ax+Math.min(0, ux, vx))), x1 = Math.min(x+TILE-1, Math.floor(ax+Math.max(0, ux, vx)));
@@ -138,15 +149,19 @@ export function painter(land: Sculpted, mesh: Float32Array, triangles: ArrayLike
   };
   /** Show the map at the vertices of a box. Returns them. */
   function refresh(x0: number, z0: number, x1: number, z1: number) {
-    near ??= squares(banks.length, i => banks[i] > 0 ? [p[3*i], p[3*i+2], p[3*i], p[3*i+2]] : null);
     const read = reader(now), found = near.find([x0-1, z0-1, x1+1, z1+1]);
-    for (const i of found) settle(i, read);
+    for (const i of found) {
+      const old = p[3*i+1];
+      settle(i, read);
+      if (p[3*i+1] === old) found.delete(i);
+      else if (!before.has(i)) before.set(i, old);
+    }
     return found;
   }
   function settle(i: number, read: typeof first) {
-    const h = height(i, read), other = before[i]-height(i, first);
+    const h = height(i, read), start = original(i), other = start-height(i, first);
     // A beach had moved the land here, which stays the least of it. Cliffs stand out from the land wherever that goes.
-    p[3*i+1] = land.cut ? h+other : other > .001 ? Math.max(before[i], h) : other < -.001 ? Math.min(before[i], h) : h;
+    p[3*i+1] = land.cut ? h+other : other > .001 ? Math.max(start, h) : other < -.001 ? Math.min(start, h) : h;
   }
   /** Cut the shown land finer around the places of a brush, so that it moves nothing beside it. Returns null where that is done already. parents: both
    * ends of the edge that each new vertex halves. */
@@ -171,21 +186,22 @@ export function painter(land: Sculpted, mesh: Float32Array, triangles: ArrayLike
     }
     if (!made) return null;
     const total = p.length/3;
-    [banks, base, before] = [banks, base, before].map(list => longer(list, total));
+    [banks, base] = [banks, base].map(list => longer(list, total));
     floor &&= longer(floor, total);
     roof &&= longer(roof, total);
     const read = reader(now);
     for (let i = start; i < total; i++) {
       const a = parents[2*(i-start)], b = parents[2*(i-start)+1];
       for (const list of [banks, base, floor, roof]) if (list) list[i] = (list[a]+list[b])/2;
-      before[i] = height(i, first)+(before[a]-height(a, first)+before[b]-height(b, first))/2;
+      before.set(i, Math.fround(height(i, first)+(original(a)-height(a, first)+original(b)-height(b, first))/2));
       settle(i, read);
-      near?.add(i);
+      near.add(i);
     }
     return {positions: p, triangles: made.triangles, parents, sources};
   }
   return {
     refine,
+    adjacent: (i: number) => shown().adjacent(i),
     /** How far along a ray the shown land lies, in lengths of `along`. Null beside it. */
     cast: (from: readonly number[], along: readonly number[]) => shown().cast(from, along),
     /** The vertices of the shown land. Another array after refine. */
@@ -217,24 +233,20 @@ export function painter(land: Sculpted, mesh: Float32Array, triangles: ArrayLike
 }
 
 /** Renews the normals of a land around the vertices that moved. All of a long track would take longer than a frame. */
-export function relight(p: Float32Array, normal: Float32Array, triangles: ArrayLike<number>) {
-  const start = new Uint32Array(p.length/3+1), list = new Uint32Array(triangles.length);
-  for (let k = 0; k < triangles.length; k++) start[triangles[k]+1]++;
-  for (let i = 1; i < start.length; i++) start[i] += start[i-1];
-  const next = start.slice();
-  for (let k = 0; k < triangles.length; k++) list[next[triangles[k]]++] = Math.floor(k/3);
+export function relight(p: Float32Array, normal: Float32Array, triangles: ArrayLike<number>, adjacent = cutter(p, triangles, () => true).adjacent) {
   return (moved: Iterable<number>) => {
     const dim = new Set<number>();
-    for (const i of moved) for (let k = start[i]; k < start[i+1]; k++) for (let c = 0; c < 3; c++) dim.add(triangles[3*list[k]+c]);
+    for (const i of moved) for (const k of adjacent(i)) for (let c = 0; c < 3; c++) dim.add(triangles[k+c]);
     for (const i of dim) {
       let x = 0, y = 0, z = 0;
-      for (let k = start[i]; k < start[i+1]; k++) {
-        const [a, b, c] = [0, 1, 2].map(n => 3*triangles[3*list[k]+n]);
+      for (const k of adjacent(i)) {
+        const a = 3*triangles[k], b = 3*triangles[k+1], c = 3*triangles[k+2];
         const ux = p[c]-p[b], uy = p[c+1]-p[b+1], uz = p[c+2]-p[b+2], vx = p[a]-p[b], vy = p[a+1]-p[b+1], vz = p[a+2]-p[b+2];
         x += uy*vz-uz*vy; y += uz*vx-ux*vz; z += ux*vy-uy*vx;
       }
       const length = Math.hypot(x, y, z) || 1;
       normal[3*i] = x/length; normal[3*i+1] = y/length; normal[3*i+2] = z/length;
     }
+    return dim;
   };
 }

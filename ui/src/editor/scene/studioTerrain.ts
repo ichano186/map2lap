@@ -11,6 +11,7 @@ import type {Resources} from "../../studio/files/resources";
 import {photoMaterials,refinedGroups} from "./studioPhotos";
 import {studioPaving,PAVING_SHADER} from "./studioPaving";
 import {studioDetail} from "./studioDetail";
+import {uploadBrush} from "./studioSculpt";
 import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {partGeometry,roadFinish} from "./studioMaterials";
 import {lineStrips,visibleLines,type RoadLook} from "../../studio/roadLook";
@@ -542,6 +543,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     // A stroke that is still under the mouse goes on over the new land.
     const under=live && hand?.relief();
     hand=undefined;
+    light=undefined;
     ({sculpted}=data);
     drawn=last?.sculpt ?? untouched;
     if (under) redraw(brush()?.show(under));
@@ -561,13 +563,13 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
    * map that this land came with. laid: how much of the growing stroke is in it. */
   const untouched:Relief={tiles:{}};
   let sculpted:Sculpted|undefined, drawn=untouched, live:SculptStroke["path"]|null=null, laid={dabs:0,seconds:0};
-  let hand:ReturnType<typeof painter>|undefined, light:ReturnType<typeof relight>;
+  let hand:ReturnType<typeof painter>|undefined, light:ReturnType<typeof relight>|undefined;
   function brush() {
     const {position,normal}=top.geometry.attributes;
     if (!hand && position && sculpted) {
       const index=top.geometry.getIndex()!.array;
       hand=painter(sculpted,position.array as Float32Array,index,drawn);
-      light=relight(position.array as Float32Array,normal.array as Float32Array,index);
+      light=relight(position.array as Float32Array,normal.array as Float32Array,index,hand.adjacent);
     }
     return hand;
   }
@@ -585,19 +587,16 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       geometry.setAttribute(name,new THREE.BufferAttribute(next,n,normalized));
     }
     geometry.boundingBox=old.boundingBox;
+    geometry.boundingSphere=old.boundingSphere;
     old.dispose();
     top.geometry=geometry;
-    light=relight(positions,geometry.attributes.normal.array as Float32Array,triangles);
+    light=relight(positions,geometry.attributes.normal.array as Float32Array,triangles,hand?.adjacent);
     redraw(new Set([...parents,...Array.from({length:total-start},(_,i)=>start+i)]));
   }
-  function redraw(moved?:Iterable<number>) {
-    if (!moved) return;
-    light(moved);
+  function redraw(moved?:Set<number>) {
+    if (!moved?.size || !light) return;
+    uploadBrush(top.geometry,moved,light(moved));
     resolution.sculpt(top.geometry,moved);
-    const {position,normal}=top.geometry.attributes;
-    position.needsUpdate=true;
-    normal.needsUpdate=true;
-    top.geometry.computeBoundingSphere();
   }
   /** What rays meet besides the land that a brush can shape: the strips beside the road, under which there is no land, and in space the deck.
    * Built when it is first asked for. */

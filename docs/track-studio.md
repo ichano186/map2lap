@@ -498,7 +498,9 @@ scale on screen lives in `heightMap.ts`. Survey storage lives in `measured/map.t
   out again. `shapeTerrain` only reads the map, before the water, tunnels and bridges take what they need.
 - Under the mouse the page first cuts the shown land finer around the brush (`finer.ts`). On its own triangles of ten metres a brush would drag the land
   beside it along, and that would jump back on release.
-  The mouse finds this land by its squares of 16 m (`cast`), since a search tree would have to be built anew after each cut.
+  The worker records the XZ bounds of blocks of vertices and triangles. The mouse looks up only the blocks that reach the current tile
+  and shares their 16 m squares between ray picking and the normals of adjacent faces. During a stroke the page sends only the moved
+  positions and their ring of updated normals to WebGL. A new mesh replaces this temporary view on release.
 - `finePoints` gives the mesh more vertices where the shaped land bends, 60,000 at most. The worker returns this finer land with the trees on it.
 - Raise and Lower move the land by metres per second. Smooth and Flatten bring it closer to their aim by time and by the way of the brush, so one fast
   pass leaves an even strip.

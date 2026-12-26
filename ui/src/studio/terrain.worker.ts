@@ -16,6 +16,7 @@ import {heightChange, placedDesign, previewCapacity, sceneryPreview, type Ground
 import {layerBatches,previewLayers,type SceneryPacket} from "./sceneryBatches";
 import {fittedKey,modelParts,type Kit,type ModelBank,type Paint,type Part} from "./model";
 import type {Relief} from "./sculpt/relief";
+import {prepareBrush} from "./sculpt/painter";
 import {netHeights,type NetGrid} from "./landNet";
 import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
 import {landSkin,panorama} from "./terrainPalette";
@@ -246,6 +247,7 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   if (surface || opened || cached?.key!==key) {
     const raw=land ? openedGround(sites!,land) : shapeTerrain(sites!,settings,skin);
     const {mesh,asphalt}=pavedLand(raw,pictures || outline ? undefined : scan);
+    if (mesh.sculpted) mesh.sculpted=prepareBrush(mesh.sculpted,mesh.positions,mesh.triangles);
     cached={mesh,asphalt,key,change:design ? undefined : heightChange(sites!,mesh),preview:sceneryPreview(sites!,mesh,bank)};
   }
   const {mesh,change,asphalt}=cached;
