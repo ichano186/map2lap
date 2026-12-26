@@ -3,6 +3,7 @@ import {SCENERY_NAMES,type SceneryLayer} from "../fastDesign";
 import type {Hulls,Kit,Paint,Part} from "../model";
 import type {Placement} from "../scenery";
 import type {ModelSize} from "../sceneryCatalog";
+import type {GroundPoint} from "../terrainField";
 import {frame} from "./frame";
 import {admit,guestKey} from "./glbModel";
 import {fetchGuest} from "./modelStore";
@@ -22,10 +23,10 @@ export interface SceneRef extends ModelRef,Description {key:string;tree?:string}
 /** The model index, then x, height, z, turn, scale, tilt, lean and relative width. Angles in radians. */
 interface Instances {keys:Uint32Array;poses:Float32Array}
 export const POSE_SIZE=8;
-export interface SceneResource extends Instances,Pick<Kit,"models"|"sheets"> {refs:SceneRef[]}
+export interface SceneResource extends Instances,Pick<Kit,"models"|"sheets"> {refs:SceneRef[];road?:Float32Array}
 
 interface Item extends Omit<SceneModel,"parts"|"hulls"> {parts?:Piece[];wall?:Piece[];kerb?:Piece[];gravel?:Piece[]}
-interface Table {format:"scenery";version:1|2;shapes?:Shapes;items:Item[];sheets:string[];paints:Paint[]}
+interface Table {format:"scenery";version:1|2|3;shapes?:Shapes;items:Item[];sheets:string[];paints:Paint[]}
 
 const broken=()=>new Error("This blueprint has damaged scenery.");
 const id=/^(?:[0-9a-f]{64}|map2lap\/[a-zA-Z0-9_][\w.-]*)$/;
@@ -43,7 +44,7 @@ function largestFirst(models:SceneModel[]) {
 }
 
 /** One indexed geometry bank and one picture per material sheet. Parts are in model-local metres. */
-export function packScene({models,sheets,keys,poses}:Instances & {models:SceneModel[];sheets:Kit["sheets"]}) {
+export function packScene({models,sheets,keys,poses}:Instances & {models:SceneModel[];sheets:Kit["sheets"]},points?:GroundPoint[]) {
   const bank=shapeWriter(),paints=new Map<Paint,number>();
   const origins:Origin[]=[];
   keys.forEach((id,i)=>{
@@ -61,7 +62,13 @@ export function packScene({models,sheets,keys,poses}:Instances & {models:SceneMo
     items[i]={...meta,parts:parts?.map(write),wall:hulls?.wall?.map(write),kerb:hulls?.kerb?.map(write),gravel:hulls?.gravel?.map(write)};
   }
   const {blocks,shapes}=bank.finish();
-  const table:Table={format:"scenery",version:2,shapes,items,sheets:Object.keys(sheets).sort(),paints:[...paints.keys()]};
+  // Only the two road edges at each row are needed to distinguish new intrusions from existing ones.
+  if (points) {
+    const road=new Float32Array(3*points.length);
+    points.forEach(({x,h,z},i)=>road.set([x,h,z],3*i));
+    blocks.push(new Blob([road]));
+  }
+  const table:Table={format:"scenery",version:points ? 3 : 2,shapes,items,sheets:Object.keys(sheets).sort(),paints:[...paints.keys()]};
   return packResource(table,[new Blob([keys as Uint32Array<ArrayBuffer>,poses as Float32Array<ArrayBuffer>]),...table.sheets.map(name=>sheets[name]),...blocks]);
 }
 
@@ -96,8 +103,17 @@ function paintOf(paint:Paint,files:Map<string,string>):Paint {
 /** Unpack the independent models, retaining the shared geometry buffers and blobs. */
 export async function decodeScenery(hash:string,blob:Blob,signal?:AbortSignal):Promise<SceneResource> {
   const {info,parts}=await unpackResource<Table>(blob);
-  if (info?.format!=="scenery" || info.version!==1 && info.version!==2 || !Array.isArray(info.items) || !Array.isArray(info.paints)
+  if (info?.format!=="scenery" || ![1,2,3].includes(info.version) || !Array.isArray(info.items) || !Array.isArray(info.paints)
       || !Array.isArray(info.sheets) || info.sheets.length>=parts.length || parts[0].size%(4*(1+POSE_SIZE))) throw broken();
+  let road:Float32Array|undefined;
+  if (info.version===3) {
+    const edges=parts.pop()!;
+    // Two XYZ points per row, at least two rows. Four MiB covers over 170,000 rows.
+    if (parts.length<=info.sheets.length || edges.size%24 || edges.size<48 || edges.size>4*1024**2) throw broken();
+    road=new Float32Array(await edges.arrayBuffer());
+    // Keep the same coordinate envelope as a measured road facet. This also keeps spatial cell numbers exact.
+    if (!road.every(v=>Math.abs(v)<=1e7)) throw broken();
+  }
   const prefix="project/"+hash+"/", refs:SceneRef[]=[], models:Kit["models"]={}, sheets:Kit["sheets"]={};
   const files=new Map<string,string>();
   info.sheets.forEach((name,i)=>{
@@ -110,7 +126,7 @@ export async function decodeScenery(hash:string,blob:Blob,signal?:AbortSignal):P
     signal?.throwIfAborted();
     buffers.push(await parts[i].arrayBuffer());
   }
-  const current=info.version===2 && info.shapes && shapeReader(info.shapes,buffers);
+  const current=info.version!==1 && info.shapes && shapeReader(info.shapes,buffers);
   const read=(piece:Piece):Part=>{
     const [index,offset,n,count,material]=piece;
     if (!paints[material]) throw broken();
@@ -142,7 +158,7 @@ export async function decodeScenery(hash:string,blob:Blob,signal?:AbortSignal):P
   const keys=new Uint32Array(raw,0,count), poses=new Float32Array(raw,count*4);
   for (let i=0;i<count;i++) if (keys[i]>=refs.length || poses[POSE_SIZE*i+4]<=0 || poses[POSE_SIZE*i+7]<=0) throw broken();
   for (let n=0;n<poses.length;n++) if (!Number.isFinite(poses[n])) throw broken();
-  return {models,sheets,refs,keys,poses};
+  return {models,sheets,refs,keys,poses,road};
 }
 
 /** Resolve ordinary library IDs once using Studio's library model loader. */

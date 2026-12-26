@@ -2,7 +2,8 @@ import type {FastDesign} from "../fastDesign";
 import type {Kit} from "../model";
 import type {HeightChange,Placement} from "../scenery";
 import type {TerrainSites} from "../terrain";
-import {readScenery,scenePlacement,type SceneResource} from "./sceneryResource";
+import {POSE_SIZE,readScenery,scenePlacement,type SceneResource} from "./sceneryResource";
+import {newAsphalt,occupied} from "./clearance";
 
 interface Distribution {
   id:string;
@@ -46,10 +47,14 @@ export function initialScenery(kit:Kit,id:string|undefined,design:FastDesign|und
   if (!id || design) return placed;
   const saved=distributions.get(kit);
   if (!saved || saved.id!==id) throw new Error("The Blueprint's scenery is missing.");
-  const limit=sites?.limit;
-  const items=change || limit ? saved.items.map(p=>{
+  const {road,poses,keys,refs}=saved.source;
+  const limit=sites?.limit,blocked=sites && newAsphalt(sites,road);
+  const items=change || limit || blocked ? saved.items.map((p,i)=>{
     if (limit && !limit.inside(p.x,p.z,0)) return {...p,hidden:true};
-    return change ? lifted(p,change) : p;
+    const item=change ? lifted(p,change) : p;
+    if (!blocked || refs[keys[i]].role || !kit.models[p.key]) return item;
+    const k=POSE_SIZE*i;
+    return occupied(item,kit.models[p.key],blocked,poses[k+5],poses[k+6]) ? {...item,hidden:true} : item;
   }) : saved.items;
   return placed.length ? items.concat(placed) : items;
 }

@@ -2,6 +2,7 @@ import {putResource,type Resources} from "../files/resources";
 import {trace,type Layout} from "../layout";
 import {courseSurface} from "../courseSurface";
 import {profile} from "../profile";
+import {roadBoundary} from "../terrainField";
 import {packScene} from "../objects/sceneryResource";
 import {validate} from "../project";
 import {deckEdges} from "./deckEdges";
@@ -69,7 +70,7 @@ export async function toBlueprint(source:TrackSource,{name=source.name,signal,pr
   const {photos,skin}=await pictures.packs(road,ground);
   signal?.throwIfAborted();
   const resources:Resources={};
-  if (scene.keys.length) resources.scenery=await store(packScene(scene),signal);
+  if (scene.keys.length) resources.scenery=await store(packScene(scene,roadBoundary(surface,surface.pits?.yard).points),signal);
   if (photos) resources.ground=await store(photos,signal);
   if (skin) resources.road=await store(skin,signal);
   // The gates and buildings already stand at their measured places.

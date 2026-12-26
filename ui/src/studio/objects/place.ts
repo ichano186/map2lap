@@ -3,39 +3,10 @@ import type {Floor} from "../import/surroundings";
 import {landOf, type Ground, type Placement} from "../scenery";
 import {burial} from "../scenerySites";
 import type {TerrainSites} from "../terrain";
-import type {GroundPoint} from "../terrainField";
+import {asphalt, cover, HEADROOM, obstructs, occupied} from "./clearance";
 import {goesIntoSlope, isBuilding, kitKeys, membersOf, modelKey, type Picked, type Site} from "./generated";
 import {around, frame} from "./frame";
 import {poseOf, RAISE, SCALE, type ObjectRow, type Objects} from "./objects";
-
-/** Metres above the asphalt that stay free for a truck, and what a bridge takes below its asphalt. */
-const HEADROOM = 4.5, DECK = 1.2;
-/** Side of a cell of the asphalt index in metres. */
-const CELL = 24;
-
-/** Heights of all asphalt at a place: on the ground, on bridges, in tunnels and of the pits. Pure. */
-function asphalt({points, lanes}: TerrainSites) {
-  const cells = new Map<string, GroundPoint[][]>();
-  for (const edge of [points, ...lanes.map(l => l.own)]) for (let i = 0; i+3 < edge.length; i += 2) {
-    const [a, b, c, d] = edge.slice(i, i+4), xs = [a.x, b.x, c.x, d.x], zs = [a.z, b.z, c.z, d.z];
-    for (let x = Math.floor(Math.min(...xs)/CELL); x <= Math.floor(Math.max(...xs)/CELL); x++) for (let z = Math.floor(Math.min(...zs)/CELL); z <= Math.floor(Math.max(...zs)/CELL); z++) {
-      const key = x+"/"+z;
-      if (!cells.has(key)) cells.set(key, []);
-      cells.get(key)!.push([a, b, c], [b, d, c]);
-    }
-  }
-  const near = (x: number, z: number) => cells.get(Math.floor(x/CELL)+"/"+Math.floor(z/CELL));
-  return (x: number, z: number) => {
-    const found: number[] = [];
-    for (const [a, b, c] of near(x, z) ?? []) {
-      const dx = b.x-a.x, dz = b.z-a.z, ex = c.x-a.x, ez = c.z-a.z, det = dx*ez-dz*ex;
-      if (!det) continue;
-      const u = ((x-a.x)*ez-(z-a.z)*ex)/det, v = ((z-a.z)*dx-(x-a.x)*dz)/det;
-      if (u >= 0 && v >= 0 && u+v <= 1) found.push((1-u-v)*a.h+u*b.h+v*c.h);
-    }
-    return found;
-  };
-}
 
 /** Puts what the author placed on one landscape, for the view and both exports alike. An object that the road runs through, that is under water
  * or beside the land is hidden, not gone. poses: x, height, z, angle and size of every row, hidden ones too, and tilts: its tilt and lean in radians.
@@ -48,22 +19,12 @@ export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["model
     const {x, y: z, turn, raise, scale, ...tipped} = poseOf(row), key = modelKey(id), yaw = turn*Math.PI/180, [tilt, lean] = [tipped.tilt ?? 0, tipped.lean ?? 0].map(v => v*Math.PI/180);
     if (!bank[key] || kitKeys(id).some(k => !bank[k])) return {row, id, item: {key, x, z, h: 0, yaw, scale}, members: [], hidden: true};
     const {size, middle = [0, 0, 0], bottom} = bank[key], building = isBuilding(bank, key);
-    const c = Math.cos(yaw), s = Math.sin(yaw), {middle: [mx, my, mz], half: [w, tall, d]} = around(bank[key], scale, tilt, lean);
-    /** Visit places all over a rectangle, given by its middle and half its sides before the turn. Three metres find the narrowest road below a
-     * hall, and a house needs its corners and the middle of its walls. */
-    const cover = (mx: number, mz: number, w: number, d: number, visit: (u: number, v: number) => void) => {
-      const across = Math.min(24, 2*Math.ceil(w/3)), along = Math.min(24, 2*Math.ceil(d/3));
-      for (let j = 0; j <= across; j++) for (let k = 0; k <= along; k++) {
-        const a = mx+(across ? 2*j/across-1 : 0)*w, b = mz+(along ? 2*k/along-1 : 0)*d;
-        visit(x+c*a+s*b, z-s*a+c*b);
-      }
-    };
+    const c = Math.cos(yaw), s = Math.sin(yaw), {middle: [mx, , mz], half: [w, , d]} = around(bank[key], scale, tilt, lean);
     // There is no land under the road. What hangs high enough above its own foot, such as a footbridge, counts from the asphalt there.
     const below = bottom*scale >= HEADROOM ? roads(x, z) : [], foot = ground(x, z) ?? (below.length ? Math.min(...below) : null);
-    const heights: number[] = [], over: number[] = [];
+    const heights: number[] = [];
     // The foundation stays level, so a house that is tilted keeps the ground that it has upright.
-    if (building) cover(middle[0]*scale, middle[2]*scale, size[0]*scale/2, size[2]*scale/2, (u, v) => { const h = ground(u, v); if (h !== null) heights.push(h); });
-    cover(mx, mz, w, d, (u, v) => { over.push(...roads(u, v)); });
+    if (building) cover({x,z,yaw}, middle[0]*scale, middle[2]*scale, size[0]*scale/2, size[2]*scale/2, (u, v) => { const h = ground(u, v); if (h !== null) heights.push(h); });
     let h = foot ?? 0, foundation: number | undefined;
     if (foot !== null && heights.length) {
       const high = Math.max(foot, ...heights), low = Math.min(foot, ...heights), rise = high-low;
@@ -79,10 +40,10 @@ export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["model
       }
     }
     h += raise;
-    const base = h+my-tall, top = h+my+tall;
     const item: Placement = {key, x, z, h, yaw, scale, foundation, shade: Math.hypot(w, d), shadeAt: [x+c*mx+s*mz, z+c*mz-s*mx]};
     if (tilt || lean) item.pose = [...frame(yaw, tilt, lean).flatMap((v, k) => k%3 === 2 ? [v*scale, 0] : [v*scale]), x, h, z, 1];
-    return {row, id, item, members: membersOf(id, item, bank), hidden: foot === null || over.some(road => base < road+HEADROOM && top > road-DECK)};
+    const hidden=foot===null || occupied(item,bank[key],(x,z,base,top)=>roads(x,z).some(road=>obstructs(base,top,road)),tilt,lean);
+    return {row, id, item, members: membersOf(id, item, bank), hidden};
   }
   return ({models, rows}: Objects) => {
     const items: Placement[] = [], poses = new Float32Array(5*rows.length), tilts = new Float32Array(2*rows.length), hidden = new Uint8Array(rows.length), now: typeof before = new Map();

@@ -69,6 +69,7 @@ test("the first layout is visible before a complete independent Blueprint replac
   expect(tile.position[3*tile.indices[0]+1]).toBe(35.1875);
   const id=saved.resources!.scenery!;
   const scene=await decodeScenery(id,blobs.get(id)!);
+  expect(scene.road?.length ?? 0).toBeGreaterThan(0);
   expect(scene.keys).toHaveLength(1);
   expect(scenePlacement(scene,0)).toMatchObject({x:50,z:20,h:35.1875});
   const kit:Kit={models:{},sheets:{}};
