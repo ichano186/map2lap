@@ -16,6 +16,10 @@ test("the wheel can frame a long mountain pass from either end in a narrow or wi
     for (let i=0;i<24;i++) host.dispatchEvent(Object.assign(new Event("wheel"),{deltaY:300,deltaMode:0,clientX:250,clientY:250}));
     for (let i=0;i<120;i++) pilot.glide(i*16);
     camera.updateProjectionMatrix();
+    // Hitting the zoom limit partway through a frame must keep the wheel target in the centre.
+    const pointer=focus.clone().project(camera);
+    expect(pointer.x).toBeCloseTo(0,6);
+    expect(pointer.y).toBeCloseTo(0,6);
     for (const p of ends) {
       const shot=p.clone().project(camera);
       expect(Math.abs(shot.x)).toBeLessThan(1);

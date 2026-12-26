@@ -31,11 +31,14 @@ async function open(page:Page,sampled:boolean) {
   if (sampled) plan.nodes[0].curve={kind:"band",rows:Array.from({length:126},(_,i)=>[128,-i*2,0,i*2,7,0] as const)};
   await page.getByTestId("nav-studio").click();
   await select(page,"2D");
-  // The drawing in the first half of a comparison survives clearing the browser preferences.
-  const previous=await points(page).count();
+  // The first drawing survives clearing browser preferences. Camera-only gestures
+  // leave it clean, so the second open may finish without a save prompt.
+  if (sampled) plan.name="Sampled straight";
+  const discard=button(page,"Don't save"), name=field(page,"Blueprint name");
   await page.getByTestId("studio-file").setInputFiles({name:"straight.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
-  if (previous) await button(page,"Don't save").click();
-  await expect(field(page,"Blueprint name")).toHaveValue(plan.name);
+  await expect.poll(async()=>await discard.isVisible() || await name.inputValue()===plan.name).toBe(true);
+  if (await discard.isVisible()) await discard.click();
+  await expect(name).toHaveValue(plan.name);
   await expect(page.getByTestId("studio-plan")).toBeVisible();
   await expect(points(page)).toHaveCount(2);
   await select(page,"Fit view");

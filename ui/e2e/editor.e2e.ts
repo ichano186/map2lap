@@ -259,7 +259,8 @@ test("the wheel: a share of the way to what the mouse points at, however far out
   await openEditor(page);
   const step = async (notches: number) => {
     const c = await hoverCentre(page);
-    await expect(box(page)).toContainText(/Camera/);
+    // The label already exists before the first pick supplies a distance.
+    await expect(box(page)).toContainText(/Camera\s*\d+\.\d m/);
     const before = await awayOf(page);
     await page.mouse.move(c.x, c.y);
     for (let k = 0; k < Math.abs(notches); k++) await page.mouse.wheel(0, Math.sign(notches) * 100);

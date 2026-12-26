@@ -118,6 +118,22 @@ test("zoom glides toward its target and stops at the maximum height", () => {
   expect(nav.zoomLeft).toBe(0);
 });
 
+for (const out of [true,false]) test("the last part of a fast zoom "+(out ? "out" : "in")+" keeps the target under the pointer", () => {
+  const {nav,camera}=navigation(3500);
+  const target=new THREE.Vector3(10,3500,20);
+  const height=out ? nav.highest-1 : 1.6;
+  camera.position.copy(target).add(new THREE.Vector3(height,height,height));
+  camera.lookAt(target);
+  nav.adopt();
+  nav.zoomAim.copy(target);
+  nav.zoomLeft=out ? 3 : -3;
+  nav.glideZoom(.1);
+  const shot=target.clone().project(camera);
+  expect(nav.height).toBeCloseTo(out ? nav.highest : 1.5);
+  expect(shot.x).toBeCloseTo(0,6);
+  expect(shot.y).toBeCloseTo(0,6);
+});
+
 test("a scene that places its camera itself keeps it there until it is moved, however high", () => {
   const {nav, camera} = navigation(5);
   camera.position.set(0, 9000, 40);

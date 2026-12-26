@@ -83,7 +83,16 @@ export class Navigation {
     const c = this.camera.position, way = c.distanceTo(this.zoomAim);
     if (!way) return;
     const left = Math.max(Math.min(way, NEAREST_M), way * (1 - ZOOM_STEP) ** -notches);
-    c.lerpVectors(this.zoomAim, c, left / way);
+    // Stop along the ray at either height limit. Clamping only Y after a fast wheel event
+    // would slide the target out from under the pointer, even out of the picture.
+    let scale = left / way;
+    const rise = c.y - this.zoomAim.y;
+    if (rise) {
+      const step = (scale - 1) * rise;
+      const allowed = THREE.MathUtils.clamp(step, Math.min(0, ABOVE_GROUND_M - this.height), Math.max(0, this.highest - this.height));
+      if (step !== allowed) scale = 1 + allowed / rise;
+    }
+    c.lerpVectors(this.zoomAim, c, scale);
     this.settle();
     this.clearance = this.height;
     this.moved();
