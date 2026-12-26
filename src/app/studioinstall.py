@@ -53,7 +53,8 @@ def static_files():
     from track.songjet import START_LIGHTS
     return {LIGHTS: START_LIGHTS,
             "extension/map2lap_studio.lua": Path(SRC, "track/map2lap_studio.lua").read_text(encoding="utf-8"),
-            "extension/ext_config.ini": "[SCRIPT_...]\nSCRIPT=map2lap_studio.lua\n",
+            # NIGHT_SMOOTH controls the intensity of lamps and windows in the Studio script.
+            "extension/ext_config.ini": "[SCRIPT_...]\nSCRIPT=map2lap_studio.lua\n\n[INCLUDE: common/conditions.ini]\n",
             "data/surfaces.ini": SURFACES + MODE_SCRIPTS + PIT_SURFACE}
 
 

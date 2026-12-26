@@ -19,6 +19,11 @@ from track import kn5
 
 
 class StudioInstall(unittest.TestCase):
+    def test_scenery_defines_the_night_condition_for_its_lamps_and_windows(self):
+        fixed = studioinstall.static_files()
+        self.assertIn("ac.TrackCondition('NIGHT_SMOOTH')", fixed[studioinstall.SCRIPT])
+        self.assertIn("[INCLUDE: common/conditions.ini]", fixed[studioinstall.CONFIG].splitlines())
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
