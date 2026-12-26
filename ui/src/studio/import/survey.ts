@@ -73,10 +73,12 @@ export function survey(meshes:readonly (Sheet & {source:{name:string;material:nu
   const tiles:string[]=[], squares=new Map<string,{sheets:Sheet[];square:Square}>();
   for (const mesh of meshes) {
     const {name,material}=mesh.source;
-    if (!mesh.indices.length || !GROUND.test(name)) continue;
+    const match=GROUND.exec(name);
+    if (!mesh.indices.length || !match) continue;
     const label=materials[material].name, at=TILED.exec(label);
     // The AC collision mesh owns this classification. The texture can show grass over gravel and vice versa.
-    const kind=GROUND.exec(name)![1];
+    if (!at && match[2]!=="ground") continue;
+    const kind=match[1];
     const sheet:Sheet={vertices:mesh.vertices,indices:mesh.indices,grip:kind==="ROAD" ? 1 : kind==="GRAVEL" ? 2 : 0};
     if (!at || name.startsWith(OUTER_GROUND)) {
       tiles.push(scanTile([sheet]));

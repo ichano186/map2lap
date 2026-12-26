@@ -80,3 +80,12 @@ test("painted names and both diagonals retain the physical layer",async()=>{
   })),[{name:"ground_0_-1"}]);
   expect([...heightTriangles(readTile(map.tiles[0])).grip]).toEqual([2,1]);
 });
+
+test("joined ground keeps its collision faces, but a deck or rail ballast stays out of the survey",async()=>{
+  const {survey}=await import("./survey");
+  const parts=["1ROAD_stitchcut_41","1GRAVEL_stitch_42","1ROAD_stitch_43","1GRAVEL_railcol_ballast_41"];
+  const map=survey(parts.map((name,i)=>({source:{name,material:Number(i===2)},...sample(high,i===1?[3,1,2]:[0,2,1])})),
+    [{name:"ground_0_-1"},{name:"deck"}]);
+  expect(map.tiles).toHaveLength(1);
+  expect([...heightTriangles(readTile(map.tiles[0])).grip]).toEqual([1,2]);
+});

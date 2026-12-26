@@ -3,7 +3,8 @@ import type {Kn5,Kn5Mesh} from "./kn5Read";
 const FLOATS=STRIDE/4;
 // KN5 uses unsigned 16-bit vertex numbers. A tile cut across the perimeter can need more than one batch.
 const MOST=65535;
-export const GROUND=/^\d*(ROAD|GRASS|GRAVEL)_ground/;
+// Stitching may have divided a tile or a bridge. The ground material distinguishes them.
+export const GROUND=/^\d*(ROAD|GRASS|GRAVEL)_(ground|stitch(?:cut)?_)/;
 export const TILED=/^ground_(-?\d+)_(-?\d+)$/;
 
 /** Triangulate a facet after inserting intermediate samples on its sides. */

@@ -23,7 +23,7 @@ export interface HeightTile {
 }
 
 // No single tile needs to hold a whole drawing. Limit allocations even on truncated input.
-const MAX_BYTES=8*1024*1024, HEADER=8;
+const MAX_BYTES=8*1024*1024, HEADER=8, VERSION=2;
 const invalid=()=>new Error("Choose a valid Track Studio height map.");
 const real=(n:number)=>Number.isFinite(n) && Math.abs(n)<=1e7;
 function check({x,z,step,across,down,values,faces,edges,triangles,edgeGrip}:HeightTile) {
@@ -53,11 +53,11 @@ function asText(bytes:Uint8Array) {
 export function encodeTile(tile:HeightTile) {
   check(tile);
   const {x,z,step,across,down,values,faces,edges,triangles,edgeGrip}=tile;
-  const length=4*(HEADER+values.length+edges.length+triangles.length)+faces.length+(edgeGrip?.length ?? 0);
+  const length=4*(HEADER+values.length+edges.length+triangles.length)+faces.length+triangles.length/3;
   if (length>MAX_BYTES) throw invalid();
   const raw=new Uint8Array(length);
   new Float32Array(raw.buffer,0,2).set([x,z]);
-  new Uint32Array(raw.buffer,8,6).set([step,across,down,edges.length,triangles.length,edgeGrip ? 2 : 1]);
+  new Uint32Array(raw.buffer,8,6).set([step,across,down,edges.length,triangles.length,VERSION]);
   new Float32Array(raw.buffer,HEADER*4,values.length).set(values);
   new Float32Array(raw.buffer,(HEADER+values.length)*4,edges.length).set(edges);
   new Uint32Array(raw.buffer,(HEADER+values.length+edges.length)*4,triangles.length).set(triangles);
@@ -84,9 +84,10 @@ export function readTile(text:string):HeightTile {
   const n=across ? (across+1)*(down+1) : 0;
   const extras=version===2 ? count/3 : 0;
   if ((version!==1 && version!==2) || (HEADER+n+vertices+count)*4+across*down+extras!==length) throw invalid();
+  const edgeGrip=data.subarray(length-across*down-extras,length-across*down);
   const tile={x,z,step,across,down,values:new Float32Array(data.buffer,HEADER*4,n),
     faces:data.subarray(length-across*down),
-    ...version===2 && {edgeGrip:data.subarray(length-across*down-extras,length-across*down)},
+    ...edgeGrip.some(Boolean) && {edgeGrip},
     edges:new Float32Array(data.buffer,(HEADER+n)*4,vertices),
     triangles:new Uint32Array(data.buffer,(HEADER+n+vertices)*4,count)};
   check(tile);

@@ -410,6 +410,29 @@ terrain.
   `paintedRunoffs` cuts it like the land, and the unpainted rest takes the same shader, so no seam shows.
 - Upright cliffs, opened tracks and the Blender export do not take painted textures yet.
 
+## Measured terrain
+
+The optional `heightMap.tiles` array in a Blueprint stores the initial land. `sculpt` holds the changes made with
+the terrain brush. The survey is immutable, so undo, redo and a change of design can share it. The elevation
+scale on screen lives in `heightMap.ts`. Survey storage lives in `measured/map.ts`.
+
+- Each tile is a Base64 block headed by the uncompressed length and CRC32, followed by raw DEFLATE data.
+  The eight little-endian 32-bit words in the decompressed header give X and Z as floats, then the sample
+  spacing in metres, cell counts across and down, numbers of extra position components and indices, and version.
+  Float32 heights in row order come first, followed by extra Float32 XYZ positions and Uint32 triangle indices.
+  Version 2 adds one grip byte per extra triangle. Both versions end with one byte per grid cell.
+- Cell bits 0–1 select halves along the NE–SW diagonal, bits 2–3 along NW–SE. Only one diagonal may be active.
+  Bits 4–5 and 6–7 give the wheel surface of the first and second half respectively. Grass is 0, road 1 and
+  gravel 2. Unused halves have zero grip bits. Version 1 has no extra triangle grip bytes. A missing code defaults
+  to grass. The reader checks lengths and indices before accepting a tile.
+- `import/survey.ts` measures every metre on a 1 m grid. On a 2 m grid the intermediate metres follow the exact
+  triangle, so the file can omit those redundant values. A portal edge between metres keeps its own vertices.
+  Physical surfaces come from the collision meshes, including stitched pieces with ground materials.
+  `import/horizon.ts` keeps up to 2 km of coarser ground from the boundary of the detailed tiles and fits
+  the new side of the join to the detailed edge. Its outer boundary can cut through a coarse triangle.
+- The 256 MiB Blueprint limit includes the survey. `project.ts` validates the height map once per immutable
+  object. Photos and model files are separate resources.
+
 ## Shaped terrain
 
 **Shape terrain** in Design raises, lowers, smooths and flattens the land for as long as the mouse is held. The project holds the result as a height map

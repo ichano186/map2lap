@@ -15,6 +15,9 @@ The browser workspace for drawing routes and circuits from scratch or editing an
 **Blueprint**
 The editable [Track Studio project](docs/track-studio.md) saved as a `.m2l.json` file. It holds the road, terrain, object placements and design settings.
 
+**Measured terrain**
+The initial ground in a [Blueprint](docs/track-studio.md#measured-terrain). It records heights, edges and the physical surface of each triangle before the author shapes the land.
+
 **Fast Design**
 A [Track Studio](docs/track-studio.md#fast-design) recipe that fits Song Track scenery to an authored road. Each design can keep the manual terrain or generate its own landscape with a separate variation seed.
 

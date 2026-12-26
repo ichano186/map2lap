@@ -53,3 +53,14 @@ test("surface codes must belong to occupied triangles, including extra faces",()
   }
   expect(()=>encodeTile({...hillside(),edgeGrip:Uint8Array.of(0)})).toThrow();
 });
+
+test("every new tile uses version 2 and the first encoding remains readable",async()=>{
+  // Written by the height-only encoder at 547327b2, before tyre surfaces became part of the survey.
+  const first="OgAAAKFudp5jYGA4wMCg4MgEZIAwIxDDAJitrOrIwOAAxA1AfACIBZwYGHydmJkB";
+  expect(readTile(first)).toEqual(hillside());
+  const {inflateSync}=await import("fflate");
+  const version=(text:string)=>new DataView(inflateSync(Uint8Array.from(atob(text),c=>c.charCodeAt(0)).subarray(8)).buffer).getUint32(28,true);
+  expect(version(first)).toBe(1);
+  expect(version(encodeTile(hillside()))).toBe(2);
+  expect(version(encodeTile({...hillside(),faces:Uint8Array.of(3|(1<<4),2)}))).toBe(2);
+});
