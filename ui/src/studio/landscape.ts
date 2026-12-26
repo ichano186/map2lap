@@ -1,6 +1,6 @@
 import {worlds,type SongDesign} from "../designCatalog";
 import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
-import type {OpenedLand} from "./layout";
+import type {Layout,OpenedLand} from "./layout";
 
 /** What the whole land looks like before anything is painted on it. The grip stays that of grass. */
 export const COVERS = ["grass","dry","earth","sand","stone","snow"] as const;
@@ -26,10 +26,12 @@ export const DEFAULT_CLIFF:CliffSettings = {rock:"grey"};
 /** Pure. */
 export const validCliff = (cliff:CliffSettings) => !!cliff && ROCKS.includes(cliff.rock) && (cliff.colour===undefined || validColour(cliff.colour));
 
-/** Dimensions in metres. Only this recipe goes into a layout file. */
+/** Dimensions in metres. A survey supplies the ground beneath this relief. */
 export interface TerrainSettings {
   form: "flat" | "hills" | "ridges";
   width: number;
+  /** Keep the full survey until the author sets a distance from the road. */
+  widthEdited?: true;
   relief: number;
   scale: number;
   blend: number;
@@ -42,14 +44,14 @@ export const DEFAULT_TERRAIN: TerrainSettings = {
   form:"hills", width:120, relief:28, scale:140, blend:26, seed:1,
 };
 
-// Keep a verge even on narrow layouts. The upper bounds leave room for distant hills without
-// spending the preview's sampling budget on kilometres of ground beyond a short route.
+// Keep a verge even on narrow layouts. The same two-kilometre reach is available
+// on each side for a manual landform and for the hills of a design.
 export const TERRAIN_LIMITS = {
-  width:[20,500], relief:[0,120], scale:[40,500], blend:[5,100], seed:[1,9999],
+  width:[20,2000], relief:[0,120], scale:[40,500], blend:[5,100], seed:[1,9999],
 } as const;
 
 /** Generated land belongs to its design. The author's manual terrain remains independently editable. */
-export interface GeneratedTerrain extends Omit<TerrainSettings,"form"|"cover"|"cliff"> {
+export interface GeneratedTerrain extends Omit<TerrainSettings,"form"|"cover"|"cliff"|"widthEdited"> {
   form:SongDesign;
   enabled:boolean;
 }
@@ -92,17 +94,18 @@ export function worldDefaults(form:SongDesign):GeneratedTerrain {
 }
 export const DEFAULT_ALPINE=worldDefaults("alpine");
 
-type Limits=Record<Exclude<keyof TerrainSettings,"form"|"cover"|"cliff">,readonly [number,number]>;
+type Limits=Record<keyof typeof TERRAIN_LIMITS,readonly [number,number]>;
 /** Preserve an open apron, a second mountain at maximum width and a resolvable first octave.
  * The deck needs room for the rails and lamps on its narrowest setting. Pure. */
 export function worldLimits(world:SongDesign):Limits {
+  const width=[world==="city" ? 80 : 250,TERRAIN_LIMITS.width[1]] as const;
   switch (world) {
     case "space": return {...TERRAIN_LIMITS,width:[5,32],blend:[1,12],relief:[0,450],scale:[220,1500]};
-    case "city": return {...TERRAIN_LIMITS,width:[80,700],relief:[0,45],scale:[40,300]};
-    case "ocean": return {...TERRAIN_LIMITS,width:[250,1200],relief:[0,200],scale:[80,540]};
-    case "alpine": case "morocco": case "norway": return {...TERRAIN_LIMITS,width:[250,1200],relief:[0,750],scale:[300,1800]};
-    case "favelas": return {...TERRAIN_LIMITS,width:[250,1200],relief:[0,750],scale:[140,990]};
-    default: return {...TERRAIN_LIMITS,width:[250,1200],relief:[0,450],scale:[140,850]};
+    case "city": return {...TERRAIN_LIMITS,width,relief:[0,45],scale:[40,300]};
+    case "ocean": return {...TERRAIN_LIMITS,width,relief:[0,200],scale:[80,540]};
+    case "alpine": case "morocco": case "norway": return {...TERRAIN_LIMITS,width,relief:[0,750],scale:[300,1800]};
+    case "favelas": return {...TERRAIN_LIMITS,width,relief:[0,750],scale:[140,990]};
+    default: return {...TERRAIN_LIMITS,width,relief:[0,450],scale:[140,850]};
   }
 }
 
@@ -132,12 +135,15 @@ export function generatedTerrain(design?:FastDesign) {
 /** The land of an installed track that lies under the drawing, unless its design generates one. Pure. */
 export const openedLand=({land,fastDesign}:{land?:OpenedLand;fastDesign?:FastDesign})=>generatedTerrain(fastDesign) ? undefined : land;
 
-/** The land of an opened track as it was built. A landform is laid over it. */
+/** The survey stays in the Blueprint while a design generates its own terrain. Pure. */
+export const measuredTerrain=({heightMap,fastDesign}:Pick<Layout,"heightMap"|"fastDesign">)=>generatedTerrain(fastDesign) ? undefined : heightMap;
+
+/** Measured heights start without added hills. */
 export const BUILT_TERRAIN:TerrainSettings={...DEFAULT_TERRAIN,form:"flat"};
 
 /** Use the same saved variation in preview, GLB and AC, even with roadside objects hidden. Pure. */
-export function terrainFor({terrain,fastDesign,land}:{terrain?:TerrainSettings;fastDesign?:FastDesign;land?:OpenedLand}):TerrainOptions {
-  return generatedTerrain(fastDesign) ?? terrain ?? (land ? BUILT_TERRAIN : DEFAULT_TERRAIN);
+export function terrainFor({terrain,fastDesign,land,heightMap}:Pick<Layout,"terrain"|"fastDesign"|"land"|"heightMap">):TerrainOptions {
+  return generatedTerrain(fastDesign) ?? terrain ?? (land || heightMap ? BUILT_TERRAIN : DEFAULT_TERRAIN);
 }
 
 /** Repeatable lattice samples anchored in world metres, independent of the order of the road points. Pure. */

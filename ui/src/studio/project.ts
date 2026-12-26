@@ -98,7 +98,9 @@ export function validate(value: unknown): Layout {
       !Array.isArray(plan.levels) || plan.levels.length > MAX_LEVELS) throw invalid;
   if (plan.maxGrade !== undefined && !valid(plan.maxGrade, ...GRADE)) throw invalid;
   const land = plan.terrain;
-  if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) || land.cover!==undefined && !validCover(land.cover) || land.cliff!==undefined && !validCliff(land.cliff) || !validLand(land,TERRAIN_LIMITS))) throw invalid;
+  if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) ||
+      land.widthEdited!==undefined && land.widthEdited!==true || land.cover!==undefined && !validCover(land.cover) ||
+      land.cliff!==undefined && !validCliff(land.cliff) || !validLand(land,TERRAIN_LIMITS))) throw invalid;
   if (plan.paving !== undefined && !validLook(plan.paving)) throw invalid;
   const opened = plan.land;
   if (opened !== undefined && !(opened && /^[A-Za-z0-9_-]{1,200}$/.test(opened.track) && /^\d+\/[0-9a-f]{1,8}$/.test(opened.road))) throw invalid;

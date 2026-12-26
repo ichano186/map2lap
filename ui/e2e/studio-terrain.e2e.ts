@@ -2,11 +2,45 @@ import {button,expect,test} from "./fixtures";
 import {watchNet} from "./studioNet";
 import {worldDefaults} from "../src/studio/landscape";
 import {add,blank,type Layout} from "../src/studio/layout";
+import {STORAGE_KEY} from "../src/studio/project";
 import {addObjects} from "../src/studio/objects/objects";
 import {unzipSync} from "fflate";
 
 // The land takes its place at once. Its way into sight has a test of its own.
 test.use({contextOptions:{reducedMotion:"reduce"}});
+
+test("only changing Terrain width sets a boundary and Undo removes it",async({page})=>{
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  const plan=add({...blank(),name:"Hills"},[{x:0,y:0},{x:120,y:0}]);
+  await page.getByTestId("studio-file").setInputFiles({name:"hills.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(plan.name);
+  const design=page.getByRole("tab",{name:"Design",exact:true});
+  await design.click();
+  const width=page.getByLabel("Terrain width",{exact:true});
+  const terrain=()=>page.evaluate(key=>(JSON.parse(localStorage.getItem(key)!) as Layout).terrain,STORAGE_KEY);
+  await expect(width).toHaveAttribute("max","2000");
+  await expect(page.getByLabel("Adjust terrain width")).toHaveAttribute("max","2000");
+  await button(page,"Ridges").click();
+  const before=await terrain();
+  expect(before).toMatchObject({form:"ridges",width:120});
+  expect(before).not.toHaveProperty("widthEdited");
+  await width.fill("2000");
+  await width.press("Enter");
+  await expect.poll(terrain).toMatchObject({width:2000,widthEdited:true});
+  await button(page,"Undo").click();
+  await expect.poll(terrain).toEqual(before);
+  await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
+  await button(page,"Choose design").click();
+  await button(page,"Alpine").click();
+  await button(page,"Generate terrain").click();
+  await design.click();
+  await expect(width).toHaveAttribute("max","2000");
+  await width.fill("750");
+  await width.press("Enter");
+  await expect(width).toHaveValue("750");
+  expect(await terrain()).toEqual(before);
+});
 
 for(const world of ["alien","desert","ice","jungle","lava","ocean"] as const) {
   test("generated "+world+" with a narrow and a gravel shoulder exports to both formats",async ({page})=>{

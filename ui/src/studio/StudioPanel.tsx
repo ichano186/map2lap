@@ -140,9 +140,12 @@ export function TerrainControls({model,action}:{model:Studio; action:ReactNode})
   const labels=generated ? LANDSCAPES[terrain.form] : undefined;
   // Finished land and the land of a design have their own ground and rock.
   const own=model.land ? "From track" : plan.fastDesign ? "From design" : undefined;
-  const update=(patch:Partial<Omit<TerrainSettings,"form">>,preview=false)=>{
+  const update=(patch:Partial<Omit<TerrainSettings,"form"|"widthEdited">>,preview=false)=>{
     if (generated) change({...plan,fastDesign:{...plan.fastDesign!,generated:{...terrain,...patch}}},preview);
-    else change({...plan,terrain:{...terrain,...patch}},preview);
+    else {
+      const resized=patch.width!==undefined && patch.width!==terrain.width;
+      change({...plan,terrain:{...terrain,...patch,...resized && {widthEdited:true}}},preview);
+    }
   };
   const dimension=(key:"width"|"relief"|"scale"|"blend",label:string)=>{
     const [min,max]=limits[key];

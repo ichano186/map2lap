@@ -9,6 +9,25 @@ import {decode, edit, history, simplify, validate, type Timeline} from "./projec
 
 const stroke = Array.from({length:301}, (_, x) => ({x, y: 25*Math.sin(x/35) + .4*Math.cos(x)}));
 
+test("manual and generated terrain extend up to two kilometres and Space keeps its deck limits",async()=>{
+  const {worldDefaults}=await import("./landscape");
+  const plan=blank(), terrain={...DEFAULT_TERRAIN,width:2000,widthEdited:true as const};
+  expect(decode(JSON.stringify({...plan,terrain})).terrain).toEqual(terrain);
+  expect(()=>validate({...plan,terrain:{...terrain,width:2001}})).toThrow();
+  for (const world of worldIds) {
+    const design=(width:number)=>({...plan,fastDesign:{...DEFAULT_DESIGN,world,generated:{...worldDefaults(world),width}}});
+    const limit=world==="space" ? 32 : 2000;
+    expect(terrainFor(decode(JSON.stringify(design(limit)))).width).toBe(limit);
+    expect(()=>validate(design(limit+1))).toThrow();
+  }
+});
+
+test("an explicit terrain width is optional and its marker must be true",()=>{
+  for (const widthEdited of [false,null,1,"true"]) {
+    expect(()=>validate({...blank(),terrain:{...DEFAULT_TERRAIN,widthEdited}})).toThrow();
+  }
+});
+
 test("all designs keep their terrain controls while switching worlds, restoring, and undoing",async ()=>{
   const {chooseWorld,setGeneration,worldDefaults}=await import("./landscape");
   const manual={...DEFAULT_TERRAIN,width:99,seed:34};

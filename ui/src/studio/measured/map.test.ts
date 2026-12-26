@@ -1,6 +1,8 @@
 import {expect, test} from "bun:test";
 import {blank} from "../layout";
-import {decode,encode} from "../project";
+import {decode,edit,encode,history} from "../project";
+import {BUILT_TERRAIN,DEFAULT_TERRAIN,setGeneration,terrainFor} from "../landscape";
+import {DEFAULT_DESIGN} from "../fastDesign";
 import {encodeTile, readTile, atMetre, type HeightTile} from "./map";
 
 function hillside():HeightTile {
@@ -8,6 +10,23 @@ function hillside():HeightTile {
     values:new Float32Array([10.321045,12,16,24,36,51.25]),faces:new Uint8Array([3,3]),
     edges:new Float32Array(),triangles:new Uint32Array()};
 }
+test("a measurement starts without added hills and follows Keep, Generate, Remove and Undo",async()=>{
+  const {measuredTerrain}=await import("../landscape");
+  const heightMap={tiles:[encodeTile(hillside())]},plan={...blank(),heightMap};
+  expect(terrainFor(blank())).toBe(DEFAULT_TERRAIN);
+  expect(terrainFor(plan)).toBe(BUILT_TERRAIN);
+  expect(terrainFor(plan)).not.toHaveProperty("widthEdited");
+  const terrain={...BUILT_TERRAIN,width:2000,widthEdited:true as const};
+  const timeline=edit(history(plan),{commit:{...plan,terrain}});
+  const saved=decode(encode(timeline.saved));
+  const generated=setGeneration({...DEFAULT_DESIGN,world:"alpine"},true);
+  expect(measuredTerrain({...saved,fastDesign:generated})).toBeUndefined();
+  const kept={...saved,fastDesign:setGeneration(generated,false)};
+  expect(measuredTerrain(kept)).toBe(saved.heightMap!);
+  expect(terrainFor(kept)).toEqual(terrain);
+  expect(measuredTerrain(saved)).toEqual(heightMap);
+  expect(terrainFor(edit(timeline,"undo").saved)).toBe(BUILT_TERRAIN);
+});
 test("a layout stores the measured land independently of brush strokes, source and files",()=>{
   const base=hillside(), saved=encode({...blank(),heightMap:{tiles:[encodeTile(base)]}});
   const layout=decode(saved);
