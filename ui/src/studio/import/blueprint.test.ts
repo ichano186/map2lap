@@ -8,13 +8,16 @@ import {heightTriangles} from "../measured/triangles";
 import {decodeScenery,scenePlacement} from "../objects/sceneryResource";
 import {attachScene} from "../objects/initial";
 import {attachPictures,pictureSet} from "../ground/pictures";
+import {attachRoad,streetPictures} from "../measured/roadPictures";
+import {withoutGroundPictures} from "../files/resources";
+import {pictureBytes} from "../pictures";
 import {trackScene,type Kit} from "../export/scene";
 import {encode,decode} from "../project";
 import type {TrackSource} from "./files";
 import {toBlueprint} from "./blueprint";
 
 /** A road, grass and one free-standing prop. No library or external track files. */
-function built():TrackSource {
+function built(sideStreet=false):TrackSource {
   function mesh(name:string,lo:number,hi:number,material=0):PackedMesh {
     const vertices=new Float32Array(44);
     for (const [i,z] of [lo,hi].entries()) for (const [j,x] of [0,100].entries()) {
@@ -26,9 +29,15 @@ function built():TrackSource {
   const meshes=[mesh("1ROAD_ground_0_0",4,12),mesh("1GRASS_ground_0_0",12,24),mesh("nocol_prop",18,22,1)];
   const materials=["ground_0_-1","stone"].map((name,i)=>({name,shader:"ksPerPixel",depth:0,props:[],
     maps:i ? [] : [{name:"txDiffuse",slot:0,texture:"meadow.dds"}],alphaTest:false,blend:0}));
+  if (sideStreet) {
+    meshes.push(mesh("nocol_road_paint_4",19,19.2,2));
+    materials.push({...materials[0],name:"paint",maps:[{name:"txDiffuse",slot:0,texture:"stripe.png"}]});
+  }
   const pixels=new Uint8Array(136);
   pixels.set([68,68,83,32]);
-  const source=new Blob([...kn5Pieces({root:"source",meshes,materials,points:[],textures:[{name:"meadow.dds",data:pixels}]})] as BlobPart[]);
+  const textures=[{name:"meadow.dds",data:pixels}];
+  if (sideStreet) textures.push({name:"stripe.png",data:Uint8Array.of(137,80,78,71)});
+  const source=new Blob([...kn5Pieces({root:"source",meshes,materials,points:[],textures})] as BlobPart[]);
   const roads={tile:[0,0],features:[{id:"1",layer:"roads",spec:{width:8},geometry:[[[0,8],[100,8]]]}]};
   return {name:"test",handedOn:new Set(),files:new Map([
     ["test.kn5",source],["data/map2lap_route.txt",new Blob(["anchor 46 15\n0 8\n100 8\n"])],
@@ -85,4 +94,36 @@ test("a cancelled transfer never creates a new project or stores a partial resou
     written=true;return "1".repeat(64);
   }})).rejects.toHaveProperty("name","AbortError");
   expect(written).toBe(false);
+});
+
+test("the road pack alone keeps asphalt, grip, side road paint and its texture on Studio ground",async()=>{
+  const blobs=new Map<string,Blob>(),plan=await toBlueprint(built(true),{store:async blob=>{
+    const id=String(blobs.size+1).padStart(64,"0");
+    blobs.set(id,blob);
+    return id;
+  }});
+  const bare=withoutGroundPictures(plan),kit:Kit={models:{},sheets:{}};
+  const load=async(key:string)=>blobs.get(key)!;
+  const scene=await decodeScenery(plan.resources!.scenery!,blobs.get(plan.resources!.scenery!)!);
+  await attachScene(kit,plan.resources!.scenery,async()=>scene);
+  await attachRoad(kit,bare.resources!.road,undefined,undefined,load);
+  const compact=streetPictures(kit);
+  expect(compact).toHaveLength(1);
+  const pavement=trackScene(bare,kit,4).meshes;
+  const marking=pavement.find(m=>m.name==="Pavement detail")?.parts;
+  expect(marking).toHaveLength(1);
+  expect(marking![0].position[2]).toBe(19);
+  expect(new Uint8Array(await pictureBytes(kit.sheets[marking![0].material.texture!]))).toEqual(Uint8Array.of(137,80,78,71));
+  const bytes=await pictureBytes(kit.sheets[compact![0].texture!]);
+  expect(bytes.byteLength).toBe(136);
+  await attachPictures(kit,plan.resources!.ground,load);
+  const full=trackScene(plan,kit,4).meshes;
+  expect(full[0].parts[0].position).toEqual(pavement[0].parts[0].position);
+  expect(full[0].parts[0].uv).toEqual(pavement[0].parts[0].uv);
+  expect(full[0].parts[0].grip).toEqual(pavement[0].parts[0].grip!);
+  expect(await pictureBytes(kit.sheets[streetPictures(kit)![0].texture!])).toEqual(bytes);
+  expect(full.find(m=>m.name==="Pavement detail")?.parts).toEqual(marking!);
+  await attachPictures(kit);
+  await attachRoad(kit,undefined);
+  expect(Object.keys(kit.sheets)).toEqual([]);
 });

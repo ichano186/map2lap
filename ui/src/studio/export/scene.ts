@@ -24,6 +24,7 @@ import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
 import {paintedLand,paintedRunoffs,reached} from "../ground/pieces";
 import {coverPhotos,pavementDetails,photoParts} from "../ground/pictures";
+import {sideStreets} from "../measured/roadPictures";
 import {landSkin} from "../terrainPalette";
 import {mostLanes} from "../lanes";
 import {lineStrips,roadTile} from "../roadLook";
@@ -180,7 +181,8 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const paintable=pictures ? [{...meshes[1],paintable:true},...visible] : visible;
   const rims=format==="ac" ? paintedRunoffs(paintable,plan.ground,sites.bounds,kit.paints ?? {}) : undefined;
   if (pictures && rims) meshes[1]=rims.meshes[0];
-  if (photos?.details.length) meshes.push({name:"Pavement detail",parts:pavementDetails(photos.details,change),collision:false});
+  const details=sideStreets(kit,photos?.details,settings,!!design);
+  if (details?.length) meshes.push({name:"Pavement detail",parts:pavementDetails(details,change),collision:false});
   meshes.push(...rims?.meshes.slice(pictures ? 1 : 0) ?? visible,...fitted(sites.facilities,kit.shells),...models);
   return {meshes,painted,rims,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
     bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};

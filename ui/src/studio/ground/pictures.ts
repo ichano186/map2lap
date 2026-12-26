@@ -67,7 +67,7 @@ async function patched(image:Blob,changes:Blob) {
   return patchPicture(image,strips);
 }
 
-async function decode(blob:Blob) {
+export async function decodePictures(blob:Blob) {
   const {info,parts}=await unpackResource<Table>(blob);
   if (info?.format!=="ground" || info.version!==1 || !Array.isArray(info.tiles) || !Array.isArray(info.sheets) ||
       !Array.isArray(info.patches) || !Array.isArray(info.details) ||
@@ -105,14 +105,14 @@ async function decode(blob:Blob) {
   return {tiles,details,sheets};
 }
 
-type Pictures=Awaited<ReturnType<typeof decode>>;
+type Pictures=Awaited<ReturnType<typeof decodePictures>>;
 const attached=new WeakMap<Kit,{id:string;pictures:Pictures}>();
 
 /** Share one immutable set of images and road details across design and brush changes in a worker. */
 export async function attachPictures(kit:Kit,id?:string,read=getResource) {
   const old=attached.get(kit);
   if (old?.id===id) return;
-  const pictures=id && await decode(await read(id));
+  const pictures=id && await decodePictures(await read(id));
   if (old) for (const key of Object.keys(old.pictures.sheets)) delete kit.sheets[key];
   if (!id || !pictures) { attached.delete(kit); return; }
   Object.assign(kit.sheets,pictures.sheets);
@@ -126,10 +126,11 @@ export function pictureSet(kit:Kit,id?:string) {
   return set.pictures;
 }
 
-/** The picture is the initial ground cover. Choosing a cover or a Fast Design supplies a new one. Pure. */
+/** The picture and side road markings form the initial ground cover. Pure. */
+export const initialCover=(settings:TerrainOptions,designed:boolean)=>!designed && !("enabled" in settings) && !settings.cover;
+
 export function coverPhotos(kit:Kit,id:string|undefined,settings:TerrainOptions,designed:boolean) {
-  if (designed || "enabled" in settings || settings.cover) return;
-  return pictureSet(kit,id);
+  if (initialCover(settings,designed)) return pictureSet(kit,id);
 }
 
 /** Project each photo on exactly its own triangles. Compact indices once per image since a

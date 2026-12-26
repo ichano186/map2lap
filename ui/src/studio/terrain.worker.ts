@@ -25,7 +25,7 @@ import {admit,guestKey,type Guest} from "./objects/glbModel";
 import {clearOf,isBuilding,LANDSCAPE,modelKey,sitesOf,type Gone,type Site} from "./objects/generated";
 import {attachScene,initialScenery} from "./objects/initial";
 import {attachPictures,coverPhotos,pavementDetails,type Photo} from "./ground/pictures";
-import {attachRoad} from "./measured/roadPictures";
+import {attachRoad,sideStreets} from "./measured/roadPictures";
 import type {Resources} from "./files/resources";
 import type {Pickable,Shape} from "../editor/scene/studioPicker";
 import type {Objects} from "./objects/objects";
@@ -200,7 +200,8 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   }
   const verges=previous!==cached && !land ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
-  if (pictures?.details.length && verges) verges.push({name:"Pavement detail",parts:pavementDetails(pictures.details,change),collision:false,paintable:true});
+  const details=sideStreets(kit,pictures?.details,settings,!!design);
+  if (details?.length && verges) verges.push({name:"Pavement detail",parts:pavementDetails(details,change),collision:false,paintable:true});
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
   const placed=placedDesign(sites!,design);

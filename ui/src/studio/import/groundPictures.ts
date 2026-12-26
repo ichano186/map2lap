@@ -1,4 +1,4 @@
-import {groundImage,packPictures,type GroundImage,type GroundPictures} from "../ground/pictures";
+import {groundImage,type GroundImage,type GroundPictures} from "../ground/pictures";
 import type {Part} from "../model";
 import type {RoadGuide} from "../road";
 import type {TrackSource} from "./files";
@@ -6,6 +6,7 @@ import type {Footprint} from "./footprint";
 import {TILED} from "./horizon";
 import {STRIDE,type Kn5} from "./kn5Read";
 import {roadDetails} from "./roadDetails";
+import {blockLayout} from "./roadPixels";
 import {materialsOf,SceneBuild} from "./sceneBuild";
 import {localPart,type SceneMesh} from "./sceneModels";
 
@@ -35,19 +36,13 @@ export function projection(v:Float32Array,global?:number):UV {
  * The small mip levels can span a junction with one block, so also test its centre. Pure. */
 export function pictureChanges(header:DataView,[u,v,ox,oz]:UV,left:number,top:number,mask:Footprint) {
   const changes:number[]=[],none=new Uint32Array();
-  if (header.byteLength<128 || header.getUint32(0,true)!==0x20534444 || u<=0 || v<=0) return none;
-  const value=(at:number)=>header.getUint32(at,true);
-  const width=value(16),height=value(12),kind=value(84),dx=kind===0x30315844;
-  if (width!==height || width<4 || width>16384 || dx && header.byteLength<148) return none;
-  // BC1 uses 8 bytes per 4 by 4, BC3 and BC7 use 16. The DX10 header carries the DXGI format.
-  const format=dx ? value(128) : 0;
-  const bytes=kind===0x31545844 || format===71 || format===72 ? 8 :
-    kind===0x35545844 || [77,78,98,99].includes(format) ? 16 : 0;
-  if (!bytes) return none;
+  const format=blockLayout(header);
+  if (!format || u<=0 || v<=0) return none;
+  const {width,mips,bytes,head}=format;
   const areas=[...mask.pictureAreas(left,top,TILE)];
   if (!areas.length) return none;
-  let base=dx ? 148 : 128;
-  for (let n=0,px=width;n<Math.max(1,value(28)) && px>=4;n++,px>>=1) {
+  let base=head;
+  for (let n=0,px=width;n<mips && px>=4;n++,px>>=1) {
     const blocks=Math.ceil(px/4),scale=px/4;
     const wrap=(i:number)=>(i%blocks+blocks)%blocks;
     const offset=(i:number,j:number)=>base+(wrap(j)*blocks+wrap(i))*bytes;
@@ -107,5 +102,5 @@ export async function collectPictures(source:TrackSource,kn:Kn5,meshes:SceneMesh
     }
   }
   for (const {material} of details) for (const key of [material.texture,material.normalMap]) if (key) sheets[key]=build.sheets[key];
-  return packPictures({tiles:pages.map(i=>pictures.get(i) ?? null),sheets,patches,details});
+  return {tiles:pages.map(i=>pictures.get(i) ?? null),sheets,patches,details};
 }

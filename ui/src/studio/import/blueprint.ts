@@ -65,7 +65,8 @@ export async function toBlueprint(source:TrackSource,{name=source.name,signal,pr
   extendGround(kn,meshes);
   const pages:number[]=[],heightMap=survey(meshes,materials,mask,pages);
   const routePath=trace(road),surface=courseSurface(road,routePath,profile(road,routePath));
-  const [scene,photos,skin]=await Promise.all([scenery,collectPictures(source,kn,meshes,pages,mask,surface,signal),pictures.finish()]);
+  const [scene,ground]=await Promise.all([scenery,collectPictures(source,kn,meshes,pages,mask,surface,signal)]);
+  const {photos,skin}=await pictures.packs(road,ground);
   signal?.throwIfAborted();
   const resources:Resources={};
   if (scene.keys.length) resources.scenery=await store(packScene(scene),signal);

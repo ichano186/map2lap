@@ -1,9 +1,11 @@
-import {groundImage} from "../ground/pictures";
+import {groundImage,type GroundPictures} from "../ground/pictures";
+import type {Layout} from "../layout";
 import {packRoadPictures,type StreetPaint} from "../measured/roadPictures";
 import type {TrackSource} from "./files";
 import {TILED} from "./horizon";
 import type {Kn5} from "./kn5Read";
 import {materialsOf,SceneBuild} from "./sceneBuild";
+import {splitPictures} from "./roadPixels";
 
 /** Give each used surface a Studio palette number in the order it reaches
  * the road. Tiled images already live in the project's uncropped ground pack. */
@@ -24,10 +26,14 @@ export function roadPictures(source:TrackSource,kn:Kn5,signal?:AbortSignal) {
     keys.set(id,key);
     return key;
   }
-  async function finish() {
-    if (!paints.length) return;
+  async function finish(pavement?:Blob) {
+    if (!paints.length && !pavement) return;
     await library.load();
-    return packRoadPictures(paints,scene.sheets);
+    return packRoadPictures(paints,scene.sheets,pavement);
   }
-  return {material,finish};
+  async function packs(plan:Layout,ground?:GroundPictures) {
+    const {photos,pavement}=await splitPictures(plan,paints,ground,signal);
+    return {photos,skin:await finish(pavement)};
+  }
+  return {material,finish,packs};
 }
