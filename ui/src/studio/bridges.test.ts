@@ -376,3 +376,32 @@ test("the same level road has identical ramps whether its height came from marks
     for (let s=0;s<=250;s++) expect(actual(s)).toBeCloseTo(wanted(s),5);
   }
 });
+
+test("Section uses the same ramps on a steady grade with or without measured rows, including a marked crest or dip", () => {
+  const x = [0, 82.56, 175.44, 258];
+  const base = add({...blank(), width: 7.15}, x.map(x => ({x, y: 0})));
+  for (const rise of [-.28, 8]) {
+    const h = (s: number) => 32.24+rise*s/258;
+    const line = setLevel(setLevel(base, 0, 0, h(0)), 3, 0, h(258));
+    const road: Layout = {...line, nodes: line.nodes.map((node, i) => {
+      if (i===3) return node;
+      const rows = Array.from({length: 101}, (_, k) => {
+        const s = node.x+(x[i+1]-node.x)*k/100;
+        return [s, 0, h(s), s, 7.15, 0] as const;
+      });
+      return {...node, curve: {kind: "band", rows}};
+    })};
+    for (const feature of [0, 3, -3]) {
+      const marked = (plan: Layout) => feature ? setLevel(plan, 1, .5, h(129)+feature) : plan;
+      const lifted = (plan: Layout) => liftSection(marked(plan), [], 1, 4.3)!.plan;
+      const drawing = heightOf(lifted(line)), raised = lifted(road), sampled = heightOf(raised);
+      const before = heightOf(marked(road)), reference = heightOf(marked(line));
+      for (let k=0; k<=500; k++) {
+        const s = k*258/500;
+        expect(before(s)).toBeCloseTo(reference(s), 9);
+        expect(sampled(s)).toBeCloseTo(drawing(s), 9);
+      }
+      expect(raised.nodes).toBe(road.nodes);
+    }
+  }
+});

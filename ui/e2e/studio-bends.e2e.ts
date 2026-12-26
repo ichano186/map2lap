@@ -25,10 +25,10 @@ async function between(page:Page,i:number,t=.5,dots=points(page)) {
   return {x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t};
 }
 
-async function open(page:Page,sampled:boolean) {
+async function open(page:Page,sampled:boolean,rise=0) {
   await page.goto("/");
   const plan=structuredClone(line);
-  if (sampled) plan.nodes[0].curve={kind:"band",rows:Array.from({length:126},(_,i)=>[128,-i*2,0,i*2,7,0] as const)};
+  if (sampled) plan.nodes[0].curve={kind:"band",rows:Array.from({length:126},(_,i)=>[128,-i*2,rise*i/125,i*2,7,0] as const)};
   await page.getByTestId("nav-studio").click();
   await select(page,"2D");
   // The first drawing survives clearing browser preferences. Camera-only gestures
@@ -127,6 +127,16 @@ test("height marks, grade lock, Flatten, reset and undo share the elevation cont
     expect((await saved(page)).levels.some(mark=>mark.t)).toBe(false);
     return [sample(high),sample(lowered)];
   });
+});
+
+test("a sampled climb starting at zero can still be reset without an authored height mark",async({page})=>{
+  await open(page,true,10);
+  const reset=button(page,"Reset elevation to 0 m");
+  await expect(reset).toBeEnabled({timeout:1500});
+  await reset.click();
+  expect(sample(await saved(page))).toEqual([0,0,0,0,0]);
+  await select(page,"Undo");
+  expect(sample(await saved(page))).toEqual([0,2.5,5,7.5,10]);
 });
 
 const toggle=(page:Page,name:string)=>page.getByRole("switch",{name,exact:true});

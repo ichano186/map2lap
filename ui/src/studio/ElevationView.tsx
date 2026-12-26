@@ -404,7 +404,7 @@ export function ElevationView({model,open,setOpen,docked,away}: {model:Studio; o
         <Icon name="flatten" size={14}/><span className={styles.wide}>Flatten</span>
       </button>
       <button type="button" className={styles.reset} aria-label="Reset elevation to 0 m"
-        title="Set all track heights to 0 m and keep the markers" onClick={reset} disabled={!elevation.hasRelief && !elevation.base(0) && !plan.levels.some(k=>k.h!==0)}>
+        title="Set all track heights to 0 m and keep the markers" onClick={reset} disabled={!elevation.hasRelief && !elevation.base(0) && !elevation.base(road.length) && !plan.levels.some(k=>k.h!==0)}>
         <Icon name="cycle" size={14}/><span className={styles.wide}>Reset to </span>0 m
       </button>
     </div>

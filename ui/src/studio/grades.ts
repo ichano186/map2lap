@@ -44,7 +44,7 @@ export function holdLevel(plan: Layout, road: Route, limit: number | undefined, 
   const former = profile(plan,road), s = road.sections[i] ? station(road.sections[i],t) : road.length;
   // The old height is an exact starting point when only lifting a mark, or putting the first mark on a hill.
   // A search over the full height of a mountain could otherwise move an untouched point merely by rounding.
-  const known = key?.s===s ? key.h : !plan.levels.length && former.hasRelief ? former.at(s).height : undefined;
+  const known = key?.s===s ? key.h : !plan.levels.length ? former.at(s).height : undefined;
   const current = key ? around(plan,former,key.node,key.t,limit) : known===undefined ? 0 : worst(known);
   const cap = Math.max(limit/100,current)+1e-9;
   if (known===h || worst(h) <= cap) return h;

@@ -19,9 +19,18 @@ export function dropLevel(plan: Layout, key: Level): Layout {
 const REACH = 60, SPREAD = 30;
 
 /** Heights and grades that the bands of a road bring along. Between two bands the road leads from one height to the other. */
-interface Base {s: number[]; h: number[]; inside: boolean[]; length: number; lap: boolean; drawn?: Set<number>; level?: boolean; linear?: boolean}
+interface Base {s: number[]; h: number[]; inside: boolean[]; length: number; lap: boolean; drawn?: Set<number>; steady?: boolean; linear?: boolean}
 const NO_BASE = {height: 0, grade: 0};
 const bases = new WeakMap<Route, Base | null>();
+
+/** A steady grade needs just its two end heights. Allow roundoff from subtracting, dividing, multiplying
+ * and adding the height back. Even a small measured dip or crest needs the actual rows. Pure. */
+function steadyGrade(s: number[], h: number[]) {
+  const end = h.at(-1)!, grade = (end-h[0])/s.at(-1)!;
+  const rounding = 4*Number.EPSILON*Math.max(1, Math.abs(end), Math.abs(h[0]));
+  return h.every((v, i) => Math.abs(v-(h[0]+s[i]*grade)) <= rounding);
+}
+
 function baseOf(road: Route, lap: boolean) {
   let base = bases.get(road);
   if (base === undefined) {
@@ -31,7 +40,9 @@ function baseOf(road: Route, lap: boolean) {
       if (again) inside[inside.length-1] = true;
       for (let i = again ? 1 : 0; i<line.rows.length; i++) { s.push(part.s+line.s[i]); h.push(line.rows[i][2]); inside.push(i < line.rows.length-1); }
     }
-    base = s.length ? {s, h, inside, length: road.length, lap, level:h.every(v=>v===h[0]),linear:road.sections.every(part=>"line" in part)} : null;
+    const linear = road.sections.every(part => "line" in part);
+    const steady = h.every(v => v===h[0]) || linear && !lap && steadyGrade(s, h);
+    base = s.length ? {s, h, inside, length: road.length, lap, steady, linear} : null;
     bases.set(road, base);
   }
   return base;
@@ -147,8 +158,8 @@ function grades({s,h,length}:Base,from:number,to:number,a:number,b:number,m:numb
  * that the road has there. Pure. */
 export function profile(plan: TrackShape, road: Route) {
   const given = baseOf(road, isLap(plan)), indices = new Map(plan.nodes.map((node, i) => [node.id, i]));
-  // A level road needs only its end heights and authored marks. Their scope is the same at sea level or on a plateau.
-  const own = !given || given.level ? null : given.linear ? given : withMarks(given, plan.levels.flatMap(mark => {
+  // A steady grade needs only its end heights and authored marks, as on a drawn road.
+  const own = !given || given.steady ? null : given.linear ? given : withMarks(given, plan.levels.flatMap(mark => {
     const part = road.sections[indices.get(mark.node)!];
     return !part && mark.t ? [] : [{s: part ? station(part, mark.t) : road.length, h: mark.h}];
   }));

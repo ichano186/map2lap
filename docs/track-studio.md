@@ -228,7 +228,10 @@ gets the change in the heights of its rows (`moveHeights`), since a mark only ch
 - `sizes.ts` gives a straight its length and an arc or spiral its radius by moving the section's end point. `smoothJoint`
   first fits an adjoining arc and otherwise bends the longer section. It rejects a repair that causes a new problem.
 - `profile.ts` anchors height keys to a knot ID and a fraction of its outgoing curve parameter. The graph uses horizontal
-  distance. Splitting and reversing remap keys. Moving the lap start keeps the original zero-height datum in place.
+  distance. A steady climb or descent along a complete measured route uses the same end heights and mark
+  interpolation as a drawing, including the ramps beside a lifted section. A measured dip or crest still
+  travels with the rows of that section. Splitting and reversing remap keys. Moving the lap start keeps the
+  original zero-height datum in place.
   The profile wraps across the timing line with matching grade. Resetting elevation sets all authored heights to zero
   in one undo step, preserving the positions of the height keys, the timing line and banking.
 - `road.ts` calculates both edges and the 3D centreline length. Positive banking raises the left edge in driving

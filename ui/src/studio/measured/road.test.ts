@@ -1,6 +1,7 @@
 import {expect, test} from "bun:test";
 import {type Band, bandLine, trimApproach, wholeApproach} from "../band";
 import {cut,merge} from "../cut";
+import {liftSection} from "../decks";
 import {resetHeights} from "../grades";
 import {add,blank,type Layout,movePoint,patch,patchPoint,patchSection,reverse,setRoadWidth,trace} from "../layout";
 import {roadMesh} from "../pavement";
@@ -186,4 +187,17 @@ test("resizing a corner can uncover the original transverse surface after saving
   const restored=wholeApproach(kept,bandLine(kept,plan.nodes[0],{x:8,y:0}),true);
   expect(restored.rows).toEqual(live.rows);
   expect(readRoad(restored.surface![0])).toEqual(shape());
+});
+
+test("raising a section keeps its measured transverse shape, banking, width and grip after reopening",()=>{
+  const plan=patchSection(drawing(),0,{bank:6,width:12});
+  const raised=liftSection(plan,[],0,4.3)!.plan;
+  expect(piece(raised)).toBe(piece(plan));
+  const state=edit(history(plan),{commit:raised});
+  const before=built(plan),after=built(decode(encode(state.saved)));
+  for (const x of [0,10]) for (const z of [-6,6])
+    expect(after.height(x,z)-before.height(x,z)).toBeCloseTo(4.3,4);
+  expect(after.facets.grip).toEqual(before.facets.grip);
+  expect(after.facets.indices).toEqual(before.facets.indices);
+  expect(edit(state,"undo").saved).toBe(plan);
 });
