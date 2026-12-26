@@ -8,9 +8,10 @@ export const AutoNumbers = createContext<Studio | null>(null);
 
 /** Leave typing to the native field. A pause keeps its focus, Enter and blur finish the edit. */
 export function NumberBox({label, value, min, max, step = .1, suffix, set}: {
-  label:string; value:number; min:number; max:number; step?:number; suffix:string; set:(v:number)=>void;
+  label:string; value:number|null; min:number; max:number; step?:number; suffix:string; set:(v:number)=>void;
 }) {
-  const text = String(Number(value.toFixed(suffix === "×" ? 3 : 2)));
+  const shown = value===null ? null : Number(value.toFixed(suffix === "×" ? 3 : 2));
+  const text = shown===null ? "" : String(shown);
   const target = useContext(AutoNumbers);
   const box = useRef<HTMLInputElement>(null), dirty = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -21,17 +22,17 @@ export function NumberBox({label, value, min, max, step = .1, suffix, set}: {
   // Two sections can show the same number. Discard the old draft even then.
   useLayoutEffect(() => {
     const input = box.current!;
-    if (input.valueAsNumber !== Number(text)) input.value = text;
+    if (input.valueAsNumber !== shown) input.value = text;
     return cancel;
-  }, [text,label,target?.active,target?.plan,target?.selection,target?.edgeSides]);
+  }, [text,shown,label,target?.active,target?.plan,target?.selection,target?.edgeSides]);
   const apply = (input:HTMLInputElement, finish:boolean) => {
     const v = clamp(input.valueAsNumber,min,max), changed = dirty.current;
     cancel();
     if (finish) input.value = text;
-    if (changed && Number.isFinite(v) && v !== Number(text)) set(v);
+    if (changed && Number.isFinite(v) && v !== shown) set(v);
   };
   return <span className={styles.number}>
-    <input ref={box} type="number" step={step} min={min} max={max} aria-label={label} defaultValue={text}
+    <input ref={box} type="number" step={step} min={min} max={max} aria-label={label} defaultValue={text} placeholder={shown===null ? "Mixed" : undefined}
       onInput={e => {
         clearTimeout(timer.current);
         dirty.current = true;

@@ -16,23 +16,29 @@ export const EDGE_WIDTH = [0, 40] as const;
 /** Width of an entered surface where the design has no strip of its own. */
 export const PLAIN_WIDTH = 6;
 
-const chosen = (sides: Sides) => sides === "both" ? SIDES : [sides];
+export const chosenSides = (sides: Sides) => sides === "both" ? SIDES : [sides];
 
 /** The fields that choose their side of the road on their own. */
 export type EdgeGroup = "shoulder" | "equipment";
 
-/** Change the entered values on one side or both. Undefined makes a value automatic again. Pure. */
-export function setEdge(plan: Layout, i: number, sides: Sides, change: Edge): Layout {
-  const edges: Edges = {...plan.nodes[i].edges};
-  for (const side of chosen(sides)) {
-    const entries = Object.entries({...edges[side], ...change}).filter(([, value]) => value !== undefined);
-    if (entries.length) edges[side] = Object.fromEntries(entries);
-    else delete edges[side];
+/** Change one field or several on the chosen sides in a single edit. Undefined restores the automatic value. Pure. */
+export function setEdge(plan: Layout, sections: number | readonly number[], sides: Sides, change: Edge): Layout {
+  const keys = Object.keys(change) as (keyof Edge)[], chosen = chosenSides(sides);
+  let nodes: Knot[] | undefined;
+  for (const i of typeof sections === "number" ? [sections] : sections) {
+    const p = plan.nodes[i];
+    if (chosen.every(side => keys.every(key => p.edges?.[side]?.[key] === change[key]))) continue;
+    const edges: Edges = {...p.edges};
+    for (const side of chosen) {
+      const entries = Object.entries({...edges[side], ...change}).filter(([, value]) => value !== undefined);
+      if (entries.length) edges[side] = Object.fromEntries(entries);
+      else delete edges[side];
+    }
+    nodes ??= plan.nodes.slice();
+    nodes[i] = {...p, edges};
+    if (!edges.left && !edges.right) delete nodes[i].edges;
   }
-  const node = {...plan.nodes[i], edges};
-  // A section without any entered value looks in the file as if it had never had one.
-  if (!edges.left && !edges.right) delete (node as Knot).edges;
-  return {...plan, nodes: plan.nodes.map((p, k) => k === i ? node : p)};
+  return nodes ? {...plan, nodes} : plan;
 }
 
 /** The entered values of the chosen side, or those that both sides share. Pure. */

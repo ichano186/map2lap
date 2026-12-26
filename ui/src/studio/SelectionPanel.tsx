@@ -7,7 +7,7 @@ import {cornerInfo, CORNER_RADIUS, makeCorner} from "./corners";
 import {fitArc, twoRadii} from "./arcs";
 import {curveAt, distance, manual, PHI} from "./curves";
 import {applyCurve, crossSection,sectionAtPoint, movePoint, next, patchPoint, patchSection, LANES, type Layout} from "./layout";
-import {edgeOf, setEdge, SHOULDER_WIDTH, type Edge, type EdgeGroup} from "./edges";
+import {chosenSides, edgeOf, setEdge, SHOULDER_WIDTH, type Edge, type EdgeGroup} from "./edges";
 import {laneAt, laneLimits, setLanes, setLaneWidth, type Place} from "./lanes";
 import {BANK, CORNER} from "./project";
 import {edgeShoulder, edgeWorld} from "./roadEdges";
@@ -166,15 +166,23 @@ function PointShape({model}: {model:Studio}) {
   </Block>;
 }
 
-/** The edges of the selected section on the side chosen in a group, and how to change them. */
-function chosenEdge({plan,section:i,selectedNode,edgeSides,change}: Studio, group:EdgeGroup) {
+/** Read the same sides and sections that the next edit will touch. A gap and a route's final point have no outgoing road. */
+function useChosenEdge({plan,road,section:i,selectedNode,edgeSides,change}: Studio, group:EdgeGroup, whole=false) {
   const side = edgeSides[group];
-  const on = i>=0 && !!plan.nodes[i] && !plan.nodes[i].gap && (selectedNode<0 || plan.nodes[selectedNode].curve.kind==="corner");
-  const {left={},right={}} = on ? plan.nodes[i].edges ?? {} : {}, edge = on ? edgeOf(plan,i,side) : {};
-  const mixed = (key:keyof Edge) => side==="both" && left[key]!==right[key];
-  const entered = (key:keyof Edge) => side!=="right" && left[key]!==undefined || side!=="left" && right[key]!==undefined;
-  const set = (patch:Edge) => change(setEdge(plan,i,side,patch));
-  return {on,side,edge,mixed,entered,set};
+  const choice = useMemo(()=>{
+    const picked = i>=0 && !!plan.nodes[i] && !plan.nodes[i].gap && (selectedNode<0 || plan.nodes[selectedNode].curve.kind==="corner");
+    const sections = whole ? road.sections.flatMap((_,k)=>plan.nodes[k].gap ? [] : [k]) : picked ? [i] : [];
+    const on = sections.length>0, sides = chosenSides(side);
+    const edge = on ? edgeOf(plan,sections[0],sides[0]) : {};
+    const mixed = (key:keyof Edge) => sections.some(k=>sides.some(s=>plan.nodes[k].edges?.[s]?.[key]!==edge[key]));
+    const entered = sections.some(k=>sides.some(s=>plan.nodes[k].edges?.[s]?.shoulder!==undefined));
+    // Automatic widths may differ between the ground and a bridge even without any overrides.
+    const first = on && group==="shoulder" ? edgeShoulder(plan,sections[0],sides[0]) : 0;
+    const width = group==="shoulder" && (mixed("shoulder") || sections.some(k=>sides.some(s=>edgeShoulder(plan,k,s)!==first))) ? null : first;
+    return {sections,on,edge,mixed,entered,width};
+  },[plan,road,i,selectedNode,side,whole,group]);
+  const set = (patch:Edge) => change(setEdge(plan,choice.sections,side,patch));
+  return {...choice,side,set};
 }
 
 const SideChoice = ({model,group}: {model:Studio; group:EdgeGroup}) =>
@@ -187,7 +195,7 @@ const automatic = ({plan}: Studio) => {
 
 /** Kerb and barrier of the section selected in Design. */
 export function Equipment({model}: {model:Studio}) {
-  const {on,edge,mixed,set} = chosenEdge(model,"equipment");
+  const {on,edge,mixed,set} = useChosenEdge(model,"equipment");
   const toggle = (key:"kerb"|"barrier",name:string,hint:string) => <div className={styles.row} role="group" aria-label={name} title={hint}>
     <span className={styles.name}>{name}</span>
     <Seg className={styles.switch} choices={switches} value={!on || mixed(key) ? null : edge[key]===undefined ? "auto" : edge[key] ? "on" : "off"}
@@ -201,19 +209,19 @@ export function Equipment({model}: {model:Studio}) {
 }
 
 /** The strip directly beside the road, with a side of its own to change. */
-function Shoulder({model}: {model:Studio}) {
-  const {plan,section:i} = model, {on,side,edge,mixed,entered,set} = chosenEdge(model,"shoulder");
-  const tight = on && model.strips.some(s=>s.section===i && s.tight.length && (side==="both" || s.side===side));
+function Shoulder({model,whole}: {model:Studio; whole:boolean}) {
+  const {on,side,edge,mixed,entered,width,set} = useChosenEdge(model,"shoulder",whole);
+  const tight = on && model.strips.some(s=>(whole || s.section===model.section) && s.tight.length && (side==="both" || s.side===side));
   return <Block title="Shoulder" off={!on}>
     <SideChoice model={model} group="shoulder"/>
     <div className={styles.row} title="The strip directly beside the road"><span className={styles.name}>Width</span>
-      <Reset title="Use the automatic width" disabled={!entered("shoulder")} onClick={()=>set({shoulder:undefined})}/>
-      <NumberBox label="Shoulder width" value={on ? edgeShoulder(plan,i,side) : 0} min={SHOULDER_WIDTH[0]} max={SHOULDER_WIDTH[1]} step={.5} suffix="m" set={v=>set({shoulder:v})}/></div>
+      <Reset title="Use the automatic width" disabled={!entered} onClick={()=>set({shoulder:undefined})}/>
+      <NumberBox label="Shoulder width" value={width} min={SHOULDER_WIDTH[0]} max={SHOULDER_WIDTH[1]} step={.5} suffix="m" set={v=>set({shoulder:v})}/></div>
     <div className={styles.row} role="group" aria-label="Shoulder surface">
       <span className={styles.name}>Surface</span>
       <Seg className={styles.switch} choices={surfaces} value={!on || mixed("shoulderSurface") ? null : edge.shoulderSurface ?? "auto"}
         onChoose={v=>set({shoulderSurface:v==="auto" ? undefined : v})}/></div>
-    <p className={styles.note} data-tight={tight}>{tight ? "Too wide in places. It narrows at the red line." : automatic(model)}</p>
+    <p className={styles.note} data-tight={tight}>{whole && on && "Whole track. "}{tight ? "Too wide in places. It narrows at the red line." : automatic(model)}</p>
   </Block>;
 }
 
@@ -252,6 +260,6 @@ export function SelectionPanel({model,collapse}: {model:Studio; collapse:()=>voi
     <Road model={model} on={on} free={free}/>
     <Carrier model={sub ?? model} on={on || !!sub} lane={sub ? {deck:laneDeck(model)} : undefined}/>
     {onPoint ? <PointShape key="point" model={model}/> : <SectionShape key="section" model={sub ?? model} on={on || !!sub}/>}
-    <Shoulder model={model}/>
+    <Shoulder model={model} whole={free}/>
   </aside>;
 }

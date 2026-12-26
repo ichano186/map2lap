@@ -171,8 +171,10 @@ night preview. Fit view only moves the camera. The loaded scene stays. Whatever 
 **Vegetation** in the view bar hides plants and their shadows from the preview and skips them when selecting or erasing.
 It works across tabs and leaves the Blueprint, the Fast Design vegetation layer and exports unchanged.
 The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Structure**,
-**Shape** and **Shoulder**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
-whole track. In Design the left panel holds the tools, **Shape terrain**, **Ground textures**, [Objects](#objects) and **Runoff**, and the right one sets (`DesignPanel` in `StudioInfoPanel.tsx`): **Terrain**, **Relief**, **Start & pit**, **Road**, and
+**Shape** and **Shoulder**, each at the same place for a section, a point and no selection. Without a selection the values at the top, lanes, lane width
+and shoulder apply to the whole track. A shoulder edit changes only the chosen field and sides of every existing section in one undo step.
+Different widths show as **Mixed**, different surfaces leave all surface buttons unselected.
+In Design the left panel holds the tools, **Shape terrain**, **Ground textures**, [Objects](#objects) and **Runoff**, and the right one sets (`DesignPanel` in `StudioInfoPanel.tsx`): **Terrain**, **Relief**, **Start & pit**, **Road**, and
 **Kerb & barrier** of the section clicked there. Values to read are in Layout and Fast Design.
 Below the view, Design has the tabs **Transform**, **Brush** and **Elevation** where Layout and Fast Design only have the elevation graph. Tabs and tools follow each other:
 Transform and Brush take up the tool, Brush the one held last, and a tool taken up brings its tab (`DockTabs`, `inUse`). Graph and values lie in one grid cell and share height and

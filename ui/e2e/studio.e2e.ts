@@ -619,6 +619,50 @@ test("every layout tool works in the 3D view", async ({page}) => {
   expect((await saved(page)).nodes).toHaveLength(drawn.nodes.length-1);
 });
 
+test("Layout edits shoulders across the whole track until a section is selected", async ({page})=>{
+  await open(page);
+  const strip=page.getByRole("region",{name:"Shoulder",exact:true}), width=strip.getByLabel("Shoulder width");
+  await expect(width).toBeDisabled();
+  for (const x of [.2,.5,.8]) await click(page,x,.5);
+  await page.keyboard.press("v");
+  await click(page,.4,.25);
+  await expect(side(page)).toContainText("Whole track");
+  await expect(width).toBeEnabled();
+  const edges=async ()=>(await saved(page)).nodes.map(p=>p.edges);
+  const grips=page.getByTestId("studio-shoulder-grip");
+  await width.fill("3");
+  await expect(grips).toHaveCount(4);
+  const both={left:{shoulder:3},right:{shoulder:3}};
+  expect(await edges()).toEqual([both,both,undefined]);
+  await button(page,"Undo").click();
+  await expect(grips).toHaveCount(0);
+  await button(page,"Redo").click();
+  await expect(grips).toHaveCount(4);
+
+  await nextOne(page);
+  await button(strip,"Right").click();
+  await button(strip,"Gravel").click();
+  await width.fill("2");
+  await width.press("Enter");
+  const first={left:{shoulder:3},right:{shoulder:2,shoulderSurface:"gravel"}};
+  expect(await edges()).toEqual([first,both,undefined]);
+  await page.keyboard.press("Escape");
+  await expect(width).toHaveAttribute("placeholder","Mixed");
+  await expect(strip.getByRole("group",{name:"Shoulder surface"}).getByRole("button",{pressed:true})).toHaveCount(0);
+  await button(strip,"Grass").click();
+  const grass=[2,3].map(shoulder=>({left:{shoulder:3},right:{shoulder,shoulderSurface:"grass"}}));
+  expect(await edges()).toEqual([...grass,undefined]);
+  await button(page,"Undo").click();
+  expect(await edges()).toEqual([first,both,undefined]);
+  await width.fill("0");
+  await width.press("Enter");
+  expect((await edges()).slice(0,2).map(edge=>edge?.right?.shoulder)).toEqual([0,0]);
+  await button(page,"Undo").click();
+  await saveAndReopen(page,"Shoulders",()=>expect(width).toBeDisabled());
+  await expect(grips).toHaveCount(4);
+  expect(await edges()).toEqual([first,both,undefined]);
+});
+
 test("the shoulders of a design show in Layout and can be pulled there like entered ones",async ({page})=>{
   await open(page);
   const plan:Layout=add({...blank(),name:"Pull",fastDesign:{world:"touge",seed:1,density:0,roadside:true,

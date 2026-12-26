@@ -1,6 +1,6 @@
 import {unzipSync} from "fflate";
 import type {Page} from "@playwright/test";
-import {button, centre, dragMouse, expect, test} from "./fixtures";
+import {button, centre, dragMouse, expect, test, type Backend} from "./fixtures";
 import {blank,type Layout} from "../src/studio/layout";
 import {merge} from "../src/studio/cut";
 import {setGeneration} from "../src/studio/landscape";
@@ -100,7 +100,7 @@ test("the exported grandstand on an opened road follows both changes to Stand",a
   expect(await count(true)).toBe(full);
 });
 
-test("Fit view and Reverse keep the full opened lap, boxes and gravel strip in place",async ({page,backend})=>{
+async function openLap(page:Page,backend:Backend) {
   await backend.post("/__test/rebuild",{name:"alpha",title:"Alpha Test",asphalt:true,trees:false});
   // Keep the entire loop on the fixture's ground and short enough for a single band.
   const circle=Array.from({length:361},(_,i)=>{
@@ -111,6 +111,25 @@ test("Fit view and Reverse keep the full opened lap, boxes and gravel strip in p
     request.fulfill({body:["anchor 0 0",...circle].join("\n")}));
   await openInstalled(page);
   await button(page,"2D").click();
+}
+
+test("whole-track shoulders include the closing section of an opened lap",async ({page,backend})=>{
+  await openLap(page,backend);
+  const before=await saved(page), n=before.nodes.length;
+  expect(n).toBeGreaterThan(1);
+  expect(before.nodes.every(p=>p.curve.kind==="band")).toBe(true);
+  const width=page.getByLabel("Shoulder width",{exact:true});
+  await width.fill("2.5");
+  await width.press("Enter");
+  await expect(page.getByTestId("studio-shoulder-grip")).toHaveCount(2*n);
+  await expect.poll(async()=>(await saved(page)).nodes.map(p=>p.edges)).toEqual(
+    before.nodes.map(()=>({left:{shoulder:2.5},right:{shoulder:2.5}})));
+  await page.getByTitle("Use the automatic width").click();
+  await expect.poll(async()=>(await saved(page)).nodes).toEqual(before.nodes);
+});
+
+test("Fit view and Reverse keep the full opened lap, boxes and gravel strip in place",async ({page,backend})=>{
+  await openLap(page,backend);
   let plan=await saved(page);
   expect(plan.closed).toBe(true);
   // Even a short measured loop starts with three sections. The two sides of the
