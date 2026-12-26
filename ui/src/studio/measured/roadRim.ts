@@ -36,16 +36,20 @@ const JOIN=1e-8;
 /** At a vertical step both banks have the same station. The preceding face ends
  * at one point and the next one starts at the other, in either storage order. Pure. */
 function order({vertices:v,indices:t}:RoadFacets,along:number) {
-  const sign=new Int8Array(v.length/3);
+  const sign=new Int8Array(v.length/3),next=new Float64Array(sign.length).fill(-1);
+  const forward=(a:number,b:number)=>{
+    next[a]=Math.max(next[a],v[3*b+along]);
+  };
   for (let i=0;i<t.length;i+=3) for (let k=0;k<3;k++) {
     const a=t[i+k],b=t[i+(k+1)%3];
     if (v[3*a+1-along]!==v[3*b+1-along]) continue;
     const d=v[3*b+along]-v[3*a+along];
     if (Math.abs(d)>JOIN) {
       sign[a]+=Math.sign(d); sign[b]-=Math.sign(d);
+      if (d>0) forward(a,b); else forward(b,a);
     }
   }
-  return sign;
+  return {sign,next};
 }
 
 /** Only vertices on a real road boundary are needed by the land. Pure. */
@@ -58,12 +62,30 @@ function sides(part:RoadPiece,data:RoadFacets) {
     if (!across || across===1) out[across ? "right" : "left"].push({at:q+part.from,h,index:i/3});
     else if (!q || q===part.to-part.from) out[q ? "end" : "start"].push({at:across,h,index:i/3});
   }
-  const directions:Int8Array[]=[];
-  for (const [k,edge] of [out.left,out.right,out.start,out.end].entries()) edge.sort((a,b)=>{
-    if (Math.abs(a.at-b.at)>JOIN || a.h===b.h) return a.at-b.at;
-    const sign=directions[k>>1] ??= order(data,k>>1);
-    return sign[a.index]-sign[b.index];
-  });
+  const directions:ReturnType<typeof order>[]=[];
+  for (const [k,edge] of [out.left,out.right,out.start,out.end].entries()) {
+    if (!edge.length) continue;
+    const {sign,next}=directions[k>>1] ??= order(data,k>>1),base=k<2 ? part.from : 0;
+    // UV copies share the same physical edge. Reunite their incident faces
+    // within the tenth-of-a-micrometre tolerance of the triangle cut.
+    edge.sort((a,b)=>a.at-b.at || a.h-b.h);
+    let n=0;
+    for (const p of edge) {
+      const last=edge[n-1];
+      if (last && last.at===p.at && Math.abs(last.h-p.h)<1e-7) {
+        sign[last.index]+=sign[p.index];
+        next[last.index]=Math.max(next[last.index],next[p.index]);
+      } else edge[n++]=p;
+    }
+    edge.length=n;
+    edge.sort((a,b)=>Math.abs(a.at-b.at)>JOIN || a.h===b.h ? a.at-b.at : sign[a.index]-sign[b.index]);
+    // At an overhang the upper lip can project over the lower one. Both
+    // adjoining faces then cross the station order. Keep the actual links.
+    for (let i=1;i<n-2;i++) if (edge[i+1].at>edge[i].at+JOIN &&
+        next[edge[i-1].index]+base===edge[i+1].at && next[edge[i].index]+base===edge[i+2].at) {
+      [edge[i],edge[i+1]]=[edge[i+1],edge[i]];
+    }
+  }
   known.set(part,{data,out});
   return out;
 }

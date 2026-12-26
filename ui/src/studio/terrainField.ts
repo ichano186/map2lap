@@ -19,6 +19,15 @@ export function link(a:GroundPoint,b:GroundPoint,row=0):Edge {
   return {a,b,dx,dz,length2:dx*dx+dz*dz,row};
 }
 
+/** A pit apron replaces the road contact on its side. Pure. */
+function pair(row:Row,pit?:Pit):GroundPoint[] {
+  const {left,right,h,rise,rim}=row;
+  const edge=pit && pitEdge(pit,row),at=pit && pitSide(pit);
+  return [edge && at===0 ? edge : {x:left.x,z:left.y,h:rim?.left ?? h+rise,
+    ...rim && {previous:rim.leftCuts,capCuts:!edge ? rim.across : undefined}},
+  edge && at===1 ? edge : {x:right.x,z:right.y,h:rim?.right ?? h-rise,...rim && {previous:rim.rightCuts}}];
+}
+
 /** One pair per row. Walk both sides with the pavement to the right, and cap open routes.
  * `beside` holds the entered road edges of the stretch that starts at each row, `bridge` and `tunnel` whether that
  * stretch is one, `clear` the free height of its tunnels, and `off` whether it is either and leaves the ground alone. The edges are those of the whole road. Pure. */
@@ -26,18 +35,28 @@ export function roadBoundary(surface:RoadGuide,pit?:Pit) {
   const points:GroundPoint[]=[], guide:Row[]=[], beside:(Edges|undefined)[]=[],bridge:boolean[]=[],tunnel:boolean[]=[],clear:number[]=[];
   for (const {rows,edges,bridge:deck,tunnel:tube,clear:free} of surface.parts) {
     // Two sections share the row at their joint. The stretch from there on belongs to the second.
+    const joint=points.length-2,over=bridge.at(-1) || tunnel.at(-1);
+    const transition=joint>=0 && rows[0].rim && guide.at(-1)?.rim && !!over!==!!(deck || tube);
     if (guide.length) { beside[guide.length-1]=edges; bridge[guide.length-1]=deck; tunnel[guide.length-1]=tube; clear[guide.length-1]=free; }
     for (let j=points.length ? 1 : 0;j<rows.length;j++) {
-      const {left,right,h,rise,rim}=rows[j];
       guide.push(rows[j]);
       beside.push(edges);
       bridge.push(deck);
       tunnel.push(tube);
       clear.push(free);
-      const edge=pit && pitEdge(pit,rows[j]),at=pit && pitSide(pit);
-      points.push(edge && at===0 ? edge : {x:left.x,z:left.y,h:rim?.left ?? h+rise,
-        ...rim && {previous:rim.leftCuts,capCuts:!edge ? rim.across : undefined}},
-      edge && at===1 ? edge : {x:right.x,z:right.y,h:rim?.right ?? h-rise,...rim && {previous:rim.rightCuts}});
+      const ends=pair(rows[j],pit);
+      points.push(ends[0],ends[1]);
+    }
+    // At an abutment two surfaces can meet in plan at different heights. The
+    // transverse cap is the deck. Each side still ends at its own last contact.
+    if (transition && rows.length>1) for (const [k,p] of pair(rows[0],pit).entries()) {
+      const i=joint+k,q=points[i];
+      if (over) {
+        const next=points[i+2];
+        if (p.h!==q.h) points[i+2]={...next,previous:[p,...next.previous ?? []]};
+      } else {
+        points[i]={...p,previous:p.h!==q.h ? [...q.previous ?? [],{x:q.x,z:q.z,h:q.h}] : q.previous};
+      }
     }
   }
   return {points,guide,beside:beside.some(Boolean) ? beside : undefined,

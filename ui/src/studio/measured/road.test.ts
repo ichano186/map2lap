@@ -69,6 +69,23 @@ test("the incoming and outgoing sides of an upright step follow the faces, regar
   }
 });
 
+for (const seam of [false,true]) test("the ends of a slight overhang follow the faces"+(seam ? " across a texture seam" : ""),()=>{
+  const data={
+    vertices:Float64Array.of(0,0,0, 0,1,0, .4,0,2, .40001,0,-.5, .4,1,0, 2,0,1, 2,1,0),
+    indices:Uint32Array.of(0,1,3, 3,1,4, 3,4,2, 2,4,5, 5,4,6),grip:new Uint8Array(5)
+  };
+  if (seam) {
+    // Each face of the nearly upright wall has its own UV copy of both corners.
+    data.vertices=Float64Array.of(...data.vertices,.4,0,2+1e-10,.40001,0,-.5+1e-10);
+    data.indices.set([8,4,7],6);
+  }
+  const plan=drawing(),drawn=patch(plan,0,{curve:{...band(plan),surface:[packRoad(0,2,data)]}});
+  const rim=built(drawn).guide.parts[0].rows[1].rim!;
+  expect(rim.leftCuts![0].h).toBeCloseTo(121.50005,8);
+  expect(rim.leftCuts![1].h).toBeCloseTo(124,8);
+  expect(rim.left).toBeCloseTo(126.625,8);
+});
+
 test("point banking and Section width and banking tilt the measured profile around its centre",()=>{
   const plan=drawing(),tilt=6,slope=Math.tan(tilt*Math.PI/180);
   const point=built(patchPoint(plan,0,{bank:tilt}));
