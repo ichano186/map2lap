@@ -20,6 +20,7 @@ import type {HeightMap} from "../../studio/measured/map";
 import type {Resources} from "../../studio/files/resources";
 import type {FastDesign} from "../../studio/fastDesign";
 import {pictureClock,studioPace} from "./studioPace";
+import {studioUploads} from "./studioUploads";
 import {studioTerrain} from "./studioTerrain";
 import {bindSurface,courseFaces,courseGuide} from "./studioSurface";
 import type {GroundHit} from "./navigation";
@@ -330,7 +331,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     // The picture of the heights has lines of its own.
     if (land) land.lines.visible=!!finish && !current?.extrema;
   }
-  const guide = new THREE.Mesh(new THREE.BufferGeometry(),asphalt);
+  const guide = new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshBasicMaterial({side:THREE.DoubleSide,map:texture,color:0x65727a}));
+  guide.visible=false;
   const shade = new THREE.Mesh(guide.geometry,new THREE.MeshBasicMaterial({
     side:THREE.DoubleSide,color:0x061812,transparent:true,opacity:.27,depthWrite:false,
   }));
@@ -346,7 +348,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   const marker = new THREE.Mesh(new THREE.SphereGeometry(1,20,12),new THREE.MeshBasicMaterial({color:0xffb03e}));
   marker.visible=false;
   const layout=new THREE.Group();
-  layout.add(ground,bands,bore,course,seams,gap,edges,shade,marker,net);
+  layout.add(ground,bands,bore,guide,course,seams,gap,edges,shade,marker,net);
   let dark=false,lights=lighting();
   const nightSky=new THREE.Color(0x080f20);
   scene.add(...lights,layout);
@@ -371,7 +373,10 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   // frame after those changes, especially when a long stage contains millions of triangles.
   let pending:number|undefined,animation:number|undefined;
   const render=()=>{ pending??=requestAnimationFrame(draw); };
-  const pace=studioPace(), clock=pictureClock(renderer.getContext() as WebGL2RenderingContext,ms=>{ if (pace.took(ms)) render(); });
+  const uploads=studioUploads(renderer),pace=studioPace(uploads.atlas);
+  const clock=pictureClock(renderer.getContext() as WebGL2RenderingContext,(ms,busy)=>{ if (pace.took(ms,busy)) render(); });
+  const restored=()=>{ uploads.reset(); render(); };
+  canvas.addEventListener("webglcontextrestored",restored);
   const terrained=()=>land?.group.visible ? land : null;
   const downward=new THREE.Raycaster();
   const level=new THREE.Plane(new THREE.Vector3(0,1,0)), hit=new THREE.Vector3();
@@ -412,9 +417,11 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   function draw() {
     pending=undefined;
     if (animation!==undefined) { window.clearTimeout(animation); animation=undefined; }
-    if (land?.reveal(performance.now()) || way && !plan) render();
+    if (land?.reveal(performance.now(),uploads.available(land.top.geometry)) || way && !plan) render();
     scene.background=plan ? null : terrained()?.sky ?? (dark ? nightSky : null);
     scene.backgroundIntensity=dark ? .13 : 1;
+    const hold=canvas.dataset.reveal ? undefined : terrained()?.top;
+    uploads.begin(scene.background);
     if (plan) {
       // Match the SVG's pan and pixel scale exactly. The SVG keeps all point and curve hit tests.
       const {x,y,zoom}=plan;
@@ -427,7 +434,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       overhead.updateProjectionMatrix();
       if (!land?.shown) return;
       land.follow(overhead);
-      renderer.render(scene,overhead);
+      if (uploads.draw(scene,overhead,()=>renderer.render(scene,overhead),{hold})) render();
       return;
     }
     pilot.glide(performance.now());
@@ -438,9 +445,11 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     camera.updateProjectionMatrix();
     // Cap idle animation at 24 fps. Camera input and layout edits still request their own frames.
     if (land?.shown && land.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
-    clock.start();
-    renderer.render(scene,camera);
-    clock.stop();
+    if (uploads.draw(scene,camera,()=>{
+      clock.start();
+      renderer.render(scene,camera);
+      clock.stop(uploads.loading || !!canvas.dataset.reveal);
+    },{hold,course:{road:course,guide}})) render();
     const matrix=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     // While the land is shaped the ring draws the marks anew by itself. Twice per frame would take time from the land.
     const still=shaping && seen.equals(matrix);
@@ -818,6 +827,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       edges.geometry.dispose();
       edges.material.dispose();
       guide.geometry.dispose();
+      guide.material.dispose();
       gap.geometry.dispose();
       gap.material.dispose();
       bands.geometry.dispose();
@@ -835,6 +845,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       shade.material.dispose();
       marker.geometry.dispose();
       marker.material.dispose();
+      canvas.removeEventListener("webglcontextrestored",restored);
+      uploads.reset();
       clock.dispose();
       renderer.dispose();
     },

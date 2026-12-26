@@ -576,7 +576,11 @@ The Terrain switch brings the landscape back. The plan projects the same landsca
   worked on from the moment it arrives. **Keep terrain** and **Generate terrain** change over the same way, and so does another design: the old land opens from the road
   onto a net of its own shape. Reopening unchanged land replays the net with its saved heights. After a visible edit the worker
   can sample just the net on the finished landscape.
-  Other edits replace the land at once, and so does everything for people who want reduced motion.
+  For other edits and for reduced motion the last picture stays visible until the replacement ground can draw.
+- `studioUploads.ts` batches new materials, scans and model atlases for the visible camera. `studioBuffers.ts`
+  uploads large vertex and index arrays in pieces, preserving the original triangle order, material groups and
+  CPU arrays for picking. The road guide stays visible while new pavement arrives. The net waits for the whole
+  surface before opening. Later brush updates send only the changed ranges, including changes made during upload.
 - **Road** in the Design tab sets `plan.paving` (`roadLook.ts`): one of ten surfaces, a tint, and the lines. Without a choice a design paves the road with
   its own picture, which has the lines in it and is stretched over the whole width. The author's surfaces come from `surface_kit` in
   `tools/studio_scenery.py` without lines and lie in metres from the middle of the road (`RoadTile.across`; `uv1` in the preview). `lineStrips` lays the lines

@@ -129,14 +129,14 @@ export function studioReveal(canvas:HTMLCanvasElement,surface:RoadGuide,settings
       covered=-1;
     },
     /** One frame. False once the land covers the net. */
-    step(now:number) {
+    step(now:number,ready=true) {
       // Handing the models to the graphics card can hold up a frame. The waves wait for it instead of jumping ahead.
       const s=Math.min(.05,last===undefined ? 0 : (now-last)/1000);
       last=now;
       clock+=s;
       spread+=s/(leaving ? LEAVE_S : SPREAD_S);
       if (shaped && spread>LEAD) rise+=s/RISE_S;
-      if (there && rise>LEAD) cover+=s/COVER_S;
+      if (there && ready && rise>LEAD) cover+=s/COVER_S;
       covered=cover ? 1.02*reach*smooth(cover) : -1;
       uniforms.spread.value=reach*out(spread);
       uniforms.risen.value=1.4*reach*out(rise);

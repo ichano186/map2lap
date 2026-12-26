@@ -47,3 +47,15 @@ export function refinedGroups(before:THREE.BufferGeometry,after:THREE.BufferGeom
     range(after,start+3*i,3,after.groups[lo].materialIndex ?? 0);
   }
 }
+
+/** Four-photo blends and single-photo planets carry layers. Plain ground and photographs
+ * do not need a zero-filled vec4 per vertex on both the CPU and the GPU. */
+export function groundLayers(material:THREE.ShaderMaterial,weights?:Float32Array,tint?:Uint8Array) {
+  const values=weights ?? tint;
+  if (!!values!==!!material.defines.WEIGHTS) {
+    if (values) material.defines.WEIGHTS=1;
+    else delete material.defines.WEIGHTS;
+    material.needsUpdate=true;
+  }
+  return values && new THREE.BufferAttribute(values,4,!!tint);
+}

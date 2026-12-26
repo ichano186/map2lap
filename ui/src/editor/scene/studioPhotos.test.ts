@@ -1,7 +1,7 @@
 import {expect,test} from "bun:test";
 import * as THREE from "three";
 import {cutter} from "../../studio/sculpt/finer";
-import {photoMaterials,refinedGroups} from "./studioPhotos";
+import {groundLayers,photoMaterials,refinedGroups} from "./studioPhotos";
 import {pavedLand} from "../../studio/ground/paving";
 
 test("one asphalt draw covers every road face, including steep ones, while the other cliffs and the bed stay in order",()=>{
@@ -57,4 +57,16 @@ test("live brush subdivision carries every triangle's original picture, even on 
     count+=n;
   }
   expect(count).toBe(fine.triangles.length);
+});
+
+test("a solid ground or a photo does not allocate four placeholder floats per point",()=>{
+  const material=new THREE.ShaderMaterial();
+  expect(groundLayers(material)).toBeUndefined();
+  const weights=Float32Array.of(.25,.25,.5,0);
+  expect(groundLayers(material,weights)?.array).toBe(weights);
+  expect(material.defines.WEIGHTS).toBe(1);
+  const tint=Uint8Array.of(12,13,14,255);
+  expect(groundLayers(material,undefined,tint)?.normalized).toBe(true);
+  expect(groundLayers(material)).toBeUndefined();
+  expect(material.defines.WEIGHTS).toBeUndefined();
 });

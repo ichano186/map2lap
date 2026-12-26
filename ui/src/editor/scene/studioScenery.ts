@@ -189,7 +189,9 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
       if (batch.hidden) continue;
       let changed=false;
       for (let i=0;i<batch.cells.length;i++) {
-        const size=batch.pixels[i],level=!size ? 0 : batch.cacheable && size<small ? 2 : 1;
+        const size=batch.pixels[i];
+        let level=!size ? 0 : batch.cacheable && size<small ? 2 : 1;
+        if (level===2 && !atlases.has(batch.key) && pace.ready && !pace.ready(batch.near.material)) level=0;
         if (level===2 && !batch.cached) {
           if (!atlases.has(batch.key)) atlases.set(batch.key,studioAtlas(renderer!,batch.near,dark));
           batch.cached=instances(batch.key,batch.matrices.length/16,atlases.get(batch.key));

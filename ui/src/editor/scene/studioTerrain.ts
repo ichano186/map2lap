@@ -8,7 +8,7 @@ import {EDGE_LAYERS,type DesignLayer,type FastDesign} from "../../studio/fastDes
 import type {TerrainOptions} from "../../studio/landscape";
 import type {HeightMap} from "../../studio/measured/map";
 import type {Resources} from "../../studio/files/resources";
-import {photoMaterials,refinedGroups} from "./studioPhotos";
+import {groundLayers,photoMaterials,refinedGroups} from "./studioPhotos";
 import {studioPaving,PAVING_SHADER} from "./studioPaving";
 import {studioDetail} from "./studioDetail";
 import {uploadBrush} from "./studioSculpt";
@@ -81,7 +81,11 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
         p=position;
         n=normal;
         vergeDistance=vec2(max(0.,verge),min(0.,verge));
-        layers=weights;
+        #ifdef WEIGHTS
+          layers=weights;
+        #else
+          layers=vec4(0.);
+        #endif
         // Use the road material's operation order on shared edge vertices.
         gl_Position=projectionMatrix*(modelViewMatrix*vec4(position,1.));
         // The underside needs a few extra depth units when the entire track spans kilometres.
@@ -526,13 +530,13 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const geometry=new THREE.BufferGeometry();
     geometry.setAttribute("position",new THREE.BufferAttribute(data.positions,3));
     geometry.setAttribute("verge",new THREE.BufferAttribute(data.distances,1));
-    // Four photos need blend weights. Single-photo planets use the same attribute for display RGB.
-    const surface=data.weights ?? data.tint ?? new Float32Array(data.distances.length*4);
-    geometry.setAttribute("weights",new THREE.BufferAttribute(surface,4,!!data.tint));
+    const layers=groundLayers(baseMaterial,data.weights,data.tint);
+    if (layers) geometry.setAttribute("weights",layers);
     geometry.setIndex(new THREE.BufferAttribute(data.triangles,1));
     if (data.normal) geometry.setAttribute("normal",new THREE.BufferAttribute(data.normal,3));
     else geometry.computeVertexNormals();
     geometry.computeBoundingBox();
+    geometry.boundingSphere=geometry.boundingBox!.getBoundingSphere(new THREE.Sphere());
     const {min,max}=geometry.boundingBox!;
     const uniforms=baseMaterial.uniforms;
     const {base}=data.skin ?? {},tiles=base ? [base] : data.skin?.layers ?? [];
@@ -685,9 +689,9 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     /** The net while it stands in for the land, to fit the camera to. */
     get net() { return veil.visible && reveal?.waits ? reveal.geometry : undefined; },
     /** One frame of the land coming into sight. False once it is all there. */
-    reveal(now:number) {
+    reveal(now:number,ready=true) {
       if (!veil.visible || !reveal?.mesh.visible) return false;
-      const {front,back,edge,ink}=baseMaterial.uniforms, on=reveal.step(now), {shown,bare}=reveal;
+      const {front,back,edge,ink}=baseMaterial.uniforms, on=reveal.step(now,ready), {shown,bare}=reveal;
       front.value=on ? shown.to : Infinity;
       back.value=on ? shown.from : 0;
       edge.value=reveal.edge;
