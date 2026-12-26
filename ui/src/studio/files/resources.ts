@@ -1,10 +1,10 @@
 /** A blueprint references immutable packs of models or pictures by the digest of their bytes. */
-export interface Resources {scenery?:string; ground?:string}
+export interface Resources {scenery?:string; ground?:string; road?:string}
 const idOf=(value:unknown):value is string=>typeof value==="string" && /^[a-f0-9]{64}$/.test(value);
 export function validResources(value:unknown):value is Resources {
   if (!value || typeof value!=="object" || Array.isArray(value)) return false;
   const entries=Object.entries(value);
-  return entries.length>0 && entries.every(([name,id])=>(name==="scenery" || name==="ground") && idOf(id));
+  return entries.length>0 && entries.every(([name,id])=>(name==="scenery" || name==="ground" || name==="road") && idOf(id));
 }
 
 // Blob workers have no base URL for a relative fetch.

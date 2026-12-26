@@ -3,13 +3,13 @@ import {blank} from "../layout";
 import {decode,edit,encode,history,validate} from "../project";
 
 test("the blueprint remembers its own immutable resources across edits and rejects paths",()=>{
-  const resources={scenery:"a".repeat(64),ground:"1".repeat(64)};
+  const resources={scenery:"a".repeat(64),ground:"1".repeat(64),road:"b".repeat(64)};
   const plan=decode(encode({...blank(),resources}));
   expect(plan.resources).toEqual(resources);
   const next=edit(history(plan),{commit:{...plan,resources:{scenery:"b".repeat(64)}}});
   expect(edit(next,"undo").saved.resources).toEqual(resources);
   for (const bad of [null,[],{},"a".repeat(64),{scenery:"../x"},{ground:null},{scenery:"A".repeat(64)},
-      {ground:"2".repeat(64)+"\n"},{ground:"2".repeat(65)},{folder:"a".repeat(64)},{ground:["3".repeat(64)]}])
+      {ground:"2".repeat(64)+"\n"},{ground:"2".repeat(65)},{folder:"a".repeat(64)},{ground:["3".repeat(64)]},{road:"road.bin"}])
     expect(()=>validate({...blank(),resources:bad})).toThrow();
 });
 

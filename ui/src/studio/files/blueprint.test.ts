@@ -77,6 +77,17 @@ test("each resource occurs once and a missing pack prevents exporting an incompl
   await expect(blueprintFile(plan)).rejects.toThrow();
 });
 
+test("the road pack travels with its ground pictures and is restored under its own digest",async ()=>{
+  const {packs,reads,writes}=library();
+  const material=packResource({name:"Street"},[new Blob(["lines"])]),road=await key(material);
+  packs.set(road,material);
+  const measured={...plan,resources:{...resources,road}}, file=await blueprintFile(measured);
+  packs.clear();
+  expect(await openBlueprint(file)).toEqual(measured);
+  expect(reads.sort()).toEqual(Object.values(measured.resources).sort());
+  expect(writes.sort()).toEqual(reads);
+});
+
 test("the server must accept the requested hash, even for an intact ZIP with valid CRCs",async ()=>{
   const {packs,writes}=library();
   packs.set(resources.scenery,packResource({name:"Other"},[new Blob(["model"])]));
