@@ -1,0 +1,48 @@
+import type {RoadFacets} from "./road";
+
+/** Split only faces crossed by a new elevation mark. Retain the original height
+ * above the banked plane on both sides. A long source face can span many guide rows. Pure. */
+export function atMarks(facets:RoadFacets,marks:number[]):RoadFacets {
+  if (!marks.length) return facets;
+  const {indices:t,grip:g}=facets,v=Array.from(facets.vertices),indices:number[]=[],grip:number[]=[];
+  const known=new Map<string,number>();
+  const vertex=(a:number,b:number,q:number)=>{
+    if (b<a) [a,b]=[b,a];
+    const key=a+","+b+","+q,old=known.get(key);
+    if (old!==undefined) return old;
+    const k=3*a,j=3*b,u=(q-v[k])/(v[j]-v[k]),id=v.length/3;
+    v.push(q,v[k+1]+u*(v[j+1]-v[k+1]),v[k+2]+u*(v[j+2]-v[k+2]));
+    known.set(key,id);
+    return id;
+  };
+  function emit(polygon:number[],contact:number) {
+    for (let j=2;j<polygon.length;j++) {
+      indices.push(polygon[0],polygon[j-1],polygon[j]);
+      grip.push(contact);
+    }
+  }
+  for (let i=0;i<t.length;i+=3) {
+    let tail=[t[i],t[i+1],t[i+2]];
+    const a=v[3*t[i]],b=v[3*t[i+1]],c=v[3*t[i+2]],min=Math.min(a,b,c),max=Math.max(a,b,c);
+    for (const q of marks) {
+      if (q<=min) continue;
+      if (q>=max) break;
+      const before:number[]=[],after:number[]=[];
+      let prev=tail.at(-1)!;
+      for (const k of tail) {
+        const from=v[prev*3]-q,to=v[k*3]-q;
+        if (from*to<0) {
+          const hit=vertex(prev,k,q);
+          before.push(hit); after.push(hit);
+        }
+        if (to<=0) before.push(k);
+        if (to>=0) after.push(k);
+        prev=k;
+      }
+      emit(before,g[i/3]);
+      tail=after;
+    }
+    emit(tail,g[i/3]);
+  }
+  return {vertices:Float64Array.from(v),indices:Uint32Array.from(indices),grip:Uint8Array.from(grip)};
+}

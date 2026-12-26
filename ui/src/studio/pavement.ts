@@ -3,6 +3,7 @@ import {crossSection, isLap, mostLanes, splitAt} from "./layout";
 import {profile} from "./profile";
 import type {Ribbon, Row} from "./road";
 import {FINE_PITCH} from "./insideEdges";
+import {roadFaces} from "./measured/roadMesh";
 
 // Keep these in step with track/songdeck.py. Sixteen strips shorten a diagonal
 // across a changing bank to 62.5 cm on a ten-metre-wide road.
@@ -29,11 +30,17 @@ function steps(a:Row,b:Row) {
 export function pavement(surface:Ribbon,extraBudget=Infinity,coarse?:(a:Row,b:Row)=>boolean) {
   const {plan,road,parts}=surface, elevation=profile(plan,road);
   let extra=0;
-  const counts=parts.map(({rows})=>rows.map((row,j)=>{
-    const n=j && !coarse?.(rows[j-1],row) ? steps(rows[j-1],row) : 1;
-    extra+=n-1;
-    return n;
-  }));
+  const counts=parts.map(({rows},i)=>{
+    const section=road.sections[i],line="line" in section && section.line,measured=line && line.surface;
+    // A fully measured road already has every driving triangle. Its guide needs only the authored rows.
+    const complete=measured && measured.at(-1)!.to===line.rows.length-1 &&
+      measured.every((p,i)=>p.from===(i ? measured[i-1].to : 0));
+    return rows.map((row,j)=>{
+      const n=j && !complete && !coarse?.(rows[j-1],row) ? steps(rows[j-1],row) : 1;
+      extra+=n-1;
+      return n;
+    });
+  });
   const scale=extra>extraBudget ? extraBudget/extra : 1;
   let size=0;
   const ends=counts.map(spans=>{
@@ -164,5 +171,7 @@ export function roadMesh(surface:Ribbon,extraBudget=Infinity,repeat=PAINT_REPEAT
       }
     }
   }
-  return {position,normal:courseNormals(position,ends,isLap(surface.plan)),uv,indices,stations,ends,split};
+  const guide={position,uv,indices,stations,ends,split};
+  const facets=roadFaces(surface,guide,STRIPS,repeat,across,span);
+  return {...guide,normal:courseNormals(position,ends,isLap(surface.plan)),...facets && {facets}};
 }

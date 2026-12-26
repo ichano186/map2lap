@@ -2,8 +2,11 @@ import {expect, test} from "bun:test";
 import {type Band, bandLine, trimApproach, wholeApproach} from "../band";
 import {cut,merge} from "../cut";
 import {resetHeights} from "../grades";
-import {add,blank,type Layout,movePoint,patch,reverse,setRoadWidth,trace} from "../layout";
+import {add,blank,type Layout,movePoint,patch,patchPoint,patchSection,reverse,setRoadWidth,trace} from "../layout";
+import {roadMesh} from "../pavement";
+import {profile,setLevel} from "../profile";
 import {decode,edit,encode,history} from "../project";
+import {ribbon} from "../road";
 import {packRoad,readRoad} from "./road";
 
 const shape=()=>({
@@ -16,6 +19,52 @@ function drawing() {
 }
 const band=(plan:Layout,i=0)=>plan.nodes[i].curve as Band;
 const piece=(plan:Layout,i=0)=>band(plan,i).surface![0];
+
+function built(plan:Layout) {
+  const path=trace(plan),guide=ribbon(plan,path,profile(plan,path));
+  const {facets}=roadMesh(guide);
+  const height=(x:number,z:number)=>{
+    const p=facets!.position;
+    for (let k=0;k<p.length;k+=3) if (Math.abs(p[k]-x)<1e-5 && Math.abs(p[k+2]-z)<1e-5) return p[k+1];
+    throw new Error("Missing measured vertex");
+  };
+  return {height,guide,facets:facets!};
+}
+
+test("the road and the neighbouring ground share the measured edge even on a steep one-sided drop",()=>{
+  const {height,guide,facets}=built(drawing());
+  expect(facets.indices).toEqual(shape().indices);
+  expect(facets.grip).toEqual(shape().grip);
+  expect(height(0,4)).toBeCloseTo(120-2.523491987654,4);
+  expect(height(10,-4)).toBe(130);
+  const rows=guide.parts[0].rows;
+  expect(rows[0].rim!.right).toBeCloseTo(120-2.523491987654,10);
+  expect(rows[1].rim!.right).toBeCloseTo(125-(2.523491987654+1.75)/2,10);
+});
+
+test("point banking and Section width and banking tilt the measured profile around its centre",()=>{
+  const plan=drawing(),tilt=6,slope=Math.tan(tilt*Math.PI/180);
+  const point=built(patchPoint(plan,0,{bank:tilt}));
+  expect(point.height(0,-4)).toBeCloseTo(120+4*slope,4);
+  expect(point.height(0,4)).toBeCloseTo(120-4*slope-2.523491987654,4);
+  expect(point.height(10,4)).toBeCloseTo(130-1.75,4);
+  const whole=patchSection(plan,0,{bank:tilt,width:12});
+  const state=edit(history(plan),{commit:whole});
+  const {height}=built(decode(encode(state.saved)));
+  expect(height(0,6)).toBeCloseTo(120-6*slope-2.523491987654,4);
+  expect(height(10,6)).toBeCloseTo(130-6*slope-1.75,4);
+  expect(built(edit(state,"undo").saved).height(10,4)).toBeCloseTo(130-1.75,4);
+});
+
+test("an elevation mark lifts the original profile even in the middle of one long triangle",()=>{
+  const plan=drawing(),raised=setLevel(plan,0,.25,150);
+  const {height,guide}=built(decode(encode(raised)));
+  const dh=2.523491987654*.75+1.75*.25;
+  expect(height(2.5,4)).toBeCloseTo(150-dh,4);
+  expect(height(2.5,-4)).toBeCloseTo(150,4);
+  expect(guide.parts[0].rows.find(r=>r.s===2.5)!.rim!.right).toBeCloseTo(150-dh,10);
+  expect(piece(raised)).toBe(piece(plan));
+});
 
 test("the blueprint preserves individual driving facets and their grip in the band's own coordinates",()=>{
   const plan=decode(encode(drawing())),road=trace(plan).sections[0];
