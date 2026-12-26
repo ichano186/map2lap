@@ -438,6 +438,14 @@ scale on screen lives in `heightMap.ts`. Survey storage lives in `measured/map.t
   Physical surfaces come from the collision meshes, including stitched pieces with ground materials.
   `import/horizon.ts` keeps up to 2 km of coarser ground from the boundary of the detailed tiles and fits
   the new side of the join to the detailed edge. Its outer boundary can cut through a coarse triangle.
+- `import/footprint.ts` separates the carriageway from the underlying ground before saving the tiles.
+  The generator uses the centre of a cell and a metre of margin for tyre contact, and 20 cm for the picture.
+  The separate Studio road carries its own asphalt. Beneath it the ground takes grass or gravel from the adjacent
+  verge. Crossing streets keep their own surface, including those under a bridge. A mapped tunnel may use a
+  separate deck or lie directly on the ground. Only a separate deck leaves the intervening ground untouched.
+- The grip byte travels with the triangle through clipping, cliff refinement and paint. Both halves of a split
+  face inherit its value. `export/grip.ts` groups the indices into `1GRASS_studio`, `1GRAVEL_ground_studio`
+  and `1ROAD_ground_studio`. Only numbered `1ROAD_studio` meshes define the width of the AI line.
 - The 256 MiB Blueprint limit includes the survey. `project.ts` validates the height map once per immutable
   object. Photos and model files are separate resources.
 

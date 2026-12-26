@@ -111,10 +111,12 @@ export interface RoadSegment {a:Vec; b:Vec; half:number; main:boolean; level:Str
  * A four-metre piece can distinguish two arms meeting in a single lane. Pure. */
 export function roadSegments(roads:readonly MappedRoad[],route:string|Vec[]):RoadSegment[] {
   const path=typeof route==="string" ? routeOf(route) : route, project=projectRoute(path);
+  const across=projectRoute(path,WIDTH[1]/2);
   const ends=path.length && distance(path[0],path.at(-1)!)>0 ? [path[0],path.at(-1)!] : [];
   const out:RoadSegment[]=[];
   for (const road of roads) {
     const {id,line,levels}=road, at=distances(line), whole=at.at(-1)!;
+    let anchor=-1;
     for (let k=1;k<line.length;k++) {
       const p=line[k-1], q=line[k], length=at[k]-at[k-1];
       if (!length) continue;
@@ -132,9 +134,20 @@ export function roadSegments(roads:readonly MappedRoad[],route:string|Vec[]):Roa
         for (let j=0;j<n;j++) {
           const a=mix(p,q,(start+run*j/n)/length), b=mix(p,q,(start+run*(j+1)/n)/length);
           const {x,y}=mix(a,b,.5), hit=project(x,y), share=(at[k-1]+start+run*(j+.5)/n)/whole;
-          const main=!!hit && !hit.outside && Math.abs(dx*hit.dx+dy*hit.dy)>ALONG;
+          const half=widthAt(road,x,y)/2;
+          const near=hit ?? (half>NEAR ? across(x,y) : undefined);
+          const along=near && !near.outside && Math.abs(dx*near.dx+dy*near.dy)>ALONG;
+          const main=!!hit && !!along;
+          // A lane change can leave the centre-line tolerance while remaining on the
+          // same carriageway. Require alignment and an identified portion at both ends.
+          // This keeps a separate parallel road independent.
+          if (!along || !near || near.off>Math.max(half,NEAR)) anchor=-1;
+          if (main) {
+            if (anchor>=0) for (let n=anchor+1;n<out.length;n++) out[n].main=true;
+            anchor=out.length;
+          }
           const level=levels.find(([l,r])=>l<=share && share<=r)?.[2];
-          out.push({id,a,b,main,half:widthAt(road,x,y)/2,level:level==="bridge" || level==="tunnel" ? level : undefined});
+          out.push({id,a,b,main,half,level:level==="bridge" || level==="tunnel" ? level : undefined});
         }
       }
     }

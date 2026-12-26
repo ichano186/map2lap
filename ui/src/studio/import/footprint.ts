@@ -1,0 +1,100 @@
+import {gripShift,type Grip,type HeightTile} from "../measured/map";
+import type {Vec} from "../curves";
+import {projectRoute,type RoadSegment} from "./roads";
+
+// Match engine/surface.py. Collision uses the centre of a terrain cell with
+// a metre of wheel margin. The picture only extends 20 cm under the edge decal.
+const WHEEL=1, PHOTO=.2;
+const key=(x:number,z:number,size:number)=>Math.floor(x/size)*2**21+Math.floor(z/size);
+
+/** Project a point on the carriageway that becomes a Studio road. A side street
+ * keeps its part of a junction. The ground beneath a deck is independent. Pure. */
+export function roadFootprint(roads:readonly RoadSegment[],decks?:Vec[][]) {
+  // The mapped pieces are short. A lane and its neighbours fit in a 16 m cell.
+  const size=16, grid=new Map<number,RoadSegment[]>();
+  const plates=decks?.map(line=>projectRoute(line));
+  for (const road of roads) {
+    const {a,b,half}=road, reach=half+WHEEL;
+    // A mapped tunnel may use a cut directly in the ground. Only a separate
+    // deck carries the main road independently of the land at that spot.
+    if (road.level && (!road.main || !plates || plates.some(project=>{
+      const hit=project((a.x+b.x)/2,(a.y+b.y)/2);
+      return hit && !hit.outside;
+    }))) continue;
+    for (let i=Math.floor((Math.min(a.x,b.x)-reach)/size);i<=Math.floor((Math.max(a.x,b.x)+reach)/size);i++)
+      for (let j=Math.floor((Math.min(a.y,b.y)-reach)/size);j<=Math.floor((Math.max(a.y,b.y)+reach)/size);j++) {
+        const k=key(i*size,j*size,size), list=grid.get(k);
+        if (list) list.push(road); else grid.set(k,[road]);
+      }
+  }
+  function at(x:number,z:number,margin:number) {
+    const list=grid.get(key(x,z,size));
+    if (!list) return;
+    let best=Infinity,hit;
+    for (const {a,b,main,half} of list) {
+      const dx=b.x-a.x,dz=b.y-a.y,len=dx*dx+dz*dz;
+      if (!len) continue;
+      const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.y)*dz)/len));
+      const u=a.x+t*dx,v=a.y+t*dz,d=(x-u)**2+(z-v)**2;
+      if (d>(half+margin)**2) continue;
+      if (!main) return;
+      if (d>=best) continue;
+      best=d;
+      const toward=(x-u)*dz-(z-v)*dx>=0 ? 1 : -1;
+      hit={x:u,z:v,nx:toward*dz/Math.sqrt(len),nz:-toward*dx/Math.sqrt(len),half};
+    }
+    return hit;
+  }
+  return {picture:(x:number,z:number)=>at(x,z,PHOTO), wheel:(x:number,z:number)=>at(x,z,WHEEL)};
+}
+export type Footprint=ReturnType<typeof roadFootprint>;
+
+/** Strip the independent road from the initial land once. Both halves of a cell
+ * use the generator's sample location. Only asphalt changes, never an elevation. */
+export function underRoad(tiles:HeightTile[],mask:Footprint) {
+  const squares=new Map<number,HeightTile>();
+  // Match the footprint of an original detailed tile, including the tile across the road.
+  const metres=256;
+  for (const tile of tiles) if (tile.across) squares.set(key(tile.x,tile.z,metres),tile);
+  function sample(x:number,z:number):Grip|undefined {
+    const tile=squares.get(key(x,z,metres));
+    if (!tile) return;
+    const dx=(x-tile.x)/tile.step,dz=(z-tile.z)/tile.step,i=Math.floor(dx),j=Math.floor(dz);
+    const m=tile.faces[i+j*tile.across];
+    const flag=m&3 ? (dx-i+dz-j<=1 ? 1 : 2) : (dx-i>=dz-j ? 4 : 8);
+    if (m&flag) return ((m>>gripShift(flag))&3) as Grip;
+  }
+  function replacement(x:number,z:number):Grip {
+    const own=mask.wheel(x,z);
+    if (!own) return 1;
+    // Sample the nearest bank first, up to three two-metre cells away.
+    // A broad paved square beyond that is no evidence for a particular verge.
+    for (const side of [1,-1]) for (let n=.5;n<=6;n++) {
+      const reach=side*(own.half+WHEEL+n);
+      const g=sample(own.x+own.nx*reach,own.z+own.nz*reach);
+      if (g!==undefined && g!==1) return g;
+    }
+    return 0;
+  }
+  const changes:{bytes:Uint8Array; result:Uint8Array}[]=[];
+  for (const {x,z,across,step,faces,edges:p,triangles:t,edgeGrip} of tiles) {
+    let result:Uint8Array|undefined;
+    for (let i=0;i<faces.length;i++) {
+      const cell=faces[i];
+      if (!(cell&0x50)) continue;
+      const g=replacement(x+(i%across+.5)*step,z+(Math.floor(i/across)+.5)*step);
+      if (g===1) continue;
+      let value=cell;
+      if (cell&16) value=value&~16|g<<4;
+      if (cell&64) value=value&~64|g<<6;
+      (result ??= faces.slice())[i]=value;
+    }
+    if (result) changes.push({bytes:faces,result});
+    if (edgeGrip) for (let i=0;i<edgeGrip.length;i++) if (edgeGrip[i]===1) {
+      const a=3*t[3*i],b=3*t[3*i+1],c=3*t[3*i+2];
+      edgeGrip[i]=replacement((p[a]+p[b]+p[c])/3,(p[a+2]+p[b+2]+p[c+2])/3);
+    }
+  }
+  // Samples always see the unmodified neighbours, even across a tile border.
+  for (const {bytes,result} of changes) bytes.set(result);
+}
