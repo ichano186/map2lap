@@ -35,10 +35,11 @@ import {attachRoad,sideStreets} from "./measured/roadPictures";
 import type {Resources} from "./files/resources";
 import type {Pickable,Shape} from "../editor/scene/studioPicker";
 import type {Objects} from "./objects/objects";
-import {objectPlacer,standings} from "./objects/place";
+import {objectPlacer,standingSurvey} from "./objects/place";
 import {strew,type Standing,type StrewJob} from "./objects/strew";
 
 const library=workerKit<Kit>();
+const standings=standingSurvey();
 
 export interface NetJob {grid:NetGrid; turn:number}
 export interface CancelTerrain {cancelTerrain:number}
@@ -280,6 +281,10 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
   if (planted?.items!==items) {
     const all=sitesOf(items);
     planted={view:fittedKit(kit,items),turn:(planted?.turn ?? 0)+1,items,all,seen:standings(items,all,sites!,mesh,bank),shown:[],feet:[],built:[]};
+  } else if (previous!==cached) {
+    // A changed ground can affect the height of a picked object even if the
+    // distribution stayed the same. Preserve its selection number.
+    planted.seen=standings(items,planted.all,sites!,mesh,bank);
   }
   const view=planted!.view,sown=sow(true)!, {packet}=sown;
   const models:ModelBank={}, shapes:TerrainResult["shapes"]={};

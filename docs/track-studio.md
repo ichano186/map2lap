@@ -399,6 +399,9 @@ so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl
   The export names it and stops.
 - In AC the models stream with the scenery. A model imported with collision adds its faces to `1WALL_studio` at each place, which `export/scene.ts` limits.
 - `terrain.worker.ts` answers a change of objects alone without planning the scenery again. The view asks for the next one after the answer, so a drag never queues.
+- `objects/footingChanges.ts` compares the old and new ground triangles and road rows, including bridge decks and pit lanes.
+  A placement can keep its height and clearance only when its model and pose are unchanged and its whole foundation misses both changed areas.
+  A new surface without matching terrain pieces gets a fresh survey. Hand placements read the brush's face blocks on demand.
 - With the terrain off, as Layout starts, they are not drawn.
 - `objects/generated.ts` lets the same tools take up single objects of a Fast Design. A click finds them by a negative number. Moving, turning, raising
   or sizing one makes it the author's in the same undo step, under the key of its model. A redwood with its trunk and an oil pump with its moving parts are one object.

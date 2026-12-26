@@ -1,3 +1,4 @@
+import {BLOCK} from "./sculpt/finer";
 import {placementRandom} from "./scenerySites";
 import {populate} from "./placement";
 import {moorings,radius} from "./harbour";
@@ -95,11 +96,17 @@ export type HeightChange=((x:number,z:number)=>number|null) & {area?:Bounds};
  * The top before cliff decoration also includes the road, bridge and tunnel limits. Pure. */
 export function heightChange(sites:TerrainSites,land:Ground):HeightChange|undefined {
   if (!sites.measured) return;
-  const {triangles,base,bedStart}=sites;
+  const {triangles,base,bedStart,pieces}=sites;
   const positions=land.sculpted?.cut?.positions ?? land.positions;
   for (let i=0;i<base.length;i++) if (base[i]!==positions[3*i+1]) {
     const area={x0:Infinity,z0:Infinity,x1:-Infinity,z1:-Infinity};
-    return Object.assign(sampleFaces({positions,triangles:triangles.subarray(0,bedStart)},base,undefined,area),{area});
+    // A changed seam vertex also belongs to tiles recorded after the one that owns it.
+    const touched=pieces?.filter(({from,to,shared})=>{
+      for (let k=from;k<to;k++) if (base[k]!==positions[3*k+1]) return true;
+      if (shared) for (const k of shared.keys()) if (base[k]!==positions[3*k+1]) return true;
+      return false;
+    });
+    return Object.assign(sampleFaces({positions,triangles:triangles.subarray(0,bedStart)},{base,area,ranges:touched}),{area});
   }
 }
 
@@ -124,22 +131,48 @@ function localFaces(p:Float32Array,t:Uint32Array,faces:number[],x0:number,z0:num
   return (x:number,z:number)=>cells[row(z)*side+col(x)];
 }
 
+interface FaceOptions {
+  base?:Float32Array; streets?:Uint8Array; area?:Bounds;
+  ranges?:{first:number;end:number}[]; blocks?:Float32Array;
+}
+
 /** Query the exact, piecewise linear surface in the preview. Index the road bed too, since
  * the nearest edge of a crossing can belong to a different leg than the road underneath. Pure. */
 function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"positions"|"triangles">&
-  Partial<Pick<Ground,"distances"|"weights">>,base?:Float32Array,streets?:Uint8Array,area?:Bounds) {
+  Partial<Pick<Ground,"distances"|"weights">>,options:FaceOptions={}) {
+  const {base,streets,area,ranges=[{first:0,end:t.length}]}=options;
+  let blocks=options.blocks;
   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
-  for (let i=0;i<p.length;i+=3) {
+  if (blocks?.length) for (let i=0;i<blocks.length;i+=4) {
+    x0=Math.min(x0,blocks[i]); x1=Math.max(x1,blocks[i+2]);
+    z0=Math.min(z0,blocks[i+1]); z1=Math.max(z1,blocks[i+3]);
+  } else for (let i=0;i<p.length;i+=3) {
     x0=Math.min(x0,p[i]); x1=Math.max(x1,p[i]);
     z0=Math.min(z0,p[i+2]); z1=Math.max(z1,p[i+2]);
   }
   // Keep the index near 48k cells even on long narrow stages. A square grid with a fixed
   // column count puts both sides of kilometres of road in the same few buckets.
-  const cell=Math.max(9,Math.sqrt((x1-x0)*(z1-z0)/48000),Math.max(x1-x0,z1-z0)/2048);
+  // The brush groups nearby faces by 64 m tile. Finer cells multiply those groups.
+  const cell=Math.max(blocks ? 64 : 9,Math.sqrt((x1-x0)*(z1-z0)/48000),Math.max(x1-x0,z1-z0)/2048);
   const col=(x:number)=>Math.floor((x-x0)/cell), row=(z:number)=>Math.floor((z-z0)/cell);
   const stride=col(x1)+1;
   const buckets:number[][]=Array.from({length:stride*(row(z1)+1)},()=>[]);
-  for (let i=0;i<t.length;i+=3) {
+  // Scattered triangles can span most of the map in each block. Prefer
+  // indexing their individual faces before the broad index grows larger.
+  if (blocks) {
+    let count=0;
+    for (let j=0;j<blocks.length;j+=4) {
+      count+=(col(blocks[j+2])-col(blocks[j])+1)*(row(blocks[j+3])-row(blocks[j+1])+1);
+      if (count>t.length/3) { blocks=undefined; break; }
+    }
+  }
+  // Most edits only need the heights right under the changed feet. The brush has
+  // already grouped consecutive faces into blocks. Expand them only on first use.
+  if (blocks) for (let j=0;j<blocks.length;j+=4) {
+    const left=col(blocks[j]),right=col(blocks[j+2]),near=row(blocks[j+1]),far=row(blocks[j+3]);
+    for (let z=near;z<=far;z++) for (let x=left;x<=right;x++) buckets[z*stride+x].push(j/4);
+  }
+  else for (const {first,end} of ranges) for (let i=first;i<end;i+=3) {
     const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
     // A small brush stroke needs only its incident faces in the height change index.
     if (base && p[a+1]===base[t[i]] && p[b+1]===base[t[i+1]] && p[c+1]===base[t[i+2]]) continue;
@@ -152,14 +185,27 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
     }
     for (let z=near;z<=far;z++) for (let x=left;x<=right;x++) buckets[z*stride+x].push(i);
   }
+  function expand(list:number[],c:number,r:number) {
+    const faces:number[]=[];
+    for (const block of list) {
+      const first=block*BLOCK*3,end=Math.min(t.length,first+BLOCK*3);
+      for (let i=first;i<end;i+=3) {
+        const a=3*t[i],b=3*t[i+1],d=3*t[i+2];
+        if (col(Math.min(p[a],p[b],p[d]))<=c && col(Math.max(p[a],p[b],p[d]))>=c &&
+            row(Math.min(p[a+2],p[b+2],p[d+2]))<=r && row(Math.max(p[a+2],p[b+2],p[d+2]))>=r) faces.push(i);
+      }
+    }
+    return faces;
+  }
   const fine=new Map<number,NonNullable<ReturnType<typeof localFaces>>>();
   function candidates(x:number,z:number) {
-    const c=col(x),r=row(z),k=r*stride+c,faces=buckets[k];
+    const c=col(x),r=row(z),k=r*stride+c;
     let local=fine.get(k);
     if (!local) {
       // Small buckets are cheap to scan and need no extra index. Keep road faces for segment checks.
-      if (faces.length<=256) return faces;
-      local=localFaces(p,t,faces,x0+c*cell,z0+r*cell,cell) ?? (()=>faces);
+      if (!blocks && buckets[k].length<=256) return buckets[k];
+      const faces=blocks ? expand(buckets[k],c,r) : buckets[k];
+      local=faces.length<=256 ? ()=>faces : localFaces(p,t,faces,x0+c*cell,z0+r*cell,cell) ?? (()=>faces);
       fine.set(k,local);
       buckets[k]=streets ? faces.filter(i=>streets[i/3]===1) : [];
     }
@@ -300,7 +346,7 @@ function footprints(size=20) {
 
 /** Height available to hand-placed objects, including painted ground. Pure. */
 export function landOf(mesh:Ground):Sample {
-  const {bay,sea}=mesh,floor=terrainSampler(mesh,true);
+  const {bay,sea}=mesh,floor=terrainSampler(mesh,true,sampleFaces(mesh,{blocks:mesh.sculpted?.bounds?.faces}));
   return (x,z,soil)=>{
     if (bay && radius(bay,x,z)<1) return null;
     const y=floor(x,z,soil);
@@ -390,7 +436,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
   const settings={form:world,width:sites.width,seed,scale,relief};
   // Asphalt in the ground is a street even without a ground picture. Hand placements
   // and terrain editing still use the real height on every surface.
-  const plots=sampleFaces(mesh,undefined,mesh.grip);
+  const plots=sampleFaces(mesh,{streets:mesh.grip});
   const {bay,sea}=mesh,floor=terrainSampler(mesh,false,plots);
   const reserve=footprints();
   const solid:Sample=bay ? (x,z,soil)=>radius(bay,x,z)<(soil ? 1.14 : 1) ? null : floor(x,z,soil)

@@ -4,7 +4,7 @@ import {TILE} from "./relief";
 export type Box = readonly [x0: number, z0: number, x1: number, z1: number];
 const CELL = 16, SIDE = TILE/CELL;
 // A block of 256 faces covers a few rows of a 2 m grid. Its four bounds cost one byte per 16 faces.
-const BLOCK = 256;
+export const BLOCK = 256;
 /** XZ bounds of consecutive blocks of vertices or indexed triangles. Heights can change
  * under the brush without invalidating these boxes. Pure. */
 export function blocks(p: Float32Array, triangles?: ArrayLike<number>) {

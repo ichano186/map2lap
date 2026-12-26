@@ -3,7 +3,8 @@ import {fitPlacement, stripPose} from "./conform";
 import {heightChange, landOf, type Ground, type HeightChange, type Placement} from "../scenery";
 import {burial} from "../scenerySites";
 import type {TerrainSites} from "../terrain";
-import {asphalt, cover, HEADROOM, newAsphalt, obstructs, occupied} from "./clearance";
+import {asphalt, cover, HEADROOM, newAsphalt, obstructs, occupied, reach} from "./clearance";
+import {changedSupport, support} from "./footingChanges";
 import {goesIntoSlope, isBuilding, kitKeys, membersOf, modelKey, type Picked, type Site} from "./generated";
 import {fittedPanel,panelOf} from "./panel";
 import {around, frame} from "./frame";
@@ -17,11 +18,11 @@ function resolve(id:string,bank:Kit["models"]) {
 
 /** The same ground and clearance test for the catalogue, a design and an edited object.
  * At the start every placement needs its own height and visibility, but no draw members or shadows. */
-function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],change?:HeightChange,positionsOnly=false) {
+function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],change?:HeightChange,models?:Map<string,ReturnType<typeof resolve>>) {
+  const positionsOnly=!!models;
   const ground = landOf(mesh), roads = asphalt(sites);
   let checked = !!change || positionsOnly;
   const blocked=(x:number,z:number,base:number,top:number)=>roads(x,z).some(road=>obstructs(base,top,road));
-  const models=positionsOnly ? new Map<string,ReturnType<typeof resolve>>() : undefined;
   return (id:string,x:number,z:number,turn:number,scale:number,raise=0,number=0,tilt=0,lean=0,panel?:number[])=>{
     let resolved=models?.get(id);
     if (!resolved) {
@@ -81,11 +82,12 @@ function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],change?:Heigh
  * or beside the land is hidden, not gone. poses: x, height, z, angle and size of every row, hidden ones too, and tilts: its tilt and lean in radians.
  * An object tips over its foot and stays at its height. While one object is dragged, the others are looked up from the time before. */
 export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["models"], change?: HeightChange) {
-  const probe=footing(sites,mesh,bank,change);
+  let probe:ReturnType<typeof footing>|undefined;
   type Stood = {row: ObjectRow; id: string; item: Placement; members: Placement[]; hidden: boolean};
   let before = new Map<number, Stood>();
   function stand(row:ObjectRow,id:string):Stood {
     const {x,y,turn,raise,scale,tilt=0,lean=0,panel}=poseOf(row);
+    probe ??= footing(sites,mesh,bank,change);
     const {item,hidden}=probe(id,x,y,turn,scale,raise,row[0],tilt*Math.PI/180,lean*Math.PI/180,panel);
     const members=hidden ? [] : item.fitted ? [item] : membersOf(id,item,bank);
     return {row,id,item,members,hidden};
@@ -112,16 +114,44 @@ export const placeObjects = (objects: Objects, sites: TerrainSites, mesh: Ground
 /** The names of placed models that the library no longer has. Pure. */
 export const missingModels = ({models}: Objects, bank: Kit["models"]) => models.filter(({id}) => { const keys = kitKeys(id); return keys.length ? keys.some(k => !bank[k]) : bank[modelKey(id)]?.guest?.missing ?? true; }).map(m => m.name);
 
-/** Every object that a design placed, as the author would have placed it. loose: one that stays as it is when it becomes the author's; what
- * hangs over the road, floats or leans does not. Pure. */
-export function standings(items: readonly Placement[], all: readonly Site[], sites: TerrainSites, mesh: Ground, bank: Kit["models"]): (Picked & {loose: boolean})[] {
-  const probe=footing(sites,mesh,bank,undefined,true);
-  return all.map(({id,from,loose})=>{
-    const {x,z,h,yaw,scale}=items[from],turn=yaw*180/Math.PI;
-    const panel=panelOf(items[from]);
-    const {item,hidden}=probe(id,x,z,turn,scale,0,0,0,0,panel);
-    // Match the Float32 pose that Studio will actually place when this site is taken up.
-    const raise=h-Math.fround(item.h);
-    return {id,pose:{x,y:z,turn,raise,scale,...panel && {panel}},loose:loose && !hidden && Math.abs(raise)<=RAISE && scale>=SCALE[0] && scale<=SCALE[1]};
-  });
+type Seen=Picked & {loose:boolean};
+interface Survey {
+  surface:NonNullable<ReturnType<typeof support>>;
+  models:Map<string,ReturnType<typeof resolve>>;
+  items:readonly Placement[]; all:readonly Site[]; seen:Seen[];
 }
+
+/** Every object that a design placed, as the author would have placed it. loose: one that stays as it is when it becomes the author's; what
+ * hangs over the road, floats or leans does not. Keep one previous distribution in the worker. */
+export function standingSurvey() {
+  let last:Survey|undefined;
+  return (items:readonly Placement[],all:readonly Site[],sites:TerrainSites,mesh:Ground,bank:Kit["models"])=>{
+    const surface=support(sites,mesh),before=last;
+    const touched=before && surface && changedSupport(before.surface,surface);
+    const models=new Map<string,ReturnType<typeof resolve>>();
+    let probe:ReturnType<typeof footing>|undefined;
+    const seen=all.map(({id,from,loose},i)=>{
+      const p=items[from],{x,z,h,yaw,scale}=p,former=before?.all[i];
+      if (touched && before && former?.id===id && former.loose===loose && before.items[former.from]===p && !p.guard) {
+        if (!models.has(id)) models.set(id,resolve(id,bank));
+        const {model,building}=models.get(id)!;
+        if (model && model===before.models.get(id)?.model) {
+          const {size,middle=[0,0,0]}=model;
+          const foundation=building ? Math.hypot(Math.abs(middle[0])+size[0]/2,Math.abs(middle[2])+size[2]/2) : 0;
+          if (!touched(x,z,Math.max(reach(model),foundation)*scale)) return before.seen[i];
+        }
+      }
+      probe ??= footing(sites,mesh,bank,undefined,models);
+      const turn=yaw*180/Math.PI,panel=panelOf(p);
+      const {item,hidden}=probe(id,x,z,turn,scale,0,0,0,0,panel);
+      // Match the Float32 pose that Studio will actually place when this site is taken up.
+      const raise=h-Math.fround(item.h);
+      return {id,pose:{x,y:z,turn,raise,scale,...panel && {panel}},loose:loose && !hidden && Math.abs(raise)<=RAISE && scale>=SCALE[0] && scale<=SCALE[1]};
+    });
+    last=surface ? {surface,models,items,all,seen} : undefined;
+    return seen;
+  };
+}
+
+/** A fresh distribution without an earlier landscape. Pure. */
+export const standings=(...args:Parameters<ReturnType<typeof standingSurvey>>)=>standingSurvey()(...args);

@@ -95,7 +95,7 @@ type Check=((x:number,z:number,base:number,top:number)=>boolean) & {reaches?:(x:
 const radii=new WeakMap<Solid,number>();
 
 /** Conservative radius for every point that occupied can test, including rotated offset walls. Pure. */
-function reach(model:Solid) {
+export function reach(model:Solid) {
   const walls=model.hulls?.wall;
   if (!walls?.length && model.tree) return 0;
   let r=radii.get(model);
@@ -118,9 +118,15 @@ function reach(model:Solid) {
 /** A tree stands on its trunk. A house needs the full rectangle, even with its centre off the street. Pure. */
 export function occupied(p:Placement,model:Solid,at:Check,tilt=0,lean=0) {
   if (at.reaches && !at.reaches(p.x,p.z,reach(model)*p.scale)) return false;
+  const walls=model.hulls?.wall;
+  if (!walls?.length && model.tree && !tilt && !lean) {
+    // The trunk needs just the vertical interval. Match the rounding of around()
+    // at a bridge deck without constructing three axes for every tree.
+    const half=model.size[1]/2,mid=(model.bottom+half)*p.scale;
+    return at(p.x,p.z,p.h+mid-half*p.scale,p.h+mid+half*p.scale);
+  }
   const {middle:[mx,my,mz],half:[w,tall,d]}=around(model,p.scale,tilt,lean);
   const base=p.h+my-tall,top=p.h+my+tall;
-  const walls=model.hulls?.wall;
   if (walls?.length) {
     // The box of a row of shops can span a courtyard. Test the actual collision edges
     // with the same three metre spacing as the rectangular footprint.

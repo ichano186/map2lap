@@ -1,0 +1,140 @@
+import {expect, test} from "bun:test";
+import {add, blank, trace} from "../layout";
+import {DEFAULT_TERRAIN} from "../landscape";
+import {encodeTile} from "../measured/map";
+import type {Kit} from "../model";
+import {profile} from "../profile";
+import {ribbon} from "../road";
+import {heightChange, landOf, type Ground, type Placement} from "../scenery";
+import {prepareBrush} from "../sculpt/painter";
+import {freshTile, TILE} from "../sculpt/relief";
+import {shapeTerrain, terrainSites} from "../terrain";
+import {occupied} from "./clearance";
+import {sitesOf} from "./generated";
+import * as placement from "./place";
+
+const measured = {tiles: [0, 96, 192, 288].map(x => encodeTile({
+  x, z: 0, across: 48, down: 48, step: 2, values: new Float32Array(49*49).fill(5),
+  faces: new Uint8Array(48*48).fill(3), edges: new Float32Array(), triangles: new Uint32Array(),
+}))};
+const id="tree/oak",tree:Kit["models"][string]={size:[4,7,4],bottom:0,parts:[],tree:{name:"oak",width:1}};
+const bank={[id]:tree};
+const items:Placement[]=[12,108,257,353].map(x=>({key:id,ref:id,x,z:14,h:5,yaw:0,scale:1}));
+function build(z:number,raise=0) {
+  const plan=add({...blank(),width:6},[{x:-60,y:z},{x:70,y:z}]),path=trace(plan);
+  const tile=freshTile();
+  tile.d[14*TILE+12]=5+raise;
+  tile.w[14*TILE+12]=255;
+  const sculpt=raise ? {tiles:{"0,0":tile}} : undefined;
+  const sites=terrainSites(ribbon(plan,path,profile(plan,path)),120,undefined,sculpt,measured);
+  const mesh=shapeTerrain(sites,DEFAULT_TERRAIN);
+  mesh.sculpted=prepareBrush(mesh.sculpted!,mesh.positions,mesh.triangles);
+  return {sites,mesh};
+}
+
+function reading(mesh:Ground) {
+  let reads=0;
+  const triangles=new Proxy(mesh.triangles,{get:(a,k)=>{if (k!=="length") reads++;return Reflect.get(a,k);}});
+  return {reads:()=>reads,mesh:{...mesh,triangles} as Ground};
+}
+
+test("an empty own list reads no terrain and one tree reads only local face blocks",()=>{
+  const {sites,mesh}=build(-30);
+  const watch=reading(mesh),place=placement.objectPlacer(sites,watch.mesh,bank);
+  place({models:[],rows:[]});
+  expect(watch.reads()).toBe(0);
+  const {poses}=place({models:[{id,name:id}],rows:[[1,0,12,14,0,0,1]]});
+  expect(poses[1]).toBe(5);
+  expect(watch.reads()).toBeLessThan(mesh.triangles.length/3);
+});
+
+test("reusing distant feet keeps their exact poses through road edits, undo and successive brush strokes",()=>{
+  const record=placement.standingSurvey();
+  const all=sitesOf(items);
+  const sample=(z:number,raise=0)=>{
+    const {mesh,sites}=build(z,raise);
+    const seen=record(items,all,sites,mesh,bank);
+    expect(seen).toEqual(placement.standings(items,all,sites,mesh,bank));
+    return seen;
+  };
+  const open=sample(-30);
+  expect(open[0].loose).toBe(true);
+  const moved=sample(14);
+  expect(moved[0].loose).toBe(false);
+  expect(moved[3]).toBe(open[3]);
+  const undo=sample(-30);
+  expect(undo).toEqual(open);
+  const up=sample(-30,2),higher=sample(-30,3);
+  expect(up[0].pose.raise).toBe(-2);
+  expect(higher[0].pose.raise).toBe(-3);
+  expect(higher[3]).toBe(open[3]);
+  expect(sample(-30)).toEqual(open);
+});
+
+test("a bridge can block a standing tree without recutting its plot, including after the bridge moves away",()=>{
+  const record=placement.standingSurvey();
+  const {mesh,sites}=build(-30),all=sitesOf(items);
+  const under={...sites,points:sites.points.map(p=>({...p,z:p.z+44,h:10}))};
+  const open=record(items,all,sites,mesh,bank);
+  const blocked=record(items,all,under,mesh,bank);
+  expect(blocked).toEqual(placement.standings(items,all,under,mesh,bank));
+  expect(blocked[0].loose).toBe(false);
+  expect(blocked[3]).toBe(open[3]);
+  expect(record(items,all,sites,mesh,bank)).toEqual(open);
+});
+
+test("a replacement model, shifted site number and a new height never take a stale standing",()=>{
+  const record=placement.standingSurvey(),{mesh,sites}=build(-30);
+  const all=sitesOf(items),open=record(items,all,sites,mesh,bank);
+  expect(record(items,all,sites,mesh,{})[0].loose).toBe(false);
+  expect(record(items,all,sites,mesh,bank)).toEqual(open);
+  const shifted=[items[1],items[0],items[2],{...items[3],h:8}];
+  expect(record(shifted,sitesOf(shifted),sites,mesh,bank)).toEqual(placement.standings(shifted,sitesOf(shifted),sites,mesh,bank));
+});
+
+test("the prepared local index preserves ordered heights and the road bed at block and cell boundaries",()=>{
+  const {mesh}=build(14),local=landOf(mesh),full=landOf({...mesh,sculpted:undefined});
+  for (let x=0;x<=384;x+=2) for (let z=0;z<=96;z+=2) expect(local(x,z)).toBe(full(x,z));
+});
+
+test("one brush tile indexes only incident faces for the height change of existing objects",()=>{
+  const {sites,mesh}=build(-30,2);
+  let reads=0;
+  const triangles=new Proxy(sites.triangles,{get:(a,k)=>{
+    if (k==="subarray") return (i:number,j:number)=>new Proxy(a.subarray(i,j),{get:(b,p)=>{ reads++;return Reflect.get(b,p);}});
+    if(k!=="length") reads++;
+    return Reflect.get(a,k);
+  }});
+  const moved=heightChange({...sites,triangles} as typeof sites,mesh)!;
+  expect(moved(12,14)).toBe(2);
+  expect(moved(353,14)).toBeNull();
+  expect(reads).toBeLessThan(triangles.length);
+});
+
+test("the changed corner of a wide foundation reaches a neighbour even when its centre is unchanged",()=>{
+  const record=placement.standingSurvey(),hotel="map2lap/house";
+  const houses={["own/"+hotel]:{size:[230,8,4] as [number,number,number],bottom:0,parts:[],guest:{name:"Hotel",solid:true,building:true,missing:false}}};
+  const item=[{key:"own/"+hotel,ref:hotel,x:127,z:14,h:5,yaw:0,scale:1}];
+  const all=sitesOf(item),a=build(-30),b=build(-30,2);
+  const old=record(item,all,a.sites,a.mesh,houses);
+  const changed=record(item,all,b.sites,b.mesh,houses);
+  expect(changed).toEqual(placement.standings(item,all,b.sites,b.mesh,houses));
+  expect(changed[0].pose.raise).not.toBe(old[0].pose.raise);
+});
+
+test("an upright tree touches asphalt only at the trunk and needs no horizontal box",()=>{
+  let reads=0;
+  const thin={...tree,get middle():number[]{reads++;return [1,2,3];}};
+  const heights:number[]=[];
+  const base=items[0];
+  const at=(x:number,z:number,low:number,high:number)=>{
+    expect([x,z]).toEqual([base.x,base.z]);
+    heights.push(low,high);
+    return false;
+  };
+  expect(occupied(base,thin,at)).toBe(false);
+  expect(heights).toEqual([5,12]);
+  expect(reads).toBe(0);
+  expect(occupied(base,thin,at,.3)).toBe(false);
+  expect(reads).toBeGreaterThan(0);
+});
