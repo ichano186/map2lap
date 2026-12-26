@@ -1,16 +1,27 @@
 # Track Studio blueprints
 
-Track Studio is a workspace of its own in the left navigation, below the Editor. It owns a browser-local drawing. The map pins of New track are independent of it.
+Track Studio is a workspace of its own in the left navigation, below the Editor. It keeps one working draft in the Map2Lap folder. The map pins of New track are independent of it.
 Layout, Design and Fast Design share one editable project, the **Blueprint** (`.m2l.json`). Layout is the road workspace.
 The [Editor](editor.md) works on installed tracks. Studio builds the road, terrain, scenery and export files locally from the blueprint.
 
 ## Project and undo
 
-`ui/src/studio/useStudio.ts` owns the session. `project.ts` validates the version 1 recipe on file open, local restore and
-commit. Pointer moves preview a change against the layout at gesture start. Release makes one undo step and replaces the
-local draft under `map2lap.studio.layout.v1`. Cancel restores the last commit. Undo and redo end any active drag before
+`ui/src/studio/useStudio.ts` owns the session. `project.ts` validates the version 1 recipe on file open, draft restore and
+commit. Pointer moves preview a change against the layout at gesture start. Release makes one undo step and queues
+an automatic draft save. Cancel restores the last commit. Undo and redo end any active drag before
 moving through history. Opening another file or starting a new blueprint supersedes a pending track open and can also
 be undone in the current session. Only the current draft survives a page reload.
+
+`files/draftStore.ts` restores the current blueprint alongside the Studio assets. `files/draft.ts` sends the first drawing
+and then only changed fields, rows, strokes or tiles to `/api/studio/draft`. Editing continues during a write. When the
+server acknowledges it, the newest pending edit follows. `src/app/studiodraft.py` stores the pieces, revision and
+binding to the saved blueprint together in one transaction in `library/studio-draft.sqlite3`. Replaying an acknowledged
+revision is harmless. An older window cannot replace a newer draft. Reading streams a regular `.m2l.json`.
+
+A browser draft from `map2lap.studio.layout.v1` moves to disk on first open when there is no disk draft. Small
+drawings also have a browser recovery copy for offline edits and immediate reloads. A pending copy can supersede
+only the revision it was editing or the preceding write in flight. Large drawings go directly to disk. When they
+have an unconfirmed write, Studio asks before the page closes. If writing fails, the warning offers a retry.
 
 **Save blueprint** keeps the file and a card with name, length and outline in the user's `library/layouts/` (`src/app/layoutlibrary.py`).
 `files/kept.ts` knows which saved blueprint each step of the history belongs to and whether it
@@ -29,9 +40,7 @@ A track whose name is taken gets a number, "Ridge (2)" (`studioinstall._called`)
 (`Kept.retitle`), so the name field, the list and the game agree. An installed drawing opens under the name of its track for the same reason.
 
 `project.MAX_FILE` and `studioinstall.MAX_PROJECT` allow 256 MiB for one blueprint, including shaped land and painted paths.
-AC export checks the UTF-8 byte count before building the scenery. Browser storage has its own smaller quota. If the
-draft no longer fits, **Save blueprint** still keeps the full drawing in Map2Lap. The older draft that a reload then brings back
-is unbound from the saved layout, so saving it cannot replace the newer one.
+AC export checks the UTF-8 byte count before building the scenery. The same limit applies to the complete draft after each edit.
 
 ## Generated layouts
 
@@ -70,7 +79,6 @@ The 3D view has the camera control of the Editor. `studioCamera.ts` runs the Edi
 the place under the pointer, a right drag carries the ground along, the wheel zooms to the pointer and WASD flies. Change a control
 there, for both. In the plan `useCameraKeys.ts` pans with WASD along its axes. Camera movement leaves history unchanged.
 
-The draft belongs to this browser and origin. Saved layouts belong to the Map2Lap folder.
 On the first Studio visit after a page load, `offline.ts` loads the models, textures and ground picture index
 from the local Map2Lap app. The release includes the files referenced by the built page for all three.
 The browser joins parts of at most 64 MiB in manifest order, keeps the index and shares the model and texture

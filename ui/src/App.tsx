@@ -53,7 +53,7 @@ function installedCourse(tracks: Track[], course: MapCourse | undefined) {
 }
 
 const loadStudio = () => lazy(async () => {
-  const [studio] = await Promise.all([import("./studio/TrackStudio"), prepareStudio()]);
+  const [studio] = await Promise.all([import("./studio/TrackStudio"), prepareStudio(), import("./studio/files/draftStore").then(m=>m.openDraft())]);
   return studio;
 });
 const EditorScene = lazy(() => import("./editor/EditorScene"));

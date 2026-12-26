@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState, type RefObject} from "react";
+import {use, useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useReducer, useRef, useState, type RefObject} from "react";
 import {BRIEF_TOAST_MS, toasts} from "../components/toastStore";
 import type {Controls} from "../editor/scene/controls";
 import {settle} from "./arcs";
@@ -28,8 +28,9 @@ import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
 import {openedLand, terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
-import {checkProjectSize, decode, edit, encode, history, MAX_LEVELS, MAX_NODES, STORAGE_KEY, validate} from "./project";
-import {entitled, Kept, KEPT_KEY, shelve, type Card, type Origin} from "./files/kept";
+import {checkProjectSize, decode, edit, history, MAX_LEVELS, MAX_NODES, validate} from "./project";
+import {entitled, Kept, shelve, type Card, type Origin} from "./files/kept";
+import {openDraft} from "./files/draftStore";
 import {readSaved, readShelf, useFiles} from "./files/useFiles";
 
 /** A held gesture must stop before the Studio moves through history. Pure. */
@@ -46,16 +47,6 @@ const restingTool = (plan: Layout): Tool => plan.nodes.length ? "select" : "star
 export const metres = (length: number) => length < 1000 ? Math.round(length)+" m" : (length/1000).toFixed(2)+" km";
 export function notice(title: string, message: string) {
   toasts.post({id:"studio", title, message, tone:"warning", duration:BRIEF_TOAST_MS});
-}
-
-/** Read the last local draft. Leave an unreadable draft intact until the first intentional edit. */
-function restore() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    return {plan:raw ? decode(raw) : blank(), failed:false, origin:Kept.read(raw && localStorage.getItem(KEPT_KEY))};
-  } catch {
-    return {plan:blank(), failed:true, origin:Kept.read(null)};
-  }
 }
 
 /** Drawing area in CSS pixels. A hidden tab keeps its last non-zero size. */
@@ -75,13 +66,13 @@ export function useSize(ref: RefObject<HTMLElement | null>) {
 /** The tabs of the left panel. */
 export type Workspace = "layout" | "design" | "fast";
 
-/** Browser-owned editing session. Geometry, history, undo and file I/O never wait for an API. */
+/** Restore once with the Studio assets. Editing and undo never wait for draft writes. */
 export function useStudio(active: boolean,controls:Controls) {
-  const [initial] = useState(restore);
-  const [timeline, dispatch] = useReducer(edit, initial.plan, history);
-  const [kept] = useState(() => { const all = new Kept(); all.start(initial.plan,initial.origin); return all; });
+  const draft = use(openDraft());
+  const [timeline, dispatch] = useReducer(edit, draft.plan, history);
+  const [kept] = useState(() => { const all = new Kept(); all.start(draft.plan,draft.origin); return all; });
   const [selection, select] = useState<Selection>(null);
-  const [tool, takeTool] = useState<Tool>(()=>restingTool(initial.plan));
+  const [tool, takeTool] = useState<Tool>(()=>restingTool(draft.plan));
   // The loose end of the pit lane that Points draws on from, in place of the end of the road.
   const [penAt, setPenAt] = useState<PitEnd | null>(null);
   const setTool = (next: Tool) => { setPenAt(null); takeTool(next); };
@@ -104,13 +95,12 @@ export function useStudio(active: boolean,controls:Controls) {
   const [designHeights,setDesignHeights]=useState(false);
   // Below the view, Design shows the elevation graph or the values of the tool in hand.
   const [graph,setGraph]=useState(false);
-  const [terrainVisible,setTerrainVisible]=useState(!!(initial.plan.terrain || initial.plan.fastDesign || initial.plan.land));
+  const [terrainVisible,setTerrainVisible]=useState(!!(draft.plan.terrain || draft.plan.fastDesign || draft.plan.land));
   const [imported,setImported]=useState<ImportedTrack|null>(null);
   const [fit,setFit] = useState<{spot?:Repair}>({});
   const fitView=()=>setFit({});
   // Counts the layouts that took the place of another. Each one gets a view of its own.
   const [layout, renew] = useReducer((n: number) => n+1, 0);
-  const lastSaved = useRef(initial.plan);
   const plan = timeline.draft;
   // Terrain sliders and name edits leave the sampled road and its triangulation intact.
   const {nodes,levels,width,closed,datum,strokes}=plan,lanes=plan.paving?.lanes;
@@ -179,21 +169,12 @@ export function useStudio(active: boolean,controls:Controls) {
   const pointStation = selectedNode>=0 ? road.sections[selectedNode]?.s ?? road.length : null;
 
   useEffect(() => {
-    if (initial.failed) notice("Could not read the local draft", "Open a saved blueprint to restore your work.");
-  }, [initial]);
+    if (draft.failed) notice("Could not read the draft", "Open a saved blueprint to restore your work.");
+    return draft.listen();
+  }, [draft]);
   useEffect(() => {
-    if (lastSaved.current === timeline.saved) return;
-    try {
-      localStorage.setItem(STORAGE_KEY, encode(timeline.saved));
-      lastSaved.current = timeline.saved;
-      localStorage.setItem(KEPT_KEY, kept.note(timeline.saved));
-    } catch {
-      // The browser still has an older draft. After a reload it must not take the place of the newer layout that Save keeps.
-      localStorage.removeItem(KEPT_KEY);
-      toasts.post({id:"studio-storage", title:"Local autosave unavailable", tone:"warning",
-        message:"Use Save blueprint to keep it in Map2Lap before leaving."});
-    }
-  }, [timeline.saved, kept]);
+    draft.commit(timeline.saved,kept.note(timeline.saved));
+  }, [timeline.saved,kept,draft]);
 
   const cancel = () => dispatch("cancel");
   const put = (value: Layout, preview: boolean) => {
@@ -263,11 +244,7 @@ export function useStudio(active: boolean,controls:Controls) {
     renew();
     fitView();
   };
-  /** Note beside the local draft what is saved of it. Without the note the draft counts as unsaved after a reload. */
-  const remember = (plan:Layout) => {
-    if (lastSaved.current!==plan) return;
-    try { localStorage.setItem(KEPT_KEY,kept.note(plan)); } catch { localStorage.removeItem(KEPT_KEY); }
-  };
+  const remember = (plan:Layout) => draft.remember(plan,kept.note(plan));
   const files = useFiles({plan:timeline.saved,length:surface.length,kept,
     remember,
     rename:name=>{ const named = {...timeline.saved,name}; put(named,false); return named; },

@@ -1,9 +1,10 @@
 """Library HTTP endpoints; Handler supplies response, request and same-page helpers."""
 import re
+import sqlite3
 import threading
 from urllib.parse import parse_qs, urlsplit
 
-from app import assetsync, layoutlibrary, materiallibrary, modeldata, objectlibrary, settings
+from app import assetsync, layoutlibrary, materiallibrary, modeldata, objectlibrary, settings, studiodraft
 
 MODEL = r"/api/library/models/([a-f0-9]{64}|" + objectlibrary.OURS + r"[\w.-]+)"  # As a Studio layout names it (objectlibrary.current).
 LAYOUT = re.compile(r"/api/studio/layouts(?:/([a-f0-9]{32})(/delete)?)?")
@@ -12,6 +13,38 @@ MATERIAL_UPLOADS = threading.BoundedSemaphore(2)  # Bound queued input buffers a
 
 class LibraryHandlers:
     """Material, model, group and layout requests from the generator page."""
+
+    def _studio_draft(self):
+        """Read a complete draft or commit changed pieces from a page holding the current revision."""
+        if not self._own_page("application/x-map2lap-draft"):
+            return self._send(403, {"error": "Only Track Studio can use its draft."})
+        try:
+            if self.command == "GET":
+                with studiodraft.read() as draft:
+                    if draft is None:
+                        return self._send(204, b"", headers={"Cache-Control": "no-store"})
+                    info, size, pieces = draft
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json; charset=utf-8")
+                    self.send_header("Content-Length", str(size))
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("X-Studio-Draft", info)
+                    self.end_headers()
+                    for block in pieces:
+                        self.wfile.write(block)
+                    return
+            length = self.headers.get("Content-Length", "")
+            if not length.isdecimal() or len(length) > 10 or not 0 < int(length) <= studiodraft.MAX_UPLOAD:
+                return self._send(413, {"error": "This update is empty or too large to save."})
+            return self._send(200, {"revision": studiodraft.write(self.rfile, int(length))})
+        except studiodraft.Conflict:
+            return self._send(409, {"error": "The draft changed in another window."})
+        except (ValueError, RecursionError):
+            return self._send(400, {"error": "This draft is incomplete or too large."})
+        except ConnectionError:
+            self.close_connection = True
+        except (OSError, sqlite3.Error):
+            return self._send(500, {"error": "Could not read or write the draft. Check the library folder and free space."})
 
     def _layouts(self, id, delete):
         """The layouts of Track Studio: list, open, save and delete. A Save sends its card in the first line, then the layout file."""
