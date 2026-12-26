@@ -4,7 +4,9 @@ import * as bends from "./bends";
 import {cornerInfo, setCornerRadius} from "./corners";
 import {merge} from "./cut";
 import {distance, point, sectionAt, type Vec} from "./curves";
-import {troubles} from "./joints";
+import {tightBends,troubles} from "./joints";
+import {ribbon} from "./road";
+import {bendScore} from "./localBend";
 import {add, applyCurve, blank, crossSection, movePoint, patchPoint, patchSection, reverse, setRoadWidth, setStart, split, trace, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 import {decode,encode,validate} from "./project";
@@ -17,7 +19,10 @@ function streets() {
   return applyCurve(add(blank(),[{x:0,y:0},{x:400,y:200}]),0,{kind:"band",rows});
 }
 
-const folds=(plan:Layout)=>troubles(plan).filter(p=>p.kind==="fold");
+function turns(plan:Layout) {
+  const path=trace(plan);
+  return tightBends(ribbon(plan,path,profile(plan,path)));
+}
 const place=(plan:Layout,s:number)=>sectionAt(trace(plan),s).position;
 
 test("Fix bend cuts around the selected turn. The other streets, heights, marks and original stations stay put",()=>{
@@ -35,8 +40,8 @@ test("Fix bend cuts around the selected turn. The other streets, heights, marks 
     expect(turn.length).toBeLessThan(12);
     expect(marks.find(m=>m.h===301)?.s).toBeCloseTo(60,7);
     expect(now.length-marks.find(m=>m.h===305)!.s).toBeCloseTo(60,7);
-    expect(troubles(done)).toHaveLength(1);
-    const [left]=folds(done);
+    expect(bendScore(done).total).toBe(1);
+    const [left]=turns(done);
     expect(distance(point(now.sections[left.section],left.t),sectionAt(was,other).position)).toBeLessThan(1e-6);
     for (const p of [before,after]) {
       if (!("line" in p)) throw new Error("Missing measured road");
@@ -60,7 +65,7 @@ test("Corner makes a regular street corner at the fold, including after reversal
     expect(corner.radius).toBeCloseTo(2,6);
     expect(cornerInfo(setCornerRadius(done,1,4),1)?.radius).toBeCloseTo(4,6);
     expect(validate(done)).toBe(done);
-    expect(troubles(done)).toHaveLength(1);
+    expect(bendScore(done).total).toBe(1);
   }
 });
 
@@ -78,25 +83,26 @@ test("Fix bend in two adjoining sections retains the knot between them, even on 
       expect(at).toBeGreaterThanOrEqual(0);
       expect(done.nodes.at(at-1)?.curve.kind).toBe("arc");
       expect(done.nodes[at].curve.kind).toBe("arc");
-      expect(folds(done)).toHaveLength(folds(plan).length-1);
-      expect(troubles(done)).toHaveLength(troubles(plan).length-1);
+      expect(turns(done)).toHaveLength(turns(plan).length-1);
+      expect(bendScore(done).total).toBe(bendScore(plan).total-1);
     }
   }
 });
 
-test("a cut a few centimetres either side of a measured street turn keeps its warning and both repairs",()=>{
+test("a cut a few centimetres either side of a street turn keeps the corner selectable for both repairs",()=>{
   const rows=Array.from({length:61},(_,i)=>{
     const s=i-30;
     return [s<=0 ? s : s/Math.SQRT2,s<=0 ? 0 : s/Math.SQRT2,0,null] as const;
   });
   const road=applyCurve(add({...blank(),width:6.5},[{x:-30,y:0},{x:30/Math.SQRT2,y:30/Math.SQRT2}]),0,{kind:"band",rows});
-  expect(folds(road)).toHaveLength(1);
+  expect(turns(road)).toHaveLength(1);
   for (const shift of [-.04,.04]) {
     const cut=split(road,0,(30+shift)/60);
     for (const plan of [cut,reverse(cut)]) {
-      const warnings=folds(plan);
-      expect(warnings).toHaveLength(1);
-      const [{section,t}]=warnings;
+      const corners=turns(plan);
+      expect(corners).toHaveLength(1);
+      expect(troubles(plan)).toEqual([]);
+      const [{section,t}]=corners;
       expect(distance(point(trace(plan).sections[section],t),{x:0,y:0})).toBeLessThan(1e-8);
       for (const repair of [bends.fixBend,bends.cornerAtFold]) {
         const done=repair(plan,section,t);
@@ -114,14 +120,14 @@ test("the turns into and out of a half roundabout can be fixed independently, ke
   for (let y=-14;y>=-174;y--) points.push({x:0,y});
   const rows=points.map(({x,y},i)=>[x,y,3,i,Math.min(10,5.5+Math.max(0,Math.abs(y)-14)/2),0] as const);
   const plan=applyCurve(add(blank(),[points[0],points.at(-1)!]),0,{kind:"band",rows});
-  expect(folds(plan)).toHaveLength(2);
+  expect(turns(plan)).toHaveLength(2);
   for (const repair of [bends.fixBend,bends.cornerAtFold]) {
     let done=plan;
     for (const n of [1,0]) {
-      const fold=folds(done)[n];
+      const fold=turns(done)[n];
       done=repair(done,fold.section,fold.t)!;
       expect(done).not.toBeNull();
-      expect(troubles(done)).toHaveLength(n);
+      expect(bendScore(done).total).toBe(n);
       expect(validate(done)).toBe(done);
     }
     expect(distance(place(done,trace(done).length/2),{x:-14,y:0})).toBeLessThan(.01);
@@ -142,14 +148,14 @@ test("a pointed Bézier hairpin gets a round tip without redrawing its long appr
 
 test("a fold right at the end of an open Bézier road is repaired from that end alone",()=>{
   const plan=applyCurve(add(blank(),[{x:0,y:0},{x:800,y:0}]),0,{kind:"bezier",out:{x:1,y:3},in:{x:-1,y:-3}});
-  expect(folds(plan)).toHaveLength(2);
+  expect(turns(plan)).toHaveLength(2);
   for (const t of [0,1]) {
     const done=bends.fixBend(plan,0,t)!;
     expect(done).not.toBeNull();
     expect(validate(done)).toBe(done);
     expect(done.nodes.map(n=>n.curve.kind)).toEqual(t ? ["bezier","arc","auto"] : ["arc","bezier","auto"]);
-    expect(troubles(done)).toHaveLength(1);
-    expect(folds(done)[0].t).toBe(1-t);
+    expect(bendScore(done).total).toBe(1);
+    expect(turns(done)[0].t).toBe(1-t);
     expect(distance(plan.nodes[0],done.nodes[0])).toBeLessThan(1e-6);
     expect(distance(plan.nodes[1],done.nodes[2])).toBeLessThan(1e-6);
     expect(trace(done).sections[1-t].length).toBeGreaterThan(780);
@@ -175,14 +181,14 @@ test("two street corners a few metres apart never turn into one repair",()=>{
       return [arm,arm+s-gap,0,i] as const;
     });
     const plan=applyCurve(add(blank(),[{x:-100,y:0},{x:arm,y:arm+100}]),0,{kind:"band",rows});
-    expect(folds(plan)).toHaveLength(2);
-    for (const repair of [bends.fixBend,bends.cornerAtFold]) for (const [k,fold] of folds(plan).entries()) {
+    expect(turns(plan)).toHaveLength(2);
+    for (const repair of [bends.fixBend,bends.cornerAtFold]) for (const [k,fold] of turns(plan).entries()) {
       const done=repair(plan,0,fold.t);
       if (gap===2) expect(done).toBeNull(); // The first leg alone already needs three metres.
       else {
         expect(done).not.toBeNull();
-        expect(troubles(done!)).toHaveLength(1);
-        const [left]=folds(done!);
+        expect(bendScore(done!).total).toBe(1);
+        const [left]=turns(done!);
         expect(distance(point(trace(done!).sections[left.section],left.t),k ? {x:0,y:0} : {x:arm,y:arm})).toBeLessThan(1e-6);
       }
     }
@@ -192,14 +198,14 @@ test("two street corners a few metres apart never turn into one repair",()=>{
 test("Corner also works after the street was already cut at the tip, retaining the point and height",()=>{
   const cut=split(streets(),0,1/3);
   const plan=setLevel(cut,1,0,303);
-  const [fold]=folds(plan);
+  const [fold]=turns(plan);
   const done=bends.cornerAtFold(plan,fold.section,fold.t)!;
   expect(done).not.toBeNull();
   expect(done.nodes.map(n=>n.curve.kind)).toEqual(["band","corner","band","auto"]);
   expect(done.nodes[1].id).toBe(cut.nodes[1].id);
   expect(done.levels[0].h).toBe(303);
   expect(done.levels[0].t).toBeCloseTo(.5,7);
-  expect(troubles(done)).toHaveLength(1);
+  expect(bendScore(done).total).toBe(1);
   expect(validate(done)).toBe(done);
 });
 
@@ -207,7 +213,7 @@ test("the ground on the two approaches keeps even a manual height change at the 
   const cut=split(streets(),0,1/3);
   for (const height of [302,303,307]) for (const repair of [bends.fixBend,bends.cornerAtFold]) {
     const plan=setLevel(cut,1,0,height), was=profile(plan,trace(plan));
-    const [fold]=folds(plan);
+    const [fold]=turns(plan);
     const done=repair(plan,fold.section,fold.t)!;
     expect(done).not.toBeNull();
     const section=trace(done), now=profile(done,section);
@@ -225,7 +231,7 @@ test("the ground on the two approaches keeps even a manual height change at the 
 test("a second height mark between two measured rows keeps its original ground shape",()=>{
   const cut=split(streets(),0,1/3);
   const plan=setLevel(setLevel(cut,1,0,303),0,188.4/200,307), was=profile(plan,trace(plan));
-  const [fold]=folds(plan);
+  const [fold]=turns(plan);
   const done=bends.cornerAtFold(plan,fold.section,fold.t)!;
   const road=trace(done), now=profile(done,road);
   for (const part of road.sections) if ("line" in part) {
@@ -241,7 +247,7 @@ test("a bridge end or tunnel portal at a tangency stays put, even if the bend ha
   for (const structure of ["bridge","tunnel"] as const) for (const at of [188,194,198]) {
     const road=split(streets(),0,at/600);
     road.nodes[0].structure=structure;
-    const [fold]=folds(road);
+    const [fold]=turns(road);
     for (const repair of [bends.fixBend,bends.cornerAtFold]) {
       const done=repair(road,fold.section,fold.t);
       if (at>194) { expect(done).toBeNull(); continue; }
@@ -251,7 +257,7 @@ test("a bridge end or tunnel portal at a tangency stays put, even if the bend ha
       expect(done!.nodes[1].id).toBe(road.nodes[1].id);
       expect(distance(done!.nodes[1],road.nodes[1])).toBeLessThan(1e-6);
       expect(done!.nodes.filter(n=>n.structure===structure)).toHaveLength(1);
-      expect(troubles(done!)).toHaveLength(1);
+      expect(bendScore(done!).total).toBe(1);
     }
   }
 });
@@ -260,7 +266,7 @@ test("a short piece between structures cannot roll a bridge end or portal into a
   const plan=split(split(streets(),0,210/600),0,198/210);
   plan.nodes[0].structure="bridge";
   plan.nodes[2].structure="tunnel";
-  const [fold]=folds(plan);
+  const [fold]=turns(plan);
   expect(bends.fixBend(plan,fold.section,fold.t)).toBeNull();
   expect(bends.cornerAtFold(plan,fold.section,fold.t)).toBeNull();
 });
@@ -268,12 +274,12 @@ test("a short piece between structures cannot roll a bridge end or portal into a
 test("the existing portal point and cut at the tip keep both IDs when the corner starts at the portal",()=>{
   const plan=split(split(streets(),0,200/600),0,194/200);
   plan.nodes[0].structure="tunnel";
-  const [fold]=folds(plan);
+  const [fold]=turns(plan);
   const done=bends.cornerAtFold(plan,fold.section,fold.t)!;
   expect(done).not.toBeNull();
   expect(done.nodes.map(n=>n.id)).toEqual(plan.nodes.map(n=>n.id));
   expect(distance(done.nodes[1],plan.nodes[1])).toBeLessThan(1e-6);
-  expect(troubles(done)).toHaveLength(1);
+  expect(bendScore(done).total).toBe(1);
   expect(validate(done)).toBe(done);
 });
 
@@ -397,11 +403,11 @@ function closeTurns(boundary:number,gap=16) {
 
 test("a second repair leaves the first corner its full tangent in either order",()=>{
   for (const first of [0,1]) {
-    const plan=closeTurns(first ? 99 : 117), fold=folds(plan)[first];
+    const plan=closeTurns(first ? 99 : 117), fold=turns(plan)[first];
     const turn=bends.cornerAtFold(plan,fold.section,fold.t)!;
     const index=turn.nodes.findIndex(n=>n.curve.kind==="corner");
     // At 8 m road width the two corners need 9 m and 6 m. The metre between them belongs to the street.
-    const wide=setCornerRadius(turn,index,5), [other]=folds(wide);
+    const wide=setCornerRadius(turn,index,5), [other]=turns(wide);
     for (const repair of [bends.cornerAtFold,bends.fixBend]) {
       const done=decode(encode(repair(wide,other.section,other.t)!));
       expect(settle(done)).toBe(done);
@@ -423,9 +429,9 @@ test("a second repair leaves the first corner its full tangent in either order",
 test("a new tangent cut needs one metre to the nearest point, in either direction",()=>{
   for (const first of [0,1]) for (const room of [.5,1]) {
     // Both turns need 6 m on each side. Put the point just inside the next turn.
-    const plan=closeTurns(first ? 106-room : 110+room), fold=folds(plan)[first];
+    const plan=closeTurns(first ? 106-room : 110+room), fold=turns(plan)[first];
     const turn=bends.cornerAtFold(plan,fold.section,fold.t)!;
-    const [other]=folds(turn);
+    const [other]=turns(turn);
     for (const repair of [bends.cornerAtFold,bends.fixBend]) {
       const done=repair(turn,other.section,other.t);
       if (room<1) expect(done).toBeNull();
@@ -436,9 +442,9 @@ test("a new tangent cut needs one metre to the nearest point, in either directio
 
 test("a cut half a metre from a tangency keeps a repair from taking the whole street",()=>{
   for (const first of [0,1]) {
-    const plan=closeTurns(first ? 94.5 : 121.5), fold=folds(plan)[first];
+    const plan=closeTurns(first ? 94.5 : 121.5), fold=turns(plan)[first];
     const turn=bends.fixBend(plan,fold.section,fold.t)!;
-    const [other]=folds(turn);
+    const [other]=turns(turn);
     expect(bends.cornerAtFold(turn,other.section,other.t)).toBeNull();
     expect(bends.fixBend(turn,other.section,other.t)).toBeNull();
   }
@@ -446,10 +452,10 @@ test("a cut half a metre from a tangency keeps a repair from taking the whole st
 
 test("the second turn cannot cut into the first one's arc or take its contact point",()=>{
   for (const first of [0,1]) for (const gap of [8,12]) {
-    const plan=closeTurns(first ? 99 : 101+gap,gap), fold=folds(plan)[first];
+    const plan=closeTurns(first ? 99 : 101+gap,gap), fold=turns(plan)[first];
     for (const repair of [bends.cornerAtFold,bends.fixBend]) {
       const turn=repair(plan,fold.section,fold.t)!;
-      const [other]=folds(turn);
+      const [other]=turns(turn);
       if (gap<12 || repair===bends.cornerAtFold)
         expect(bends.cornerAtFold(turn,other.section,other.t)).toBeNull();
       if (gap<12) expect(bends.fixBend(turn,other.section,other.t)).toBeNull();
@@ -459,11 +465,11 @@ test("the second turn cannot cut into the first one's arc or take its contact po
 
 test("resizing either corner cannot spend the tangent of an earlier one",()=>{
   for (const gap of [16,30]) for (const first of [0,1]) {
-    const plan=closeTurns(first ? 99 : 101+gap,gap), fold=folds(plan)[first];
+    const plan=closeTurns(first ? 99 : 101+gap,gap), fold=turns(plan)[first];
     const turn=bends.cornerAtFold(plan,fold.section,fold.t)!;
     const index=turn.nodes.findIndex(n=>n.curve.kind==="corner");
     const radius=gap-11.1; // a 6 m tangent on the second corner and 1.1 m between them
-    const wide=setCornerRadius(turn,index,radius), [other]=folds(wide);
+    const wide=setCornerRadius(turn,index,radius), [other]=turns(wide);
     const pair=decode(encode(bends.cornerAtFold(wide,other.section,other.t)!));
     const a=first ? 3 : 1, b=4-a;
     expect(cornerInfo(pair,a)?.radius).toBeCloseTo(radius,6);
@@ -482,12 +488,12 @@ test("resizing either corner cannot spend the tangent of an earlier one",()=>{
 
 test("a radius blocked by a moved section point cannot reappear when the point slides again",()=>{
   for (const first of [0,1]) {
-    const plan=closeTurns(first ? 109 : 107), fold=folds(plan)[first];
+    const plan=closeTurns(first ? 109 : 107), fold=turns(plan)[first];
     const initial=bends.cornerAtFold(plan,fold.section,fold.t)!;
     const index=initial.nodes.findIndex(n=>n.curve.kind==="corner");
     const trial=setCornerRadius(initial,index,5);
     expect(trial).toBe(initial);
-    const [other]=folds(trial), pair=bends.cornerAtFold(trial,other.section,other.t)!;
+    const [other]=turns(trial), pair=bends.cornerAtFold(trial,other.section,other.t)!;
     const road=trace(pair), joint=pair.nodes.findIndex(n=>n.id===plan.nodes[1].id);
     const moved=settle(slideBoundary(pair,road,joint,road.sections[joint].s+(first ? -2 : 2)));
     for (const [k,p] of pair.nodes.entries()) if (k!==joint) expect(distance(p,moved.nodes[k])).toBeLessThan(1e-6);
@@ -499,7 +505,7 @@ test("a radius blocked by a moved section point cannot reappear when the point s
 
 test("the other end of a shared approach keeps its measurements across a second resize",()=>{
   const turn=bends.cornerAtFold(streets(),0,1/3)!;
-  const [fold]=folds(turn), pair=bends.cornerAtFold(turn,fold.section,fold.t)!;
+  const [fold]=turns(turn), pair=bends.cornerAtFold(turn,fold.section,fold.t)!;
   const a=setCornerRadius(pair,1,7), b=setCornerRadius(a,3,14);
   const c=setCornerRadius(decode(encode(b)),1,2), restored=setCornerRadius(c,3,2);
   expect(troubles(restored)).toEqual([]);

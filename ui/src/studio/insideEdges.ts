@@ -1,5 +1,5 @@
 import {distance,mix,type Vec} from "./curves";
-import type {Row} from "./road";
+import type {Fold,Row} from "./road";
 
 type Side="left"|"right";
 // The finest longitudinal spacing on a crest or a change of bank, in metres.
@@ -55,9 +55,57 @@ function loop(at:(k:number)=>Row,low:number,high:number,i:number,side:Side,ends:
   return {from,to,point:mix(a[side],b[side],t),h:(1-t)*height(a,side)+t*height(b,side)};
 }
 
+type Part={rows:Row[];foldsAt?:Fold[];folds?:boolean};
+
+/** At a shared inside point, follow the triangles from one approach to the other.
+ * The outermost strip has zero area at the tip of a fan. An actual fold remains
+ * when any ray goes backwards or the sweep reaches the first approach again. Pure. */
+function closedFan(at:(i:number)=>Row,from:number,to:number,side:Side) {
+  const p=at(from)[side],sign=side==="right" ? 1 : -1;
+  let prev=at(from-1)[side],sweep=0;
+  for (let i=from;i<=to+1;i++) {
+    const next=i>to ? at(i)[side] : at(i);
+    const turn=sign*area(p,prev,next);
+    if (turn<=0) return false;
+    sweep+=Math.atan2(turn,(prev.x-p.x)*(next.x-p.x)+(prev.y-p.y)*(next.y-p.y));
+    prev=next;
+  }
+  return sweep<2*Math.PI;
+}
+
+/** Mark only the tight turns for which both approaches really meet. A loop with no
+ * remaining inside edge, and a fold at a free end, have no closed fan. */
+function joinedTurns(parts:Part[],at:(i:number)=>Row,last:number,lap:boolean) {
+  if (!parts.some(p=>p.folds)) return;
+  const fans=new Map<Vec,boolean>();
+  for (const side of ["left","right"] as const) for (let i=0;i<last;i++) {
+    const p=at(i)[side];
+    if (at(i+1)[side]!==p || (lap || i>0) && at(i-1)[side]===p) continue;
+    let j=i+1;
+    while ((lap || j<last) && at(j+1)[side]===p) j++;
+    fans.set(p,(lap || i>0 && j<last) && closedFan(at,i,j,side));
+    i=j;
+  }
+  for (const part of parts) {
+    if (!part.foldsAt) continue;
+    let i=0;
+    for (const fold of part.foldsAt) {
+      while (i<part.rows.length && part.rows[i].s<fold.from) i++;
+      let joined=false,broken=false;
+      for (;i<part.rows.length && part.rows[i].s<=fold.to;i++) {
+        const row=part.rows[i],left=fans.get(row.left),right=fans.get(row.right);
+        if (left || right) joined=true;
+        if (left===false || right===false) broken=true;
+      }
+      if (joined && !broken) fold.joined=true;
+    }
+    part.folds=part.foldsAt.some(f=>!f.joined);
+  }
+}
+
 /** Fan the new guide rows into one inside corner. Keep the centre line, outer edge and the
  * author's measurements untouched. Neighbouring sections have separate copies of the shared row. */
-export function joinInside(parts:{rows:Row[]}[],lap:boolean) {
+export function joinInside(parts:Part[],lap:boolean) {
   if (!parts.some(({rows})=>rows.some((r,i)=>i && (turned(rows[i-1],r,"left") || turned(rows[i-1],r,"right"))))) return;
   const rows:Row[]=[], ends=new Set<Row>();
   for (const part of parts) {
@@ -84,4 +132,5 @@ export function joinInside(parts:{rows:Row[]}[],lap:boolean) {
   }
   if (lap) copy(rows[0],rows[last]);
   for (let i=1;i<parts.length;i++) copy(parts[i-1].rows.at(-1)!,parts[i].rows[0]);
+  joinedTurns(parts,at,last,lap);
 }

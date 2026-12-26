@@ -7,6 +7,7 @@ import {add, applyCurve, blank, reverse, split, trace, type Layout} from "./layo
 import {profile} from "./profile";
 import {ribbon} from "./road";
 import {setLength, setRadius} from "./sizes";
+import {foldHere,markProblems} from "./warnings";
 
 const line:Curve={kind:"line"};
 const plan3=(first:Curve,second:Curve,end={x:0,y:150})=>
@@ -78,7 +79,7 @@ test("a short measurement at the end of a bridge or tunnel keeps the turn of the
   expect(check(plan)).toEqual([]);
 });
 
-test("a measured fold right across an abutment still gets a single warning in either direction",()=>{
+test("a joined fan right across an abutment stays a single selectable turn in either direction",()=>{
   const rows=Array.from({length:41},(_,i)=>[Math.min(i,20),Math.max(i-20,0),0,null] as const);
   const plan=split(applyCurve(add(blank(),[{x:0,y:0},{x:20,y:20}]),0,{kind:"band",rows}),0,.5);
   plan.nodes[0].structure="bridge";
@@ -86,17 +87,48 @@ test("a measured fold right across an abutment still gets a single warning in ei
     const [a,b]=trace(path).sections;
     expect(curveAt(a,1).radius).toBeCloseTo(4/Math.PI,7);
     expect(curveAt(b,0).radius).toBeCloseTo(4/Math.PI,7);
-    expect(check(path)).toEqual([{kind:"fold",section:0,t:1}]);
+    expect(check(path)).toEqual([]);
+    const road=trace(path),surface=ribbon(path,road,profile(path,road));
+    expect(foldHere(surface,0,1)).toEqual({section:0,t:1,joined:true});
   }
 });
 
-test("a measured section reports each tight turn at the point where its inside edge folds",()=>{
+test("a closed inside fan remains editable without a red warning on either street corner",()=>{
   const rows=Array.from({length:601},(_,i)=>
     [Math.min(i,200)+Math.max(0,i-400),Math.min(200,Math.max(0,i-200)),0,i] as const);
   const plan=applyCurve(add(blank(),[{x:0,y:0},{x:400,y:200}]),0,{kind:"band",rows});
   const road=trace(plan), strip=ribbon(plan,road,profile(plan,road)).parts[0];
-  expect(check(plan)).toEqual([{kind:"fold",section:0,t:1/3},{kind:"fold",section:0,t:2/3}]);
-  expect(strip.foldsAt).toEqual([{from:199,to:201,t:1/3},{from:399,to:401,t:2/3}]);
+  expect(check(plan)).toEqual([]);
+  expect(strip.folds).toBe(false);
+  const surface=ribbon(plan,road,profile(plan,road));
+  for (const t of [1/3,2/3]) expect(foldHere(surface,0,t)).toEqual({section:0,t,joined:true});
+  const drawn=markProblems(surface,[{kind:"gap",section:0}]);
+  expect(drawn.parts[0].warnings).toBeUndefined();
+  expect(plan.nodes[0].curve).toEqual({kind:"band",rows});
+});
+
+function measuredTurn(degrees:number) {
+  const t=degrees*Math.PI/180;
+  const rows=Array.from({length:81},(_,i)=>[Math.min(i,40)+Math.max(0,i-40)*Math.cos(t),
+    Math.max(0,i-40)*Math.sin(t),0,i,8,0] as const);
+  return applyCurve(add(blank(),[{x:0,y:0},{x:rows[80][0],y:rows[80][1]}]),0,{kind:"band",rows});
+}
+
+test("one continuous fan stays closed through a cut, in either direction",()=>{
+  for (const degrees of [30,-30,45,-45,90,-90]) {
+    const plan=measuredTurn(degrees);
+    for (const offset of [-.04,0,.04]) {
+      const cut=split(plan,0,(40+offset)/80);
+      for (const road of [cut,reverse(cut)]) expect(check(road)).toEqual([]);
+    }
+  }
+});
+
+test("a fan that doubles back across either approach still needs a repair",()=>{
+  for (const degrees of [155,-155,170,-170,180]) {
+    const plan=measuredTurn(degrees);
+    for (const road of [plan,reverse(plan)]) expect(check(road).filter(p=>p.kind==="fold")).toHaveLength(1);
+  }
 });
 
 test("an uninterrupted fold over a cut or the lap seam gets one visit",()=>{

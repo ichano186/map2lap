@@ -1,4 +1,4 @@
-import {useEffect, useRef} from "react";
+import {useEffect, useRef, type RefObject} from "react";
 import {Seg} from "../components/Seg";
 import {Icon} from "./StudioIcons";
 import type {Studio} from "./useStudio";
@@ -8,17 +8,21 @@ const views = [["3d","3D"],["plan","2D"]] as const;
 
 /** Which view, the whole track in it, and what it shows, above the view itself. These are preferences outside the layout and its history. A switch that has nothing
  * to show here is greyed out. */
-export function StudioViewBar({model}: {model:Studio}) {
+export function StudioViewBar({model,warning}: {model:Studio; warning?:RefObject<HTMLButtonElement|null>}) {
   const {plan,road,showHeights,showGrid,showTerrain,design,preview3D,canPreviewNight} = model;
   const host = useRef<HTMLDivElement>(null);
   useEffect(()=>{
     if (!model.active) return;
-    // A notification that stays would cover the switches. Let the page's stack begin below them.
+    // On a narrow stage the problem button moves below the switches. Keep both
+    // rows reachable while a persistent notification (e.g. offline saving) is visible.
     const page = document.documentElement.style, bar = host.current!;
-    const watch = new ResizeObserver(()=>page.setProperty("--toast-top",bar.getBoundingClientRect().bottom+10+"px"));
+    const watch = new ResizeObserver(()=>{
+      const bottom=Math.max(bar.getBoundingClientRect().bottom,warning?.current?.getBoundingClientRect().bottom ?? 0);
+      page.setProperty("--toast-top",bottom+10+"px");
+    });
     watch.observe(bar.parentElement!);
     return () => { watch.disconnect(); page.removeProperty("--toast-top"); };
-  },[model.active]);
+  },[model.active,warning]);
   const toggle = (name:string,label:string,icon:Parameters<typeof Icon>[0]["name"],hint:string,on:boolean,flip:()=>void,usable=true) =>
     <button type="button" role="switch" aria-label={label} aria-checked={on} title={hint} disabled={!usable} onClick={flip}>
       <Icon name={icon} size={16}/><span>{name}</span></button>;

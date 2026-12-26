@@ -89,7 +89,7 @@ test("a hairpin drawn freehand comes out round",()=>{
 test("one repair for every folded bend",()=>{
   const tip = add(blank(),stroke(3,30).filter((_,i)=>i%30===0 || i>88 && i<112 && i%4===0));
   const arc = applyCurve(road([[0,0],[60,0],[60,6],[0,6]]),1,{kind:"arc",sweep:180});
-  const pulled = applyCurve(road([[0,0],[200,0],[200,20],[0,20]]),1,{kind:"bezier",out:{x:80,y:0},in:{x:80,y:0}});
+  const pulled = applyCurve(road([[0,0],[200,0],[200,8],[0,8]]),1,{kind:"bezier",out:{x:40,y:0},in:{x:40,y:0}});
   for (const plan of [tip,arc,pulled]) {
     const fold = troubles(plan).find(p=>p.kind==="fold");
     expect(fold).toBeDefined();

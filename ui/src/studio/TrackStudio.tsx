@@ -37,6 +37,7 @@ export default function TrackStudio({active,panel,controls,open,...installation}
     model.visit(issues[visited.current.next++ % issues.length]);
   };
   const problem = !model.design && issues.length>0;
+  const warning = useRef<HTMLButtonElement>(null);
   useShortcuts(active,{n:problem && visit});
   const painting = model.workspace==="design";
   // Fit a restored layout only after we know whether the panel shares the drawing area.
@@ -47,11 +48,11 @@ export default function TrackStudio({active,panel,controls,open,...installation}
     <div className={styles.work}>
       <div className={styles.stage}>
         <PlanView model={model}/>
-        <StudioViewBar model={model}/>
+        <StudioViewBar model={model} warning={problem ? warning : undefined}/>
         {model.showHeights && model.heightScale && <div className={styles.legend} data-testid="studio-height-legend">
           <span>{heightText(model.heightScale.low.h)}</span><span className={styles.ramp}/><span>{heightText(model.heightScale.high.h)}</span></div>}
         <div className={styles.bar}>
-          {problem && <button className={styles.warning} onClick={visit}
+          {problem && <button ref={warning} className={styles.warning} onClick={visit}
             title="Select the next place to fix (N)">{issues.length} {issues.length===1 ? "problem" : "problems"}</button>}
           <div className={styles.history}>
             <button aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={()=>travel("undo")}><Icon name="undo"/></button>

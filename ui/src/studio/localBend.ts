@@ -4,7 +4,7 @@ import {withHeights,type BandRow} from "./band";
 import {tangentStep} from "./corners";
 import {angle, curveAt, distance, minus, point, sectionAt, spiral, station, type Vec} from "./curves";
 import {cut,merge} from "./cut";
-import {foldGroups, problems, troubles} from "./joints";
+import {foldGroups, problems} from "./joints";
 import {applyCurve, cornerOf, crossSections, isLap, next, patch, trace, type Layout} from "./layout";
 import {profile} from "./profile";
 import {ribbon} from "./road";
@@ -188,6 +188,20 @@ export function keepsTurns({surface:{plan,road},selected}:ReturnType<typeof bend
   });
 }
 
+/** A joined fan is editable too. Widening one must remove the tight spot and may
+ * never buy a smoother turn with an extra warning elsewhere. Pure. */
+export function bendScore(plan:Layout,surface?:ReturnType<typeof ribbon>) {
+  const road=surface?.road ?? trace(plan);
+  const strip=surface ?? ribbon(plan,road,profile(plan,road));
+  const warnings=problems(plan,road,strip).length;
+  const joined=foldGroups(strip).filter(group=>group.every(f=>f.joined)).length;
+  return {warnings,total:warnings+joined};
+}
+
+export function improves(a:ReturnType<typeof bendScore>,b:ReturnType<typeof bendScore>) {
+  return b.warnings<=a.warnings && b.total<a.total;
+}
+
 /** Replace the selected fold with an ordinary Studio corner or arc. If a circle fits
  * but a section point blocks its cut, keep that point and both approaches. Pure. */
 export function localBend(plan:Layout,site:ReturnType<typeof bendAt>,corner:boolean) {
@@ -196,6 +210,6 @@ export function localBend(plan:Layout,site:ReturnType<typeof bendAt>,corner:bool
   const fit=tangencies(site,corner);
   const draft=fit ? replace(plan,fit,corner) : !corner && atEnd(plan,site);
   const done=draft && settle(draft);
-  const fixed=done && keepsTurns(site,done) && troubles(done).length<problems(plan,surface.road,surface).length ? done : null;
+  const fixed=done && keepsTurns(site,done) && improves(bendScore(plan,surface),bendScore(done)) ? done : null;
   return {fixed,tryWhole:!fit};
 }

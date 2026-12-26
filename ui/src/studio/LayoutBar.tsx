@@ -128,8 +128,8 @@ function SectionActions({model}: {model:Studio}) {
   useShortcuts(model.active,{t:add,r:!!fold && (()=>fix(false))});
   return <>
     {fold && <span className={styles.group}>
-      <span className={styles.warning}>The road folds</span>
-      <button type="button" className={styles.fix} title="Widen this bend where the inside edge folds" onClick={()=>fix(false)}>Fix bend<Key>R</Key></button>
+      {!fold.joined && <span className={styles.warning}>The road folds</span>}
+      <button type="button" className={styles.fix} title="Widen this bend" onClick={()=>fix(false)}>Fix bend<Key>R</Key></button>
       <button type="button" className={styles.fix} title="Cut around this turn and give it an editable inside radius" onClick={()=>fix(true)}>Make corner</button>
     </span>}
     {crossing}

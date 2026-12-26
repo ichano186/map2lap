@@ -10,16 +10,16 @@ export type Drawing=Omit<Ribbon,"parts"> & {parts:MarkedPart[]};
 // Show five metres of approach and exit. On a roundabout the two entries can be just a few car lengths apart.
 const APPROACH=5;
 
-/** A click in the highlighted approach can be one section away from the problem it refers to. Pure. */
+/** A click can be one section away from a tight bend. Joined corners stay selectable. Pure. */
 export function foldHere({road,plan,parts}:Ribbon,i:number,t:number) {
   const place=station(road.sections[i],t), lap=isLap(plan);
-  let closest=Infinity, picked:{section:number;t:number}|null=null;
+  let closest=Infinity, picked:{section:number;t:number;joined?:true}|null=null;
   for (let section=0;section<parts.length;section++) for (const fold of parts[section].foldsAt ?? []) {
     const gap=(s:number)=>Math.max(0,fold.from-s,s-fold.to);
     const away=lap ? Math.min(gap(place),gap(place-road.length),gap(place+road.length)) : gap(place);
     if (away<=APPROACH && away<closest) {
       closest=away;
-      picked={section,t:fold.t};
+      picked={section,t:fold.t,...fold.joined && {joined:true as const}};
     }
   }
   return picked;
@@ -43,7 +43,7 @@ export function markProblems(surface:Ribbon,issues:Problem[]):Drawing {
     if (lap && from<0) add(from+length,length);
     if (lap && to>length) add(0,to-length);
   };
-  for (const part of parts) for (const {from,to} of part.foldsAt ?? []) mark(from,to);
+  for (const part of parts) for (const {from,to,joined} of part.foldsAt ?? []) if (!joined) mark(from,to);
   for (const issue of issues) {
     if (issue.kind==="kink") mark(sections[issue.point].s);
     if (issue.kind==="crossing") mark(station(sections[issue.section],issue.t));

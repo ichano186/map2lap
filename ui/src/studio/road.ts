@@ -25,7 +25,7 @@ export interface Row extends Vec {
 
 /** A continuous run where the inside edge doubles back. Distances are along the road, t is the
  * section parameter of the row with the least room inside. */
-export interface Fold {from:number; to:number; t:number}
+export interface Fold {from:number; to:number; t:number; joined?:true}
 
 /** Free height inside a tunnel in metres where none is entered, with room for lamps over a truck. */
 export const CLEAR = 5.5;

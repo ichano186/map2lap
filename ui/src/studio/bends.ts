@@ -2,8 +2,8 @@ import {dragArc, settle} from "./arcs";
 import {INSIDE, smallest} from "./autoCurve";
 import {makeCorner} from "./corners";
 import {curveAt, dot, indexAt, minus, mul, norm, plus, point, right, unit, type Section, type Vec} from "./curves";
-import {foldEnds, troubles} from "./joints";
-import {bendAt,keepsTurns,localBend} from "./localBend";
+import {foldEnds} from "./joints";
+import {bendAt,bendScore,improves,keepsTurns,localBend} from "./localBend";
 import {applyCurve, cornerOf, dragCurve, isLap, movePoint, next, remove, trace, translate, type Layout} from "./layout";
 import {setRadius} from "./sizes";
 export {smallest} from "./autoCurve";
@@ -146,15 +146,15 @@ export function roundOff(plan: Layout, from: number): Layout {
  * that leaves the fewest problems wins. Null where none helps. Pure. */
 function reshapeBend(plan: Layout, i: number): Layout | null {
   const {kind} = plan.nodes[i].curve, part = trace(plan).sections[i];
-  const old = troubles(plan).length;
+  const old = bendScore(plan);
   const drafts: (() => Layout | null)[] = kind === "arc" || kind === "spiral" ?
     [() => settle(setRadius(plan, i, curveAt(part, 0).radius*needed(plan, i)/smallest(part)))] :
     [() => thin(plan, i), () => widenTip(plan, i), ...foldEnds(plan, i).map(k => () => makeCorner(plan, k)),
       ...kind === "corner" || cornerOf(plan, i) >= 0 ? [] : [() => hairpin(plan, i)]];
   let best: Layout | null = null, least = old;
   for (const draft of drafts) {
-    const value = draft(), left = value ? troubles(value).length : old;
-    if (left < least) { best = value; least = left; }
+    const value = draft(), left = value ? bendScore(value) : old;
+    if (improves(least,left)) { best = value; least = left; }
   }
   return best;
 }

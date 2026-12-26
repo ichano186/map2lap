@@ -217,22 +217,25 @@ for (const sampled of [false,true]) test("the orange ball follows only the eleva
   await ball(false);
 });
 
-async function twoCorners(page:Page) {
-  const plan=add({...blank(),name:"Two street corners",width:8},[{x:0,y:0},{x:400,y:60}]);
-  // Two right-angle junctions in a single long measured section, one turn each way.
-  plan.nodes[0].curve={kind:"band",rows:Array.from({length:461},(_,s)=>[
-    Math.min(120,s)+Math.max(0,s-180),Math.min(60,Math.max(0,s-120)),s/50,s,8,0] as const)};
+async function twoCorners(page:Page,overlap=false) {
+  // The right angles close cleanly. The two hairpins double back across their own approaches.
+  const dx=overlap ? -56 : 0,dy=overlap ? 12 : 60;
+  const plan=add({...blank(),name:"Two street corners",width:8},[{x:0,y:0},{x:400+dx,y:dy}]);
+  plan.nodes[0].curve={kind:"band",rows:Array.from({length:461},(_,s)=>{
+    const t=Math.min(60,Math.max(0,s-120))/60;
+    return [Math.min(120,s)+t*dx+Math.max(0,s-180),t*dy,s/50,s,8,0] as const;
+  })};
   await page.goto("/");
   await page.getByTestId("nav-studio").click();
   await select(page,"2D");
   await page.getByTestId("studio-file").setInputFiles({name:"corners.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
   await expect(field(page,"Blueprint name")).toHaveValue(plan.name);
   await select(page,"Fit view");
-  await expect(button(page,"2 problems")).toBeVisible();
+  await expect(button(page,/problem/)).toHaveCount(overlap ? 1 : 0);
 }
 
 test("problem patches are local, with a different visit for each bend in a section",async({page})=>{
-  await twoCorners(page);
+  await twoCorners(page,true);
   const before=await saved(page), view=page.getByTestId("studio-plan"), patches=page.getByTestId("studio-road-warning");
   await expect(patches).toHaveCount(2);
   const colours=()=>patches.first().evaluate(p=>Number(getComputedStyle(p).fillOpacity));
@@ -240,7 +243,7 @@ test("problem patches are local, with a different visit for each bend in a secti
   await page.getByRole("switch",{name:"Elevation colours"}).click();
   expect(await colours()).toBeGreaterThan(.6);
   const start=await centre(points(page).first()), end=await centre(points(page).last());
-  const scale=(end.x-start.x)/400;
+  const scale=(end.x-start.x)/344;
   for (const patch of await patches.all()) {
     const box=(await patch.boundingBox())!;
     expect(Math.max(box.width,box.height)/scale).toBeLessThan(18);
@@ -262,10 +265,11 @@ test("problem patches are local, with a different visit for each bend in a secti
 for (const action of ["Make corner","Fix bend"]) test(action+" isolates the second bend and leaves the first bend and straights intact",async({page})=>{
   await twoCorners(page);
   const before=await saved(page);
-  await select(page,"2 problems");
-  await press(page,"n");
+  const start=await centre(points(page).first()),end=await centre(points(page).last());
+  await click(page,{x:start.x+(end.x-start.x)*120/400,y:end.y});
+  await expect(page.getByText("The road folds")).toHaveCount(0);
   await select(page,action);
-  await expect(button(page,"1 problem")).toBeVisible();
+  await expect(button(page,/problem/)).toHaveCount(0);
   const after=await saved(page);
   expect(after.nodes.length).toBeGreaterThan(2);
   const rows=after.nodes.flatMap(p=>p.curve.kind==="band"?p.curve.rows:[]);

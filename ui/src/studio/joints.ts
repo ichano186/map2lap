@@ -41,13 +41,14 @@ export function foldGroups({parts,road,plan}:Ribbon) {
   return bends;
 }
 
-/** Visit the tightest row of each bend once, in driving order. Pure. */
-function folds(surface:Ribbon) {
+/** Visit the tightest row of each bend once, in driving order. A joined fan can still
+ * be made into a corner, even though its road surface is already valid. Pure. */
+export function tightBends(surface:Ribbon) {
   const across=crossSections(surface.plan);
   const room=({section,t}:{section:number;t:number})=>curveAt(surface.road.sections[section],t).radius-across(section,t).width/2;
   return foldGroups(surface).map(group=>{
     const {section,t}=group.reduce((a,b)=>room(a)<=room(b) ? a : b);
-    return {kind:"fold" as const,section,t};
+    return {section,t,joined:group.every(f=>f.joined)};
   }).sort((a,b)=>a.section-b.section || a.t-b.t);
 }
 
@@ -55,7 +56,7 @@ function folds(surface:Ribbon) {
 export function problems(plan: TrackShape, road: Route, surface: Ribbon): Problem[] {
   return [...road.sections.flatMap((_, section) => plan.nodes[section].gap ? [{kind: "gap" as const, section}] : []),
     ...kinks(plan, road).map(point => ({kind: "kink" as const, point})),
-    ...folds(surface),
+    ...tightBends(surface).filter(b=>!b.joined).map(({section,t})=>({kind:"fold" as const,section,t})),
     ...crossings(surface).filter(c => !c.bridged || c.missing > SLACK).map(({upper, lower, missing, depth, bridged, buried}): Crossed =>
       ({kind: "crossing", section: upper.section, t: upper.t, other: lower.section, missing, depth, bridged, buried}))];
 }

@@ -347,8 +347,8 @@ test("a hairpin drawn freehand and one pulled out of the road come out round", a
 
 test("a folded bend is repaired with one key, also while the right panel is closed", async ({page}) => {
   await open(page);
-  const nodes=[[0,0,"line"],[120,0,"bezier"],[120,20,"line"],[0,20,"auto"]].map(([x,y,kind],i)=>
-    ({id:i+1,x,y,curve:kind==="bezier" ? {kind,out:{x:80,y:0},in:{x:80,y:0}} : {kind}}));
+  const nodes=[[0,0,"line"],[120,0,"bezier"],[120,8,"line"],[0,8,"auto"]].map(([x,y,kind],i)=>
+    ({id:i+1,x,y,curve:kind==="bezier" ? {kind,out:{x:40,y:0},in:{x:40,y:0}} : {kind}}));
   await page.locator("input[type=file]").first().setInputFiles({name:"fold.m2l.json",mimeType:"application/json",
     buffer:Buffer.from(JSON.stringify({version:1,name:"Fold",closed:false,width:10,nextId:5,levels:[],nodes}))});
   await button(page,"Collapse panel").click();
@@ -356,11 +356,11 @@ test("a folded bend is repaired with one key, also while the right panel is clos
   await expect(page.getByText("The road folds")).toBeVisible();
   await page.keyboard.press("r");
   await expect(button(page,/problem/)).toHaveCount(0);
-  // The cut isolates this turn. Its two Bézier approaches keep their original shape.
+  // Both ends of the narrow hairpin move to make room between the approaches.
   const shapes = async () => (await saved(page)).nodes.map(node=>node.curve.kind);
-  expect(await shapes()).toEqual(["line","bezier","arc","bezier","line","auto"]);
+  expect(await shapes()).toEqual(["line","arc","line","auto"]);
   await page.keyboard.press("1");
-  expect(await shapes()).toEqual(["line","bezier","auto","bezier","line","auto"]);
+  expect(await shapes()).toEqual(["line","auto","line","auto"]);
 });
 
 test("deleting a section of a lap opens it, and every group of the panel stays in its place", async ({page}) => {
