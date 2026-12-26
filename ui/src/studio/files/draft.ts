@@ -1,7 +1,7 @@
 import type {Layout} from "../layout";
 import {packRelief} from "../sculpt/relief";
 
-interface Snapshot {plan?:Layout; revision:string|null}
+export interface Snapshot {plan?:Layout; revision:string|null; preserve?:boolean}
 export interface Commit {plan:Layout; revision:string; note:string}
 
 /** One row per large independently editable item. A survey tile, a ground stroke or a measured
@@ -51,7 +51,7 @@ function* changes(plan:Layout,before:Layout|undefined,fields:Record<string,numbe
 export async function update({plan,note,revision}:Commit,before:Snapshot) {
   const fields:Record<string,number>={}, blocks:Blob[]=[];
   let start=performance.now(), text="";
-  for (const row of changes(plan,before.plan,fields)) {
+  for (const row of changes(plan,before.preserve ? undefined : before.plan,fields)) {
     text+=row;
     if (text.length>=1024*1024 || performance.now()-start>8) {
       blocks.push(new Blob([text]));
@@ -62,6 +62,6 @@ export async function update({plan,note,revision}:Commit,before:Snapshot) {
       }
     }
   }
-  const header=JSON.stringify({revision,base:before.revision,origin:JSON.parse(note),fields});
+  const header=JSON.stringify({revision,base:before.revision,origin:JSON.parse(note),fields,preserve:before.preserve});
   return new Blob([header+"\n",...blocks,text]);
 }

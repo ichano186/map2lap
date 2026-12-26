@@ -1,6 +1,7 @@
 """The last committed Studio blueprint, independent of browser storage and named saves."""
 from io import BytesIO
 import json
+import os
 from pathlib import Path
 import sqlite3
 import sys
@@ -34,10 +35,12 @@ def changes(plan):
             yield name, {0: value}
 
 
-def post(plan=PLAN, base=None, revision=FIRST, origin=ORIGIN, delta=None):
+def post(plan=PLAN, base=None, revision=FIRST, origin=ORIGIN, delta=None, preserve=False):
     """What a browser sends. Empty data removes a sculpt tile. Pure."""
     fields = dict(changes(plan))
     head = {"base": base, "revision": revision, "origin": origin, "fields": {name: len(parts) for name, parts in fields.items()}}
+    if preserve:
+        head["preserve"] = True
     lines = [json.dumps(head)]
     for name, parts in (delta if delta is not None else fields).items():
         for key, value in parts.items():
@@ -158,6 +161,91 @@ class DraftTest(unittest.TestCase):
         for length in (0, -1, "bad", 600 * 1024**2):
             self.assertEqual(413, self.request(post(), length=length)[0])
         self.assertFalse(list(self.root.rglob("*.sqlite3")))
+
+    def test_preserve_archives_the_replaced_revision_before_installing_only_the_new_pieces(self):
+        broken = dict(PLAN, width=-2, heightMap={"tiles": ["bad tile"]})
+        self.assertEqual(200, self.request(post(broken))[0])
+        self.assert_draft(broken)
+        plan = dict(PLAN, sculpt={"tiles": {"1,2": "new"}})
+        replacement = post(plan, FIRST, SECOND, preserve=True)
+        code, result, _ = self.request(replacement)
+        self.assertEqual(200, code)
+        self.assert_draft(plan, SECOND)
+        backup = self.root / result["backup"]
+        self.assertEqual(self.root / "library", backup.parent)
+        self.assertTrue(backup.name.endswith(".m2l.json"))
+        self.assertEqual(broken, json.loads(backup.read_bytes()))
+        self.assertEqual(200, self.request(replacement)[0])
+        self.assertEqual([backup], list(backup.parent.glob("*.m2l.json")))
+
+    def test_preserve_needs_the_expected_revision_and_a_whole_blueprint(self):
+        self.assertEqual(200, self.request(post())[0])
+        self.assertEqual(409, self.request(post(PLAN, SECOND, THIRD, preserve=True))[0])
+        self.assertEqual(400, self.request(post(PLAN, FIRST, SECOND, delta={"name": {0: "lost"}}, preserve=True))[0])
+        self.assert_draft(PLAN)
+        self.assertFalse(list(self.root.rglob("*.m2l.json")))
+
+    def test_preserve_cannot_discard_the_previous_revision_when_the_backup_fails(self):
+        self.assertEqual(200, self.request(post())[0])
+        with patch("app.studiodraft._backup", side_effect=OSError("disk full")):
+            self.assertEqual(500, self.request(post(PLAN, FIRST, SECOND, preserve=True))[0])
+        self.assert_draft(PLAN)
+
+    def test_a_broken_database_is_left_untouched_until_a_complete_fresh_edit(self):
+        self.assertEqual(200, self.request(post())[0])
+        path, = self.root.rglob("*.sqlite3")
+        broken = b"cannot read the SQLite header"*42
+        path.write_bytes(broken)
+        code, answer, _ = self.request()
+        self.assertEqual(422, code)
+        self.assertEqual(broken, path.read_bytes())
+        self.assertEqual(409, self.request(post(PLAN, FIRST, SECOND, preserve=True))[0])
+        clean = post(PLAN, answer["unreadable"], SECOND, preserve=True)
+        self.assertEqual(400, self.request(clean[:-5])[0])
+        self.assertEqual(broken, path.read_bytes())
+        code, result, _ = self.request(clean)
+        self.assertEqual(200, code)
+        self.assertEqual(broken, (self.root / result["backup"]).read_bytes())
+        self.assert_draft(PLAN, SECOND)
+
+    def test_an_invalid_sqlite_metadata_row_keeps_the_entire_database_as_backup(self):
+        self.assertEqual(200, self.request(post())[0])
+        path, = self.root.rglob("*.sqlite3")
+        with sqlite3.connect(path) as db:
+            db.execute("UPDATE meta SET info=NULL")
+        db.close()
+        before = path.read_bytes()
+        code, answer, _ = self.request()
+        self.assertEqual(422, code)
+        code, result, _ = self.request(post(PLAN, answer["unreadable"], SECOND, preserve=True))
+        self.assertEqual(200, code)
+        self.assertEqual(before, (self.root / result["backup"]).read_bytes())
+        self.assert_draft(PLAN, SECOND)
+
+    def test_a_missing_draft_table_still_leaves_a_recoverable_database(self):
+        for table in ("meta", "pieces"):
+            with self.subTest(table=table):
+                self.assertEqual(200, self.request(post())[0])
+                with sqlite3.connect(self.root / "library/studio-draft.sqlite3") as db:
+                    db.execute(f"DROP TABLE {table}")
+                db.close()
+                code, answer, _ = self.request()
+                self.assertEqual(422, code)
+                self.assertEqual(200, self.request(post(PLAN, answer["unreadable"], FIRST, preserve=True))[0])
+                self.assert_draft(PLAN)
+
+    def test_reading_the_old_draft_changes_only_access_time_not_its_revision(self):
+        self.assertEqual(200, self.request(post())[0])
+        path, = self.root.rglob("*.sqlite3")
+        os.utime(path, ns=(1, path.stat().st_mtime_ns))
+        self.assertEqual(200, self.request(post(PLAN, FIRST, SECOND, preserve=True))[0])
+        self.assert_draft(PLAN, SECOND)
+
+    def test_busy_or_unreachable_storage_is_not_mistaken_for_a_broken_database(self):
+        self.assertEqual(200, self.request(post())[0])
+        with patch("app.studiodraft.sqlite3.connect", side_effect=sqlite3.OperationalError("locked")):
+            self.assertEqual(500, self.request()[0])
+        self.assert_draft(PLAN)
 
     def test_rejects_a_database_symlink_without_following_it(self):
         if sys.platform == "win32":

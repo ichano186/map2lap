@@ -66,7 +66,9 @@ class LibraryHandlers:
             length = self.headers.get("Content-Length", "")
             if not length.isdecimal() or len(length) > 10 or not 0 < int(length) <= studiodraft.MAX_UPLOAD:
                 return self._send(413, {"error": "This update is empty or too large to save."})
-            return self._send(200, {"revision": studiodraft.write(self.rfile, int(length))})
+            return self._send(200, studiodraft.write(self.rfile, int(length)))
+        except studiodraft.Unreadable as exc:
+            return self._send(422, {"unreadable": exc.args[0]}, headers={"Cache-Control": "no-store"})
         except studiodraft.Conflict:
             return self._send(409, {"error": "The draft changed in another window."})
         except (ValueError, RecursionError):

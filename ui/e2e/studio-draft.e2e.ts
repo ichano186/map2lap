@@ -3,12 +3,18 @@ import {expect, test, button} from "./fixtures";
 import {blank,add} from "../src/studio/layout";
 import {encodeTile} from "../src/studio/measured/map";
 import {STORAGE_KEY} from "../src/studio/project";
+import {update} from "../src/studio/files/draft";
 
 test.use({contextOptions:{reducedMotion:"reduce"}});
 const headers={"Content-Type":"application/x-map2lap-draft"};
 const path="/api/studio/draft";
 const points=(page:Page)=>page.getByTestId("studio-point");
 const title=(page:Page)=>page.getByLabel("Blueprint name");
+
+async function rename(page:Page,name:string) {
+  await title(page).fill(name);
+  await title(page).press("Enter");
+}
 
 async function open(page:Page) {
   await page.goto("/");
@@ -119,7 +125,7 @@ test("the pending edit survives an immediate reload after the preceding edit rea
   await expect.poll(async()=>(await saved(page))?.plan.name).toBe("Latest");
 });
 
-test("a survey larger than browser storage survives a reload, a rename sends only changed rows",async({page})=>{
+function survey() {
   let seed=42;
   const values=Float32Array.from({length:129*129},()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/2**32)*10);
   const faces=new Uint8Array(128*128).fill(3), edges=new Float32Array(), triangles=new Uint32Array();
@@ -127,6 +133,11 @@ test("a survey larger than browser storage survives a reload, a rename sends onl
   const plan=add({...blank(),name:"Survey",heightMap:{tiles}},[{x:0,y:0},{x:500,y:0}]);
   const buffer=Buffer.from(JSON.stringify(plan));
   expect(buffer.length).toBeGreaterThan(5*1024*1024);
+  return {buffer,tiles};
+}
+
+test("a survey larger than browser storage survives a reload, a rename sends only changed rows",async({page})=>{
+  const {buffer,tiles}=survey();
   const uploads:number[]=[];
   page.on("request",request=>{
     if (request.method()==="POST" && request.url().endsWith(path)) uploads.push(request.postDataBuffer()?.length ?? 0);
@@ -150,4 +161,94 @@ test("a survey larger than browser storage survives a reload, a rename sends onl
   await open(page);
   await expect(title(page)).toHaveValue("Summit");
   await expect(points(page)).toHaveCount(2);
+});
+
+test("a complete but unreadable draft is backed up when the next drawing is saved", async({page})=>{
+  const plan={...blank(),name:"Broken survey",heightMap:{tiles:["bad"]}};
+  const revision="2".repeat(32), note=JSON.stringify({id:null,clean:false});
+  const payload=await update({plan,revision,note},{revision:null});
+  expect((await page.request.post(path,{headers,data:await payload.text()})).ok()).toBe(true);
+  await open(page);
+  expect((await saved(page))?.plan.name).toBe("Broken survey");
+  await rename(page,"New drawing");
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("New drawing");
+  await expect(page.getByText(/library\/studio-draft-.*\.m2l\.json/)).toBeVisible();
+  await page.evaluate(()=>localStorage.clear());
+  await open(page);
+  await expect(title(page)).toHaveValue("New drawing");
+  await rename(page,"Second edit");
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("Second edit");
+});
+
+test("conflicting windows keep both drawings only after confirmation and include the latest edit", async({page,context})=>{
+  await open(page);
+  const other=await context.newPage();
+  await open(other);
+  await rename(other,"Other window");
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("Other window");
+  let posts=0;
+  page.on("request",r=>{ if(r.method()==="POST" && r.url().endsWith(path)) posts++; });
+  await rename(page,"My drawing");
+  const both=button(page,"Keep both");
+  await expect(both).toBeVisible();
+  await rename(page,"My latest");
+  await page.evaluate(()=>window.dispatchEvent(new Event("online")));
+  expect((await saved(page))?.plan.name).toBe("Other window");
+  expect(posts).toBe(1);
+  // Two close clicks must never attempt a second replacement with no edit to upload.
+  await both.evaluate((element:HTMLButtonElement)=>{ element.click(); element.click(); });
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("My latest");
+  await expect(page.getByText(/library\/studio-draft-.*\.m2l\.json/)).toBeVisible();
+  await rename(page,"My next edit");
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("My next edit");
+  await other.close();
+});
+
+test("a failed read cannot mark another window's valid drawing as unreadable",async({page})=>{
+  const plan={...blank(),name:"Did not reach the browser"};
+  const revision="2".repeat(32), note=JSON.stringify({id:null,clean:false});
+  const payload=await update({plan,revision,note},{revision:null});
+  expect((await page.request.post(path,{headers,data:await payload.text()})).ok()).toBe(true);
+  await page.route(path,route=>route.abort(),{times:1});
+  await open(page);
+  await rename(page,"Drawn offline");
+  await expect(button(page,"Keep both")).toBeVisible();
+  expect((await saved(page))?.plan.name).toBe(plan.name);
+});
+
+test("identical drawings in two windows resume autosave without overwriting a different revision", async({page,context})=>{
+  await open(page);
+  const other=await context.newPage();
+  await open(other);
+  await rename(other,"Identical");
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("Identical");
+  const conflict=page.waitForResponse(r=>r.url().endsWith(path) && r.status()===409);
+  await rename(page,"Identical");
+  await conflict;
+  await rename(page,"Next");
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("Next");
+  await expect(button(page,"Keep both")).toHaveCount(0);
+  await other.close();
+});
+
+test("a large conflicting draft asks again if the other window edited during the choice", async({page,context})=>{
+  await open(page);
+  const other=await context.newPage();
+  await open(other);
+  await rename(other,"First");
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("First");
+  const {buffer}=survey();
+  await page.getByTestId("studio-file").setInputFiles({name:"survey.m2l.json",mimeType:"application/json",buffer});
+  const both=button(page,"Keep both");
+  await expect(both).toBeVisible();
+  await rename(other,"Second");
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("Second");
+  const refused=page.waitForResponse(r=>r.url().endsWith(path) && r.status()===409);
+  await both.click();
+  await refused;
+  expect((await saved(page))?.plan.name).toBe("Second");
+  await expect(both).toBeVisible();
+  await both.click();
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("Survey");
+  await other.close();
 });

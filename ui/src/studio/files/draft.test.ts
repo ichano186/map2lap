@@ -20,6 +20,14 @@ test("a draft starts with the whole drawing and its origin in the same revision"
   expect((await lines(plan,plan)).rows).toEqual([]);
 });
 
+test("preserving an unreadable draft always uploads a complete replacement on its known revision", async()=>{
+  const plan=page();
+  const data=await update({plan,note,revision:second},{plan,revision:first,preserve:true});
+  const [head,...rows]=(await data.text()).trimEnd().split("\n");
+  expect(JSON.parse(head)).toMatchObject({base:first,preserve:true});
+  expect(rows).toEqual((await lines(plan)).rows);
+});
+
 test("one brush edit sends its changed tiles once, without resending the measured ground",async()=>{
   const a=freshTile(), b=freshTile(), c=freshTile();
   c.d[40]=4;

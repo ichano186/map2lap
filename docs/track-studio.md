@@ -23,6 +23,17 @@ drawings also have a browser recovery copy for offline edits and immediate reloa
 only the revision it was editing or the preceding write in flight. Large drawings go directly to disk. When they
 have an unconfirmed write, Studio asks before the page closes. If writing fails, the warning offers a retry.
 
+A failed download never marks a draft as damaged. When the complete draft cannot be decoded, Studio retains
+its revision. Before installing the first new edit it saves the previous contents as
+`library/studio-draft-backup-*.m2l.json`. If SQLite itself is unreadable, a digest identifies the original file
+and the backup keeps its exact `.sqlite3` bytes. A replacement needs a complete upload, a successful backup and
+the expected revision. Studio shows the backup path in a toast.
+
+After a conflict with another window, identical drawings with the same save binding can share the latest
+revision. For different drawings Studio pauses automatic writes. **Keep both** saves the other window's draft
+in the library folder and makes the latest local edit the working draft. A further change in the other window
+requires a new choice. Transient failures still offer **Retry**.
+
 **Save blueprint** keeps the file and a card with name, length and outline in the user's `library/layouts/` (`src/app/layoutlibrary.py`).
 `files/kept.ts` knows which saved blueprint each step of the history belongs to and whether it
 holds that drawing. So a second Save replaces the first, also after Undo went back past New. `guard` in `files/useFiles.ts` asks

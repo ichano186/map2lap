@@ -1,22 +1,31 @@
 import {toasts} from "../../components/toastStore";
 import {blank,type Layout} from "../layout";
 import {checkProjectSize,decode,encode,STORAGE_KEY} from "../project";
-import {update,type Commit} from "./draft";
+import {update,type Commit,type Snapshot} from "./draft";
 import {Kept,KEPT_KEY,type Origin} from "./kept";
 
 const path="/api/studio/draft", headers={"Content-Type":"application/x-map2lap-draft"};
 const receipt="map2lap.studio.writing.v1", warning="studio-storage";
-interface Receipt {revision:string; base:string|null; writing?:string}
-interface Draft {plan:Layout; origin:Origin; revision:string|null; failed?:boolean; migrate?:boolean}
+interface Receipt {revision:string; base:string|null; writing?:string; preserve?:boolean}
+interface Draft extends Snapshot {plan:Layout; origin:Origin; failed?:boolean; migrate?:boolean}
+const valid=(s:unknown):s is string=>typeof s==="string" && /^[a-f0-9]{32}$/.test(s);
+const unreadable=(revision:string):Draft=>({plan:blank(),origin:Kept.read(null),revision,failed:true,preserve:true});
 
-async function disk() {
+async function disk():Promise<Draft|null> {
   const response=await fetch(path,{headers,cache:"no-store"});
   if (response.status===204) return null;
+  if (response.status===422) {
+    const body=await response.json();
+    if (valid(body.unreadable)) return unreadable(body.unreadable);
+  }
   if (!response.ok) throw new Error();
-  checkProjectSize(Number(response.headers.get("Content-Length")));
   const {revision,origin}=JSON.parse(response.headers.get("X-Studio-Draft")!) as Draft;
-  if (!revision || !/^[a-f0-9]{32}$/.test(revision)) throw new Error();
-  return {plan:decode(await response.text()),origin:Kept.read(JSON.stringify(origin)),revision};
+  if (!valid(revision)) throw new Error();
+  checkProjectSize(Number(response.headers.get("Content-Length")));
+  // A dropped connection says nothing about the health of the stored draft.
+  const text=await response.text();
+  try { return {plan:decode(text),origin:Kept.read(JSON.stringify(origin)),revision}; }
+  catch { return unreadable(revision); }
 }
 
 /** The server knows the latest committed revision. During a reload an upload can still be
@@ -27,10 +36,10 @@ async function restore():Promise<Draft> {
   const revision=saved?.revision ?? null;
   try {
     const text=localStorage.getItem(STORAGE_KEY), pending=JSON.parse(localStorage.getItem(receipt) ?? "null") as Receipt|null;
-    if (text && (failed || (!pending && !saved) || pending && pending.revision!==revision &&
+    if (text && (failed || (!pending && !saved) || saved?.preserve && pending?.revision===revision || pending && pending.revision!==revision &&
         (pending.base===revision || pending.writing===revision))) {
       return {plan:decode(text),origin:Kept.read(localStorage.getItem(KEPT_KEY)),revision:failed ? pending?.base ?? null : revision,
-        failed,migrate:true};
+        failed:failed || saved?.failed,preserve:saved?.preserve || pending?.preserve,migrate:!saved?.preserve};
     }
   } catch { failed=!saved; }
   return saved ?? {plan:blank(),origin:Kept.read(null),revision,failed};
@@ -40,6 +49,17 @@ let opening:Promise<DraftStore>|undefined;
 /** Begin the read beside the model packs. Cache the store rather than the first blueprint,
  * so replacing a large drawing and expiring its undo step can release its survey. */
 export const openDraft=()=>opening ??= restore().then(initial=>new DraftStore(initial));
+
+/** Compare blueprint fields after a conflicting write, including the save binding. Avoid
+ * constructing two complete files just to compare a large array of survey blocks. Pure. */
+function same(a:unknown,b:unknown):boolean {
+  if (a===b) return true;
+  if (!a || !b || typeof a!=="object" || typeof b!=="object") return false;
+  if (Array.isArray(a) || Array.isArray(b))
+    return Array.isArray(a) && Array.isArray(b) && a.length===b.length && a.every((v,i)=>same(v,b[i]));
+  const left=a as Record<string,unknown>, right=b as Record<string,unknown>;
+  return Object.keys(left).every(k=>same(left[k],right[k])) && Object.keys(right).every(k=>k in left || right[k]===undefined);
+}
 
 /** A small recovery copy can survive an immediate reload even while offline. Avoid encoding the
  * survey, long brush histories or whole forests on every keystroke. Large drafts go straight to disk. */
@@ -55,19 +75,20 @@ function small(plan:Layout) {
 class DraftStore {
   readonly failed:boolean;
   plan:Layout;
-  private saved:{revision:string|null;plan?:Layout};
+  private saved:Snapshot;
   private migrate:boolean;
   private note:string;
   private waiting?:Commit;
   private writing?:Commit;
   private active=false;
   private mirrored=false;
+  private blocked=false;
 
   constructor(initial:Draft) {
     this.plan=initial.plan;
     this.failed=!!initial.failed;
     this.migrate=!!initial.migrate;
-    this.saved={revision:initial.revision,plan:initial.revision && !this.migrate ? this.plan : undefined};
+    this.saved={revision:initial.revision,preserve:initial.preserve,plan:initial.revision && !this.migrate ? this.plan : undefined};
     this.note=JSON.stringify(initial.origin);
   }
 
@@ -83,15 +104,15 @@ class DraftStore {
       }
       localStorage.setItem(STORAGE_KEY,encode(plan));
       localStorage.setItem(KEPT_KEY,note);
-      localStorage.setItem(receipt,JSON.stringify({revision,base:this.saved.revision,writing:this.writing?.revision} satisfies Receipt));
+      localStorage.setItem(receipt,JSON.stringify({revision,base:this.saved.revision,writing:this.writing?.revision,preserve:this.saved.preserve} satisfies Receipt));
       return true;
     } catch { return false; }
   }
 
-  private acknowledge(revision:string) {
+  private acknowledge(sent:string,revision=sent) {
     try {
       const current=JSON.parse(localStorage.getItem(receipt) ?? "null") as Receipt|null;
-      if (current?.revision===revision) localStorage.setItem(receipt,JSON.stringify({revision,base:revision} satisfies Receipt));
+      if (current?.revision===sent) localStorage.setItem(receipt,JSON.stringify({revision,base:revision} satisfies Receipt));
     } catch { /* The full drawing is already on disk. */ }
   }
 
@@ -101,7 +122,7 @@ class DraftStore {
     this.plan=plan;
     this.note=note;
     this.waiting={plan,note,revision:crypto.randomUUID().replaceAll("-","")};
-    this.mirrored=this.backup(this.waiting);
+    this.mirrored=!this.blocked && this.backup(this.waiting);
     void this.flush();
   }
 
@@ -110,8 +131,36 @@ class DraftStore {
     if (this.plan===plan) this.commit(plan,note);
   }
 
+  /** A second page can finish the same edit. Only a genuinely different draft needs a choice.
+   * Keep the newest local edit and bind any explicit replacement to the revision just seen. */
+  private async conflict(current:Commit) {
+    const other=await disk(), revision=other?.revision ?? null;
+    for (const candidate of [this.waiting,current]) {
+      if (!candidate || !other || other.failed || !same(other.origin,Kept.read(candidate.note)) || !same(other.plan,candidate.plan)) continue;
+      this.acknowledge(candidate.revision,revision!);
+      this.saved={plan:candidate.plan,revision};
+      if (candidate===this.waiting) this.waiting=undefined;
+      this.writing=undefined;
+      return;
+    }
+    this.waiting??=current;
+    this.writing=undefined;
+    this.blocked=true;
+    toasts.post({id:warning,title:"Draft changed in another window",tone:"warning",dismissible:false,
+      message:revision ? "Keep both to save the other draft in the library folder and continue autosaving here."
+        : "The previous draft is gone. Resume autosaving this drawing here.",
+      action:{label:revision ? "Keep both" : "Resume autosave",run:()=>{
+        if (!this.blocked || !this.waiting) return;
+        toasts.remove(warning);
+        this.saved={revision,preserve:!!revision};
+        this.blocked=false;
+        this.mirrored=this.backup(this.waiting);
+        void this.flush();
+      }}});
+  }
+
   private async flush() {
-    if (this.active) return;
+    if (this.active || this.blocked) return;
     this.active=true;
     try {
       while (this.writing || this.waiting) {
@@ -124,11 +173,18 @@ class DraftStore {
         // Keep small patches alive when the page is reloaded. Fetch limits inflight
         // keepalive bodies to 64 KiB, shared with the other requests on the page.
         const response=await fetch(path,{method:"POST",headers,body,keepalive:body.size<=32*1024});
+        if (response.status===409) {
+          await this.conflict(current);
+          if (this.blocked) return;
+          continue;
+        }
         if (!response.ok) {
           const {error}=await response.json().catch(()=>({})) as {error?:string};
           throw new Error(error ?? "Map2Lap could not save the draft.");
         }
-        if ((await response.json()).revision!==current.revision) throw new Error("Missing draft confirmation.");
+        const reply=await response.json();
+        if (reply.revision!==current.revision) throw new Error("Missing draft confirmation.");
+        if (reply.backup) toasts.post({id:"studio-draft-backup",title:"Previous draft kept",tone:"warning",message:"Backup saved in "+reply.backup});
         this.saved=current;
         this.acknowledge(current.revision);
         this.writing=undefined;
@@ -144,7 +200,7 @@ class DraftStore {
   listen() {
     const reconnect=()=>void this.flush();
     const leaving=(event:BeforeUnloadEvent)=>{
-      if (!this.mirrored && (this.waiting || this.writing)) event.preventDefault();
+      if ((this.blocked || !this.mirrored) && (this.waiting || this.writing)) event.preventDefault();
     };
     window.addEventListener("online",reconnect);
     window.addEventListener("beforeunload",leaving);

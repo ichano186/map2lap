@@ -6,10 +6,14 @@ empty value deletes one. A shorter list needs only its new count. The read side 
 the ordinary .m2l.json, with the save binding and revision in X-Studio-Draft.
 """
 from contextlib import closing, contextmanager
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import sqlite3
+import tempfile
+import threading
 
 from app import layoutlibrary, objectlibrary
 from app.studioinstall import MAX_PROJECT
@@ -21,10 +25,17 @@ NESTED = {"heightMap": "tiles", "objects": "rows"}
 LISTS = {"nodes", "ground", "strokes", "cleared", *NESTED}
 FIELD = re.compile(r"[a-zA-Z][a-zA-Z0-9_]{0,63}")
 TILE = re.compile(r"-?\d{1,5},-?\d{1,5}", re.ASCII)
+# A full replacement also switches the database file. Keep the revision check and
+# switch together for all the server's writers, including ordinary patch uploads.
+_WRITER = threading.Lock()
 
 
 class Conflict(Exception):
     """Another page has already replaced this revision."""
+
+
+class Unreadable(Exception):
+    """A corrupt draft database. Its content identifies it when no valid revision remains."""
 
 
 def _path():
@@ -48,8 +59,12 @@ def _reject_constant(_):
 
 def _header(data):
     """Validate metadata and the counts of all fields after the edit. Pure."""
+    if not isinstance(data, bytes):
+        raise ValueError
     h = json.loads(data.decode("utf-8"), parse_constant=_reject_constant)
     if not isinstance(h, dict) or not _id(h.get("revision")) or h.get("base") is not None and not _id(h["base"]):
+        raise ValueError
+    if type(h.get("preserve", False)) is not bool or h.get("preserve") and not h.get("base"):
         raise ValueError
     origin, fields = h.get("origin"), h.get("fields")
     if not isinstance(origin, dict) or type(origin.get("clean")) is not bool:
@@ -138,18 +153,36 @@ def write(stream, length):
     if not first.endswith(b"\n"):
         raise ValueError
     head = _header(first)
-    revision, fields = head["revision"], head["fields"]
     path = _path()
     path.parent.mkdir(parents=True, exist_ok=True)
+    with _WRITER:
+        if head.get("preserve"):
+            return _replace(path, head, first, stream, length)
+        _commit(path, head, first, stream, length)
+        return {"revision": head["revision"]}
+
+
+def _tables(db):
+    """Only an empty database or both draft tables can be opened as a working draft."""
+    tables = {name for name, in db.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if tables and not {"meta", "pieces"} <= tables:
+        raise ValueError
+    return bool(tables)
+
+
+def _commit(path, head, first, stream, length):
+    """Write all the supplied pieces into one database, checking the result before committing."""
+    revision, fields = head["revision"], head["fields"]
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
-        db.execute("CREATE TABLE IF NOT EXISTS meta (info BLOB, size INTEGER)")
-        db.execute("CREATE TABLE IF NOT EXISTS pieces (field TEXT, slot, value BLOB, PRIMARY KEY(field,slot))")
+        if not _tables(db):
+            db.execute("CREATE TABLE meta (info BLOB, size INTEGER)")
+            db.execute("CREATE TABLE pieces (field TEXT, slot, value BLOB, PRIMARY KEY(field,slot))")
         row = db.execute("SELECT info FROM meta").fetchone()
-        current = json.loads(row[0]) if row else {}
+        current = _header(row[0]) if row else {}
         if current.get("revision") == revision:
-            return revision
-        if current.get("revision") != head.get("base"):
+            return
+        if not head.get("preserve") and current.get("revision") != head.get("base"):
             raise Conflict
         for field, count in current.get("fields", {}).items():
             if field not in fields:
@@ -166,7 +199,52 @@ def write(stream, length):
         size = _size(db, fields)
         db.execute("DELETE FROM meta")
         db.execute("INSERT INTO meta VALUES (?,?)", (first, size))
-        return revision
+
+
+def _backup(path, blocks, suffix):
+    """Keep the original bytes with a unique filename, even if the user has previous backups."""
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix="studio-draft-backup-", suffix=suffix, delete=False) as out:
+        for block in blocks:
+            out.write(block)
+        out.flush()
+        os.fsync(out.fileno())
+        return "library/" + Path(out.name).name
+
+
+def _replace(path, head, first, stream, length):
+    """Preserve exactly the draft the browser saw. Even a damaged database stays in
+    place until the incoming drawing is complete and the old one is safely copied."""
+    revision, base = head["revision"], head["base"]
+    if not path.is_file():
+        raise Conflict
+    with tempfile.TemporaryDirectory(dir=path.parent) as temp:
+        new = Path(temp) / path.name
+        _commit(new, head, first, stream, length)
+        before = path.stat()
+        try:
+            with read() as current:
+                if not current:
+                    raise Conflict
+                info, _, blocks = current
+                old = json.loads(info)["revision"]
+                if old == revision:
+                    return {"revision": revision}
+                if old != base:
+                    raise Conflict
+                backup = _backup(path, blocks, ".m2l.json")
+        except Unreadable as exc:
+            if exc.args[0] != base:
+                raise Conflict from exc
+            with path.open("rb") as source:
+                backup = _backup(path, iter(lambda: source.read(1024**2), b""), ".sqlite3")
+        # Refuse to detach a live journal or replace a file changed by a second app.
+        after = path.stat()
+        if not os.path.samestat(before, after) or before.st_mtime_ns != after.st_mtime_ns or before.st_size != after.st_size:
+            raise Conflict
+        if any(path.with_name(path.name + s).exists() for s in ("-wal", "-shm", "-journal")):
+            raise OSError("Draft database in use")
+        os.replace(new, path)
+        return {"revision": revision, "backup": backup}
 
 
 def _blueprint(db, fields):
@@ -186,6 +264,31 @@ def _blueprint(db, fields):
     yield b"}"
 
 
+def _metadata(db, path):
+    """Only proven corruption can trigger the recovery offer. I/O errors, locks and
+    read-only storage are temporary failures and must leave the database alone."""
+    try:
+        db.execute("BEGIN")
+        if not _tables(db):
+            return None
+        row = db.execute("SELECT info,size FROM meta").fetchone()
+        if not row:
+            raise ValueError
+        raw, size = row
+        head = _header(raw)
+        if _size(db, head["fields"]) != size:
+            raise ValueError
+        info = json.dumps({"revision": head["revision"], "origin": head["origin"]}, separators=(",", ":"))
+        return info, size, _blueprint(db, head["fields"])
+    except sqlite3.DatabaseError as exc:
+        if (getattr(exc, "sqlite_errorcode", 0) & 255) not in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB):
+            raise
+    except (ValueError, RecursionError):
+        pass
+    with path.open("rb") as damaged:
+        raise Unreadable(hashlib.file_digest(damaged, "sha256").hexdigest()[:32])
+
+
 @contextmanager
 def read():
     """A consistent view across the response, or None before the first edit."""
@@ -194,11 +297,4 @@ def read():
         yield None
         return
     with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
-        db.execute("BEGIN")
-        if not db.execute("SELECT 1 FROM sqlite_master WHERE name='meta'").fetchone():
-            yield None
-            return
-        raw, size = db.execute("SELECT info,size FROM meta").fetchone()
-        head = _header(raw)
-        info = json.dumps({"revision": head["revision"], "origin": head["origin"]}, separators=(",", ":"))
-        yield info, size, _blueprint(db, head["fields"])
+        yield _metadata(db, path)
