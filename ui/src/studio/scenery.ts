@@ -105,6 +105,27 @@ export function heightChange(sites:TerrainSites,land:Ground):HeightChange|undefi
   }
 }
 
+/** A broad cell on a mountain stage can contain several thousand small triangles.
+ * Split just the dense, visited cells. Preserve the order for overlaps and inclusive edges. Pure. */
+function localFaces(p:Float32Array,t:Uint32Array,faces:number[],x0:number,z0:number,cell:number) {
+  // Aim for a few dozen candidates. Cap the fan-out for walls and large faces spanning a whole cell.
+  const side=Math.min(16,Math.ceil(Math.sqrt(faces.length/32))),factor=side/cell;
+  const col=(x:number)=>Math.max(0,Math.min(side-1,Math.floor((x-x0)*factor)));
+  const row=(z:number)=>Math.max(0,Math.min(side-1,Math.floor((z-z0)*factor)));
+  const cells:number[][]=Array.from({length:side*side},()=>[]);
+  let remaining=4*faces.length;
+  for (const i of faces) {
+    const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
+    const left=col(Math.min(p[a],p[b],p[c])),right=col(Math.max(p[a],p[b],p[c]));
+    const near=row(Math.min(p[a+2],p[b+2],p[c+2])),far=row(Math.max(p[a+2],p[b+2],p[c+2]));
+    // Faces mostly spanning more than two rows and columns are cheaper to keep in one bucket.
+    remaining-=(right-left+1)*(far-near+1);
+    if (remaining<0) return;
+    for (let r=near;r<=far;r++) for (let s=left;s<=right;s++) cells[r*side+s].push(i);
+  }
+  return (x:number,z:number)=>cells[row(z)*side+col(x)];
+}
+
 /** Query the exact, piecewise linear surface in the preview. Index the road bed too, since
  * the nearest edge of a crossing can belong to a different leg than the road underneath. Pure. */
 function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"positions"|"triangles">&
@@ -133,10 +154,23 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
     }
     for (let z=near;z<=far;z++) for (let x=left;x<=right;x++) buckets[z*stride+x].push(i);
   }
+  const fine=new Map<number,NonNullable<ReturnType<typeof localFaces>>>();
+  function candidates(x:number,z:number) {
+    const c=col(x),r=row(z),k=r*stride+c,faces=buckets[k];
+    let local=fine.get(k);
+    if (!local) {
+      // Small buckets are cheap to scan and need no extra index. Keep road faces for segment checks.
+      if (faces.length<=256) return faces;
+      local=localFaces(p,t,faces,x0+c*cell,z0+r*cell,cell) ?? (()=>faces);
+      fine.set(k,local);
+      buckets[k]=streets ? faces.filter(i=>streets[i/3]===1) : [];
+    }
+    return local(x,z);
+  }
   const sample=(x:number,z:number,soil?:Soil)=>{
     if (x<x0 || x>x1 || z<z0 || z>z1) return null;
     let height:number|null=null;
-    for (const i of buckets[row(z)*stride+col(x)]) {
+    for (const i of candidates(x,z)) {
       const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
       const dx=p[b]-p[a],dz=p[b+2]-p[a+2],ex=p[c]-p[a],ez=p[c+2]-p[a+2];
       const det=dx*ez-dz*ex;
