@@ -109,8 +109,8 @@ test("overlapping floors keep mesh order through the high bit and a partial last
   const sculpted=prepareBrush(mesh.sculpted!,positions,triangles);
   const floor=landOf({...mesh,positions,triangles,distances,sculpted,verges:[]} as Ground);
   expect(floor(.5,.5)).toBe(faces-1);
-  // A road bed at bit 31 rules out the plot even with other faces above it.
-  distances[3*31]=-1;
+  // A road bed in the highest mask bit rules out the plot even with other faces above it.
+  distances[3*63]=-1;
   expect(floor(.5,.5)).toBeNull();
 });
 
@@ -235,4 +235,62 @@ test("the same brush bounds cannot lend face masks to a different mesh",()=>{
   moved[0]=24; moved[3]=26; moved[6]=24;
   moved[9]=0; moved[12]=2; moved[15]=0;
   expect(landOf({...floor,positions:moved,triangles:reordered})(.5,.5)).toBe(1);
+});
+
+test("a scattered strip at a block boundary costs no face tests across empty valleys",()=>{
+  // Cliff grouping can collect faces from both ends of a pass in one block.
+  // Leave a gap that is wider than a brush tile even in its first mask column.
+  const {mesh}=build(-30),faces=BLOCK*4;
+  const positions=new Float32Array(9*faces),distances=new Float32Array(3*faces);
+  const triangles=Uint32Array.from(distances,(_,i)=>i);
+  for (let i=0;i<faces;i++) {
+    const x=i%2 ? 4096 : 0,z=i%4<2 ? 0 : 4;
+    positions.set([x,i,z,x+2,i,z,x,i,z+2],9*i);
+  }
+  const sculpted=prepareBrush(mesh.sculpted!,positions,triangles);
+  const watch=reading({...mesh,positions,triangles,distances,sculpted,verges:[]} as Ground);
+  const height=landOf(watch.mesh);
+  expect(height(.5,.5)).toBe(faces-4);
+  const before=watch.reads();
+  for (let i=128;i<=512;i+=64) expect(height(i,.5)).toBeNull();
+  expect(watch.reads()).toBe(before);
+  expect(height(4096.5,4.5)).toBe(faces-1);
+  distances[3*3]=-1;
+  expect(height(4096.5,4.5)).toBeNull();
+});
+
+test("broad rows of paired ground triangles only revisit the small part under a tree",()=>{
+  const {mesh}=build(-30),positions=new Float32Array(9*BLOCK),distances=new Float32Array(3*BLOCK);
+  const triangles=Uint32Array.from(distances,(_,i)=>i);
+  for (let i=0;i<BLOCK/2;i++) {
+    // At 8 m per square a 256 m-wide row spans four brush tiles.
+    const x=(i%32)*8,z=Math.floor(i/32)*8;
+    positions.set([x,i,z,x+8,i,z,x,i,z+8,x+8,i,z+8,x,i,z+8,x+8,i,z],18*i);
+  }
+  const sculpted=prepareBrush(mesh.sculpted!,positions,triangles);
+  const watch=reading({...mesh,positions,triangles,distances,sculpted,verges:[]} as Ground);
+  const height=landOf(watch.mesh);
+  expect(height(1,1)).toBe(0);
+  const before=watch.reads();
+  for (let i=0;i<BLOCK/2;i++) expect(height(i%32*8+5,Math.floor(i/32)*8+6)).toBe(i);
+  // Three index reads per candidate plus the three distances for the hit.
+  expect(watch.reads()-before).toBeLessThan((BLOCK/2)*(3*8+3));
+});
+
+test("long overlapping ground faces retain crossings and the final unpaired triangle",()=>{
+  // The repeated layers each cover the entire broad index. A sparse walk would cost
+  // more than filling it directly, even though its first entries covered just one cell.
+  const {mesh}=build(-30),faces=BLOCK+63;
+  const positions=new Float32Array(9*faces),distances=new Float32Array(3*faces);
+  const triangles=Uint32Array.from(distances,(_,i)=>i);
+  for (let i=0;i<faces;i++) {
+    const end=i%32 ? 4096 : 8;
+    positions.set([0,i,0,end,i,0,0,i,4],9*i);
+  }
+  const sculpted=prepareBrush(mesh.sculpted!,positions,triangles);
+  const height=landOf({...mesh,positions,triangles,distances,sculpted,verges:[]} as Ground);
+  expect(height(2048,1)).toBe(faces-1);
+  // The second triangle of a pair can block a placement even when the first misses.
+  distances[3]=-1;
+  expect(height(2048,1)).toBeNull();
 });

@@ -428,7 +428,11 @@ so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl
 - `terrain.worker.ts` answers a change of objects alone without planning the scenery again. The view asks for the next one after the answer, so a drag never queues.
 - `objects/footingChanges.ts` compares the old and new ground triangles and road rows, including bridge decks and pit lanes.
   A placement can keep its height and clearance only when its model and pose are unchanged and its whole foundation misses both changed areas.
-  A new surface without matching terrain pieces gets a fresh survey. Hand placements read the brush's face blocks on demand.
+  A new surface without matching terrain pieces gets a fresh survey. In the preview, `scenery.ts` indexes the
+  brush's face blocks for both the forest and hand placements. A block can include cliffs kilometres apart.
+  Its occupied cells narrow the search and a shared mask selects nearby triangle pairs. Each face is still tested
+  in mesh order with the current heights, slopes and ground weights. The worker releases obsolete queries as
+  soon as the replacement surface has taken any compatible brush bounds.
 - With the terrain off, as Layout starts, they are not drawn.
 - `objects/generated.ts` lets the same tools take up single objects of a Fast Design. A click finds them by a negative number. Moving, turning, raising
   or sizing one makes it the author's in the same undo step, under the key of its model. A redwood with its trunk and an oil pump with its moving parts are one object.

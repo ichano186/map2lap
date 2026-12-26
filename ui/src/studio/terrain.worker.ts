@@ -297,27 +297,33 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
   // Shuffling the objects, density or roadside must not recarve a mountain pass, and neither must a colour.
   const details=sideStreets(kit,pictures?.details,settings,!!design);
   const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length,!!pictures,!!details?.length,!!outline]);
-  const previous=cached;
+  // The next forest and the object picker both need a terrain query. Release the
+  // old queries before planning, once the new surface has taken its brush bounds.
+  const first=!cached;
+  let changed=false;
   let local:ReturnType<typeof groundPatch>;
   if (surface || cached?.key!==key) {
     const raw=shapeTerrain(sites!,settings,skin);
     const {mesh,asphalt}=pavedLand(raw,pictures || outline ? undefined : scan);
-    if (stroke && !reset && previous?.key===key && previous.asphalt?.end===asphalt?.end) {
-      local=groundPatch(previous.mesh,mesh,stroke,asphalt ? [asphalt.photo] : pictures?.tiles,asphalt ? Uint32Array.of(asphalt.end) : mesh.tileEnds,previous.photoBounds);
+    if (stroke && !reset && cached?.key===key && cached.asphalt?.end===asphalt?.end) {
+      local=groundPatch(cached.mesh,mesh,stroke,asphalt ? [asphalt.photo] : pictures?.tiles,asphalt ? Uint32Array.of(asphalt.end) : mesh.tileEnds,cached.photoBounds);
     }
-    if (mesh.sculpted) mesh.sculpted=local ? {...mesh.sculpted,bounds:previous!.mesh.sculpted!.bounds}
+    if (mesh.sculpted) mesh.sculpted=local ? {...mesh.sculpted,bounds:cached!.mesh.sculpted!.bounds}
       : prepareBrush(mesh.sculpted,mesh.positions,mesh.triangles);
     cached={mesh,asphalt,key,change:design ? undefined : heightChange(sites!,mesh),preview:sceneryPreview(sites!,mesh,bank,kit.cutouts)};
+    if (placer?.mesh!==mesh) placer=undefined;
+    if (sower?.mesh!==mesh) sower=undefined;
+    changed=true;
   }
   const {mesh,change,asphalt}=cached;
   // Planning the scenery and reading the pictures takes as long again as the land itself.
   if (net) rise(net);
-  if (!previous) {
+  if (first) {
     // A movement during shaping may have superseded the first hidden scene.
     await new Promise<void>(resolve=>setTimeout(resolve,0));
     if (discardFirst(ticket)) return;
   }
-  const verges=previous!==cached ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
+  const verges=changed ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
@@ -331,12 +337,12 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
   if (planted?.items!==items) {
     const all=sitesOf(items);
     planted={view:fittedKit(kit,items),turn:(planted?.turn ?? 0)+1,items,all,seen:standings(items,all,sites!,mesh,bank),shown:[],feet:[],built:[]};
-  } else if (previous!==cached) {
+  } else if (changed) {
     // A changed ground can affect the height of a picked object even if the
     // distribution stayed the same. Preserve its selection number.
     planted.seen=standings(items,planted.all,sites!,mesh,bank);
   }
-  if (!previous) {
+  if (first) {
     // Listen for a completed Layout edit before making a second copy of every object.
     await new Promise<void>(resolve=>setTimeout(resolve,0));
     if (discardFirst(ticket)) return;
@@ -417,7 +423,7 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
     transfer.push(scans[name]=await createImageBitmap(new ImageData(data,width,height),{premultiplyAlpha:"none"}));
     sentSheets.add(name);
   }));
-  if (!previous && discardFirst(ticket,scans)) return;
+  if (first && discardFirst(ticket,scans)) return;
   update.accept();
   for (const key of needed) sentSheets.add(key);
   let sideRoads:TerrainResult["sideRoads"];
@@ -432,7 +438,7 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
   const viewMesh="positions" in viewData ? carryGround(viewData,transfer) : viewData;
   self.postMessage({...viewMesh,photos,tileEnds,sideRoads,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
   sentPaving=outline;
-  if (previous!==cached) await placeOwn();
+  if (changed) await placeOwn();
 }
 
 let receiving:MessagePort|undefined;

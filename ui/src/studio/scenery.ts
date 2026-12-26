@@ -138,8 +138,9 @@ function localFaces(p:Float32Array,t:Uint32Array,faces:number[],x0:number,z0:num
 interface BlockIndex {p:Float32Array; t:Uint32Array; masks:Uint32Array[]}
 const indexed=new WeakMap<Float32Array,WeakRef<BlockIndex>>();
 
-/** Index a shared block only on first contact. One bit per triangle per row and
- * column. Their intersection filters the exact height test without reordering. Pure. */
+/** Index a shared block only on first contact. Consecutive triangles often share
+ * a square of ground. One bit per pair doubles the resolution for the same space.
+ * Test both even for unrelated neighbours, preserving exact face order. Pure. */
 function blockFaces(p:Float32Array,t:Uint32Array,bounds:Float32Array) {
   let shared=indexed.get(bounds)?.deref();
   if (shared?.p!==p || shared.t!==t) {
@@ -147,15 +148,15 @@ function blockFaces(p:Float32Array,t:Uint32Array,bounds:Float32Array) {
     indexed.set(bounds,new WeakRef(shared));
   }
   const {masks}=shared,hits:number[]=[];
-  // Two sets of eight masks cost two bytes per face. Subdividing a narrow block
+  // Two sets of sixteen masks cost two bytes per face. Subdividing a narrow block
   // below the usual one-metre terrain spacing only duplicates more triangles.
-  const width=Math.ceil(BLOCK/32),side=8;
+  const width=Math.ceil(BLOCK/64),side=16;
   const scale=(span:number)=>(side-1)/Math.max(span,side-1);
   function index(start:number,end:number,x0:number,z0:number,dx:number,dz:number) {
     const mask=new Uint32Array(2*side*width);
     for (let i=start,k=0;i<end;i+=3,k++) {
       const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
-      const bit=1<<(k%32),word=k>>5;
+      const bit=1<<((k>>1)%32),word=k>>6;
       const left=Math.floor((Math.min(p[a],p[b],p[c])-x0)*dx),right=Math.floor((Math.max(p[a],p[b],p[c])-x0)*dx);
       const near=Math.floor((Math.min(p[a+2],p[b+2],p[c+2])-z0)*dz),far=Math.floor((Math.max(p[a+2],p[b+2],p[c+2])-z0)*dz);
       for (let s=left;s<=right;s++) mask[s*width+word]|=bit;
@@ -181,7 +182,9 @@ function blockFaces(p:Float32Array,t:Uint32Array,bounds:Float32Array) {
         let m=mask[col+k]&mask[row+k];
         // Take the lowest set bit first. The last overlapping face supplies the height.
         while (m) {
-          hits[count++]=start+3*(k*32+31-Math.clz32(m&-m));
+          const first=start+6*(k*32+31-Math.clz32(m&-m));
+          hits[count++]=first;
+          if (first+3<end) hits[count++]=first+3;
           m&=m-1;
         }
       }
@@ -228,11 +231,36 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
       if (count>t.length/6) { blocks=undefined; break; }
     }
   }
-  // Most edits only need the heights right under the changed feet. The brush has
-  // already grouped consecutive faces into blocks. Expand them only on first use.
+  // Keep the original order at overlaps. Several faces of one block can touch
+  // a cell, but only its first entry is needed for the detailed search.
+  function enter(block:number,left:number,right:number,near:number,far:number) {
+    for (let z=near;z<=far;z++) for (let x=left;x<=right;x++) {
+      const bucket=buckets[z*stride+x];
+      if (bucket[bucket.length-1]!==block) bucket.push(block);
+    }
+  }
+  // Cliff faces and tile seams can put two ends of a pass in the same block.
+  // Leave the intervening valley empty. If a lot of large faces overlap,
+  // stop after two cells per triangle plus the cost of the whole block box.
+  function scattered(block:number,budget:number) {
+    const start=block*BLOCK*3,end=Math.min(t.length,start+BLOCK*3);
+    for (let i=start;i<end;i+=3) {
+      const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
+      const left=col(Math.min(p[a],p[b],p[c])),right=col(Math.max(p[a],p[b],p[c]));
+      const near=row(Math.min(p[a+2],p[b+2],p[c+2])),far=row(Math.max(p[a+2],p[b+2],p[c+2]));
+      budget-=(right-left+1)*(far-near+1);
+      if (budget<0) return false;
+      enter(block,left,right,near,far);
+    }
+    return true;
+  }
   if (blocks) for (let j=0;j<blocks.length;j+=4) {
     const left=col(blocks[j]),right=col(blocks[j+2]),near=row(blocks[j+1]),far=row(blocks[j+3]);
-    for (let z=near;z<=far;z++) for (let x=left;x<=right;x++) buckets[z*stride+x].push(j/4);
+    const span=(right-left+1)*(far-near+1);
+    // Dense blocks average at least eight faces per cell. Keep those lazy
+    // so a single foot or brush dab only expands the blocks it reaches.
+    if (span>BLOCK/8 && scattered(j/4,2*BLOCK+span)) continue;
+    enter(j/4,left,right,near,far);
   }
   else for (const {first,end} of ranges) for (let i=first;i<end;i+=3) {
     const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
