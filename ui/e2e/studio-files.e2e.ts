@@ -386,7 +386,9 @@ test("the window has a tab each for Studio, Map2Lap and songs, and keeps its siz
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText("Nightjar");
   const size = await shelves(page).boundingBox();
-  await tab("Map2Lap").click();
+  const map2lap = tab("Map2Lap (WIP)");
+  await expect(map2lap).toHaveText("Map2Lap (WIP)");
+  await map2lap.click();
   await expect(rows).toHaveCount(6);
   expect(await shelves(page).boundingBox()).toEqual(size);
   await tab("Songs").click();
@@ -394,10 +396,10 @@ test("the window has a tab each for Studio, Map2Lap and songs, and keeps its siz
   expect(await shelves(page).boundingBox()).toEqual(size);
   await expect(shelves(page)).toContainText("The song track itself stays as it is, and so does its music.");
   // The tab stays for the next time.
-  await tab("Map2Lap").click();
+  await map2lap.click();
   await button(page,"Close").click();
   await button(page,"Open blueprint").click();
-  await expect(tab("Map2Lap")).toHaveAttribute("aria-selected","true");
+  await expect(map2lap).toHaveAttribute("aria-selected","true");
 });
 
 test("a song track opens as a drawing of its road in its world, and an export never replaces the song",async ({page})=>{

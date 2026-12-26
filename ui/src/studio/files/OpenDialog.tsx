@@ -11,7 +11,7 @@ import {deleteSaved, readShelf} from "./useFiles";
 import panel from "../StudioPanel.module.css";
 import styles from "./OpenDialog.module.css";
 
-const groups = [["studio","Studio"],["map2lap","Map2Lap"],["songs","Songs"]] as const;
+const groups = [["studio","Studio"],["map2lap","Map2Lap (WIP)"],["songs","Songs"]] as const;
 const nothing:Record<Group,string> = {studio:"Your saved blueprints will appear here.",map2lap:"No tracks from the map yet.",songs:"No song tracks yet."};
 const SONGS = "Studio takes the road of a song and builds its world around it anew. The song track itself stays as it is, and so does its music.";
 const WIDE = 76, HIGH = 48, EDGE = 5;
