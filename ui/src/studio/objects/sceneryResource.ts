@@ -159,7 +159,7 @@ export async function decodeScenery(hash:string,blob:Blob,signal?:AbortSignal):P
     const shape=bounds(ready),collision=hulls && bounds([...(hulls.wall ?? []),...(hulls.kerb ?? []),...(hulls.gravel ?? [])]);
     const strip=meta.role==="walk" || meta.role==="rail" || meta.role==="guard"
       || info.version<3 && !tree && !building && !vehicle && !meta.role && guardKind(meta.variant);
-    const conform=strip ? {anchors:[],radius:Math.max(radius(shape),collision ? radius(collision) : 0)} : undefined;
+    const conform=strip ? {anchors:[],road,radius:Math.max(radius(shape),collision ? radius(collision) : 0)} : undefined;
     models[key]={...shape,tree,parts:[],ready,hulls,conform,
       guest:tree ? undefined : {name:meta.name,solid:!!(solid || wall?.length),building:!!building,vehicle,missing:false}};
   });

@@ -7,7 +7,7 @@ import {around, frame} from "./frame";
 
 /** Metres above the asphalt that stay free for a truck, and what a bridge takes below its asphalt. */
 export const HEADROOM = 4.5;
-const DECK = 1.2;
+export const DECK = 1.2;
 /** Side of a cell of the asphalt index in metres. */
 const CELL = 24;
 
@@ -25,14 +25,15 @@ export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">) {
       long.push([a,b,c],[b,d,c]);
       continue;
     }
+    const first=[a,b,c],second=[b,d,c];
     for (let x=left;x<=right;x++) for (let z=near;z<=far;z++) {
       const key = x+"/"+z;
       if (!cells.has(key)) cells.set(key, []);
-      cells.get(key)!.push([a, b, c], [b, d, c]);
+      cells.get(key)!.push(first,second);
     }
   }
   const near = (x: number, z: number) => cells.get(Math.floor(x/CELL)+"/"+Math.floor(z/CELL));
-  return (x: number, z: number) => {
+  const heights=(x: number, z: number) => {
     const found: number[] = [];
     const local=near(x,z);
     for (const [a, b, c] of local ? long.length ? local.concat(long) : local : long) {
@@ -43,6 +44,24 @@ export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">) {
     }
     return found;
   };
+  // A long walk can reach the road without a single corner on the asphalt.
+  const over=(x0:number,z0:number,x1:number,z1:number)=>{
+    const left=Math.floor(x0/CELL),right=Math.floor(x1/CELL),near=Math.floor(z0/CELL),far=Math.floor(z1/CELL);
+    const found=new Set(long);
+    if ((right-left+1)*(far-near+1)>cells.size) {
+      for (const cell of cells.values()) for (const tri of cell) found.add(tri);
+    } else for (let x=left;x<=right;x++) for (let z=near;z<=far;z++) {
+      for (const tri of cells.get(x+"/"+z) ?? []) found.add(tri);
+    }
+    return found;
+  };
+  const same=(face:GroundPoint[])=>{
+    const a=face[0],local=near(Math.fround(a.x),Math.fround(a.z));
+    const match=(other:GroundPoint[])=>face.every(({x,h,z},i)=>
+      Math.fround(x)===other[i].x && Math.fround(h)===other[i].h && Math.fround(z)===other[i].z);
+    return local?.some(match) || long.some(match);
+  };
+  return Object.assign(heights,{over,same});
 }
 
 /** Visit places all over a rectangle, given by its middle and half its sides before the turn. Three metres find the narrowest road below a
@@ -102,15 +121,36 @@ function unchanged({points,lanes}:TerrainSites,row:Float32Array) {
 
 /** Baseline overlaps are part of the authored scene. Only a new road contact hides the object.
  * The old survey uses the same precision as placements and the exported surface. Pure. */
-export function newAsphalt(sites:TerrainSites,row?:Float32Array) {
-  if (!row || unchanged(sites,row)) return;
+function compare(sites:TerrainSites,row:Float32Array) {
+  if (unchanged(sites,row)) return;
   if (!initial.has(row)) {
     const points=Array.from({length:row.length/3},(_,i)=>({x:row[3*i],h:row[3*i+1],z:row[3*i+2]}));
     initial.set(row,asphalt({points,lanes:[]}));
   }
   const current=asphalt(sites),before=initial.get(row)!;
-  return (x:number,z:number,base:number,top:number)=>{
+  const blocked=(x:number,z:number,base:number,top:number)=>{
     const hit=(h:number)=>obstructs(base,top,h);
     return current(x,z).some(hit) && !before(x,z).some(hit);
   };
+  // A move can change the number of rows. Match individual faces in the old spatial
+  // index instead of comparing their array offsets along the entire remaining route.
+  const changed=new Map<GroundPoint[],boolean>();
+  const fresh=(tri:GroundPoint[])=>{
+    if (!changed.has(tri)) changed.set(tri,!before.same(tri));
+    return changed.get(tri)!;
+  };
+  return Object.assign(blocked,{current,before,fresh});
+}
+
+export type RoadChange=NonNullable<ReturnType<typeof compare>>;
+const pairs=new WeakMap<TerrainSites,{row:Float32Array;change?:RoadChange}>();
+
+/** One shared comparison for the distribution and every hand-placed strip on the same road. Pure. */
+export function newAsphalt(sites:TerrainSites,row?:Float32Array) {
+  if (!row) return;
+  const last=pairs.get(sites);
+  if (last?.row===row) return last.change;
+  const change=compare(sites,row);
+  pairs.set(sites,{row,change});
+  return change;
 }

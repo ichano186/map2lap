@@ -4,7 +4,7 @@ import {fitPlacement, stripPose} from "./conform";
 import {heightChange, landOf, type Ground, type HeightChange, type Placement} from "../scenery";
 import {burial} from "../scenerySites";
 import type {TerrainSites} from "../terrain";
-import {asphalt, cover, HEADROOM, obstructs, occupied} from "./clearance";
+import {asphalt, cover, HEADROOM, newAsphalt, obstructs, occupied} from "./clearance";
 import {goesIntoSlope, isBuilding, kitKeys, membersOf, modelKey, type Picked, type Site} from "./generated";
 import {around, frame} from "./frame";
 import {poseOf, RAISE, SCALE, type ObjectRow, type Objects} from "./objects";
@@ -37,7 +37,7 @@ function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],floor?:Floor,
       const base = stripPose(model, {key, x, z, h: raise, yaw, scale}, ground(x,z), change);
       if (tilt || lean) base.pose = [...frame(base.yaw, tilt, lean).flatMap((v,k) => k%3 === 2 ? [v*base.scale,0] : [v*base.scale]),base.x,base.h,base.z,1];
       // The centre of a long fence or walk says nothing about whether its faces are visible.
-      const item = positionsOnly ? base : fitPlacement(model,base,-number,change,sites.limit);
+      const item = positionsOnly ? base : fitPlacement(model,base,-number,change,sites.limit,newAsphalt(sites,model.conform.road));
       return {item,hidden:!!item.hidden};
     }
     const {size, middle = [0, 0, 0], bottom} = model;

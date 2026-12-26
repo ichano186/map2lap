@@ -3,6 +3,8 @@ import {withinLand} from "../ground/trim";
 import type {Kit,Part} from "../model";
 import type {HeightChange,Placement} from "../scenery";
 import {normals} from "../terrainSkin";
+import {roadCut} from "./carve";
+import type {RoadChange} from "./clearance";
 import {frame} from "./frame";
 import {settled} from "./objects";
 import {bounds} from "./sceneryResource";
@@ -67,18 +69,21 @@ function raised(part:Part,{x,z,scale}:Placement,m:number[],change:HeightChange) 
 /** Clip the shape itself, including all of its wheel and wall surfaces. The footprint planes
  * move into the local frame so a cut interpolates the original UVs exactly as for pavement.
  * Different instances of a shared model can end up with different shapes. Pure. */
-export function fitPlacement(model:Model,p:Placement,index:number,change?:HeightChange,limit?:Footprint):Placement {
+export function fitPlacement(model:Model,p:Placement,index:number,change?:HeightChange,limit?:Footprint,road?:RoadChange):Placement {
   if (change?.area) {
     const {x0,x1,z0,z1}=change.area,r=model.conform!.radius*p.scale;
     if (p.x+r<x0 || p.x-r>x1 || p.z+r<z0 || p.z-r>z1) change=undefined;
   }
-  if (!change && !limit) return p;
+  if (!change && !limit && !road) return p;
   const a=p.pose,m=a ? [a[0],a[1],a[2],a[4],a[5],a[6],a[8],a[9],a[10]] : frame(p.yaw).map(v=>v*p.scale);
   const planes=limit?.planes.map(({x,z,d})=>({x:m[0]*x+m[2]*z,h:m[3]*x+m[5]*z,z:m[6]*x+m[8]*z,d:d-p.x*x-p.z*z}));
+  const cut=road && roadCut(road,p,m,model.conform!.radius*p.scale);
+  if (!change && !limit && !cut) return p;
   let edited=false;
   const fit=(part:Part)=>{
     const clipped=planes ? withinLand(part,{planes})[0] : part;
-    const result=clipped && change ? raised(clipped,p,m,change) : clipped;
+    const draped=clipped && change ? raised(clipped,p,m,change) : clipped;
+    const result=draped && cut ? cut(draped) : draped;
     if (result!==part) edited=true;
     return result ? [result] : [];
   };

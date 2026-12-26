@@ -74,7 +74,7 @@ export function initialScenery(kit:Kit,id:string|undefined,design:FastDesign|und
   const items=change || blocked ? base.map((p,i)=>{
     if (p.hidden) return p;
     const model=p.fitted ?? kit.models[p.key];
-    if (model?.conform) return fitPlacement(model,p,i,change);
+    if (model?.conform) return fitPlacement(model,p,i,change,undefined,blocked);
     const item=change ? lifted(p,change) : p;
     if (!blocked || refs[keys[i]].role || !model) return item;
     const k=POSE_SIZE*i;
