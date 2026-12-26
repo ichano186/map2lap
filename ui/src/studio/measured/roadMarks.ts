@@ -4,7 +4,8 @@ import type {RoadFacets} from "./road";
  * above the banked plane on both sides. A long source face can span many guide rows. Pure. */
 export function atMarks(facets:RoadFacets,marks:number[]):RoadFacets {
   if (!marks.length) return facets;
-  const {indices:t,grip:g}=facets,v=Array.from(facets.vertices),indices:number[]=[],grip:number[]=[];
+  const {indices:t,grip:g,picture}=facets,v=Array.from(facets.vertices),indices:number[]=[],grip:number[]=[];
+  const materials:number[]=[],uv=picture ? Array.from(picture.uv) : undefined;
   const known=new Map<string,number>();
   const vertex=(a:number,b:number,q:number)=>{
     if (b<a) [a,b]=[b,a];
@@ -12,13 +13,15 @@ export function atMarks(facets:RoadFacets,marks:number[]):RoadFacets {
     if (old!==undefined) return old;
     const k=3*a,j=3*b,u=(q-v[k])/(v[j]-v[k]),id=v.length/3;
     v.push(q,v[k+1]+u*(v[j+1]-v[k+1]),v[k+2]+u*(v[j+2]-v[k+2]));
+    if (uv) for (let i=0;i<2;i++) uv.push(uv[2*a+i]*(1-u)+uv[2*b+i]*u);
     known.set(key,id);
     return id;
   };
-  function emit(polygon:number[],contact:number) {
+  function emit(polygon:number[],face:number) {
     for (let j=2;j<polygon.length;j++) {
       indices.push(polygon[0],polygon[j-1],polygon[j]);
-      grip.push(contact);
+      grip.push(g[face]);
+      if (picture) materials.push(picture.materials[face]);
     }
   }
   for (let i=0;i<t.length;i+=3) {
@@ -39,10 +42,13 @@ export function atMarks(facets:RoadFacets,marks:number[]):RoadFacets {
         if (to>=0) after.push(k);
         prev=k;
       }
-      emit(before,g[i/3]);
+      emit(before,i/3);
       tail=after;
     }
-    emit(tail,g[i/3]);
+    emit(tail,i/3);
   }
-  return {vertices:Float64Array.from(v),indices:Uint32Array.from(indices),grip:Uint8Array.from(grip)};
+  const result:RoadFacets={vertices:Float64Array.from(v),indices:Uint32Array.from(indices),grip:Uint8Array.from(grip)};
+  if (uv) result.picture={uv:Float32Array.from(uv),materials:Uint16Array.from(materials)};
+  if (facets.paint) result.paint=atMarks(facets.paint,marks);
+  return result;
 }

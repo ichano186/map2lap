@@ -1,31 +1,43 @@
-import {packRoad,readRoad,type RoadPiece} from "./road";
+import {packRoad,readRoad,type RoadFacets,type RoadPiece} from "./road";
 
 type Surface=RoadPiece[]|undefined;
 const pieces=(items:RoadPiece[])=>items.length ? items : undefined;
 
 /** Place a run of measured faces after a given number of rows. Pure. */
 export function offsetRoad(surface:Surface,by:number) {
-  return by ? surface?.map(({from,to,data})=>({from:from+by,to:to+by,data})) : surface;
+  return by ? surface?.map(part=>({...part,from:part.from+by,to:part.to+by})) : surface;
+}
+
+/** Reposition both the contact points and their paint. Each layer has its own UV seams. Pure. */
+function transform(data:RoadFacets,change:(v:Float64Array,paint:boolean)=>void,paint=false):RoadFacets {
+  const vertices=data.vertices.slice();
+  change(vertices,paint);
+  const result={...data,vertices};
+  if (data.paint) result.paint=transform(data.paint,change,true);
+  return result;
 }
 
 /** A reversal swaps both longitudinal and lateral coordinates. Two swaps preserve winding. Pure. */
 export function reverseRoad(surface:Surface,last:number) {
   return surface?.map(part=>{
-    const data=readRoad(part),vertices=data.vertices.slice();
-    for (let i=0;i<vertices.length;i+=3) {
-      vertices[i]=part.to-part.from-vertices[i];
-      vertices[i+1]=1-vertices[i+1];
-    }
-    return packRoad(last-part.to,last-part.from,{...data,vertices});
+    const data=transform(readRoad(part),vertices=>{
+      for (let i=0;i<vertices.length;i+=3) {
+        vertices[i]=part.to-part.from-vertices[i];
+        vertices[i+1]=1-vertices[i+1];
+      }
+    });
+    return packRoad(last-part.to,last-part.from,data);
   }).reverse();
 }
 
 /** Reset the height above the banked plane without changing the tyre contacts. Pure. */
 export function flatRoad(surface:Surface) {
   return surface?.map(part=>{
-    const data=readRoad(part),vertices=data.vertices.slice();
-    for (let i=2;i<vertices.length;i+=3) vertices[i]=0;
-    return packRoad(part.from,part.to,{...data,vertices});
+    const data=transform(readRoad(part),(vertices,paint)=>{
+      // On a level surface, markings have the same two centimetres of lift as lineStrips.
+      for (let i=2;i<vertices.length;i+=3) vertices[i]=paint ? .02 : 0;
+    });
+    return packRoad(part.from,part.to,data);
   });
 }
 
@@ -40,18 +52,19 @@ export function reindexRoad(surface:Surface,rows:number[]) {
     return lo+(q-rows[lo])/(rows[hi]-rows[lo]);
   };
   return surface?.map(part=>{
-    const data=readRoad(part),vertices=data.vertices.slice(),from=at(part.from);
-    for (let i=0;i<vertices.length;i+=3) vertices[i]=at(vertices[i]+part.from)-from;
-    return packRoad(from,at(part.to),{...data,vertices});
+    const from=at(part.from),data=transform(readRoad(part),vertices=>{
+      for (let i=0;i<vertices.length;i+=3) vertices[i]=at(vertices[i]+part.from)-from;
+    });
+    return packRoad(from,at(part.to),data);
   });
 }
 
 /** Clip each triangle against a new section joint. Intersections on a shared diagonal
  * use the same two endpoints in both pieces, including their measured height. Pure. */
-function half(part:RoadPiece,q:number,before:boolean):RoadPiece|undefined {
-  const {vertices:v,indices:t,grip:g}=readRoad(part),n=v.length/3,cut=q-part.from;
+function half(data:RoadFacets,cut:number,before:boolean):RoadFacets|undefined {
+  const {vertices:v,indices:t,grip:g,picture}=data,n=v.length/3;
   const vertices:number[]=[],indices:number[]=[],grip:number[]=[],known=new Map<number,number>();
-  const span=part.to-part.from,end=Math.ceil(cut),start=Math.floor(cut);
+  const uv:number[]=[],materials:number[]=[],end=Math.ceil(cut),start=Math.floor(cut);
   const local=(k:number)=>before ? k<=end-1 ? k : end-1+(k-end+1)/(cut-end+1) :
     k>=start+1 ? k-start : (k-cut)/(start+1-cut);
   function vertex(i:number,j=i) {
@@ -59,11 +72,12 @@ function half(part:RoadPiece,q:number,before:boolean):RoadPiece|undefined {
     const key=i*n+j,old=known.get(key);
     if (old!==undefined) return old;
     const id=vertices.length/3,a=3*i,b=3*j;
+    const u=i===j ? 0 : (cut-v[a])/(v[b]-v[a]);
     if (i===j) vertices.push(local(v[a]),v[a+1],v[a+2]);
     else {
-      const u=(cut-v[a])/(v[b]-v[a]);
       vertices.push(before ? end : 0,v[a+1]+u*(v[b+1]-v[a+1]),v[a+2]+u*(v[b+2]-v[a+2]));
     }
+    if (picture) for (let k=0;k<2;k++) uv.push(picture.uv[2*i+k]*(1-u)+picture.uv[2*j+k]*u);
     known.set(key,id);
     return id;
   }
@@ -76,11 +90,16 @@ function half(part:RoadPiece,q:number,before:boolean):RoadPiece|undefined {
       if (before ? b<=0 : b>=0) face.push(vertex(p));
       prev=p;
     }
-    for (let j=2;j<face.length;j++) { indices.push(face[0],face[j-1],face[j]); grip.push(g[i/3]); }
+    for (let j=2;j<face.length;j++) {
+      indices.push(face[0],face[j-1],face[j]); grip.push(g[i/3]);
+      if (picture) materials.push(picture.materials[i/3]);
+    }
   }
   if (!grip.length) return;
-  return packRoad(before ? part.from : 0,before ? part.from+end : span-start,
-    {vertices:Float64Array.from(vertices),indices:Uint32Array.from(indices),grip:Uint8Array.from(grip)});
+  const result:RoadFacets={vertices:Float64Array.from(vertices),indices:Uint32Array.from(indices),grip:Uint8Array.from(grip)};
+  if (picture) result.picture={uv:Float32Array.from(uv),materials:Uint16Array.from(materials)};
+  if (data.paint) result.paint=half(data.paint,cut,before);
+  return result;
 }
 
 /** Cut at a fractional row. Retain the compressed measurements of all unaffected pieces. Pure. */
@@ -90,9 +109,9 @@ export function cutRoad(surface:Surface,q:number) {
     if (part.to<=q) left.push(part);
     else if (part.from>=q) right.push(...offsetRoad([part],-Math.floor(q))!);
     else {
-      const a=half(part,q,true),b=half(part,q,false);
-      if (a) left.push(a);
-      if (b) right.push(b);
+      const data=readRoad(part),a=half(data,q-part.from,true),b=half(data,q-part.from,false);
+      if (a) left.push(packRoad(part.from,Math.ceil(q),a));
+      if (b) right.push(packRoad(0,part.to-Math.floor(q),b));
     }
   }
   return [pieces(left),pieces(right)] as const;
