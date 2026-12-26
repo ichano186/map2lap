@@ -1,0 +1,117 @@
+import {deflateSync,inflateSync} from "fflate";
+import {crc32} from "../crc";
+
+/** Surveyed ground in the blueprint. Each tile stands on its own and survives a round trip
+ * without rounding the heights to the centimetres used for hand shaping. */
+export interface HeightMap {tiles: string[]}
+
+/** Samples at whole metres. step: distance between the stored samples. Intermediate metres
+ * on a plane need no separate value. faces: the occupied halves of a cell, 1 and 2 along
+ * the NE–SW diagonal, 4 and 8 along NW–SE. Edges between samples and irregular ground
+ * (for example rock beside a portal) use extra xyz points and their own triangles. */
+export interface HeightTile {
+  x:number; z:number; step:number; across:number; down:number;
+  values:Float32Array; faces:Uint8Array;
+  edges:Float32Array; triangles:Uint32Array;
+}
+
+// No single tile needs to hold a whole drawing. Limit allocations even on truncated input.
+const MAX_BYTES=8*1024*1024, HEADER=8;
+const invalid=()=>new Error("Choose a valid Track Studio height map.");
+const real=(n:number)=>Number.isFinite(n) && Math.abs(n)<=1e7;
+function check({x,z,step,across,down,values,faces,edges,triangles}:HeightTile) {
+  if (!real(x) || !real(z) || !Number.isInteger(step) || step<1 || !Number.isInteger(across) || !Number.isInteger(down)
+      || across<0 || down<0 || (across===0)!==(down===0) || (across ? (across+1)*(down+1) : 0)!==values.length
+      || across*down!==faces.length || edges.length%3 || triangles.length%3 || !(faces.length || triangles.length)) throw invalid();
+  for (let i=0;i<values.length;i++) if (!real(values[i])) throw invalid();
+  for (let i=0;i<edges.length;i++) if (!real(edges[i])) throw invalid();
+  for (let i=0;i<triangles.length;i++) if (triangles[i]>=edges.length/3) throw invalid();
+  for (let i=0;i<faces.length;i++) if (faces[i]>12 || (faces[i]>3 && faces[i]%4)) throw invalid();
+}
+
+function asText(bytes:Uint8Array) {
+  let text="";
+  // Stay below the argument limit of String.fromCharCode even on a large tile.
+  for (let k=0;k<bytes.length;k+=16384) text+=String.fromCharCode(...bytes.subarray(k,k+16384));
+  return btoa(text);
+}
+
+/** Store a tile as a checked, compressed block. The eight 32-bit words give the origin,
+ * grid shape, edge and triangle sizes and the format version. Pure. */
+export function encodeTile(tile:HeightTile) {
+  check(tile);
+  const {x,z,step,across,down,values,faces,edges,triangles}=tile;
+  const length=4*(HEADER+values.length+edges.length+triangles.length)+faces.length;
+  if (length>MAX_BYTES) throw invalid();
+  const raw=new Uint8Array(length);
+  new Float32Array(raw.buffer,0,2).set([x,z]);
+  new Uint32Array(raw.buffer,8,6).set([step,across,down,edges.length,triangles.length,1]);
+  new Float32Array(raw.buffer,HEADER*4,values.length).set(values);
+  new Float32Array(raw.buffer,(HEADER+values.length)*4,edges.length).set(edges);
+  new Uint32Array(raw.buffer,(HEADER+values.length+edges.length)*4,triangles.length).set(triangles);
+  raw.set(faces,length-faces.length);
+  const zip=deflateSync(raw,{level:1}), bytes=new Uint8Array(8+zip.length);
+  new Uint32Array(bytes.buffer,0,2).set([length,crc32(raw)]);
+  bytes.set(zip,8);
+  return asText(bytes);
+}
+
+/** Read one independent piece of the terrain. Pure. */
+export function readTile(text:string):HeightTile {
+  if (typeof text!=="string" || text.length>MAX_BYTES*2) throw invalid();
+  const raw=atob(text), bytes=new Uint8Array(raw.length);
+  for (let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+  if (bytes.length<=8) throw invalid();
+  const [length,sum]=new Uint32Array(bytes.buffer,0,2);
+  if (length<HEADER*4 || length>MAX_BYTES) throw invalid();
+  const data=inflateSync(bytes.subarray(8),{out:new Uint8Array(length)});
+  if (data.length!==length || crc32(data)!==sum) throw invalid();
+  const [x,z]=new Float32Array(data.buffer,0,2);
+  const [step,across,down,vertices,count,version]=new Uint32Array(data.buffer,8,6);
+  const n=across ? (across+1)*(down+1) : 0;
+  if (version!==1 || (HEADER+n+vertices+count)*4+across*down!==length) throw invalid();
+  const tile={x,z,step,across,down,values:new Float32Array(data.buffer,HEADER*4,n),
+    faces:data.subarray(length-across*down),edges:new Float32Array(data.buffer,(HEADER+n)*4,vertices),
+    triangles:new Uint32Array(data.buffer,(HEADER+n+vertices)*4,count)};
+  check(tile);
+  return tile;
+}
+
+const checked=new WeakSet<HeightMap>();
+/** A blueprint may be externally edited. Check each immutable survey once, before replacing the open project. */
+export function validHeightMap(map:HeightMap) {
+  if (!map || !Array.isArray(map.tiles) || !map.tiles.length) return false;
+  if (checked.has(map)) return true;
+  try {
+    let size=0;
+    for (const tile of map.tiles) {
+      size+=readTile(tile).values.buffer.byteLength;
+      // The decoded survey must also fit alongside the preview in one worker.
+      if (size>512*1024*1024) return false;
+    }
+  } catch { return false; }
+  checked.add(map);
+  return true;
+}
+
+/** Elevation on the actual facet at x,z, including a cut that passes between two metres.
+ * A grid boundary may only have a face on its other side. Pure. */
+export function atMetre(tile:HeightTile,x:number,z:number):number|undefined {
+  const {step,across,down,values:v,edges:p,triangles:t}=tile;
+  const u=(x-tile.x)/step, w=(z-tile.z)/step;
+  for (let j=Math.max(0,Math.ceil(w)-1);j<=Math.min(down-1,w);j++) for (let i=Math.max(0,Math.ceil(u)-1);i<=Math.min(across-1,u);i++) {
+    const mask=tile.faces[j*across+i], dx=u-i,dz=w-j, a=j*(across+1)+i,c=a+across+1;
+    if (mask&1 && dx+dz<=1) return v[a]*(1-dx-dz)+v[a+1]*dx+v[c]*dz;
+    if (mask&2 && dx+dz>=1) return v[c+1]*(dx+dz-1)+v[c]*(1-dx)+v[a+1]*(1-dz);
+    if (mask&4 && dx>=dz) return v[a]*(1-dx)+v[a+1]*(dx-dz)+v[c+1]*dz;
+    if (mask&8 && dx<=dz) return v[a]*(1-dz)+v[c]*(dz-dx)+v[c+1]*dx;
+  }
+  for (let k=0;k<t.length;k+=3) {
+    const a=3*t[k],b=3*t[k+1],c=3*t[k+2];
+    const ax=p[a],az=p[a+2],dx=p[b]-ax,dz=p[b+2]-az,ex=p[c]-ax,ez=p[c+2]-az;
+    const det=dx*ez-ex*dz;
+    if (!det) continue;
+    const s=((x-ax)*ez-(z-az)*ex)/det, r=(dx*(z-az)-dz*(x-ax))/det;
+    if (s>=0 && r>=0 && s+r<=1) return p[a+1]*(1-s-r)+p[b+1]*s+p[c+1]*r;
+  }
+}

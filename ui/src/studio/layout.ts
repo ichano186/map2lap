@@ -11,6 +11,7 @@ import type {Objects} from "./objects/objects";
 import type {Anchor, Stroke} from "./brush/strokes";
 import type {GroundStroke} from "./ground/strokes";
 import type {Relief} from "./sculpt/relief";
+import type {HeightMap} from "./heightMap/map";
 import type {Access, Grid, PitLane} from "./startPit";
 
 /** What the author has set of a bridge or a tunnel of the pit lane: the free height below or inside it in metres, its climb in driving
@@ -67,6 +68,7 @@ export interface Layout extends TrackShape {
   terrain?: TerrainSettings;
   paving?: RoadLook; // the surface and lines of the road
   sculpt?: Relief; // the land shaped by hand
+  heightMap?: HeightMap; // surveyed ground before any hand shaping
   land?: OpenedLand; // takes the place of the terrain
   fastDesign?: FastDesign;
   looks?: Looks;

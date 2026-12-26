@@ -1,0 +1,49 @@
+import {expect, test} from "bun:test";
+import {blank} from "../layout";
+import {decode,encode} from "../project";
+import {encodeTile, readTile, atMetre, type HeightTile} from "./map";
+
+function hillside():HeightTile {
+  return {x:-2,z:10,step:2,across:2,down:1,
+    values:new Float32Array([10.321045,12,16,24,36,51.25]),faces:new Uint8Array([3,3]),
+    edges:new Float32Array(),triangles:new Uint32Array()};
+}
+test("a layout stores the measured land independently of brush strokes, source and files",()=>{
+  const base=hillside(), saved=encode({...blank(),heightMap:{tiles:[encodeTile(base)]}});
+  const layout=decode(saved);
+  expect(layout.land).toBeUndefined();
+  expect(layout.sculpt).toBeUndefined();
+  const tile=readTile(layout.heightMap!.tiles[0]);
+  expect(tile).toEqual(base);
+  // A new sample half way down a slope belongs to the actual diagonal. Bilinear filtering
+  // would incorrectly blend in the two corners that lie on opposite sides of the ridge.
+  expect(atMetre(tile,-1,11)).toBe(18);
+  expect(atMetre(tile,-2,10)).toBe(base.values[0]);
+  expect(atMetre(tile,1,11)).toBe(26);
+  expect(atMetre(tile,2,12)).toBe(51.25);
+  expect(atMetre(tile,3,12)).toBeUndefined();
+});
+test("metre grids keep crests between even positions, alternate diagonals and open cells",()=>{
+  const base={...hillside(),step:1,faces:Uint8Array.of(12,0)};
+  const tile=readTile(encodeTile(base));
+  expect(tile).toEqual(base);
+  expect(atMetre(tile,-1,10)).toBe(12);
+  expect(atMetre(tile,0,10)).toBeUndefined();
+});
+test("a survey can also carry a coarse surface and precise non-grid break lines",()=>{
+  const base={...hillside(),faces:Uint8Array.of(3,0),
+    edges:new Float32Array([0,12,10,1.35,9,10,0,36,12]),triangles:Uint32Array.of(0,2,1)};
+  const tile=readTile(encodeTile(base));
+  expect(tile).toEqual(base);
+  expect(atMetre(tile,1,10)).toBeCloseTo(12-3/1.35,5);
+  expect(atMetre(tile,2,11)).toBeUndefined();
+  const coarse={...base,across:0,down:0,step:16,values:new Float32Array(),faces:new Uint8Array()};
+  expect(readTile(encodeTile(coarse))).toEqual(coarse);
+});
+test("opening a drawing checks the packed heights including lengths, positions and triangle indices",()=>{
+  const page=encodeTile(hillside());
+  for(const bad of [null,{}, {tiles:[]},{tiles:["!"]}, {tiles:[page.slice(0,-5)]}, {tiles:[page.slice(0,12)+"AAAA"+page.slice(16)]}])
+    expect(()=>decode(JSON.stringify({...blank(),heightMap:bad}))).toThrow();
+  for(const field of [{step:0},{down:2},{values:Float32Array.of(NaN,1,2,3,4,5)},{triangles:Uint32Array.of(0,1,2)},{faces:Uint8Array.of(15,3)}])
+    expect(()=>encodeTile({...hillside(),...field})).toThrow();
+});
