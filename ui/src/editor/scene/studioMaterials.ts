@@ -1,4 +1,7 @@
 import * as THREE from "three";
+import {ddsTexture} from "./texture";
+import {LAMP_COLOUR,WINDOW_COLOUR} from "./glow";
+import type {Scans} from "../../studio/pictures";
 import {board} from "../../studio/designSigns";
 import {PAINT_REPEAT} from "../../studio/pavement";
 import type {RoadTile} from "../../studio/terrainSkin";
@@ -79,6 +82,7 @@ export function studioMaterials() {
   const scans=new Map<string,THREE.Texture>();
   const materials=new Map<string,THREE.MeshLambertMaterial|THREE.MeshPhongMaterial>();
   const labels=new Map<string,THREE.CanvasTexture<OffscreenCanvas>>();
+  const lights=new Set<THREE.MeshLambertMaterial|THREE.MeshPhongMaterial>();
   let title="",dark=false;
   function label(key:string) {
     if (!labels.has(key)) {
@@ -97,9 +101,9 @@ export function studioMaterials() {
       map.needsUpdate=true;
     }
   }
-  function load(images:Record<string,ImageBitmap>,sky?:string) {
+  function load(images:Scans,sky?:string) {
     for (const [key,bitmap] of Object.entries(images)) {
-      const map=new THREE.Texture(bitmap);
+      const map=bitmap instanceof ArrayBuffer ? ddsTexture(bitmap,key) : new THREE.Texture(bitmap);
       if (key===sky) {
         map.mapping=THREE.EquirectangularReflectionMapping;
         map.colorSpace=THREE.SRGBColorSpace;
@@ -122,7 +126,7 @@ export function studioMaterials() {
       const colour=p.colour ?? [1,1,1];
       // The mip levels of a cutout atlas average thin leaves with transparent air.
       const options={side:THREE.DoubleSide,map:map ?? null,
-        color:new THREE.Color().fromArray(colour),alphaTest:p.cutout ? .23 : 0,
+        color:new THREE.Color().fromArray(colour),alphaTest:p.alphaRef ?? (p.cutout ? .23 : 0),
         opacity:colour[3] ?? 1,transparent:!!p.transparent,depthWrite:!p.transparent,
         // A fringe lies close above the ground, and from afar the depth cannot tell them apart.
         polygonOffset:!!p.fringe,polygonOffsetFactor:-2,polygonOffsetUnits:-4} as const;
@@ -132,7 +136,7 @@ export function studioMaterials() {
         if (p.sea) surf(material,false,true);
       } else {
         material=new THREE.MeshLambertMaterial(options);
-        if (p.cutout) leafPass(material);
+        if (p.foliage || p.cutout && p.alphaRef===undefined) leafPass(material);
         if (p.windows) {
           windowPass(material,p.windows.grid,p.windows.share);
           material.visible=dark;
@@ -148,6 +152,16 @@ export function studioMaterials() {
         material.emissive.fromArray(p.emissive);
         material.emissiveMap=map ?? null;
       }
+      if (p.night) {
+        const {mask,kind}=p.night;
+        if (kind==="lamp") material.emissive.set(LAMP_COLOUR);
+        if (kind==="windows" && mask && scans.has(mask)) {
+          material.emissive.set(WINDOW_COLOUR);
+          material.emissiveMap=scans.get(mask)!;
+        }
+        material.emissiveIntensity=Number(dark);
+        lights.add(material);
+      }
       dress?.(material);
       materials.set(id,material);
     }
@@ -156,16 +170,18 @@ export function studioMaterials() {
   function reset() {
     for (const material of materials.values()) material.dispose();
     materials.clear();
+    lights.clear();
     for (const map of labels.values()) map.dispose();
     labels.clear();
     for (const map of scans.values()) {
-      (map.image as ImageBitmap).close();
+      (map.image as ImageBitmap).close?.();
       map.dispose();
     }
     scans.clear();
   }
   function night(value:boolean) {
     dark=value;
+    for (const material of lights) material.emissiveIntensity=Number(dark);
     for (const material of materials.values()) if (material.name==="Night windows") material.visible=dark;
   }
   return {scans,load,rename,finish,reset,night};

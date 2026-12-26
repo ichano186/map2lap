@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type {Scans} from "../../studio/pictures";
 import {animate,effect,lampPlaces,socketPoint,type Effect,type Light} from "../../studio/designEffects";
 import type {InstanceBatch,InstanceCell,SceneryPacket} from "../../studio/sceneryBatches";
 import type {DesignLayer} from "../../studio/fastDesign";
@@ -191,7 +192,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
     group,follow,paints,reset,night,
     /** Leave out the cells whose ground does not show yet. */
     bare(test?:(cell:InstanceCell)=>boolean) { bare=test; },
-    load(models:ModelBank,sheets:Record<string,ImageBitmap>={},sky?:string) {
+    load(models:ModelBank,sheets:Scans={},sky?:string) {
       paints.load(sheets,sky);
       for (const [key,{parts}] of Object.entries(models)) assets.set(key,original(parts,paints));
     },

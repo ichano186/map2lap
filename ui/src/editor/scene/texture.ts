@@ -12,19 +12,7 @@ export async function makeTexture(buf: ArrayBuffer, file: string, anisotropy: nu
     t = new THREE.DataTexture(new Uint16Array(buf, 12), width, height, THREE.RedFormat, THREE.HalfFloatType);
     t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false;
   } else if (/\.dds$/i.test(file)) {
-    const d = trackDds(buf) ?? new DDSLoader().parse(buf, true);
-    if (!d.mipmaps.length) throw new Error(`Unsupported DDS texture: ${file}`);
-    if (d.format === THREE.RGBAFormat) {
-      const pixels = d.mipmaps[0].data;
-      t = new THREE.DataTexture(pixels, d.width, d.height, THREE.RGBAFormat,
-        pixels instanceof Uint16Array ? THREE.HalfFloatType : THREE.UnsignedByteType);
-      t.mipmaps = d.mipmaps;
-      t.generateMipmaps = false;
-      t.magFilter = THREE.LinearFilter;     // (a DataTexture's is nearest: a 1 m mask texel would show as a square close by)
-    } else {
-      t = new THREE.CompressedTexture(d.mipmaps, d.width, d.height, d.format as THREE.CompressedPixelFormat);
-    }
-    t.minFilter = d.mipmapCount > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
+    t = ddsTexture(buf, file);
   } else {
     const bitmap = await createImageBitmap(new Blob([buf]), {imageOrientation: "none", premultiplyAlpha: "none"});
     t = new THREE.Texture(bitmap);
@@ -36,6 +24,25 @@ export async function makeTexture(buf: ArrayBuffer, file: string, anisotropy: nu
   t.anisotropy = anisotropy;
   t.colorSpace = linear ? THREE.NoColorSpace : THREE.SRGBColorSpace;
   t.needsUpdate = true;
+  return t;
+}
+
+/** A DDS image already in memory. Studio and the Editor share its compressed mip levels. */
+export function ddsTexture(buf: ArrayBuffer, file: string) {
+  let t: THREE.Texture;
+  const d = trackDds(buf) ?? new DDSLoader().parse(buf, true);
+  if (!d.mipmaps.length) throw new Error(`Unsupported DDS texture: ${file}`);
+  if (d.format === THREE.RGBAFormat) {
+    const pixels = d.mipmaps[0].data;
+    t = new THREE.DataTexture(pixels, d.width, d.height, THREE.RGBAFormat,
+      pixels instanceof Uint16Array ? THREE.HalfFloatType : THREE.UnsignedByteType);
+    t.mipmaps = d.mipmaps;
+    t.generateMipmaps = false;
+    t.magFilter = THREE.LinearFilter;     // (a DataTexture's is nearest: a 1 m mask texel would show as a square close by)
+  } else {
+    t = new THREE.CompressedTexture(d.mipmaps, d.width, d.height, d.format as THREE.CompressedPixelFormat);
+  }
+  t.minFilter = d.mipmapCount > 1 ? THREE.LinearMipmapLinearFilter : THREE.LinearFilter;
   return t;
 }
 

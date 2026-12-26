@@ -1,23 +1,14 @@
 import * as THREE from "three";
 import type {GroundMaterial} from "./colourBlend";
+import {glowFile,isLampGlass,LAMP_COLOUR,WINDOW_COLOUR} from "./glow";
+export {glowFile,isLampGlass,WINDOW_COLOUR} from "./glow";
 
-const FACADE = /^(fac|shp|off)_\d+(?:_house_[a-z_]*)?_([0-2])$/;       // (make_obj.BLD_KINDS: <kind>_<colour>_<brightness>; those with windows: facades.GLOWING)
 const ON_BELOW_DEG = 2;                             // the sun's height at which CSP's lamps come on (NIGHT_SMOOTH: 88 degrees from the zenith)
-export const WINDOW_COLOUR = "#d9a566";
-const LAMP_COLOUR = "#fff0c0", CONE_COLOUR = new THREE.Color("#ffd9a0");
+const CONE_COLOUR = new THREE.Color("#ffd9a0");
 const SAME_HEAD_M = 2;                              // all glass within this is one lamp (the track's CLUSTER_THRESHOLD)
 const CONE_HEIGHT_M = 10, CONE_RADIUS_M = 7;        // from a head down to the ground, and as wide as CSP's light falls there
 const CONE_BRIGHTEST = 0.35;                        // at its tip: the road stays visible through it
 const MOST_CONES = 1024;                            // (only tiles near enough to show their lamps count: a city's few hundred)
-
-/** The file of the glow mask of a material, null for one with no windows. Pure. */
-export function glowFile(material: string) {
-  const match = FACADE.exec(material);
-  return match ? `glow_${match[1]}_${match[2]}.png` : null;
-}
-
-/** Whether a material is the glass of a street lamp's head. Pure. */
-export function isLampGlass(material: string) { return material === "lamp_glass"; }
 
 /** Whether lamps and windows are on at a height of the sun in degrees. Pure. */
 export function lampsOn(sunHeight: number) { return sunHeight < ON_BELOW_DEG; }

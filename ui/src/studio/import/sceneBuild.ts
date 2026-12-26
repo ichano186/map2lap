@@ -1,4 +1,5 @@
-import {glowFile,isLampGlass} from "../../editor/scene/nightGlow";
+import {glowFile,isLampGlass} from "../../editor/scene/glow";
+import {DDS} from "../pictures";
 import type {Kit,Paint} from "../model";
 import {POSE_SIZE,type SceneModel} from "../objects/sceneryResource";
 import type {TrackFile,TrackSource} from "./files";
@@ -32,7 +33,7 @@ export class SceneBuild {
 }
 
 interface Picture {at:number;size:number;key:string}
-const media=(bytes:Uint8Array)=>bytes[0]===68 && bytes[1]===68 && bytes[2]===83 ? "image/vnd-ms.dds" : "image/png";
+const media=(bytes:Uint8Array)=>bytes[0]===68 && bytes[1]===68 && bytes[2]===83 ? DDS : "image/png";
 
 /** Read adjacent textures together. Long gaps (usually the terrain atlases) and packs above
  * eight MiB start a new read, bounding temporary memory on city tracks. */

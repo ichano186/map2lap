@@ -3,6 +3,7 @@ import {fitted,type Shell} from "./designShells";
 import type {DesignLayer,FastDesign} from "./fastDesign";
 import {reflectionLights} from "./glints";
 import {frayedSheet} from "./fringe";
+import {previewKeys,previewSheet,type Scans} from "./pictures";
 import type {TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {roadTile,type RoadLook} from "./roadLook";
@@ -35,7 +36,7 @@ export interface TerrainJob {on?:boolean; net?:NetGrid; opened?:Surroundings; su
 export interface ObjectJob {objects:Objects|undefined; gone?:Gone; guests:Guest[]; turn:number; floor?:Floor}
 /** A stroke of the group brush, with the models of its mixture that were not sent before. */
 export interface PaintJob {strew:StrewJob; guests:Guest[]; turn:number; floor?:Surroundings}
-export interface StrewnObjects {turn:number; objects:Objects; limited:boolean; packet:SceneryPacket; models:ModelBank; scans:Record<string,ImageBitmap>}
+export interface StrewnObjects {turn:number; objects:Objects; limited:boolean; packet:SceneryPacket; models:ModelBank; scans:Scans}
 export type TerrainMesh = Omit<Ground,"verges"|"opened"> & {verges?:Shell[]};
 /** Objects of the design that the author can take up. turn: counts the landscapes, and is part of every number. raise: metres above the
  * place that the ground gives one of the author's. */
@@ -43,7 +44,7 @@ export interface Wild extends Pickable {turn:number; models:string[]; layers:(De
 /** What a design placed, without what the author cleared. */
 export type Sown = ReturnType<typeof previewLayers> & {sources:{layer?:DesignLayer;lights:number[][]}[]; wild:Wild};
 export type TerrainResult = TerrainMesh & Sown & {
-  models:ModelBank; shapes:Record<string,Shape>; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Record<string,ImageBitmap>;
+  models:ModelBank; shapes:Record<string,Shape>; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Scans;
   shells?:Shell[]; lane?:ReturnType<typeof pitSurface>; streets?:TerrainSites["streets"]};
 
 let sites:TerrainSites | undefined;
@@ -63,8 +64,8 @@ function drawerOf(sent:{models:Set<string>;pictures:Set<string>}) {
     const models:ModelBank={}, shapes:OwnObjects["shapes"]={}, scans:OwnObjects["scans"]={}, needed=new Set<string>();
     for (const key of new Set(keys)) if (!sent.models.has(key) && (!key || kit.models[key])) {
       const parts=modelParts(kit,key,"preview");
-      for (const {position,normal,uv,indices,material:{texture,normalMap}} of parts) {
-        for (const name of [texture,normalMap]) if (name && !sent.pictures.has(name) && kit.sheets[name]) needed.add(name);
+      for (const {position,normal,uv,indices,material} of parts) {
+        for (const name of previewKeys(material)) if (!sent.pictures.has(name) && kit.sheets[name]) needed.add(name);
         transfer.push(position.buffer,normal.buffer,uv.buffer,indices.buffer);
       }
       models[key]={parts};
@@ -72,7 +73,7 @@ function drawerOf(sent:{models:Set<string>;pictures:Set<string>}) {
       sent.models.add(key);
     }
     await Promise.all([...needed].map(async name=>{
-      scans[name]=await createImageBitmap(kit.sheets[name],{premultiplyAlpha:"none"});
+      scans[name]=await previewSheet(kit.sheets[name]);
       transfer.push(scans[name]);
       sent.pictures.add(name);
     }));
@@ -220,8 +221,7 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   const transfer=carried(sown);
   function geometry(parts:Part[]) {
     for (const {position,normal,uv,indices,material} of parts) {
-      request(material.texture);
-      request(material.normalMap);
+      for (const name of previewKeys(material)) request(name);
       transfer.push(position.buffer,normal.buffer,uv.buffer,indices.buffer);
     }
   }
@@ -244,11 +244,9 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
     models[key]={parts};
     if (key) { const {size,middle,bottom}=bank[key]; shapes[key]={size,middle,bottom}; }
   }
-  const scans:Record<string,ImageBitmap>={};
+  const scans:Scans={};
   await Promise.all([...needed].map(async name=>{
-    const bitmap=await createImageBitmap(kit.sheets[name],{
-      premultiplyAlpha:"none",imageOrientation:name===sky ? "flipY" : "none",
-    });
+    const bitmap=await previewSheet(kit.sheets[name],name===sky);
     scans[name]=bitmap;
     transfer.push(bitmap);
   }));
