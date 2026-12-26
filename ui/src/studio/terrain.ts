@@ -77,8 +77,7 @@ function standing({guide,open,off,bridge,tunnel,clear}:Pick<ReturnType<typeof ro
   const outline=(at:GroundPoint[],bare=off)=>{
     const {edges:own}=boundary(at,bare);
     if (!mouth) return own;
-    const caps=mouth.rows.map(i=>[at[2*i],at[2*i+1]]);
-    return own.filter(({a,b})=>!caps.some(([l,r])=>a===l && b===r || a===r && b===l)).concat(mouth.edges);
+    return own.filter(edge=>!edge.cap || !mouth.rows.includes(edge.row)).concat(mouth.edges);
   };
   const alone=(rows:boolean[]|undefined,at:GroundPoint[])=>rows && edgeField(boundary(at,rows.map(on=>!on)).edges);
   // The field of the tunnels tells the height of their roofs. A row at the end of one belongs to the stretch before it.

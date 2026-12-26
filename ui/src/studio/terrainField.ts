@@ -4,9 +4,13 @@ import {pitEdge,pitSide,type Pit} from "./designCourse";
 import type {Edges} from "./edges";
 import type {RoadGuide, Row} from "./road";
 
-export interface GroundPoint {x:number; z:number; h:number}
+export interface GroundPoint {
+  x:number; z:number; h:number;
+  /** Intermediate contacts from the previous row and across an open end. */
+  previous?:GroundPoint[]; capCuts?:GroundPoint[];
+}
 export interface Bounds {x0:number; z0:number; x1:number; z1:number}
-export interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number; row:number}
+export interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number; row:number; cap?:boolean}
 interface Branch extends Bounds {from:number; to:number; left?:Branch; right?:Branch}
 
 /** One edge between two corners, with the road on its right, and the guide row where it starts. Pure. */
@@ -24,14 +28,16 @@ export function roadBoundary(surface:RoadGuide,pit?:Pit) {
     // Two sections share the row at their joint. The stretch from there on belongs to the second.
     if (guide.length) { beside[guide.length-1]=edges; bridge[guide.length-1]=deck; tunnel[guide.length-1]=tube; clear[guide.length-1]=free; }
     for (let j=points.length ? 1 : 0;j<rows.length;j++) {
-      const {left,right,h,rise}=rows[j];
+      const {left,right,h,rise,rim}=rows[j];
       guide.push(rows[j]);
       beside.push(edges);
       bridge.push(deck);
       tunnel.push(tube);
       clear.push(free);
       const edge=pit && pitEdge(pit,rows[j]),at=pit && pitSide(pit);
-      points.push(edge && at===0 ? edge : {x:left.x,z:left.y,h:h+rise},edge && at===1 ? edge : {x:right.x,z:right.y,h:h-rise});
+      points.push(edge && at===0 ? edge : {x:left.x,z:left.y,h:rim?.left ?? h+rise,
+        ...rim && {previous:rim.leftCuts,capCuts:!edge ? rim.across : undefined}},
+      edge && at===1 ? edge : {x:right.x,z:right.y,h:rim?.right ?? h-rise,...rim && {previous:rim.rightCuts}});
     }
   }
   return {points,guide,beside:beside.some(Boolean) ? beside : undefined,
@@ -44,8 +50,16 @@ export function roadBoundary(surface:RoadGuide,pit?:Pit) {
 export function boundary(points:GroundPoint[],off?:boolean[]) {
   const edges:Edge[]=[];
   const join=(i:number,j:number)=>{
-    const edge=link(points[i],points[j],i>>1);
-    if (edge.length2) edges.push(edge);
+    const cap=(i>>1)===(j>>1);
+    const cuts=cap ? points[Math.min(i,j)].capCuts : points[Math.max(i,j)].previous;
+    let a=points[i];
+    for (let k=0,n=cuts?.length ?? 0;k<=n;k++) {
+      const b=k===n ? points[j] : cuts![i<j ? k : n-1-k];
+      const edge=link(a,b,i>>1);
+      if (cap) edge.cap=true;
+      if (edge.length2) edges.push(edge);
+      a=b;
+    }
   };
   for (let i=2;i<points.length;i+=2) {
     if (off?.[i/2-1]) continue;

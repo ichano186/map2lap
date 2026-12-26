@@ -5,6 +5,7 @@ import type {Elevation} from "./profile";
 import {clearedAreas, paintedAreas, type Area} from "./brush/area";
 import {stretchOf} from "./brush/strokes";
 import type {PitGround} from "./pitWays";
+import type {GroundPoint} from "./terrainField";
 
 export interface Row extends Vec {
   s: number;
@@ -14,6 +15,9 @@ export interface Row extends Vec {
   rise: number;
   grade: number;
   crossSlope: number;
+  /** Absolute heights at the edges. Cuts exclude the ends and run from the previous row
+   * to this row on both sides, or left to right across this row. */
+  rim?: {left:number; right:number; leftCuts?:GroundPoint[]; rightCuts?:GroundPoint[]; across?:GroundPoint[]};
 }
 
 /** A continuous run where the inside edge doubles back. Distances are along the road, t is the
