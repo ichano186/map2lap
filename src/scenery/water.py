@@ -21,6 +21,7 @@ from PIL import Image, ImageDraw, ImageFilter
 
 import mapgeom
 import roads as roadsmod
+from track import wateranimation
 
 FOAM_M = 2.5                # m: cells this close to the shore get the comic foam
 TEX_PX = 512
@@ -60,38 +61,14 @@ def make_textures(water_path, foam_path, seed=11):
     waves.save(os.path.splitext(water_path)[0] + "_waves.png")
 
 
-ANIM_LUA = """\
--- Animated comic water (CSP Scriptable Display): the base texture flows slowly, a wave layer runs the other way.
-local t = 0
-local SPEED = {SPEED}
-
-local function tiled(img, ox, oy, size, color)
-  for i = -1, 0 do
-    for j = -1, 0 do
-      local p = vec2((i + ox) * size.x, (j + oy) * size.y)
-      ui.drawImage(img, p, p + size, color)
-    end
-  end
-end
-
-function update(dt)
-  t = t + dt
-  local s = ac.currentDisplayTextureResolution()
-  tiled('{BASE}', (t * 0.020 * SPEED) % 1, (t * 0.012 * SPEED) % 1, s, rgbm.colors.white)
-  tiled('water_waves.png', (-t * 0.035 * SPEED) % 1, (t * 0.022 * SPEED) % 1, s, rgbm(1, 1, 1, {WAVES}))
-end
-"""
-
-
 def write_anim(ext_dir, tex_dir):
     """Scripts and textures for the water animation into the track's extension folder."""
     import shutil
     for n in ("water.png", "foam.png", "water_waves.png"):
         shutil.copy2(os.path.join(tex_dir, n), os.path.join(ext_dir, n))
-    for name, base, speed, waves in (("water_anim.lua", "water.png", 1.0, 0.7),
-                                     ("foam_anim.lua", "foam.png", 2.2, 0.9)):
-        with open(os.path.join(ext_dir, name), "w", encoding="utf-8") as f:
-            f.write(ANIM_LUA.replace("{BASE}", base).replace("{SPEED}", str(speed)).replace("{WAVES}", str(waves)))
+    for kind in wateranimation.KINDS:
+        with open(os.path.join(ext_dir, f"{kind}_anim.lua"), "w", encoding="utf-8") as f:
+            f.write(wateranimation.animation(kind))
 
 
 MARGIN = 16                 # m margin around the raster

@@ -11,6 +11,7 @@ import type {Team} from "../team";
 import {lanesOf} from "../lanes";
 import {traffic} from "../traffic";
 import {glassSlots,windowSheets} from "./glass";
+import {waterOf} from "./water";
 import {drivableHulls,solidWalls} from "./hulls";
 import {guardWalls} from "./guardWalls";
 import {markings} from "./markings";
@@ -156,7 +157,7 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   main.push(markings(scene,grid));
   const sky=backdrop(scene);
   if (sky) main.push(sky);
-  const models=plants?.rest ?? meshes.filter(m=>m.matrices);
+  const water=waterOf(plants?.rest ?? meshes.filter(m=>m.matrices)), models=water.rest;
   const lane=meshes.find(m=>m.name==="Pit lane");
   if (lane) main.push({name:"1PIT_studio",parts:lane.parts});
   main.push(...fittedMeshes(meshes));
@@ -166,12 +167,14 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   main.push(...drivableHulls(meshes,main[0].parts[0].material));
   const walls=designWalls(scene,main[0].parts[0].material);
   if (walls.length) main.push({name:"1WALL_studio",parts:walls});
-  add(name+".kn5",kn5(main,textures,nodes));
+  function* track() { yield* main; yield* water.surfaces(); }
+  add(name+".kn5",kn5(track(),textures,nodes));
   const masks=placeModels(models,textures,kit.files[SCRIPT],add);
   await windowSheets(masks,kit.sheets,add);
   for (const [path,data] of plants?.files ?? []) add(path,data);
   if (plants?.list) add(LIST,plants.list);
-  worldFiles(scene,kit.effects,(models.length ? kit.files[CONFIG] : "")+(plants?.list ? TREES : ""),add,kit.files["data/surfaces.ini"]);
+  const displays=await water.write(kit,add);
+  worldFiles(scene,kit.effects,(models.length ? kit.files[CONFIG] : "")+(plants?.list ? TREES : "")+displays,add,kit.files["data/surfaces.ini"]);
   const title=plan.name.trim() || "Untitled track";
   const length=Math.round(surface.length);
   add("data/studio.m2l.json",project);

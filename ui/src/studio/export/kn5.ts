@@ -104,9 +104,12 @@ export function kn5Track(source:Iterable<Mesh>,textures:Textures,markers:Marker[
     let number=0;
     for (const part of mesh.parts) {
       if (!slots.has(part.material)) slots.set(part.material,slots.size);
+      // The short foam rim disappears far sooner than a lake seen across a valley.
+      // AC measures from the sphere centre, as in track/obj_to_kn5.py.
+      const flow=part.material.flow;
       for (const {vertices,indices,sphere} of splitMesh(part,mesh.name)) meshes.push({
-        name:exact ? mesh.name : mesh.name+"_"+number++,vertices,indices,sphere,material:slots.get(part.material)!,active:true,shadows,visible:true,
-        transparent:!!part.material.transparent,renderable:!mesh.invisible && !mesh.name.startsWith("1WALL_"),layer:0,lodIn:0,lodOut:0});
+        name:exact ? mesh.name : mesh.name+"_"+number++,vertices,indices,sphere,material:slots.get(part.material)!,active:true,shadows:shadows && !flow,visible:true,
+        transparent:!!part.material.transparent,renderable:!mesh.invisible && !mesh.name.startsWith("1WALL_"),layer:0,lodIn:0,lodOut:flow ? sphere[3]+(flow.kind==="water" ? 6000 : 400) : 0});
     }
   }
   const paints=[...slots.keys()], shaders=paints.map(shader);

@@ -27,7 +27,7 @@ export function studioSingles(group:THREE.Group) {
     const counts=new Map<THREE.Material,number>();
     for (const key of keys) {
       const asset=assets.get(key);
-      if (!asset || asset.fx || !key || asset.parts.some(({material:p,tint})=>tint || p.transparent || p.windows || p.wet || p.sea)) {
+      if (!asset || asset.fx || !key || asset.parts.some(({material:p,tint})=>tint || p.transparent || p.windows || p.wet || p.sea || p.flow)) {
         keys.delete(key);
         continue;
       }

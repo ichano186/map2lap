@@ -428,6 +428,41 @@ class StudioInstall(unittest.TestCase):
         result = studioinstall.install(self.ac, *self.archive(scenery=True, **paths))
         self.assertEqual((self.tracks / result["name"] / source).read_text(), paths[source])
 
+    def test_animated_water_only_installs_the_bundled_scripts_and_local_pngs(self):
+        from track import wateranimation
+        fixed = wateranimation.templates()
+        ext = "extension/studio_"
+        png = io.BytesIO()
+        Image.new("RGBA", (512, 512), "blue").save(png, "PNG")
+        paths = {ext + name + ".png": png.getvalue() for name in ("water", "foam", "waves")}
+        config = studioinstall.CONFIG
+        surfaces = ["nocol_studio_water_0_0", "nocol_studio_foam_1_0"]
+        paths[config] = ""
+        for kind in ("water", "foam"):
+            path = ext + kind
+            paths[path + ".lua"] = fixed[path + ".lua"]
+            paths[config] += fixed[path + ".ini"]
+            self.assertIn("MESHES = nocol_studio_" + kind + "_?", paths[config])
+            self.assertIn("studio_waves.png", paths[path + ".lua"])
+        for path, data in paths.items():
+            broken = data + "changed" if isinstance(data, str) else b"not an image"
+            for bad in (paths | {path: broken}, {k: v for k, v in paths.items() if k != path}):
+                with self.subTest(path=path), self.assertRaises(ValueError):
+                    studioinstall.install(self.ac, *self.archive(verges=surfaces, **bad))
+        with self.assertRaises(ValueError):
+            studioinstall.install(self.ac, *self.archive(verges=surfaces, **(paths | {ext + "river.lua": "other"})))
+        with self.assertRaisesRegex(ValueError, "water display"):
+            studioinstall.install(self.ac, *self.archive(**paths))
+        with self.assertRaisesRegex(ValueError, "water display"):
+            studioinstall.install(self.ac, *self.archive(verges=surfaces))
+        result = studioinstall.install(self.ac, *self.archive(verges=surfaces, **paths))
+        self.assertEqual((self.tracks / result["name"] / config).read_text(), paths[config])
+        # Water can remain after every other object is deleted and vice versa.
+        paths[config] = studioinstall.static_files()[config] + fixed[ext + "foam.ini"]
+        del paths[ext + "water.png"], paths[ext + "water.lua"]
+        result = studioinstall.install(self.ac, *self.archive(scenery=True, verges=surfaces[1:], **paths))
+        self.assertEqual((self.tracks / result["name"] / config).read_text(), paths[config])
+
     def test_desert_accepts_only_the_bundled_sand_and_pit_contact(self):
         from app import studiodesign
         from track import make_track_folder, songtrack

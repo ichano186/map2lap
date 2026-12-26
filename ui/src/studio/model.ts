@@ -38,6 +38,8 @@ export interface Paint {
   dye?:Dye;
   /** The scan ends in a ragged rim across a strip of this width. metres: how much the scan covers. */
   fringe?:{width:number;metres:readonly [number,number]};
+  /** A tiled base and a transparent crest texture, moving independently of the object. */
+  flow?:{kind:"water"|"foam";waves:string};
   openSea?:boolean;
   sea?:boolean;
   windows?:RoomStyle;

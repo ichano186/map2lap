@@ -78,7 +78,7 @@ function visit(meshes:readonly SceneMesh[],faces:Face[],take:(i:number,v:Float32
  * walls as parallel. A local model keeps the inverse rotation so the world geometry is unchanged. */
 function origin(item:Item,meshes:readonly SceneMesh[]) {
   let x=0,z=0;
-  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,minH=Infinity;
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity,minH=Infinity,maxH=-Infinity;
   visit(meshes,item.faces,(_,v,ia,ib,ic)=>{
     const a=ia*step,b=ib*step,c=ic*step;
     if (!item.at) {
@@ -86,6 +86,7 @@ function origin(item:Item,meshes:readonly SceneMesh[]) {
       minH=Math.min(minH,v[a+1],v[b+1],v[c+1]);
       minZ=Math.min(minZ,v[a+2],v[b+2],v[c+2]); maxZ=Math.max(maxZ,v[a+2],v[b+2],v[c+2]);
     }
+    if (item.role==="water") { maxH=Math.max(maxH,v[a+1],v[b+1],v[c+1]); return; }
     const dx=v[b]-v[a],dy=v[b+1]-v[a+1],dz=v[b+2]-v[a+2];
     const ux=v[c]-v[a],uy=v[c+1]-v[a+1],uz=v[c+2]-v[a+2];
     const nx=dy*uz-dz*uy,nz=dx*uy-dy*ux,ny=dz*ux-dx*uz, flat=Math.hypot(nx,nz);
@@ -95,6 +96,12 @@ function origin(item:Item,meshes:readonly SceneMesh[]) {
     x+=(p*p-q*q)/flat;
     z+=2*p*q/flat;
   });
+  if (item.role==="water") {
+    // The survey uses a metre grid, with arbitrary levels even on a tile that straddles
+    // sea level. Subtract a whole metre towards zero so each Float32 height stays exact.
+    const level=minH>0 ? Math.floor(minH) : maxH<0 ? Math.ceil(maxH) : 0;
+    return {at:[(minX+maxX)/2,level,(minZ+maxZ)/2] as Spot,yaw:0};
+  }
   const at:Spot=item.at ?? [(minX+maxX)/2,minH,(minZ+maxZ)/2];
   // Localise against the exact pose Studio stores. Using an unrounded origin would shift a distant
   // model by a fraction of a millimetre when its float32 placement is applied again.

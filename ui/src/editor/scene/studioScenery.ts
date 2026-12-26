@@ -11,7 +11,7 @@ import {partGeometry,studioMaterials} from "./studioMaterials";
 import {freely,MOST} from "./studioPace";
 
 type Camera=THREE.PerspectiveCamera|THREE.OrthographicCamera;
-type Batch=InstanceBatch & {fx?:Effect;detail:Uint8Array;pixels:Float32Array;near:THREE.InstancedMesh;cached?:THREE.InstancedMesh;cacheable:boolean;hidden?:boolean};
+type Batch=InstanceBatch & {fx?:Effect;flow:boolean;detail:Uint8Array;pixels:Float32Array;near:THREE.InstancedMesh;cached?:THREE.InstancedMesh;cacheable:boolean;hidden?:boolean};
 
 // Sizes in pixels below which models can become pictures. Few steps, since every change copies the places of whole cells.
 const SIZES=[3,5,8,12,18,25,33,CACHE_PIXELS];
@@ -32,7 +32,7 @@ export function pictureSize(triangles:number[],total:number,now=0,room=MOST) {
 function original(key:string,parts:Part[],paints:ReturnType<typeof studioMaterials>) {
   const materials=parts.map(p=>paints.finish(p.material));
   let geometry:THREE.BufferGeometry|undefined;
-  return {parts,materials,fx:effect(key,parts),
+  return {parts,materials,fx:effect(key,parts),flow:parts.some(p=>!!p.material.flow),
     get draw() {
       geometry ??= parts.length===1 ? partGeometry(parts[0]) : mergeGeometries(parts.map(partGeometry),true);
       return {geometry,material:materials.length===1 ? materials[0] : materials};
@@ -69,7 +69,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
   const singles=renderer?.extensions?.has("WEBGL_multi_draw") ? studioSingles(group) : undefined;
   const batches:Batch[]=[],lights:THREE.PointLight[]=[];
   const bulbs:{distance:number;spec:Light;point:number[]}[]=[];
-  const frustum=new THREE.Frustum(),projection=new THREE.Matrix4(),sphere=new THREE.Sphere();
+  const frustum=new THREE.Frustum(),projection=new THREE.Matrix4(),sphere=new THREE.Sphere(),volume=new THREE.Box3();
   let dark=false,small=0,bare:((cell:InstanceCell)=>boolean)|undefined;
   function night(value:boolean) {
     if (dark===value) return;
@@ -152,7 +152,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
   }
   function follow(camera:Camera,time=0) {
     if (!batches.length && !singles?.active.size) return false;
-    let moving=false;
+    let moving=false,bounded=false;
     bulbs.length=0;
     camera.updateMatrixWorld();
     frustum.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
@@ -196,6 +196,22 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
         if (batch.detail[i]!==level) { batch.detail[i]=level; changed=true; }
       }
       if (changed) refresh(batch);
+      if (batch.flow && group.visible && batch.near.count && perspective) {
+        // A camera above a large lake stays inside its culling sphere even when facing the sky.
+        // Tighten that test only for water, reusing the box until its visible instances change.
+        if (changed || !batch.near.boundingBox) batch.near.computeBoundingBox();
+        if (!bounded) {
+          volume.min.set(-1,-1,-1);
+          volume.max.set(1,1,1);
+          volume.applyMatrix4(projection.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse));
+          bounded=true;
+        }
+        if (volume.intersectsBox(batch.near.boundingBox!) && frustum.intersectsBox(batch.near.boundingBox!)) {
+          // Both rates repeat in 5,000 seconds. Keep enough precision after long editing sessions.
+          paints.flowTime.value=time%5000;
+          moving=true;
+        }
+      }
       if (move(batch,camera,time)) moving=true;
     }
     illuminate();
@@ -227,9 +243,9 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
         if (singles?.active.has(batch.key)) continue;
         const near=instances(batch.key,batch.matrices.length/16);
         near.instanceMatrix.array.set(batch.matrices);
-        const fx=assets.get(batch.key)?.fx;
-        const cacheable=!!renderer && !fx && !!batch.key && worthCaching(near);
-        batches.push({...batch,fx,detail:new Uint8Array(batch.cells.length).fill(1),pixels:new Float32Array(batch.cells.length),near,cacheable});
+        const {fx,flow=false}=assets.get(batch.key) ?? {};
+        const cacheable=!!renderer && !fx && !flow && !!batch.key && worthCaching(near);
+        batches.push({...batch,fx,flow,detail:new Uint8Array(batch.cells.length).fill(1),pixels:new Float32Array(batch.cells.length),near,cacheable});
       }
       // A fixed small light pool avoids a shader rebuild at every street corner. Four are the street lamps around the camera.
       // A grandstand has up to twenty lamps of its own, and with twelve both of its wings are lit.

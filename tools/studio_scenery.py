@@ -33,7 +33,7 @@ if __name__ in ("__main__", "__mp_main__") and "--record" in sys.argv:
     sys.addaudithook(_watch)
 from app import songobjects, studiodesign
 from scenery import treefx
-from track import parallel, songdesign
+from track import parallel, songdesign, wateranimation
 import studio_fixtures
 
 
@@ -648,7 +648,7 @@ def main():
     if args.export:
         from app import studioinstall, version
         result, *used = bake(args.models)
-        result.update(files=studioinstall.static_files(), effects=studiodesign.bundle(), version=version.VERSION,
+        result.update(files=studioinstall.static_files() | wateranimation.templates(), effects=studiodesign.bundle(), version=version.VERSION,
                       trackVersion=version.TRACK_VERSION)
     else:
         result = pack(args.models)

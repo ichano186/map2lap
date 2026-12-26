@@ -101,7 +101,15 @@ export function materialsOf(kn:Kn5,file:TrackFile,source:TrackSource,scene:Scene
   }
   return {
     paint(index:number) {
-      if (!paints.has(index)) paints.set(index,finishOf(kn.materials[index],sheet));
+      if (!paints.has(index)) {
+        const paint=finishOf(kn.materials[index],sheet), kind=paint.name;
+        // The script's presence identifies an animated surface. Only its pictures enter the project.
+        if (paint.texture && (kind==="water" || kind==="foam") && source.files.has("extension/"+kind+"_anim.lua")) {
+          const waves=sheet("water_waves.png");
+          if (waves) paint.flow={kind,waves};
+        }
+        paints.set(index,paint);
+      }
       return paints.get(index)!;
     },
     async load() {

@@ -66,6 +66,6 @@ export function previewSheet(image:Blob,sky=false) {
 }
 
 /** Every sheet a placed model needs in the view, including when night falls. Pure. */
-export function previewKeys({texture,normalMap,night}:Paint) {
-  return [texture,normalMap,night?.mask].filter((key):key is string=>!!key);
+export function previewKeys({texture,normalMap,night,flow}:Paint) {
+  return [texture,normalMap,night?.mask,flow?.waves].filter((key):key is string=>!!key);
 }

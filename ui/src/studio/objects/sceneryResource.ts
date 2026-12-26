@@ -86,9 +86,11 @@ function paintOf(paint:Paint,files:Map<string,string>):Paint {
     if (!value) throw broken();
     return value;
   };
-  const {texture,normalMap,night,facade}=paint;
+  const {texture,normalMap,night,facade,flow}=paint;
+  if (flow && (!texture || flow.kind!=="water" && flow.kind!=="foam")) throw broken();
   return {...paint,...texture && {texture:sheet(texture)},...normalMap && {normalMap:sheet(normalMap)},
-    ...night?.mask && {night:{...night,mask:sheet(night.mask)}},...facade && {facade:{...facade,chip:sheet(facade.chip),matte:sheet(facade.matte)}}};
+    ...night?.mask && {night:{...night,mask:sheet(night.mask)}},...flow && {flow:{...flow,waves:sheet(flow.waves)}},
+    ...facade && {facade:{...facade,chip:sheet(facade.chip),matte:sheet(facade.matte)}}};
 }
 
 /** Unpack the independent models, retaining the shared geometry buffers and blobs. */

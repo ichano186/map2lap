@@ -1,3 +1,4 @@
+import {flowingWater} from "./studioWater";
 import * as THREE from "three";
 import {ddsTexture} from "./texture";
 import {LAMP_COLOUR,WINDOW_COLOUR} from "./glow";
@@ -86,6 +87,7 @@ function leafPass(material:THREE.Material) {
 
 /** One full-size atlas per source, shared by every material, instance and fitted section. */
 export function studioMaterials() {
+  const flowTime={value:0};
   const scans=new Map<string,THREE.Texture>();
   const materials=new Map<string,THREE.MeshLambertMaterial|THREE.MeshPhongMaterial>();
   const labels=new Map<string,THREE.CanvasTexture<OffscreenCanvas>>();
@@ -149,6 +151,10 @@ export function studioMaterials() {
           material.visible=dark;
         }
       }
+      if (p.flow && map) {
+        const waves=scans.get(p.flow.waves);
+        if (waves) flowingWater(material,p.flow.kind,waves,flowTime);
+      }
       if (p.normalMap) {
         material.normalMap=scans.get(p.normalMap) ?? null;
         material.normalScale.set(1,-1);
@@ -195,5 +201,5 @@ export function studioMaterials() {
     for (const material of lights) material.emissiveIntensity=Number(dark);
     for (const material of materials.values()) if (material.name==="Night windows") material.visible=dark;
   }
-  return {scans,load,rename,finish,reset,night};
+  return {scans,load,rename,finish,reset,night,flowTime};
 }

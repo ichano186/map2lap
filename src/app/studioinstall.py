@@ -17,7 +17,7 @@ from PIL import Image
 
 from app import mytracks, settings, studioconvert, studiodesign, studiotrees, system, version
 from app.paths import SRC
-from track import kn5
+from track import kn5, wateranimation
 
 # An ordinary ZIP counts its bytes in 32 bits.
 MAX_UPLOAD = 2**32-1
@@ -46,6 +46,7 @@ MODEL = re.compile(r"nocol_studio_([0-9]+)_([0-9]+)")
 WINDOW = re.compile(r"extension/studio_window_([1-9][0-9]{0,4})\.png")
 ANCHOR = re.compile(r"anchor -?\d{1,2}(\.\d+)? -?\d{1,3}(\.\d+)?")
 GLINTS = {"extension/map2lap_glints.json", "extension/map2lap_glints.png"}
+WATER = {f"extension/studio_{kind}.png" for kind in (*wateranimation.KINDS, "waves")}
 
 
 def static_files():
@@ -97,13 +98,26 @@ def _bundle(archive, project):
     placed, planted = (any(p.endswith("/"+path) for p in archive.namelist()) for path in (INDEX, studiotrees.LIST))
     if planted:
         fixed[CONFIG] = (fixed[CONFIG] if placed else b"") + studiotrees.CONFIG.encode("ascii")
+    # Water can be the last object in a project. Require exactly its trusted scripts and
+    # local pictures, with no placement script unless the track also streams models.
+    styles = [kind for kind in wateranimation.KINDS if any(p.endswith(f"/extension/studio_{kind}.lua") for p in archive.namelist())]
+    if styles:
+        templates = wateranimation.templates()
+        if not (planted or placed):
+            fixed[CONFIG] = b""
+        visuals.update((CONFIG, "extension/studio_waves.png"))
+        for kind in styles:
+            stem = f"extension/studio_{kind}"
+            fixed[CONFIG] += templates[stem+".ini"].encode("ascii")
+            fixed[stem+".lua"] = templates[stem+".lua"].encode("ascii")
+            visuals.update((stem+".lua", stem+".png"))
     design = project.get("fastDesign")
     if design is not None:
         world = design.get("world") if isinstance(design, dict) else None
         if not isinstance(world, str) or world not in studiodesign.SCRIPTS:
             raise ValueError("Unknown Studio design.")
         config = "extension/ext_config.ini"
-        base = fixed[config] if placed or planted else b""
+        base = fixed[config] if placed or planted or styles else b""
         fixed[config] = base+studiodesign.config(world).encode("utf-8")
         fixed["data/surfaces.ini"] = studiodesign.surfaces(world)
         visuals.add(config)
@@ -191,6 +205,22 @@ def _converted(archive, stage, project, ac):
     return name, root
 
 
+def _water(archive, entry):
+    """Check the local 512 px display picture before it reaches CSP."""
+    # A full RGBA display needs 1 MiB. Allow the same again for PNG overhead.
+    if entry.file_size > 2 * 1024**2:
+        raise ValueError("Invalid Studio water picture.")
+    data = archive.read(entry)
+    try:
+        with Image.open(io.BytesIO(data), formats=("PNG",)) as image:
+            if image.size != (512, 512) or image.mode not in ("RGB", "RGBA"):
+                raise ValueError("Invalid Studio water picture.")
+            image.verify()
+    except (OSError, SyntaxError, Image.DecompressionBombError) as exc:
+        raise ValueError("Invalid Studio water picture.") from exc
+    return data
+
+
 def _unpack(archive, stage, project):
     """Allow one exact tree and copy its validated members without interpreting archive paths."""
     name, seen, regions, plants, windows, size = None, set(), set(), set(), set(), 0
@@ -221,6 +251,8 @@ def _unpack(archive, stage, project):
             dest.write_bytes(expected)
         elif path in plants:
             dest.write_bytes(_plant(archive, entry, path))
+        elif path in WATER:
+            dest.write_bytes(_water(archive, entry))
         elif path in visuals and path not in GLINTS:
             if entry.file_size > 16*1024**2:
                 raise ValueError("Studio effect list is too large.")
@@ -293,6 +325,11 @@ def _check_meshes(path, scenery=False, known=None):
         if not name.startswith("nocol_") and mesh["indices"] > max(3*kn5.MAX_COLLISION_FACES, known.get(name, 0)):
             raise ValueError("Oversized Studio collision mesh. Refresh Map2Lap and export again.")
         names.add(name)
+    if not scenery:
+        for kind in wateranimation.KINDS:
+            visible = any(name.startswith(f"nocol_studio_{kind}_") for name in names)
+            if visible != (path.parent / f"extension/studio_{kind}.lua").is_file():
+                raise ValueError("A Studio water display does not match the track.")
     if not scenery and (names & SIGNALS) != (SIGNALS if (path.parent / LIGHTS).exists() else set()):
         raise ValueError("Missing or incomplete Studio starting signals.")
     if not names or not scenery and not any(n.startswith("1ROAD_") for n in names):
