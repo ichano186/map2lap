@@ -47,3 +47,9 @@ test("opening a drawing checks the packed heights including lengths, positions a
   for(const field of [{step:0},{down:2},{values:Float32Array.of(NaN,1,2,3,4,5)},{triangles:Uint32Array.of(0,1,2)},{faces:Uint8Array.of(15,3)}])
     expect(()=>encodeTile({...hillside(),...field})).toThrow();
 });
+test("surface codes must belong to occupied triangles, including extra faces",()=>{
+  for (const cell of [3|(3<<4),2|(1<<4),1|(2<<6),3|(3<<6),4|(2<<6)]) {
+    expect(()=>encodeTile({...hillside(),faces:Uint8Array.of(cell,0)})).toThrow();
+  }
+  expect(()=>encodeTile({...hillside(),edgeGrip:Uint8Array.of(0)})).toThrow();
+});

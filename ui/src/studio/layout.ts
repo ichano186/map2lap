@@ -11,7 +11,7 @@ import type {Objects} from "./objects/objects";
 import type {Anchor, Stroke} from "./brush/strokes";
 import type {GroundStroke} from "./ground/strokes";
 import type {Relief} from "./sculpt/relief";
-import type {HeightMap} from "./heightMap/map";
+import type {HeightMap} from "./measured/map";
 import type {Access, Grid, PitLane} from "./startPit";
 
 /** What the author has set of a bridge or a tunnel of the pit lane: the free height below or inside it in metres, its climb in driving

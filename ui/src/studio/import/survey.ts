@@ -1,10 +1,10 @@
-import {encodeTile,type HeightMap} from "../heightMap/map";
+import {encodeTile,gripShift,type Grip,type HeightMap} from "../measured/map";
 import {GROUND,OUTER_GROUND,TILED} from "./horizon";
 import {STRIDE} from "./kn5Read";
 
 const FLOATS=STRIDE/4;
 interface Square {x:number; z:number; metres:number}
-interface Sheet {vertices:Float32Array; indices:Uint16Array}
+interface Sheet {vertices:Float32Array; indices:Uint16Array; grip?:Grip}
 
 /** A complete one-metre cell is enough to identify a metre grid. A vertex at an odd
  * coordinate alone could also be the intersection of a two-metre edge with a portal. Pure. */
@@ -23,8 +23,8 @@ function spacing(sheets:Sheet[]) {
 export function scanTile(sheets:Sheet[],square?:Square) {
   const {x,z,metres}=square ?? {x:0,z:0,metres:0},step=square ? spacing(sheets) : 1;
   const n=metres/step, stride=n+1, values=new Float32Array(n ? stride*stride : 0).fill(NaN),faces=new Uint8Array(n*n);
-  const edges:number[]=[],triangles:number[]=[];
-  for (const {vertices:v,indices:t} of sheets) {
+  const edges:number[]=[],triangles:number[]=[],edgeGrip:number[]=[];
+  for (const {vertices:v,indices:t,grip=0} of sheets) {
     const extra=new Int32Array(v.length/FLOATS).fill(-1);
     function point(k:number) {
       const i=k/FLOATS;
@@ -45,24 +45,26 @@ export function scanTile(sheets:Sheet[],square?:Square) {
       const corner=(k:number)=>k===origin ? 1 : k===origin+1 ? 2 : k===origin+stride ? 4 : k===origin+stride+1 ? 8 : 0;
       const corners=corner(l)|corner(m)|corner(r);
       const flag=corners===7 ? 1 : corners===14 ? 2 : corners===11 ? 4 : corners===13 ? 8 : 0;
-      const slot=j*n+i,previous=faces[slot];
+      const slot=j*n+i,previous=faces[slot]&15;
       if (!flag || i>=n || j>=n || previous && ((previous&flag)!==0 || (flag>3)!==(previous>3))) return false;
       if (Number.isFinite(values[l]) && values[l]!==v[a+1] ||
           Number.isFinite(values[m]) && values[m]!==v[b+1] ||
           Number.isFinite(values[r]) && values[r]!==v[c+1]) return false;
       values[l]=v[a+1]; values[m]=v[b+1]; values[r]=v[c+1];
-      faces[slot]|=flag;
+      faces[slot]|=flag|(grip<<gripShift(flag));
       return true;
     }
     for (let i=0;i<t.length;i+=3) {
       const a=t[i]*FLOATS,b=t[i+1]*FLOATS,c=t[i+2]*FLOATS;
       if (a===b || b===c || a===c || n && regular(a,b,c)) continue;
       triangles.push(point(a),point(b),point(c));
+      edgeGrip.push(grip);
     }
   }
   // Missing nodes never contribute to a facet.
   for (let i=0;i<values.length;i++) if (Number.isNaN(values[i])) values[i]=0;
-  return encodeTile({x,z,across:n,down:n,step,values,faces,edges:Float32Array.from(edges),triangles:Uint32Array.from(triangles)});
+  return encodeTile({x,z,across:n,down:n,step,values,faces,edges:Float32Array.from(edges),triangles:Uint32Array.from(triangles),
+    ...edgeGrip.some(Boolean) && {edgeGrip:Uint8Array.from(edgeGrip)}});
 }
 
 /** One continuous terrain per square, even where the installed track used different
@@ -73,8 +75,11 @@ export function survey(meshes:readonly (Sheet & {source:{name:string;material:nu
     const {name,material}=mesh.source;
     if (!mesh.indices.length || !GROUND.test(name)) continue;
     const label=materials[material].name, at=TILED.exec(label);
+    // The AC collision mesh owns this classification. The texture can show grass over gravel and vice versa.
+    const kind=GROUND.exec(name)![1];
+    const sheet:Sheet={vertices:mesh.vertices,indices:mesh.indices,grip:kind==="ROAD" ? 1 : kind==="GRAVEL" ? 2 : 0};
     if (!at || name.startsWith(OUTER_GROUND)) {
-      tiles.push(scanTile([mesh]));
+      tiles.push(scanTile([sheet]));
       continue;
     }
     let entry=squares.get(label);
@@ -84,7 +89,7 @@ export function survey(meshes:readonly (Sheet & {source:{name:string;material:nu
       entry={sheets:[],square:{x:Number(at[1])*metres,z:-(Number(at[2])+1)*metres,metres}};
       squares.set(label,entry);
     }
-    entry.sheets.push(mesh);
+    entry.sheets.push(sheet);
   }
   for (const {sheets,square} of squares.values()) tiles.push(scanTile(sheets,square));
   if (!tiles.length) throw new Error("This track contains no terrain.");

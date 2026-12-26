@@ -5,6 +5,13 @@ import {crc32} from "../crc";
  * without rounding the heights to the centimetres used for hand shaping. */
 export interface HeightMap {tiles: string[]}
 
+/** Physical surface at a wheel contact. Independent of what is painted over it.
+ * The low nibble selects faces, then two bits per half of the cell hold its tyre surface.
+ * Zero is the ordinary grass of an unpainted drawing, including older height maps. */
+export const GRIP=["grass","road","gravel"] as const;
+export type Grip=0|1|2;
+export const gripShift=(face:number)=>face&5 ? 4 : 6;
+
 /** Samples at whole metres. step: distance between the stored samples. Intermediate metres
  * on a plane need no separate value. faces: the occupied halves of a cell, 1 and 2 along
  * the NE–SW diagonal, 4 and 8 along NW–SE. Edges between samples and irregular ground
@@ -12,21 +19,26 @@ export interface HeightMap {tiles: string[]}
 export interface HeightTile {
   x:number; z:number; step:number; across:number; down:number;
   values:Float32Array; faces:Uint8Array;
-  edges:Float32Array; triangles:Uint32Array;
+  edges:Float32Array; triangles:Uint32Array; edgeGrip?:Uint8Array;
 }
 
 // No single tile needs to hold a whole drawing. Limit allocations even on truncated input.
 const MAX_BYTES=8*1024*1024, HEADER=8;
 const invalid=()=>new Error("Choose a valid Track Studio height map.");
 const real=(n:number)=>Number.isFinite(n) && Math.abs(n)<=1e7;
-function check({x,z,step,across,down,values,faces,edges,triangles}:HeightTile) {
+function check({x,z,step,across,down,values,faces,edges,triangles,edgeGrip}:HeightTile) {
   if (!real(x) || !real(z) || !Number.isInteger(step) || step<1 || !Number.isInteger(across) || !Number.isInteger(down)
       || across<0 || down<0 || (across===0)!==(down===0) || (across ? (across+1)*(down+1) : 0)!==values.length
       || across*down!==faces.length || edges.length%3 || triangles.length%3 || !(faces.length || triangles.length)) throw invalid();
   for (let i=0;i<values.length;i++) if (!real(values[i])) throw invalid();
   for (let i=0;i<edges.length;i++) if (!real(edges[i])) throw invalid();
   for (let i=0;i<triangles.length;i++) if (triangles[i]>=edges.length/3) throw invalid();
-  for (let i=0;i<faces.length;i++) if (faces[i]>12 || (faces[i]>3 && faces[i]%4)) throw invalid();
+  if (edgeGrip && (edgeGrip.length!==triangles.length/3 || edgeGrip.some(g=>g>=GRIP.length))) throw invalid();
+  for (let i=0;i<faces.length;i++) {
+    const cell=faces[i], mask=cell&15, a=(cell>>4)&3,b=cell>>6;
+    if ((mask&3 && mask&12) || a>=GRIP.length || b>=GRIP.length ||
+        (a && !(mask&5)) || (b && !(mask&10))) throw invalid();
+  }
 }
 
 function asText(bytes:Uint8Array) {
@@ -40,15 +52,16 @@ function asText(bytes:Uint8Array) {
  * grid shape, edge and triangle sizes and the format version. Pure. */
 export function encodeTile(tile:HeightTile) {
   check(tile);
-  const {x,z,step,across,down,values,faces,edges,triangles}=tile;
-  const length=4*(HEADER+values.length+edges.length+triangles.length)+faces.length;
+  const {x,z,step,across,down,values,faces,edges,triangles,edgeGrip}=tile;
+  const length=4*(HEADER+values.length+edges.length+triangles.length)+faces.length+(edgeGrip?.length ?? 0);
   if (length>MAX_BYTES) throw invalid();
   const raw=new Uint8Array(length);
   new Float32Array(raw.buffer,0,2).set([x,z]);
-  new Uint32Array(raw.buffer,8,6).set([step,across,down,edges.length,triangles.length,1]);
+  new Uint32Array(raw.buffer,8,6).set([step,across,down,edges.length,triangles.length,edgeGrip ? 2 : 1]);
   new Float32Array(raw.buffer,HEADER*4,values.length).set(values);
   new Float32Array(raw.buffer,(HEADER+values.length)*4,edges.length).set(edges);
   new Uint32Array(raw.buffer,(HEADER+values.length+edges.length)*4,triangles.length).set(triangles);
+  if (edgeGrip) raw.set(edgeGrip,length-faces.length-edgeGrip.length);
   raw.set(faces,length-faces.length);
   const zip=deflateSync(raw,{level:1}), bytes=new Uint8Array(8+zip.length);
   new Uint32Array(bytes.buffer,0,2).set([length,crc32(raw)]);
@@ -69,9 +82,12 @@ export function readTile(text:string):HeightTile {
   const [x,z]=new Float32Array(data.buffer,0,2);
   const [step,across,down,vertices,count,version]=new Uint32Array(data.buffer,8,6);
   const n=across ? (across+1)*(down+1) : 0;
-  if (version!==1 || (HEADER+n+vertices+count)*4+across*down!==length) throw invalid();
+  const extras=version===2 ? count/3 : 0;
+  if ((version!==1 && version!==2) || (HEADER+n+vertices+count)*4+across*down+extras!==length) throw invalid();
   const tile={x,z,step,across,down,values:new Float32Array(data.buffer,HEADER*4,n),
-    faces:data.subarray(length-across*down),edges:new Float32Array(data.buffer,(HEADER+n)*4,vertices),
+    faces:data.subarray(length-across*down),
+    ...version===2 && {edgeGrip:data.subarray(length-across*down-extras,length-across*down)},
+    edges:new Float32Array(data.buffer,(HEADER+n)*4,vertices),
     triangles:new Uint32Array(data.buffer,(HEADER+n+vertices)*4,count)};
   check(tile);
   return tile;

@@ -1,6 +1,6 @@
 import {expect, test} from "bun:test";
-import {atMetre,readTile} from "../heightMap/map";
-import {heightTriangles} from "../heightMap/triangles";
+import {atMetre,readTile} from "../measured/map";
+import {heightTriangles} from "../measured/triangles";
 import {scanTile} from "./survey";
 
 function sample(points:number[][],triangles:number[]) {
@@ -55,4 +55,28 @@ test("a survey gathers all the ground materials of a tile independently of how t
   expect(heightTriangles(surface).indices).toHaveLength(6);
   expect(surface.triangles.length).toBe(0);
   expect(()=>survey([],[])).toThrow();
+});
+
+test("grip follows each triangle of a split cell and cuts off-grid, including side streets",async()=>{
+  const {survey}=await import("./survey");
+  const parts=[
+    {name:"1ROAD_ground_0_-1",faces:[0,2,1]},
+    {name:"1GRAVEL_ground_0_-1",faces:[3,1,2]},
+    {name:"1GRASS_ground_0_-1",faces:[4,6,5]},
+    {name:"1ROAD_ground_0_-1",faces:[6,7,5]},
+    {name:"1GRAVEL_ground_0_-1",faces:[7,8,5]},
+  ];
+  const points=[...high,[3.5,9,0],[4.5,10,1],[3.75,8,1],[4.5,8,2],[5.3,9,1]];
+  const mesh=parts.map(({name,faces})=>({source:{name,material:0},...sample(points,faces)}));
+  const map=survey(mesh,[{name:"ground_0_-1"}]),tile=readTile(JSON.parse(JSON.stringify(map)).tiles[0]);
+  const {grip}=heightTriangles(tile);
+  expect([...grip]).toEqual([1,2,0,1,2]);
+  expect(atMetre(tile,1,1)).toBe(40.5);
+});
+test("painted names and both diagonals retain the physical layer",async()=>{
+  const {survey}=await import("./survey");
+  const map=survey([[0,3,1],[0,2,3]].map((faces,i)=>({
+    source:{name:i ? "1ROAD_ground_0_-1_4" : "1GRAVEL_ground_0_-1_2",material:0},...sample(high,faces)
+  })),[{name:"ground_0_-1"}]);
+  expect([...heightTriangles(readTile(map.tiles[0])).grip]).toEqual([2,1]);
 });
