@@ -5,7 +5,9 @@ import {reflectionLights} from "./glints";
 import {frayedSheet} from "./fringe";
 import {previewKeys,previewSheet,type Scans} from "./pictures";
 import {overview,type PictureLevel} from "./pictureLevels";
-import type {TerrainOptions} from "./landscape";
+import {DEFAULT_TERRAIN,type TerrainOptions} from "./landscape";
+import {clearances} from "./terrainClearance";
+import type {TerrainPart} from "./terrainStart";
 import type {HeightMap} from "./measured/map";
 import type {RoadGuide} from "./road";
 import {roadTile,type RoadLook} from "./roadLook";
@@ -15,7 +17,7 @@ import {layerBatches,previewLayers,type SceneryPacket} from "./sceneryBatches";
 import {fittedKey,modelParts,type Kit,type ModelBank,type Paint,type Part} from "./model";
 import type {Relief} from "./sculpt/relief";
 import {groundPatch} from "./groundPatch";
-import {previewGround} from "./previewGround";
+import {carryGround,previewGround} from "./previewGround";
 import {prepareBrush} from "./sculpt/painter";
 import {netHeights,type NetGrid} from "./landNet";
 import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
@@ -187,7 +189,8 @@ function sow(again:boolean):Sown|null {
   return {packet,shadows,layers,sources,wild};
 }
 /** The buffers of a landscape's objects, handed over instead of copied. */
-const carried=({packet,shadows,layers}:Sown):Transferable[]=>[shadows.pixels.buffer,...packet.batches.map(b=>b.matrices.buffer),...layers.flatMap(l=>l.shade ? [l.shade.buffer] : [])];
+const carried=({packet,shadows,layers,wild}:Sown):Transferable[]=>[
+  wild.ids.buffer,wild.poses.buffer,wild.hidden.buffer,wild.fixed.buffer,wild.raise.buffer,shadows.pixels.buffer,...packet.batches.map(b=>b.matrices.buffer),...layers.flatMap(l=>l.shade ? [l.shade.buffer] : [])];
 
 async function welcome(kit:Kit,guests:Guest[]) {
   for (const guest of guests) {
@@ -224,17 +227,51 @@ function rise({grid,turn}:NetJob) {
   self.postMessage({risen,turn},{transfer:[risen.buffer]});
 }
 
+let ahead:HeightMap|undefined;
+async function prepare(part:TerrainPart) {
+  if ("surface" in part) {
+    const {surface,heightMap}=part;
+    const land=terrainSites(surface,DEFAULT_TERRAIN.width,undefined,undefined,heightMap);
+    clearances(land,land.edgeHeight);
+    ahead=heightMap;
+    return;
+  }
+  const kit=await library(),{scenery,ground,road}=part.resources;
+  await Promise.allSettled([attachScene(kit,scenery),attachPictures(kit,ground),attachRoad(kit,road)]);
+}
+
 let cancelled=0;
+/** The first cut can be superseded after sending the new net heights. Keep reusable
+ * tile cuts and object standings. Nothing from this scene has reached the page yet. */
+function discardFirst(ticket:number,scans?:Scans) {
+  if (ticket>cancelled) return false;
+  for (const image of Object.values(scans ?? {})) if ("close" in image) image.close();
+  cached=undefined;
+  planted=undefined;
+  sites=undefined;
+  set=undefined;
+  fixedLights=[];
+  self.postMessage({skipped:true});
+  return true;
+}
+
 async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources,stroke}:TerrainJob) {
   const kit=await library();
   const {models:bank,ground,shells:sections}=kit;
-  if (heightMap!==undefined) base=heightMap ?? undefined;
+  // The cut caches belong to the exact measured tiles. The paving is packed later and
+  // has no effect on the cut. The ordinary terrainSites call checks every edited edge.
+  if (ahead && heightMap && ahead.tiles.length===heightMap.tiles.length && ahead.tiles.every((s,i)=>s===heightMap.tiles[i])) {
+    ahead.paving=heightMap.paving;
+    base=ahead;
+  } else if (heightMap!==undefined) base=heightMap ?? undefined;
+  ahead=undefined;
   if (ticket<=cancelled) { self.postMessage({skipped:true}); return; }
   // Start the large local read while cutting the terrain. A point may move during that first cut.
   // Keep the measurements, their tile cache and the pictures, but don't build or send a superseded scene.
   const [cut]=await Promise.all([
     Promise.resolve().then(()=>surface ? terrainSites(surface,settings.width,design,sculpt,base,!("enabled" in settings) && !!settings.widthEdited) : sites!),
     !design && attachPictures(kit,resources?.ground),
+    attachScene(kit,resources?.scenery),
   ]);
   await attachRoad(kit,resources?.road,design,paving);
   // With warm pictures there was no event loop turn to receive an edit during the cut.
@@ -275,12 +312,16 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
   const {mesh,change,asphalt}=cached;
   // Planning the scenery and reading the pictures takes as long again as the land itself.
   if (net) rise(net);
+  if (!previous) {
+    // A movement during shaping may have superseded the first hidden scene.
+    await new Promise<void>(resolve=>setTimeout(resolve,0));
+    if (discardFirst(ticket)) return;
+  }
   const verges=previous!==cached ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
   const placed=placedDesign(sites!,design);
-  await attachScene(kit,resources?.scenery);
   if (details?.length && verges) {
     const parts=pavementDetails(details,change,sites!.limit,initialRoad(kit));
     if (parts.length) verges.push({name:"Pavement detail",parts,collision:false,paintable:true});
@@ -294,6 +335,11 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
     // A changed ground can affect the height of a picked object even if the
     // distribution stayed the same. Preserve its selection number.
     planted.seen=standings(items,planted.all,sites!,mesh,bank);
+  }
+  if (!previous) {
+    // Listen for a completed Layout edit before making a second copy of every object.
+    await new Promise<void>(resolve=>setTimeout(resolve,0));
+    if (discardFirst(ticket)) return;
   }
   const view=planted!.view,sown=sow(true)!, {packet}=sown;
   const models:ModelBank={}, shapes:TerrainResult["shapes"]={};
@@ -371,6 +417,7 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
     transfer.push(scans[name]=await createImageBitmap(new ImageData(data,width,height),{premultiplyAlpha:"none"}));
     sentSheets.add(name);
   }));
+  if (!previous && discardFirst(ticket,scans)) return;
   update.accept();
   for (const key of needed) sentSheets.add(key);
   let sideRoads:TerrainResult["sideRoads"];
@@ -382,14 +429,26 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
       transfer.push(mask.pixels.buffer);
     } else sideRoads=null;
   }
-  self.postMessage({...viewData,photos,tileEnds,sideRoads,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
+  const viewMesh="positions" in viewData ? carryGround(viewData,transfer) : viewData;
+  self.postMessage({...viewMesh,photos,tileEnds,sideRoads,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
   sentPaving=outline;
   if (previous!==cached) await placeOwn();
 }
 
+let receiving:MessagePort|undefined;
 let last:Promise<unknown>=Promise.resolve();
-self.onmessage=({data}:MessageEvent<TerrainJob|ObjectJob|PaintJob|NetJob|CancelTerrain|StudioPacks>)=>{
-  if ("models" in data) { library(data); return; }
+self.onmessage=({data}:MessageEvent<TerrainJob|ObjectJob|PaintJob|NetJob|CancelTerrain|{prepare:MessagePort}|StudioPacks>)=>{
+  if ("models" in data) { library.hold(data); return; }
+  if ("prepare" in data) {
+    const port=receiving=data.prepare;
+    port.onmessage=({data}:MessageEvent<TerrainPart>)=>{
+      // A missed or failed prefetch uses the ordinary resource read when the drawing arrives.
+      if (receiving===port) last=Promise.all([last,prepare(data).catch(()=>{})]);
+    };
+    return;
+  }
+  receiving?.close();
+  receiving=undefined;
   if ("cancelTerrain" in data) { cancelled=data.cancelTerrain; return; }
   // One after the other: the objects stand on the land that was asked for before them.
   last=last.then(()=>"grid" in data ? rise(data) : "strew" in data ? paint(data) : "guests" in data ? furnish(data) : generate(data)).catch(()=>self.postMessage(null));

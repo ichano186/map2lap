@@ -15,7 +15,8 @@ import {trackScene,type Kit} from "../export/scene";
 import {physicalGround} from "../export/grip";
 import {encode,decode} from "../project";
 import type {TrackSource} from "./files";
-import {toBlueprint} from "./blueprint";
+import {takeMeshes,toBlueprint} from "./blueprint";
+import {readKn5,STRIDE} from "./kn5Read";
 import {courseSurface} from "../courseSurface";
 import {terrainSites} from "../terrain";
 import {gateSites} from "../designSigns";
@@ -129,6 +130,31 @@ test("the first layout is visible before a complete independent Blueprint replac
   expect(trackScene({...saved,resources:undefined},kit,8).meshes.filter(m=>m.matrices)).toHaveLength(0);
 });
 
+test("the Studio worker can start the exact cut before the first resource is stored",async()=>{
+  let ground:{heightMap:{tiles:string[]};surface:{length:number}}|undefined;
+  const plan=await toBlueprint(built(),{prepare:data=>{ if ("surface" in data) ground=structuredClone(data); },store:async()=>{
+    expect(ground).toBeDefined();
+    return "a".repeat(64);
+  }});
+  expect(ground!.heightMap.tiles).toEqual(plan.heightMap!.tiles);
+  expect(ground!.surface.length).toBeCloseTo(100,5);
+});
+
+test("the waiting worker gets just the finished IDs, never a partial resource set or the picture buffers",async()=>{
+  const ready:unknown[]=[],prepare=(part:object)=>{ if (!("surface" in part)) ready.push(structuredClone(part)); };
+  let saved=0;
+  await expect(toBlueprint(built(),{prepare,store:async()=>{
+    if (saved++) throw new Error("storage full");
+    return "a".repeat(64);
+  }})).rejects.toThrow("storage full");
+  expect(ready).toEqual([]);
+  const plan=await toBlueprint(built(),{prepare,store:async()=>{
+    expect(ready).toEqual([]);
+    return (++saved).toString(16).padStart(64,"0");
+  }});
+  expect(ready).toEqual([{resources:plan.resources}]);
+});
+
 test("a drawing over the memory budget never replaces the visible road or stores project files",async()=>{
   let preview=false,written=false;
   await expect(toBlueprint(built(),{memoryGb:.00001,preview:()=>{preview=true;},store:async()=>{
@@ -216,4 +242,27 @@ test("a rebuilt track cannot replace the original behind an older drawing",async
     await expect(toBlueprint(source,{previous,store:async()=>String(++stored).padStart(64,"0")})).rejects.toThrow(/original build/);
   }
   expect(stored).toBe(0);
+});
+
+test("aligned and unaligned KN5 meshes share the temporary input and release it before the photos",async()=>{
+  const file=built(true,true).files.get("test.kn5")!;
+  const kn=await readKn5(file),{body,bodyAt}=kn;
+  const original=kn.meshes.map(m=>({
+    vertices:body.slice(m.at-bodyAt,m.at-bodyAt+m.vertices*STRIDE),
+    indices:body.slice(m.indexAt-bodyAt,m.indexAt-bodyAt+m.indices*2),
+  }));
+  expect(kn.meshes.some(m=>(m.at-bodyAt)%4)).toBe(true);
+  expect(kn.meshes.some(m=>(m.indexAt-bodyAt)%2)).toBe(true);
+  const {meshes,release}=takeMeshes(kn);
+  for (const [i,{vertices,indices}] of meshes.entries()) {
+    expect(vertices.buffer).toBe(body);
+    expect(indices.buffer).toBe(body);
+    expect(vertices.slice().buffer).toEqual(original[i].vertices);
+    expect(indices.slice().buffer).toEqual(original[i].indices);
+  }
+  release();
+  expect(body.byteLength).toBe(0);
+  expect(meshes).toHaveLength(0);
+  const again=await readKn5(file);
+  expect(again.meshes).toEqual(kn.meshes);
 });

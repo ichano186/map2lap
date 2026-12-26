@@ -17,3 +17,16 @@ test("the two offline workers share identical full model data and slice just the
     expect(new Uint8Array(await result.sheets.glass.arrayBuffer())).toEqual(Uint8Array.of(9,10));
   }
 });
+
+test("preparing the ground holds the library compressed until the first material is needed",async()=>{
+  let reads=0;
+  const texts=new Blob(['{"version":"1"}']),text=texts.text.bind(texts);
+  texts.text=()=>{ reads++; return text(); };
+  const load=workerKit<{version:string}>();
+  load.hold({models:[],texts,textures:new Blob(),sheets:{}});
+  expect(reads).toBe(0);
+  const a=load(),b=load();
+  expect(await a).toBe(await b);
+  expect((await a).version).toBe("1");
+  expect(reads).toBe(1);
+});

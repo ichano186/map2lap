@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import {MeshBVH} from "three-mesh-bvh";
 import type {Shell} from "../../studio/designShells";
-import {studioWorker} from "../../studio/offline";
+import {terrainWorker} from "../../studio/terrainStart";
 import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
 import {hasSidewalk} from "../../studio/dress";
 import {EDGE_LAYERS,type DesignLayer,type FastDesign} from "../../studio/fastDesign";
@@ -19,7 +19,7 @@ import type {MostLanes} from "../../studio/layout";
 import type {Paving} from "../../studio/streetPaving";
 import {courseFaces,courseFinishes,courseGuide} from "./studioSurface";
 import {streetDetails} from "../../studio/measured/roadParts";
-import type {RoadGuide} from "../../studio/road";
+import {terrainGuide,type RoadGuide} from "../../studio/road";
 import type {RoadTile} from "../../studio/terrainSkin";
 import type {CancelTerrain,NetJob,ObjectJob,PaintJob,StrewnObjects,TerrainJob,TerrainMesh,TerrainResult,Sown,Wild} from "../../studio/terrain.worker";
 import {guestKey,type Guest} from "../../studio/objects/glbModel";
@@ -48,7 +48,6 @@ import {since,type SculptStroke} from "../../studio/sculpt/sculpt";
 import {dampness} from "../../studio/songRules.json";
 import {solid} from "../../studio/scenery";
 
-declare const STUDIO_TERRAIN_WORKER:string;
 
 /** Tileable detail at three real-world scales. Keep the shading stable when a bend moves. */
 function grassDetail() {
@@ -253,8 +252,7 @@ function soilGeometry({positions,rim,hull,tint}:Pick<TerrainMesh,"positions"|"ri
 }
 
 /** One local worker. Keep only the latest waiting gesture so long drags cannot build a backlog. */
-export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRenderer,pace:Pace,changed:()=>void,failed:()=>void,render:()=>void) {
-  const worker=studioWorker("terrain",typeof STUDIO_TERRAIN_WORKER==="undefined" ? undefined : STUDIO_TERRAIN_WORKER);
+export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRenderer,pace:Pace,changed:()=>void,failed:()=>void,render:()=>void,worker=terrainWorker()) {
   const group=new THREE.Group(), detail=grassDetail();
   const scenery=studioScenery(renderer,pace), own=studioObjects(renderer,pace), strewn=studioScenery(renderer,pace);
   let sky:THREE.Texture|null=null;
@@ -319,7 +317,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     delete canvas.dataset.reveal;
   }
   type Request={surface:RoadGuide;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook;lanes?:MostLanes;heightMap?:HeightMap;resources?:Resources};
-  let last:Request|null=null, waiting:Request|null=null, busy=false, ticket=0, displayed=0;
+  let last:Request|null=null, waiting:Request|null=null, busy=false, paused=false, ticket=0, displayed=0;
   let vegetation=true;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
@@ -358,7 +356,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       ("enabled" in last.settings ? last.settings.form : null)===("enabled" in settings ? settings.form : null) &&
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
-    const {parts,length,paint,cleared,line,pits,looks,drawn}=surface, guide=reuse ? undefined : {parts,length,paint,cleared,line,pits,looks,drawn};
+    const guide=reuse ? undefined : terrainGuide(surface);
     // A skipped or superseded result and a temporary subdivision have no common
     // vertex numbering with the view. Only a height edit can use its existing mesh.
     const stroke=!afterSkip && displayed===ticket && last && sculpted && last.sculpt!==sculpt &&
@@ -458,8 +456,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   worker.onmessage=({data}:MessageEvent<TerrainResult|{skipped:true}|{risen:Float32Array;turn:number}|{own:OwnObjects}|{sown:Sown}|{strewn:StrewnObjects}|null>)=>{
     if (!data) { failed(); return; }
     if ("skipped" in data) {
-      const next=waiting!;
+      // The first drag may still be in progress. Keep last for its height map,
+      // but require a new cut even if Escape restores exactly the same road.
+      if (!waiting) { busy=false; return; }
+      const next=waiting;
       waiting=null;
+      paused=false;
       send(next,true);
       return;
     }
@@ -468,6 +470,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if ("strewn" in data) { sprouted(data.strewn); return; }
     // A landscape on its way already leaves out the same places.
     if ("sown" in data) { if (!busy) { sow(data.sown); showLayers(); } return; }
+    paused=false;
     // The worker sends each model once. Retain the assets even when a newer edit supersedes this frame.
     if (data.reset) {
       resolution.clear();
@@ -802,10 +805,16 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     /** The map with all that was laid. */
     shaped:()=>sculpted ? hand?.relief() ?? drawn : null,
     plan(value:boolean) { baseMaterial.uniforms.plan.value=value; shells.group.visible=marks.visible=!value; },
+    /** Stop only a first cut hidden by Layout. A click leaves the road intact. */
+    moving(surface:RoadGuide) {
+      if (displayed || !busy || paused || waiting || last?.surface===surface) return;
+      paused=true;
+      worker.postMessage({cancelTerrain:ticket} satisfies CancelTerrain);
+    },
     update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes,heightMap?:HeightMap,resources?:Resources) {
       const next={surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources};
       const prior=waiting ?? last, before=prior?.settings;
-      if (samePlacement(next,prior)) {
+      if (!paused && samePlacement(next,prior)) {
         if (waiting) waiting=next;
         else {
           last=next;
@@ -818,10 +827,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       else if (!reveal?.mesh.visible) endReveal();
       describe({terrain:"pending"});
       if (busy) {
-        if (!waiting && !veil.visible) worker.postMessage({cancelTerrain:ticket} satisfies CancelTerrain);
+        if (!waiting && !paused && !veil.visible) worker.postMessage({cancelTerrain:ticket} satisfies CancelTerrain);
         waiting=next;
+      } else {
+        send(next,paused);
+        paused=false;
       }
-      else send(next);
     },
     dispose() {
       closed=true;

@@ -21,9 +21,14 @@ async function unpack<T>({models,texts,textures,sheets}:StudioPacks):Promise<T> 
 }
 
 export function workerKit<T>() {
-  let data:Promise<T>;
-  return (packs?:StudioPacks)=>{
-    if (packs) data=unpack<T>(packs);
+  let data:Promise<T>,held:StudioPacks|undefined;
+  function read(packs=held) {
+    if (packs) {
+      held=undefined;
+      data=unpack<T>(packs);
+    }
     return data;
-  };
+  }
+  // The terrain worker can cut the ground without unpacking a single model.
+  return Object.assign(read,{hold(packs:StudioPacks) { held=packs; }});
 }

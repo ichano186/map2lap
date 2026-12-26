@@ -116,3 +116,8 @@ export type Ribbon = ReturnType<typeof ribbon>;
 export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]; cleared?: Area[]; line?: {start: number; finish: number}; pits?: PitGround | null; grid?: GridGuide; looks?: Looks; drawn?: true};
 /** The starting places of the author: metres from the start line to the first car and from one place to the next, and how many stand side by side. */
 export interface GridGuide {slots: number; first: number; step: number; columns: number; places?:PlacedGrid}
+
+/** The terrain worker needs the sampled edges and facilities. The route and full Blueprint stay with the caller. Pure. */
+export function terrainGuide({parts,length,paint,cleared,line,pits,looks,drawn}:RoadGuide):RoadGuide {
+  return {parts,length,paint,cleared,line,pits,looks,drawn};
+}

@@ -14,6 +14,7 @@ import {problemView,type Repair} from "./drawing";
 import {markProblems} from "./warnings";
 import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type Structure} from "./layout";
 import {courseSurface} from "./courseSurface";
+import {terrainStart} from "./terrainStart";
 import {openInstalled} from "./import/open";
 import {checkBandBuffers} from "./roadBuffers";
 import {reanchor} from "./brush/strokes";
@@ -204,9 +205,11 @@ export function useStudio(active: boolean,controls:Controls) {
   const sculpt = useSculpt({plan,change,possible:terrain.form!=="space",full:()=>notice("Brush limit reached","The shaped land is too large. Shape a smaller part of it.")});
   const clearSelection = () => { select(null); setCursor(null); };
   // A file or My tracks can replace the layout.
+  const [ahead]=useState(terrainStart);
   const pending=useRef<AbortController|null>(null);
   const [reading,setReading]=useState(false);
-  const supersede=()=>{
+  const supersede=(keep?:Layout["heightMap"])=>{
+    ahead.keep(keep);
     pending.current?.abort();
     pending.current=null;
     setOutline(null);
@@ -233,12 +236,12 @@ export function useStudio(active: boolean,controls:Controls) {
     dispatch(by);
   };
   /** Put another layout in place of the drawing. from: where it is kept already. */
-  const replace = (value: Layout, from?: Origin, missingGround=false) => {
+  const replace = (value: Layout, from?: Origin, missingGround=false, prepared=false) => {
     try { checkBandBuffers(value,controls.memoryGb); }
     catch (error) { notice("Could not open blueprint",(error as Error).message); return; }
     const plan = settle(value);
     kept.start(plan,from);
-    supersede();
+    supersede(prepared ? plan.heightMap : undefined);
     clearSelection();
     lastCut.current=null;
     setTool(restingTool(value));
@@ -299,17 +302,18 @@ export function useStudio(active: boolean,controls:Controls) {
         setTool("select");
         setOutline(preview);
         fitView();
-      });
+      },ahead.prepare);
       if (signal.aborted) return;
-      replace(title ? entitled(layout,title) : layout,{id:null,clean:true,track:installed ? name : null},missingGround);
+      replace(title ? entitled(layout,title) : layout,{id:null,clean:true,track:installed ? name : null},missingGround,true);
     } catch (error) {
       if (!signal.aborted) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
         action:{label:"Try again",run:()=>openTrack(name)}});
     } finally {
+      if (!signal.aborted) ahead.cancel();
       finish(signal);
     }
   })());
-  useEffect(()=>()=>{ pending.current?.abort(); },[]);
+  useEffect(()=>()=>{ pending.current?.abort(); ahead.cancel(); },[ahead]);
   // Design only shows the selection. Nothing of the layout is deleted from there.
   const access = lane && pits ? pits[lane.end] : null;
   const erasable = !!level || !design && !!access && !!(access.on || access.at || access.via?.length) || brush.selected >= 0 || objects.selected.length > 0 || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
@@ -438,7 +442,7 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {reading, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {reading, ahead, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, workspace, graph, setGraph, switchMode, showTerrain, setTerrainVisible, terrain, settled:plan===timeline.saved, active, controls,
     canPreviewNight, night:canPreviewNight && night, setNight,
     cursor, setCursor, overProfile, location, pointStation, missing, preview3D, setPreview3D, layout, fit, fitView, drawing, visit, change, cancel, travel, canUndo:!!timeline.past.length,

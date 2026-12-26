@@ -2,6 +2,8 @@ import {putResource,type Resources} from "../files/resources";
 import {trace,type Layout} from "../layout";
 import {courseSurface} from "../courseSurface";
 import {profile} from "../profile";
+import {terrainGuide} from "../road";
+import type {TerrainPart} from "../terrainStart";
 import {roadBoundary} from "../terrainField";
 import {packScene} from "../objects/sceneryResource";
 import {checkProjectSize,encode,validate} from "../project";
@@ -22,6 +24,7 @@ import {collectScenery} from "./sceneObjects";
 import {survey} from "./survey";
 
 interface Transfer {
+  prepare?:(data:TerrainPart)=>void;
   name?:string;
   previous?:Linked;
   memoryGb?:number;
@@ -30,23 +33,34 @@ interface Transfer {
   store?:typeof putResource;
 }
 
-/** Unaligned KN5 arrays need a copy. Release the single large byte buffer before
- * building any textures or the height map. Keep mesh numbers for the object lists. */
-function takeMeshes(kn:Kn5):SceneMesh[] {
-  const {body,bodyAt}=kn;
-  const meshes=kn.meshes.map(source=>{
-    const start=source.at-bodyAt,indices=source.indexAt-bodyAt;
+/** Consume the temporary geometry block. KN5 puts a four-byte count immediately
+ * before each array. Once read, it can accommodate the shift to an aligned view
+ * (up to three bytes), without touching another array or the file on disk. */
+export function takeMeshes(kn:Kn5) {
+  const {body,bodyAt}=kn,bytes=new Uint8Array(body);
+  function aligned(offset:number,length:number,alignment:number) {
+    const at=offset-bodyAt,start=at-at%alignment;
+    if (at<4 || length<0 || at+length>bytes.length) throw new Error("This KN5 file is damaged.");
+    if (start!==at) bytes.copyWithin(start,at,at+length);
+    return start;
+  }
+  const meshes:SceneMesh[]=kn.meshes.map(source=>{
+    const v=aligned(source.at,source.vertices*STRIDE,4),t=aligned(source.indexAt,source.indices*2,2);
     return {source,shown:source.renderable,
-      vertices:new Float32Array(body.slice(start,start+source.vertices*STRIDE)),
-      indices:new Uint16Array(body.slice(indices,indices+source.indices*2))};
+      vertices:new Float32Array(body,v,source.vertices*STRIDE/4),
+      indices:new Uint16Array(body,t,source.indices)};
   });
   kn.body=new ArrayBuffer(0);
-  return meshes;
+  return {meshes,release() {
+    // Drop the backing store even when the picture loader still holds a view.
+    meshes.length=0;
+    structuredClone(null,{transfer:[body]});
+  }};
 }
 
 /** Translate the source once. Only ordinary editable fields and the IDs of independent
  * resource packs cross the boundary. The provisional layout never enters history. */
-export async function toBlueprint(source:TrackSource,{name=source.name,memoryGb,previous,signal,preview,store=putResource}:Transfer={}):Promise<Layout> {
+export async function toBlueprint(source:TrackSource,{name=source.name,memoryGb,previous,signal,preview,prepare,store=putResource}:Transfer={}):Promise<Layout> {
   signal?.throwIfAborted();
   const main=source.files.get(source.name+".kn5");
   if (!main) throw new Error("This track has no KN5 file.");
@@ -58,7 +72,7 @@ export async function toBlueprint(source:TrackSource,{name=source.name,memoryGb,
   signal?.throwIfAborted();
   const layers:PavingInput[]=[];
   const [kn,roads,metadata]=await Promise.all([readKn5(main),mappedRoads(source.files,layers),trackMetadata(source,route)]);
-  const {points,materials}=kn, meshes=takeMeshes(kn);
+  const {points,materials}=kn, {meshes,release}=takeMeshes(kn);
   const {line}=mappedCourse(route,points);
   const mask=roadFootprint(roadSegments(roads,line),deckEdges(meshes,projectRoute(line)));
   const taken=new WeakMap<Float32Array,Uint8Array>();
@@ -71,7 +85,11 @@ export async function toBlueprint(source:TrackSource,{name=source.name,memoryGb,
   const pages:number[]=[],heightMap=survey(meshes,materials,mask,pages);
   const paint=layers.length ? surveyPaving(layers,mask,signal) : undefined;
   const routePath=trace(road),surface=courseSurface(road,routePath,profile(road,routePath));
-  const [scene,ground,paving]=await Promise.all([scenery,collectPictures(source,kn,meshes,pages,mask,surface,taken,signal),paint]);
+  prepare?.({heightMap,surface:terrainGuide(surface)});
+  // collectPictures takes all projections and detail geometry before its first
+  // await. Only the object reader still needs the indexed source meshes.
+  const projected=collectPictures(source,kn,meshes,pages,mask,surface,taken,signal);
+  const [scene,ground,paving]=await Promise.all([scenery.finally(release),projected,paint]);
   if (paving) heightMap.paving=paving;
   const {photos,skin}=await pictures.packs(road,ground);
   signal?.throwIfAborted();
@@ -88,5 +106,9 @@ export async function toBlueprint(source:TrackSource,{name=source.name,memoryGb,
   if (scene.keys.length) resources.scenery=await store(packScene(scene,roadBoundary(surface,surface.pits?.yard).points),signal);
   if (photos) resources.ground=await store(photos,signal);
   if (skin) resources.road=await store(skin,signal);
-  return validate(plan);
+  // Start loading the models only once the converter can drop the picture pack.
+  // An incomplete drawing hands no resources to the waiting worker.
+  const layout=validate(plan);
+  if (layout.resources) prepare?.({resources:layout.resources});
+  return layout;
 }

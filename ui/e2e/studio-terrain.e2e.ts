@@ -10,6 +10,64 @@ import {unzipSync} from "fflate";
 // The land takes its place at once. Its way into sight has a test of its own.
 test.use({contextOptions:{reducedMotion:"reduce"}});
 
+for (const stop of ["commit","escape","completed"]) test("a hidden first cut stops at the first road movement and recovers after "+stop,async({page})=>{
+  // A slow first cut can answer on either side of pointerup or have already finished.
+  await page.addInitScript(complete=>{
+    let jobs=0,stops=0,replies=0;
+    Worker.prototype.postMessage=new Proxy(Worker.prototype.postMessage,{apply(send,worker,args){
+      const body=document.body?.dataset;
+      if (args[0]?.cancelTerrain) {
+        body.cutStops=String(++stops);
+        if (complete) return;
+      }
+      if (args[0]?.settings && "heightMap" in args[0]) {
+        body.cutJobs=String(++jobs);
+        if (jobs===1) {
+          worker.addEventListener("message",({data}:MessageEvent)=>{
+            if (data?.skipped) body.cutSkipped="yes";
+            if (data?.positions) body.cutResults=String(++replies);
+          });
+          window.addEventListener("deliverFirst",()=>Reflect.apply(send,worker,args),{once:true});
+          return;
+        }
+      }
+      return Reflect.apply(send,worker,args);
+    }});
+  },stop==="completed");
+  const plan=add({...blank(),name:"Changing road"},[{x:-90,y:0},{x:0,y:0},{x:90,y:0}]);
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await page.getByTestId("studio-file").setInputFiles({name:"road.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(plan.name);
+  const canvas=page.getByTestId("studio-preview").locator("canvas"),body=page.locator("body");
+  await expect(body).toHaveAttribute("data-cut-jobs","1");
+  const node=page.getByTestId("studio-marks").locator('[data-node="1"]'), start=await centre(node);
+  await page.mouse.click(start.x,start.y);
+  await expect(body).not.toHaveAttribute("data-cut-stops",/./);
+  await page.mouse.down();
+  await page.mouse.move(start.x,start.y+25,{steps:5});
+  await expect(body).toHaveAttribute("data-cut-stops","1",{timeout:2000});
+  await expect(body).toHaveAttribute("data-cut-jobs","1");
+  const deliver=()=>page.evaluate(()=>window.dispatchEvent(new Event("deliverFirst")));
+  if (stop!=="escape") {
+    await deliver();
+    if (stop==="completed") await expect(body).toHaveAttribute("data-cut-results","1");
+    else await expect(body).toHaveAttribute("data-cut-skipped","yes");
+    await expect(body).toHaveAttribute("data-cut-jobs","1");
+  }
+  if (stop!=="commit") await page.keyboard.press("Escape");
+  await page.mouse.up();
+  // Design can refit the camera. Check the road in Layout before switching.
+  await expect.poll(async()=>{
+    const end=await centre(node);
+    return Math.hypot(end.x-start.x,end.y-start.y)>5;
+  }).toBe(stop==="commit");
+  if (stop==="escape") await deliver();
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  await expect(body).toHaveAttribute("data-cut-results","1");
+});
+
 for (const kind of ["drawn","measured"]) test("Layout prepares the "+kind+" land once and keeps its GPU buffers between visits",async ({page})=>{
   // Count complete landscapes, not jobs to place objects. Hold back the terrain job after a drag so the next switch crosses it.
   await page.addInitScript(()=>{

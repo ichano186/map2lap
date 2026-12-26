@@ -130,10 +130,16 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   const fitted=useRef(model.fit);
   useEffect(()=>{ if (fitted.current!==model.fit) { fitted.current=model.fit; scene.current?.fit(model.fit.spot); } },[model.fit]);
   // Keep the landscape ready behind Layout. While it is hidden only a finished gesture needs a new one.
-  const heightMap=measuredTerrain(model.plan), resources=model.plan.resources, {settled}=model;
+  const {plan,settled,ahead}=model;
+  const heightMap=measuredTerrain(plan), resources=plan.resources;
+  const stable=useRef<{plan:typeof plan; surface:typeof surface}|null>(null);
   useEffect(()=>{
-    scene.current?.terrain({show:showTerrain,settled},surface,road.length ? terrain : null,memoryGb,design,sculpt,paving,heightMap,resources);
-  },[surface,road.length,terrain,showTerrain,settled,memoryGb,design,sculpt,paving,heightMap,resources]);
+    // Escape restores the saved plan. A cut that already finished belongs to
+    // the same sampled road even if React rebuilt the ribbon during the drag.
+    const guide=settled && stable.current?.plan===plan ? stable.current.surface : surface;
+    if (settled) stable.current={plan,surface:guide};
+    scene.current?.terrain({show:showTerrain,settled,ahead},guide,road.length ? terrain : null,memoryGb,design,sculpt,paving,heightMap,resources);
+  },[surface,road.length,terrain,showTerrain,plan,settled,ahead,memoryGb,design,sculpt,paving,heightMap,resources]);
   // After the terrain, so that the land keeps its shape under a finished stroke until the new one arrives.
   useEffect(()=>{ scene.current?.sculpt(null); },[sculpt]);
   const watch=useEffectEvent(model.sculpt.watch);

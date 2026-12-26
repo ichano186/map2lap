@@ -636,14 +636,14 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     if (own && land) land.objects(own.objects,own.gone,own.placed);
   };
   let coat:readonly GroundStroke[]=[], vegetation=true;
-  function terrain({show,settled}:{show:boolean;settled:boolean},surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,heightMap?:HeightMap,resources?:Resources) {
+  function terrain({show,settled,ahead}:{show:boolean;settled:boolean;ahead?:{take(map?:HeightMap):Worker|undefined}},surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,heightMap?:HeightMap,resources?:Resources) {
     if (!show && land?.shown) {
       land.show(false);
       lay();
       if (autoFit && current) fit();
       else render();
     }
-    if (!show && !settled) return;
+    if (!show && !settled) { land?.moving(surface); return; }
     if (!settings) {
       if (!land) return;
       removeTerrain();
@@ -658,7 +658,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
           roadMaterial();
           if (!plan && autoFit) fit(!!canvas.dataset.reveal || !!way);
           else render();
-        },terrainError,render);
+        },terrainError,render,ahead?.take(heightMap));
       } catch { terrainError(); return; }
       scene.add(land.group,land.veil);
       land.night(dark);

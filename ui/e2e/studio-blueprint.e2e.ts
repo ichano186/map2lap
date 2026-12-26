@@ -91,3 +91,33 @@ test("an older blueprint reads its original once, keeps edits and reopens withou
   await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-terrain","ready");
   expect(reads).toEqual([]);
 });
+
+test("failed resource storage releases the unfinished preview and retry claims only its own worker",async({page,backend})=>{
+  await backend.post("/__test/rebuild",{name:"alpha",title:"Alpha Test",asphalt:true,trees:false,house:true});
+  await page.addInitScript(()=>{
+    const preparing=new WeakSet<Worker>();
+    const note=(event:string)=>{ document.body.dataset.preparing=(document.body.dataset.preparing ?? "")+event; };
+    Worker.prototype.postMessage=new Proxy(Worker.prototype.postMessage,{apply(send,worker,args){
+      if (args[0]?.prepare instanceof MessagePort) { preparing.add(worker); note("start "); }
+      if (args[0]?.heightMap && preparing.delete(worker)) note("used");
+      return Reflect.apply(send,worker,args);
+    }});
+    Worker.prototype.terminate=new Proxy(Worker.prototype.terminate,{apply(stop,worker,args){
+      if (preparing.delete(worker)) note("stopped ");
+      return Reflect.apply(stop,worker,args);
+    }});
+  });
+  await page.route("**/api/studio/resources",r=>r.fulfill({status:503,json:{error:"Disk full"}}),{times:1});
+  await page.goto("/");
+  await page.getByTestId("nav-my-tracks").click();
+  await page.getByTestId("my-tracks-studio").click();
+  await expect(page.getByText("Could not open track")).toBeVisible();
+  expect(await page.locator("body").getAttribute("data-preparing")).toBe("start stopped ");
+  await button(page,"Try again").click();
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Alpha Test");
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  await expect.poll(async()=>Number(await canvas.getAttribute("data-instances"))).toBeGreaterThan(0);
+  expect(await page.locator("body").getAttribute("data-preparing")).toBe("start stopped start used");
+});

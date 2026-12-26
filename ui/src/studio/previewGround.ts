@@ -1,3 +1,4 @@
+import type {Sculpted} from "./sculpt/painter";
 import type {Photo} from "./ground/pictures";
 
 export type ViewBox=[number,number,number,number,number,number];
@@ -50,4 +51,28 @@ export function previewBounds({positions,triangles}:Pick<Mesh,"positions"|"trian
 
 export function previewGround(mesh:Mesh,photos?:(Photo|null)[],ends?:Uint32Array) {
   return {normal:mesh.normal ?? lighting(mesh.positions,mesh.triangles),...previewBounds(mesh,photos,ends)};
+}
+
+interface Cut extends Mesh {distances:Float32Array;grip?:Uint8Array;sculpted?:Sculpted}
+type Values=Float32Array|Uint32Array|Uint8Array;
+
+/** Keep the worker's cut for subsequent edits. Structured cloning would also copy
+ * the unused capacity of every tile buffer. Transfer only the occupied ranges,
+ * preserving shared positions and brush limits when cliffs kept the same vertices. */
+export function carryGround<T extends Cut>(mesh:T,transfer:Transferable[]):T {
+  const sent=new Map<Values,Values>();
+  function copy<A extends Values>(values:A):A {
+    const known=sent.get(values);
+    if (known) return known as A;
+    const out=values.slice();
+    sent.set(values,out);
+    transfer.push(out.buffer);
+    return out as A;
+  }
+  const {positions,triangles,distances,grip,sculpted}=mesh,cut=sculpted?.cut;
+  return {...mesh,positions:copy(positions),triangles:copy(triangles),distances:copy(distances),
+    ...grip && {grip:copy(grip)},
+    ...sculpted && {sculpted:{...sculpted,banks:copy(sculpted.banks),base:copy(sculpted.base),
+      ...sculpted.floor && {floor:copy(sculpted.floor)},...sculpted.roof && {roof:copy(sculpted.roof)},
+      ...cut && {cut:{positions:copy(cut.positions),triangles:copy(cut.triangles),base:copy(cut.base),banks:copy(cut.banks)}}}}};
 }

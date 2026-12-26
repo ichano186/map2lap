@@ -594,6 +594,12 @@ The Terrain switch brings the landscape back. The plan projects the same landsca
 - One preview belongs to the open Blueprint. Layout prepares the ground in the background on opening and after a completed edit.
   While the ground is hidden, intermediate pointer positions only update the road. An edit during the first terrain cut can reuse
   the tiles and pictures while skipping the old scene. Hiding terrain retains the worker, the scene and its GPU buffers in both views.
+- Once a survey is ready, `terrainStart.ts` lets the same preview worker prepare its ground while the
+  pictures are packed. A port carries the measured tiles. The model library stays compressed until the
+  converter has stored every resource and handed over the IDs. The worker checks the tiles, edited
+  edges and IDs again before drawing. Cancelling or failing to open the drawing discards the worker.
+- Moving a point can stop the first hidden build as soon as the road changes. If Escape restores the saved
+  drawing, the view keeps a cut that already finished or asks the worker to resume the cancelled one.
 - Each time the land comes into sight, three waves spread from the road outwards (`studioReveal.ts`). A flat net needs only the road
   and the width of the land (`landNet`). The worker sends the heights of its points (`netHeights`) before it plans the scenery, and the net
   takes the shape of the hills. The finished land then covers it by `verge`, the distance of each vertex to the road, and the scenery follows cell by cell. The land can be
@@ -604,6 +610,8 @@ The Terrain switch brings the landscape back. The plan projects the same landsca
 - `previewGround.ts` prepares the view bounds of the whole terrain and each photograph in the worker.
   A surface without soil normals gets the same indexed lighting as Three.js, including the preview bed.
   Those lighting values move directly into the view while the worker keeps its original surface for editing.
+  Only the occupied ranges of terrain and brush arrays move to the view. The worker keeps its cut for later
+  edits, and shared brush and mesh vertices remain shared in the view.
 - `studioUploads.ts` batches new materials, scans and model atlases for the visible camera. `studioBuffers.ts`
   uploads large vertex and index arrays in pieces, preserving the original triangle order, material groups and
   CPU arrays for picking. The road guide stays visible while new pavement arrives. The net waits for the whole
@@ -851,6 +859,11 @@ The game itself reads only the installed files. The first Studio installation le
 consistent revision. `drawingOf` reopens a Studio track's own Blueprint unless the Editor changed the track.
 A Map2Lap road goes through `import/blueprint.ts` once. The worker sends a preliminary Layout as soon as the
 route is available. Only the complete validated Blueprint enters the draft, history and editing tools.
+
+`takeMeshes` owns the temporary KN5 geometry buffer from `readKn5`. It can move unaligned bytes into
+the preceding, already parsed array count. The file stays untouched. Picture projection and side-street
+detail finish reading those views before the first image load. Once the object reader finishes too,
+the converter releases the backing buffer while it assembles the image packs.
 
 Earlier files can refer to an installation in `land`. On opening, `import/reference.ts` checks the saved build
 mark against the KN5 size and the route text before surveying. Saved nodes, IDs, heights and other edits take

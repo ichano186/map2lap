@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import * as THREE from "three";
-import {previewGround} from "./previewGround";
+import {previewGround,carryGround} from "./previewGround";
 
 const photo={material:0,texture:"land",uv:[1,1,0,0] as [number,number,number,number]};
 const points=()=>({
@@ -32,4 +32,22 @@ test("worker lighting matches Three.js down to float bits on cuts, unused points
 test("a supplied normal field stays authoritative, even under a road bed",()=>{
   const mesh=points(),normal=new Float32Array(mesh.positions.length).fill(.25);
   expect(previewGround({...mesh,normal}).normal).toBe(normal);
+});
+
+test("a full handoff copies only occupied ranges and retains brush aliases and the worker's cached cut",()=>{
+  const {positions,triangles}=points(),distances=new Float32Array(20).fill(7).subarray(3,9);
+  const base=Float32Array.of(1,2,3,4,5,6);
+  const cut={positions,triangles,banks:distances,base};
+  const source={positions,triangles:triangles.subarray(0,6),distances,sculpted:{banks:distances,base,cut}};
+  const before=structuredClone(source),transfer:Transferable[]=[];
+  const data=carryGround(source,transfer);
+  expect(data.triangles.buffer.byteLength).toBe(6*4);
+  expect(data.distances.buffer.byteLength).toBe(6*4);
+  expect(transfer).toContain(data.positions.buffer);
+  expect(transfer).toContain(data.triangles.buffer);
+  const delivered=structuredClone(data,{transfer});
+  expect(delivered).toEqual(before);
+  expect(delivered.sculpted.cut.positions).toBe(delivered.positions);
+  expect(delivered.sculpted.banks).toBe(delivered.distances);
+  expect(source).toEqual(before);
 });
