@@ -83,6 +83,14 @@ function land(weights?: (x: number, z: number) => number[]) {
 const grid: GroundGrid = {x0: -100, z0: -100, dx: .5, dz: .5, w: 400, h: 400};
 const faces = (t: ArrayLike<number>) => { const out: string[] = []; for (let i = 0; i < t.length; i += 3) out.push([t[i], t[i+1], t[i+2]].join()); return out; };
 
+test("the painted and uncovered triangles carry exactly their original tyre surfaces", () => {
+  const top = land(), grip = Uint8Array.from({length: top.indices.length/3}, (_, i) => i%3);
+  const {rest, restGrip, pieces} = splitGround({...top, grip}, [stroke({path: [[-80, -80], [-60, -80]]})], grid);
+  const original = new Map(faces(top.indices).map((face, i) => [face, grip[i]]));
+  for (const part of [{indices: rest, grip: restGrip}, ...pieces])
+    expect(part.grip).toEqual(Uint8Array.from(faces(part.indices), key => original.get(key)!));
+});
+
 test("only painted ground is taken out, and every face stays exactly once", () => {
   const top = land(), {rest, pieces} = splitGround(top, [stroke({path: [[-80, -80], [-60, -80]]})], grid);
   expect(pieces.length).toBeGreaterThan(0);
@@ -124,11 +132,13 @@ test("a large face with five textures is cut through until each piece has four, 
   const position: number[] = [], indices: number[] = [], n = 3;
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) position.push(100*i-100, 10*i+5*j, 100*j-100);
   for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) { const a = j*n+i; indices.push(a, a+n, a+1, a+1, a+n, a+n+1); }
-  const count = n*n, top = {position: Float32Array.from(position), normal: Float32Array.from({length: 3*count}, (_, i) => i%3 === 1 ? 1 : 0), indices: Uint32Array.from(indices),
+  const count = n*n, top = {grip: Uint8Array.of(1, 2, 0, 0, 0, 0, 0, 0), position: Float32Array.from(position), normal: Float32Array.from({length: 3*count}, (_, i) => i%3 === 1 ? 1 : 0), indices: Uint32Array.from(indices),
     uv: Float32Array.from({length: 2*count}, (_, i) => position[3*(i >> 1)+(i%2 ? 2 : 0)]/200+.5), material: {name: "Landscape"}};
   const paints = [meadow, soil, stones, id(1), id(2)].map((texture, k) => stroke({texture, size: 6, soft: 0, path: [[-88+14*k, -90]]}));
   expect(splitGround(top, paints, grid).pieces.some(p => p.dropped)).toBe(true);
   const {part: fine, shown} = refined(top, paints), made = splitGround(fine, paints, grid, shown), {pieces, rest} = made, p = fine.position;
+  expect(fine.grip).toHaveLength(fine.indices.length/3);
+  expect(fine.grip.filter(g => g===1).length).toBeGreaterThan(1);
   // Looked at face by face as they were cut, or all at the end.
   expect(made).toEqual(splitGround(fine, paints, grid));
   expect(pieces.some(q => q.dropped)).toBe(false);

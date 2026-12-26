@@ -39,6 +39,8 @@ export interface Paint {
 }
 export interface Part {
   position:Float32Array; normal:Float32Array; uv:Float32Array; indices:Uint32Array; material:Paint;
+  /** One wheel surface per triangle, independent of the picture and of the vertex height. */
+  grip?:Uint8Array;
   tangent?:Float32Array; weights?:Float32Array; tint?:Uint8Array;
   /** Faces of the same vertices that another part draws. The picture of the land covers them, so its rim has their rock. */
   walls?:Uint32Array;

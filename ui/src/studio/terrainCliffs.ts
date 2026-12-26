@@ -3,6 +3,8 @@ import {rockField} from "./terrainRock";
 
 export interface ShapedLand {
   positions:Float32Array; distances:Float32Array; triangles:Uint32Array; rim:Uint32Array;
+  /** Tyre surface of every face before the preview bed. */
+  grip?:Uint8Array;
   /** Index offsets separating the ordinary top, steep faces and preview-only road bed. */
   cliffStart:number; bedStart:number;
 }
@@ -26,7 +28,7 @@ function patterns() {
 const splitPatterns=patterns();
 
 /** Insert each midpoint once, only when both neighbours are rock. Leave meadow borders whole. */
-function refine(points:number[],distance:number[],faces:number[],budgetScale:number) {
+function refine(points:number[],distance:number[],faces:number[],budgetScale:number,grip?:number[]) {
   const cap=distance.length+extraVertices;
   // Up to 220 m from the road resolve four-metre edges, then relax the pitch as in Song Tracks.
   const limit=distance.map(d=>d>=1000 ? Infinity : budgetScale*(4+Math.max(0,d-220)/40));
@@ -48,7 +50,7 @@ function refine(points:number[],distance:number[],faces:number[],budgetScale:num
       limit.push((limit[a]+limit[b])/2);
     }
     if (before===distance.length) break;
-    const next:number[]=[];
+    const next:number[]=[],surfaces=grip ? [] as number[] : undefined;
     for (let i=0;i<faces.length;i+=3) {
       let mask=0;
       for (let j=0;j<3;j++) {
@@ -57,11 +59,13 @@ function refine(points:number[],distance:number[],faces:number[],budgetScale:num
         if ((corners[3+j]=edges.get(key(a,b))!)>=0) mask|=1<<j;
       }
       for (const j of splitPatterns[mask]) next.push(corners[j]);
+      if (grip) for (let s=0;s<splitPatterns[mask].length;s+=3) surfaces!.push(grip[i/3]);
     }
     faces=next;
+    grip=surfaces;
     if (distance.length===cap) break;
   }
-  return faces;
+  return {faces,grip};
 }
 
 /** Limit motion to a quarter of the shortest projected altitude around each point.
@@ -100,6 +104,7 @@ function displace(p:Float32Array,triangles:number[],distances:number[],fixed:Uin
 export function carveCliffs(land:ShapedLand,seed:number,steepness?:Float32Array):ShapedLand {
   const {positions:p,triangles:t,distances:d,rim}=land;
   const bed=d.indexOf(-1), ground:number[]=[], walls:number[]=[];
+  const flatGrip=land.grip && new Uint8Array(land.grip.length),wallGrip=land.grip && [] as number[];
   const fixed=new Uint8Array(bed);
   for (const i of rim) fixed[i]=1;
   let cost=0;
@@ -110,9 +115,11 @@ export function carveCliffs(land:ShapedLand,seed:number,steepness?:Float32Array)
     const area=Math.hypot(y*w-z*v,z*u-x*w,x*v-y*u);
     const reach=Math.min(d[a],d[b],d[c]);
     if (reach>2 && (steepness ? Math.min(steepness[a],steepness[b],steepness[c])===1 : z*u-x*w<steep*area)) {
+      if (land.grip) wallGrip!.push(land.grip[i/3]);
       walls.push(a,b,c);
       cost+=.5*area/(4+Math.max(0,reach-220)/40)**2;
     } else {
+      if (land.grip) flatGrip![ground.length/3]=land.grip[i/3];
       ground.push(a,b,c);
       fixed[a]=fixed[b]=fixed[c]=1;
     }
@@ -120,7 +127,7 @@ export function carveCliffs(land:ShapedLand,seed:number,steepness?:Float32Array)
   if (!walls.length) return land;
   const points=Array.from(p.subarray(0,3*bed)), distance=Array.from(d.subarray(0,bed));
   // A triangular lattice needs roughly two new points per square of the target edge length.
-  const cliff=refine(points,distance,walls,Math.max(1,Math.sqrt(2*cost/extraVertices)));
+  const {faces:cliff,grip:cliffGrip}=refine(points,distance,walls,Math.max(1,Math.sqrt(2*cost/extraVertices)),wallGrip);
   const added=distance.length-bed, bedStart=ground.length+cliff.length;
   const positions=new Float32Array(p.length+added*3),distances=new Float32Array(d.length+added);
   positions.set(points);
@@ -132,5 +139,10 @@ export function carveCliffs(land:ShapedLand,seed:number,steepness?:Float32Array)
   triangles.set(ground);
   triangles.set(cliff,ground.length);
   for (let i=land.bedStart;i<t.length;i++) triangles[bedStart+i-land.bedStart]=t[i]<bed ? t[i] : t[i]+added;
-  return {positions,triangles,distances,rim,cliffStart:ground.length,bedStart};
+  const grip=flatGrip && new Uint8Array(bedStart/3);
+  if (grip) {
+    grip.set(flatGrip!.subarray(0,ground.length/3));
+    grip.set(cliffGrip!,ground.length/3);
+  }
+  return {positions,triangles,distances,rim,cliffStart:ground.length,bedStart,grip};
 }

@@ -85,7 +85,13 @@ export function groundParts(land:ReturnType<typeof shapeTerrain>,{x0,z0,x1,z1}:T
   const count=distances.indexOf(-1);
   const position=p.subarray(0,count*3),steep=t.subarray(cliffStart,bedStart);
   // Paint covers walls too, in AC and in the preview.
-  const [painted,walls]=reached(p,steep,ac ? strokes : undefined);
+  const [painted,walls,paintedGrip,wallGrip]=reached(p,steep,ac ? strokes : undefined,land.grip?.subarray(cliffStart/3));
+  let grip=land.grip?.subarray(0,cliffStart/3);
+  if (grip && paintedGrip?.length) {
+    const all=new Uint8Array(grip.length+paintedGrip.length);
+    all.set(grip); all.set(paintedGrip,grip.length);
+    grip=all;
+  }
   const indices=painted.length ? joined(t.subarray(0,cliffStart),painted) : t.subarray(0,cliffStart);
   const normal=land.normal?.subarray(0,count*3) ?? normals(position,t.subarray(0,bedStart));
   const top:Top={position,normal};
@@ -104,8 +110,8 @@ export function groundParts(land:ReturnType<typeof shapeTerrain>,{x0,z0,x1,z1}:T
     }
     const tiles=own ?? (ac && skin?.base && skin.cliff && [named(skin.base),{...named(skin.cliff),whole:true}]);
     const layers=tiles ? {tiles,width,height} : undefined;
-    parts=[{...top,indices,uv,weights,walls:skin?.base && walls,material:{name:"Landscape",texture:"ground",layers}}];
+    parts=[{...top,indices,grip,uv,weights,walls:skin?.base && walls,material:{name:"Landscape",texture:"ground",layers}}];
   }
-  if (skin?.cliff && walls.length) parts.push(tiled(top,walls,skin.cliff,true));
+  if (skin?.cliff && walls.length) parts.push({...tiled(top,walls,skin.cliff,true),grip:wallGrip});
   return parts;
 }

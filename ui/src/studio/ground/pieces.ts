@@ -12,8 +12,8 @@ export function groundGrid({x0, x1, z0, z1}: {x0: number; x1: number; z0: number
 }
 /** Painted land with a material of its own. left, top, cols, rows: its pixels in the light over it (lightGrid), whole blocks of four. width, height: the
  * same in metres. slots: which textures it shows, first those of the land and then those of the palette. dropped: something had to go to keep four. */
-export interface Piece {indices: Uint32Array; left: number; top: number; cols: number; rows: number; width: number; height: number; slots: number[]; dropped: boolean}
-type Top = Pick<Part, "position" | "indices" | "weights">;
+export interface Piece {indices: Uint32Array; grip?: Uint8Array; left: number; top: number; cols: number; rows: number; width: number; height: number; slots: number[]; dropped: boolean}
+type Top = Pick<Part, "position" | "indices" | "weights" | "grip">;
 
 /** AC's ground shader mixes this many sharp textures. */
 export const SLOTS = 4;
@@ -160,6 +160,7 @@ export function refined<T extends Pick<Part, "position" | "normal" | "uv" | "ind
   if (!strokes || !palette.length) return {part};
   const laid = strokeCells(strokes), kept = new Map<number, Uint8Array | null>();
   let made: Record<string, number[]> | undefined, t: number[] = [];
+  let grip: number[] | undefined;
   let {position, weights} = part, corners = part.indices, ids: number[] | undefined, shown: Shown | undefined;
   for (;;) {
     // The first look is at all of the land, the others go back to the same few squares.
@@ -171,6 +172,7 @@ export function refined<T extends Pick<Part, "position" | "normal" | "uv" | "ind
     if (!crowded.length) break;
     if (!made) {
       t = Array.from(part.indices);
+      if (part.grip) grip = Array.from(part.grip);
       made = Object.fromEntries(Object.keys(SIZES).filter(key => part[key as keyof typeof SIZES]).map(key => [key, Array.from(part[key as keyof typeof SIZES]!)]));
     }
     const p = made.position, own = made, edge = (a: number, b: number) => Math.min(a, b)*2**26+Math.max(a, b);
@@ -198,6 +200,7 @@ export function refined<T extends Pick<Part, "position" | "normal" | "uv" | "ind
         t.splice(3*g, 3, i, middle, c);
         const other = t.length/3;
         t.push(middle, j, c);
+        if (grip) grip.push(grip[g]);
         for (const face of [g, other]) { touched.add(face); again.add(face); }
       }
     }
@@ -208,15 +211,16 @@ export function refined<T extends Pick<Part, "position" | "normal" | "uv" | "ind
     corners = Uint32Array.from(ids.flatMap(f => [t[3*f], t[3*f+1], t[3*f+2]]));
   }
   if (!made) return {part, shown};
-  return {shown, part: {...part, ...Object.fromEntries(Object.entries(made).map(([key, values]) => [key, key === "tint" ? Uint8Array.from(values) : Float32Array.from(values)])), indices: Uint32Array.from(t)}};
+  return {shown, part: {...part, ...Object.fromEntries(Object.entries(made).map(([key, values]) => [key, key === "tint" ? Uint8Array.from(values) : Float32Array.from(values)])),
+    indices: Uint32Array.from(t), ...grip && {grip: Uint8Array.from(grip)}}};
 }
 
 /** Take the painted faces out of the land, in pieces that show four textures at most. Where more meet, faces with the same ones share a piece. The
  * pieces follow the paint: large where it is wide, small where much of a large one would be unpainted land. No face is cut, so the land stays closed. shown: from refined, if that ran. Pure. */
-export function splitGround(top: Top, strokes: readonly GroundStroke[] | undefined, grid: GroundGrid, shown?: Shown): {rest: Uint32Array; pieces: Piece[]; palette: string[]} {
-  const {position: p, indices: t, weights} = top;
+export function splitGround(top: Top, strokes: readonly GroundStroke[] | undefined, grid: GroundGrid, shown?: Shown): {rest: Uint32Array; restGrip?: Uint8Array; pieces: Piece[]; palette: string[]} {
+  const {position: p, indices: t, weights, grip} = top;
   const palette = paletteOf(strokes ?? []);
-  if (!strokes || !palette.length) return {rest: t, pieces: [], palette};
+  if (!strokes || !palette.length) return {rest: t, restGrip: grip, pieces: [], palette};
   const layers = weights ? 4 : 1, n = palette.length, paint = shown ?? facePaint(p, t, palette, strokeCells(strokes)), light = lightGrid(grid), {fine} = light;
   const cost = (pieces: Piece[]) => pieces.reduce((sum, {cols, rows}) => sum+EACH+cols*rows*fine*fine, 0);
   /** The faces by their middle, in squares of a size. */
@@ -246,7 +250,8 @@ export function splitGround(top: Top, strokes: readonly GroundStroke[] | undefin
     const [left, cols] = span(x0, x1, light.x0, light.dx), [above, rows] = span(z0, z1, light.z0, light.dz);
     // Those that count come first, and free places go to the specks. What an eraser left too faint to see is none.
     const rank = (k: number) => (seen >> k & 1 ? 1e12 : 0)+sum[k], slots = [...sum.keys()].filter(k => sum[k] > 0 && (k < layers || most[k-layers] >= FAINT) || seen >> k & 1).sort((a, b) => rank(b)-rank(a)).slice(0, SLOTS).sort((a, b) => a-b);
-    return {indices: Uint32Array.from(faces.flatMap(corners)), left, top: above, cols, rows, width: cols*light.dx, height: rows*light.dz, slots, dropped: bits(seen) > SLOTS};
+    return {indices: Uint32Array.from(faces.flatMap(corners)), grip: grip && Uint8Array.from(faces, f => grip[f]),
+      left, top: above, cols, rows, width: cols*light.dx, height: rows*light.dz, slots, dropped: bits(seen) > SLOTS};
   };
   /** Faces of one square in groups with four textures at most. Those with the most textures lead, the others join where they add the fewest. */
   const grouped = (faces: number[]) => {
@@ -268,11 +273,17 @@ export function splitGround(top: Top, strokes: readonly GroundStroke[] | undefin
     const parts = sorted(faces, size/2).flatMap(cell => cut(cell, size/2));
     return cost(parts) < cost(here) ? parts : here;
   };
-  const all = Array.from({length: t.length/3}, (_, f) => f), painted = all.filter(f => paint.painted[f]);
-  if (!painted.length) return {rest: t, pieces: [], palette};
+  const painted: number[] = [];
+  for (let f = 0; f < t.length/3; f++) if (paint.painted[f]) painted.push(f);
+  if (!painted.length) return {rest: t, restGrip: grip, pieces: [], palette};
   for (const f of painted) own[f] = kindsOf(f, corners(f), top, paint, new Float64Array(layers+n));
-  const rest = Uint32Array.from(all.filter(f => !paint.painted[f]).flatMap(f => [t[3*f], t[3*f+1], t[3*f+2]]));
-  return {rest, pieces: sorted(painted, LARGEST).flatMap(cell => cut(cell, LARGEST)), palette};
+  // Keep the untouched part in flat buffers. A short stroke need not create millions of corner arrays.
+  const rest = new Uint32Array(t.length-3*painted.length), restGrip = grip && new Uint8Array(rest.length/3);
+  for (let f = 0, j = 0; f < t.length/3; f++) if (!paint.painted[f]) {
+    if (restGrip) restGrip[j/3] = grip![f];
+    rest[j++] = t[3*f]; rest[j++] = t[3*f+1]; rest[j++] = t[3*f+2];
+  }
+  return {rest, restGrip, pieces: sorted(painted, LARGEST).flatMap(cell => cut(cell, LARGEST)), palette};
 }
 
 /** Only the corners that a piece uses. Its pictures repeat with its size, counted from the corner of the land. So every texture lies in the same
@@ -284,24 +295,29 @@ export function piecePart({position: p, normal: n}: Pick<Part, "position" | "nor
     if (j === undefined) { map.set(i, j = used.length); used.push(i); }
     return j;
   });
-  return {indices, position: Float32Array.from(used.flatMap(i => [p[3*i], p[3*i+1], p[3*i+2]])), normal: Float32Array.from(used.flatMap(i => [n[3*i], n[3*i+1], n[3*i+2]])),
+  return {indices, grip: piece.grip, position: Float32Array.from(used.flatMap(i => [p[3*i], p[3*i+1], p[3*i+2]])), normal: Float32Array.from(used.flatMap(i => [n[3*i], n[3*i+1], n[3*i+2]])),
     uv: Float32Array.from(used.flatMap(i => [(p[3*i]-grid.x0)/piece.width, (p[3*i+2]-grid.z0)/piece.height]))};
 }
 
 /** Sort faces into those that the brush reached and the rest. Steep ones have their scan from the side and the paint has not, so a painted wall
  * must become ground. Pure. */
-export function reached(p: Float32Array, faces: Uint32Array, strokes: readonly GroundStroke[] | undefined): [painted: Uint32Array, rest: Uint32Array] {
+export function reached(p: Float32Array, faces: Uint32Array, strokes: readonly GroundStroke[] | undefined, grip?: Uint8Array):
+    [painted: Uint32Array, rest: Uint32Array, paintedGrip?: Uint8Array, restGrip?: Uint8Array] {
   const palette = paletteOf(strokes ?? []);
-  if (!strokes || !palette.length) return [new Uint32Array(), faces];
+  if (!strokes || !palette.length) return [new Uint32Array(), faces, undefined, grip];
   const paint = facePaint(p, faces, palette, strokeCells(strokes)).painted, painted: number[] = [], rest: number[] = [];
-  for (let f = 0; f < faces.length; f += 3) (paint[f/3] ? painted : rest).push(faces[f], faces[f+1], faces[f+2]);
-  return [Uint32Array.from(painted), Uint32Array.from(rest)];
+  const paintedGrip: number[] = [], restGrip: number[] = [];
+  for (let f = 0; f < faces.length; f += 3) {
+    (paint[f/3] ? painted : rest).push(faces[f], faces[f+1], faces[f+2]);
+    if (grip) (paint[f/3] ? paintedGrip : restGrip).push(grip[f/3]);
+  }
+  return [Uint32Array.from(painted), Uint32Array.from(rest), grip && Uint8Array.from(paintedGrip), grip && Uint8Array.from(restGrip)];
 }
 
 /** The painted land of an export: the whole of it for the pictures, what stays, and its pieces with their materials. tiles: the scans of the
  * design, or none where the land has colours only. paints: the scans of the brush. Pure. */
 export function paintedLand(whole: Part, strokes: readonly GroundStroke[] | undefined, bounds: Parameters<typeof groundGrid>[0], paints: NonNullable<Kit["paints"]>, tiles: readonly SurfaceTile[] = []) {
-  const {part: top, shown} = refined(whole, strokes), grid = groundGrid(bounds), {rest, pieces, palette} = splitGround(top, strokes, grid, shown);
+  const {part: top, shown} = refined(whole, strokes), grid = groundGrid(bounds), {rest, restGrip, pieces, palette} = splitGround(top, strokes, grid, shown);
   if (!pieces.length) return;
   const layers = top.weights ? 4 : 1;
   const parts = pieces.map((piece, i): Part => ({...piecePart(top, piece, grid), material: {name: "Painted ground "+i, texture: "paint_ground_"+i, layers: {
@@ -310,7 +326,7 @@ export function paintedLand(whole: Part, strokes: readonly GroundStroke[] | unde
       if (!own) return tiles[slot] ?? {texture: "paint_white", metres: piece.width};
       return paintOf(own, paints);
     })}}}));
-  return {whole: top, grid, pieces, palette, strokes: strokes!, parts: [{...top, indices: rest}, ...parts]};
+  return {whole: top, grid, pieces, palette, strokes: strokes!, parts: [{...top, indices: rest, grip: restGrip}, ...parts]};
 }
 
 const paintOf = (id: string, paints: NonNullable<Kit["paints"]>): SurfaceTile => {
