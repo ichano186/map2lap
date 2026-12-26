@@ -1,9 +1,11 @@
+import type {Area} from "../brush/area";
 import type {footprint} from "../footprint";
 import {placeOf,TILE,type Relief} from "../sculpt/relief";
-import {faceEdges,splitFace,type Face} from "../surfaceClip";
+import {faceEdges,splitFace,upward,type Face} from "../surfaceClip";
 import {splitPatterns} from "../terrainCliffs";
 import {distanceTo,edgeField,link,type Edge,type Field,type GroundPoint} from "../terrainField";
 import {readTile,type HeightMap,type HeightTile} from "./map";
+import {paintCuts,paintEdges} from "./outlines";
 import {heightTriangles} from "./triangles";
 import {wallSlices} from "./wall";
 import {extent,reach,reuse,type Bed,type Inputs,type Piece} from "./reuse";
@@ -42,8 +44,9 @@ function refinement(sculpt:Relief) {
 
 /** Native terrain sites from the measured base. Retain all original planes and tyre
  * surfaces. Only the current drawing's footprint removes ground from the map. Pure. */
-export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,sculpt?:Relief,limit?:ReturnType<typeof footprint>) {
-  const previous=cache.get(map),{input,all,keep}=reuse(previous?.input,bed,edges,sculpt,limit);
+export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,sculpt?:Relief,limit?:ReturnType<typeof footprint>,paint?:Area[]) {
+  const previous=cache.get(map),outlines=paintEdges(paint);
+  const {input,all,keep}=reuse(previous?.input,bed,edges,sculpt,limit,outlines);
   if (previous && all) return previous.data;
   const tiles=samples(map),out=mesh(tiles,bed,edges.length*2),near=faceEdges(edges);
   const roadDistance=distanceTo(nearest);
@@ -68,19 +71,13 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
     } else if (k<piece.from) (piece.shared ??= new Map()).set(k,key);
     return k;
   };
-  const emit=([a,b,c]:Face,g:number,cut=false)=>out.triangle(vertex(a,cut),vertex(b,cut),vertex(c,cut),g);
-  function clipped([a,b,c]:Face,g:number) {
-    // A bend and both intersections may share a line in plan but not in height.
-    // Use the winding at the actual precision of the position buffer on both sides.
-    const r=Math.fround,x=r(a.x),z=r(a.z);
-    const turn=(r(b.z)-z)*(r(c.x)-x)-(r(b.x)-x)*(r(c.z)-z);
-    if (turn<0) emit([a,c,b],g,true);
-    else emit([a,b,c],g,true);
-  }
+  const paintAt=outlines.length ? paintCuts(outlines,out,vertex) : undefined;
+  let triangle=out.triangle;
+  const emit=([a,b,c]:Face,g:number,cut=false)=>triangle(vertex(a,cut),vertex(b,cut),vertex(c,cut),g);
   const inside=([a,b,c]:Face,field:Field)=>field((a.x+b.x+c.x)/3,(a.z+b.z+c.z)/3).d<0;
   function road(face:Face,g:number) {
     const nearby=near(face),parts=splitFace(face,nearby);
-    if (parts) for (const part of parts.outside) clipped(part,g);
+    if (parts) for (const part of parts.outside) emit(upward(part),g,true);
     else {
       const wall=nearby.length && wallSlices(face,nearby);
       if (wall) {
@@ -121,6 +118,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
     }
     const box=last?.extent ?? extent(tile);
     piece=out.start(box,reach(box,nearest));
+    if (paintAt) triangle=paintAt(box);
     const {position:p,indices:t,grip}=heightTriangles(tile);
     const ix=new Uint32Array(p.length/3),distance=new Float32Array(ix.length).fill(NaN);
     const at=(i:number)=>({x:p[i*3],z:p[i*3+2],h:p[i*3+1]});
@@ -134,7 +132,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
       if (outer>span || d(a)<-span) continue;
       if (outer<-span && d(a)>span &&
           (!refine || !(refine(at(a),at(b)) || refine(at(b),at(c)) || refine(at(c),at(a))))) {
-        out.triangle(add(a)-1,add(b)-1,add(c)-1,g);
+        triangle(add(a)-1,add(b)-1,add(c)-1,g);
       } else cut([at(a),at(b),at(c)],g);
     }
     out.end(j,piece);

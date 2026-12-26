@@ -71,3 +71,12 @@ test("the two terrain edges and end cap meet every surveyed road sample, includi
   expect(point(10,3).h).toBe(3);
   expect(point(3,0).d).toBeLessThan(0);
 });
+
+test("a second cut reaching two sides of one corner leaves the opposite end available to an eraser",()=>{
+  // The upper end of a shared edge lies within the join radius of both
+  // sides but just over one radius from their intersection.
+  const join=32*Number.EPSILON*10;
+  const shared=edge(.5,9,1-.75*join,8+1.5*join),eraser=edge(1.5,9.5,-1,9.5);
+  const parts=splitFace([p(1,8),p(0,10),p(1,10)],[shared,eraser],true,join)!;
+  expect([area(parts.inside),area(parts.outside)].sort()).toEqual([.4375,.5625]);
+});

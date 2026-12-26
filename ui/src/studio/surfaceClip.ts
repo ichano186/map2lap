@@ -7,7 +7,15 @@ const cross=(a:GroundPoint,b:GroundPoint,c:GroundPoint)=>(b.x-a.x)*(c.z-a.z)-(b.
 // Join roundoff from intersecting the same edge from opposite sides. A tenth of
 // a micrometre is smaller than the spacing of Float32 positions one metre out.
 const JOIN=1e-7;
-const same=(a:GroundPoint,b:GroundPoint)=>Math.abs(a.x-b.x)<=JOIN && Math.abs(a.z-b.z)<=JOIN;
+const same=(a:GroundPoint,b:GroundPoint,join:number)=>Math.abs(a.x-b.x)<=join && Math.abs(a.z-b.z)<=join;
+
+/** A bend and both intersections may share a line in plan but not in height.
+ * Use the winding at the actual precision of WebGL and AC on both sides. Pure. */
+export function upward(face:Face):Face {
+  const [a,b,c]=face,r=Math.fround,x=r(a.x),z=r(a.z);
+  const turn=(r(b.z)-z)*(r(c.x)-x)-(r(b.x)-x)*(r(c.z)-z);
+  return turn<0 ? [a,c,b] : face;
+}
 
 /** Spatial lookup for the oriented boundary, including the caps of an open road. Pure. */
 export function faceEdges(edges:readonly Edge[]) {
@@ -28,7 +36,7 @@ export function faceEdges(edges:readonly Edge[]) {
 }
 
 /** The portion of an edge inside a clockwise triangle in the XZ plane. Pure. */
-function portion(face:Face,{a,b}:Edge) {
+function portion(face:Face,{a,b}:Edge,join:number) {
   let low=0,high=1;
   for (let i=0;i<3;i++) {
     const p=face[i],q=face[(i+1)%3],u=cross(p,q,a),v=cross(p,q,b);
@@ -40,7 +48,7 @@ function portion(face:Face,{a,b}:Edge) {
   const point=(t:number)=>t===0 ? a : t===1 ? b :
     {x:a.x+t*(b.x-a.x),z:a.z+t*(b.z-a.z),h:a.h+t*(b.h-a.h)};
   const start=point(low),end=point(high);
-  if (!same(start,end)) return [start,end] as const;
+  if (!same(start,end,join)) return [start,end] as const;
 }
 
 interface Arc {from:number; to:number; inside?:boolean; used?:boolean}
@@ -97,21 +105,28 @@ function faces(points:GroundPoint[],holes:GroundPoint[][],out:Face[]) {
 /** Divide one ground triangle along the actual road edges, including bends and two
  * disjoint verges on one face. In a survey read the height on the measured plane.
  * When fitting terrain to a drawing use the height delivered by the road. Pure. */
-export function splitFace(input:Face,edges:readonly Edge[],measure=false) {
-  const det=cross(...input);
+export function splitFace(input:Face,edges:readonly Edge[],measure=false,roundoff?:number) {
+  const det=cross(...input),join=roundoff ?? JOIN;
   if (!det || !edges.length) return null;
   const face:Face=det<0 ? input : [input[0],input[2],input[1]];
   const nodes=face.slice(),sides:Arc[][]=[[],[],[]],border=[[0,1],[1,2],[2,0]];
   const index=(p:GroundPoint)=>{
-    for (let i=0;i<nodes.length;i++) if (same(nodes[i],p)) {
+    for (let i=0;i<nodes.length;i++) if (same(nodes[i],p,join)) {
       if (!measure && i<3) nodes[i]=p;
       return i;
     }
     const k=nodes.length;
+    let side=-1;
     for (let i=0;i<3;i++) {
       const a=face[i],b=face[(i+1)%3];
-      if (Math.abs(cross(a,b,p))<=JOIN*Math.hypot(b.x-a.x,b.z-a.z)) border[i].push(k);
+      if (Math.abs(cross(a,b,p))>join*Math.hypot(b.x-a.x,b.z-a.z)) continue;
+      // A repeated cut can reach both sides of an acute corner. Reuse
+      // their common vertex. Two opposite arcs here would break the ring.
+      if (roundoff && side>=0) return i===side+1 ? i : 0;
+      if (roundoff) side=i;
+      else border[i].push(k);
     }
+    if (side>=0) border[side].push(k);
     if (measure) {
       const [a,b,c]=face;
       const h=a.h-(cross(a,p,c)*(b.h-a.h)+cross(a,b,p)*(c.h-a.h))/Math.abs(det);
@@ -122,7 +137,7 @@ export function splitFace(input:Face,edges:readonly Edge[],measure=false) {
   };
   let cut=false;
   for (const edge of edges) {
-    const clipped=portion(face,edge);
+    const clipped=portion(face,edge,join);
     if (!clipped) continue;
     const a=index(clipped[0]),b=index(clipped[1]);
     if (a===b || border.some(ids=>ids.includes(a) && ids.includes(b)) || sides[a].some(arc=>arc.to===b)) continue;

@@ -7,7 +7,7 @@ type Limit=ReturnType<typeof footprint>;
 export interface Bed {
   coords:number[];edgeHeight:number[];distances:number[];indices:number[];bed:number;
 }
-export interface Inputs {edges:Edge[];bed:Bed;limit?:Limit;brush:Set<string>}
+export interface Inputs {edges:Edge[];outlines:Edge[];bed:Bed;limit?:Limit;brush:Set<string>}
 
 /** Record ranges in the assembled buffers. Interior vertices are consecutive, while cuts
  * shared across tile boundaries also need the key by which the first tile entered them. */
@@ -90,14 +90,14 @@ function inside({x0,z0,x1,z1}:Bounds,limit?:Limit) {
 }
 
 /** Compute the geometric dependencies of one edit. Brush heights affect the shape later.
- * The cut only depends on the set of one-metre grids that have been entered. Pure. */
-export function reuse(previous:Inputs|undefined,bed:Bed,edges:Edge[],sculpt?:Relief,limit?:Limit) {
-  const brush=new Set(Object.keys(sculpt?.tiles ?? {})),input={bed,edges,brush,limit};
+ * An outline changes the cut itself, as does entering a new one-metre grid. Pure. */
+export function reuse(previous:Inputs|undefined,bed:Bed,edges:Edge[],sculpt?:Relief,limit?:Limit,outlines:Edge[]=[]) {
+  const brush=new Set(Object.keys(sculpt?.tiles ?? {})),input={bed,edges,brush,limit,outlines};
   if (!previous) return {input,all:false,keep:()=>false};
   const roads=changes(previous.edges,edges);
   const border=limit?.planes.length!==previous.limit?.planes.length ||
     !!limit?.planes.some(({d},i)=>previous.limit!.planes[i].d!==d);
-  const strokes:Bounds[]=[];
+  const strokes=changes(previous.outlines,outlines);
   for (const keys of [previous.brush,brush]) for (const key of keys) {
     if (previous.brush.has(key)===brush.has(key)) continue;
     const [x,z]=placeOf(key);

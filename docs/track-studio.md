@@ -372,7 +372,9 @@ stroke covers an earlier one.
 - `area.ts` turns the strokes into outlines. `areaField` counts lines to tell inside from outside: at a pointed corner two lines are
   equally near, so the side of the nearest one says nothing.
 - `terrain.ts` lays the outlines into the triangulation, and `paintedGround.ts` takes the painted triangles out into a mesh for each surface.
-  Both sides share their vertices, so there is no gap. The meshes go to the preview and the export.
+  On measured ground, `measured/outlines.ts` splits only the faces crossed by an outline. A new point lies on the original plane
+  and each unpainted fragment keeps its source tile, picture and tyre surface. Both sides share their vertices, so there is no gap.
+  Preview and export use the same meshes.
 - **Height** belongs to each stroke. Road level puts the ground level with the nearest road edge and begins the slope behind it. Follow terrain (`drape`) leaves the heights
   of the land as they are.
 - The strips of a design end where painted ground lies beside the road, and scenery stays off it. Only the feet of a gate may stand there. Rails go around it:

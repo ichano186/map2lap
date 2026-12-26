@@ -104,5 +104,7 @@ export function mesh(tiles:HeightTile[],bed:Bed,reserve:number) {
     f+=count;
     return copy;
   }
-  return {point,triangle,finish,start,end,append};
+  // Clip against the same Float32 contact points the preview and export see.
+  const at=(i:number)=>({x:Math.fround(coords[2*i]),z:Math.fround(coords[2*i+1]),h:edgeHeight[i]});
+  return {point,triangle,finish,start,end,append,at};
 }
