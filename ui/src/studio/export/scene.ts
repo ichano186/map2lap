@@ -24,6 +24,7 @@ import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
 import {paintedLand,paintedRunoffs,reached} from "../ground/pieces";
 import {coverPhotos,pavementDetails,photoParts} from "../ground/pictures";
+import {pavedLand} from "../ground/paving";
 import {sideStreets} from "../measured/roadPictures";
 import {landSkin} from "../terrainPalette";
 import {mostLanes} from "../lanes";
@@ -146,13 +147,14 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const land=shapeTerrain(sites,settings,skin);
   const change=design ? undefined : heightChange(sites,land);
   const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand,resources:plan.resources},kit,memoryGb,format,undefined,change);
-  const [top,...cliffs]=groundParts(land,sites.bounds,skin,format==="ac",plan.ground);
+  const paved=pavedLand(land,photos ? undefined : kit.surfaces?.asphalt);
+  const {parts:[top,...cliffs],asphalt}=groundParts(paved.mesh,sites.bounds,skin,format==="ac",plan.ground,paved.asphalt);
   // Blender has no shader that mixes textures by a picture, so the paint only goes to AC.
   const pictures=photos && land.tileEnds ? photoParts(top,land.tileEnds,photos.tiles) : undefined;
   const painted=format==="ac" && !pictures ? paintedLand(top,plan.ground,sites.bounds,kit.paints ?? {},top.material.layers?.tiles) : undefined;
   const meshes:Mesh[]=[
     {name:"Road",parts:streetParts(deck,tile,sites.streets)},
-    {name:"Terrain",parts:[...pictures ?? painted?.parts ?? [top],...cliffs],
+    {name:"Terrain",parts:pictures ? [] : [...painted?.parts ?? [top],...cliffs],
       surface:settings.form==="desert" ? "gravel" : "grass"},
   ];
   // The generated picture of the road, without scans, has its lines in it.
@@ -178,12 +180,14 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
       if (material.texture) part.material={...material,source:material.texture,texture:material.name};
     }
   }
-  const paintable=pictures ? [{...meshes[1],paintable:true},...visible] : visible;
+  // Both full photos and the asphalt scan are ground the author can paint over.
+  const scans=pictures ?? (asphalt && [asphalt]);
+  const paintable=scans ? [{...meshes[1],parts:scans,paintable:true},...visible] : visible;
   const rims=format==="ac" ? paintedRunoffs(paintable,plan.ground,sites.bounds,kit.paints ?? {}) : undefined;
-  if (pictures && rims) meshes[1]=rims.meshes[0];
+  if (scans) meshes[1].parts.push(...rims?.meshes[0].parts ?? scans);
   const details=sideStreets(kit,photos?.details,settings,!!design);
   if (details?.length) meshes.push({name:"Pavement detail",parts:pavementDetails(details,change,sites.limit),collision:false});
-  meshes.push(...rims?.meshes.slice(pictures ? 1 : 0) ?? visible,...fitted(sites.facilities,kit.shells),...models);
+  meshes.push(...rims?.meshes.slice(scans ? 1 : 0) ?? visible,...fitted(sites.facilities,kit.shells),...models);
   return {meshes,painted,rims,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
     bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};
 }

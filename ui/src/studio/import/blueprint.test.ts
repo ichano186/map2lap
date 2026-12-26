@@ -12,6 +12,7 @@ import {attachRoad,streetPictures} from "../measured/roadPictures";
 import {withoutGroundPictures} from "../files/resources";
 import {pictureBytes} from "../pictures";
 import {trackScene,type Kit} from "../export/scene";
+import {physicalGround} from "../export/grip";
 import {encode,decode} from "../project";
 import type {TrackSource} from "./files";
 import {toBlueprint} from "./blueprint";
@@ -30,7 +31,7 @@ function built(sideStreet=false):TrackSource {
   const materials=["ground_0_-1","stone"].map((name,i)=>({name,shader:"ksPerPixel",depth:0,props:[],
     maps:i ? [] : [{name:"txDiffuse",slot:0,texture:"meadow.dds"}],alphaTest:false,blend:0}));
   if (sideStreet) {
-    meshes.push(mesh("nocol_road_paint_4",19,19.2,2));
+    meshes.push(mesh("1ROAD_ground_0_1",24,32),mesh("nocol_road_paint_4",29,29.2,2));
     materials.push({...materials[0],name:"paint",maps:[{name:"txDiffuse",slot:0,texture:"stripe.png"}]});
   }
   const pixels=new Uint8Array(136);
@@ -102,7 +103,7 @@ test("the road pack alone keeps asphalt, grip, side road paint and its texture o
     blobs.set(id,blob);
     return id;
   }});
-  const bare=withoutGroundPictures(plan),kit:Kit={models:{},sheets:{}};
+  const bare=withoutGroundPictures(plan),kit:Kit={models:{},sheets:{},surfaces:{asphalt:{texture:"asphalt",metres:4,across:2,normal:"asphalt_nm"}}};
   const load=async(key:string)=>blobs.get(key)!;
   const scene=await decodeScenery(plan.resources!.scenery!,blobs.get(plan.resources!.scenery!)!);
   await attachScene(kit,plan.resources!.scenery,async()=>scene);
@@ -112,12 +113,26 @@ test("the road pack alone keeps asphalt, grip, side road paint and its texture o
   const pavement=trackScene(bare,kit,4).meshes;
   const marking=pavement.find(m=>m.name==="Pavement detail")?.parts;
   expect(marking).toHaveLength(1);
-  expect(marking![0].position[2]).toBe(19);
+  expect(marking![0].position[2]).toBe(29);
+  const streets=(meshes:typeof pavement)=>physicalGround(meshes[1]).find(m=>m.name==="1ROAD_ground_studio")!.parts;
+  const [side]=streets(pavement);
+  expect(side.indices).toHaveLength(6);
+  expect(side.material).toMatchObject({texture:"asphalt",normalMap:"asphalt_nm"});
+  for (const i of side.indices) {
+    expect(side.position[3*i+2]).toBeGreaterThanOrEqual(24);
+    expect(side.uv[2*i]).toBe(side.position[3*i]/2);
+    expect(side.uv[2*i+1]).toBe(side.position[3*i+2]/4);
+  }
+  const id="a".repeat(64);
+  kit.paints={[id]:{colour:new Blob(),repeat:[4,4]}};
+  const painted=trackScene({...bare,ground:[{texture:id,path:[[50,28]],size:20,strength:1,soft:0}]},kit,4);
+  expect(streets(painted.meshes).some(p=>p.material.layers?.tiles.some(t=>t.texture==="asphalt"))).toBe(true);
   expect(new Uint8Array(await pictureBytes(kit.sheets[marking![0].material.texture!]))).toEqual(Uint8Array.of(137,80,78,71));
   const bytes=await pictureBytes(kit.sheets[compact![0].texture!]);
   expect(bytes.byteLength).toBe(136);
   await attachPictures(kit,plan.resources!.ground,load);
   const full=trackScene(plan,kit,4).meshes;
+  expect(streets(full)[0].material.texture).toMatch(/^survey_/);
   expect(full[0].parts[0].position).toEqual(pavement[0].parts[0].position);
   expect(full[0].parts[0].uv).toEqual(pavement[0].parts[0].uv);
   expect(full[0].parts[0].grip).toEqual(pavement[0].parts[0].grip!);

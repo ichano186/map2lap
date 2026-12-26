@@ -2,6 +2,27 @@ import {expect,test} from "bun:test";
 import * as THREE from "three";
 import {cutter} from "../../studio/sculpt/finer";
 import {photoMaterials,refinedGroups} from "./studioPhotos";
+import {pavedLand} from "../../studio/ground/paving";
+
+test("one asphalt draw covers every road face, including steep ones, while the other cliffs and the bed stay in order",()=>{
+  const land={positions:new Float32Array(),distances:new Float32Array(),rim:new Uint32Array(),
+    grip:Uint8Array.of(0,1,2,1),triangles:Uint32Array.from({length:15},(_,i)=>i),cliffStart:6,bedStart:12};
+  const {mesh,asphalt}=pavedLand(land,{texture:"asphalt",metres:4,across:2});
+  expect(Array.from(mesh.triangles)).toEqual([3,4,5,9,10,11,0,1,2,6,7,8,12,13,14]);
+  expect(Array.from(mesh.grip)).toEqual([1,1,0,2]);
+  expect(mesh.cliffStart).toBe(9);
+  expect(mesh.bedStart).toBe(12);
+  expect(land.triangles[0]).toBe(0);
+  const base=new THREE.ShaderMaterial({uniforms:{wallMetres:{value:40}}});
+  const geometry=new THREE.BufferGeometry().setIndex(new THREE.BufferAttribute(mesh.triangles,1));
+  const materials=photoMaterials(base,new Map([["asphalt",new THREE.Texture()]]),geometry,[asphalt!.photo],Uint32Array.of(asphalt!.end));
+  if (!Array.isArray(materials)) throw new Error("Missing asphalt");
+  expect(materials[1].uniforms.photoUV.value.toArray()).toEqual([.5,.25,0,0]);
+  expect(materials[1].uniforms.wallMetres.value).toBe(0);
+  expect(base.uniforms.wallMetres.value).toBe(40);
+  expect(geometry.groups.map(g=>[g.start,g.count,g.materialIndex])).toEqual([[0,6,1],[6,9,0]]);
+  expect(pavedLand(land).mesh).toBe(land);
+});
 
 test("ground photos use the normal reveal and brush uniforms, leaving the bed untextured",()=>{
   const land=new THREE.ShaderMaterial({uniforms:{front:{value:0},ink:{value:0},soilR:{value:null},tileCount:{value:0}}});

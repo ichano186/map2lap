@@ -1,6 +1,7 @@
 import type {shapeTerrain,TerrainSites} from "../terrain";
 import {normals,scanned,type SurfaceTile,type TerrainSkin} from "../terrainSkin";
 import {reached} from "../ground/pieces";
+import type {GroundPaving} from "../ground/paving";
 import type {GroundStroke} from "../ground/strokes";
 import type {Part} from "./scene";
 
@@ -35,7 +36,7 @@ function tiled({position:p,normal:n,tint:colours}:Top,faces:Uint32Array,tile:Sur
     const x=p[j],y=p[j+1],z=p[j+2];
     for (let k=0;k<3;k++) { position[3*i+k]=p[j+k]; normal[3*i+k]=n[j+k]; }
     uv[2*i]=(side===1 ? -z : side===2 ? z : side===4 ? -x : x)/tile.metres;
-    uv[2*i+1]=(wall ? -y : z)/tile.metres;
+    uv[2*i+1]=(wall ? -y : z)/(tile.along ?? tile.metres);
     // Orthogonal derivative along U. Down the image is -Y on rock, +Z on the ground.
     const tx=wall ? n[j+2] : n[j+1], ty=wall ? 0 : -n[j], tz=wall ? -n[j] : 0;
     const length=Math.hypot(tx,ty,tz);
@@ -80,19 +81,21 @@ function named(tile:SurfaceTile):SurfaceTile {
 }
 
 /** Exclude the preview bed and skirts. The road and cliff boundaries share exact edge positions. Pure. */
-export function groundParts(land:ReturnType<typeof shapeTerrain>,{x0,z0,x1,z1}:TerrainSites["bounds"],skin:TerrainSkin|undefined,ac:boolean,strokes?:readonly GroundStroke[]) {
+export function groundParts(land:ReturnType<typeof shapeTerrain>,{x0,z0,x1,z1}:TerrainSites["bounds"],skin:TerrainSkin|undefined,ac:boolean,strokes?:readonly GroundStroke[],paving?:GroundPaving) {
   const {positions:p,triangles:t,distances,cliffStart,bedStart}=land;
   const count=distances.indexOf(-1);
   const position=p.subarray(0,count*3),steep=t.subarray(cliffStart,bedStart);
   // Paint covers walls too, in AC and in the preview.
   const [painted,walls,paintedGrip,wallGrip]=reached(p,steep,ac ? strokes : undefined,land.grip?.subarray(cliffStart/3));
-  let grip=land.grip?.subarray(0,cliffStart/3);
+  const start=paving?.end ?? 0;
+  let grip=land.grip?.subarray(start/3,cliffStart/3);
   if (grip && paintedGrip?.length) {
     const all=new Uint8Array(grip.length+paintedGrip.length);
     all.set(grip); all.set(paintedGrip,grip.length);
     grip=all;
   }
-  const indices=painted.length ? joined(t.subarray(0,cliffStart),painted) : t.subarray(0,cliffStart);
+  const flat=t.subarray(start,cliffStart);
+  const indices=painted.length ? joined(flat,painted) : flat;
   const normal=land.normal?.subarray(0,count*3) ?? normals(position,t.subarray(0,bedStart));
   const top:Top={position,normal};
   if (land.tint) top.tint=land.tint.subarray(0,count*4);
@@ -113,5 +116,6 @@ export function groundParts(land:ReturnType<typeof shapeTerrain>,{x0,z0,x1,z1}:T
     parts=[{...top,indices,grip,uv,weights,walls:skin?.base && walls,material:{name:"Landscape",texture:"ground",layers}}];
   }
   if (skin?.cliff && walls.length) parts.push({...tiled(top,walls,skin.cliff,true),grip:wallGrip});
-  return parts;
+  const asphalt=paving && {...tiled({position,normal},t.subarray(0,start),paving.tile),grip:land.grip!.subarray(0,start/3)};
+  return {parts,asphalt};
 }

@@ -20,7 +20,7 @@ export function photoMaterials(base:THREE.ShaderMaterial,scans:Map<string,THREE.
     const sheet=tiles[j],map=sheet && scans.get(sheet.texture);
     if (sheet && map) {
       map.colorSpace=THREE.SRGBColorSpace;
-      const uniforms={...base.uniforms,tileCount:{value:-1},soilR:{value:map},photoUV:{value:new THREE.Vector4(...sheet.uv)}};
+      const uniforms={...base.uniforms,tileCount:{value:-1},wallMetres:{value:0},soilR:{value:map},photoUV:{value:new THREE.Vector4(...sheet.uv)}};
       const material=new THREE.ShaderMaterial({vertexShader:base.vertexShader,fragmentShader:base.fragmentShader,uniforms});
       range(geometry,start,end-start,materials.push(material)-1);
     } else range(geometry,start,end-start,0);

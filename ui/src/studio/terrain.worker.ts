@@ -25,6 +25,7 @@ import {admit,guestKey,type Guest} from "./objects/glbModel";
 import {clearOf,isBuilding,LANDSCAPE,modelKey,sitesOf,type Gone,type Site} from "./objects/generated";
 import {attachScene,initialScenery} from "./objects/initial";
 import {attachPictures,coverPhotos,pavementDetails,type Photo} from "./ground/pictures";
+import {pavedLand,type GroundPaving} from "./ground/paving";
 import {attachRoad,sideStreets} from "./measured/roadPictures";
 import type {Resources} from "./files/resources";
 import type {Pickable,Shape} from "../editor/scene/studioPicker";
@@ -60,7 +61,7 @@ export type TerrainResult = TerrainMesh & Sown & {
 let sites:TerrainSites | undefined;
 let base:HeightMap | undefined;
 let land:Surroundings | undefined;
-let cached:{key:string;mesh:Ground;change?:HeightChange;preview:ReturnType<typeof sceneryPreview>}|undefined;
+let cached:{key:string;mesh:Ground;asphalt?:GroundPaving;change?:HeightChange;preview:ReturnType<typeof sceneryPreview>}|undefined;
 const sentModels=new Set<string>(),sentSheets=new Set<string>();
 let set:string|undefined;
 let fixedLights:number[][]=[];
@@ -186,13 +187,15 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   const road=land ? design && kit.roads?.[design.world] : roadTile(kit,design,paving,lanes);
   const skin=pictures ? undefined : design || !land ? landSkin(ground,design,settings) : undefined;
   // Shuffling the objects, density or roadside must not recarve a mountain pass, and neither must a colour.
-  const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length]);
+  const details=sideStreets(kit,pictures?.details,settings,!!design);
+  const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length,!!pictures,!!details?.length]);
   const previous=cached;
   if (surface || opened || cached?.key!==key) {
-    const mesh=land ? openedGround(sites!,land) : shapeTerrain(sites!,settings,skin);
-    cached={mesh,key,change:design ? undefined : heightChange(sites!,mesh),preview:sceneryPreview(sites!,mesh,bank)};
+    const raw=land ? openedGround(sites!,land) : shapeTerrain(sites!,settings,skin);
+    const {mesh,asphalt}=pavedLand(raw,pictures ? undefined : kit.surfaces?.asphalt);
+    cached={mesh,asphalt,key,change:design ? undefined : heightChange(sites!,mesh),preview:sceneryPreview(sites!,mesh,bank)};
   }
-  const {mesh,change}=cached;
+  const {mesh,change,asphalt}=cached;
   // Planning the scenery and reading the pictures takes as long again as the land itself.
   if (net) {
     const risen=netHeights(mesh,net);
@@ -200,7 +203,6 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   }
   const verges=previous!==cached && !land ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
-  const details=sideStreets(kit,pictures?.details,settings,!!design);
   if (details?.length && verges) verges.push({name:"Pavement detail",parts:pavementDetails(details,change,sites!.limit),collision:false,paintable:true});
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
@@ -227,7 +229,8 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   request(road?.texture);
   request(road?.normal);
   for (const paint of road?.pictures ?? []) { request(paint.texture); request(paint.normalMap); }
-  for (const photo of pictures?.tiles ?? []) request(photo?.texture);
+  const photos=asphalt ? [asphalt.photo] : pictures?.tiles;
+  for (const photo of photos ?? []) request(photo?.texture);
   if (streets) for (const tile of road?.variants ?? []) { request(tile.texture); request(tile.normal); }
   // Finished land keeps its own pictures.
   if (!land) {
@@ -282,7 +285,8 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   const shaped={...mesh}, none=new Uint32Array();
   delete shaped.opened;
   const drawn:typeof shaped=land ? {...shaped,positions:new Float32Array(),distances:new Float32Array(),triangles:none,verges:[]} : shaped;
-  self.postMessage({...drawn,photos:pictures?.tiles,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,shells} satisfies TerrainResult,{transfer});
+  const tileEnds=asphalt ? Uint32Array.of(asphalt.end) : drawn.tileEnds;
+  self.postMessage({...drawn,photos,tileEnds,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,shells} satisfies TerrainResult,{transfer});
   if (previous!==cached) await placeOwn();
 }
 
