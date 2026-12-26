@@ -9,6 +9,7 @@ import type {TerrainOptions} from "../../studio/landscape";
 import type {HeightMap} from "../../studio/measured/map";
 import type {Resources} from "../../studio/files/resources";
 import {photoMaterials,refinedGroups} from "./studioPhotos";
+import {studioDetail} from "./studioDetail";
 import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {partGeometry,roadFinish} from "./studioMaterials";
 import {lineStrips,visibleLines,type RoadLook} from "../../studio/roadLook";
@@ -240,7 +241,7 @@ function soilGeometry({positions,rim,hull,tint}:TerrainMesh,bottom:number) {
 }
 
 /** One local worker. Keep only the latest waiting gesture so long drags cannot build a backlog. */
-export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRenderer,pace:Pace,changed:()=>void,failed:()=>void) {
+export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRenderer,pace:Pace,changed:()=>void,failed:()=>void,render:()=>void) {
   const worker=studioWorker("terrain",typeof STUDIO_TERRAIN_WORKER==="undefined" ? undefined : STUDIO_TERRAIN_WORKER);
   const group=new THREE.Group(), detail=grassDetail();
   const scenery=studioScenery(renderer,pace), own=studioObjects(renderer,pace), strewn=studioScenery(renderer,pace);
@@ -273,6 +274,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   group.add(glows.bulbs);
   let streets:Paving[]|undefined,strips:Shell[]=[];
   const {scans}=scenery.paints;
+  // Loading a finer texture alone never changes the frame that fits the course.
+  const resolution=studioDetail(render,failed);
   const paint=studioGroundPaint(changed);
   const baseMaterial=groundMaterial(detail,new THREE.DataTexture(),paint.uniforms);
   const top=new THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial|THREE.ShaderMaterial[]>(new THREE.BufferGeometry(),baseMaterial);
@@ -430,11 +433,13 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if ("sown" in data) { if (!busy) { sow(data.sown); showLayers(); } return; }
     // The worker sends each model once. Retain the assets even when a newer edit supersedes this frame.
     if (data.reset) {
+      resolution.clear();
       shells.clear();
       verges.clear();
       scenery.reset();
     }
     scenery.load(data.models,data.scans,data.sky,data.shapes);
+    resolution.load(scans,data.levels);
     wild.learn(data.shapes,data.models);
     if (data.verges) {
       verges.update(data.verges);
@@ -524,6 +529,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     sow(data);
     releasePhotos();
     top.material=photoMaterials(baseMaterial,scans,geometry,data.photos,data.tileEnds);
+    resolution.terrain(geometry,top.material);
     top.geometry.dispose();
     top.geometry=geometry;
     // A stroke that is still under the mouse goes on over the new land.
@@ -580,6 +586,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   function redraw(moved?:Iterable<number>) {
     if (!moved) return;
     light(moved);
+    resolution.sculpt(top.geometry,moved);
     const {position,normal}=top.geometry.attributes;
     position.needsUpdate=true;
     normal.needsUpdate=true;
@@ -664,6 +671,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     },
     follow(camera:THREE.PerspectiveCamera|THREE.OrthographicCamera,time?:number) {
       pace.short=false;
+      resolution.follow(camera,renderer.domElement.height);
       const moving=scenery.follow(camera,time);
       const swaying=strewn.group.visible && strewn.follow(camera,time);
       return own.follow(camera,time) || swaying || moving;
@@ -692,6 +700,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
         meta.streets=streets;
         meta.pictured=!!pictures;
       }
+      if (pictures) resolution.course(geometry,finishes);
       canvas.dataset.paving=String(new Set(geometry.groups.map(g=>g.materialIndex)).size || 1);
       return streets || pictures ? finishes : road.map ? road : null;
     },
@@ -757,6 +766,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       baseMaterial.uniforms.shade.value.dispose();
       shells.clear();
       verges.clear();
+      resolution.clear();
       scenery.dispose();
       top.geometry.dispose();
       releasePhotos();

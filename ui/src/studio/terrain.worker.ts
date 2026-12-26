@@ -4,6 +4,7 @@ import type {DesignLayer,FastDesign} from "./fastDesign";
 import {reflectionLights} from "./glints";
 import {frayedSheet} from "./fringe";
 import {previewKeys,previewSheet,type Scans} from "./pictures";
+import {overview,type PictureLevel} from "./pictureLevels";
 import type {TerrainOptions} from "./landscape";
 import type {HeightMap} from "./measured/map";
 import type {RoadGuide} from "./road";
@@ -56,6 +57,7 @@ export interface Wild extends Pickable {turn:number; models:string[]; layers:(De
 export type Sown = ReturnType<typeof previewLayers> & {sources:{layer?:DesignLayer;lights:number[][]}[]; wild:Wild};
 export type TerrainResult = TerrainMesh & Sown & {
   photos?:(Photo|null)[];
+  levels?:Record<string,PictureLevel>;
   models:ModelBank; shapes:Record<string,Shape>; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Scans;
   shells?:Shell[]; lane?:ReturnType<typeof pitSurface>; streets?:TerrainSites["streets"]};
 
@@ -304,9 +306,14 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
     geometry(parts);
     models[key]={parts};
   }
-  const scans:Scans={};
+  const scans:Scans={},levels:Record<string,PictureLevel>={};
+  const sheets=new Set((photos ?? []).map(view=>view?.texture));
+  // Only terrain photographs can also supply pavement. Keep the markings' own atlases full size.
+  for (const {texture} of road?.pictures ?? []) if (texture && /^(survey_picture|street_blocks)_/.test(texture)) sheets.add(texture);
   await Promise.all([...needed].map(async name=>{
-    const bitmap=await previewSheet(kit.sheets[name],name===sky);
+    const small=sheets.has(name) && await overview(kit.sheets[name]);
+    if (small) levels[name]=small.source;
+    const bitmap=small ? small.bytes : await previewSheet(kit.sheets[name],name===sky);
     scans[name]=bitmap;
     transfer.push(bitmap);
   }));
@@ -322,7 +329,7 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   delete shaped.opened;
   const drawn:typeof shaped=land ? {...shaped,positions:new Float32Array(),distances:new Float32Array(),triangles:none,verges:[]} : shaped;
   const tileEnds=asphalt ? Uint32Array.of(asphalt.end) : drawn.tileEnds;
-  self.postMessage({...drawn,photos,tileEnds,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,shells} satisfies TerrainResult,{transfer});
+  self.postMessage({...drawn,photos,tileEnds,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
   if (previous!==cached) await placeOwn();
 }
 

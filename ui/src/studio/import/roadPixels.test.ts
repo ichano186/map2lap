@@ -1,6 +1,8 @@
 import {expect,test} from "bun:test";
 import {DDS,pictureBytes,previewSheet,streetSheet} from "../pictures";
 import {roadPixels} from "./roadPixels";
+import {overview,levelBytes} from "../pictureLevels";
+import {patchPicture} from "../pictures";
 
 function dds(kind:"BC1"|"BC3"|"BC7") {
   const head=kind==="BC7" ? 148 : 128,block=kind==="BC1" ? 8 : 16;
@@ -43,4 +45,39 @@ test("a non-DDS or a sheet covered entirely by the road stays untouched",async()
   const png=new Blob(["test"],{type:"image/png"}),source=new Blob([dds("BC7").bytes],{type:DDS});
   expect(await roadPixels(png,[0,1,0,1])).toBe(png);
   expect(await roadPixels(source,[0,1,0,1])).toBe(source);
+});
+
+for (const kind of ["BC1","BC3","BC7"] as const) test("the "+kind+" overview and its upgrades use exact existing mip levels without a full image copy",async()=>{
+  const {bytes,head,block}=dds(kind);
+  for (let i=head;i<bytes.length;i++) bytes[i]=(i/block|0)%251;
+  const start=head+(256**2+128**2+64**2)*block;
+  const raw=new Blob([bytes],{type:DDS});
+  const patched=patchPicture(raw,Uint32Array.of(head,head+block,block,start,start+block,block,start+block,start,block));
+  const sparse=streetSheet(await roadPixels(raw,[.12,.13,.5,.56]));
+  for (const image of [raw,patched,sparse]) {
+    const full=await pictureBytes(image);
+    const read=image.arrayBuffer;
+    if (image!==sparse) image.arrayBuffer=async()=>{ throw new Error("unnecessary full read"); };
+    const small=await overview(image);
+    expect(small).toBeDefined();
+    const {source,bytes:tiny}=small!;
+    expect(source.width).toBe(1024);
+    expect(new DataView(tiny).getUint32(16,true)).toBe(128);
+    expect(new DataView(tiny).getUint32(28,true)).toBe(8);
+    expect(tiny.slice(head)).toEqual(full.slice(start));
+    const medium=await levelBytes(source,512);
+    expect(new DataView(medium).getUint32(12,true)).toBe(512);
+    expect(medium.slice(head)).toEqual(full.slice(head+256**2*block));
+    image.arrayBuffer=read;
+    expect(await levelBytes(source,1024)).toEqual(full);
+    expect(await pictureBytes(image)).toEqual(full);
+  }
+});
+
+test("incomplete or non-standard compressed chains fall back to the ordinary Studio loader",async()=>{
+  const {bytes}=dds("BC7");
+  expect(await overview(new Blob([bytes.subarray(0,512)],{type:DDS}))).toBeUndefined();
+  expect(await overview(new Blob(["image"],{type:"image/png"}))).toBeUndefined();
+  const raw=new Blob([bytes],{type:DDS});
+  expect(await overview(patchPicture(raw,Uint32Array.of(bytes.length-16,148,16)))).toBeUndefined();
 });

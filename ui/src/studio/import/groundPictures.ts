@@ -6,7 +6,7 @@ import type {Footprint} from "./footprint";
 import {TILED} from "./horizon";
 import {STRIDE,type Kn5} from "./kn5Read";
 import {roadDetails} from "./roadDetails";
-import {blockLayout} from "./roadPixels";
+import {blockLayout} from "../pictures";
 import {materialsOf,SceneBuild} from "./sceneBuild";
 import {localPart,type SceneMesh} from "./sceneModels";
 

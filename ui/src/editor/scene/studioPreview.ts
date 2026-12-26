@@ -695,7 +695,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
           roadMaterial();
           if (!plan && autoFit) fit(!!canvas.dataset.reveal || !!way);
           else render();
-        },terrainError);
+        },terrainError,render);
       } catch { terrainError(); return; }
       (opened ? scene : plain).add(land.group,land.veil);
       land.night(dark);

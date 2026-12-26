@@ -2,18 +2,7 @@ import {packPictures,type GroundPictures} from "../ground/pictures";
 import type {Layout} from "../layout";
 import {readRoad,type RoadFacets} from "../measured/road";
 import type {StreetPaint} from "../measured/roadPictures";
-import {DDS,STREET_BLOCKS} from "../pictures";
-
-/** One four by four block per lookup. A DX10 header carries the DXGI format. Pure. */
-export function blockLayout(view:DataView) {
-  if (view.byteLength<128 || view.getUint32(0,true)!==0x20534444) return;
-  const value=(at:number)=>view.getUint32(at,true),width=value(16),kind=value(84),dx=kind===0x30315844;
-  if (width!==value(12) || width<4 || width>16384 || dx && view.byteLength<148) return;
-  const format=dx ? value(128) : 0;
-  const bytes=kind===0x31545844 || format===71 || format===72 ? 8 :
-    kind===0x35545844 || [77,78,98,99].includes(format) ? 16 : 0;
-  if (bytes) return {width,bytes,head:dx ? 148 : 128,mips:Math.max(1,value(28))};
-}
+import {blockLayout,DDS,STREET_BLOCKS} from "../pictures";
 
 /** A texture repeats across both axes. Wrap negative UVs and triangles crossing an integer.
  * The filter can touch sixteen texels along a sloping road plus the neighbouring bilinear tap.
