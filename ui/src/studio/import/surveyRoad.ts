@@ -84,6 +84,12 @@ function piece(rows:Row[],plate?:Slab) {
   const near:number[]=[],edges=edgesOf(rows),points=new Map<string,number>();
   const vertices:number[]=[],indices:number[]=[],grip:number[]=[];
   function position(p:GroundPoint) {
+    // Both halves of a slab share the same crown. Averaging the two float32 rims
+    // in double precision can leave that exact vertex just outside the end cap.
+    if (plate) for (const q of [0,rows.length-1]) {
+      const row=rows[q];
+      if (Math.fround(row.x)===p.x && Math.fround(row.y)===p.z) return {q,v:.5,offset:p.h-row.h};
+    }
     for (const i of near) {
       const a=rows[i],b=rows[i+1];
       const hit=locate(p,a,b,i,true,false) ?? locate(p,a,b,i,true,true) ??
@@ -122,6 +128,9 @@ function piece(rows:Row[],plate?:Slab) {
   }
   function add(face:Face,contact:number) {
     if (plate && !plate.corners.has(cornerKey(face[0].x,face[0].h,face[0].z))) return;
+    // A matched deck supplies its own transverse edges. Keep each complete facet
+    // intact, even when the float32 crown and either edge round in opposite directions.
+    if (plate && append(face,contact,false)) return;
     const boundary=edges(face),cut=splitFace(face,boundary,true);
     const [p,q,r]=face,plane=(q.x-p.x)*(r.z-p.z)!==(q.z-p.z)*(r.x-p.x);
     for (const triangle of cut?.inside ?? [face]) {

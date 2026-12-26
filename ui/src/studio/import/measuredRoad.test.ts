@@ -204,6 +204,20 @@ test("the interior rows of an oblique slab keep their cross sections and their o
   }
 });
 
+test("the float32 crown of a deck stays shared by both halves right up to a rounded end",()=>{
+  const slab=strip(20,80,()=>60,5,"1ROAD_deck_asphalt_0_0",1);
+  // The average of two float32 rim positions lies between floats; the crown stores the nearest one.
+  const step=2**-17;
+  for (let i=0;i<slab.vertices.length;i+=STRIDE/4) if (slab.vertices[i]===80) {
+    if (slab.vertices[i+2]<0) slab.vertices[i]=80-1.5*step;
+    if (slab.vertices[i+2]>0) slab.vertices[i]=80+step;
+  }
+  const plan=measuredRoad({...base,meshes:[strip(0,100,()=>3),slab],roads:[road(8,[[.2,.8,"bridge"]])]});
+  const deck=facets(plan,1);
+  expect(deck.indices.length).toBe(12);
+  expect(deck.points).toHaveLength(6);
+});
+
 test("do not move a mapped city corner, its straight approaches or its lap start",()=>{
   const lap={...base,route:"0 0\n40 0\n40 40\n0 40\n0 0\n"};
   for (const plan of [previewRoad(lap),measuredRoad({...lap,meshes:[strip(-1,41,(x,z)=>15+x/32-z/64,45)]})]) {
