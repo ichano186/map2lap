@@ -124,3 +124,31 @@ test("material batching leaves each wall individually selectable when moved or r
   expect(layer.at(ray(21, 1, 20), Infinity)).toMatchObject({id: 3});
   layer.dispose();
 });
+
+test("the picked tip of a trimmed strip follows its edited faces and releases them on undo",()=>{
+  const layer=studioObjects(),key="@land/-7",id=7;
+  const shape={size:[1,0,1] as [number,number,number],middle:[-3.5,0,.5],bottom:0};
+  const item={key,x:4,h:0,z:0,scale:1,yaw:0};
+  const packet=packScenery([item],{[key]:shape});
+  function show(h:number,resend=true) {
+    const part={position:Float32Array.of(-4,h,0,-4,h,1,-3,h,0),indices:Uint32Array.of(0,1,2),material:{name:"Walk"},
+      normal:Float32Array.of(0,1,0,0,1,0,0,1,0),uv:Float32Array.of(0,0,0,1,1,0)};
+    layer.show({turn:1,ids:Int32Array.of(id),keys:[0],names:[key],poses:Float32Array.of(4,0,0,0,1),hidden:Uint8Array.of(0),
+      packet,models:resend ? {[key]:{parts:[part]}} : {},shapes:{[key]:{...shape,bottom:h}},scans:{}});
+  }
+  for (const h of [2,3]) {
+    show(h);
+    expect(layer.at(ray(.2,5,.2,0,-1,0),Infinity)?.h).toBeCloseTo(h,4);
+    expect(layer.at(ray(.9,5,.9,0,-1,0),Infinity)).toBeNull();
+  }
+  const mesh=layer.group.getObjectByName(key) as THREE.Mesh;
+  show(3,false);
+  expect(layer.at(ray(.2,5,.2,0,-1,0),Infinity)?.h).toBeCloseTo(3,4);
+  expect((layer.group.getObjectByName(key) as THREE.Mesh).geometry).toBe(mesh.geometry);
+  let disposed=false;
+  mesh.geometry.addEventListener("dispose",()=>{ disposed=true; });
+  layer.show({turn:2,ids:new Int32Array(),keys:[],names:[],poses:new Float32Array(),hidden:new Uint8Array(),
+    packet:packScenery([],{}),models:{},shapes:{},scans:{}});
+  expect(disposed).toBe(true);
+  layer.dispose();
+});

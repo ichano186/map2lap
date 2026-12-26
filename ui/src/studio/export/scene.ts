@@ -17,6 +17,7 @@ import {heightChange, placedDesign, previewCapacity, scenery, type Ground, type 
 import type {Objects} from "../objects/objects";
 import {clearOf, sitesOf, type Gone} from "../objects/generated";
 import {missingModels, placeObjects} from "../objects/place";
+import {fittedKit} from "../objects/conform";
 import {initialScenery} from "../objects/initial";
 import {packScenery, shadowField} from "../sceneryBatches";
 import {railModel, worldModels} from "../sceneryCatalog";
@@ -91,7 +92,8 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,res
   const own=placedDesign(sites,design), wall=sites.facilities?.kit?.wall;
   const planned=initialScenery(kit,resources?.scenery,design,own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [],change,sites);
   const kept=clearOf(planned,sitesOf(planned),{objects,...gone},kit.models);
-  const items=objects ? kept.concat(placeObjects(objects,sites,land,kit.models,floor).items) : kept;
+  const items=objects ? kept.concat(placeObjects(objects,sites,land,kit.models,floor,change).items) : kept;
+  kit=fittedKit(kit,items);
   const {batches,count}=packScenery(items,kit.models), guards=format==="ac" ? items.filter(p=>p.guard) : [];
   const meshes=batches.map(({key,matrices,cells}):Mesh=>{
     // The rooms behind windows belong to the design. A house of another one gets panes that shine by themselves, as in Blender.

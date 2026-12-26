@@ -1,14 +1,17 @@
 import type {FastDesign} from "../fastDesign";
+import type {Footprint} from "../footprint";
 import type {Kit} from "../model";
 import type {HeightChange,Placement} from "../scenery";
 import type {TerrainSites} from "../terrain";
 import {POSE_SIZE,readScenery,scenePlacement,type SceneResource} from "./sceneryResource";
 import {newAsphalt,occupied} from "./clearance";
+import {fitPlacement} from "./conform";
 
 interface Distribution {
   id:string;
   source:SceneResource;
   items:Placement[];
+  cut?:{limit:Footprint;items:Placement[]};
 }
 const distributions=new WeakMap<Kit,Distribution>();
 
@@ -42,19 +45,40 @@ function lifted(p:Placement,change:HeightChange) {
   return next;
 }
 
+/** Keep just the current cut. A stroke can rebuild the terrain sites without changing
+ * any supporting line. A new width always starts with the complete original geometry. */
+function clipped(saved:Distribution,kit:Kit,limit?:Footprint) {
+  if (!limit) { saved.cut=undefined; return saved.items; }
+  const last=saved.cut;
+  if (last && last.limit.planes.length===limit.planes.length &&
+      last.limit.planes.every(({x,z,d},i)=>x===limit.planes[i].x && z===limit.planes[i].z && d===limit.planes[i].d)) return last.items;
+  const items=saved.items.map((p,i)=>{
+    const model=kit.models[p.key];
+    if (model?.conform) return fitPlacement(model,p,i,undefined,limit);
+    return limit.inside(p.x,p.z,0) ? p : {...p,hidden:true};
+  });
+  saved.cut={limit,items};
+  return items;
+}
+
 /** Use the saved distribution until a Fast Design supplies one. Road furniture remains independent. Pure. */
 export function initialScenery(kit:Kit,id:string|undefined,design:FastDesign|undefined,placed:Placement[],change?:HeightChange,sites?:TerrainSites) {
-  if (!id || design) return placed;
   const saved=distributions.get(kit);
+  if (!id || design) {
+    if (saved) saved.cut=undefined;
+    return placed;
+  }
   if (!saved || saved.id!==id) throw new Error("The Blueprint's scenery is missing.");
   const {road,poses,keys,refs}=saved.source;
-  const limit=sites?.limit,blocked=sites && newAsphalt(sites,road);
-  const items=change || limit || blocked ? saved.items.map((p,i)=>{
-    if (limit && !limit.inside(p.x,p.z,0)) return {...p,hidden:true};
+  const base=clipped(saved,kit,sites?.limit),blocked=sites && newAsphalt(sites,road);
+  const items=change || blocked ? base.map((p,i)=>{
+    if (p.hidden) return p;
+    const model=p.fitted ?? kit.models[p.key];
+    if (model?.conform) return fitPlacement(model,p,i,change);
     const item=change ? lifted(p,change) : p;
-    if (!blocked || refs[keys[i]].role || !kit.models[p.key]) return item;
+    if (!blocked || refs[keys[i]].role || !model) return item;
     const k=POSE_SIZE*i;
-    return occupied(item,kit.models[p.key],blocked,poses[k+5],poses[k+6]) ? {...item,hidden:true} : item;
-  }) : saved.items;
+    return occupied(item,model,blocked,poses[k+5],poses[k+6]) ? {...item,hidden:true} : item;
+  }) : base;
   return placed.length ? items.concat(placed) : items;
 }

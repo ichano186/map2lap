@@ -1,0 +1,90 @@
+import type {Footprint} from "../footprint";
+import {withinLand} from "../ground/trim";
+import type {Kit,Part} from "../model";
+import type {HeightChange,Placement} from "../scenery";
+import {normals} from "../terrainSkin";
+import {frame} from "./frame";
+import {settled} from "./objects";
+import {bounds} from "./sceneryResource";
+
+type Model=Kit["models"][string];
+
+/** A single drawing or export gets only its own modified shapes. No project buffer is overwritten. Pure. */
+export function fittedKit(kit:Kit,items:Placement[]) {
+  let models:Kit["models"]|undefined;
+  for (const p of items) if (p.fitted) {
+    models ??= Object.create(kit.models) as Kit["models"];
+    models[p.key]=p.fitted;
+  }
+  return models ? {...kit,models} : kit;
+}
+
+/** Keep the same pivot when taking a strip up for editing. A pivot may be above the road
+ * or outside a trimmed survey. Recover the exact pose behind Studio's rounded controls.
+ * Once the author moves it elsewhere the new ground determines its vertical placement. Pure. */
+export function stripPose(model:Model,p:Placement,foot:number|null,change?:HeightChange) {
+  const {anchors}=model.conform!;
+  for (const a of anchors) {
+    const saved=settled({x:a.x,y:a.z,turn:a.yaw*180/Math.PI,scale:a.scale,raise:0});
+    if (p.x!==a.x && p.x!==saved.x || p.z!==a.z && p.z!==saved.y) continue;
+    const yaw=p.yaw===saved.turn*Math.PI/180 ? a.yaw : p.yaw;
+    return {...p,x:a.x,z:a.z,h:p.h+a.h,yaw,scale:p.scale===saved.scale ? a.scale : p.scale};
+  }
+  const base=foot===null ? anchors[0]?.h ?? 0 : foot-(change?.(p.x,p.z) ?? 0);
+  return {...p,h:p.h+base};
+}
+
+/** Apply a world-space vertical displacement at each vertex. Transform only the displacement
+ * back into the model, preserving the local coordinates away from the brush. Pure. */
+function raised(part:Part,{x,z,scale}:Placement,m:number[],change:HeightChange) {
+  const p=part.position;
+  let position:Float32Array|undefined;
+  for (let i=0;i<p.length;i+=3) {
+    const a=p[i],b=p[i+1],c=p[i+2];
+    const dh=change(x+a*m[0]+b*m[3]+c*m[6],z+a*m[2]+b*m[5]+c*m[8]);
+    if (!dh) continue;
+    const dy=dh/(scale*scale);
+    position ??= p.slice();
+    position[i]+=dy*m[1]; position[i+1]+=dy*m[4]; position[i+2]+=dy*m[7];
+  }
+  if (!position) return part;
+  // Retain authored normals on triangles outside the stroke, even in the same part.
+  const t=part.indices,affected=new Uint8Array(p.length/3),normal=normals(position,t);
+  for (let i=0;i<t.length;i++) {
+    const k=3*t[i];
+    if (p[k]!==position[k] || p[k+1]!==position[k+1] || p[k+2]!==position[k+2]) {
+      const j=i-i%3;
+      affected[t[j]]=affected[t[j+1]]=affected[t[j+2]]=1;
+    }
+  }
+  for (let i=0;i<affected.length;i++) if (!affected[i]) {
+    const k=3*i;
+    normal[k]=part.normal[k]; normal[k+1]=part.normal[k+1]; normal[k+2]=part.normal[k+2];
+  }
+  return {...part,position,normal};
+}
+
+/** Clip the shape itself, including all of its wheel and wall surfaces. The footprint planes
+ * move into the local frame so a cut interpolates the original UVs exactly as for pavement.
+ * Different instances of a shared model can end up with different shapes. Pure. */
+export function fitPlacement(model:Model,p:Placement,index:number,change?:HeightChange,limit?:Footprint):Placement {
+  if (change?.area) {
+    const {x0,x1,z0,z1}=change.area,r=model.conform!.radius*p.scale;
+    if (p.x+r<x0 || p.x-r>x1 || p.z+r<z0 || p.z-r>z1) change=undefined;
+  }
+  if (!change && !limit) return p;
+  const a=p.pose,m=a ? [a[0],a[1],a[2],a[4],a[5],a[6],a[8],a[9],a[10]] : frame(p.yaw).map(v=>v*p.scale);
+  const planes=limit?.planes.map(({x,z,d})=>({x:m[0]*x+m[2]*z,h:m[3]*x+m[5]*z,z:m[6]*x+m[8]*z,d:d-p.x*x-p.z*z}));
+  let edited=false;
+  const fit=(part:Part)=>{
+    const clipped=planes ? withinLand(part,{planes})[0] : part;
+    const result=clipped && change ? raised(clipped,p,m,change) : clipped;
+    if (result!==part) edited=true;
+    return result ? [result] : [];
+  };
+  const ready=model.ready!.flatMap(fit);
+  if (!ready.length) return {...p,hidden:true};
+  const h=model.hulls,hulls=h && {wall:h.wall?.flatMap(fit),kerb:h.kerb?.flatMap(fit),gravel:h.gravel?.flatMap(fit)};
+  if (!edited) return p;
+  return {...p,key:"@land/"+index,fitted:{...model,...bounds(ready),ready,hulls}};
+}

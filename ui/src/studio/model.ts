@@ -11,6 +11,8 @@ interface RoomStyle {grid:boolean;share:number}
 export interface Kit {
   /** ready, guest: a model of the library that the author placed. Its parts are unpacked already (objects/glbModel.ts). */
   models:Record<string,ModelSize & {parts:PackedPart[];windows?:PackedPart & {id:number;windows:RoomStyle};
+    /** Terrain-following geometry. An anchor can be outside the visible part after trimming. */
+    conform?:{radius:number; anchors:{x:number;h:number;z:number;yaw:number;scale:number}[]};
     ready?:Part[];hulls?:Hulls;guest?:{name:string;solid:boolean;building:boolean;missing:boolean;vehicle?:boolean}}>;
   sheets:Record<string,Blob>;
   /** What the texture brush painted with, by its id in the Library. */
@@ -21,6 +23,9 @@ export interface Kit {
   surfaces?:Partial<Record<Pave,RoadTile>>;
   shells?:ShellKit;
 }
+
+/** A temporary geometry key, never a saved model ID. */
+export const fittedKey=(key:string)=>key.startsWith("@land/");
 
 export type ModelBank=Record<string,{parts:Part[]}>;
 

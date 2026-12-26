@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type {Part} from "../../studio/model";
+import {fittedKey,type Part} from "../../studio/model";
 import type {DesignLayer} from "../../studio/fastDesign";
 import type {InstanceCell,SceneryPacket} from "../../studio/sceneryBatches";
 import {partGeometry} from "./studioMaterials";
@@ -27,7 +27,7 @@ export function studioSingles(group:THREE.Group) {
     const counts=new Map<THREE.Material,number>();
     for (const key of keys) {
       const asset=assets.get(key);
-      if (!asset || asset.fx || !key || asset.parts.some(({material:p,tint})=>tint || p.transparent || p.windows || p.wet || p.sea || p.flow)) {
+      if (!asset || asset.fx || !key || fittedKey(key) || asset.parts.some(({material:p,tint})=>tint || p.transparent || p.windows || p.wet || p.sea || p.flow)) {
         keys.delete(key);
         continue;
       }

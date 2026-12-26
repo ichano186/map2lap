@@ -383,8 +383,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   })(); });
   const showStrewn=(on:boolean)=>{ strewn.group.visible=on; if (!on) canvas.dataset.strewn="0"; changed(); };
   /** The plants of a stroke. Those of one that was dropped meanwhile stay out of view. */
-  function sprouted({turn,objects,limited,packet,models,scans:pictures}:StrewnObjects) {
-    strewn.load(models,pictures);
+  function sprouted({turn,objects,limited,packet,models,shapes,scans:pictures}:StrewnObjects) {
+    strewn.load(models,pictures,undefined,shapes);
     const wantedStill=strokes.expects(turn);
     if (wantedStill) { strewn.place(packet); canvas.dataset.strewn=String(objects.rows.length); showStrewn(true); }
     strokes.answer(turn,{objects,limited,gone:objects.models.filter(m=>lent.get(m.id) && !lent.get(m.id)!.glb).map(m=>lent.get(m.id)!.name)});
@@ -434,7 +434,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       verges.clear();
       scenery.reset();
     }
-    scenery.load(data.models,data.scans,data.sky);
+    scenery.load(data.models,data.scans,data.sky,data.shapes);
     wild.learn(data.shapes,data.models);
     if (data.verges) {
       verges.update(data.verges);

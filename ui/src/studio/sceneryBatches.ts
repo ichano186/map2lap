@@ -113,12 +113,21 @@ function batch(key:string,groups:Map<string,Placement[]>,bank:ModelSizes):Instan
     const start=index;
     let x0=Infinity,h0=Infinity,z0=Infinity,x1=-Infinity,h1=-Infinity,z1=-Infinity,extent=0;
     for (const p of group) {
-      write(matrices,16*index++,p,!key,bank);
-      x0=Math.min(x0,p.x); x1=Math.max(x1,p.x);
-      h0=Math.min(h0,p.h); h1=Math.max(h1,p.h);
-      z0=Math.min(z0,p.z); z1=Math.max(z1,p.z);
-      const [w,h,d]=bank[p.key].size;
-      extent=Math.max(extent,Math.max(w*(p.stretch ?? 1),h,d)*p.scale);
+      const k=16*index++;
+      write(matrices,k,p,!key,bank);
+      let {x,h,z}=p;
+      // The visible tip of a trimmed strip may be a hundred metres from its pivot.
+      if (p.fitted?.middle) {
+        const [u,v,w]=p.fitted.middle;
+        x+=matrices[k]*u+matrices[k+4]*v+matrices[k+8]*w;
+        h+=matrices[k+1]*u+matrices[k+5]*v+matrices[k+9]*w;
+        z+=matrices[k+2]*u+matrices[k+6]*v+matrices[k+10]*w;
+      }
+      x0=Math.min(x0,x); x1=Math.max(x1,x);
+      h0=Math.min(h0,h); h1=Math.max(h1,h);
+      z0=Math.min(z0,z); z1=Math.max(z1,z);
+      const [w,height,d]=bank[p.key].size;
+      extent=Math.max(extent,Math.max(w*(p.stretch ?? 1),height,d)*p.scale);
     }
     // Include a complete model beyond the outermost foot so that tall canopies stay in view.
     cells.push({start,count:index-start,x:(x0+x1)/2,h:(h0+h1)/2,z:(z0+z1)/2,extent,

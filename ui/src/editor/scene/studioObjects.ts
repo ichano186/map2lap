@@ -17,7 +17,7 @@ export function studioObjects(renderer?: THREE.WebGLRenderer, pace?: Pace) {
   return {
     ...picker, group, follow: scenery.follow, night: scenery.night, bare: scenery.bare,
     show(next: OwnObjects) {
-      scenery.load(next.models, next.scans);
+      scenery.load(next.models, next.scans, undefined, next.shapes);
       learn(next.shapes, next.models);
       scenery.place(next.packet);
       show(next);

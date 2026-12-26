@@ -4,7 +4,7 @@ import type {Scans} from "../../studio/pictures";
 import {animate,effect,lampPlaces,socketPoint,type Effect,type Light} from "../../studio/designEffects";
 import type {InstanceBatch,InstanceCell,SceneryPacket} from "../../studio/sceneryBatches";
 import type {DesignLayer} from "../../studio/fastDesign";
-import type {ModelBank,Part} from "../../studio/model";
+import {fittedKey,type ModelBank,type Part} from "../../studio/model";
 import {mergeGeometries} from "three/addons/utils/BufferGeometryUtils.js";
 import {CACHE_PIXELS,studioAtlas,worthCaching} from "./studioAtlas";
 import {partGeometry,studioMaterials} from "./studioMaterials";
@@ -66,6 +66,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
   const atlases=new Map<string,ReturnType<typeof studioAtlas>>();
   const group=new THREE.Group(),paints=studioMaterials();
   const assets=new Map<string,ReturnType<typeof original>>();
+  const temporary=new Set<string>();
   const singles=renderer?.extensions?.has("WEBGL_multi_draw") ? studioSingles(group) : undefined;
   const batches:Batch[]=[],lights:THREE.PointLight[]=[];
   const bulbs:{distance:number;spec:Light;point:number[]}[]=[];
@@ -97,7 +98,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
     clear();
     singles?.dispose();
     for (const asset of assets.values()) asset.dispose();
-    assets.clear();
+    assets.clear(); temporary.clear();
     for (const atlas of atlases.values()) atlas.dispose();
     atlases.clear();
     paints.reset();
@@ -221,9 +222,14 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
     group,follow,paints,reset,night,
     /** Leave out the cells whose ground does not show yet. */
     bare(test?:(cell:InstanceCell)=>boolean) { bare=test; },
-    load(models:ModelBank,sheets:Scans={},sky?:string) {
+    load(models:ModelBank,sheets:Scans={},sky?:string,shapes:Record<string,unknown>=models) {
       paints.load(sheets,sky);
+      // Shapes include the bounds of reused cuts. Keep the corresponding GPU buffers.
+      for (const key of temporary) if (!shapes[key] || models[key]) {
+        assets.get(key)?.dispose(); assets.delete(key); temporary.delete(key);
+      }
       for (const [key,{parts}] of Object.entries(models)) {
+        if (fittedKey(key)) temporary.add(key);
         if (assets.has(key)) { singles?.dispose(); assets.get(key)!.dispose(); }
         assets.set(key,original(key,parts,paints));
       }
@@ -244,7 +250,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
         const near=instances(batch.key,batch.matrices.length/16);
         near.instanceMatrix.array.set(batch.matrices);
         const {fx,flow=false}=assets.get(batch.key) ?? {};
-        const cacheable=!!renderer && !fx && !flow && !!batch.key && worthCaching(near);
+        const cacheable=!!renderer && !fx && !flow && !!batch.key && !fittedKey(batch.key) && worthCaching(near);
         batches.push({...batch,fx,flow,detail:new Uint8Array(batch.cells.length).fill(1),pixels:new Float32Array(batch.cells.length),near,cacheable});
       }
       // A fixed small light pool avoids a shader rebuild at every street corner. Four are the street lamps around the camera.

@@ -62,6 +62,20 @@ test("all built objects become reusable project models with related parts, expli
   expect(read.models[read.refs[2].key].ready![0].material.night?.kind).toBe("lamp");
 });
 
+test("the generator's fence category survives a custom finish, while arbitrary model names carry no ground role",async()=>{
+  const {source,kn,mesh}=await sourceOf();
+  const tile=source.objects.tile;
+  tile.kinds[2]="fence";
+  tile.sorts![2]="stone wall";
+  tile.kinds[3]="model";
+  tile.sorts![3]="fence";
+  const scene=await collectScenery(source,kn,mesh);
+  const bytes=packScene(scene,[{x:0,h:0,z:0},{x:1,h:0,z:0},{x:0,h:0,z:1},{x:1,h:0,z:1}]);
+  const read=await decodeScenery("a".repeat(64),bytes);
+  expect(read.models[read.refs[1].key].conform?.anchors).toHaveLength(1);
+  expect(read.models[read.refs[2].key].conform).toBeUndefined();
+});
+
 test("invisible deleted objects stay gone, malformed parent loops fail before replacing scenery",async()=>{
   const {source,kn,mesh}=await sourceOf();
   mesh[3].indices.fill(0);

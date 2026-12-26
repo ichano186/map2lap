@@ -12,10 +12,11 @@ import {designLayers,modelLayers} from "./designLayers";
 import {densityBase,DEFAULT_DESIGN,DESIGN_LIMITS,SCENERY_NAMES,type DesignLayer,type FastDesign} from "./fastDesign";
 import {COPIES} from "../editor/scene/inspect";
 import {EXTRA_PREVIEW_ROWS, STRIPS} from "./pavement";
+import type {Kit} from "./model";
 import type {ModelSizes} from "./sceneryCatalog";
 import {PLACE,type Floor,type Surroundings} from "./import/surroundings";
 import type {shapeTerrain, TerrainSites} from "./terrain";
-import type {GroundPoint} from "./terrainField";
+import type {Bounds,GroundPoint} from "./terrainField";
 import {soilAt,type RoadTile,type TerrainSkin} from "./terrainSkin";
 
 /** opened: the finished land of an installed track, on which the design stands beside what is there. */
@@ -53,6 +54,8 @@ export interface Placement extends GroundPoint {
   hidden?:boolean;
   /** Explicit object identity, even when two models stand at the same point. */
   ref?:string;
+  /** A clipped or sculpted model for this placement, never written back to the shared bank. */
+  fitted?:Kit["models"][string];
   key:string;
   scale:number;
   yaw:number;
@@ -88,7 +91,7 @@ export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distanc
   return (x:number,z:number,soil?:Soil)=>land(x,z,soil) ?? verge(x,z,soil);
 }
 
-export type HeightChange=(x:number,z:number)=>number|null;
+export type HeightChange=((x:number,z:number)=>number|null) & {area?:Bounds};
 
 /** Vertical change from the stored terrain, using the same triangles as the brush.
  * The top before cliff decoration also includes the road, bridge and tunnel limits. Pure. */
@@ -97,14 +100,15 @@ export function heightChange(sites:TerrainSites,land:Ground):HeightChange|undefi
   const {triangles,base,bedStart}=sites;
   const positions=land.sculpted?.cut?.positions ?? land.positions;
   for (let i=0;i<base.length;i++) if (base[i]!==positions[3*i+1]) {
-    return sampleFaces({positions,triangles:triangles.subarray(0,bedStart)},base);
+    const area={x0:Infinity,z0:Infinity,x1:-Infinity,z1:-Infinity};
+    return Object.assign(sampleFaces({positions,triangles:triangles.subarray(0,bedStart)},base,undefined,area),{area});
   }
 }
 
 /** Query the exact, piecewise linear surface in the preview. Index the road bed too, since
  * the nearest edge of a crossing can belong to a different leg than the road underneath. Pure. */
 function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"positions"|"triangles">&
-  Partial<Pick<Ground,"distances"|"weights">>,base?:Float32Array,streets?:Uint8Array) {
+  Partial<Pick<Ground,"distances"|"weights">>,base?:Float32Array,streets?:Uint8Array,area?:Bounds) {
   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
   for (let i=0;i<p.length;i+=3) {
     x0=Math.min(x0,p[i]); x1=Math.max(x1,p[i]);
@@ -122,6 +126,11 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
     if (base && p[a+1]===base[t[i]] && p[b+1]===base[t[i+1]] && p[c+1]===base[t[i+2]]) continue;
     const left=col(Math.min(p[a],p[b],p[c])),right=col(Math.max(p[a],p[b],p[c]));
     const near=row(Math.min(p[a+2],p[b+2],p[c+2])),far=row(Math.max(p[a+2],p[b+2],p[c+2]));
+    if (area) {
+      // The brush affects incident faces as far as the opposite edge, including coarse tiles.
+      area.x0=Math.min(area.x0,p[a],p[b],p[c]); area.x1=Math.max(area.x1,p[a],p[b],p[c]);
+      area.z0=Math.min(area.z0,p[a+2],p[b+2],p[c+2]); area.z1=Math.max(area.z1,p[a+2],p[b+2],p[c+2]);
+    }
     for (let z=near;z<=far;z++) for (let x=left;x<=right;x++) buckets[z*stride+x].push(i);
   }
   const sample=(x:number,z:number,soil?:Soil)=>{

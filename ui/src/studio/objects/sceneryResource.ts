@@ -11,6 +11,9 @@ import {shapeWriter,shapeReader,type Shapes,type Piece} from "./shapeBank";
 import type {Origin} from "./shapeParts";
 import type {ModelRef} from "./objects";
 
+/** Semantic generator categories. Earlier project packs stored these in the variant. */
+export const guardKind=(kind?:string)=>kind==="fence" || kind==="retaining wall" || kind==="guardrail" || kind==="parapet";
+
 interface Description {
   name:string; layer:SceneryLayer; variant?:string;
   role?:"gate"|"water"|"walk"|"rail"|"guard";
@@ -73,7 +76,7 @@ export function packScene({models,sheets,keys,poses}:Instances & {models:SceneMo
 }
 
 /** A straight box around the local mesh including its foot below ground. Pure. */
-function bounds(parts:Part[]):ModelSize {
+export function bounds(parts:Part[]):ModelSize {
   const low=[Infinity,Infinity,Infinity], high=[-Infinity,-Infinity,-Infinity];
   for (const {position,indices} of parts) {
     for (let k=0;k<indices.length;k++) if (indices[k]*3>=position.length) throw broken();
@@ -85,6 +88,9 @@ function bounds(parts:Part[]):ModelSize {
   if (![...low,...high].every(Number.isFinite)) throw broken();
   return {bottom:low[1],size:low.map((v,k)=>high[k]-v) as ModelSize["size"],middle:low.map((v,k)=>(high[k]+v)/2)};
 }
+
+/** Conservative distance to any corner, including a separate, wider collision hull. Pure. */
+const radius=({size,middle}:ModelSize)=>Math.hypot(...size.map((d,i)=>d/2+Math.abs(middle![i])));
 
 /** Resource-relative names are private to the pack, including the night masks and normal maps. Pure. */
 function paintOf(paint:Paint,files:Map<string,string>):Paint {
@@ -150,15 +156,20 @@ export async function decodeScenery(hash:string,blob:Blob,signal?:AbortSignal):P
     const key=(tree ? "tree/" : "")+prefix+i, ready=parts.map(read);
     refs.push({...meta,id:key,key,...tree && {tree:tree.name}});
     const hulls=wall || kerb || gravel ? {wall:wall?.map(read),kerb:kerb?.map(read),gravel:gravel?.map(read)} : undefined;
-    if (hulls) bounds([...(hulls.wall ?? []),...(hulls.kerb ?? []),...(hulls.gravel ?? [])]);
-    models[key]={...bounds(ready),tree,parts:[],ready,hulls,
+    const shape=bounds(ready),collision=hulls && bounds([...(hulls.wall ?? []),...(hulls.kerb ?? []),...(hulls.gravel ?? [])]);
+    const strip=meta.role==="walk" || meta.role==="rail" || meta.role==="guard"
+      || info.version<3 && !tree && !building && !vehicle && !meta.role && guardKind(meta.variant);
+    const conform=strip ? {anchors:[],radius:Math.max(radius(shape),collision ? radius(collision) : 0)} : undefined;
+    models[key]={...shape,tree,parts:[],ready,hulls,conform,
       guest:tree ? undefined : {name:meta.name,solid:!!(solid || wall?.length),building:!!building,vehicle,missing:false}};
   });
   const raw=await parts[0].arrayBuffer(), count=raw.byteLength/(4*(1+POSE_SIZE));
   const keys=new Uint32Array(raw,0,count), poses=new Float32Array(raw,count*4);
   for (let i=0;i<count;i++) if (keys[i]>=refs.length || poses[POSE_SIZE*i+4]<=0 || poses[POSE_SIZE*i+7]<=0) throw broken();
   for (let n=0;n<poses.length;n++) if (!Number.isFinite(poses[n])) throw broken();
-  return {models,sheets,refs,keys,poses,road};
+  const source={models,sheets,refs,keys,poses,road};
+  for (let i=0;i<keys.length;i++) models[refs[keys[i]].key]?.conform?.anchors.push(scenePlacement(source,i));
+  return source;
 }
 
 /** Resolve ordinary library IDs once using Studio's library model loader. */

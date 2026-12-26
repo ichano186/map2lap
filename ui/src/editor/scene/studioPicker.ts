@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {MeshBVH} from "three-mesh-bvh";
-import type {ModelBank, Part} from "../../studio/model";
+import {fittedKey, type ModelBank, type Part} from "../../studio/model";
 import {frame} from "../../studio/objects/frame";
 
 export interface Shape {size: number[]; middle?: number[]; bottom: number}
@@ -20,6 +20,7 @@ const SLIM = 1.5;
 /** Finds objects under the pointer and outlines them. */
 export function studioPicker() {
   const shapes = new Map<string, Shape>(), parts = new Map<string, Part[]>(), trees = new Map<string, MeshBVH>();
+  const temporary = new Set<string>(), supplied = new Set<string>();
   const lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({vertexColors: true, depthTest: false, transparent: true}));
   lines.name = "Outlines"; lines.renderOrder = 6; lines.frustumCulled = false; lines.visible = false;
   let now: Pickable | null = null, chosen: ReadonlySet<number> = new Set(), doomed: ReadonlySet<number> = new Set();
@@ -67,10 +68,22 @@ export function studioPicker() {
     lines,
     /** Shape and geometry of models, each once. */
     learn(more: Record<string, Shape>, models: ModelBank) {
-      for (const [key, shape] of Object.entries(more)) shapes.set(key, shape);
-      for (const [key, {parts: list}] of Object.entries(models)) { parts.set(key, list); trees.delete(key); }
+      supplied.clear();
+      for (const [key, shape] of Object.entries(more)) {
+        shapes.set(key, shape);
+        if (fittedKey(key)) { temporary.add(key); supplied.add(key); }
+      }
+      for (const [key, {parts: list}] of Object.entries(models)) {
+        parts.set(key, list); trees.delete(key);
+      }
     },
-    show(next: Pickable | null) { now = next; draw(); },
+    show(next: Pickable | null) {
+      // A newer terrain can be queued while the previous picker is still in use.
+      for (const key of temporary) if (!supplied.has(key) && !next?.names.includes(key)) {
+        temporary.delete(key); parts.delete(key); trees.delete(key); shapes.delete(key);
+      }
+      now = next; draw();
+    },
     /** The object under a ray that ends after `reach` metres, with the height at which it is hit and how far away. fixed: whether those count that can only be deleted. */
     at(ray: THREE.Ray, reach: number, fixed = false): {id: number; h: number; way: number} | null {
       const local = new THREE.Ray(), bounds = new THREE.Box3(), hit = new THREE.Vector3(), found: {i: number; way: number}[] = [];
@@ -90,7 +103,8 @@ export function studioPicker() {
         if (best && way > best.way) break;
         const {scale} = pose(i), {size} = box(i);
         enter(i);
-        const point = Math.max(size[0], size[2])*scale < SLIM ? way : (tree(now!.names[now!.keys[i]]).raycastFirst(local, THREE.DoubleSide)?.distance ?? Infinity)*scale;
+        const key = now!.names[now!.keys[i]];
+        const point = !fittedKey(key) && Math.max(size[0], size[2])*scale < SLIM ? way : (tree(key).raycastFirst(local, THREE.DoubleSide)?.distance ?? Infinity)*scale;
         if (point < Math.min(reach, best?.way ?? Infinity)) best = {id: now!.ids[i], way: point};
       }
       return best && {...best, h: ray.origin.y+ray.direction.y*best.way};

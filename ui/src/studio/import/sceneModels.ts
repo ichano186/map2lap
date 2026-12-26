@@ -1,7 +1,7 @@
 import type {ObjectList} from "../../editor/scene/inspect";
 import type {Hulls,Paint,Part} from "../model";
 import {transformedParts,type Member} from "../transformParts";
-import type {SceneModel} from "../objects/sceneryResource";
+import {guardKind,type SceneModel} from "../objects/sceneryResource";
 import {STRIDE,type Kn5Mesh} from "./kn5Read";
 import type {SceneBuild} from "./sceneBuild";
 
@@ -153,7 +153,8 @@ function build(scene:SceneBuild,item:Item,meshes:readonly SceneMesh[],paint:(ind
   }
   if (!parts.length) return;
   if (item.fittings) parts.push(...transformedParts(item.fittings.map(mount=>mount(at,yaw))));
-  const {kind,sort,role}=item,building=kind==="house" || kind==="gas station";
+  const {kind,sort}=item,building=kind==="house" || kind==="gas station";
+  const role=item.role ?? (guardKind(kind) ? "guard" : undefined);
   const layer=building ? "buildings" : kind==="rock" ? "rocks" : kind==="tree" || kind==="bush" ? "vegetation" : "props";
   const index=scene.model({name:label(sort),layer,variant:sort,building,role,parts,hulls});
   scene.place(index,...at,yaw);

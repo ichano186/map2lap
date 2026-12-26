@@ -1,12 +1,13 @@
 import type {Footprint} from "../footprint";
 import type {Part} from "../model";
 
-type Plane=Footprint["planes"][number];
+// A vertical edge of the footprint can lean in the local frame of a tilted model.
+type Plane=Footprint["planes"][number] & {h?:number};
 interface Vertex {x:number; z:number; values:number[]; out?:number}
 
 /** Clip a face against one supporting line, interpolating the full vertex at a cut. Pure. */
 function trim(face:Vertex[],plane:Plane) {
-  const distance=(v:Vertex)=>v.x*plane.x+v.z*plane.z-plane.d;
+  const distance=(v:Vertex)=>v.x*plane.x+v.z*plane.z+v.values[0]*(plane.h ?? 0)-plane.d;
   const next:Vertex[]=[];
   let a=face.at(-1)!,da=distance(a);
   for (const b of face) {
@@ -23,13 +24,24 @@ function trim(face:Vertex[],plane:Plane) {
 
 /** Cut pavement and its markings at the same polygon as the terrain. A face may cross the
  * boundary even when none of its corners lies inside. Keep the texture phase across the cut. Pure. */
-export function withinLand(part:Part,{planes}:Footprint):Part[] {
+export function withinLand(part:Part,{planes}:{planes:Plane[]}):Part[] {
   const {position:p,normal:n,uv,indices:t,material}=part;
+  // Most tiles are entirely inside or outside. Reject supporting planes against the box
+  // before visiting every vertex of a long walkway once per direction.
+  let x0=Infinity,h0=Infinity,z0=Infinity,x1=-Infinity,h1=-Infinity,z1=-Infinity;
+  for (let i=0;i<p.length;i+=3) {
+    x0=Math.min(x0,p[i]); x1=Math.max(x1,p[i]);
+    h0=Math.min(h0,p[i+1]); h1=Math.max(h1,p[i+1]);
+    z0=Math.min(z0,p[i+2]); z1=Math.max(z1,p[i+2]);
+  }
   const sides:Plane[]=[];
   for (const plane of planes) {
+    const {x,h=0,z,d}=plane;
+    if (x*(x>0 ? x1 : x0)+z*(z>0 ? z1 : z0)+h*(h>0 ? h1 : h0)<=d) continue;
+    if (x*(x>0 ? x0 : x1)+z*(z>0 ? z0 : z1)+h*(h>0 ? h0 : h1)>d) return [];
     let low=Infinity,high=-Infinity;
     for (let i=0;i<p.length;i+=3) {
-      const d=p[i]*plane.x+p[i+2]*plane.z;
+      const d=p[i]*plane.x+p[i+2]*plane.z+p[i+1]*(plane.h ?? 0);
       low=Math.min(low,d); high=Math.max(high,d);
     }
     if (low>plane.d) return [];
