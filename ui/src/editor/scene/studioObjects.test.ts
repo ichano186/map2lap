@@ -100,3 +100,27 @@ test("chosen objects are outlined at their place, and hidden ones as well", () =
   layer.outline([]);
   expect((layer.group.getObjectByName("Outlines") as THREE.LineSegments).visible).toBe(false);
 });
+
+test("material batching leaves each wall individually selectable when moved or removed", () => {
+  const renderer = {domElement: {height: 800}, extensions: {has: () => true}} as unknown as THREE.WebGLRenderer;
+  const layer = studioObjects(renderer);
+  const items = Array.from({length: 32}, (_, i) => ({key: "Wall " + i, x: i*10, h: 0, z: 0, yaw: 0, scale: 1}));
+  const bank = Object.fromEntries(items.map(({key}) => [key, {...shape, parts: [wall()]}]));
+  function show(turn: number) {
+    layer.show({turn, packet: packScenery(items, bank), models: turn === 1 ? bank : {}, shapes: turn === 1 ? bank : {},
+      ids: Int32Array.from(items, (_, i) => i+1), keys: items.map((_, i) => i), names: items.map(p => p.key),
+      poses: Float32Array.from(items.flatMap(p => [p.x, p.h, p.z, p.yaw, p.scale])), hidden: new Uint8Array(items.length), scans: {}});
+  }
+  show(1);
+  expect(layer.group.children[0].children[0]).toBeInstanceOf(THREE.BatchedMesh);
+  expect(layer.at(ray(11, 1, 20), Infinity)).toMatchObject({id: 2});
+  expect(layer.at(ray(9, 1, 20), Infinity)).toBeNull();
+  items[1].x = -20;
+  items.pop();
+  show(2);
+  expect(layer.at(ray(11, 1, 20), Infinity)).toBeNull();
+  expect(layer.at(ray(-19, 1, 20), Infinity)).toMatchObject({id: 2});
+  expect(layer.at(ray(311, 1, 20), Infinity)).toBeNull();
+  expect(layer.at(ray(21, 1, 20), Infinity)).toMatchObject({id: 3});
+  layer.dispose();
+});

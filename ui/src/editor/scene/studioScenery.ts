@@ -1,3 +1,4 @@
+import {studioSingles} from "./studioSingles";
 import * as THREE from "three";
 import type {Scans} from "../../studio/pictures";
 import {animate,effect,lampPlaces,socketPoint,type Effect,type Light} from "../../studio/designEffects";
@@ -30,8 +31,14 @@ export function pictureSize(triangles:number[],total:number,now=0,room=MOST) {
 /** One transform buffer per asset, including buildings with multiple textured material groups. */
 function original(key:string,parts:Part[],paints:ReturnType<typeof studioMaterials>) {
   const materials=parts.map(p=>paints.finish(p.material));
-  const geometry=parts.length===1 ? partGeometry(parts[0]) : mergeGeometries(parts.map(partGeometry),true);
-  return {geometry,material:materials.length===1 ? materials[0] : materials,fx:effect(key,parts)};
+  let geometry:THREE.BufferGeometry|undefined;
+  return {parts,materials,fx:effect(key,parts),
+    get draw() {
+      geometry ??= parts.length===1 ? partGeometry(parts[0]) : mergeGeometries(parts.map(partGeometry),true);
+      return {geometry,material:materials.length===1 ? materials[0] : materials};
+    },
+    dispose() { geometry?.dispose(); },
+  };
 }
 
 /** Copy entire cell ranges only when crossing a visibility boundary. */
@@ -59,6 +66,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
   const atlases=new Map<string,ReturnType<typeof studioAtlas>>();
   const group=new THREE.Group(),paints=studioMaterials();
   const assets=new Map<string,ReturnType<typeof original>>();
+  const singles=renderer?.extensions?.has("WEBGL_multi_draw") ? studioSingles(group) : undefined;
   const batches:Batch[]=[],lights:THREE.PointLight[]=[];
   const bulbs:{distance:number;spec:Light;point:number[]}[]=[];
   const frustum=new THREE.Frustum(),projection=new THREE.Matrix4(),sphere=new THREE.Sphere();
@@ -87,13 +95,14 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
   };
   function reset() {
     clear();
-    for (const {geometry} of assets.values()) geometry.dispose();
+    singles?.dispose();
+    for (const asset of assets.values()) asset.dispose();
     assets.clear();
     for (const atlas of atlases.values()) atlas.dispose();
     atlases.clear();
     paints.reset();
   }
-  function instances(key:string,count:number,asset:Pick<THREE.Mesh,"geometry"|"material">=assets.get(key)!) {
+  function instances(key:string,count:number,asset:Pick<THREE.Mesh,"geometry"|"material">=assets.get(key)!.draw) {
     const {geometry,material}=asset;
     const batch=new THREE.InstancedMesh(geometry,material,count);
     batch.name=key || "Foundation";
@@ -142,7 +151,7 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
     });
   }
   function follow(camera:Camera,time=0) {
-    if (!batches.length) return false;
+    if (!batches.length && !singles?.active.size) return false;
     let moving=false;
     bulbs.length=0;
     camera.updateMatrixWorld();
@@ -151,16 +160,20 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
     const pixels=(renderer?.domElement.height ?? 0)*camera.projectionMatrix.elements[5]*.5;
     const perspective=camera instanceof THREE.PerspectiveCamera;
     const triangles=SIZES.map(()=>0);
-    let total=0;
-    for (const {hidden,cells,pixels:sizes,cacheable,near} of batches) if (!hidden) cells.forEach((cell,i)=>{
-      const {x,h,z,radius,extent,count}=cell;
+    function size(cell:InstanceCell) {
+      const {x,h,z,radius,extent}=cell;
       sphere.center.set(x,h,z);
       sphere.radius=radius;
-      sizes[i]=!bare?.(cell) && frustum.intersectsSphere(sphere) ? Infinity : 0;
-      if (!sizes[i] || !renderer) return;
+      if (bare?.(cell) || !frustum.intersectsSphere(sphere)) return 0;
       // Use the nearest possible depth in this cell, so no large visible model gets cached.
       const depth=perspective ? -(x*view[2]+h*view[6]+z*view[10]+view[14])-radius : 1;
-      if (depth>0) sizes[i]=extent*pixels/depth;
+      return renderer && depth>0 ? extent*pixels/depth : Infinity;
+    }
+    let total=singles?.follow(size) ?? 0;
+    for (const {hidden,cells,pixels:sizes,cacheable,near} of batches) if (!hidden) cells.forEach((cell,i)=>{
+      const {count}=cell;
+      sizes[i]=size(cell);
+      if (!sizes[i] || !renderer) return;
       // Hundreds of shells on an ocean verge can cost millions of triangles while covering
       // less than a pixel each. Keep dense stands in the atlas for their combined coverage.
       if (!cacheable && sizes[i]<1) sizes[i]=0;
@@ -194,9 +207,13 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
     bare(test?:(cell:InstanceCell)=>boolean) { bare=test; },
     load(models:ModelBank,sheets:Scans={},sky?:string) {
       paints.load(sheets,sky);
-      for (const [key,{parts}] of Object.entries(models)) assets.set(key,original(key,parts,paints));
+      for (const [key,{parts}] of Object.entries(models)) {
+        if (assets.has(key)) { singles?.dispose(); assets.get(key)!.dispose(); }
+        assets.set(key,original(key,parts,paints));
+      }
     },
     hide(hidden:DesignLayer[]=[]) {
+      singles?.hide(hidden);
       for (const batch of batches) {
         batch.hidden=!!batch.layer && hidden.includes(batch.layer);
         batch.near.visible=!batch.hidden && batch.near.count>0;
@@ -205,7 +222,9 @@ export function studioScenery(renderer?:THREE.WebGLRenderer,pace=freely()) {
     },
     place(packet:SceneryPacket) {
       clear();
+      singles?.place(packet,assets);
       for (const batch of packet.batches) {
+        if (singles?.active.has(batch.key)) continue;
         const near=instances(batch.key,batch.matrices.length/16);
         near.instanceMatrix.array.set(batch.matrices);
         const fx=assets.get(batch.key)?.fx;

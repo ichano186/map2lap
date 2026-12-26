@@ -333,3 +333,63 @@ test("the lights of a placed lamp follow its head, and glow only at night",()=>{
   expect(lit()).toHaveLength(0);
   models.dispose();
 });
+
+test("many different shapes with one paint draw together while retaining individual transforms and visibility",()=>{
+  const renderer={domElement:{height:800},extensions:{has:(name:string)=>name==="WEBGL_multi_draw"}} as unknown as THREE.WebGLRenderer;
+  const scene=studioScenery(renderer);
+  const items=Array.from({length:48},(_,i)=>({key:"Stone "+i,x:i*.1,h:0,z:-25,yaw:0,scale:1}));
+  const bank=Object.fromEntries(items.map(({key},i)=>{
+    const part=triangle();
+    part.position[0]=i/10;
+    return [key,{parts:[part],size:[8,8,6] as [number,number,number],bottom:-2}];
+  }));
+  scene.load(bank);
+  const packet=packScenery(items,bank);
+  packet.batches[3].layer="rocks";
+  scene.place(packet);
+  expect(scene.group.children).toHaveLength(1);
+  const mesh=scene.group.children[0] as THREE.BatchedMesh;
+  expect(mesh.isBatchedMesh).toBe(true);
+  expect(mesh.instanceCount).toBe(items.length);
+  const position=(id:number)=>mesh.getMatrixAt(id,new THREE.Matrix4()).elements.slice(12,15);
+  expect(position(1)).toEqual([Math.fround(.1),0,-25]);
+  scene.hide(["rocks"]);
+  expect(mesh.getVisibleAt(3)).toBe(false);
+  expect(mesh.getVisibleAt(4)).toBe(true);
+  scene.hide();
+  expect(mesh.getVisibleAt(3)).toBe(true);
+  scene.bare(cell=>cell.x>2);
+  scene.follow(new THREE.PerspectiveCamera(42,1,.1,1000));
+  expect(mesh.getVisibleAt(2)).toBe(true);
+  expect(mesh.getVisibleAt(28)).toBe(false);
+  scene.bare();
+  items[2]={...items[2],x:1000};
+  scene.place(packScenery(items.slice(0,47),bank));
+  scene.follow(new THREE.PerspectiveCamera(42,1,.1,1000));
+  expect(scene.group.children[0]).toBe(mesh);
+  expect(position(2)).toEqual([1000,0,-25]);
+  expect(mesh.getVisibleAt(2)).toBe(false);
+  expect(mesh.getVisibleAt(28)).toBe(true);
+  expect(mesh.getVisibleAt(47)).toBe(false);
+  const copied=packScenery([...items,{...items[0],x:5}],bank);
+  scene.place(copied);
+  expect(mesh.getVisibleAt(0)).toBe(false);
+  expect(mesh.getVisibleAt(47)).toBe(true);
+  const copies=scene.group.children.find(m=>m instanceof THREE.InstancedMesh) as THREE.InstancedMesh;
+  expect(copies.count).toBe(2);
+  let disposed=0;
+  mesh.geometry.addEventListener("dispose",()=>disposed++);
+  scene.dispose();
+  expect(disposed).toBe(1);
+});
+
+test("without multi-draw support the ordinary instanced renderer still draws every model",()=>{
+  const renderer={domElement:{height:800},extensions:{has:()=>false}} as unknown as THREE.WebGLRenderer;
+  const scene=studioScenery(renderer);
+  const items=Array.from({length:32},(_,i)=>({key:"Wall "+i,x:i,h:0,z:-25,yaw:0,scale:1}));
+  const bank=Object.fromEntries(items.map(({key})=>[key,{parts:[triangle()],size:[8,8,6] as [number,number,number],bottom:-2}]));
+  scene.load(bank);
+  scene.place(packScenery(items,bank));
+  expect(scene.group.children).toHaveLength(32);
+  scene.dispose();
+});
