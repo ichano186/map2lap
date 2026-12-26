@@ -3,7 +3,22 @@ import {blank} from "../layout";
 import {decode,edit,encode,history} from "../project";
 import {BUILT_TERRAIN,DEFAULT_TERRAIN,setGeneration,terrainFor} from "../landscape";
 import {DEFAULT_DESIGN} from "../fastDesign";
-import {encodeTile, readTile, atMetre, type HeightTile} from "./map";
+import {encodeTile, readTile, atMetre, measuredWidth, type HeightTile} from "./map";
+
+test("the full width follows used grid corners and loose triangles relative to the road edge",()=>{
+  const tile=hillside(),edge=[{x:0,z:0,h:0},{x:0,z:5,h:0}];
+  // The missing far half-cell must not add its unused outer corner.
+  tile.faces.fill(0); tile.faces[1]=1;
+  expect(measuredWidth({tiles:[encodeTile(tile)]},edge)).toBe(7);
+  tile.edges=Float32Array.of(0,0,2405,2,0,2395,-2,0,2395,0,0,4800);
+  tile.triangles=Uint32Array.of(0,1,2);
+  const heightMap={tiles:[encodeTile(tile)]};
+  expect(measuredWidth(heightMap,edge)).toBe(2400);
+  expect(measuredWidth(heightMap,[...edge,{x:0,z:15,h:0}])).toBe(2390);
+  const terrain={...BUILT_TERRAIN,width:2300,widthEdited:true as const};
+  expect(decode(encode({...blank(),heightMap,terrain})).terrain).toEqual(terrain);
+  expect(()=>decode(encode({...blank(),heightMap,terrain:{...terrain,width:5000}}))).toThrow();
+});
 
 function hillside():HeightTile {
   return {x:-2,z:10,step:2,across:2,down:1,

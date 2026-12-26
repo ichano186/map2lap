@@ -2,7 +2,7 @@ import {validGround, withIds} from "./ground/strokes";
 import {fromStrokes} from "./sculpt/convert";
 import {packRelief, unpackRelief, validRelief} from "./sculpt/relief";
 import {validResources} from "./files/resources";
-import {validHeightMap} from "./measured/map";
+import {validHeightMap,widthLimit} from "./measured/map";
 import type {SculptStroke} from "./sculpt/sculpt";
 import {MAX_ROWS, storedRows, validBand} from "./band";
 import {distance, project, type ArcFit, type Curve, type Vec} from "./curves";
@@ -115,9 +115,11 @@ export function validate(value: unknown): Layout {
   if (!validMetadata(plan)) throw invalid;
   if (plan.maxGrade !== undefined && !valid(plan.maxGrade, ...GRADE)) throw invalid;
   const land = plan.terrain;
+  const limits=land && plan.heightMap && land.width>TERRAIN_LIMITS.width[1]
+    ? {...TERRAIN_LIMITS,width:[TERRAIN_LIMITS.width[0],widthLimit(plan.heightMap,plan.nodes[0])] as const} : TERRAIN_LIMITS;
   if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) ||
       land.widthEdited!==undefined && land.widthEdited!==true || land.cover!==undefined && !validCover(land.cover) ||
-      land.cliff!==undefined && !validCliff(land.cliff) || !validLand(land,TERRAIN_LIMITS))) throw invalid;
+      land.cliff!==undefined && !validCliff(land.cliff) || !validLand(land,limits))) throw invalid;
   if (plan.paving !== undefined && !validLook(plan.paving)) throw invalid;
   const opened = plan.land;
   if (opened !== undefined && !(opened && /^[A-Za-z0-9_-]{1,200}$/.test(opened.track) && /^\d+\/[0-9a-f]{1,8}$/.test(opened.road))) throw invalid;

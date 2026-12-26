@@ -38,10 +38,21 @@ test("the Blueprint height map reaches WebGL and a width edit clips it until Und
   const body=page.locator("body");
   await expect(body).toHaveAttribute("data-samples","both");
   const width=page.getByLabel("Terrain width",{exact:true});
-  await width.fill("50");
+  // The far shore ends at Z=181, measured from the five metre half-width.
+  await expect(width).toHaveValue("176");
+  await expect(page.getByLabel("Adjust terrain width")).toHaveValue("176");
+  await expect(width).toHaveAttribute("max","176");
+  await width.fill("120");
   await width.press("Enter");
   await expect(body).toHaveAttribute("data-samples","near");
   await button(page,"Undo").click();
+  await expect(body).toHaveAttribute("data-samples","both");
+  await expect(width).toHaveValue("176");
+  await width.fill("45");
+  await width.press("Enter");
+  await expect(body).toHaveAttribute("data-samples","near");
+  await width.fill("176");
+  await width.press("Enter");
   await expect(body).toHaveAttribute("data-samples","both");
 });
 

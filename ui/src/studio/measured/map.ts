@@ -1,4 +1,6 @@
 import {pack,unpack} from "./packet";
+import {directions,support} from "../footprint";
+import type {GroundPoint} from "../terrainField";
 
 /** Surveyed ground in the blueprint. Each tile stands on its own and survives a round trip
  * without rounding the heights to the centimetres used for hand shaping. */
@@ -76,21 +78,64 @@ export function readTile(text:string):HeightTile {
   return tile;
 }
 
-const checked=new WeakSet<HeightMap>();
+/** The most distant vertex on each side of the footprint. In a row of grid cells each
+ * triangle touches both rows of points, so only the first and last occupied cells can extend it. */
+function extend(reach:Float64Array,{across,down,x,z,step,faces,edges,triangles}:HeightTile) {
+  const point=(u:number,v:number)=>{
+    for (let i=0;i<reach.length;i++) reach[i]=Math.max(reach[i],directions[i].x*u+directions[i].z*v);
+  };
+  for (let row=0;row<down;row++) {
+    let left=0,right=across-1;
+    while (left<=right && !faces[row*across+left]) left++;
+    if (left>right) continue;
+    while (!faces[row*across+right]) right--;
+    const a=faces[row*across+left],b=faces[row*across+right],near=z+row*step;
+    point(x+(left+(a&13 ? 0 : 1))*step,near);
+    point(x+(left+(a&11 ? 0 : 1))*step,near+step);
+    point(x+(right+(b&7 ? 1 : 0))*step,near);
+    point(x+(right+(b&14 ? 1 : 0))*step,near+step);
+  }
+  const used=new Uint8Array(edges.length/3);
+  for (const i of triangles) if (!used[i]) { used[i]=1; point(edges[3*i],edges[3*i+2]); }
+}
+
+const checked=new WeakMap<HeightMap,Float64Array>();
 /** A blueprint may be externally edited. Check each immutable survey once, before replacing the open project. */
 export function validHeightMap(map:HeightMap) {
   if (!map || !Array.isArray(map.tiles) || !map.tiles.length) return false;
   if (checked.has(map)) return true;
+  const reach=new Float64Array(directions.length).fill(-Infinity);
   try {
     let size=0;
     for (const tile of map.tiles) {
-      size+=readTile(tile).values.buffer.byteLength;
+      const data=readTile(tile);
+      size+=data.values.buffer.byteLength;
       // The decoded survey must also fit alongside the preview in one worker.
       if (size>512*1024*1024) return false;
+      extend(reach,data);
     }
   } catch { return false; }
-  checked.add(map);
+  checked.set(map,reach);
   return true;
+}
+
+/** Greatest outward extent of the full terrain relative to the current road, in whole metres. Pure. */
+export function measuredWidth(map:HeightMap,points:GroundPoint[]) {
+  if (!points.length || !validHeightMap(map)) return 0;
+  const reach=checked.get(map)!;
+  return Math.round(Math.max(0,...support(points).map((edge,i)=>reach[i]-edge)));
+}
+
+/** Allow stored widths up to the span of the survey, including if the road moves off its edge. Pure. */
+export function widthLimit(map:HeightMap,anchor?:{x:number;y:number}) {
+  if (!validHeightMap(map)) return 0;
+  const reach=checked.get(map)!,half=reach.length/2;
+  let span=0;
+  for (let i=0;i<reach.length;i++) {
+    const {x,z}=directions[i];
+    span=Math.max(span,reach[i]+reach[(i+half)%reach.length],reach[i]-(anchor ? x*anchor.x+z*anchor.y : 0));
+  }
+  return Math.ceil(span);
 }
 
 /** Elevation on the actual facet at x,z, including a cut that passes between two metres.

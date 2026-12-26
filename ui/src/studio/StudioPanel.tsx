@@ -1,4 +1,4 @@
-import {type ReactNode} from "react";
+import {type ReactNode,useMemo} from "react";
 import {Seg} from "../components/Seg";
 import {add, applyCurve, blank, closable, next as nextPoint, reverse, setClosed, type Layout} from "./layout";
 import {setLevel} from "./profile";
@@ -13,7 +13,9 @@ import {DesignPicker} from "./DesignPicker";
 import type {FastDesign} from "./fastDesign";
 import {LaneFields} from "./LaneFields";
 import {SceneryControls} from "./SceneryControls";
-import {chooseWorld,generatedTerrain,LANDSCAPES,setGeneration,TERRAIN_LIMITS,worldLimits,type TerrainSettings} from "./landscape";
+import {BUILT_TERRAIN,chooseWorld,generatedTerrain,LANDSCAPES,measuredTerrain,setGeneration,TERRAIN_LIMITS,worldLimits,type TerrainSettings} from "./landscape";
+import {measuredWidth} from "./measured/map";
+import {roadBoundary} from "./terrainField";
 import {stands,worlds} from "../designCatalog";
 import {FINISH_ROAD} from "./objects/ObjectControls";
 import {BrushControls} from "./brush/BrushControls";
@@ -133,8 +135,10 @@ export function LookControls({model}:{model:Studio}) {
 
 /** The land as a whole, first in the right panel of Design. action: the button of the panel, which has no title of its own. */
 export function TerrainControls({model,action}:{model:Studio; action:ReactNode}) {
-  const {plan,terrain,change}=model;
+  const {plan,terrain,change,surface}=model;
   const generated="enabled" in terrain;
+  const map=measuredTerrain(plan);
+  const full=useMemo(()=>map && measuredWidth(map,roadBoundary(surface,surface.pits?.yard).points) || undefined,[map,surface]);
   const deck=terrain.form==="space", flat=terrain.form==="flat";
   const limits=generated ? worldLimits(terrain.form) : TERRAIN_LIMITS;
   const labels=generated ? LANDSCAPES[terrain.form] : undefined;
@@ -143,18 +147,28 @@ export function TerrainControls({model,action}:{model:Studio; action:ReactNode})
   const update=(patch:Partial<Omit<TerrainSettings,"form"|"widthEdited">>,preview=false)=>{
     if (generated) change({...plan,fastDesign:{...plan.fastDesign!,generated:{...terrain,...patch}}},preview);
     else {
-      const resized=patch.width!==undefined && patch.width!==terrain.width;
-      change({...plan,terrain:{...terrain,...patch,...resized && {widthEdited:true}}},preview);
+      const next={...terrain,...patch};
+      if (patch.width!==undefined) {
+        if (patch.width===full) {
+          // At the last stop keep even a fractional outer triangle, also after moving the road.
+          delete next.widthEdited;
+          next.width=BUILT_TERRAIN.width;
+        } else next.widthEdited=true;
+      }
+      change({...plan,terrain:next},preview);
     }
   };
   const dimension=(key:"width"|"relief"|"scale"|"blend",label:string)=>{
-    const [min,max]=limits[key];
+    const [low,high]=limits[key];
+    const extent=key==="width" ? full : undefined;
+    const max=extent ?? high,min=Math.min(low,max);
+    const value=extent && !generated && !terrain.widthEdited ? extent : Math.min(max,terrain[key]);
     const set=(value:number,live=false)=>update({[key]:value},live);
     return <div className={styles.stack}>
       <div className={styles.row}>{label}
-        <NumberBox label={label} value={terrain[key]} min={min} max={max} step={1} suffix="m" set={set}/>
+        <NumberBox label={label} value={value} min={min} max={max} step={1} suffix="m" set={set}/>
       </div>
-      <Slider label={"Adjust "+label.toLowerCase()} min={min} max={max} value={terrain[key]} set={set}/>
+      <Slider label={"Adjust "+label.toLowerCase()} min={min} max={max} value={value} set={set}/>
     </div>;
   };
   return <>
@@ -168,6 +182,7 @@ export function TerrainControls({model,action}:{model:Studio; action:ReactNode})
       {dimension("width",deck ? "Deck shoulder" : "Terrain width")}
       {deck && dimension("blend","Deck depth")}
       <p className={styles.note}>{deck ? "The shoulder extends past each road edge. Depth sets the thickness of the deck."
+        : full ? "Width is measured from the road edges. The maximum keeps all available terrain."
         : "Width extends past the road on both sides."}</p>
       {!deck && <>
         <BaseGround value={plan.terrain?.cover} choose={(cover,preview)=>update({cover},preview)} own={own}/>
