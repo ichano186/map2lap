@@ -26,9 +26,27 @@ export function frame(rows:Row[],line:BandLine) {
   return {original,current};
 }
 
-interface Sample {at:number; h:number}
+interface Sample {at:number; h:number; index:number}
 interface Sides {left:Sample[];right:Sample[];start:Sample[];end:Sample[]}
 const known=new WeakMap<RoadPiece,{data:RoadFacets;out:Sides}>();
+
+// Fraction of a guide interval. Even on a 100 m straight this merges at most one micrometre.
+const JOIN=1e-8;
+
+/** At a vertical step both banks have the same station. The preceding face ends
+ * at one point and the next one starts at the other, in either storage order. Pure. */
+function order({vertices:v,indices:t}:RoadFacets,along:number) {
+  const sign=new Int8Array(v.length/3);
+  for (let i=0;i<t.length;i+=3) for (let k=0;k<3;k++) {
+    const a=t[i+k],b=t[i+(k+1)%3];
+    if (v[3*a+1-along]!==v[3*b+1-along]) continue;
+    const d=v[3*b+along]-v[3*a+along];
+    if (Math.abs(d)>JOIN) {
+      sign[a]+=Math.sign(d); sign[b]-=Math.sign(d);
+    }
+  }
+  return sign;
+}
 
 /** Only vertices on a real road boundary are needed by the land. Pure. */
 function sides(part:RoadPiece,data:RoadFacets) {
@@ -37,10 +55,15 @@ function sides(part:RoadPiece,data:RoadFacets) {
   const out:Sides={left:[],right:[],start:[],end:[]},v=data.vertices;
   for (let i=0;i<v.length;i+=3) {
     const q=v[i],across=v[i+1],h=v[i+2];
-    if (!across || across===1) out[across ? "right" : "left"].push({at:q+part.from,h});
-    else if (!q || q===part.to-part.from) out[q ? "end" : "start"].push({at:across,h});
+    if (!across || across===1) out[across ? "right" : "left"].push({at:q+part.from,h,index:i/3});
+    else if (!q || q===part.to-part.from) out[q ? "end" : "start"].push({at:across,h,index:i/3});
   }
-  for (const edge of [out.left,out.right,out.start,out.end]) edge.sort((a,b)=>a.at-b.at);
+  const directions:Int8Array[]=[];
+  for (const [k,edge] of [out.left,out.right,out.start,out.end].entries()) edge.sort((a,b)=>{
+    if (Math.abs(a.at-b.at)>JOIN || a.h===b.h) return a.at-b.at;
+    const sign=directions[k>>1] ??= order(data,k>>1);
+    return sign[a.index]-sign[b.index];
+  });
   known.set(part,{data,out});
   return out;
 }
@@ -59,11 +82,21 @@ export function measuredRim(rows:Row[],line:BandLine,plan:TrackShape,section:num
       for (let i=first;i<=last;i++) {
         const row=rows[i],q=original(i);
         const rim=row.rim ??= {left:row.h+row.rise,right:row.h-row.rise};
-        while (j<samples.length && samples[j].at<q-1e-8) {
+        while (j<samples.length && samples[j].at<q-JOIN) {
           const sample=samples[j++];
-          if (i===first || sample.at<=original(i-1)+1e-8) continue;
+          if (i===first || sample.at<=original(i-1)+JOIN) continue;
           const cuts=rim[side==="left" ? "leftCuts" : "rightCuts"] ??= [];
           cuts.push(roadPoint(rows,current(sample.at),v,sample.h));
+        }
+        if (j<samples.length && samples[j].at<=q+JOIN) {
+          const incoming=samples[j];
+          while (j+1<samples.length && samples[j+1].at<=q+JOIN) j++;
+          if (i>first && incoming.h!==samples[j].h) {
+            const cuts=rim[side==="left" ? "leftCuts" : "rightCuts"] ??= [];
+            cuts.push(roadPoint(rows,i,v,incoming.h));
+          }
+          rim[side]=row.h+(v ? -row.rise : row.rise)+samples[j].h;
+          continue;
         }
         const a=samples[Math.max(0,j-1)],b=samples[Math.min(j,samples.length-1)];
         // A straight facet edge can span several unevenly spaced guide rows.

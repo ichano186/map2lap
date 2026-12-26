@@ -53,6 +53,22 @@ test("terrain meets the actual edge chord at uneven guide intervals, including b
   expect(lifted[1].rim!.left).toBeCloseTo(130,9);
 });
 
+test("the incoming and outgoing sides of an upright step follow the faces, regardless of vertex order",()=>{
+  for (const q of [.4,1]) {
+    const data={
+      vertices:Float64Array.of(0,0,0, 0,1,0, q,0,2, q,0,-.5, q,1,0, 2,0,1, 2,1,0),
+      indices:Uint32Array.of(0,1,3, 3,1,4, 3,4,2, 2,4,5, 5,4,6),grip:new Uint8Array(5)
+    };
+    const plan=drawing(),drawn=patch(plan,0,{curve:{...band(plan),surface:[packRoad(0,2,data)]}});
+    const {rows}=built(drawn).guide.parts[0],rim=rows[1].rim!;
+    expect(rim.leftCuts![0].h).toBeCloseTo(120+5*q-.5,8);
+    if (q<1) {
+      expect(rim.leftCuts![1].h).toBeCloseTo(124,8);
+      expect(rim.left).toBeCloseTo(126.625,8);
+    } else expect(rim.left).toBeCloseTo(127,8);
+  }
+});
+
 test("point banking and Section width and banking tilt the measured profile around its centre",()=>{
   const plan=drawing(),tilt=6,slope=Math.tan(tilt*Math.PI/180);
   const point=built(patchPoint(plan,0,{bank:tilt}));
