@@ -27,6 +27,7 @@ function mesh(tiles:HeightTile[],bed:Bed,reserve:number) {
   let coords=new Float64Array(2*capacity),distances=new Float32Array(capacity),edgeHeight=new Float32Array(capacity);
   let triangles=new Uint32Array(3*faces),grip=new Uint8Array(faces);
   const bounds={x0:Infinity,x1:-Infinity,z0:Infinity,z1:-Infinity};
+  const tileEnds=new Uint32Array(tiles.length);
   let n=0,f=0;
   const point=(x:number,z:number,h:number,d:number)=>{
     if (n===distances.length) {
@@ -55,10 +56,10 @@ function mesh(tiles:HeightTile[],bed:Bed,reserve:number) {
     const t=bed.indices;
     for (let i=0;i<t.length;i+=3) triangle(shift(t[i]),shift(t[i+1]),shift(t[i+2]),0);
     const heights=edgeHeight.subarray(0,n);
-    return {bounds,coords:coords.subarray(0,2*n),distances:distances.subarray(0,n),edgeHeight:heights,base:heights,
+    return {bounds,tileEnds,coords:coords.subarray(0,2*n),distances:distances.subarray(0,n),edgeHeight:heights,base:heights,
       triangles:triangles.subarray(0,3*f),grip:grip.subarray(0,bedStart/3),bedStart,rim:new Uint32Array()};
   };
-  return {point,triangle,finish};
+  return {point,triangle,finish,end:(i:number)=>{ tileEnds[i]=3*f; }};
 }
 
 /** Only subdivide where a one-metre sculpt sample can affect the surface. The
@@ -136,7 +137,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
     }
     road(face,g);
   }
-  for (const tile of tiles) {
+  for (const [j,tile] of tiles.entries()) {
     const {position:p,indices:t,grip}=heightTriangles(tile);
     const ix=new Uint32Array(p.length/3),distance=new Float32Array(ix.length).fill(NaN);
     const at=(i:number)=>({x:p[i*3],z:p[i*3+2],h:p[i*3+1]});
@@ -153,6 +154,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
         out.triangle(add(a)-1,add(b)-1,add(c)-1,g);
       } else cut([at(a),at(b),at(c)],g);
     }
+    out.end(j);
   }
   return out.finish();
 }

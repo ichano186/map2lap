@@ -5,6 +5,8 @@ export interface ShapedLand {
   positions:Float32Array; distances:Float32Array; triangles:Uint32Array; rim:Uint32Array;
   /** Tyre surface of every face before the preview bed. */
   grip?:Uint8Array;
+  /** End index of each contiguous source tile, after cutting the current road out of it. */
+  tileEnds?:Uint32Array;
   /** Index offsets separating the ordinary top, steep faces and preview-only road bed. */
   cliffStart:number; bedStart:number;
 }

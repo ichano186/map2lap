@@ -363,7 +363,7 @@ export function paintedRunoffs<T extends Mesh & {paintable?: boolean}>(meshes: r
     const [metres, along] = sizeOf(part), scan: SurfaceTile = {texture: material.texture!, metres, along, normal: material.normalMap};
     const lay = (piece: Piece, texture: string, mask: string, tiles: SurfaceTile[]): Part =>
       ({...piecePart(part, piece, grid), material: {name: material.name+"_painted", texture, emissive: material.emissive, layers: {width: piece.width, height: piece.height, mask, tiles}}});
-    const rest = split.rest.length ? [lay({indices: split.rest, left: 0, top: 0, cols: 0, rows: 0, width: metres, height: along, slots: [0], dropped: false}, "paint_white", "paint_whole", [scan])] : [];
+    const rest = split.rest.length ? [lay({indices: split.rest, grip: split.restGrip, left: 0, top: 0, cols: 0, rows: 0, width: metres, height: along, slots: [0], dropped: false}, "paint_white", "paint_whole", [scan])] : [];
     return [...rest, ...split.pieces.map(piece => {
       const i = pieces.push(piece)-1;
       return lay(piece, "paint_rim_"+i, "paint_rim_mask_"+i, piece.slots.map(slot => slot ? paintOf(palette[slot-1], paints) : scan));

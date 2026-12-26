@@ -11,6 +11,8 @@ import {physicalGround} from "../export/grip";
 import {encodeTile,readTile} from "./map";
 import {heightTriangles} from "./triangles";
 import {decode,encode} from "../project";
+import {attachPictures,groundImage,packPictures} from "../ground/pictures";
+import type {Kit} from "../model";
 
 function patch(z:number,step=2) {
   const across=4,down=4,values=Float32Array.from({length:25},(_,i)=>10.000037+i/10);
@@ -35,6 +37,25 @@ function tuples(p:Float32Array,t:Uint32Array,grip?:Uint8Array) {
   return out.sort();
 }
 const top=(land:ReturnType<typeof build>)=>tuples(land.positions,land.triangles.subarray(0,land.bedStart),land.grip);
+test("the cut preserves tile runs, pictures and each wheel surface through a brush edit and export",async()=>{
+  const tiles=[patch(9),patch(30,1)];
+  const initial=drawing(0,tiles),ground="e".repeat(64),kit:Kit={models:{},sheets:{}};
+  const sheet=new Blob(["image"]),pictures=packPictures({tiles:tiles.map((_,material)=>({material,uv:[.01,.01,0,0]})),
+    sheets:{[groundImage(0)]:sheet,[groundImage(1)]:sheet},patches:{},details:[]});
+  await attachPictures(kit,ground,async()=>pictures);
+  for (const sculpt of [undefined,{tiles:{"0,0":freshTile()}}]) {
+    const plan={...initial,sculpt,looks:{gate:"none" as const},resources:{ground}};
+    const land=build(plan);
+    expect(land.tileEnds?.length).toBe(2);
+    expect(land.tileEnds?.[1]).toBe(land.bedStart);
+    for (const kind of ["ac","glb"] as const) {
+      const mesh=trackScene(plan,kit,8,kind).meshes[1];
+      expect(mesh.parts.map(p=>p.material.texture)).toEqual([groundImage(0),groundImage(1)]);
+      expect(mesh.parts.flatMap(p=>tuples(p.position,p.indices,p.grip)).sort()).toEqual(top(land));
+      for (const p of mesh.parts) expect(p.uv[1]).toBeCloseTo(p.position[2]/100);
+    }
+  }
+});
 test("the ordinary land uses every original triangle, diagonal and height away from the road",()=>{
   const tiles=[patch(9),patch(30,1)];
   const expected=tiles.flatMap(s=>{const f=heightTriangles(readTile(s));return tuples(f.position,f.indices,f.grip);});

@@ -1,5 +1,7 @@
 import {getResource,packResource,unpackResource} from "../files/resources";
 import type {Kit,Paint,Part} from "../model";
+import {patchPicture} from "../pictures";
+import type {TerrainOptions} from "../landscape";
 
 /** One world-space projection per surveyed tile. UV = (x,z) * scale + offset. */
 export interface GroundImage {
@@ -39,14 +41,12 @@ const damaged=()=>new Error("This Blueprint has damaged ground pictures.");
 /** Copy whole compressed blocks at their native mip level without recompressing neighbouring colours. */
 async function patched(image:Blob,changes:Blob) {
   if (!image || changes.size%12) throw damaged();
-  const source=new Uint8Array(await image.arrayBuffer()),out=source.slice();
   const strips=new Uint32Array(await changes.arrayBuffer());
   for (let k=0;k<strips.length;k+=3) {
     const to=strips[k],from=strips[k+1],n=strips[k+2];
-    if (to+n>source.length || from+n>source.length || !n || n>16) throw damaged();
-    out.set(source.subarray(from,from+n),to);
+    if (to+n>image.size || from+n>image.size || !n || n>16) throw damaged();
   }
-  return new Blob([out],{type:image.type});
+  return patchPicture(image,strips);
 }
 
 async function decode(blob:Blob) {
@@ -106,4 +106,42 @@ export function pictureSet(kit:Kit,id?:string) {
   const set=attached.get(kit);
   if (set?.id!==id) throw new Error("Open the Blueprint ZIP to restore its ground pictures.");
   return set.pictures;
+}
+
+/** The picture is the initial ground cover. Choosing a cover or a Fast Design supplies a new one. Pure. */
+export function coverPhotos(kit:Kit,id:string|undefined,settings:TerrainOptions,designed:boolean) {
+  if (designed || "enabled" in settings || settings.cover) return;
+  return pictureSet(kit,id);
+}
+
+/** Project each photo on exactly its own triangles. Compact indices once per image since a
+ * far-away vertex or an identical grip on the next tile cannot select the source material. Pure. */
+export function photoParts(top:Part,ends:Uint32Array,tiles:(Photo|null)[]):Part[] {
+  if (tiles.length!==ends.length || ends.at(-1)!==top.indices.length) throw damaged();
+  const parts:Part[]=[],local=new Uint32Array(top.position.length/3);
+  for (let j=0,start=0;j<ends.length;start=ends[j++]) {
+    const end=ends[j],photo=tiles[j];
+    if (end===start) continue;
+    const faces=top.indices.subarray(start,end),grip=top.grip?.subarray(start/3,end/3);
+    if (!photo) { parts.push({...top,indices:faces,grip}); continue; }
+    const indices=new Uint32Array(faces.length),used:number[]=[];
+    for (let k=0;k<faces.length;k++) {
+      const source=faces[k];
+      indices[k]=(local[source] ||= used.push(source))-1;
+    }
+    const position=new Float32Array(used.length*3),normal=new Float32Array(used.length*3),uv=new Float32Array(used.length*2);
+    const [u,v,x,z]=photo.uv;
+    for (let i=0;i<used.length;i++) {
+      const source=used[i];
+      local[source]=0;
+      for (let n=0;n<3;n++) {
+        position[3*i+n]=top.position[3*source+n];
+        normal[3*i+n]=top.normal[3*source+n];
+      }
+      uv[2*i]=position[3*i]*u+x;
+      uv[2*i+1]=position[3*i+2]*v+z;
+    }
+    parts.push({position,normal,uv,indices,grip,material:{name:"Terrain "+j,texture:photo.texture,light:photo.light}});
+  }
+  return parts;
 }

@@ -342,7 +342,7 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
   const data=measured ? measuredGround(measured,{coords,edgeHeight,distances,indices,bed},edges,nearest,sculpt,
     widthEdited ? footprint(points,width) : undefined) : {
     bounds,coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,bedStart,
-    distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim),grip:undefined};
+    distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim),grip:undefined,tileEnds:undefined};
   const banks=level && data.distances.map((d,i)=>d>0 ? Math.max(0,Math.min(d,level(data.coords[2*i],data.coords[2*i+1]).d)) : d);
   return {width,sculpt,world:design?.world,course,facilities,nearest:apart(treeless),paint:paint && {at:paint,areas:surface.paint!},banks,outside:nearest,road:groundField,deck,tube,lean,lanes,placed,pit,bridge,tunnel,clear,off,outline,open,contact,points:driving.points,guide,sockets,verges,outerStart,forest,streets,bay,coast,
     grid,...data,measured:!!measured};
@@ -480,7 +480,7 @@ export function shapeTerrain(sites:TerrainSites,settings:TerrainOptions,skin?:Te
       positions[3*i+1]=h;
     }
   }
-  const top={positions,triangles,distances,rim,bedStart,cliffStart:bedStart,grip:sites.grip};
+  const top={positions,triangles,distances,rim,bedStart,cliffStart:bedStart,grip:sites.grip,tileEnds:sites.tileEnds};
   // Without a design one rock meets one ground.
   const faces=triangles.subarray(0,bedStart),bare=skin?.base ? steepness(normals(positions,faces),faces,distances.length) : undefined;
   const land=skin?.cliff ? carveCliffs(top,settings.seed,bare) : top;

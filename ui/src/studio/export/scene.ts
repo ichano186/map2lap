@@ -23,6 +23,7 @@ import {railModel, worldModels} from "../sceneryCatalog";
 import {pitSurface, shapeTerrain, terrainSites} from "../terrain";
 import {groundParts} from "./terrain";
 import {paintedLand,paintedRunoffs,reached} from "../ground/pieces";
+import {coverPhotos,photoParts} from "../ground/pictures";
 import {landSkin} from "../terrainPalette";
 import {mostLanes} from "../lanes";
 import {lineStrips,roadTile} from "../roadLook";
@@ -135,17 +136,19 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
   const design=plan.fastDesign;
   const tile=roadTile(kit,design,plan.paving,mostLanes(plan));
   const deck=roadMesh(surface,Infinity,tile?.metres,undefined,tile?.across,tile?.span);
-  const skin=landSkin(kit.ground,design,settings);
+  const photos=coverPhotos(kit,plan.resources?.ground,settings,!!design);
+  const skin=photos ? undefined : landSkin(kit.ground,design,settings);
   const sites=terrainSites(surface,settings.width,design,plan.sculpt,measuredTerrain(plan),
     !("enabled" in settings) && !!settings.widthEdited);
   const land=shapeTerrain(sites,settings,skin);
   const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand,resources:plan.resources},kit,memoryGb,format);
   const [top,...cliffs]=groundParts(land,sites.bounds,skin,format==="ac",plan.ground);
   // Blender has no shader that mixes textures by a picture, so the paint only goes to AC.
-  const painted=format==="ac" ? paintedLand(top,plan.ground,sites.bounds,kit.paints ?? {},top.material.layers?.tiles) : undefined;
+  const pictures=photos && land.tileEnds ? photoParts(top,land.tileEnds,photos.tiles) : undefined;
+  const painted=format==="ac" && !pictures ? paintedLand(top,plan.ground,sites.bounds,kit.paints ?? {},top.material.layers?.tiles) : undefined;
   const meshes:Mesh[]=[
     {name:"Road",parts:streetParts(deck,tile,sites.streets)},
-    {name:"Terrain",parts:[...painted?.parts ?? [top],...cliffs],
+    {name:"Terrain",parts:[...pictures ?? painted?.parts ?? [top],...cliffs],
       surface:settings.form==="desert" ? "gravel" : "grass"},
   ];
   // The generated picture of the road, without scans, has its lines in it.
@@ -170,8 +173,11 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
       if (material.texture) part.material={...material,source:material.texture,texture:material.name};
     }
   }
-  const rims=format==="ac" ? paintedRunoffs(visible,plan.ground,sites.bounds,kit.paints ?? {}) : undefined;
-  meshes.push(...rims?.meshes ?? visible,...fitted(sites.facilities,kit.shells),...models);
+  const paintable=pictures ? [{...meshes[1],paintable:true},...visible] : visible;
+  const rims=format==="ac" ? paintedRunoffs(paintable,plan.ground,sites.bounds,kit.paints ?? {}) : undefined;
+  if (pictures && rims) meshes[1]=rims.meshes[0];
+  if (photos?.details.length) meshes.push({name:"Pavement detail",parts:photos.details,collision:false});
+  meshes.push(...rims?.meshes.slice(pictures ? 1 : 0) ?? visible,...fitted(sites.facilities,kit.shells),...models);
   return {meshes,painted,rims,plan,deck,surface,course,tile:tile?.metres ?? 16,closed:isLap(plan),distances:land.distances,...rest,
     bounds:sites.bounds,shadows:shadowField(items,sites.bounds)};
 }

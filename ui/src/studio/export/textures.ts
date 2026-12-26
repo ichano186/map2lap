@@ -1,4 +1,4 @@
-import {DDS} from "../pictures";
+import {DDS,pictureBytes} from "../pictures";
 import type {pictureFiles} from "../../editor/scene/pictureFile";
 import {board} from "../designSigns";
 import {channels,dyed,landColours,panorama,PLANET_DETAIL} from "../terrainPalette";
@@ -196,10 +196,10 @@ export async function finishes(parts:readonly Pick<Part,"material"|"tint">[],kit
   async function picture(encoded:Blob,invertGreen=false,detail=false,dye?:Dye) {
     if (encoded.type==="image/png" && !invertGreen && !detail && !dye) return new Uint8Array(await encoded.arrayBuffer());
     if (encoded.type!==DDS) return sheet(encoded,invertGreen,detail,dye);
-    if (ac && !detail && !dye) return new Uint8Array(await encoded.arrayBuffer());
+    if (ac && !detail && !dye) return new Uint8Array(await pictureBytes(encoded));
     // Blender needs PNG. Keep one converter for the batch, including files with many small materials.
     drawer ??= (await import("../../editor/scene/pictureFile")).pictureFiles();
-    const png=await drawer.convert(await encoded.arrayBuffer(),{alpha:true,normal:invertGreen});
+    const png=await drawer.convert(await pictureBytes(encoded),{alpha:true,normal:invertGreen});
     if (!detail && !dye) return png;
     return sheet(new Blob([png],{type:"image/png"}),false,detail,dye);
   }
