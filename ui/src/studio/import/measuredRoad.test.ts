@@ -145,7 +145,7 @@ test("a blueprint keeps exact centre heights and banking after the measurements 
   const meshes=[strip(0,50,hill),strip(50,100,hill)];
   const plan=decode(encode(measuredRoad({...base,meshes})));
   meshes[0].vertices.fill(0);
-  expect(plan.land).toBeUndefined();
+  expect(plan).not.toHaveProperty("land");
   expect(plan.levels).toEqual([]);
   expect(plan.nodes[0].curve.kind).toBe("band");
   expect(plan.width).toBe(8);

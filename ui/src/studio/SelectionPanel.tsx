@@ -6,7 +6,7 @@ import {CLEAR} from "./road";
 import {cornerInfo, CORNER_RADIUS, makeCorner} from "./corners";
 import {fitArc, twoRadii} from "./arcs";
 import {curveAt, distance, manual, PHI} from "./curves";
-import {applyCurve, crossSection,sectionAtPoint, movePoint, next, patchPoint, patchSection, setRoadWidth, LANES, WIDTH, type Layout} from "./layout";
+import {applyCurve, crossSection,sectionAtPoint, movePoint, next, patchPoint, patchSection, LANES, type Layout} from "./layout";
 import {edgeOf, setEdge, SHOULDER_WIDTH, type Edge, type EdgeGroup} from "./edges";
 import {laneAt, laneLimits, setLanes, setLaneWidth, type Place} from "./lanes";
 import {BANK, CORNER} from "./project";
@@ -70,20 +70,13 @@ function Carrier({model,on,lane}: {model:Studio; on:boolean; lane?:{deck?:PitDec
   </Block>;
 }
 
-/** The lanes and their width, of the selected point or section and else of the whole track. An opened road keeps its painted lanes, so it shows its
- * whole width. */
+/** The lanes and their width, of the selected point or section and else of the whole track. */
 function Road({model,on,free}: {model:Studio; on:boolean; free:boolean}) {
   const {plan,section:i,selectedNode:point,change} = model, p = plan.nodes[point];
-  const {width,bank} = !on ? {width:plan.width,bank:0} : p ? sectionAtPoint(plan,point) : crossSection(plan,i,.5);
+  const {bank} = !on ? {bank:0} : p ? sectionAtPoint(plan,point) : crossSection(plan,i,.5);
   const entered = (key:"width"|"lanes") => on && (p ? p[key]!==undefined : key==="width" && plan.nodes[i].span?.width!==undefined || [i,next(plan,i)].some(k=>plan.nodes[k][key]!==undefined));
   const patch = (value:{width?:number; bank?:number}) => change(p ? patchPoint(plan,point,value) : patchSection(plan,i,value));
   const place:Place|undefined = !on ? undefined : p ? {point} : {section:i}, here = free || on, hint = here && !on ? "Of the whole track. Select a section or a point to change only that" : undefined;
-  if (plan.land) return <Block title="Road" off={!here}>
-    <div className={styles.row} title="An opened track keeps its painted lanes"><span className={styles.name}>Width</span>
-      <Reset title="Use the width of the whole track" disabled={!entered("width")} onClick={()=>patch({width:undefined})}/>
-      <NumberBox label="Width" value={width} min={WIDTH[0]} max={WIDTH[1]} step={.5} suffix="m" set={v=>on ? patch({width:v}) : change(setRoadWidth(plan,v))}/></div>
-    <Bank on={on} bank={bank} set={v=>patch({bank:v})}/>
-  </Block>;
   const {lanes,width:wide} = laneAt(plan,place), [min,max] = laneLimits(lanes);
   return <Block title="Road" off={!here}>
     <div className={styles.row} title={hint ?? "Lanes open and close over the section beside it. Traffic in Assetto Corsa drives on them"}><span className={styles.name}>Lanes</span>

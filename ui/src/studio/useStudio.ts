@@ -12,12 +12,10 @@ import {buildStructure, carry, setDeck, setTube} from "./decks";
 import {problems,type Problem} from "./joints";
 import {problemView,type Repair} from "./drawing";
 import {markProblems} from "./warnings";
-import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type OpenedLand, type Structure} from "./layout";
+import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type Structure} from "./layout";
 import {courseSurface} from "./courseSurface";
-import {installedTrack} from "./import/files";
 import {openInstalled} from "./import/open";
 import {checkBandBuffers} from "./roadBuffers";
-import {ImportedTrack} from "./import/track";
 import {reanchor} from "./brush/strokes";
 import {useBrush} from "./brush/useBrush";
 import {useGround} from "./ground/useGround";
@@ -27,7 +25,7 @@ import {replanned} from "./objects/generated";
 import {useObjects} from "./objects/useObjects";
 import {useStored} from "../hooks/useStored";
 import {heightRange} from "./heightMap";
-import {openedLand, terrainFor} from "./landscape";
+import {terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, validate} from "./project";
 import {openBlueprint} from "./files/blueprint";
@@ -100,8 +98,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const [designHeights,setDesignHeights]=useState(false);
   // Below the view, Design shows the elevation graph or the values of the tool in hand.
   const [graph,setGraph]=useState(false);
-  const [terrainVisible,setTerrainVisible]=useState(!!(draft.plan.terrain || draft.plan.fastDesign || draft.plan.land));
-  const [imported,setImported]=useState<ImportedTrack|null>(null);
+  const [terrainVisible,setTerrainVisible]=useState(!!(draft.plan.terrain || draft.plan.fastDesign));
   const [fit,setFit] = useState<{spot?:Repair}>({});
   const fitView=()=>setFit({});
   // Counts the layouts that took the place of another. Each one gets a view of its own.
@@ -117,9 +114,8 @@ export function useStudio(active: boolean,controls:Controls) {
   const {grid,pit}=plan, {gate,originalGate,pit:garage,stand}=plan.looks ?? {}, pits=pitOf(plan), pen=tool==="points" && penAt && pits && !pits[penAt].on ? penAt : null;
   // Not whether the grandstand is gone: that takes one object out of the finished landscape and must not plan it again.
   const looks = useMemo(() => gate || originalGate || garage || stand ? {gate, originalGate, pit: garage, stand} : undefined, [gate, originalGate, garage, stand]);
-  // An opened track has its own grid and pits on its land.
-  const start = useMemo(() => shape.nodes.length && (!plan.land || grid || pit) ? startShape({...blank(),...shape,grid,pit},road,elevation) : null, [shape, road, elevation, grid, pit, plan.land]);
-  const surface = useMemo(() => courseSurface({...blank(),...shape,grid,pit,looks,land:plan.land}, road, elevation, start), [shape, road, elevation, start, grid, pit, looks, plan.land]);
+  const start = useMemo(() => shape.nodes.length ? startShape({...blank(),...shape,grid,pit},road,elevation) : null, [shape, road, elevation, grid, pit]);
+  const surface = useMemo(() => courseSurface({...blank(),...shape,grid,pit,looks}, road, elevation, start), [shape, road, elevation, start, grid, pit, looks]);
   const issues = useMemo(() => [...problems(shape, road, surface), ...start?.problems ?? []], [shape, road, surface, start]);
   const drawing = useMemo(()=>markProblems(surface,issues),[surface,issues]);
   const visit=(issue:Problem)=>{
@@ -128,8 +124,6 @@ export function useStudio(active: boolean,controls:Controls) {
     setFit({spot:target.spot});
   };
   const strips = useMemo(() => edgeStrips(surface, plan.fastDesign), [surface, plan.fastDesign]);
-  // The finished land under the drawing, and the same as soon as it is read. A generated landscape takes its place.
-  const land=openedLand(plan), linked=land && imported?.owns(plan) ? imported : null;
   // Design and Fast Design share one view of the finished land. Only Design paints on it.
   const workspace=chosen==="design" && !road.length ? "layout" : chosen, design=workspace!=="layout";
   const preview3D=design ? design3D : layoutView==="3d";
@@ -207,35 +201,34 @@ export function useStudio(active: boolean,controls:Controls) {
     full:()=>notice("Brush limit reached","Delete some painted ground first.")});
   const objects = useObjects({plan,saved:timeline.saved,tool,selection,select,setTool,change,notice});
   const ground = useGround({plan,change,full:message=>notice("Brush limit reached",message)});
-  const sculpt = useSculpt({plan,change,possible:!land && terrain.form!=="space",full:()=>notice("Brush limit reached","The shaped land is too large. Shape a smaller part of it.")});
+  const sculpt = useSculpt({plan,change,possible:terrain.form!=="space",full:()=>notice("Brush limit reached","The shaped land is too large. Shape a smaller part of it.")});
   const clearSelection = () => { select(null); setCursor(null); };
-  // A file or My tracks can replace the layout. Restoring its land follows the current track and road independently.
+  // A file or My tracks can replace the layout.
   const pending=useRef<AbortController|null>(null);
-  const [reading,setReading]=useState<"opening"|"land"|null>(null);
+  const [reading,setReading]=useState(false);
   const supersede=()=>{
     pending.current?.abort();
     pending.current=null;
     setOutline(null);
-    setReading(null);
+    setReading(false);
     toasts.remove("studio-import");
   };
-  const begin=(mode:"opening"|"land")=>{
+  const begin=()=>{
     supersede();
     pending.current=new AbortController();
-    setReading(mode);
+    setReading(true);
     return pending.current.signal;
   };
   const finish=(signal:AbortSignal)=>{
-    // On success the installed files keep using this signal, including during later exports.
     if (pending.current?.signal===signal) {
       pending.current=null;
       setOutline(null);
-      setReading(null);
+      setReading(false);
     }
   };
   const travel = (by: "undo" | "redo") => {
     if (by === "undo" && objects.group.takeBack()) return;
-    if (reading==="opening") supersede();
+    if (reading) supersede();
     clearSelection();
     dispatch(by);
   };
@@ -267,7 +260,7 @@ export function useStudio(active: boolean,controls:Controls) {
   /** A new layout, or one that can be had again at any time. */
   const begins = (value:Layout,missingGround=false) => guard(()=>replace(value,{id:null,clean:true},missingGround));
   const open = async (file: File) => {
-    const signal=begin("opening");
+    const signal=begin();
     try {
       let missingGround=false;
       const plan=await openBlueprint(file,signal,()=>{ missingGround=true; });
@@ -278,11 +271,12 @@ export function useStudio(active: boolean,controls:Controls) {
   };
   /** Open what Save keeps in Map2Lap. */
   const readLayout = async ({id,track}:Card) => {
-    const signal=begin("opening");
+    const signal=begin();
     try {
       const saved=decode(await readSaved(id!,signal));
-      const available=await localBlueprint(saved,signal);
-      if (!signal.aborted) replace(available,{id:id!,clean:true,track},available!==saved);
+      let missingGround=false;
+      const available=await localBlueprint(saved,signal,()=>{ missingGround=true; });
+      if (!signal.aborted) replace(available,{id:id!,clean:true,track},missingGround);
     } catch (error) {
       if (!signal.aborted) notice("Could not open blueprint",(error as Error).message);
     } finally { finish(signal); }
@@ -291,7 +285,7 @@ export function useStudio(active: boolean,controls:Controls) {
   /** Opening replaces the drawing once. Only a drawing written by Studio can
    * point back at the installed folder for the next export. */
   const openTrack = (name:string) => guard(()=>void (async()=>{
-    const id="studio-import", signal=begin("opening"), shelf=await readShelf(signal).catch(()=>null);
+    const id="studio-import", signal=begin(), shelf=await readShelf(signal).catch(()=>null);
     if (signal.aborted) return;
     const card=shelf && shelve(shelf).find(c=>c.id && c.inGame && c.track===name);
     if (card) return readLayout(card);
@@ -307,7 +301,6 @@ export function useStudio(active: boolean,controls:Controls) {
         fitView();
       });
       if (signal.aborted) return;
-      setImported(null);
       replace(title ? entitled(layout,title) : layout,{id:null,clean:true,track:installed ? name : null},missingGround);
     } catch (error) {
       if (!signal.aborted) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
@@ -316,36 +309,7 @@ export function useStudio(active: boolean,controls:Controls) {
       finish(signal);
     }
   })());
-  // Only legacy drafts may still refer to a track by name.
-  const bring=async (own:OpenedLand)=>{
-    const signal=begin("land");
-    try {
-      const track=await ImportedTrack.open(await installedTrack(own.track,signal));
-      if (signal.aborted) return;
-      if (track.road!==own.road) throw new Error("The track has been rebuilt since this blueprint was opened. Open it from My tracks to start from the new road.");
-      setImported(track);
-    } catch (error) {
-      if (!signal.aborted) notice("Could not open track",(error as Error).message);
-    } finally { finish(signal); }
-  };
-  const fetchLand=useEffectEvent((track:string,road:string)=>{
-    if (!imported?.owns({land:{track,road}})) void bring({track,road});
-  });
-  const leaveLand=useEffectEvent(()=>{ if (reading==="land") supersede(); });
-  const {track:landTrack,road:landRoad}=land ?? {}, opening=reading==="opening";
-  useEffect(()=>{
-    if (opening || !landTrack || !landRoad) return;
-    fetchLand(landTrack,landRoad);
-    return ()=>leaveLand();
-  },[landTrack,landRoad,opening,layout]);
   useEffect(()=>()=>{ pending.current?.abort(); },[]);
-  /** New points on finished land take its height, as a road through a real place does. from: the first new one. */
-  const onLand = (draft:Layout,from:number) => {
-    if (!linked || draft.nextId<=from) return draft;
-    const added=draft.nodes.flatMap((p,i)=>p.id>=from ? [i] : []);
-    const heights=linked.heightsAt(added.map(i=>draft.nodes[i]),road.length ? elevation.at(road.length).height : 1e4);
-    return heights.reduce((next:Layout,h,k)=>h===null ? next : setLevel(next,added[k],0,h),draft);
-  };
   // Design only shows the selection. Nothing of the layout is deleted from there.
   const access = lane && pits ? pits[lane.end] : null;
   const erasable = !!level || !design && !!access && !!(access.on || access.at || access.via?.length) || brush.selected >= 0 || objects.selected.length > 0 || !design && (selectedNode >= 0 || section >= 0 && !plan.nodes[section].gap);
@@ -429,7 +393,7 @@ export function useStudio(active: boolean,controls:Controls) {
   /** A click with the start tool on the ground lays the whole start area with its line there. The points go on from its end. */
   const placeStart = (p:Vec) => {
     const laid = layStart(plan,p);
-    if (!laid || !change(onLand(laid,plan.nextId))) return;
+    if (!laid || !change(laid)) return;
     setTool("points");
     select({point:laid.nodes.length-1});
   };
@@ -474,7 +438,7 @@ export function useStudio(active: boolean,controls:Controls) {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
-  return {imported:linked, land, reading:!!reading, onLand, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
+  return {reading, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
     design, workspace, graph, setGraph, switchMode, showTerrain, setTerrainVisible, terrain, active, controls,
     canPreviewNight, night:canPreviewNight && night, setNight,
     cursor, setCursor, overProfile, location, pointStation, missing, preview3D, setPreview3D, layout, fit, fitView, drawing, visit, change, cancel, travel, canUndo:!!timeline.past.length,

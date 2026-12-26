@@ -9,7 +9,7 @@ import {shapeTerrain, terrainSites} from "../terrain";
 import {guestKey} from "./glbModel";
 import {addObjects, MAX_OBJECTS, poseOf} from "./objects";
 import {objectPlacer} from "./place";
-import {places, planted, strew, type StrewJob} from "./strew";
+import {planted, strew, type StrewJob} from "./strew";
 
 const FIR = "a".repeat(64), ROCK = "b".repeat(64), HOUSE = "c".repeat(64);
 const model = (size: [number, number, number], building = false) => ({size, middle: [0, size[1]/2, 0], bottom: 0, parts: [], guest: {name: "", solid: false, building, missing: false}});
@@ -67,14 +67,4 @@ test("a stroke becomes ordinary objects, or nothing at all above the limit", () 
   expect(next.objects!.rows.map(poseOf).map(p => p.x).sort()).toEqual(feet({objects} as never).map(p => p.x).sort());
   const full = addObjects(plan, {id: FIR, name: "Fir"}, Array.from({length: MAX_OBJECTS-3}, () => ({x: 0, y: 90, turn: 0, raise: 0, scale: 1})))!;
   expect(planted(full, objects, names)).toBeNull();
-});
-
-test("on an opened track nothing is planted in its houses, on its other roads or on its trees", () => {
-  // A house of 16 by 6 m turned by 90 degrees, and a tree that needs 3 m around it.
-  const inside = places(Float32Array.from([150, 40, 8, 3, 0, 1, 158, 48, 0, 3, 1, 0])), wide = {spacing: 1, density: 300};
-  const all = feet(go(job(150, 40, wide), {...nothing, taken: inside}));
-  expect(all.length).toBeGreaterThan(50);
-  expect(all.some(p => Math.abs(p.x-150) < 3 && Math.abs(p.y-40) < 8)).toBe(false);
-  expect(all.some(p => Math.hypot(p.x-158, p.y-48) < 3)).toBe(false);
-  expect(all.some(p => Math.abs(p.x-150) > 3 && Math.abs(p.x-150) < 8 && Math.abs(p.y-40) < 3)).toBe(true);
 });

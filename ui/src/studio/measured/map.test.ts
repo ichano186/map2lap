@@ -53,7 +53,7 @@ test("a measurement starts without added hills and follows Keep, Generate, Remov
 test("a layout stores the measured land independently of brush strokes, source and files",()=>{
   const base=hillside(), saved=encode({...blank(),heightMap:{tiles:[encodeTile(base)]}});
   const layout=decode(saved);
-  expect(layout.land).toBeUndefined();
+  expect(layout).not.toHaveProperty("land");
   expect(layout.sculpt).toBeUndefined();
   const tile=readTile(layout.heightMap!.tiles[0]);
   expect(tile).toEqual(base);

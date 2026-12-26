@@ -50,9 +50,16 @@ let opening:Promise<DraftStore>|undefined;
 /** Begin the read beside the model packs. Cache the store rather than the first blueprint,
  * so replacing a large drawing and expiring its undo step can release its survey. */
 export const openDraft=()=>opening ??= restore().then(async initial=>{
-  try { return new DraftStore(initial,await localBlueprint(initial.plan)); }
+  const linked="land" in initial.plan || "source" in initial.plan;
+  try {
+    let missingGround=false;
+    const plan=await localBlueprint(initial.plan,undefined,()=>{ missingGround=true; });
+    return new DraftStore(initial,plan,missingGround,linked);
+  }
   // An inaccessible pack does not make the saved drawing unreadable.
-  catch (error) { return new DraftStore(initial,initial.plan,(error as Error).message); }
+  catch (error) {
+    return new DraftStore(initial,linked ? blank() : initial.plan,false,linked,(error as Error).message);
+  }
 });
 
 /** Compare blueprint fields after a conflicting write, including the save binding. Avoid
@@ -87,24 +94,34 @@ class DraftStore {
   private note:string;
   private waiting?:Commit;
   private writing?:Commit;
+  private keep?:Commit;
   private active=false;
   private mirrored=false;
   private blocked=false;
 
-  constructor(initial:Draft,plan:Layout,resourceError?:string) {
+  constructor(initial:Draft,plan:Layout,missingGround:boolean,linked:boolean,resourceError?:string) {
+    const unresolved=linked && resourceError!==undefined;
     this.plan=plan;
-    this.missingGround=plan!==initial.plan;
+    this.missingGround=missingGround;
     this.resourceError=resourceError;
     this.failed=!!initial.failed;
-    this.migrate=!!initial.migrate;
+    // Store a completed conversion once. An unresolved link stays intact until a new edit.
+    this.migrate=!unresolved && (linked || !!initial.migrate);
     // Keep the original file untouched until the first edit. Then diff against the actual disk row.
     this.saved={revision:initial.revision,preserve:initial.preserve,plan:initial.revision && !this.migrate ? initial.plan : undefined};
-    this.note=JSON.stringify(initial.origin);
+    this.note=JSON.stringify(unresolved ? Kept.read(null) : initial.origin);
+    if (linked) {
+      // Upload the browser's only copy before the large replacement can clear its storage.
+      // The disk's ordinary recovery mechanism archives the original at replacement time.
+      if (initial.migrate) this.keep={plan:initial.plan,note:JSON.stringify(initial.origin),revision:crypto.randomUUID().replaceAll("-","")};
+      else if (initial.revision) this.saved.preserve=true;
+    }
   }
 
   get origin() { return Kept.read(this.note); }
 
   private backup({plan,revision,note}:Commit) {
+    if (this.keep) return false;
     try {
       localStorage.removeItem(KEPT_KEY);
       localStorage.removeItem(receipt);
@@ -148,7 +165,8 @@ class DraftStore {
     for (const candidate of [this.waiting,current]) {
       if (!candidate || !other || other.failed || !same(other.origin,Kept.read(candidate.note)) || !same(other.plan,candidate.plan)) continue;
       this.acknowledge(candidate.revision,revision!);
-      this.saved={plan:candidate.plan,revision};
+      this.saved={plan:candidate.plan,revision,preserve:candidate===this.keep};
+      if (candidate===this.keep) this.keep=undefined;
       if (candidate===this.waiting) this.waiting=undefined;
       this.writing=undefined;
       return;
@@ -175,8 +193,8 @@ class DraftStore {
     try {
       while (this.writing || this.waiting) {
         if (!this.writing) {
-          this.writing=this.waiting!;
-          this.waiting=undefined;
+          this.writing=this.keep ?? this.waiting!;
+          if (!this.keep) this.waiting=undefined;
         }
         const current:Commit=this.writing;
         const body=await update(current,this.saved);
@@ -196,6 +214,10 @@ class DraftStore {
         if (reply.revision!==current.revision) throw new Error("Missing draft confirmation.");
         if (reply.backup) toasts.post({id:"studio-draft-backup",title:"Previous draft kept",tone:"warning",message:"Backup saved in "+reply.backup});
         this.saved=current;
+        if (current===this.keep) {
+          this.saved.preserve=true;
+          this.keep=undefined;
+        }
         this.acknowledge(current.revision);
         this.writing=undefined;
       }

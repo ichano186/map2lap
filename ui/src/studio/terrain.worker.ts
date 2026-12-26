@@ -10,8 +10,6 @@ import type {HeightMap} from "./measured/map";
 import type {RoadGuide} from "./road";
 import {roadTile,type RoadLook} from "./roadLook";
 import type {MostLanes} from "./layout";
-import {openedGround} from "./import/placing";
-import type {Floor,Surroundings} from "./import/surroundings";
 import {heightChange, placedDesign, previewCapacity, sceneryPreview, type Ground, type HeightChange, type Placement} from "./scenery";
 import {layerBatches,previewLayers,type SceneryPacket} from "./sceneryBatches";
 import {fittedKey,modelParts,type Kit,type ModelBank,type Paint,type Part} from "./model";
@@ -37,23 +35,23 @@ import type {Resources} from "./files/resources";
 import type {Pickable,Shape} from "../editor/scene/studioPicker";
 import type {Objects} from "./objects/objects";
 import {objectPlacer,standings} from "./objects/place";
-import {places,strew,type Standing,type StrewJob} from "./objects/strew";
+import {strew,type Standing,type StrewJob} from "./objects/strew";
 
 const library=workerKit<Kit>();
 
-/** surface and sculpt: only together, when one of them changed. opened: the land of an installed track, when it changed. on: whether the drawing lies on one.
+/** surface and sculpt: only together, when one of them changed.
  * net: the points whose heights the page wants ahead of everything else. */
-export interface TerrainJob {on?:boolean; net?:NetGrid; opened?:Surroundings; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook; lanes?:MostLanes;
+export interface TerrainJob {net?:NetGrid; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook; lanes?:MostLanes;
   /** Omit an unchanged base, use null when removing one. */
   heightMap?:HeightMap|null;
   resources?:Resources;
 }
-/** The author's objects. guests: their models, once each. turn: counts the requests. floor: the land of an opened track below them, when it changed. */
-export interface ObjectJob {objects:Objects|undefined; gone?:Gone; guests:Guest[]; turn:number; floor?:Floor}
+/** The author's objects. guests: their models, once each. turn: counts the requests. */
+export interface ObjectJob {objects:Objects|undefined; gone?:Gone; guests:Guest[]; turn:number}
 /** A stroke of the group brush, with the models of its mixture that were not sent before. */
-export interface PaintJob {strew:StrewJob; guests:Guest[]; turn:number; floor?:Surroundings}
+export interface PaintJob {strew:StrewJob; guests:Guest[]; turn:number}
 export interface StrewnObjects {turn:number; objects:Objects; limited:boolean; packet:SceneryPacket; models:ModelBank; shapes:OwnObjects["shapes"]; scans:Scans}
-export type TerrainMesh = Omit<Ground,"verges"|"opened"> & {verges?:Shell[]};
+export type TerrainMesh = Omit<Ground,"verges"> & {verges?:Shell[]};
 /** Objects of the design that the author can take up. turn: counts the landscapes, and is part of every number. raise: metres above the
  * place that the ground gives one of the author's. */
 export interface Wild extends Pickable {turn:number; models:string[]; layers:(DesignLayer|undefined)[]; raise:Float32Array; fixed:Uint8Array}
@@ -70,7 +68,6 @@ export type TerrainResult = TerrainMesh & Sown & {
 let sites:TerrainSites | undefined;
 let base:HeightMap | undefined;
 let sentPaving:HeightMap["paving"];
-let land:Surroundings | undefined;
 let cached:{key:string;mesh:Ground;asphalt?:GroundPaving;change?:HeightChange;preview:ReturnType<typeof sceneryPreview>}|undefined;
 /** Ordinary shapes are immutable. Fitted ones belong to one placement in the current
  * drawing. Send their bounds each time, and their mesh only when its geometry changed. */
@@ -103,9 +100,9 @@ function modelCache() {
 const sentModels=modelCache(),sentSheets=new Set<string>();
 let set:string|undefined;
 let fixedLights:number[][]=[];
-let own:Pick<ObjectJob,"objects"|"gone"|"turn">|undefined, floor:Floor|undefined, placer:{mesh:Ground;place:ReturnType<typeof objectPlacer>}|undefined;
-/** The author's objects as the view shows them, for the brush, which stands its plants on the same land. brushed: that of an opened track around the brush. */
-let standing:Standing={hidden:[],wild:[],built:[]}, brushed:Surroundings|undefined, sower:typeof placer;
+let own:Pick<ObjectJob,"objects"|"gone"|"turn">|undefined, placer:{mesh:Ground;place:ReturnType<typeof objectPlacer>}|undefined;
+/** The author's objects as the view shows them, for the brush, which stands its plants on the same land. */
+let standing:Standing={hidden:[],wild:[],built:[]}, sower:typeof placer;
 /** The whole plan of the design, and what of it is shown. */
 let planted:{view:Kit;/** One placement per object, and the houses, of what is shown. */ feet:Placement[];built:Placement[];turn:number;items:Placement[];all:Site[];seen:ReturnType<typeof standings>;shown:Placement[]}|undefined;
 /** Models that a drawer on the page does not have yet, with their pictures. sent: what it has. */
@@ -137,9 +134,9 @@ const forOwn=drawerOf(ownSent), forStrewn=drawerOf(strewnSent);
 async function placeOwn() {
   if (!own || !cached) return;
   const kit=await library(), {mesh}=cached, objects=own.objects ?? {models:[],rows:[]};
-  if (placer?.mesh!==mesh) placer={mesh,place:objectPlacer(sites!,mesh,kit.models,land && floor,cached.change)};
+  if (placer?.mesh!==mesh) placer={mesh,place:objectPlacer(sites!,mesh,kit.models,cached.change)};
   const {items,poses,tilts,hidden,fitted}=placer.place(objects),view=fittedKit(kit,items);
-  const {packet,layers}=layerBatches(items,view.models,land ? undefined : sites!.bounds);
+  const {packet,layers}=layerBatches(items,view.models,sites!.bounds);
   const panels=new Map<number,number[]>();
   const names=objects.models.map(m=>modelKey(m.id)),keys=objects.rows.map((r,i)=>{
     if (r.length>9) panels.set(i,r.slice(9));
@@ -193,21 +190,19 @@ async function welcome(kit:Kit,guests:Guest[]) {
   }
 }
 /** Plant what a stroke of the group brush would leave behind, for the view only. */
-async function paint({strew:job,guests,turn,floor:below}:PaintJob) {
+async function paint({strew:job,guests,turn}:PaintJob) {
   const kit=await library();
   await welcome(kit,guests);
-  if (below) { brushed=below; standing.taken=places(below.taken); }
-  if (sower?.mesh!==cached?.mesh || below) sower=undefined;
-  if (cached) sower ??= {mesh:cached.mesh,place:objectPlacer(sites!,cached.mesh,kit.models,land && brushed,cached.change)};
-  const {objects,items,limited}=sower ? strew(job,{...standing,wild:planted?.feet ?? [],built:planted?.built ?? [],taken:land ? standing.taken : undefined},sower.place,kit.models) : {objects:{models:[],rows:[]},items:[],limited:false};
+  if (sower?.mesh!==cached?.mesh) sower=undefined;
+  if (cached) sower ??= {mesh:cached.mesh,place:objectPlacer(sites!,cached.mesh,kit.models,cached.change)};
+  const {objects,items,limited}=sower ? strew(job,{...standing,wild:planted?.feet ?? [],built:planted?.built ?? []},sower.place,kit.models) : {objects:{models:[],rows:[]},items:[],limited:false};
   const view=fittedKit(kit,items),{packet}=layerBatches(items,view.models), transfer:Transferable[]=packet.batches.map(b=>b.matrices.buffer);
   const {models,shapes,scans}=await forStrewn(view,packet.batches.map(b=>b.key),transfer);
   self.postMessage({strewn:{turn,objects,limited,packet,models,shapes,scans} satisfies StrewnObjects},{transfer});
 }
 
-async function furnish({objects,gone,guests,turn,floor:below}:ObjectJob) {
+async function furnish({objects,gone,guests,turn}:ObjectJob) {
   const kit=await library();
-  if (below) { floor=below; placer=undefined; }
   await welcome(kit,guests);
   own={objects,gone,turn};
   const sown=planted && cached && sow(false);
@@ -215,7 +210,7 @@ async function furnish({objects,gone,guests,turn,floor:below}:ObjectJob) {
   await placeOwn();
 }
 
-async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources}:TerrainJob) {
+async function generate({net,surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources}:TerrainJob) {
   const kit=await library();
   const {models:bank,ground,shells:sections}=kit;
   // A new design can release all textures and GPU buffers of the previous one.
@@ -226,7 +221,6 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
     sentSheets.clear();
     set=identity;
   }
-  if (opened || !on) land=opened;
   if (heightMap!==undefined) base=heightMap ?? undefined;
   if (surface) sites=terrainSites(surface,settings.width,design,sculpt,base,!("enabled" in settings) && !!settings.widthEdited);
   const {course,facilities,streets}=sites!;
@@ -235,17 +229,16 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   if (!design) await attachPictures(kit,resources?.ground);
   await attachRoad(kit,resources?.road,design,paving);
   const pictures=coverPhotos(kit,resources?.ground,settings,!!design);
-  // An opened track brings its own road, on which only a design can lay another.
-  const road=land ? design && kit.roads?.[design.world] : roadTile(kit,design,paving,lanes);
-  const skin=pictures ? undefined : design || !land ? landSkin(ground,design,settings) : undefined;
+  const road=roadTile(kit,design,paving,lanes);
+  const skin=pictures ? undefined : landSkin(ground,design,settings);
   const scan=kit.surfaces?.asphalt;
   const outline=!pictures && sites!.measured && scan ? base?.paving : undefined;
   // Shuffling the objects, density or roadside must not recarve a mountain pass, and neither must a colour.
   const details=sideStreets(kit,pictures?.details,settings,!!design);
   const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length,!!pictures,!!details?.length,!!outline]);
   const previous=cached;
-  if (surface || opened || cached?.key!==key) {
-    const raw=land ? openedGround(sites!,land) : shapeTerrain(sites!,settings,skin);
+  if (surface || cached?.key!==key) {
+    const raw=shapeTerrain(sites!,settings,skin);
     const {mesh,asphalt}=pavedLand(raw,pictures || outline ? undefined : scan);
     if (mesh.sculpted) mesh.sculpted=prepareBrush(mesh.sculpted,mesh.positions,mesh.triangles);
     cached={mesh,asphalt,key,change:design ? undefined : heightChange(sites!,mesh),preview:sceneryPreview(sites!,mesh,bank)};
@@ -256,7 +249,7 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
     const risen=netHeights(mesh,net);
     self.postMessage({risen},{transfer:[risen.buffer]});
   }
-  const verges=previous!==cached && !land ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
+  const verges=previous!==cached ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
   if (details?.length && verges) verges.push({name:"Pavement detail",parts:pavementDetails(details,change,sites!.limit),collision:false,paintable:true});
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
@@ -287,14 +280,11 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   const photos=asphalt ? [asphalt.photo] : pictures?.tiles;
   for (const photo of photos ?? []) request(photo?.texture);
   if (streets) for (const tile of road?.variants ?? []) { request(tile.texture); request(tile.normal); }
-  // Finished land keeps its own pictures.
-  if (!land) {
-    for (const tile of skin?.layers ?? []) { request(tile.texture); request(tile.normal); }
-    request(skin?.base?.texture);
-    request(skin?.base?.normal);
-    request(skin?.cliff?.texture);
-    request(skin?.cliff?.normal);
-  }
+  for (const tile of skin?.layers ?? []) { request(tile.texture); request(tile.normal); }
+  request(skin?.base?.texture);
+  request(skin?.base?.normal);
+  request(skin?.cliff?.texture);
+  request(skin?.cliff?.normal);
   // Only new meshes and their original full-sized sheets cross to the renderer. The placement
   // matrices and masks change with a layer switch, the model data is shared across edits.
   const transfer=carried(sown);
@@ -343,11 +333,7 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   }));
   update.accept();
   for (const key of needed) sentSheets.add(key);
-  // The page draws finished land itself.
-  const shaped={...mesh}, none=new Uint32Array();
-  delete shaped.opened;
-  const drawn:typeof shaped=land ? {...shaped,positions:new Float32Array(),distances:new Float32Array(),triangles:none,verges:[]} : shaped;
-  const tileEnds=asphalt ? Uint32Array.of(asphalt.end) : drawn.tileEnds;
+  const tileEnds=asphalt ? Uint32Array.of(asphalt.end) : mesh.tileEnds;
   let sideRoads:TerrainResult["sideRoads"];
   if (sentPaving!==outline) {
     const atlas=outline && pavingAtlas(outline);
@@ -357,7 +343,7 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
       transfer.push(mask.pixels.buffer);
     } else sideRoads=null;
   }
-  self.postMessage({...drawn,photos,tileEnds,sideRoads,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
+  self.postMessage({...mesh,photos,tileEnds,sideRoads,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
   sentPaving=outline;
   if (previous!==cached) await placeOwn();
 }

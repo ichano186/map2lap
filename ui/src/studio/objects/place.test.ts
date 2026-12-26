@@ -175,13 +175,14 @@ test("the soft shadow lies below the middle of a model, wherever its foot is", (
   expect(pixels[50*100+39]).toBe(0);
 });
 
-test("on an opened track an object stands on the land read around it, however far from the road, but not in water", () => {
+test("objects beyond the drawing reappear when the terrain reaches them", () => {
   const plan = addObjects(road(), HOUSE, [at(150, 900), at(150, 700), at(150, 0)])!, {sites, mesh} = stand(plan);
-  const field = (z0: number, z1: number, h: number) => ({positions: Float32Array.of(0, h, z0, 300, h, z0, 0, h, z1, 300, h, z1), triangles: Uint32Array.of(0, 2, 1, 1, 2, 3)});
   expect([...placeObjects(plan.objects!, sites, mesh, kit.models).hidden]).toEqual([1, 1, 1]);
-  const {hidden, poses} = placeObjects(plan.objects!, sites, mesh, kit.models, {...field(-50, 1000, 2), water: field(650, 750, 3)});
-  // The road still hides what stands on it.
-  expect([...hidden]).toEqual([0, 1, 1]);
+  const wide = {...mesh, positions: Float32Array.of(0, 2, -50, 300, 2, -50, 0, 2, 1000, 300, 2, 1000),
+    triangles: Uint32Array.of(0, 2, 1, 1, 2, 3), distances: new Float32Array(4), weights: undefined};
+  const {hidden, poses} = placeObjects(plan.objects!, sites, wide, kit.models);
+  // The main road still hides what stands on it.
+  expect([...hidden]).toEqual([0, 0, 1]);
   expect(poses[1]).toBeCloseTo(2, 3);
 });
 

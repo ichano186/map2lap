@@ -2,6 +2,7 @@ import {validGround, withIds} from "./ground/strokes";
 import {fromStrokes} from "./sculpt/convert";
 import {packRelief, unpackRelief, validRelief} from "./sculpt/relief";
 import {validResources} from "./files/resources";
+import {validLink} from "./import/reference";
 import {validHeightMap,widthLimit} from "./measured/map";
 import type {SculptStroke} from "./sculpt/sculpt";
 import {validBand} from "./band";
@@ -121,8 +122,7 @@ export function validate(value: unknown): Layout {
       land.widthEdited!==undefined && land.widthEdited!==true || land.cover!==undefined && !validCover(land.cover) ||
       land.cliff!==undefined && !validCliff(land.cliff) || !validLand(land,limits))) throw invalid;
   if (plan.paving !== undefined && !validLook(plan.paving)) throw invalid;
-  const opened = plan.land;
-  if (opened !== undefined && !(opened && /^[A-Za-z0-9_-]{1,200}$/.test(opened.track) && /^\d+\/[0-9a-f]{1,8}$/.test(opened.road))) throw invalid;
+  if ("land" in plan && !validLink(plan.land)) throw invalid;
   const design=plan.fastDesign;
   if (design !== undefined && (!design || !SONG_DESIGNS.some(label=>designKey(label)===design.world) ||
       !Number.isInteger(design.seed) || !valid(design.seed,...DESIGN_LIMITS.seed) ||

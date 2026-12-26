@@ -1,7 +1,7 @@
 import {expect,test} from "bun:test";
 import {zipSync} from "fflate";
 import {kn5Pieces,type PackedMesh} from "../export/kn5Pack";
-import {trace,type Layout} from "../layout";
+import {add,blank,trace,type Layout} from "../layout";
 import {profile} from "../profile";
 import {readTile} from "../measured/map";
 import {heightTriangles} from "../measured/triangles";
@@ -46,7 +46,7 @@ function built(sideStreet=false,gate=false):TrackSource {
   const source=new Blob([...kn5Pieces({root:"source",meshes,materials,points:[],textures})] as BlobPart[]);
   const roads={tile:[0,0],size:2048,layers:sideStreet ? undefined : [],
     features:[{id:"1",layer:"roads",spec:{width:8},geometry:[[[0,8],[100,8]]]}]};
-  return {name:"test",handedOn:new Set(),files:new Map([
+  return {name:"test",files:new Map([
     ["test.kn5",source],["data/map2lap_route.txt",new Blob(["anchor 46 15\n0 8\n100 8\n"])],
     ["data/map2lap_editor/0.zip",new Blob([zipSync({"tile.json":new TextEncoder().encode(JSON.stringify(roads))})])],
   ]),objects:{"0":{kinds:["rock"],at:[[50,35.1875,20]],parents:[-1],faces:[[[2,0,2]]]}}};
@@ -96,7 +96,7 @@ test("the first layout is visible before a complete independent Blueprint replac
   const saved=decode(encode(plan));
   expect(saved.name).toBe("Hill");
   expect(saved.geo).toEqual([46,15]);
-  expect(saved.land).toBeUndefined();
+  expect(saved).not.toHaveProperty("land");
   expect(saved.fastDesign).toBeUndefined();
   expect(early[0].nodes).toHaveLength(2);
   expect(early[0].heightMap).toBeUndefined();
@@ -191,4 +191,29 @@ test("the road pack alone keeps asphalt, grip, side road paint and its texture o
   await attachPictures(kit);
   await attachRoad(kit,undefined);
   expect(Object.keys(kit.sheets)).toEqual([]);
+});
+
+test("the old link becomes a standalone blueprint without replacing the author's drawing",async()=>{
+  const source=built(), land={track:"test",road:source.files.get("test.kn5")!.size+"/1edc1163"};
+  const drawing:Layout={...add(blank(),[{x:2,y:8},{x:70,y:20},{x:110,y:7}]),name:"Moved road",
+    levels:[{node:1,t:0,h:41.5}],looks:{gate:"alpine"},grid:{gap:10,slots:2},
+    objects:{models:[{id:"map2lap/grass",name:"Grass"}],rows:[[4,0,45,20,0,0,1]]},nextId:5};
+  const previous={...drawing,land,source:"test"};
+  const plan=decode(encode(await toBlueprint(source,{previous,store:async()=>"1".repeat(64)})));
+  expect(plan).toMatchObject(drawing);
+  expect(plan.heightMap?.tiles.length).toBeGreaterThan(0);
+  expect(plan.resources?.scenery).toBe("1".repeat(64));
+  expect(plan).not.toHaveProperty("source");
+  expect(plan).not.toHaveProperty("land");
+  expect(previous.land).toBe(land);
+});
+
+test("a rebuilt track cannot replace the original behind an older drawing",async()=>{
+  const source=built(),size=source.files.get("test.kn5")!.size;
+  let stored=0;
+  for (const road of [size+"/1edc1164",(size+1)+"/1edc1163"]) {
+    const previous={...blank(),land:{track:"test",road}};
+    await expect(toBlueprint(source,{previous,store:async()=>String(++stored).padStart(64,"0")})).rejects.toThrow(/original build/);
+  }
+  expect(stored).toBe(0);
 });

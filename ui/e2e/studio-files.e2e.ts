@@ -427,7 +427,8 @@ test("a song track opens as a drawing of its road in its world, and an export ne
   await shelves(page).getByRole("button",{name:"Ballad",exact:true}).click();
   await expect(page.getByLabel("Blueprint name")).toHaveValue("Ballad");
   const plan = await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),STORAGE_KEY) as Layout;
-  expect([plan.width,plan.paving?.lanes,plan.fastDesign?.world,plan.land]).toEqual([12,3,"desert",undefined]);
+  expect([plan.width,plan.paving?.lanes,plan.fastDesign?.world]).toEqual([12,3,"desert"]);
+  expect(plan).not.toHaveProperty("land");
   await button(page,"2D").click();
   await expect(points(page)).toHaveCount(2);
   await button(page,"Export & install").click();

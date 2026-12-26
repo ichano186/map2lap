@@ -9,7 +9,7 @@ const route="anchor -34.60389950 -58.38160004\r\n0 0\n50 0\n";
 function track(card?:object,licenses?:string[]):TrackSource {
   const files=new Map<string,Blob>();
   if (card) files.set("ui/ui_track.json",new Blob([JSON.stringify(card)]));
-  return {name:"test",files,licenses,handedOn:new Set(),objects:{}};
+  return {name:"test",files,licenses,objects:{}};
 }
 
 test("the precise southern and western anchor wins over rounded tags and only source credits survive",async()=>{

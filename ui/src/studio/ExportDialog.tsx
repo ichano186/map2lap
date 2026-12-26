@@ -12,11 +12,8 @@ import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {fetchGuests} from "./objects/modelStore";
 import type {Guest} from "./objects/glbModel";
 import type {ExportJob, ExportMessage, GuestJob} from "./export.worker";
-import {slug} from "./export/archive";
 import type {Layout} from "./layout";
 import {pitOf} from "./startPit";
-import {blenderFile} from "./import/blenderFile";
-import {paintShop} from "./import/paints";
 import {studioWorker} from "./offline";
 import {Icon} from "./StudioIcons";
 import type {Shelf} from "./files/kept";
@@ -65,8 +62,8 @@ function useExport(onInstalled:()=>void) {
     toasts.remove(id);
   }
   const fail=(message:string,title="Could not export track")=>{ stop(); toasts.post({id,tone:"error",title,message}); };
-  const progress=(message:string,value:number|null,cancel=true)=>toasts.post({id,tone:"info",title:"Exporting track",message,
-    progress:{label:"Export track",value},...cancel && {action:{label:"Cancel",run:stop}},dismissible:false});
+  const progress=(message:string,value:number|null)=>toasts.post({id,tone:"info",title:"Exporting track",message,
+    progress:{label:"Export track",value},action:{label:"Cancel",run:stop},dismissible:false});
   async function deliver(file:Blob,name:string,target?:Target,count=0,warning?:string) {
     if (target) await install(file,name,target,onInstalled,warning);
     else {
@@ -78,30 +75,6 @@ function useExport(onInstalled:()=>void) {
       toasts.post({id,tone:"success",title,message:name,detail:details.join(" · "),duration:BRIEF_TOAST_MS});
     }
     setBusy(false);
-  }
-  /** An opened track is packed here, where its ground already lies. */
-  async function convert({imported,plan,surface,elevation,controls}:Studio,format:ExportJob["format"],target?:Target) {
-    setBusy(true);
-    progress("Writing the track",0,false);
-    let shown=0, placed=0;
-    const shop=paintShop();
-    try {
-      if (format==="glb") {
-        const {file,count}=await blenderFile(imported!,{plan,road:surface.road,elevation},controls.memoryGb,share=>{
-          if (share<shown+.01 && share<1) return;
-          progress(share<1 ? "Preparing textures" : "Writing Blender scene",shown=share,false);
-        });
-        await deliver(file,slug(plan.name)+".glb",undefined,count);
-        return;
-      }
-      const {file,name}=await imported!.export(plan,surface,elevation,share=>{
-        if (share<shown+.01) return;
-        progress("Writing the track",shown=share,false);
-      },shop.files,(dressing,title)=>shop.dress(dressing,title,controls.memoryGb).then(made=>{ placed=made.count; return made; }));
-      await deliver(file,name,target,placed,shop.warning);
-    } catch (error) {
-      fail(error instanceof Error && !(error instanceof TypeError) ? error.message : "The installed track changed or could not be read. Open it again from My tracks.");
-    } finally { shop.close(); }
   }
   async function start(job:ExportJob,target?:Target) {
     setBusy(true);
@@ -155,7 +128,7 @@ function useExport(onInstalled:()=>void) {
       if (!controller.signal.aborted) fail((error as Error).message,"Could not export blueprint");
     }
   }
-  return {start,convert,hand,busy};
+  return {start,hand,busy};
 }
 
 export interface Installation {acReady:boolean; onInstalled:()=>void}
@@ -178,17 +151,17 @@ function PictureChoice({resource,checked,onToggle}:{resource:string; checked:boo
 }
 
 export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Installation) {
-  const {plan,road,surface,closed,controls,missing,imported,land,start:places}=model, waiting=!!land && !imported;
+  const {plan,road,surface,closed,controls,missing,start:places}=model;
   // Without a way out the cars could not leave their boxes, so the export puts them on the grid.
-  const shut=!land && !!pitOf(plan) && !places?.ground?.open;
+  const shut=!!pitOf(plan) && !places?.ground?.open;
   const dialog=useRef<HTMLDialogElement>(null), title=useId();
   const [format,setFormat]=useState<ExportJob["format"]|"layout">("ac");
   const [mode,setMode]=useStored("map2lap.studio.install","on",["on","off"] as const);
-  const {start,convert,hand,busy}=useExport(onInstalled);
+  const {start,hand,busy}=useExport(onInstalled);
   const ac=format==="ac",direct=ac && acReady && mode==="on";
-  // The track that an earlier version of this drawing was installed as, if a new one may take its place. That of an opened track needs its original.
+  // The track that an earlier version of this drawing was installed as, if a new one may take its place.
   const [shelf,setShelf]=useState<Shelf|null>(null), [place,setPlace]=useState<"replace"|"new">("replace");
-  const track=model.files.trackOf(plan), there=shelf?.installed.find(c=>c.track===track), earlier=there?.replaceable && track!==land?.track ? there : undefined;
+  const track=model.files.trackOf(plan), there=shelf?.installed.find(c=>c.track===track), earlier=there?.replaceable ? there : undefined;
   const replacing=direct && !!earlier && place==="replace";
   const [shipped,setShipped]=useState<Set<string>>();
   const [includePictures,setIncludePictures]=useState(true);
@@ -205,9 +178,9 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
   const world=SONG_DESIGNS.find(name=>designKey(name)===plan.fastDesign?.world);
   const action=direct ? replacing ? "Replace track" : "Install track" : ac ? "Download ZIP" : format==="glb" ? "Download GLB" : "Download blueprint";
   return <>
-    <button className={styles.trigger} type="button" aria-haspopup="dialog" disabled={!road.length || !!missing.length || waiting || busy}
+    <button className={styles.trigger} type="button" aria-haspopup="dialog" disabled={!road.length || !!missing.length || busy}
       title={!road.length ? "Draw a road to enable export" : missing.length ? "Close the gap in the road with Merge to enable export" :
-        waiting ? "The landscape of the opened track is not loaded" : "Build the track and install it in Assetto Corsa, or save it as a file"} onClick={open}>
+        "Build the track and install it in Assetto Corsa, or save it as a file"} onClick={open}>
       <Icon name="export"/>Export & install
     </button>
     {createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={title} closedby="any">
@@ -217,7 +190,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
       </div>
       <div className={styles.summary}>
         <strong>{plan.name.trim() || "Untitled track"}</strong>
-        <span>{closed ? "Circuit" : "Route"} · {(surface.length/1000).toFixed(2)} km · {imported ? "Landscape of the opened track" : "Terrain"}{world && " · "+world}</span>
+        <span>{closed ? "Circuit" : "Route"} · {(surface.length/1000).toFixed(2)} km · Terrain{world && " · "+world}</span>
       </div>
       <div className={styles.choices}>
         <button type="button" aria-pressed={ac} onClick={()=>setFormat("ac")}>
@@ -246,9 +219,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
           <p>{suffix===".m2l.zip" ? "The ZIP includes the blueprint and its project files." : "Keep an editable copy of your track."}
             {" "}To reopen it, choose Open blueprint, then Open file.</p>
         </>
-          : <p>Road and terrain are separate meshes in metres. {imported
-          ? "Trees and parked cars are individually movable objects with shared mesh data. The ground shows its colours without the fine grain that the game adds."
-          : world
+          : <p>Road and terrain are separate meshes in metres. {world
           ? "Fast Design models include textures and individually movable objects with shared mesh data."
           : "Add a Fast Design to include its scenery and textures."}</p>}
       </div>
@@ -259,7 +230,6 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
           const before=model.files.cleanOf(plan), target=direct ? {replace:replacing ? track : null,
             done:(name:string,title:string)=>model.files.installed(plan,before,name,!!there && !replacing,title)} : undefined;
           if (format==="layout") void hand(download);
-          else if (imported) void convert(model,format,target);
           else void start({plan,format,memoryGb:controls.memoryGb},target);
         }}><Icon name={direct ? "export" : "download"}/>{action}</button>
       </div>

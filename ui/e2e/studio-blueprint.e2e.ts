@@ -1,5 +1,7 @@
+import type {Page} from "@playwright/test";
 import {button,expect,test} from "./fixtures";
 import type {Layout} from "../src/studio/layout";
+import {STORAGE_KEY} from "../src/studio/project";
 
 test.use({contextOptions:{reducedMotion:"reduce"}});
 
@@ -15,7 +17,7 @@ test("an installed road opens in Layout and its Blueprint never reads the source
   const canvas=page.getByTestId("studio-preview").locator("canvas");
   await expect(page.getByLabel("Blueprint name")).toHaveValue("Alpha Test");
   await expect.poll(async()=>!!(await plan()).heightMap?.tiles.length).toBe(true);
-  expect((await plan()).land).toBeUndefined();
+  expect(await plan()).not.toHaveProperty("land");
   expect((await plan()).resources?.scenery).toMatch(/^[a-f0-9]{64}$/);
   await expect(page.getByRole("tab",{name:"Layout",exact:true})).toHaveAttribute("aria-selected","true");
   await expect(page.getByRole("switch",{name:"Terrain",exact:true})).toHaveAttribute("aria-checked","false");
@@ -31,5 +33,61 @@ test("an installed road opens in Layout and its Blueprint never reads the source
   await expect.poll(async()=>(await plan()).terrain?.form).toBe("ridges");
   await button(page,"Undo").click();
   await expect.poll(async()=>(await plan()).terrain?.form).toBeUndefined();
+  expect(reads).toEqual([]);
+});
+
+async function olderBlueprint(page:Page) {
+  const url="/api/studio/track/alpha", {files}=await (await page.request.get(url)).json();
+  const read=(name:string)=>files.find((p:{path:string})=>p.path===name);
+  const route=read("data/map2lap_route.txt"),kn=read("alpha.kn5");
+  const body=await (await page.request.get(url+"/file?path="+encodeURIComponent(route.path)+"&r="+route.revision+"&from=0&to="+route.size)).text();
+  let hash=0x811c9dc5;
+  for (let i=0;i<body.length;i++) hash=Math.imul(hash^body.charCodeAt(i),0x01000193);
+  const drawing={version:1,name:"My edits",closed:false,width:9,nextId:3,levels:[{node:1,t:0,h:18}],
+    nodes:[{id:1,x:0,y:0,curve:{kind:"auto"}},{id:2,x:101,y:2,curve:{kind:"auto"}}]};
+  const plan={...drawing,land:{track:"alpha",road:kn.size+"/"+(hash>>>0).toString(16)}};
+  return {drawing,plan};
+}
+
+test("a converted browser draft keeps the only copy of the old drawing until disk confirms the upload",async({page,backend})=>{
+  await backend.post("/__test/rebuild",{name:"alpha",title:"Alpha Test",asphalt:true,trees:false,house:true});
+  const {drawing,plan}=await olderBlueprint(page);
+  await page.addInitScript(([key,value])=>localStorage.setItem(key,value),[STORAGE_KEY,JSON.stringify(plan)]);
+  const path="**/api/studio/draft";
+  await page.route(path,r=>r.request().method()==="POST" ? r.fulfill({status:503,json:{error:"Offline"}}) : r.continue());
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(drawing.name);
+  await expect(page.getByText("Draft not saved on disk")).toBeVisible();
+  expect(await page.evaluate(k=>JSON.parse(localStorage.getItem(k) ?? "null"),STORAGE_KEY)).toEqual(plan);
+  await page.unroute(path);
+  await button(page,"Retry").click();
+  await expect(page.getByText("Previous draft kept")).toBeVisible();
+  const stored=await (await page.request.get("/api/studio/draft",{headers:{"Content-Type":"application/x-map2lap-draft"}})).json();
+  expect(stored).toMatchObject(drawing);
+  expect(stored.heightMap?.tiles.length).toBeGreaterThan(0);
+  expect(stored).not.toHaveProperty("land");
+});
+
+test("an older blueprint reads its original once, keeps edits and reopens without the installation",async({page,backend})=>{
+  await backend.post("/__test/rebuild",{name:"alpha",title:"Alpha Test",asphalt:true,trees:false,house:true});
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  const {drawing,plan}=await olderBlueprint(page);
+  await page.getByTestId("studio-file").setInputFiles({name:"old.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  const saved=async()=>await (await page.request.get("/api/studio/draft",{headers:{"Content-Type":"application/x-map2lap-draft"}})).json();
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(drawing.name);
+  await expect.poll(async()=>!!(await saved()).heightMap?.tiles.length,{timeout:3000}).toBe(true);
+  expect(await saved()).toMatchObject(drawing);
+  expect(await saved()).not.toHaveProperty("land");
+  expect((await saved()).resources?.scenery).toMatch(/^[a-f0-9]{64}$/);
+  const reads:string[]=[];
+  await page.route("**/api/studio/track/alpha**",r=>{reads.push(r.request().url());return r.abort();});
+  await page.reload();
+  await page.getByTestId("nav-studio").click();
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(drawing.name);
+  await expect(page.getByText("Ground pictures missing")).toHaveCount(0);
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-terrain","ready");
   expect(reads).toEqual([]);
 });

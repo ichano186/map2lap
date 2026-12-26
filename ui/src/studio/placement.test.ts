@@ -4,7 +4,6 @@ import {setStructure} from "./bridges";
 import {roadAt} from "./designCourse";
 import {setEdge} from "./edges";
 import {DEFAULT_DESIGN,setLayerDensity,setSceneryDensity,type FastDesign} from "./fastDesign";
-import {openedGround} from "./import/placing";
 import {add,blank,patch,trace,type Layout} from "./layout";
 import {DEFAULT_TERRAIN,worldDefaults,type TerrainOptions} from "./landscape";
 import {profile} from "./profile";
@@ -104,20 +103,13 @@ test("market gates and shade span the banked road and its wider entered verge in
   }
 });
 
-test("a bridge, tunnel or existing building leaves no room for a market crossing",()=>{
+test("a bridge or tunnel leaves no room for a market crossing",()=>{
   for (const kind of ["bridge","tunnel"] as const) {
     const {items}=street(setStructure(route,1,kind),morocco);
     const spans=portals(items);
     expect(spans.some(p=>p.x>1220)).toBe(true);
     expect(spans.some(p=>p.x>=800 && p.x<=1200)).toBe(false);
   }
-  const {sites,mesh}=street(route,morocco);
-  const opened=openedGround(sites,{positions:mesh.positions,triangles:mesh.triangles,
-    taken:new Float32Array([840,10,30,6,1,0]),water:{positions:new Float32Array(),triangles:new Uint32Array()}});
-  const items=scenery(sites,opened,morocco,bank);
-  expect(portals(items).some(p=>Math.abs(p.x-840)<25)).toBe(false);
-  expect(portals(items).some(p=>p.x>1500)).toBe(true);
-  expect(items.some(p=>p.key.startsWith("tree/atlas_date") && sites.nearest(p.x,p.z).d>55)).toBe(true);
 });
 
 test("coastal forests and Rio clearings also follow a dry road with no generated relief",()=>{
@@ -265,7 +257,7 @@ test("standard street fronts use the foundation selected by the kit",()=>{
   const before=terrain.foundations;
   try {
     terrain.foundations="concrete";
-    const {items}=street(route,{...DEFAULT_DESIGN,world:"halong"},DEFAULT_TERRAIN);
+    const {items}=street(route,{...DEFAULT_DESIGN,world:"halong"},{...DEFAULT_TERRAIN,form:"hills"});
     const buildings=items.filter(p=>p.layer==="buildings" && p.foundation);
     expect(buildings.length).toBeGreaterThan(0);
     expect(buildings.every(p=>p.foundation!<=8.3)).toBe(true);

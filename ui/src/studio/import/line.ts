@@ -1,56 +1,10 @@
-import {distance, minus, mix, mul, norm, plus, unit, type Vec} from "../curves";
+import {distance, minus, mix, unit, type Vec} from "../curves";
 import {gridBytes,roadBudget} from "../roadBuffers";
 
-/** Metres between two rows of an opened road, and of straight on either side that a rounded corner may use. */
-const STEP=2, ROUND=8;
 /** Rows lie at least this far apart, in metres. Over a few centimetres the millimetres of a height would already be a slope. */
 const APART=.5;
 /** Heights are smoothed over about this many metres to either side: the road surface has a triangle every few metres. */
 const CALM=2.5;
-
-/** The mapped line of a road with its corners rounded, a point every two metres. The map draws bends as short straights with corners
- * of some degrees between them. A curve through all points would swing metres beside a long straight, so the straights stay and only
- * the corners give way: 30 cm at one of 8 degrees. On a lap the last point repeats the first. Pure. */
-export function roundLine(points:Vec[],closed:boolean):Vec[] {
-  const p=points.filter((v,i)=>!i || distance(v,points[i-1])>.01), n=p.length, line:Vec[]=[];
-  if (closed && n>1 && distance(p[0],p[n-1])<=.01) p.pop();
-  if (p.length<2) return p;
-  const add=(v:Vec)=>{ if (!line.length || distance(line.at(-1)!,v)>=APART) line.push(v); };
-  /** The last point has its fixed place. One just before it gives way. */
-  const finish=(v:Vec)=>{
-    while (line.length>1 && distance(line.at(-1)!,v)<APART) line.pop();
-    line.push(v);
-    return line;
-  };
-  const straight=(to:Vec)=>{
-    const from=line.at(-1)!, count=Math.max(1,Math.ceil(distance(from,to)/STEP));
-    for (let i=1;i<=count;i++) add(i===count ? to : mix(from,to,i/count));
-  };
-  /** Both ends of the curve at a corner, and the curve from one share of it to another. */
-  const corner=(i:number)=>{
-    const m=p.length, at=p[i%m], before=minus(at,p[(i-1+m)%m]), after=minus(p[(i+1)%m],at);
-    const arm=Math.min(ROUND,norm(before)/2,norm(after)/2), a=minus(at,mul(unit(before),arm)), b=plus(at,mul(unit(after),arm));
-    const turn=Math.abs(Math.atan2(before.x*after.y-before.y*after.x,before.x*after.x+before.y*after.y))*180/Math.PI;
-    const place=(t:number)=>mix(mix(a,at,t),mix(at,b,t),t);
-    return {a,round(from:number,to:number) {
-      const count=Math.max(1,Math.ceil(Math.max(2*arm/STEP,turn/8)*(to-from)));
-      for (let k=1;k<=count;k++) add(place(from+(to-from)*k/count));
-    },place};
-  };
-  if (!closed) {
-    add(p[0]);
-    for (let i=1;i<p.length-1;i++) { const c=corner(i); straight(c.a); c.round(0,1); }
-    straight(p.at(-1)!);
-    return finish(p.at(-1)!);
-  }
-  const start=corner(0);
-  add(start.place(.5));
-  start.round(.5,1);
-  for (let i=1;i<p.length;i++) { const c=corner(i); straight(c.a); c.round(0,1); }
-  straight(start.a);
-  start.round(0,.5);
-  return finish({...line[0]});
-}
 
 /** The points of a saved route (data/map2lap_route.txt), without the place on earth in its first row. Pure. */
 export function routeOf(text:string):Vec[] {

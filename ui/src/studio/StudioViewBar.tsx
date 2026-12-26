@@ -9,7 +9,7 @@ const views = [["3d","3D"],["plan","2D"]] as const;
 /** Which view, the whole track in it, and what it shows, above the view itself. These are preferences outside the layout and its history. A switch that has nothing
  * to show here is greyed out. */
 export function StudioViewBar({model,warning}: {model:Studio; warning?:RefObject<HTMLButtonElement|null>}) {
-  const {plan,road,showHeights,showGrid,showTerrain,design,preview3D,canPreviewNight} = model;
+  const {road,showHeights,showGrid,showTerrain,design,preview3D,canPreviewNight} = model;
   const host = useRef<HTMLDivElement>(null);
   useEffect(()=>{
     if (!model.active) return;
@@ -31,7 +31,7 @@ export function StudioViewBar({model,warning}: {model:Studio; warning?:RefObject
     <div className={styles.group}><button type="button" aria-label="Fit view" title="Show the whole track (F)" onClick={model.fitView}><Icon name="fit" size={16}/></button></div>
     <div className={styles.group}>
     {toggle("Heights","Elevation colours","heights","Colour the road and profile by elevation",showHeights,model.toggleHeights)}
-    {toggle("Terrain","Terrain","terrain",design ? "The terrain always shows in Design" : plan.land ? "Show the land of the opened track" : "Show the terrain from Design while editing the layout",
+    {toggle("Terrain","Terrain","terrain",design ? "The terrain always shows in Design" : "Show the terrain from Design while editing the layout",
       showTerrain,()=>model.setTerrainVisible(!showTerrain),!design && !!road.length)}
     {toggle("Vegetation","Vegetation preview","vegetation",showTerrain ? "Show trees and other plants in the view" : "Show the terrain to see vegetation",
       showTerrain && model.objects.showVegetation,model.objects.toggleVegetation,showTerrain)}

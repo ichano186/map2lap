@@ -23,6 +23,6 @@ export function SculptControls({model}: {model: Studio}) {
     <div className={styles.picker}>
       {TOOLS.map(({kind, name, path, title}) => <Pick key={kind} name={name} title={title} on={on && look.kind === kind} icon={<Shape path={path}/>} onClick={() => take(kind)}/>)}
     </div>
-    {!possible && <p className={styles.note}>{model.land ? "Not on opened tracks yet." : "Space has no land to shape."}</p>}
+    {!possible && <p className={styles.note}>Space has no land to shape.</p>}
   </Group>;
 }

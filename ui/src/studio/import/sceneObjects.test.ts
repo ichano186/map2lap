@@ -29,7 +29,7 @@ async function sourceOf() {
   kn.materials[0].name="fac_03_1";
   kn.materials[11].name="lamp_glass";
   const mesh=convertKn5(kn,blob).meshes.map(({vertices,indices,renderable},i)=>({source:kn.meshes[i],vertices,indices,shown:renderable}));
-  const source:TrackSource={name:"drawing",files:new Map([["drawing.kn5",blob],["extension/glow_fac_1.png",new Blob(["glow"])]]),handedOn:new Set(),
+  const source:TrackSource={name:"drawing",files:new Map([["drawing.kn5",blob],["extension/glow_fac_1.png",new Blob(["glow"])]]),
     objects:{tile:{kinds:["house","door","power line","street furniture"],sorts:["house","door","power line","streetlight"],
       at:[[0,12,23],[1,12,23],[3,12,23],[10,12,23]],parents:[-1,0,-1,-1],
       faces:[[[0,0,1],[2,0,1]],[[1,0,1]],[[3,0,1]],[[11,0,1]]]}}};

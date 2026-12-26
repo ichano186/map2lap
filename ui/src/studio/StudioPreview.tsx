@@ -3,7 +3,6 @@ import {flushSync} from "react-dom";
 import {studioPreview, type ProjectedHeights} from "../editor/scene/studioPreview";
 import {distance, sectionAt, type Vec} from "./curves";
 import type {Camera} from "./drawing";
-import type {DesignLayer} from "./fastDesign";
 import {measuredTerrain} from "./landscape";
 import {EdgeGrips} from "./EdgeBands";
 import {PreviewHeights} from "./PlanHeights";
@@ -45,9 +44,7 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
   const {plan,elevation,road,tool,design,section,strips} = model;
   const shown = (p:Vec,h:number) => screen && project(screen,p,h);
   const text = (points:(Vec|null)[]) => points.flatMap(p=>p ? [p.x.toFixed(1)+","+p.y.toFixed(1)] : []).join(" ");
-  const finished = !!model.imported && model.showTerrain;
-  /** A place that is no road yet lies on the finished land, or else on the level plane. */
-  const height = (p:Vec,s?:number) => s===undefined || !road.length ? finished ? scene.current?.landHeight(p) ?? 0 : 0 : elevation.at(s).height;
+  const height = (_p:Vec,s?:number) => s===undefined || !road.length ? 0 : elevation.at(s).height;
   const view: Placing = {
     place:(p,s) => {
       const at = shown(p,height(p,s));
@@ -61,7 +58,6 @@ function Tools({model,on,scene,canvas,screen,children}: {model:Studio; on:boolea
   const gestures = usePlanGesture(model,{
     world:(e,h)=>scene.current?.place(e,h) ?? null,
     scale:(p,h)=>scene.current?.scale(p,h) ?? 1,
-    ground:finished ? e=>scene.current?.land(e) ?? null : undefined,
     station:e=>scene.current?.station(e) ?? null,
     land:e=>design ? scene.current?.land(e) : undefined,
     level:p=>scene.current?.landHeight(p) ?? null,
@@ -116,53 +112,40 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   const inPlan = !!planCamera, {objects} = model, own = objects.shown;
   useCameraKeys(model.active && !inPlan,(held,seconds)=>scene.current?.fly(held,seconds));
   const cursor = model.location ?? model.pointStation;
-  // PlanView mounts a fresh view per opened track. The limit counts from when it opens.
-  const track=model.imported, limit=useRef(memoryGb);
   const speeds=useEffectEvent(()=>model.controls), attach=useEffectEvent(objects.attach);
   useEffect(()=>{
     const view = studioPreview(ref.current!,
       // In the same picture as the scene. A step later the marks would swim over the road while the camera turns.
       value=>flushSync(()=>setScreen(value)),
-      ()=>notice("Terrain unavailable","Reopen the terrain preview to try again."),
-      track ? {track,memoryGb:limit.current,failed:message=>notice("Part of the track is not shown",message)} : undefined);
+      ()=>notice("Terrain unavailable","Reopen the terrain preview to try again."));
     scene.current = view;
     attach(view);
     view.controls(speeds());
     return () => { view.dispose(); scene.current=null; attach(null); };
-  },[track]);
+  },[]);
   useEffect(()=>{ scene.current?.controls(model.controls); },[model.controls]);
   useEffect(()=>{ scene.current?.rename(model.plan.name); },[model.plan.name]);
   useEffect(()=>{ scene.current?.plan(planCamera); },[planCamera]);
   // A new view fits itself. In 2D the plan has the camera.
   const fitted=useRef(model.fit);
   useEffect(()=>{ if (fitted.current!==model.fit) { fitted.current=model.fit; scene.current?.fit(model.fit.spot); } },[model.fit]);
-  // Opened land that is still being read leaves its place empty.
-  const shaped=showTerrain && !model.land;
   const heightMap=measuredTerrain(model.plan), resources=model.plan.resources;
-  useEffect(()=>{ if (!track) scene.current?.terrain(surface,shaped ? terrain : null,memoryGb,design,sculpt,paving,heightMap,resources); },
-    [track,surface,terrain,shaped,memoryGb,design,sculpt,paving,heightMap,resources]);
+  useEffect(()=>{ scene.current?.terrain(surface,showTerrain ? terrain : null,memoryGb,design,sculpt,paving,heightMap,resources); },
+    [surface,terrain,showTerrain,memoryGb,design,sculpt,paving,heightMap,resources]);
   // After the terrain, so that the land keeps its shape under a finished stroke until the new one arrives.
   useEffect(()=>{ scene.current?.sculpt(null); },[sculpt]);
   const watch=useEffectEvent(model.sculpt.watch);
   useEffect(()=>{ watch({show:stroke=>scene.current?.sculpt(stroke),shaped:()=>scene.current?.shaped() ?? null}); return ()=>watch(null); },[]);
   const painted=model.plan.ground;
-  useEffect(()=>{ scene.current?.paint(painted ?? []); },[track,painted]);
+  useEffect(()=>{ scene.current?.paint(painted ?? []); },[painted]);
   const placed=useEffectEvent(objects.placed);
-  useEffect(()=>{ scene.current?.objects(own,gone,(hidden,missing,landscape)=>placed(hidden,missing,landscape)); },[track,own,gone]);
-  useEffect(()=>{ scene.current?.outline(objects.selected,objects.doomed); },[track,objects.selected,objects.doomed]);
-  useEffect(()=>{ scene.current?.landed(showTerrain); },[track,showTerrain]);
+  useEffect(()=>{ scene.current?.objects(own,gone,(hidden,missing,landscape)=>placed(hidden,missing,landscape)); },[own,gone]);
+  useEffect(()=>{ scene.current?.outline(objects.selected,objects.doomed); },[objects.selected,objects.doomed]);
   useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);
-  useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid,track]);
-  useEffect(()=>{ scene.current?.vegetation(objects.showVegetation); },[objects.showVegetation,track]);
-  const {plan}=model, {nodes,levels,closed,fastDesign,looks}=plan;
-  // Finished geometry moves with the road's own shape, a landform, and what a design or a grandstand cuts into the land. Its density or variation does not.
-  const cuts=!fastDesign ? looks?.stand : fastDesign.roadside && [fastDesign.world,looks?.gate,looks?.pit,looks?.stand,...["pits","gates","tunnels"].filter(l=>fastDesign.hidden?.includes(l as DesignLayer))].join();
-  const follow=useEffectEvent(()=>{ if (track) scene.current?.follow({plan,road,elevation}); });
-  const dressed=!!design || !!own || tool==="group";
-  useEffect(()=>{ follow(); },[track,nodes,levels,closed,surface,plan.terrain,cuts]);
-  useEffect(()=>{ if (track) scene.current?.dress(dressed ? {settings:terrain,memoryGb,design} : null); },[track,terrain,memoryGb,design,dressed]);
+  useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid]);
+  useEffect(()=>{ scene.current?.vegetation(objects.showVegetation); },[objects.showVegetation]);
   const night=model.night;
-  useEffect(()=>{ scene.current?.night(night); },[track,night]);
+  useEffect(()=>{ scene.current?.night(night); },[night]);
   useEffect(()=>{
     if (inPlan) return;
     const pin = ({s,h}:{s:number;h:number}) => ({...sectionAt(road,s).position,h});

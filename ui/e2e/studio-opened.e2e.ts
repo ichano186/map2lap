@@ -1,14 +1,23 @@
 import {unzipSync} from "fflate";
 import type {Page} from "@playwright/test";
 import {button, centre, dragMouse, expect, test} from "./fixtures";
-import {STORAGE_KEY} from "../src/studio/project";
+import {blank,type Layout} from "../src/studio/layout";
+import {merge} from "../src/studio/cut";
+import {setGeneration} from "../src/studio/landscape";
+
+test.use({contextOptions:{reducedMotion:"reduce"}});
+
+async function saved(page:Page):Promise<Layout> {
+  const response=await page.request.get("/api/studio/draft",{headers:{"Content-Type":"application/x-map2lap-draft"}});
+  return response.status()===204 ? blank() : response.json();
+}
 
 async function openInstalled(page:Page) {
   await page.goto("/");
   await page.getByTestId("nav-my-tracks").click();
   await page.getByTestId("my-tracks-studio").click();
   await expect(page.getByLabel("Blueprint name")).toHaveValue("Alpha Test");
-  await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-track-ready","true");
+  await expect.poll(async()=>!!(await saved(page)).heightMap?.tiles.length).toBe(true);
 }
 
 async function download(page:Page) {
@@ -27,16 +36,19 @@ async function install(page:Page,data:Buffer) {
   expect(result.ok()).toBe(true);
 }
 
-test("editing an opened track while the route is being read leaves the running export intact",async ({page})=>{
+test("editing a blueprint during the project file check leaves the running export intact",async ({page,backend})=>{
   test.slow();
+  await backend.post("/__test/rebuild",{name:"alpha",title:"Alpha Test",asphalt:true,trees:false,house:true});
   await openInstalled(page);
+  const reads:string[]=[];
+  await page.route("**/api/studio/track/alpha**",r=>{reads.push(r.request().url());return r.abort();});
   const control=await download(page);
   const root="content/tracks/m2l_studio_alpha_test/";
   const x=JSON.parse(new TextDecoder().decode(control.files[root+"data/studio.m2l.json"])).nodes[0].x;
   await button(page,"2D").click();
   let resume!:()=>void;
   const wait=new Promise<void>(ok=>{ resume=ok; });
-  const route=/\/api\/studio\/track\/alpha\/file\?.*map2lap_route\.txt/;
+  const route="**/api/studio/resources/"+(await saved(page)).resources!.scenery+"/status";
   await page.route(route,async request=>{ await wait; await request.continue(); },{times:1});
   const pending=page.waitForRequest(route);
   const writing=download(page);
@@ -44,10 +56,9 @@ test("editing an opened track while the route is being read leaves the running e
   try {
     const start=await centre(page.getByTestId("studio-point").first());
     await dragMouse(page,start,{x:start.x+40,y:start.y});
-    const plan=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),STORAGE_KEY);
-    expect(plan.nodes[0].x).not.toBe(x);
+    await expect.poll(async()=>(await saved(page)).nodes[0].x).not.toBe(x);
     await button(page,"3D").click();
-    await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-track-ready","true");
+    await expect(page.getByTestId("studio-preview").locator("canvas")).toBeVisible();
   } finally { resume(); }
   const {files,data}=await writing;
   for (const name of ["m2l_studio_alpha_test.kn5","data/map2lap_route.txt","data/studio.m2l.json"]) {
@@ -58,14 +69,16 @@ test("editing an opened track while the route is being read leaves the running e
   for (const name of ["m2l_studio_alpha_test.kn5","data/map2lap_route.txt","data/studio.m2l.json"]) {
     expect(Buffer.from(edited.files[root+name]).equals(Buffer.from(control.files[root+name])),name).toBe(false);
   }
+  expect(reads).toEqual([]);
 });
 
 test("the exported grandstand on an opened road follows both changes to Stand",async ({page,backend})=>{
   test.slow();
   await backend.post("/__test/rebuild",{name:"alpha",title:"Alpha Test",asphalt:true,trees:false});
   await openInstalled(page);
-  const plan=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),STORAGE_KEY);
-  plan.fastDesign={world:"alpine",seed:1,density:0,roadside:true};
+  const plan=await saved(page);
+  // The fixture marks its whole tile as asphalt. A grandstand needs ground off the road.
+  plan.fastDesign=setGeneration({world:"alpine",seed:1,density:0,roadside:true},true);
   plan.looks={stand:"alpine"};
   await page.getByTestId("studio-file").setInputFiles({name:"hill.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
   await page.getByRole("tab",{name:"Design",exact:true}).click();
@@ -87,19 +100,22 @@ test("the exported grandstand on an opened road follows both changes to Stand",a
   expect(await count(true)).toBe(full);
 });
 
-test("Fit view and Reverse keep the full opened lap, boxes and gravel strip in place",async ({page})=>{
-  // A built lap has one editable point and hundreds of samples in its band.
+test("Fit view and Reverse keep the full opened lap, boxes and gravel strip in place",async ({page,backend})=>{
+  await backend.post("/__test/rebuild",{name:"alpha",title:"Alpha Test",asphalt:true,trees:false});
+  // Keep the entire loop on the fixture's ground and short enough for a single band.
   const circle=Array.from({length:361},(_,i)=>{
     const a=2*Math.PI*i/360;
-    return [128+500*Math.cos(a),-96+500*Math.sin(a)].join(" ");
+    return [128+90*Math.cos(a),-128+90*Math.sin(a)].join(" ");
   });
   await page.route(/\/api\/studio\/track\/alpha\/file\?.*map2lap_route\.txt/,request=>
     request.fulfill({body:["anchor 0 0",...circle].join("\n")}));
   await openInstalled(page);
   await button(page,"2D").click();
-  const saved=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)!),STORAGE_KEY);
-  const plan=await saved();
+  let plan=await saved(page);
   expect(plan.closed).toBe(true);
+  // Even a short measured loop starts with three sections. The two sides of the
+  // seam have the same point ID once they are merged, so Reverse must flip t.
+  for (let point=plan.nodes.length-1;point>0;point--) plan=merge(plan,{point})!.plan;
   expect(plan.nodes).toHaveLength(1);
   const anchor=(t:number)=>({node:plan.nodes[0].id,t});
   plan.name="Single band";
@@ -116,7 +132,8 @@ test("Fit view and Reverse keep the full opened lap, boxes and gravel strip in p
   expect(lap.y+lap.height).toBeLessThan(canvas.y+canvas.height);
   await page.getByRole("tab",{name:"Layout",exact:true}).click();
   await button(page,"Reverse").click();
-  const back=await saved();
+  await expect.poll(async()=>(await saved(page)).pit).toMatchObject({side:"left"});
+  const back=await saved(page);
   expect(back.pit).toMatchObject({side:"left",place:anchor(.75),entry:{on:anchor(.65)},exit:{on:anchor(.85)}});
   expect(back.strokes).toMatchObject([{side:"right",from:anchor(.6),to:anchor(.8)}]);
 });

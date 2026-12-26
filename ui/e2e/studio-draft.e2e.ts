@@ -267,3 +267,22 @@ test("a large conflicting draft asks again if the other window edited during the
   await expect.poll(async()=>(await saved(page))?.plan.name).toBe("Survey");
   await other.close();
 });
+
+for (const from of ["browser","disk"]) test("a missing original keeps the "+from+" draft through the next edit",async({page})=>{
+  const plan={...add({...blank(),name:"Linked road"},[{x:0,y:0},{x:500,y:0}]),land:{track:"hill",road:"3/ab"}};
+  if (from==="disk") {
+    const body=await update({plan,note:JSON.stringify({id:null,clean:true,track:"hill"}),revision:"e".repeat(32)},{revision:null});
+    await expect(await page.request.post(path,{headers,data:Buffer.from(await body.arrayBuffer())})).toBeOK();
+  } else {
+    await page.addInitScript(([key,value])=>localStorage.setItem(key,value),[STORAGE_KEY,JSON.stringify(plan)]);
+  }
+  await page.route("**/api/studio/track/hill",route=>route.fulfill({json:{objects:{},files:[]}}));
+  await open(page);
+  await expect(page.getByText(/original build.*hill/i)).toBeVisible({timeout:3000});
+  await expect(title(page)).toHaveValue(blank().name);
+  if (from==="disk") expect((await saved(page))?.plan).toEqual(plan);
+  else expect(await page.evaluate(k=>JSON.parse(localStorage.getItem(k)!),STORAGE_KEY)).toEqual(plan);
+  await rename(page,"New drawing");
+  await expect(page.getByText("Previous draft kept")).toBeVisible();
+  await expect.poll(async()=>await saved(page)).toMatchObject({plan:{name:"New drawing"},origin:{id:null,track:null}});
+});

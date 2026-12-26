@@ -1,5 +1,4 @@
 import type {Kit} from "../model";
-import type {Floor} from "../import/surroundings";
 import {fitPlacement, stripPose} from "./conform";
 import {heightChange, landOf, type Ground, type HeightChange, type Placement} from "../scenery";
 import {burial} from "../scenerySites";
@@ -18,8 +17,8 @@ function resolve(id:string,bank:Kit["models"]) {
 
 /** The same ground and clearance test for the catalogue, a design and an edited object.
  * At the start every placement needs its own height and visibility, but no draw members or shadows. */
-function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],floor?:Floor,change?:HeightChange,positionsOnly=false) {
-  const ground = landOf(mesh, floor), roads = asphalt(sites);
+function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],change?:HeightChange,positionsOnly=false) {
+  const ground = landOf(mesh), roads = asphalt(sites);
   let checked = !!change || positionsOnly;
   const blocked=(x:number,z:number,base:number,top:number)=>roads(x,z).some(road=>obstructs(base,top,road));
   const models=positionsOnly ? new Map<string,ReturnType<typeof resolve>>() : undefined;
@@ -80,9 +79,9 @@ function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],floor?:Floor,
 
 /** Puts what the author placed on one landscape, for the view and both exports alike. An object that the road runs through, that is under water
  * or beside the land is hidden, not gone. poses: x, height, z, angle and size of every row, hidden ones too, and tilts: its tilt and lean in radians.
- * An object tips over its foot and stays at its height. While one object is dragged, the others are looked up from the time before. floor: on an opened track, the land around the objects. */
-export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["models"], floor?: Floor, change?: HeightChange) {
-  const probe=footing(sites,mesh,bank,floor,change);
+ * An object tips over its foot and stays at its height. While one object is dragged, the others are looked up from the time before. */
+export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["models"], change?: HeightChange) {
+  const probe=footing(sites,mesh,bank,change);
   type Stood = {row: ObjectRow; id: string; item: Placement; members: Placement[]; hidden: boolean};
   let before = new Map<number, Stood>();
   function stand(row:ObjectRow,id:string):Stood {
@@ -108,7 +107,7 @@ export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["model
   };
 }
 /** Pure. */
-export const placeObjects = (objects: Objects, sites: TerrainSites, mesh: Ground, bank: Kit["models"], floor?: Floor, change?: HeightChange) => objectPlacer(sites, mesh, bank, floor, change)(objects);
+export const placeObjects = (objects: Objects, sites: TerrainSites, mesh: Ground, bank: Kit["models"], change?: HeightChange) => objectPlacer(sites, mesh, bank, change)(objects);
 
 /** The names of placed models that the library no longer has. Pure. */
 export const missingModels = ({models}: Objects, bank: Kit["models"]) => models.filter(({id}) => { const keys = kitKeys(id); return keys.length ? keys.some(k => !bank[k]) : bank[modelKey(id)]?.guest?.missing ?? true; }).map(m => m.name);
@@ -116,7 +115,7 @@ export const missingModels = ({models}: Objects, bank: Kit["models"]) => models.
 /** Every object that a design placed, as the author would have placed it. loose: one that stays as it is when it becomes the author's; what
  * hangs over the road, floats or leans does not. Pure. */
 export function standings(items: readonly Placement[], all: readonly Site[], sites: TerrainSites, mesh: Ground, bank: Kit["models"]): (Picked & {loose: boolean})[] {
-  const probe=footing(sites,mesh,bank,undefined,undefined,true);
+  const probe=footing(sites,mesh,bank,undefined,true);
   return all.map(({id,from,loose})=>{
     const {x,z,h,yaw,scale}=items[from],turn=yaw*180/Math.PI;
     const panel=panelOf(items[from]);

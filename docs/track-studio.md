@@ -305,7 +305,7 @@ that is there, a click puts the line at that place.
   one place has another number, `designRoad` takes the same asphalt without lines (`bare` in `road_kit`), and for neon roads the picture of the most lanes. Its
   outer glow is missing where a section has fewer.
 - `traffic.ts` writes one path per lane to `data/traffic.json`, for the traffic mode of song tracks ([music.md](music.md)). A lane pauses at gaps and where it is
-  narrower than 2.4 m. Where it closes, `songMerge` names the lane into which its cars move, and `songOpen` the one from which it opens. The Play dialog offers traffic in Practice for a track whose `data/map2lap.json` has `lanes`. An opened track keeps the lanes it has.
+  narrower than 2.4 m. Where it closes, `songMerge` names the lane into which its cars move, and `songOpen` the one from which it opens. The Play dialog offers traffic in Practice for a track whose `data/map2lap.json` has `lanes`. Lane count and width remain editable on every Blueprint.
 - **Stand** there chooses the grandstand across from the boxes, `looks.stand`. A track without a design has one only if the author chose it. The land below a chosen
   one is level with the road (`standArea` in `terrain.ts`), because hills begin right beside a road. City, Space, Alien, Mars, Lava, Ice and Ocean share the standard one, the other designs have their own. Where another leg of the road is too close there is none.
   `scenery.ts` holds its rectangle and the strip up to the road free of plants, houses and stalls (`STAND_CLEAR`).
@@ -801,7 +801,7 @@ starts enabled when the configured AC folder is available.
   The folder, KN5 and display title receive matching suffixes on a name collision. `app/mytracks.py` treats
   a Studio project as an independent track without a geographic route to rebuild.
 
-- `export/kn5Pack.ts` writes every KN5, that of a drawn track and that of an opened one, as a row of pieces. `export/archive.ts` packs them
+- `export/kn5Pack.ts` writes every KN5 as a row of pieces. `export/archive.ts` packs them
   into the ZIP and hands finished parts to the browser's blob store. An ordinary ZIP ends at 4 GB. A private browser window keeps
   blobs in memory and gives up at about 2 GB.
 
@@ -818,6 +818,12 @@ The game itself reads only the installed files. The first Studio installation le
 consistent revision. `drawingOf` reopens a Studio track's own Blueprint unless the Editor changed the track.
 A Map2Lap road goes through `import/blueprint.ts` once. The worker sends a preliminary Layout as soon as the
 route is available. Only the complete validated Blueprint enters the draft, history and editing tools.
+
+Earlier files can refer to an installation in `land`. On opening, `import/reference.ts` checks the saved build
+mark against the KN5 size and the route text before surveying. Saved nodes, IDs, heights and other edits take
+precedence over the measured defaults. The converted Blueprint contains the survey and local resources.
+Later edits and exports never read the installation. A missing or changed original leaves the current drawing
+untouched. An unresolved draft is kept for recovery when a new one takes its place.
 
 ### Road and measurements
 

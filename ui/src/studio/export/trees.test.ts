@@ -1,8 +1,12 @@
 import {afterEach, expect, test} from "bun:test";
-import {placedTrees} from "../import/places";
+import {treeLine} from "../import/scenePlants";
 import type {Mesh} from "../model";
 import {BATCH, planted} from "./trees";
 
+const placedTrees=(text:string)=>[...text.matchAll(treeLine)].map(([,model,...rest])=>{
+  const [x,y,z,angle,size,width]=rest.map(Number);
+  return {model,x,y,z,angle,size,width};
+});
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; });
 const bank = {"tree/maple": {size: [8, 10, 8], bottom: 0, origin: [1, 2, 0]}} as unknown as Parameters<typeof planted>[1];

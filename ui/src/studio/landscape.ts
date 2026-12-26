@@ -1,6 +1,6 @@
 import {worlds,type SongDesign} from "../designCatalog";
 import {DEFAULT_DESIGN,type FastDesign} from "./fastDesign";
-import type {Layout,OpenedLand} from "./layout";
+import type {Layout} from "./layout";
 
 /** What the whole land looks like before anything is painted on it. The grip stays that of grass. */
 export const COVERS = ["grass","dry","earth","sand","stone","snow"] as const;
@@ -132,14 +132,11 @@ export function generatedTerrain(design?:FastDesign) {
   return land?.enabled && land.form===design?.world ? land : undefined;
 }
 
-/** The land of an installed track that lies under the drawing, unless its design generates one. Pure. */
-export const openedLand=({land,fastDesign}:{land?:OpenedLand;fastDesign?:FastDesign})=>generatedTerrain(fastDesign) ? undefined : land;
-
 /** The survey stays in the Blueprint while a design generates its own terrain. Pure. */
 export const measuredTerrain=({heightMap,fastDesign}:Pick<Layout,"heightMap"|"fastDesign">)=>generatedTerrain(fastDesign) ? undefined : heightMap;
 
 /** Use the same saved variation in preview, GLB and AC, even with roadside objects hidden. Pure. */
-export function terrainFor({terrain,fastDesign}:Pick<Layout,"terrain"|"fastDesign"|"land"|"heightMap">):TerrainOptions {
+export function terrainFor({terrain,fastDesign}:Pick<Layout,"terrain"|"fastDesign"|"heightMap">):TerrainOptions {
   return generatedTerrain(fastDesign) ?? terrain ?? DEFAULT_TERRAIN;
 }
 

@@ -96,11 +96,11 @@ async function plantOf(scene:SceneBuild,files:TrackSource["files"],key:string,in
   return {name,species,parts:await treeParts(scene,files.get(folder+key+".bin"),"plant-"+index),widths:new Map()};
 }
 
-const planted=/^tree: ([a-z0-9_]+)\.bin; pos=([-\d.]+), ([-\d.]+), ([-\d.]+); angle=([-\d.]+); size=([-\d.]+); width=([-\d.]+)/gm;
+export const treeLine=/^tree: ([a-z0-9_]+)\.bin; pos=([-\d.]+), ([-\d.]+), ([-\d.]+); angle=([-\d.]+); size=([-\d.]+); width=([-\d.]+)/gm;
 export async function buildPlants(scene:SceneBuild,{files}:TrackSource) {
   const text=await readText(files.get(folder+"trees.txt"));
   const plants=new Map<string,Plant>();
-  for (const [,name,x,y,z,angle,size,wide] of text.matchAll(planted)) {
+  for (const [,name,x,y,z,angle,size,wide] of text.matchAll(treeLine)) {
     let plant=plants.get(name);
     if (!plant) {
       scene.signal?.throwIfAborted();

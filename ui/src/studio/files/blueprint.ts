@@ -43,6 +43,7 @@ export async function openBlueprint(file:Blob,signal?:AbortSignal,missingGround?
   try { plan=decode(text); }
   catch { throw new Error("Choose a Track Studio blueprint (.m2l.json or .m2l.zip)."); }
   if (!zip) return localBlueprint(plan,signal,missingGround);
+  if ("land" in plan || "source" in plan) throw new Error("This older blueprint cannot be restored from a combined package.");
   const packs=new Map<string,Blob>();
   let omitted=false;
   let scenery:unknown;

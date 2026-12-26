@@ -64,8 +64,6 @@ export interface TrackShape {
   strokes?: Stroke[]; // painted ground beside the road, in the order it was painted
   datum?: number; // original default height landmark when the lap start moves
 }
-/** The finished land of an installed track, by the name of its folder. road: the mark of its build, so another build is never taken for it. */
-export interface OpenedLand {track: string; road: string}
 export interface Layout extends TrackShape {
   version: 1;
   name: string;
@@ -83,7 +81,6 @@ export interface Layout extends TrackShape {
   sculpt?: Relief; // the land shaped by hand
   resources?: Resources; // immutable model and picture packs in the library
   heightMap?: HeightMap; // surveyed ground before any hand shaping
-  land?: OpenedLand; // takes the place of the terrain
   fastDesign?: FastDesign;
   looks?: Looks;
   objects?: Objects; // placed by hand

@@ -1,8 +1,7 @@
 import * as THREE from "three";
 import {lighting} from "./studioAtlas";
 import type {Vec} from "../../studio/curves";
-import type {Ribbon, RoadGuide} from "../../studio/road";
-import type {Surroundings} from "../../studio/import/surroundings";
+import type {Ribbon} from "../../studio/road";
 import type {Gone} from "../../studio/objects/generated";
 import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
 import type {GroundStroke} from "../../studio/ground/strokes";
@@ -11,7 +10,7 @@ import type {SculptStroke} from "../../studio/sculpt/sculpt";
 import {PAINT_REPEAT,STRIPS} from "../../studio/pavement";
 import {previewQueue,previewRoad,type PreviewRoad as Pavement} from "../../studio/previewRoad";
 import {startWorker} from "../../studio/startWorker";
-import {mostLanes, type MostLanes} from "../../studio/layout";
+import {mostLanes} from "../../studio/layout";
 import {lineStrips, type RoadLook} from "../../studio/roadLook";
 import {DECK} from "../../studio/bridges";
 import {tickStep, type Camera, type Repair} from "../../studio/drawing";
@@ -25,14 +24,9 @@ import {studioTerrain} from "./studioTerrain";
 import {bindSurface,courseFaces,courseGuide} from "./studioSurface";
 import type {GroundHit} from "./navigation";
 import {studioCamera} from "./studioCamera";
-import {studioImport} from "./studioImport";
-import {studioRoadLights} from "./studioRoadLights";
-import {reflectionLights} from "../../studio/glints";
-import type {ModelRef,ObjectRow,Objects} from "../../studio/objects/objects";
+import type {ModelRef,Objects} from "../../studio/objects/objects";
 import type {Strewn} from "../../studio/objects/useGroupBrush";
 import type {ScatterOptions} from "../tools/scatter";
-import type {ImportedTrack} from "../../studio/import/track";
-import type {Course} from "../../studio/import/deform";
 
 declare const STUDIO_PAVING_WORKER:string;
 
@@ -297,9 +291,8 @@ const GLIDE_S=.9;
 /** On-demand 3D view with the Editor's camera. Only the camera and the projected annotation positions leave the scene. The tools ask it what lies
  * under the pointer. */
 export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:ProjectedHeights)=>void,
-                              terrainFailed:()=>void, opened?:{track:ImportedTrack; memoryGb:number; failed:(message:string)=>void}) {
-  // An opened track is seen over kilometres: its paint lies millimetres above the asphalt and flickers without this, as in the Editor.
-  const renderer = new THREE.WebGLRenderer({canvas,antialias:true,alpha:true,logarithmicDepthBuffer:!!opened});
+                              terrainFailed:()=>void) {
+  const renderer = new THREE.WebGLRenderer({canvas,antialias:true,alpha:true});
   renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(42,1,.05,50000);
@@ -330,32 +323,12 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     const land=terrained(),finish=land?.road(course.geometry),split=!!course.geometry.userData.split;
     asphalt.map=split ? blank : texture;
     heightPaint.map=split ? blankColours : colours;
-    seams.visible=course.visible && split && (!finish || !!current?.extrema);
+    seams.visible=split && (!finish || !!current?.extrema);
     course.material=current?.extrema ? heightPaint : finish ?? asphalt;
     // A finished road ends in its own paint and its shoulder. There the outline would be a second line along the seam.
-    edges.visible=telling || !landed && (!finish || !!current?.extrema);
+    edges.visible=telling || !finish || !!current?.extrema;
     // The picture of the heights has lines of its own.
-    if (land) land.lines.visible=course.visible && !!finish && !current?.extrema;
-  }
-  /** The light of lamps on the road of an opened track. It lies over the finished asphalt, which has shaders of its own, just high
-   * enough to clear the wheel tracks and joints that the drawn surface does not have. */
-  const lamps=opened ? studioRoadLights() : null;
-  const pools=new THREE.Mesh(course.geometry,new THREE.MeshPhongMaterial({color:0x4a4a4a,side:THREE.DoubleSide,transparent:true,
-    blending:THREE.AdditiveBlending,depthWrite:false}));
-  pools.position.y=.08;
-  pools.visible=false;
-  if (lamps) { lamps.bind(pools.material,true); scene.add(pools,lamps.bulbs); }
-  const lit:{shells?:unknown; design?:unknown; count:number}={count:0};
-  function shine() {
-    if (!opened || !lamps) return;
-    const {shells}=opened.track, design=land?.lamps;
-    if (lit.shells!==shells || lit.design!==design) {
-      const all=[...reflectionLights(shells.filter(s=>s.reflections)),...design ?? []];
-      lamps.update(all,0);
-      Object.assign(lit,{shells,design,count:all.length});
-      canvas.dataset.roadLights=String(all.length);
-    }
-    pools.visible=dark && lit.count>0;
+    if (land) land.lines.visible=!!finish && !current?.extrema;
   }
   const guide = new THREE.Mesh(new THREE.BufferGeometry(),asphalt);
   const shade = new THREE.Mesh(guide.geometry,new THREE.MeshBasicMaterial({
@@ -376,19 +349,9 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   layout.add(ground,bands,bore,course,seams,gap,edges,shade,marker,net);
   let dark=false,lights=lighting();
   const nightSky=new THREE.Color(0x080f20);
-  // The land of an opened track has a scene with its own light. While it is hidden, the drawing stands in this one, like that of any road.
-  const plain=new THREE.Scene();
-  plain.add(...lights);
-  let landed=!!opened;
-  const stage=()=>landed ? scene : plain;
-  /** The drawn road, its bands and the grid below it make way for the ground that shows. */
-  const lay=()=>{
-    stage().add(layout);
-    course.visible=!landed;
-    seams.visible&&=course.visible;
-    ground.visible=shade.visible=bands.visible=!landed && !(land && !opened);
-  };
-  lay();
+  scene.add(...lights,layout);
+  /** The ground replaces the grid and the flat preview of the shoulders. */
+  const lay=()=>{ ground.visible=shade.visible=bands.visible=!land; };
   type PreviewRoad = {surface:Drawing;selected:number;extrema:Extrema|null};
   let current:PreviewRoad|null=null;
   let focus:Pin|null = null;
@@ -403,20 +366,17 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   let pending:number|undefined,animation:number|undefined;
   const render=()=>{ pending??=requestAnimationFrame(draw); };
   const pace=studioPace(), clock=pictureClock(renderer.getContext() as WebGL2RenderingContext,ms=>{ if (pace.took(ms)) render(); });
-  const built=opened ? studioImport(opened.track,{scene,renderer,memoryGb:opened.memoryGb,failed:opened.failed,changed:render}) : null;
-  const finished=()=>landed ? built : null, terrained=()=>!opened && land?.group.visible ? land : null;
-  const eye=new THREE.Vector3(), downward=new THREE.Raycaster();
+  const terrained=()=>land?.group.visible ? land : null;
+  const downward=new THREE.Raycaster();
   const level=new THREE.Plane(new THREE.Vector3(0,1,0)), hit=new THREE.Vector3();
   const along=(ray:THREE.Ray,point:THREE.Vector3|null):GroundHit|undefined=>point ? {point,distance:point.distanceTo(ray.origin)} : undefined;
-  /** The land under a ray: that of an opened track, the generated one, or the level of the grid. */
+  /** The land under a ray, or the level of the grid. */
   const landAlong=(ray:THREE.Ray)=>{
-    if (landed) return built!.ground(ray);
     if (terrained()) return along(ray,land!.pick(ray));
     level.constant=-ground.position.y;
     return along(ray,ray.intersectPlane(level,hit)?.clone() ?? null);
   };
   const seenAlong=(ray:THREE.Ray)=>{
-    if (landed) return built!.ground(ray);
     downward.ray.copy(ray);
     const road=downward.intersectObject(guide,false)[0], below=landAlong(ray);
     return road && (!below || road.distance<below.distance) ? road : below;
@@ -425,7 +385,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   /** Metres to what is near: the land below or the road, whichever is closer. */
   const closeness=()=>{
     let near=Math.max(1,pilot.height);
-    if (!landed) for (const {rows} of current?.surface.parts ?? []) for (let i=0;i<rows.length;i+=8) {
+    for (const {rows} of current?.surface.parts ?? []) for (let i=0;i<rows.length;i+=8) {
       near=Math.min(near,Math.hypot(rows[i].x-camera.position.x,rows[i].h-camera.position.y,rows[i].y-camera.position.z));
     }
     return Math.max(1,near);
@@ -446,11 +406,9 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   function draw() {
     pending=undefined;
     if (animation!==undefined) { window.clearTimeout(animation); animation=undefined; }
-    shine();
     if (land?.reveal(performance.now()) || way && !plan) render();
-    const view=stage(), real=finished(), design=opened && !landed ? null : land;
-    view.background=plan ? null : real?.sky ?? design?.sky ?? (dark ? nightSky : null);
-    view.backgroundIntensity=dark && !real ? .13 : 1;
+    scene.background=plan ? null : land?.sky ?? (dark ? nightSky : null);
+    scene.backgroundIntensity=dark ? .13 : 1;
     if (plan) {
       // Match the SVG's pan and pixel scale exactly. The SVG keeps all point and curve hit tests.
       const {x,y,zoom}=plan;
@@ -461,11 +419,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       overhead.position.set(x,20000,y);
       overhead.lookAt(x,0,y);
       overhead.updateProjectionMatrix();
-      design?.follow(overhead);
-      // The plan has no distance. Draw what a view from above would at this scale.
-      const height=canvas.clientHeight/zoom/(2*Math.tan(camera.fov*Math.PI/360));
-      real?.frame(overhead,eye.set(x,height,y),height);
-      renderer.render(view,overhead);
+      land?.follow(overhead);
+      renderer.render(scene,overhead);
       return;
     }
     pilot.glide(performance.now());
@@ -475,10 +430,9 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     camera.near=Math.max(.02,closeness()*.012);
     camera.updateProjectionMatrix();
     // Cap idle animation at 24 fps. Camera input and layout edits still request their own frames.
-    real?.frame(camera,camera.position,Math.max(0,pilot.height));
-    if (design?.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
+    if (land?.follow(camera,performance.now()/1000)) animation=window.setTimeout(render,1000/24);
     clock.start();
-    renderer.render(view,camera);
+    renderer.render(scene,camera);
     clock.stop();
     const matrix=new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
     // While the land is shaped the ring draws the marks anew by itself. Twice per frame would take time from the land.
@@ -487,12 +441,12 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     if (current && !still) annotate({width:canvas.clientWidth,height:canvas.clientHeight,matrix:matrix.toArray(),
       low:screen(current.extrema?.low),high:screen(current.extrema?.high),readout:screen(focus)});
   }
-  /** Bring the drawn asphalt up to date once it is seen. It takes most of the time of an edit, and finished land has its own in its place. */
+  /** Bring the drawn asphalt up to date once it is seen. */
   let paved:PreviewRoad|null=null;
   function install(surface:Ribbon,mesh:Pavement) {
     if (!current || current.surface!==surface) return;
     course.geometry.dispose();
-    course.geometry=pools.geometry=courseGeometry(current.surface,current.selected,heights(current.extrema),mesh);
+    course.geometry=courseGeometry(current.surface,current.selected,heights(current.extrema),mesh);
     seams.geometry.dispose();
     seams.geometry=laneLines(course.geometry);
     paved=current;
@@ -504,7 +458,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     render();
   });
   function pave() {
-    if (!current || current===paved || plan || !course.visible && !pools.visible) return;
+    if (!current || current===paved || plan) return;
     const {surface,selected,extrema}=current;
     if (paved?.surface!==surface) {
       // At a quarter metre per row a two kilometre road already needs 136,000 vertices.
@@ -625,9 +579,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     edges.geometry.setAttribute("position",guide.geometry.getAttribute("position"));
     edges.geometry.setAttribute("color",guide.geometry.getAttribute("border"));
     edges.geometry.setIndex(new THREE.BufferAttribute(lines,1));
-    telling=selected>=0 || !landed && surface.parts.some(p=>p.warnings);
-    // On finished land the drawing is hidden, so pave() never gets to switch off its outline.
-    if (landed) edges.visible=telling;
+    telling=selected>=0 || surface.parts.some(p=>p.warnings);
     const box = guide.geometry.boundingBox!;
     // Without a road the ground reaches past the edges of the starting view.
     const extent = surface.parts.length ? box.getSize(new THREE.Vector3()).length() : 500;
@@ -645,7 +597,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     }
     ground.scale.setScalar(cell);
     shade.position.y=ground.position.y+.04;
-    marker.scale.setScalar(landed ? 1.2 : Math.max(1,extent/160));
+    marker.scale.setScalar(Math.max(1,extent/160));
     // A changed landscape fits itself as soon as the worker returns its new extent.
     if (first) fit();
     else render();
@@ -666,19 +618,11 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     terrainFailed();
     render();
   };
-  /** The design on an opened track. It is placed on the land as the last edit left it. */
-  let dress:{settings:TerrainOptions; memoryGb:number; design?:FastDesign}|null=null;
-  const clothe=()=>{
-    if (dress && opened?.track.guide.parts.length) built!.survey(dress.settings.width,around=>{ if (dress) terrain(opened.track.guide,dress.settings,dress.memoryGb,dress.design,around); });
-  };
-  /** Show the author's objects. On an opened track they stand on its land, which has to be read below them. */
   const stand=()=>{
-    if (!own || !land) return;
-    if (built) built.floor(own.objects?.rows ?? [],floor=>{ if (own) land?.objects(own.objects,own.gone,own.placed,floor); });
-    else land.objects(own.objects,own.gone,own.placed);
+    if (own && land) land.objects(own.objects,own.gone,own.placed);
   };
   let coat:readonly GroundStroke[]=[], vegetation=true;
-  function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes,heightMap?:HeightMap,resources?:Resources) {
+  function terrain(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,heightMap?:HeightMap,resources?:Resources) {
     if (!settings) {
       if (!land) return;
       removeTerrain();
@@ -694,7 +638,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
           else render();
         },terrainError,render);
       } catch { terrainError(); return; }
-      (opened ? scene : plain).add(land.group,land.veil);
+      scene.add(land.group,land.veil);
       land.night(dark);
       land.vegetation(vegetation);
       land.rename(title);
@@ -705,10 +649,10 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       lay();
       // A slope-dependent offset pushes asphalt behind its bed at overview zoom.
       // Keep only the single depth unit needed for the white edge lines.
-      if (!opened) asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=0;
+      asphalt.polygonOffsetFactor=heightPaint.polygonOffsetFactor=0;
     }
     const before=land.net;
-    land.update(surface,settings,memoryGb,design,around,sculpt,paving,lanes,heightMap,resources);
+    land.update(surface,settings,memoryGb,design,sculpt,paving,mostLanes(surface.plan),heightMap,resources);
     if (land.net && land.net!==before && current && autoFit) fit(true);
     render();
   }
@@ -720,11 +664,9 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       canvas.dataset.night=String(value);
       if (value===dark) return;
       dark=value;
-      plain.remove(...lights);
+      scene.remove(...lights);
       lights=lighting(value);
-      plain.add(...lights);
-      built?.night(value);
-      lamps?.night(value);
+      scene.add(...lights);
       land?.night(value);
       render();
     },
@@ -738,7 +680,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       if (!plan && autoFit && current) fit();
       else render();
     },
-    terrain:(surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,heightMap?:HeightMap,resources?:Resources)=>terrain(surface,settings,memoryGb,design,undefined,sculpt,paving,mostLanes(surface.plan),heightMap,resources),
+    terrain,
     /** The stroke under the mouse that shapes the land. */
     shaped:()=>land?.shaped() ?? null,
     sculpt(stroke:SculptStroke|null) {
@@ -751,20 +693,6 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     },
     /** Textures painted on the land. */
     paint(strokes:readonly GroundStroke[]) { coat=strokes; land?.paint(strokes); },
-    /** Bring an opened track to the edited road, and what a design placed on its land with it. */
-    follow(course:Course) { built?.follow(course,()=>{ clothe(); stand(); }); },
-    /** Show the land of an opened track, or only the drawing and its grid. */
-    landed(show:boolean) {
-      if (!opened || show===landed) return;
-      landed=show;
-      lay();
-      if (current) update(current.surface,current.selected,current.extrema);
-    },
-    /** What a design puts on the land of an opened track, or null. */
-    dress(next:typeof dress) {
-      dress=next;
-      if (next) clothe(); else if (opened) terrain({parts:[],length:0},null,0);
-    },
     /** Show the objects that the author placed. placed: hears which of them are hidden and which models are gone. */
     objects(objects:Objects|undefined,gone:Gone|undefined,placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void) {
       own={objects,gone,placed};
@@ -794,12 +722,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     /** Show what a stroke of the group brush plants. keep: the stroke is finished. */
     strew(path:readonly Vec[],options:ScatterOptions,models:readonly ModelRef[],keep:boolean):Promise<Strewn|null> {
       if (!land) return Promise.resolve(null);
-      if (!built) return land.strew({path,options,models},keep);
-      // Blocks of land around the stroke, so that a small move of the brush reads nothing anew. A size of 2 reaches 120 m around their middle.
-      const blocks=new Map<string,ObjectRow>(), size=128;
-      for (const {x,y} of path) for (let i=Math.floor((x-options.radius)/size);i<=Math.floor((x+options.radius)/size);i++)
-        for (let j=Math.floor((y-options.radius)/size);j<=Math.floor((y+options.radius)/size);j++) blocks.set(i+"/"+j,[0,0,(i+.5)*size,(j+.5)*size,0,0,2]);
-      return land.strew({path,options,models,read:()=>new Promise<Surroundings>(done=>built!.brush([...blocks.values()],done))},keep);
+      return land.strew({path,options,models},keep);
     },
     unstrew:(all=false)=>land?.unstrew(all) ?? false,
     /** Generated objects as the author would take them up. */
@@ -818,7 +741,6 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     },
     /** Where the pointer meets the terrain, null beside it and undefined while none shows. */
     land(e:{clientX:number;clientY:number}) {
-      if (landed) { const at=built!.ground(aim(e).ray)?.point; return at ? {x:at.x,y:at.z,h:at.y} : null; }
       const shown=terrained();
       if (!shown) return undefined;
       const hit=shown.pick(aim(e).ray);
@@ -827,7 +749,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     /** Height of the terrain at a place in the plan. */
     landHeight({x,y}:Vec) {
       const down=new THREE.Ray(new THREE.Vector3(x,1e5,y),new THREE.Vector3(0,-1,0));
-      return landed ? built!.ground(down)?.point.y ?? null : terrained()?.pick(down)?.y ?? null;
+      return terrained()?.pick(down)?.y ?? null;
     },
     /** Where the pointer meets the level plane at a height. Null above the horizon and where a pixel spans too much ground. */
     place(e:{clientX:number;clientY:number},h:number):Vec|null {
@@ -877,10 +799,6 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       observer.disconnect();
       theme.disconnect();
       removeTerrain();
-      built?.dispose();
-      lamps?.dispose();
-      pools.material.dispose();
-      delete canvas.dataset.roadLights;
       pilot.dispose();
       ground.dispose();
       edges.geometry.dispose();

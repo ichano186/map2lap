@@ -8,13 +8,9 @@ import {measuredTerrain,terrainFor} from "../landscape";
 import {roadMesh, STRIPS} from "../pavement";
 import {roadFinishes,tangents} from "../measured/finishes";
 import {profile} from "../profile";
-import type {RoadGuide} from "../road";
 import {courseSurface} from "../courseSurface";
 import type {FastDesign} from "../fastDesign";
-import {openedGround} from "../import/placing";
-import type {Floor, Surroundings} from "../import/surroundings";
 import {heightChange, placedDesign, previewCapacity, scenery, type Ground, type HeightChange} from "../scenery";
-import type {Objects} from "../objects/objects";
 import {clearOf, sitesOf, type Gone} from "../objects/generated";
 import {missingModels, placeObjects} from "../objects/place";
 import {fittedKit} from "../objects/conform";
@@ -85,14 +81,14 @@ function pitLane(sites:Sites,kit:Kit,tile?:RoadTile):Mesh[] {
 }
 
 /** Everything that a design and the author place on the ground, one mesh per model with all its places. Pure. */
-function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,resources,...gone}:Gone & Pick<Layout,"objects"|"resources">,kit:Kit,memoryGb:number,format:Format,floor?:Floor,change?:HeightChange) {
+function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,resources,...gone}:Gone & Pick<Layout,"objects"|"resources">,kit:Kit,memoryGb:number,format:Format,change?:HeightChange) {
   const lost=objects ? missingModels(objects,kit.models) : [];
   if (lost.length) throw new Error("The library no longer has "+lost.join(", ")+". Import it again or delete its objects before exporting.");
   const skin=design && kit.ground?.[design.world], tile=design && kit.roads?.[design.world];
   const own=placedDesign(sites,design), wall=sites.facilities?.kit?.wall;
   const planned=initialScenery(kit,resources?.scenery,design,own ? scenery(sites,land,own,kit.models,previewCapacity(memoryGb,sites,land,skin,tile)) : [],change,sites);
   const kept=clearOf(planned,sitesOf(planned),{objects,...gone},kit.models);
-  const items=objects ? kept.concat(placeObjects(objects,sites,land,kit.models,floor,change).items) : kept;
+  const items=objects ? kept.concat(placeObjects(objects,sites,land,kit.models,change).items) : kept;
   kit=fittedKit(kit,items);
   const {batches,count}=packScenery(items,kit.models), guards=format==="ac" ? items.filter(p=>p.guard) : [];
   const meshes=batches.map(({key,matrices,cells}):Mesh=>{
@@ -118,16 +114,6 @@ function placed(sites:Sites,land:Ground,design:FastDesign|undefined,{objects,res
   return {items,meshes,count,guardKeys:new Set(guards.map(p=>p.key)),guardLinks:guards.map(p=>p.guard!)};
 }
 
-/** What the design of a drawing adds to the finished land of an opened track: its models with their places, what is fitted to the road, and the
- * pit lane. Its ground, asphalt, sky and weather are the track's own. guide: the edited road with its timing lines. Pure. */
-export function dressScene({design,objects,cleared,noStand,guide,width,opened,floor}:Dressing,kit:Kit,memoryGb:number,format:Format="ac") {
-  const sites=terrainSites(guide,width,design), tile=design && kit.roads?.[design.world];
-  const {meshes,...rest}=placed(sites,openedGround(sites,opened),design,{objects,cleared,noStand},kit,memoryGb,format,floor);
-  return {...rest,meshes:[...pitLane(sites,kit,tile),...fitted(sites.facilities,kit.shells),...meshes]};
-}
-/** otherTrees: the track names a TreeFX list that Studio cannot add to, so its plants are placed like all other models. */
-export interface Dressing extends Gone {otherTrees?:boolean; design?:FastDesign; objects?:Objects; guide:RoadGuide; width:number; opened:Surroundings; floor?:Floor}
-
 /** Rebuild the saved recipe in world metres, independent of selection, view options and camera LOD. Pure. */
 export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac") {
   const road=trace(plan);
@@ -143,7 +129,7 @@ export function trackScene(plan:Layout,kit:Kit,memoryGb:number,format:Format="ac
     !("enabled" in settings) && !!settings.widthEdited);
   const land=shapeTerrain(sites,settings,skin);
   const change=design ? undefined : heightChange(sites,land);
-  const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand,resources:plan.resources},kit,memoryGb,format,undefined,change);
+  const {items,meshes:models,...rest}=placed(sites,land,design,{objects:plan.objects,cleared:plan.cleared,noStand:plan.looks?.noStand,resources:plan.resources},kit,memoryGb,format,change);
   const paving=format==="ac" && !photos ? measuredTerrain(plan)?.paving : undefined,scan=kit.surfaces?.asphalt;
   const base=paving?.length && scan ? {paving,tile:asphaltTile(scan)} : undefined;
   const paved=pavedLand(land,photos || paving ? undefined : scan);

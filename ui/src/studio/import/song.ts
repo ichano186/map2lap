@@ -3,10 +3,11 @@ import type {BandRow} from "../band";
 import {chooseWorld,setGeneration} from "../landscape";
 import {distance,minus,unit,type Vec} from "../curves";
 import {USUAL_LANES,WIDTH,type Knot,type Layout} from "../layout";
-import {FLOATS} from "./cutting";
 import {readText,type TrackSource} from "./files";
 import {readKn5,STRIDE} from "./kn5Read";
 import {calmHeights,distances,routeOf} from "./line";
+
+const FLOATS=STRIDE/Float32Array.BYTES_PER_ELEMENT;
 
 /** The asphalt of a song's road, without the shoulders beside it. Tracks from before the racing deck call it a ride. */
 const DECK=/^1ROAD_(deck_music|music_ride)(_\d+)?$/;

@@ -14,13 +14,11 @@ import {COPIES} from "../editor/scene/inspect";
 import {EXTRA_PREVIEW_ROWS, STRIPS} from "./pavement";
 import type {Kit} from "./model";
 import type {ModelSizes} from "./sceneryCatalog";
-import {PLACE,type Floor,type Surroundings} from "./import/surroundings";
 import type {shapeTerrain, TerrainSites} from "./terrain";
 import type {Bounds,GroundPoint} from "./terrainField";
 import {soilAt,type RoadTile,type TerrainSkin} from "./terrainSkin";
 
-/** opened: the finished land of an installed track, on which the design stands beside what is there. */
-export type Ground=ReturnType<typeof shapeTerrain> & {opened?:Surroundings};
+export type Ground=ReturnType<typeof shapeTerrain>;
 
 /** Leave space for the ground, asphalt and shared model bank, including the graphics card's copies.
  * The estimate includes a second set of matrices while a worker result replaces the current one. Pure. */
@@ -300,28 +298,9 @@ function footprints(size=20) {
   return Object.assign(reserve,{free});
 }
 
-/** The houses, trees, walls and roads that an opened track already has. Nothing new is placed on them. */
-function standing({taken}:Surroundings,...lists:ReturnType<typeof footprints>[]) {
-  for (let i=0;i<taken.length;i+=PLACE) {
-    const [x,z,w,d,c,s]=taken.subarray(i,i+PLACE);
-    for (const reserve of lists) reserve(x,z,w ? Math.hypot(w,d) : d,w ? {w,d,c,s} : undefined,true);
-  }
-}
-
-/** The ground without the lakes and rivers that lie over it. Pure. */
-function dry(ground:Sample,{water}:Pick<Floor,"water">):Sample {
-  if (!water.triangles.length) return ground;
-  const surface=sampleFaces(water);
-  return (x,z,soil)=>{
-    const y=ground(x,z,soil), level=y===null ? null : surface(x,z);
-    return level!==null && level>=y! ? null : y;
-  };
-}
-
-/** Height of the land where the author may put something, painted ground included. Null in water, under the road and beside the land.
- * read: on an opened track, the land around the objects themselves, since they may stand far beyond the width of a design. Pure. */
-export function landOf(mesh:Ground,read:Floor|undefined=mesh.opened):Sample {
-  const {bay,sea}=mesh,floor=read ? dry(sampleFaces(read),read) : terrainSampler(mesh,true);
+/** Height available to hand-placed objects, including painted ground. Pure. */
+export function landOf(mesh:Ground):Sample {
+  const {bay,sea}=mesh,floor=terrainSampler(mesh,true);
   return (x,z,soil)=>{
     if (bay && radius(bay,x,z)<1) return null;
     const y=floor(x,z,soil);
@@ -348,8 +327,6 @@ function overpasses({guide,spans}:Course,reserve:ReturnType<typeof footprints>) 
   }
 }
 
-/** A rail or lamp needs this much free ground around its foot, in metres. */
-const RAIL_ROOM=.4, STAND_ROOM=3;
 /** Metres around a grandstand without plants, houses or stalls: as far as the road in front of it (standSite), which is also the reach of a crown behind it. */
 const STAND_CLEAR=5;
 type Sample=ReturnType<typeof terrainSampler>;
@@ -414,9 +391,8 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
   // Asphalt in the ground is a street even without a ground picture. Hand placements
   // and terrain editing still use the real height on every surface.
   const plots=sampleFaces(mesh,undefined,mesh.grip);
-  const {bay,sea,opened}=mesh,sampled=terrainSampler(mesh,false,plots),floor=opened ? dry(sampled,opened) : sampled;
-  const reserve=footprints(),built=footprints();
-  if (opened) standing(opened,reserve,built);
+  const {bay,sea}=mesh,floor=terrainSampler(mesh,false,plots);
+  const reserve=footprints();
   const solid:Sample=bay ? (x,z,soil)=>radius(bay,x,z)<(soil ? 1.14 : 1) ? null : floor(x,z,soil)
     : sea===undefined ? floor : (x,z,soil)=>{
       const y=floor(x,z,soil);
@@ -461,9 +437,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     roll:placementRandom(design.seed),left:()=>capacity-used};
   let standWidth=0;
   if (sites.facilities && design.roadside) {
-    // A grandstand looks at its ground in steps of a few metres, so the free room round each has to reach halfway to the next.
-    const site:Sample=opened ? (x,z,soil)=>built.free(x,z,STAND_ROOM) ? ground(x,z,soil) : null : ground;
-    for (const p of structures(sites,design,bank,site)) {
+    for (const p of structures(sites,design,bank,ground)) {
       add(p,true);
       const [width,,depth]=bank[p.key].size;
       if (p.key===sites.facilities.stand) {
@@ -478,10 +452,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     if (sites.course) streetCrossings(scene);
   }
   runoffs(sites,reserve);
-  if (sites.sockets && design.roadside) {
-    const foot:Sample=opened ? (x,z,soil)=>built.free(x,z,RAIL_ROOM) ? ground(x,z,soil) : null : ground;
-    streetEquipment({...scene,ground:foot},room,standWidth);
-  }
+  if (sites.sockets && design.roadside) streetEquipment(scene,room,standWidth);
   if (!passes.length) return {items,ranks};
   if (worlds[world].structures.type==="city" && sites.course) overpasses(sites.course,reserve);
   for (const pass of passes) {

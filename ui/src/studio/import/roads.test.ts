@@ -2,7 +2,7 @@ import {expect, test} from "bun:test";
 import {strToU8, zipSync} from "fflate";
 import type {BandRow} from "../band";
 import {trace, type Layout} from "../layout";
-import {widthOf, widthsAlong, mappedRoads, withStructures, type MappedRoad} from "./roads";
+import {widthsAlong, mappedRoads, withStructures, type MappedRoad} from "./roads";
 
 test("the built width follows each tile's spec, including across zero in either reading order",async()=>{
   const file=(i:number,width:number,line=[[-300,-20],[600,-20]])=>{
@@ -14,8 +14,6 @@ test("the built width follows each tile's spec, including across zero in either 
     const roads=await mappedRoads(new Map(order));
     expect(roads).toHaveLength(1);
     expect(widthsAlong(roads,line)).toEqual([7.1,7.1,8,8,8,7.1,7.1]);
-    expect(widthOf(roads,line.slice(2,5))).toBe(8);
-    expect(widthOf(roads,line.slice(5))).toBe(7.1);
   }
   // Another part of a multipart feature is no measurement of the first part's width.
   expect(widthsAlong(await mappedRoads(new Map([tiles[0],file(0,11,[[30,-60],[40,-60]])])),line)).toEqual(line.map(()=>7.1));
@@ -27,8 +25,7 @@ test("road widths visit each mapped line once per query, even on a crossing",()=
   const roads=[road(12,[{x:0,y:-100},{x:0,y:100}]),road(8,[{x:-200,y:-1},{x:201,y:0}])];
   const line=Array.from({length:200},(_,i)=>({x:i-100,y:1}));
   expect(widthsAlong(roads,line)).toEqual(line.map(()=>8));
-  expect(widthOf(roads,line)).toBe(8);
-  expect(reads).toBeLessThanOrEqual(roads.length*2);
+  expect(reads).toBeLessThanOrEqual(roads.length);
 });
 
 function straight(length:number):Layout {

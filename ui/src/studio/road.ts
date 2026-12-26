@@ -112,8 +112,7 @@ export function ribbon(plan: TrackShape, road: Route, profile: Elevation, statio
 export type Ribbon = ReturnType<typeof ribbon>;
 /** cleared: where the author erased the strips beside the road. pits: what the author has placed, null where there shall be none. Without a value a design finds a place for them.
  * grid: how the cars stand behind the start line, where the author has said so.
- * line: where an opened track has its timing lines. A drawn road has them where its grid puts them. */
-/** drawn: the road lies on land of its own, so its start and its pits get buildings without a design too. An opened track has those it was built with. */
+ * line: the timing lines of a grid. drawn: this course gets start and pit buildings even without a design. */
 export type RoadGuide = Pick<Ribbon,"parts"|"length"> & {paint?: Area[]; cleared?: Area[]; line?: {start: number; finish: number}; pits?: PitGround | null; grid?: GridGuide; looks?: Looks; drawn?: true};
 /** The starting places of the author: metres from the start line to the first car and from one place to the next, and how many stand side by side. */
 export interface GridGuide {slots: number; first: number; step: number; columns: number; places?:PlacedGrid}

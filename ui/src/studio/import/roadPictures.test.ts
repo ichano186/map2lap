@@ -22,7 +22,7 @@ test("the current line controls apply before another terrain job, including afte
 });
 
 function sourceOf() {
-  const source:TrackSource={name:"drawing",files:new Map([["drawing.kn5",new Blob(["originalDDS-image"])]]),objects:{},handedOn:new Set()};
+  const source:TrackSource={name:"drawing",files:new Map([["drawing.kn5",new Blob(["originalDDS-image"])]]),objects:{}};
   const material=(name:string,diffuse:string):Kn5Material=>({name,diffuse,shader:"ksPerPixel",blend:0,depth:0,alphaTest:false,
     props:[{name:"ksDiffuse",values:[.3]}],maps:[{name:"txDiffuse",slot:0,texture:diffuse}]});
   const kn:Kn5={root:"base",body:new ArrayBuffer(0),bodyAt:0,meshes:[],points:[],

@@ -17,12 +17,14 @@ import {roadPictures} from "./roadPictures";
 import {trackMetadata} from "./metadata";
 import {mappedRoads,projectRoute,roadSegments} from "./roads";
 import {surveyPaving,type PavingInput} from "./paving";
+import {checkedEdits,type Linked} from "./reference";
 import type {SceneMesh} from "./sceneModels";
 import {collectScenery} from "./sceneObjects";
 import {survey} from "./survey";
 
 interface Transfer {
   name?:string;
+  previous?:Linked;
   memoryGb?:number;
   signal?:AbortSignal;
   preview?:(plan:Layout)=>void;
@@ -45,12 +47,13 @@ function takeMeshes(kn:Kn5):SceneMesh[] {
 
 /** Translate the source once. Only ordinary editable fields and the IDs of independent
  * resource packs cross the boundary. The provisional layout never enters history. */
-export async function toBlueprint(source:TrackSource,{name=source.name,memoryGb,signal,preview,store=putResource}:Transfer={}):Promise<Layout> {
+export async function toBlueprint(source:TrackSource,{name=source.name,memoryGb,previous,signal,preview,store=putResource}:Transfer={}):Promise<Layout> {
   signal?.throwIfAborted();
   const main=source.files.get(source.name+".kn5");
   if (!main) throw new Error("This track has no KN5 file.");
   const route=await readText(source.files.get("data/map2lap_route.txt"));
   if (!route) throw new Error("This track has no saved route. Track Studio can open Map2Lap routes and circuits.");
+  const edits=previous && checkedEdits(previous,source.name,main.size,route);
   signal?.throwIfAborted();
   preview?.(previewRoad({name,route,memoryGb}));
   signal?.throwIfAborted();
@@ -75,7 +78,8 @@ export async function toBlueprint(source:TrackSource,{name=source.name,memoryGb,
   const {photos,skin}=await pictures.packs(road,ground);
   signal?.throwIfAborted();
   const gate=scene.models.some(m=>m.role==="gate") ? {originalGate:true as const} : {gate:"none" as const};
-  const plan:Layout={...road,...metadata,heightMap,looks:{...gate,pit:"none"}};
+  // An older drawing owns its nodes, their stable IDs and all settings the author changed.
+  const plan:Layout={...road,...metadata,heightMap,...edits,looks:{...gate,pit:"none",...edits?.looks}};
   // Every resource ID has exactly 64 ASCII characters. Check the completed file
   // before submitting the first resource, even when the terrain is much larger than the road.
   const id="0".repeat(64),resources:Resources={

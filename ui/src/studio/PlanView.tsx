@@ -153,6 +153,6 @@ export function PlanView({model}: {model:Studio}) {
   const host = useRef<HTMLDivElement>(null);
   const size = useSize(host);
   return <div ref={host} className={styles.view}>
-    {size.width>0 && <Canvas key={model.imported ? "track-"+model.imported.source.name+"/"+model.imported.road : model.layout} model={model} size={size}/>}
+    {size.width>0 && <Canvas key={model.layout} model={model} size={size}/>}
   </div>;
 }

@@ -10,13 +10,12 @@ export interface TrackFile {
   slice(from?:number,to?:number):TrackFile;
   arrayBuffer():Promise<ArrayBuffer>;
 }
-/** A finished track as Studio reads it. handedOn: the files that its export takes along. objects: the build's list of single objects, by KN5 mesh number and triangle. */
-export interface TrackSource {name:string; files:Map<string,TrackFile>; handedOn:Set<string>; objects:Record<string,ObjectList>; licenses?:string[]}
+/** A finished track as Studio reads it. objects: the build's list of single objects, by KN5 mesh number and triangle. */
+export interface TrackSource {name:string; files:Map<string,TrackFile>; objects:Record<string,ObjectList>; licenses?:string[]}
 
 export const readText=async(file:TrackFile|undefined)=>file ? new TextDecoder().decode(await file.arrayBuffer()) : "";
 
-/** The drawing that Studio made a track from, or null: a track from the map has none, and that of an opened one does not hold its land. Neither
- * does a drawing know what the Editor saved later. */
+/** The embedded drawing precedes any subsequent edits in the classic Editor. */
 export async function drawingOf({files}:TrackSource,missingGround?:()=>void):Promise<Layout|null> {
   if ([...files.keys()].some(path=>path.startsWith("data/map2lap_editor/"))) return null;
   let plan:Layout;
@@ -26,7 +25,7 @@ export async function drawingOf({files}:TrackSource,missingGround?:()=>void):Pro
     checkProjectSize(file.size);
     plan=decode(await readText(file));
   } catch { return null; }
-  if ("source" in plan) return null;
+  if ("source" in plan && !("land" in plan)) return null;
   // A valid embedded Blueprint with missing files must never fall back to another conversion.
   return localBlueprint(plan,undefined,missingGround);
 }
@@ -45,7 +44,7 @@ class InstalledFile implements TrackFile {
 /** What Assetto Corsa has installed of a track. Its files are only read. */
 export async function installedTrack(name:string,signal:AbortSignal=new AbortController().signal):Promise<TrackSource> {
   const url="/api/studio/track/"+encodeURIComponent(name);
-  const {files,objects,licenses}=await fetchJson<{files:{path:string; size:number; revision:string; handed_on:boolean}[]; objects:Record<string,ObjectList>; licenses?:string[]}>(url,signal);
-  return {name,objects,licenses,handedOn:new Set(files.filter(f=>f.handed_on).map(f=>f.path)),files:new Map(files.map(({path,size,revision})=>
+  const {files,objects,licenses}=await fetchJson<{files:{path:string; size:number; revision:string}[]; objects:Record<string,ObjectList>; licenses?:string[]}>(url,signal);
+  return {name,objects,licenses,files:new Map(files.map(({path,size,revision})=>
     [path,new InstalledFile(`${url}/file?path=${encodeURIComponent(path)}&r=${revision}`,signal,0,size)]))};
 }

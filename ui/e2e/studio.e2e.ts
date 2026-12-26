@@ -3156,26 +3156,18 @@ test("the blueprint file limit is explained before reading the file",async ({pag
   await expect(page.getByText(/exceeds 256 MiB/)).toBeVisible({timeout:3000});
 });
 
-test("undoing a name change keeps loading the land belonging to the open file",async ({page})=>{
+test("a missing original leaves the active blueprint and undo history intact",async ({page})=>{
   await open(page);
-  let release!:()=>void;
-  const wait=new Promise<void>(ok=>{ release=ok; });
-  await page.route("**/api/studio/track/hill",async route=>{
-    await wait;
-    await route.fulfill({json:{objects:{},files:[]}});
-  });
-  const pending=page.waitForRequest("**/api/studio/track/hill");
+  const name=page.getByLabel("Blueprint name");
+  await name.fill("This drawing");
+  await name.press("Enter");
+  await page.route("**/api/studio/track/hill",route=>route.fulfill({json:{objects:{},files:[]}}));
   const plan={...blank(),name:"With land",land:{track:"hill",road:"3/ab"}};
   await page.getByTestId("studio-file").setInputFiles({name:"land.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
-  await pending;
-  const name=page.getByLabel("Blueprint name");
-  await name.fill("Rename");
-  await name.press("Enter");
+  await expect(page.getByText(/original build.*hill/i)).toBeVisible({timeout:3000});
+  await expect(name).toHaveValue("This drawing");
   await page.keyboard.press("Control+z");
-  await expect(name).toHaveValue("With land");
-  release();
-  // The missing KN5 must offer a retry. Dropping the read would leave the land missing without a way to restore it.
-  await expect(page.getByText("This track has no KN5 file.")).toBeVisible({timeout:3000});
+  await expect(name).toHaveValue(blank().name);
 });
 
 test("retry Track Studio after its code download fails on the first visit",async ({page,faultsAllowed})=>{

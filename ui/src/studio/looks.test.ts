@@ -116,10 +116,10 @@ test("a grandstand names the track on its own board, in the colour of its design
   }
 });
 
-test("an opened track keeps its own start and pits until it gets a design", () => {
-  const plan: Layout = {...drawn(), land: {track: "ks_x", road: "10/ab"}, looks: {gate: "alpine"}}, road = trace(plan);
+test("all blueprints use Studio start and pit choices with or without a design", () => {
+  const plan: Layout = {...drawn(), resources:{scenery:"1".repeat(64)}, looks: {gate: "alpine"}}, road = trace(plan);
   const guide = courseSurface(plan, road, profile(plan, road));
-  expect(terrainSites(guide, 80).facilities).toBeUndefined();
+  expect(terrainSites(guide, 80).facilities!.gate).toBe("alpine");
   expect(terrainSites(guide, 80, design("norway")).facilities!.gate).toBe("alpine");
 });
 

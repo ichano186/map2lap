@@ -83,7 +83,7 @@ function FastDesignControls({model}:{model:Studio}) {
     <DesignPicker world={active?.world} choose={world=>{
       if (world===active?.world) return;
       const next=chooseWorld(active,world);
-      apply(!active && !model.road.length && !plan.terrain && !plan.land ? setGeneration(next,true) : next);
+      apply(!active && !model.road.length && !plan.terrain ? setGeneration(next,true) : next);
     }}/>
     {active ? <>
       <div role="group" aria-label="Terrain source" className={styles.stack}>
@@ -105,9 +105,9 @@ function FastDesignControls({model}:{model:Studio}) {
 
 /** The styles of the gates and the pit buildings, each on its own. Where they stand is set in Layout, and Fast Design shows or hides them. */
 export function LookControls({model}:{model:Studio}) {
-  const {plan,change}=model,{looks={},fastDesign:design,land,pit}=plan;
+  const {plan,change}=model,{looks={},fastDesign:design,pit}=plan;
   const hidden=(layer:"gates"|"pits")=>!!design && (!design.roadside || !!design.hidden?.includes(layer));
-  const own=!!land && !design, laid=pit!=="none" && !!(pit || design);
+  const laid=pit!=="none" && !!(pit || design);
   const pick=(key:"gate"|"pit"|"stand",name:string,list:readonly (readonly [string,string])[],standard:string|undefined,off:boolean)=>{
     const usual=key==="gate" && looks.originalGate && !design ? "Original" : list.find(([style])=>style===standard)?.[1] ?? "None";
     return <label className={styles.row}><span className={styles.name}>{name}</span>
@@ -122,13 +122,13 @@ export function LookControls({model}:{model:Studio}) {
       </select></label>;
   };
   const recipe=worlds[design?.world ?? "grandprix"];
-  const note=own ? "This track keeps its own start and pits until you choose a design." : hidden("gates") || hidden("pits") ? "Some of it is switched off in Fast Design."
+  const note=hidden("gates") || hidden("pits") ? "Some of it is switched off in Fast Design."
     : !laid ? "This track has no pit lane. Add one in Layout under Start & pit." : "The style of the start and finish, of the garages and the pit wall, and of the grandstand across from them.";
   return <Group title="Start & pit" label="Start & pit style">
-    {pick("gate","Gate",GATE_STYLES,recipe.gate,own || hidden("gates"))}
-    {pick("pit","Pit",PIT_STYLES,recipe.pit,own || !laid || hidden("pits"))}
+    {pick("gate","Gate",GATE_STYLES,recipe.gate,hidden("gates"))}
+    {pick("pit","Pit",PIT_STYLES,recipe.pit,!laid || hidden("pits"))}
     {/* Space has no ground beside the road that could carry one. */}
-    {pick("stand","Stand",STAND_STYLES,design && STAND_STYLES.find(([style])=>stands[style]===recipe.stand)?.[0],own || !laid || hidden("pits") || design?.world==="space")}
+    {pick("stand","Stand",STAND_STYLES,design && STAND_STYLES.find(([style])=>stands[style]===recipe.stand)?.[0],!laid || hidden("pits") || design?.world==="space")}
     <p className={styles.note+" "+styles.steady}>{note}</p>
   </Group>;
 }
@@ -142,8 +142,7 @@ export function TerrainControls({model,action}:{model:Studio; action:ReactNode})
   const deck=terrain.form==="space", flat=terrain.form==="flat";
   const limits=generated ? worldLimits(terrain.form) : TERRAIN_LIMITS;
   const labels=generated ? LANDSCAPES[terrain.form] : undefined;
-  // Finished land and the land of a design have their own ground and rock.
-  const own=model.land ? "From track" : plan.fastDesign ? "From design" : undefined;
+  const own=plan.fastDesign ? "From design" : undefined;
   const update=(patch:Partial<Omit<TerrainSettings,"form"|"widthEdited">>,preview=false)=>{
     if (generated) change({...plan,fastDesign:{...plan.fastDesign!,generated:{...terrain,...patch}}},preview);
     else {

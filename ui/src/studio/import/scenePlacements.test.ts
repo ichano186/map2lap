@@ -10,7 +10,7 @@ const path="extension/map2lap_cars/", script="extension/map2lap_parked_cars.lua"
 const item="1".repeat(64),folder="data/map2lap_models/assets/"+item+"/";
 const vehicle={id:item,name:"A parked car",anchor:[-1,2,-3],metres_per_unit:.5,builtin:{name:"car_a"},library:"2".repeat(64),category:"vehicle"};
 const json=(value:unknown)=>new Blob([JSON.stringify(value)]);
-const sourceOf=(rows:string,ending="") : TrackSource=>({name:"Place",objects:{},handedOn:new Set(),files:new Map<string,TrackFile>([
+const sourceOf=(rows:string,ending="") : TrackSource=>({name:"Place",objects:{},files:new Map<string,TrackFile>([
   [script,new Blob(["local placements = [[\r\n",rows,"\r\n]]\r\n",ending])],[path+"models.json",json({inputs:[1,"dds 2",[item]]})],[folder+"asset.json",json(vehicle)]
 ])});
 const local=frame(1.2,-.25,.04).map(v=>v*3),row="0 "+local.join(" ")+" 1000 24 30";

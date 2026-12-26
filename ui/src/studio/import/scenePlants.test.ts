@@ -22,7 +22,7 @@ function sourceOf():TrackSource {
   const bytes=zipSync({"tree.ini":strToU8(section),"first.mesh":mesh,"a.png":Uint8Array.of(7,8,9)});
   const line=(width:number)=>"tree: spruce.bin; pos=-1.05, 2.98, 3.04; angle=90; size=0.546; width="+width+"\n";
   return {name:"Example",files:new Map<string,TrackFile>([["extension/trees/spruce.bin",new Blob([bytes])],
-    ["extension/trees/trees.txt",new Blob(["; Map2Lap: trees\n",line(1),line(.75),line(.75)])]]),objects:{},handedOn:new Set()};
+    ["extension/trees/trees.txt",new Blob(["; Map2Lap: trees\n",line(1),line(.75),line(.75)])]]),objects:{}};
 }
 
 test("TreeFX keeps the actual original crown, leaf cutout, width variant and pivot on every tree",async()=>{

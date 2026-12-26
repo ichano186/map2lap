@@ -27,7 +27,7 @@ test("a water model keeps both pictures in the independent project and ignores s
   const mesh=convertKn5(kn,file).meshes.map(({vertices,indices,renderable},i)=>({source:kn.meshes[i],vertices,indices,shown:renderable}));
   const source:TrackSource={name:"Lake",files:new Map([
     ["Lake.kn5",file],["extension/water_anim.lua",new Blob(["untrusted"])],["extension/foam_anim.lua",new Blob(["untrusted"])],
-    ["extension/water_waves.png",sheets.waves]]),handedOn:new Set(),objects:{}};
+    ["extension/water_waves.png",sheets.waves]]),objects:{}};
   const blob=packScene(await collectScenery(source,kn,mesh));
   source.files.clear();
   const scene=await decodeScenery("c".repeat(64),blob);
@@ -90,7 +90,7 @@ test("the level of a water tile crossing zero height round-trips exactly",async(
   kn.materials[0].name="water";
   const mesh=convertKn5(kn,file).meshes.map(({vertices,indices,renderable},i)=>({source:kn.meshes[i],vertices,indices,shown:renderable}));
   const source:TrackSource={name:"Lake",files:new Map([
-    ["Lake.kn5",file],["extension/water_anim.lua",new Blob([])],["extension/water_waves.png",sheets.waves]]),handedOn:new Set(),objects:{}};
+    ["Lake.kn5",file],["extension/water_anim.lua",new Blob([])],["extension/water_waves.png",sheets.waves]]),objects:{}};
   const scene=await collectScenery(source,kn,mesh);
   const local=scene.models[0].parts![0];
   expect(Math.fround(scene.poses[1]+local.position[4])).toBe(river.position[4]);

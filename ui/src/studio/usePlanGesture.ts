@@ -47,7 +47,6 @@ export interface Space {
   plan?: {camera: Camera; move: (v: Camera) => void}; // a drag of the ground moves the drawing
   land?: (e: Place) => Vec & {h: number} | null | undefined; // the terrain under the pointer, null beside it and undefined without one
   height?: (p: Vec) => number | null; // the terrain at a place of the plan, for a view that looks straight down
-  ground?: (e: Place) => Vec | null; // finished land under the pointer, where new road is drawn onto it
   level?: (p: Vec) => number | null; // height of the terrain at a place
   station?: (e: Place) => number | null; // the road under the pointer, where it is no SVG of its own
   rim?: (e: Place, index: number, side: Side) => number; // height of the strip under the pointer
@@ -97,7 +96,7 @@ export function usePlanGesture(model: Studio, space: Space) {
   const [ink, setInk] = useState<{stroke: Vec[]; zoom: number; plan?: Layout} | null>(null);
   const {plan,road,elevation,tool,select,change,setCursor,design} = model, painter = useBrushGesture(model,space), coat = useGroundGesture(model.ground,space), chisel = useSculptGesture(model.sculpt,space), objects = useObjectGesture(model,space);
   /** The brush in hand that works on the land. */
-  const landBrush = !design || model.land ? null : tool === "texture" ? coat : tool === "sculpt" && model.sculpt.possible ? chisel : null;
+  const landBrush = !design ? null : tool === "texture" ? coat : tool === "sculpt" && model.sculpt.possible ? chisel : null;
   const lift = () => { painter.hide(); coat.hide(); chisel.hide(); objects.hide(); };
   /** The road under the pointer as a section and the place on it. */
   const onRoad = (e: PlanEvent | MouseEvent) => {
@@ -115,8 +114,6 @@ export function usePlanGesture(model: Studio, space: Space) {
     const {pit,way,piece,x,y,h} = (e.target as SVGElement).dataset;
     return pit || way ? {part:pit as PitPart | undefined,way:way as PitEnd | undefined,piece:Number(piece ?? 0),h:Number(h ?? 0),from:{x:Number(x ?? 0),y:Number(y ?? 0)}} : null;
   };
-  /** Where a new point goes: on finished land, or else on the level plane. */
-  const spot = (e: Place) => space.ground ? space.ground(e) : space.world(e,0);
   const nodeHeight = (i: number) => road.length ? elevation.at(road.sections[i]?.s ?? road.length).height : 0;
   /** What a press starts, and the height it happens at. */
   const intent = (e: PlanEvent): {action: Action; h: number} | null => {
@@ -154,7 +151,7 @@ export function usePlanGesture(model: Studio, space: Space) {
       return {action:{kind:"way",end:way!,piece,t:onWay(lane,way!,piece,p),linked:!e.altKey,shape:lane},h:mark.h};
     }
     if (pen) {
-      const p = spot(e);
+      const p = space.world(e,0);
       return p && {action:{kind:"lane",end:pen,reach:reach(p,h)},h};
     }
     if (tool === "start") {
@@ -171,8 +168,8 @@ export function usePlanGesture(model: Studio, space: Space) {
       return {action:{kind:"cut",...("point" in at ? {section:last ? at.point-1 : at.point,t:last ? 1 : 0} : at)},h};
     }
     if (tool === "freehand" && (node === undefined || +node === plan.nodes.length-1)) {
-      const p = spot(e), h = p && model.onLand(add(plan,[p]),plan.nextId).levels.at(-1)?.h;
-      return p && {action:{kind:"sketch",stroke:[p],zoom:space.scale(p,space.ground && h || 0)},h:0};
+      const p = space.world(e,0);
+      return p && {action:{kind:"sketch",stroke:[p],zoom:space.scale(p,0)},h:0};
     }
     if (handle === "out" || handle === "in") {
       const i = model.section, part = road.sections[i];
@@ -200,7 +197,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     if (current.current) return false;
     const wanted = intent(e);
     if (!wanted) return false;
-    const {action,h} = wanted, drawn = action.kind === "add" || action.kind === "start" || action.kind === "lane" && !space.plan && !onRoad(e) || action.kind === "sketch", start = drawn ? spot(e) : space.world(e,h);
+    const {action,h} = wanted, drawn = action.kind === "add" || action.kind === "start" || action.kind === "lane" && !space.plan && !onRoad(e) || action.kind === "sketch", start = drawn ? space.world(e,0) : space.world(e,h);
     // Above the horizon there is only the camera to move.
     if (!start && action.kind !== "tap" && action.kind !== "object") return false;
     if (e.button === 1) e.preventDefault();
@@ -237,7 +234,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     }
     if (g.id !== e.pointerId) return;
     if (finish) current.current = null;
-    const screen = pixel(e,e.currentTarget), p = g.kind === "sketch" ? spot(e) : space.world(e,g.h);
+    const screen = pixel(e,e.currentTarget), p = space.world(e,g.h);
     if (distance(g.screen,screen) >= 3) g.moved = true;
     if (g.kind === "pan") {
       if (finish && !g.moved && (tool === "select" || tool === "move" || tool === "brush")) select(null);
@@ -253,7 +250,7 @@ export function usePlanGesture(model: Studio, space: Space) {
         if (drawn.length) change([...fresh ? [g.stroke[0]] : [],...drawn].reduce((value:Layout,q) => pitOf(value)![end].on ? value : drawPit(value,road,end,q,reach),g.plan));
       } else if (finish) {
         const draft = drawStroke(g.plan,g.stroke,g.zoom,model.smoothing);
-        if (draft !== g.plan && change(model.onLand(draft,g.plan.nextId))) {
+        if (draft !== g.plan && change(draft)) {
           if (draft.closed) { select(null); model.setTool("select"); }
           else select({point:draft.nodes.length-1});
         }
@@ -265,7 +262,7 @@ export function usePlanGesture(model: Studio, space: Space) {
     else if (g.kind === "object") objects.move(e,g.press,g.moved,finish);
     else if (CLICKS.has(g.kind)) {
       if (!finish || g.moved) return;
-      if (g.kind === "add" && change(model.onLand(add(g.plan,[g.start]),g.plan.nextId))) select({point:g.plan.nodes.length});
+      if (g.kind === "add" && change(add(g.plan,[g.start]))) select({point:g.plan.nodes.length});
       if (g.kind === "cut") model.divide(g.section,g.t);
       if (g.kind === "line") model.placeLine(g.section,g.t);
       if (g.kind === "start") model.placeStart(g.start);

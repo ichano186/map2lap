@@ -1,4 +1,6 @@
 import type {Layout} from "../layout";
+import {openInstalled} from "../import/open";
+import {linkedDrawing} from "../import/reference";
 
 /** A blueprint references immutable packs of models or pictures by the digest of their bytes. */
 export interface Resources {scenery?:string; ground?:string; road?:string}
@@ -77,6 +79,15 @@ export async function requireResources(resources?:Resources,signal?:AbortSignal,
 
 /** Opening a local blueprint never substitutes for absent models, asphalt or an unreachable library. */
 export async function localBlueprint(plan:Layout,signal?:AbortSignal,missingGround?:()=>void) {
+  const previous=linkedDrawing(plan);
+  if (previous) {
+    const name=previous.land.track;
+    try { return (await openInstalled({name,previous},signal)).layout; }
+    catch (error) {
+      signal?.throwIfAborted();
+      throw new Error("This older blueprint needs the original build of "+name+". "+(error as Error).message);
+    }
+  }
   if (await requireResources(plan.resources,signal,true)) return plan;
   missingGround?.();
   return withoutGroundPictures(plan);

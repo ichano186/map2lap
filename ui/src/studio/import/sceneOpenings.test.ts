@@ -34,7 +34,7 @@ async function sourceOf() {
     ["house.kn5",blob],["data/map2lap_objects.json",json({objects:{tile:{details}}})],
     [folder+"models.kn5",models],[folder+"styles.json",json({styles:["alpine","panelled"],paints:["","sage"]})],
     [script,scriptOf(rows)],...[..."pst"].map((letter,i):[string,Blob]=>[folder+["paint","shutter","trim"][i]+"-1.dds",new Blob(["DDS "+letter])]),
-  ]),handedOn:new Set(),objects:{tile:{kinds:["house","door"],at:[[100,10,200],[105,12,201]],parents:[-1,0],faces:[[[0,0,1]],[]]}}};
+  ]),objects:{tile:{kinds:["house","door"],at:[[100,10,200],[105,12,201]],parents:[-1,0],faces:[[[0,0,1]],[]]}}};
   return {source,kn,mesh};
 }
 

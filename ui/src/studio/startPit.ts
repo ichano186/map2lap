@@ -450,7 +450,7 @@ function followBoxes(before: Layout, plan: Layout, name: PitEnd): Layout {
 }
 
 function growRoute(before: Layout, after: Layout): Layout {
-  if (!after.grid?.laid || after.land) return growStart(after);
+  if (!after.grid?.laid) return growStart(after);
   const old = trace(before), alone = after.nodes.length === 2, was = lineAt(before, old), untouched = Math.abs(old.length-was-(before.grid ? aheadOf(before) : 0)) < .01;
   const plan = lengthen(after, roomOf(after, old)-was), road = trace(plan), more = aheadOf(after)-(road.length-lineAt(plan, road));
   if (!alone || !road.length || !(untouched || more > 0)) return plan;
@@ -464,7 +464,7 @@ const LEVELLED = 1;
  * moves away as a whole, and the road on the other side of the lap, which runs the other way, gets longer. Pure. */
 function growLap(before: Layout, plan: Layout): Layout {
   const {grid} = plan, pit = pitOf(plan);
-  if (!grid || !isLap(plan) || plan.land) return plan;
+  if (!grid || !isLap(plan)) return plan;
   const half = pit && !pit.place ? (pit.count ?? grid.slots)*BAY/2 : 0;
   return ([-1, 1] as const).reduce((value: Layout, way) => {
     const road = trace(value), frame = framesOf(value, road), front = frame(0), turned = (s: number) => Math.abs(angle(frame(way*s).direction, front.direction));
@@ -528,11 +528,10 @@ export function setLine(plan: Layout, i: number, t: number): Layout | null {
   return {...next, pit: next.pit ?? newPit("right")};
 }
 
-/** Give a route enough road behind its start line for the grid and the boxes beside it. The line and all the road ahead stay. Finished road
- * of an opened track is not made longer. Pure. */
+/** Give a route enough road behind its start line for the grid and the boxes beside it. The line and all the road ahead stay. Pure. */
 export function growStart(plan: Layout): Layout {
   const {line,places} = plan.grid ?? {}, road = trace(plan);
-  if (plan.closed || plan.land || !road.length) return plan;
+  if (plan.closed || !road.length) return plan;
   if (places) {
     // Extra road behind the grid changes station numbers, never the positions of the clocks.
     const next=lengthen(plan,Math.max(0,roomOf(plan,road)-places.start.at));

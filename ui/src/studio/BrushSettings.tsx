@@ -94,7 +94,7 @@ export function inUse(model: Studio) {
 /** The tabs below the view in Design. They and the tools in the left panel follow each other: Transform and Brush take up a tool,
  * and a tool taken up brings its tab. They stay in place while what is below them changes. */
 export function DockTabs({model, open, setOpen}: {model: Studio; open: boolean; setOpen: (open: boolean) => void}) {
-  const {graph, setGraph, sculpt, land} = model, held = heldOf(model);
+  const {graph, setGraph, sculpt} = model, held = heldOf(model);
   const [last, setLast] = useState<Held>("sculpt");
   // Delete is no brush to come back to by accident.
   if (held !== "object" && held !== "remove" && held !== last) setLast(held);
@@ -104,7 +104,7 @@ export function DockTabs({model, open, setOpen}: {model: Studio; open: boolean; 
     if (tab === "transform" && held !== "object") { model.setTool("select"); if (model.brush.stroke) model.select(null); }
     if (tab === "brush" && held === "object") {
       // Runoff is the brush that every land takes.
-      model.setTool(last === "sculpt" && !sculpt.possible || last === "texture" && land ? "brush" : last);
+      model.setTool(last === "sculpt" && !sculpt.possible ? "brush" : last);
       model.select(null);
     }
   };
@@ -120,7 +120,7 @@ export function DockTabs({model, open, setOpen}: {model: Studio; open: boolean; 
 export function BrushSettings({model, open, away}: {model: Studio; open: boolean; away: boolean}) {
   const {brush, sculpt, objects} = model, {selected, stamp} = objects;
   const held = heldOf(model), object = held === "object", wiping = held === "remove", title = object ? "Transform" : "Brush";
-  const off = held === "texture" ? !!model.land : held === "sculpt" ? !sculpt.possible : false;
+  const off = held === "sculpt" && !sculpt.possible;
   const name = object ? selected.length ? some(selected.length)+" selected" : stamp ? stamp.length === 1 ? stamp[0].ref.name : some(stamp.length) : "" : held === "brush" ? layerOf(brush.layer).title : names[held];
   return <section className={styles.dock} data-open={open} data-away={away || undefined} data-studio-controls="" aria-label={title}>
     <div className={styles.head}><span className={panel.metrics}>{name}</span>

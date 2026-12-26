@@ -157,22 +157,6 @@ export function roadSegments(roads:readonly MappedRoad[],route:string|Vec[]):Roa
   return out;
 }
 
-/** The mapped width of the road under the route: the median over the route of the nearest road's built width. Pure. */
-export function widthOf(roads:readonly MappedRoad[],route:Vec[]) {
-  const widths:number[]=[], grid=nearby(roads,4);
-  for (let i=1;i<route.length;i+=Math.max(1,Math.floor(route.length/200))) {
-    const x=(route[i-1].x+route[i].x)/2, y=(route[i-1].y+route[i].y)/2;
-    let best=4, width=0;
-    for (const {road,x:ax,y:ay,ux:bx,uy:by} of grid(x,y)) {
-      const t=Math.min(1,Math.max(0,((x-ax)*bx+(y-ay)*by)/(bx*bx+by*by || 1))), d=Math.hypot(x-ax-t*bx,y-ay-t*by);
-      if (d<best) { best=d; width=widthAt(road,x,y); }
-    }
-    if (width) widths.push(width);
-  }
-  widths.sort((a,b)=>a-b);
-  return Math.min(WIDTH[1],Math.max(WIDTH[0],widths[widths.length>>1] ?? 7));
-}
-
 /** The built width of the mapped road that each point of a line lies on. Null beside every road, and where the line turns from one
  * into another. Pure. */
 export function widthsAlong(roads:readonly MappedRoad[],line:Vec[]):(number|null)[] {
@@ -191,17 +175,6 @@ export function widthsAlong(roads:readonly MappedRoad[],line:Vec[]):(number|null
 
 /** From where to where along the opened road, and what it runs on there. */
 export type Stretch=[from:number,to:number,kind:Structure];
-
-/** The stretches of the opened road on a bridge or in a tunnel, by their distance along it, in order. find: the nearest row of a place
- * and how far it is. Pure. */
-export function structuresAlong(roads:readonly MappedRoad[],rows:Float64Array,width:number,step:number,find:(x:number,z:number)=>[number,number]|null) {
-  return spansOn(roads,(x,y,ux,uy)=>{
-    const hit=find(x,y);
-    if (!hit || hit[1]>NEAR) return;
-    const r=Math.round(hit[0])*width;
-    if (Math.abs(ux*rows[r+4]-uy*rows[r+3])>=ALONG) return hit[0]*step;
-  });
-}
 
 /** Project both ends of each mapped level even where the route runs against its recorded direction. Pure. */
 export function mappedStructures(roads:readonly MappedRoad[],project:ReturnType<typeof projectRoute>) {

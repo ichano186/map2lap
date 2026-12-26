@@ -35,7 +35,7 @@ async function nested(meshes:PackedMesh[]) {
 const text=(value:unknown)=>new Blob([typeof value==="string" ? value : JSON.stringify(value)]) as TrackFile;
 const route=line.map(p=>`${p.x.toFixed(3)} ${p.y.toFixed(3)}`).join("\n");
 const source=async(ui:object,meshes=[deck("1ROAD_deck_music",widthAt,s=>10+s/100,.05),deck("1ROAD_deck_music_shoulder_left",()=>30,()=>10)]):Promise<TrackSource>=>
-  ({name:"song",handedOn:new Set(),objects:{},files:new Map<string,TrackFile>([["song.kn5",await nested(meshes) as TrackFile],
+  ({name:"song",objects:{},files:new Map<string,TrackFile>([["song.kn5",await nested(meshes) as TrackFile],
     ["data/map2lap_route.txt",text("\n"+route)],["ui/ui_track.json",text({name:"Ballad",run:"point-to-point",...ui})]])});
 
 test("the road is measured across its line, and one below it does not count",()=>{
@@ -61,7 +61,8 @@ test("lanes are read from the widths, on roads with lanes of four and of five me
 test("a song track opens as a drawing of its road in its own world",async()=>{
   const plan=(await songDrawing(await source({map2lap_music_world:"desert"})))!;
   expect(()=>validate(plan)).not.toThrow();
-  expect([plan.name,plan.closed,plan.width,plan.land]).toEqual(["Ballad",false,8,undefined]);
+  expect([plan.name,plan.closed,plan.width]).toEqual(["Ballad",false,8]);
+  expect(plan).not.toHaveProperty("land");
   expect(plan.fastDesign?.world).toBe("desert");
   expect(generatedTerrain(plan.fastDesign)?.form).toBe("desert");
   expect(trace(plan).length).toBeCloseTo(800,0);
