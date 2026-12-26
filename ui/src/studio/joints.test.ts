@@ -63,6 +63,16 @@ test("a short measurement at the end of a bridge or tunnel keeps the turn of the
       expect(curveAt(b,0).radius).toBeCloseTo(radius,7);
       expect(check(path)).toEqual([]);
     }
+    // The next cut can leave only one measurement between the two shared ends.
+    for (const back of [1.01,1.5]) {
+      const short=split(cut,0,(3-back)/3);
+      for (const path of [short,reverse(short)]) {
+        const [a,b]=trace(path).sections.slice(path===short ? 1 : 0);
+        expect(curveAt(a,1).radius).toBeCloseTo(radius,7);
+        expect(curveAt(b,0).radius).toBeCloseTo(radius,7);
+        expect(check(path)).toEqual([]);
+      }
+    }
   }
   expect(curveAt(whole.sections[0],tip).radius).toBeCloseTo(radius,7);
   expect(check(plan)).toEqual([]);

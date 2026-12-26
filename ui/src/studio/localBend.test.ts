@@ -84,6 +84,29 @@ test("Fix bend in two adjoining sections retains the knot between them, even on 
   }
 });
 
+test("a cut a few centimetres either side of a measured street turn keeps its warning and both repairs",()=>{
+  const rows=Array.from({length:61},(_,i)=>{
+    const s=i-30;
+    return [s<=0 ? s : s/Math.SQRT2,s<=0 ? 0 : s/Math.SQRT2,0,null] as const;
+  });
+  const road=applyCurve(add({...blank(),width:6.5},[{x:-30,y:0},{x:30/Math.SQRT2,y:30/Math.SQRT2}]),0,{kind:"band",rows});
+  expect(folds(road)).toHaveLength(1);
+  for (const shift of [-.04,.04]) {
+    const cut=split(road,0,(30+shift)/60);
+    for (const plan of [cut,reverse(cut)]) {
+      const warnings=folds(plan);
+      expect(warnings).toHaveLength(1);
+      const [{section,t}]=warnings;
+      expect(distance(point(trace(plan).sections[section],t),{x:0,y:0})).toBeLessThan(1e-8);
+      for (const repair of [bends.fixBend,bends.cornerAtFold]) {
+        const done=repair(plan,section,t);
+        expect(done).not.toBeNull();
+        expect(troubles(done!)).toEqual([]);
+      }
+    }
+  }
+});
+
 test("the turns into and out of a half roundabout can be fixed independently, keeping the circulating lane",()=>{
   const points:Vec[]=[];
   for (let y=174;y>14;y--) points.push({x:0,y});

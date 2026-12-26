@@ -1,4 +1,5 @@
 import type {Vec} from "./curves";
+import {turnAt} from "./bandTurns";
 import {validRoad,type RoadPiece} from "./measured/road";
 import {cutRoad,flatRoad,offsetRoad,reindexRoad,reverseRoad} from "./measured/roadEdit";
 
@@ -58,33 +59,6 @@ function bentRows(rows:readonly BandRow[], s:Float64Array, ends:[Vec,Vec]|undefi
 }
 
 const known = new WeakMap<Band, {a: Vec; b: Vec; line: BandLine}>();
-
-/** A direction from two measurements belongs to the middle of their chord. With uneven
- * spacing the two directions around a row can be metres apart, even when a boundary
- * lies centimetres from that row. At a free end the tangent belongs to the end. Pure. */
-function turnAt(line:BandLine,i:number,before?:BandLine,after?:BandLine) {
-  const {s,length}=line, last=s.length-1, prev=before?.s.length ?? 0;
-  const a=!i && before ? before : line, p=!i && before ? prev-2 : Math.max(0,i-1);
-  const b=i===last && after ? after : line, q=i===last && after ? 1 : Math.min(last,i+1);
-  // The two chord middles are halfway from this row to the rows two steps away.
-  const from=i>=2 ? s[i-2] : before && prev+i>=3 ? before.s[prev+i-3]-before.length : undefined;
-  const to=i+2<=last ? s[i+2] : after && after.s.length>i+2-last ? length+after.s[i+2-last] : undefined;
-  const start=from===undefined ? -(before?.length ?? 0) : (from+s[i])/2;
-  const end=to===undefined ? length+(after?.length ?? 0) : (to+s[i])/2;
-  return Math.atan2(a.dx[p]*b.dy[q]-a.dy[p]*b.dx[q],a.dx[p]*b.dx[q]+a.dy[p]*b.dy[q])/(end-start || 1);
-}
-
-/** At a shared tangent use measurements on both sides. A kink has two different
- * tangents and gets its own warning. The cached line itself stays independent. Pure. */
-export function continuedBand(line:BandLine,before?:BandLine,after?:BandLine) {
-  const aligned=(a:BandLine,b:BandLine)=>Math.hypot(a.dx.at(-1)!-b.dx[0],a.dy.at(-1)!-b.dy[0])<1e-9;
-  if (before && !aligned(before,line)) before=undefined;
-  if (after && !aligned(line,after)) after=undefined;
-  if (!before && !after) return line;
-  const turn=line.turn.slice(), last=turn.length-1;
-  for (const i of [0,1,last-1,last]) turn[i]=turnAt(line,i,before,after);
-  return {...line,turn};
-}
 
 /** The band between the places where its two points are now. Pure. */
 export function bandLine(band: Band, a: Vec, b: Vec): BandLine {
