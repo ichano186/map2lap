@@ -7,7 +7,7 @@ import {mirrored, type Edges} from "./edges";
 import type {TerrainSettings} from "./landscape";
 import type {FastDesign} from "./fastDesign";
 import type {Looks} from "./looks";
-import type {Objects} from "./objects/objects";
+import type {Clearing, Objects} from "./objects/objects";
 import type {Anchor, Stroke} from "./brush/strokes";
 import type {GroundStroke} from "./ground/strokes";
 import type {Relief} from "./sculpt/relief";
@@ -86,8 +86,8 @@ export interface Layout extends TrackShape {
   fastDesign?: FastDesign;
   looks?: Looks;
   objects?: Objects; // placed by hand
-  cleared?: [x: number, y: number][]; // where nothing generated may stand
-  initialCleared?: [x: number, y: number][]; // original places kept free while a Fast Design is active
+  cleared?: Clearing[]; // erased places and individually deleted generated objects
+  initialCleared?: Clearing[]; // the original clearings while a Fast Design is active
 }
 export const blank = (): Layout => ({version: 1, name: "Untitled track", closed: false, width: 10, nextId: 1, nodes: [], levels: []});
 /** A band has a shape of its own, so one or two points are enough for a lap with one. */

@@ -5,7 +5,7 @@ import type {Layout} from "../layout";
 import type {Kit} from "../model";
 import {assembly, type Placement} from "../scenery";
 import {worldModels} from "../sceneryCatalog";
-import {addObjects, MAX_CLEARED, ofLibrary, poseOf, type Objects, type Pose} from "./objects";
+import {addObjects, LANDSCAPE, MAX_CLEARED, ofLibrary, poseOf, type Clearing, type Objects, type Pose} from "./objects";
 import {guestKey} from "./glbModel";
 
 const ids = Object.keys(worlds) as SongDesign[];
@@ -98,30 +98,49 @@ export function indoors(objects: Objects, built: readonly Placement[], bank: Kit
 /** What the author wants gone of a design: the places they cleared, and its grandstand. That one has no place in the list, because it moves along
  * when the road changes and would come back. */
 export interface Gone {cleared?: Layout["cleared"]; noStand?: true}
+// The view picks from Float32 poses and settles coordinates to millimetres. Match that precision on the original list.
+const mm = (v: number) => Math.round(v*1000)/1000+0;
+const foot = (v: number) => mm(Math.fround(v));
 /** Leave out what the author cleared, and what would stand in a building of theirs. This comes after planning, since a place kept free
- * before it would shift every later roll and move the whole landscape. Returns the same list where nothing goes. Pure. */
+ * before it would shift every later roll and move the whole landscape. Returns the same list if nothing was taken. Pure. */
 export function clearOf(items: Placement[], sites: readonly Site[], {objects, cleared, noStand}: Gone & Pick<Layout, "objects">, bank: Kit["models"]) {
-  const covered = covers();
-  for (const [x, z] of cleared ?? []) covered.circle(x, z, FREE);
-  if (objects) ownHouses(covered, objects, bank);
-  if (covered.none && !noStand) return items;
-  const gone = new Set<number>();
-  for (const {from, to} of sites) {
-    const {key, x, z} = items[from];
-    if (noStand && STANDS.has(key) || covered.has(x, z)) for (let i = from; i < to; i++) gone.add(i);
+  const covered = covers(), gone = new Set<number>();
+  const omit = ({from, to}: Site) => { for (let i = from; i < to; i++) gone.add(i); };
+  // A density change can renumber a design's sites. Only follow a model to its new number if its foot is unambiguous.
+  const columns = new Set<number>(), moved = new Map<string, {match?: Site; ambiguous?: true}>();
+  for (const row of cleared ?? []) {
+    if (row.length === 2) { covered.circle(row[0], row[1], FREE); continue; }
+    const [x, z, id, index] = row, site = sites[index];
+    if (site?.id === id && foot(items[site.from].x) === x && foot(items[site.from].z) === z) omit(site);
+    else { columns.add(x); moved.set([x, z, id].join(), {}); }
   }
+  if (objects) ownHouses(covered, objects, bank);
+  const areas = !covered.none;
+  if (areas || noStand || moved.size) for (const site of sites) {
+    const {key, x, z} = items[site.from];
+    if (noStand && STANDS.has(key) || areas && covered.has(x, z)) omit(site);
+    // Avoid constructing a key for every tree on a long route.
+    if (!moved.size || !columns.has(foot(x))) continue;
+    const former = moved.get([foot(x), foot(z), site.id].join());
+    if (former?.match) former.ambiguous = true;
+    else if (former) former.match = site;
+  }
+  for (const {match, ambiguous} of moved.values()) if (match && !ambiguous) omit(match);
   return gone.size ? items.filter((_, i) => !gone.has(i)) : items;
 }
 
-/** How many numbers one landscape has. A generated object has a negative one, and those of the next landscape begin behind them. */
-export const LANDSCAPE = 1e6;
+export {LANDSCAPE};
 /** A generated object that was clicked: its models and how it stands. */
-export interface Picked {id: string; pose: Pose}
-/** Keep the places of generated objects free. Null above the limit. Pure. */
-export function clear(plan: Layout, picked: readonly Picked[]): Layout | null {
-  const places = picked.filter(p => !STANDS.has(p.id)).map(p => p.pose);
+export interface Picked {number?: number; id: string; pose: Pose}
+/** Keep the chosen generated objects out of the landscape. Only the brush erases a whole area. Null above the limit. Pure. */
+export function clear(plan: Layout, picked: readonly Picked[], area = false): Layout | null {
+  const places = picked.filter(p => !STANDS.has(p.id));
   if (places.length < picked.length) plan = {...plan, looks: {...plan.looks, noStand: true}};
-  const cleared = [...plan.cleared ?? [], ...places.map(({x, y}): [number, number] => [Math.round(1000*x)/1000, Math.round(1000*y)/1000])];
+  const cleared = [...plan.cleared ?? [], ...places.map(({number, id, pose}): Clearing => {
+    const x = mm(pose.x), z = mm(pose.y);
+    // Keep the site number from the unfiltered list. The landscape generation belongs only to the selection in this session.
+    return area || number === undefined ? [x, z] : [x, z, id, (-number-1)%LANDSCAPE];
+  })];
   return cleared.length > MAX_CLEARED ? null : places.length ? {...plan, cleared} : plan;
 }
 /** Change objects of both kinds. Generated ones, with negative numbers, become the author's first. ids: the numbers of all of them afterwards,

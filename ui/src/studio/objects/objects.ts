@@ -2,9 +2,12 @@ import type {Layout} from "../layout";
 
 /** Saving stays far below the 5 million characters that a browser keeps for the draft. */
 export const MAX_OBJECTS = 20_000;
-/** The most places that a layout keeps free of a design's objects. Each is a point without a model, so there may be more of them than of the author's
- * objects: a Touge circuit of 4 km has 50,000 trees. This many take 2 of the 5 million characters that a browser stores for the draft. */
+/** A 4 km Touge circuit alone can have 50,000 trees. */
 export const MAX_CLEARED = 100_000;
+/** A selection numbers the generated sites of each landscape in separate ranges, starting at -1. */
+export const LANDSCAPE = 1e6;
+/** The erase brush clears a place. A selection removes only that model there, using its site to tell apart identical neighbours. */
+export type Clearing = [x: number, y: number] | [x: number, y: number, id: string, site: number];
 export const RAISE = 100, SCALE = [.1, 10] as const;
 /** A model of the library (refOf), or of a design, by its keys (objects/generated.ts). The name tells the author what is missing when it is gone. */
 export interface ModelRef {id: string; name: string}
@@ -64,15 +67,18 @@ export function removeObjects(plan: Layout, ids: ReadonlySet<number>): Layout {
 
 /** A model of the library by its hash, or models of the kit of Studio, which a design had placed. */
 const MODEL = /^[\w:./-]+(\|[\w:./-]+)*$/;
-/** Pure. */
+const validModel = (id: string) => typeof id === "string" && id.length <= 200 && MODEL.test(id);
+const coordinate = (n: number) => Number.isFinite(n) && Math.abs(n) <= 1e7;
+/** Validate both the current clearings and those kept for Remove. Pure. */
 export const validCleared = (places: Layout["cleared"]) => Array.isArray(places) && places.length > 0 && places.length <= MAX_CLEARED &&
-  places.every(p => Array.isArray(p) && p.length === 2 && p.every(v => Number.isFinite(v) && Math.abs(v) <= 1e7));
+  places.every(p => Array.isArray(p) && coordinate(p[0]) && coordinate(p[1]) &&
+    (p.length === 2 || p.length === 4 && validModel(p[2]) && Number.isInteger(p[3]) && p[3] >= 0 && p[3] < LANDSCAPE));
 
 /** Whether a list from a file can be used. taken: the numbers of the points, which share one count with the objects. Pure. */
 export function validObjects(objects: Objects, nextId: number, taken: ReadonlySet<number>) {
   if (!objects || !Array.isArray(objects.models) || !Array.isArray(objects.rows) || !objects.rows.length || objects.rows.length > MAX_OBJECTS) return false;
   const {models, rows} = objects, seen = new Set<number>(), number = (v: number, low: number, high: number) => Number.isFinite(v) && v >= low && v <= high;
-  return models.every(m => m && typeof m.id === "string" && m.id.length <= 200 && MODEL.test(m.id) && typeof m.name === "string" && m.name.length <= 200) && new Set(models.map(m => m.id)).size === models.length &&
+  return models.every(m => m && validModel(m.id) && typeof m.name === "string" && m.name.length <= 200) && new Set(models.map(m => m.id)).size === models.length &&
     rows.every(r => {
       if (!Array.isArray(r) || r.length !== 7 && r.length !== 9) return false;
       const [id, model, x, y, turn, raise, scale, ...tipped] = r;

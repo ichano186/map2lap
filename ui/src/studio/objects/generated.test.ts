@@ -112,3 +112,54 @@ test("the grandstand of a design is taken up and deleted like a house, and no ch
   expect(clearOf(moved, sitesOf(moved), {noStand: true}, bank)).toEqual([items[0]]);
   expect(clearOf(moved, sitesOf(moved), {}, bank)).toBe(moved);
 });
+
+test("selecting a tree takes just its assembly, even on a large map after terrain or density changes", () => {
+  const x = 42005.123456, z = -35000.056789;
+  const items = [item("tree/fir", x, z), item("redwood:trunk0", x, z), item("tree/fir", x+.1, z)];
+  const chosen = {number:-7000001, id:sitesOf(items)[0].id, pose:{x: Math.fround(x), y: Math.fround(z), turn:0, raise:0, scale:1}};
+  const before = road(), plan = clear(before, [chosen])!;
+  expect(clearOf(items, sitesOf(items), plan, bank)).toEqual([items[2]]);
+  expect(clearOf(items, sitesOf(items), before, bank)).toBe(items);
+  const again = [item("tree/fir", 10, 30), ...items.map(p => ({...p, h: 4}))];
+  const moved = adopt(before, [chosen])!.plan;
+  expect(clearOf(again, sitesOf(again), moved, bank)).toEqual([again[0],again[3]]);
+  // This site number now belongs to a different object.
+  const other = [item("tree/fir", x, z)];
+  expect(clearOf(other, sitesOf(other), plan, bank)).toBe(other);
+});
+
+test("deleting one of several objects on one foot survives three design changes, save and Remove", () => {
+  const items = [HOUSE, BENCH, BENCH].map(({id}, h) => item(guestKey(id), 20, 40, {ref:id, h}));
+  const chosen = {number:-2000003, id:BENCH.id, pose:{x:20, y:40, turn:0, raise:0, scale:1}};
+  const base = clear({...road(),resources:{scenery:"1".repeat(64)}}, [chosen])!;
+  let plan = base;
+  for (const world of ["alpine","norway","alpine"] as const) {
+    plan = replanned(plan, {...plan, fastDesign:{world,seed:1,density:100,roadside:true}});
+    expect(plan.cleared).toBeUndefined();
+    plan = {...plan,cleared:[[30,40]]};
+  }
+  const saved = validate(JSON.parse(JSON.stringify(plan)));
+  const back = replanned(saved, {...saved,fastDesign:undefined});
+  expect(clearOf(items, sitesOf(items), back, bank)).toEqual(items.slice(0,2));
+  expect(clearOf(items, sitesOf(items), clear(back,[{...chosen,number:-1000002}])!, bank)).toEqual([items[0]]);
+  expect(clearOf(items, sitesOf(items), back, bank)).toEqual(items.slice(0,2));
+  // After renumbering, two identical candidates must never turn one selection into a group deletion.
+  const reordered = [items[1],items[2],items[0]];
+  expect(clearOf(reordered, sitesOf(reordered), back, bank)).toBe(reordered);
+});
+
+test("an erase brush and existing two-coordinate clearings still remove an area", () => {
+  const items = [10,10.3,11].map(x => item("tree/fir",x,20));
+  const chosen = {number:-1,id:"tree/fir",pose:{x:10,y:20,turn:0,raise:0,scale:1}};
+  const swept = clear(road(),[chosen],true)!;
+  expect(swept.cleared).toEqual([[10,20]]);
+  expect(clearOf(items,sitesOf(items),swept,bank)).toEqual([items[2]]);
+});
+
+test("a blueprint checks both active and saved exact clearings", () => {
+  for (const name of ["cleared","initialCleared"]) {
+    const read = (...row:unknown[]) => validate({...road(),[name]:[row]});
+    expect(() => read(0,5,"tree/fir",0)).not.toThrow();
+    for (const row of [[0,5,"tree/fir"],[0,5,"tree/fir",-1],[0,5,"tree/fir",1.3],[0,5,"tree/fir",1e6],[0,5,"<bad>",0],[0,5,{},0],[NaN,0,"tree/fir",0]]) expect(() => read(...row)).toThrow();
+  }
+});

@@ -88,12 +88,12 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
   /** What the delete brush takes along a path: of the objects that can be seen, its share. */
   const under = (path: readonly Vec[]) => thinned([...along(plan.objects, path, radius).filter(id => !status.hidden.has(id)), ...view.current?.wildAt(near(path, radius)) ?? []], share, lot.current);
   /** Take away what the brush has marked. The next stroke draws anew. */
-  const sweep = (path: readonly Vec[]) => { const ids = under(path); lot.current = newSeed(); remove(ids); };
-  /** Take objects away. The place of a generated one stays free. */
-  const remove = (ids: readonly number[]) => {
+  const sweep = (path: readonly Vec[]) => { const ids = under(path); lot.current = newSeed(); remove(ids, true); };
+  /** Remove just the selection, or the area marked with the brush. */
+  const remove = (ids: readonly number[], area = false) => {
     setDoomed([]);
     if (!ids.length) return;
-    const next = clear(ids.some(id => id > 0) ? removeObjects(plan, new Set(ids)) : plan, view.current?.picked(ids.filter(id => id < 0)) ?? []);
+    const next = clear(ids.some(id => id > 0) ? removeObjects(plan, new Set(ids)) : plan, view.current?.picked(ids.filter(id => id < 0)) ?? [], area);
     if (next) change(next);
     else notice("Too many objects removed", "At most "+MAX_CLEARED.toLocaleString("en")+" objects of a Fast Design can be removed one by one. Lower its scenery density for more.");
   };
