@@ -1,4 +1,5 @@
 import {expect,test} from "bun:test";
+import {packResource,unpackResource} from "../files/resources";
 import type {Part} from "../model";
 import {decodeScenery,packScene,scenePlacement,type SceneModel} from "./sceneryResource";
 
@@ -64,4 +65,51 @@ test("corrupt project packs cannot point outside the model bank or into a librar
 test("the order in which the image reads finish cannot change the resource ID",async()=>{
   const models=[model()], a={models,...places,sheets}, b={...a,sheets:{glass:sheets.glass,wall:sheets.wall}};
   expect(await packScene(a).arrayBuffer()).toEqual(await packScene(b).arrayBuffer());
+});
+
+test("shared faces, hulls and individual columns take one buffer even across different project materials",async()=>{
+  const models=[model(),model()];
+  models[1].parts![0].normal[0]=.00001;
+  models[1].parts![0].material={name:"Repair"};
+  const read=await decodeScenery(id,packScene({models,sheets,...places,keys:Uint32Array.of(0,1)}));
+  const [a,b]=read.refs.map(r=>read.models[r.key]), p=a.ready![0], q=b.ready![0];
+  expect(p.position).toBe(q.position);
+  expect(p.indices).toBe(q.indices);
+  expect(p.uv).toBe(q.uv);
+  expect(p.normal).toBe(a.hulls!.wall![0].normal);
+  expect(q.normal).toEqual(models[1].parts![0].normal);
+  expect(q.material.name).toBe("Repair");
+});
+
+test("an earlier project with contiguous geometry remains readable",async()=>{
+  const first=part();
+  const geometry=new Blob([first.position,first.normal,first.uv,first.indices] as BlobPart[]);
+  const blob=packResource({format:"scenery",version:1,sheets:[],paints:[{name:"Bench"}],
+    items:[{name:"Bench",layer:"props",parts:[[0,0,3,3,0]]}]},[new Blob([places.keys,places.poses]),geometry]);
+  const read=await decodeScenery(id,blob);
+  const item=read.models[read.refs[0].key].ready![0];
+  expect(item.position).toEqual(first.position);
+  expect(item.indices).toEqual(first.indices);
+});
+
+test("the largest copy provides a stable template when grid rounding on the smallest would magnify",async()=>{
+  function rock(size:number):SceneModel {
+    const p=part(),positions:number[]=[];
+    for (const [x,h,z] of [[0,0,0],[1,.25,0],[1,.5,1],[0,0,0],[1,.5,1],[0,.1,1],[0,.1,1],[1,.5,1],[0,0,2]]) {
+      positions.push(x*size,Math.round(h*size*1000)/1000,z*size);
+    }
+    p.position=Float32Array.from(positions);
+    p.normal=new Float32Array(positions.length);
+    p.indices=Uint32Array.from({length:positions.length/3},(_,i)=>i);
+    p.uv=new Float32Array(positions.length/3*2);
+    return {name:"Rock",layer:"rocks",parts:[p]};
+  }
+  const models=[rock(.133),rock(3)];
+  const poses=Float32Array.of(0,0,0,0,1,0,0,1,0,0,0,0,1,0,0,1);
+  const bytes=packScene({models,sheets,keys:Uint32Array.of(0,1),poses});
+  const {info}=await unpackResource<{shapes:{facets:{template:number}[]}}>(bytes);
+  expect(info.shapes.facets[0].template).toBe(info.shapes.facets[1].template);
+  const read=await decodeScenery(id,bytes);
+  expect(read.models[read.refs[0].key].ready![0].position).toEqual(models[0].parts![0].position);
+  expect(read.models[read.refs[1].key].ready![0].position).toEqual(models[1].parts![0].position);
 });

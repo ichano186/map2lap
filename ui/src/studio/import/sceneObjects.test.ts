@@ -70,3 +70,23 @@ test("invisible deleted objects stay gone, malformed parent loops fail before re
   source.objects.tile.parents[0]=1;
   await expect(collectScenery(source,kn,mesh)).rejects.toThrow();
 });
+
+test("identical local models share one key and keep their separate transforms, a different corner stays unique",async()=>{
+  const {source,kn,mesh}=await sourceOf();
+  const tile=source.objects.tile;
+  for (const x of [3,13,23]) {
+    const index=mesh.length;
+    const clone={...mesh[3],vertices:mesh[3].vertices.slice()};
+    for (let k=0;k<clone.vertices.length;k+=11) clone.vertices[k]+=x-3;
+    if (x===23) clone.vertices[6]+=.00001;
+    mesh.push(clone);
+    tile.kinds.push("power line");tile.sorts!.push("power line");
+    tile.parents.push(-1);tile.at.push([x,12,23]);tile.faces.push([[index,0,1]]);
+  }
+  const scene=await collectScenery(source,kn,mesh);
+  expect(scene.keys[3]).toBe(scene.keys[1]);
+  expect(scene.keys[4]).toBe(scene.keys[1]);
+  expect(scene.keys[5]).not.toBe(scene.keys[1]);
+  const read=await decodeScenery("b".repeat(64),packScene(scene));
+  expect(scenePlacement(read,4)).toMatchObject({key:read.refs[scene.keys[1]].key,x:13,h:12,z:23});
+});

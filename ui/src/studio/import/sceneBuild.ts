@@ -1,3 +1,4 @@
+import {uniqueModels} from "../objects/shapeBank";
 import {glowFile,isLampGlass} from "../../editor/scene/glow";
 import {DDS} from "../pictures";
 import type {Kit,Paint} from "../model";
@@ -15,7 +16,7 @@ export class SceneBuild {
   private count=0;
   constructor(readonly signal?:AbortSignal) {}
 
-  model(item:SceneModel) { return this.models.push(item)-1; }
+  readonly model=uniqueModels(this.models);
   place(key:number,x:number,h:number,z:number,yaw=0,scale=1,tilt=0,lean=0,width=1) {
     if (this.count===this.keys.length) {
       const keys=new Uint32Array(this.count*2), poses=new Float32Array(keys.length*POSE_SIZE);

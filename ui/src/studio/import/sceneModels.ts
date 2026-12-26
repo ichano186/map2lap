@@ -91,7 +91,9 @@ function origin(item:Item,meshes:readonly SceneMesh[]) {
     z+=2*p*q/flat;
   });
   const at:Spot=item.at ?? [(minX+maxX)/2,minH,(minZ+maxZ)/2];
-  return {at,yaw:-Math.atan2(z,x)/4};
+  // Localise against the exact pose Studio stores. Using an unrounded origin would shift a distant
+  // model by a fraction of a millimetre when its float32 placement is applied again.
+  return {at:at.map(Math.fround) as Spot,yaw:Math.fround(-Math.atan2(z,x)/4) || 0};
 }
 
 /** Extract each vertex once per part. Vertices of different parts in the original atlas
