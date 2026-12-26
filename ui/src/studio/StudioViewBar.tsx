@@ -9,7 +9,7 @@ const views = [["3d","3D"],["plan","2D"]] as const;
 /** Which view, the whole track in it, and what it shows, above the view itself. These are preferences outside the layout and its history. A switch that has nothing
  * to show here is greyed out. */
 export function StudioViewBar({model}: {model:Studio}) {
-  const {plan,road,showHeights,showGrid,showTerrain,design,preview3D} = model;
+  const {plan,road,showHeights,showGrid,showTerrain,design,preview3D,canPreviewNight} = model;
   const host = useRef<HTMLDivElement>(null);
   useEffect(()=>{
     if (!model.active) return;
@@ -19,7 +19,6 @@ export function StudioViewBar({model}: {model:Studio}) {
     watch.observe(bar.parentElement!);
     return () => { watch.disconnect(); page.removeProperty("--toast-top"); };
   },[model.active]);
-  const lit = preview3D && showTerrain && !!(plan.fastDesign || plan.land);
   const toggle = (name:string,label:string,icon:Parameters<typeof Icon>[0]["name"],hint:string,on:boolean,flip:()=>void,usable=true) =>
     <button type="button" role="switch" aria-label={label} aria-checked={on} title={hint} disabled={!usable} onClick={flip}>
       <Icon name={icon} size={16}/><span>{name}</span></button>;
@@ -34,8 +33,8 @@ export function StudioViewBar({model}: {model:Studio}) {
       showGrid && preview3D,model.toggleGrid,preview3D && !showTerrain)}
     </div>
     <div className={styles.group}>
-    {toggle("Night","Night preview","moon",lit ? "Preview the lighting after dark. The time of day in the game stays independent." :
-      "For the 3D view of a design or an opened track with its terrain",model.night && lit,()=>model.setNight(!model.night),lit)}
+    {toggle("Night","Night preview","moon",canPreviewNight ? "Preview the lighting after dark. The time of day in the game stays independent." :
+      "Show the terrain in 3D to preview the lighting at night",model.night,()=>model.setNight(!model.night),canPreviewNight)}
     </div>
   </div>;
 }

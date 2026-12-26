@@ -8,7 +8,7 @@ import {Pick} from "../StudioPanel";
 import panel from "../StudioPanel.module.css";
 import {notice, type Studio} from "../useStudio";
 import styles from "./GroundLook.module.css";
-import {groundMaterial, groundMean, groundScan} from "./library";
+import {groundMaterial, groundMean, groundScan, libraryName} from "./library";
 import {textureOf} from "./strokes";
 
 /** What the Library calls these textures, null for one that is not in it. */
@@ -16,7 +16,7 @@ function useNames(ids: string[]) {
   const [names, setNames] = useState<Record<string, string | null>>({}), key = ids.join();
   useEffect(() => {
     let live = true;
-    void Promise.all(key.split(",").filter(Boolean).map(async id => [id, await groundMaterial(id).then(m => m.name.replace(/ \((1K|painted)\)$/, ""), () => null)] as const))
+    void Promise.all(key.split(",").filter(Boolean).map(async id => [id, await groundMaterial(id).then(m => libraryName(m.name), () => null)] as const))
       .then(all => { if (live) setNames(Object.fromEntries(all)); });
     return () => { live = false; };
   }, [key]);

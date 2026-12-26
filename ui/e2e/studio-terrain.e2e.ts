@@ -73,6 +73,39 @@ test("the ring of a brush lies on the shoulders as it does on the road and the l
   expect(steps.at(-1)!/steps[24]).toBeLessThan(3);
 });
 
+test("night preview works with a hand-placed lamp and stays selected after hiding terrain or switching to 2D",async ({page})=>{
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  const road=add({...blank(),name:"Lamp"},[{x:-35,y:0},{x:35,y:0}]);
+  const plan=addObjects(road,{id:"sodium",name:"Street lamp"},[{x:0,y:6,turn:0,raise:0,scale:1}])!;
+  await page.getByTestId("studio-file").setInputFiles({name:"lamp.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Lamp");
+  const canvas=page.getByTestId("studio-preview").locator("canvas");
+  const terrain=page.getByRole("switch",{name:"Terrain",exact:true}),night=page.getByRole("switch",{name:"Night preview"});
+  await expect(night).toBeDisabled();
+  await terrain.click();
+  await expect(canvas).toHaveAttribute("data-terrain","ready");
+  await expect(night).toBeEnabled();
+  await night.click();
+  await expect(canvas).toHaveAttribute("data-night","true");
+  await expect(canvas).toHaveAttribute("data-objects","1");
+  await terrain.click();
+  await expect(night).toBeDisabled();
+  await expect(night).not.toBeChecked();
+  await expect(canvas).toHaveAttribute("data-night","false");
+  await terrain.click();
+  await expect(night).toBeChecked();
+  await expect(canvas).toHaveAttribute("data-night","true");
+  await button(page,"2D").click();
+  await expect(night).toBeDisabled();
+  await expect(night).not.toBeChecked();
+  await button(page,"3D").click();
+  await expect(night).toBeChecked();
+  await expect(canvas).toHaveAttribute("data-night","true");
+  await night.click();
+  await expect(canvas).toHaveAttribute("data-night","false");
+});
+
 test.describe("with motion",()=>{
   test.use({contextOptions:{reducedMotion:"no-preference"}});
   test("the land forms out of a net, gives way to the finished ground and starts over on the next visit",async ({page})=>{

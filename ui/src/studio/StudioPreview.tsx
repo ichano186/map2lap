@@ -158,9 +158,8 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   const dressed=!!design || !!own || tool==="group";
   useEffect(()=>{ follow(); },[track,nodes,levels,closed,surface,plan.terrain,cuts]);
   useEffect(()=>{ if (track) scene.current?.dress(dressed ? {settings:terrain,memoryGb,design} : null); },[track,terrain,memoryGb,design,dressed]);
-  // Objects stand on the land of an opened track without a design as well.
-  const night=model.night && !inPlan && showTerrain && !!(design || model.land);
-  useEffect(()=>{ scene.current?.night(night); },[night]);
+  const night=model.night;
+  useEffect(()=>{ scene.current?.night(night); },[track,night]);
   useEffect(()=>{
     if (inPlan) return;
     const pin = ({s,h}:{s:number;h:number}) => ({...sectionAt(road,s).position,h});

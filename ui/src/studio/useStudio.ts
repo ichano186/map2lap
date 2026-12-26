@@ -140,6 +140,8 @@ export function useStudio(active: boolean,controls:Controls) {
   const missing = useMemo(() => gaps(shape), [shape]);
   const setPreview3D=(on:boolean)=>design ? setDesign3D(on) : setLayoutView(on ? "3d" : "plan");
   const showTerrain=!!road.length && (design || terrainVisible);
+  // Even a single hand-placed lamp can light the road. Keep the choice while the terrain is out of sight.
+  const canPreviewNight=preview3D && showTerrain;
   const terrain=terrainFor(plan);
   const showHeights=design ? designHeights : heightMode==="on";
   const showGrid=gridMode==="on" && !showTerrain;
@@ -485,7 +487,8 @@ export function useStudio(active: boolean,controls:Controls) {
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
   return {imported:linked, land, reading:!!reading, onLand, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
-    design, workspace, graph, setGraph, switchMode, showTerrain, setTerrainVisible, terrain, active, controls, night, setNight,
+    design, workspace, graph, setGraph, switchMode, showTerrain, setTerrainVisible, terrain, active, controls,
+    canPreviewNight, night:canPreviewNight && night, setNight,
     cursor, setCursor, overProfile, location, pointStation, missing, preview3D, setPreview3D, layout, fit, fitView, drawing, visit, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, files, guard, begins, forget, save, open, openSaved, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, resizeTube, show, closed:isLap(plan)};
 }

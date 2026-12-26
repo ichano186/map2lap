@@ -23,6 +23,8 @@ function kept<T>(read: (id: string) => Promise<T>) {
 const address = (id: string) => "/api/library/materials/"+id;
 
 export const groundMaterial = kept((id: string) => libraryJson<LibraryMaterial>(address(id)));
+/** Omit the resolution from a swatch, but keep Snow (painted) distinct from Snow. Pure. */
+export const libraryName = (name: string) => name.replace(/ \(1K\)$/, "");
 /** The pictures of a texture in its own colour. */
 const pictures = kept(async (base: string): Promise<GroundScan> => {
   const {ground} = textureOf(base);
