@@ -1,5 +1,4 @@
-import {deflateSync,inflateSync} from "fflate";
-import {crc32} from "../crc";
+import {pack,unpack} from "./packet";
 
 /** Surveyed ground in the blueprint. Each tile stands on its own and survives a round trip
  * without rounding the heights to the centimetres used for hand shaping. */
@@ -41,13 +40,6 @@ function check({x,z,step,across,down,values,faces,edges,triangles,edgeGrip}:Heig
   }
 }
 
-function asText(bytes:Uint8Array) {
-  let text="";
-  // Stay below the argument limit of String.fromCharCode even on a large tile.
-  for (let k=0;k<bytes.length;k+=16384) text+=String.fromCharCode(...bytes.subarray(k,k+16384));
-  return btoa(text);
-}
-
 /** Store a tile as a checked, compressed block. The eight 32-bit words give the origin,
  * grid shape, edge and triangle sizes and the format version. Pure. */
 export function encodeTile(tile:HeightTile) {
@@ -63,22 +55,12 @@ export function encodeTile(tile:HeightTile) {
   new Uint32Array(raw.buffer,(HEADER+values.length+edges.length)*4,triangles.length).set(triangles);
   if (edgeGrip) raw.set(edgeGrip,length-faces.length-edgeGrip.length);
   raw.set(faces,length-faces.length);
-  const zip=deflateSync(raw,{level:1}), bytes=new Uint8Array(8+zip.length);
-  new Uint32Array(bytes.buffer,0,2).set([length,crc32(raw)]);
-  bytes.set(zip,8);
-  return asText(bytes);
+  return pack(raw);
 }
 
 /** Read one independent piece of the terrain. Pure. */
 export function readTile(text:string):HeightTile {
-  if (typeof text!=="string" || text.length>MAX_BYTES*2) throw invalid();
-  const raw=atob(text), bytes=new Uint8Array(raw.length);
-  for (let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
-  if (bytes.length<=8) throw invalid();
-  const [length,sum]=new Uint32Array(bytes.buffer,0,2);
-  if (length<HEADER*4 || length>MAX_BYTES) throw invalid();
-  const data=inflateSync(bytes.subarray(8),{out:new Uint8Array(length)});
-  if (data.length!==length || crc32(data)!==sum) throw invalid();
+  const data=unpack(text,HEADER*4,MAX_BYTES,invalid),length=data.length;
   const [x,z]=new Float32Array(data.buffer,0,2);
   const [step,across,down,vertices,count,version]=new Uint32Array(data.buffer,8,6);
   const n=across ? (across+1)*(down+1) : 0;

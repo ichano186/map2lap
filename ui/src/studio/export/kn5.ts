@@ -60,8 +60,9 @@ export const textureKey=({texture,colour}:Paint)=>texture || "solid_"+(colour ??
 export function shader(paint:Paint) {
   const {layers,normalMap,cutout}=paint;
   const maps:Record<string,string>={txDiffuse:textureKey(paint)};
-  const props:Record<string,number|number[]>={ksAmbient:.41,ksDiffuse:.27,ksSpecular:.02,ksSpecularEXP:10,
-    ksEmissive:0,ksAlphaRef:cutout ? .4 : 0};
+  const [ksAmbient,ksDiffuse,ksSpecular,ksSpecularEXP]=paint.light ?? [.41,.27,.02,10];
+  const props:Record<string,number|number[]>={ksAmbient,ksDiffuse,ksSpecular,ksSpecularEXP,
+    ksEmissive:0,ksAlphaRef:paint.alphaRef ?? (cutout ? .4 : 0)};
   if (paint.wet) Object.assign(props,{ksAmbient:.32,ksDiffuse:.22,ksSpecular:.42,ksSpecularEXP:64});
   if (paint.emissive) props.ksEmissive=[0,0,0,...paint.emissive];
   if (layers) {
@@ -77,6 +78,11 @@ export function shader(paint:Paint) {
     props.magicMult=props.multTilingFix=1;
     return {name:"ksMultilayer_objsp_nm4",maps,props};
   }
+  if (paint.facade && normalMap) {
+    const {chip,matte,tint}=paint.facade;
+    Object.assign(props,{useDetail:1,detailUVMultiplier:1,nmObjectSpace:0,isAdditive:0,fresnelMaxLevel:0,studioFacadeTint:[0,0,0,...tint]});
+    return {name:"ksPerPixelMultiMap",maps:{...maps,txDiffuse:chip,txNormal:normalMap,txMaps:matte,txDetail:maps.txDiffuse},props};
+  }
   if (normalMap) maps.txNormal=normalMap;
   return {name:normalMap ? "ksPerPixelNM" : cutout ? "ksPerPixelAT" : "ksPerPixel",maps,props};
 }
@@ -84,10 +90,16 @@ export function shader(paint:Paint) {
 /** The drawn meshes as the parts of a track file, which an installed track is converted into as well. Pure. */
 export function kn5Track(meshes:Mesh[],textures:Textures,markers:Marker[]=[]):Kn5Track {
   const paints=[...new Set(meshes.flatMap(m=>m.parts.map(p=>p.material)))], shaders=paints.map(shader);
-  const maps=[...new Set(shaders.flatMap(m=>Object.values(m.maps)))], file=(key:string)=>pictureName(key,textures.get(key));
+  const slots=new Map(paints.map((paint,i)=>[paint,i]));
+  const maps=[...new Set(shaders.flatMap(m=>Object.values(m.maps)))];
+  // Resource and library keys include private IDs. Only the local picture and material slots
+  // are meaningful inside a KN5. Keep the public kit names used by CSP selectors.
+  const files=new Map(maps.map((key,i)=>[key,pictureName(key.includes("/") ? "sheet_"+i : key,textures.get(key))]));
+  const file=(key:string)=>files.get(key)!;
+  const title=(paint:Paint)=>paint.light || paint.texture?.includes("/") ? "Material" : paint.name;
   return {root:"Root",points:markers,
     textures:maps.map(key=>({name:file(key),data:textures.get(key)!})),
-    materials:paints.map((paint,i)=>({name:"studio_"+i+"_"+paint.name,shader:shaders[i].name,blend:Number(!!paint.transparent),alphaTest:!!paint.cutout,depth:0,
+    materials:paints.map((paint,i)=>({name:"studio_"+i+"_"+title(paint),shader:shaders[i].name,blend:Number(!!paint.transparent),alphaTest:!!paint.cutout,depth:0,
       props:Object.entries(shaders[i].props).map(([name,value])=>{
         const values=typeof value==="number" ? [value] : value;
         return {name,values:[...values,...Array<number>(10-values.length).fill(0)]};
@@ -99,7 +111,7 @@ export function kn5Track(meshes:Mesh[],textures:Textures,markers:Marker[]=[]):Kn
         mesh.name.startsWith("KS_START_LIGHT_");
       const shadows=mesh.name.startsWith("nocol_studio_") && mesh.name!=="nocol_studio_lines";
       return mesh.parts.flatMap(part=>[...splitMesh(part,mesh.name)].map(piece=>({...piece,part}))).map(({vertices,indices,sphere,part},number)=>({
-        name:exact ? mesh.name : mesh.name+"_"+number,vertices,indices,sphere,material:paints.indexOf(part.material),active:true,shadows,visible:true,
+        name:exact ? mesh.name : mesh.name+"_"+number,vertices,indices,sphere,material:slots.get(part.material)!,active:true,shadows,visible:true,
         transparent:!!part.material.transparent,renderable:!mesh.name.startsWith("1WALL_"),layer:0,lodIn:0,lodOut:0}));
     })};
 }

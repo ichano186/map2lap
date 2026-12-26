@@ -1,3 +1,5 @@
+import {DDS} from "../pictures";
+import type {pictureFiles} from "../../editor/scene/pictureFile";
 import {board} from "../designSigns";
 import {channels,dyed,landColours,panorama,PLANET_DETAIL} from "../terrainPalette";
 import {shader,textureKey} from "./kn5";
@@ -190,36 +192,49 @@ export async function textures(scene:Scene,kit:Kit,ac:boolean,progress?:(done:nu
 
 /** The pictures of these parts' materials that are not in result yet. title: draws a sign that carries the name of the track. */
 export async function finishes(parts:readonly Pick<Part,"material"|"tint">[],kit:Pick<Kit,"sheets">,ac:boolean,result:Textures=new Map(),title?:(key:string)=>OffscreenCanvasRenderingContext2D) {
-  for (const {material,tint} of parts) {
-    if (material.layers || material.normalMap) {
-      for (const key of Object.values(shader(material).maps)) {
-        if (result.has(key)) continue;
-        const own=material.layers?.tiles.find(t=>t.texture===key) ?? (key===material.texture ? material : undefined);
-        result.set(key,key==="flat_normal" ? maskPng(1,1,Uint8Array.of(128,128,255,255))
-          : await sheet(kit.sheets[own?.source ?? key],
-            !ac && key===material.normalMap,!!tint && key===material.layers?.tiles[0].texture,own?.dye));
-      }
-      continue;
-    }
-    const key=textureKey(material);
-    if (result.has(key)) continue;
-    if (title && key.startsWith("title_")) {
-      result.set(key,await png(title(key)));
-    } else if (key==="lens") {
-      result.set(key,maskPng(1,1,Uint8Array.of(70,8,8,255)));
-    } else if (material.fringe) {
-      const {data,width,height}=await frayedSheet(kit.sheets[material.source!],material.fringe);
-      // Not over a canvas, which would lose the colour where nothing shows.
-      result.set(key,maskPng(width,height,new Uint8Array(data.buffer)));
-    } else if (material.texture) {
-      result.set(key,await sheet(kit.sheets[material.source ?? key],false,!!tint));
-    } else if (ac) {
-      const g=canvas(4,4);
-      const rgb=material.colour!.slice(0,3).map(v=>Math.round(255*Math.pow(v,1/2.2)));
-      g.fillStyle="rgb("+rgb.join(",")+")";
-      g.fillRect(0,0,4,4);
-      result.set(key,await png(g));
-    }
+  let drawer:ReturnType<typeof pictureFiles>|undefined;
+  async function picture(encoded:Blob,invertGreen=false,detail=false,dye?:Dye) {
+    if (encoded.type==="image/png" && !invertGreen && !detail && !dye) return new Uint8Array(await encoded.arrayBuffer());
+    if (encoded.type!==DDS) return sheet(encoded,invertGreen,detail,dye);
+    if (ac && !detail && !dye) return new Uint8Array(await encoded.arrayBuffer());
+    // Blender needs PNG. Keep one converter for the batch, including files with many small materials.
+    drawer ??= (await import("../../editor/scene/pictureFile")).pictureFiles();
+    const png=await drawer.convert(await encoded.arrayBuffer(),{alpha:true,normal:invertGreen});
+    if (!detail && !dye) return png;
+    return sheet(new Blob([png],{type:"image/png"}),false,detail,dye);
   }
+  try {
+    for (const {material,tint} of parts) {
+      if (material.layers || material.normalMap) {
+        for (const key of Object.values(shader(material).maps)) {
+          if (result.has(key)) continue;
+          const own=material.layers?.tiles.find(t=>t.texture===key) ?? (key===material.texture ? material : undefined);
+          result.set(key,key==="flat_normal" ? maskPng(1,1,Uint8Array.of(128,128,255,255))
+            : await picture(kit.sheets[own?.source ?? key],
+              !ac && key===material.normalMap,!!tint && key===material.layers?.tiles[0].texture,own?.dye));
+        }
+        continue;
+      }
+      const key=textureKey(material);
+      if (result.has(key)) continue;
+      if (title && key.startsWith("title_")) {
+        result.set(key,await png(title(key)));
+      } else if (key==="lens") {
+        result.set(key,maskPng(1,1,Uint8Array.of(70,8,8,255)));
+      } else if (material.fringe) {
+        const {data,width,height}=await frayedSheet(kit.sheets[material.source!],material.fringe);
+        // Not over a canvas, which would lose the colour where nothing shows.
+        result.set(key,maskPng(width,height,new Uint8Array(data.buffer)));
+      } else if (material.texture) {
+        result.set(key,await picture(kit.sheets[material.source ?? key],false,!!tint));
+      } else if (ac) {
+        const g=canvas(4,4);
+        const rgb=material.colour!.slice(0,3).map(v=>Math.round(255*Math.pow(v,1/2.2)));
+        g.fillStyle="rgb("+rgb.join(",")+")";
+        g.fillRect(0,0,4,4);
+        result.set(key,await png(g));
+      }
+    }
+  } finally { drawer?.dispose(); }
   return result;
 }

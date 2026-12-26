@@ -1,4 +1,6 @@
 import type {Vec} from "./curves";
+import {validRoad,type RoadPiece} from "./measured/road";
+import {cutRoad,flatRoad,offsetRoad,reindexRoad,reverseRoad} from "./measured/roadEdit";
 
 /** Plan x and y, height, and the distance along the opened track that this row had there. Null on road that is new. An opened road
  * also has a width of its own in metres and a cross slope, positive where the left edge is the higher one. */
@@ -8,14 +10,15 @@ export type BandRow = readonly [x: number, y: number, h: number, origin: number 
  * at the ends and, where needed, at the measurements beside them. */
 export interface Band {
   kind: "band"; rows: readonly BandRow[]; ends?: [Vec, Vec]; beside?: [Vec|null, Vec|null]; bend?: Arms;
+  surface?: RoadPiece[];
   trimmed?: {start?:Trim; end?:Trim};
 }
 /** The contact row followed by the measurements under a wider corner, nearest first. */
-interface Trim {rows:readonly BandRow[]; direction:Vec; beside?:Vec}
+interface Trim {rows:readonly BandRow[]; direction:Vec; beside?:Vec; hidden?:{last:number; surface:RoadPiece[]}}
 interface Arms {out: Vec; in: Vec}
 /** A band as it lies between its two points: per row its place, height, distance, direction and signed turn per metre. */
 export interface BandLine {rows: readonly BandRow[]; s: Float64Array; dx: Float64Array; dy: Float64Array; turn: Float64Array; length: number; uniform: boolean;
-  bend?: Arms; before?: Float64Array; trimmed?: Band["trimmed"]}
+  bend?: Arms; before?: Float64Array; trimmed?: Band["trimmed"]; surface?:RoadPiece[]}
 
 /** At least this much road, in metres, follows a pulled place to either side. */
 const REACH = 60;
@@ -91,7 +94,7 @@ export function bandLine(band: Band, a: Vec, b: Vec): BandLine {
     turn[i] = Math.atan2(dx[p]*dy[q]-dy[p]*dx[q], dx[p]*dx[q]+dy[p]*dy[q])/(s[q]-s[p] || 1);
   }
   const uniform = rows.every(r=>r[4]===first[4] && r[5]===first[5]);
-  const line = {rows, s, dx, dy, turn, length: s[n-1], uniform, bend, before, trimmed:band.trimmed};
+  const line = {rows, s, dx, dy, turn, length: s[n-1], uniform, bend, before, trimmed:band.trimmed,surface:band.surface};
   known.set(band, {a: {x: a.x, y: a.y}, b: {x: b.x, y: b.y}, line});
   return line;
 }
@@ -184,6 +187,11 @@ export function cutBand(line: BandLine, t: number): [Band, Band] {
   const left=u<near && i ? i : i+1, right=1-u<near && i+2<rows.length ? i+2 : i+1;
   const a=piece(line,[...rows.slice(0,left),row],[from,direction],0,t*line.length);
   const b=piece(line,[row,...rows.slice(right)],[direction,to],right-1,(1-t)*line.length);
+  if (line.surface) {
+    const [before,after]=cutRoad(line.surface,left===i ? i : right===i+2 ? i+1 : i+u);
+    if (before) a.surface=before;
+    if (after) b.surface=after;
+  }
   if (line.trimmed?.start) a.trimmed={start:line.trimmed.start};
   if (line.trimmed?.end) b.trimmed={end:line.trimmed.end};
   return [a,b];
@@ -196,7 +204,9 @@ function extendBand(line:BandLine,incoming:boolean,{x,y}:Vec):Band {
   const d=Math.hypot(x-a[0],y-a[1]), length=Math.hypot(a[0]-b[0],a[1]-b[1]);
   const h=a[2]+(a[2]-b[2])*d/(length || 1);
   const row:BandRow=a[4]===undefined ? [x,y,h,null] : [x,y,h,null,a[4],a[5]];
-  return piece(line,incoming ? [...rows,row] : [row,...rows],directions(line),incoming ? 0 : -1,line.length+d);
+  const out=piece(line,incoming ? [...rows,row] : [row,...rows],directions(line),incoming ? 0 : -1,line.length+d);
+  if (line.surface) out.surface=offsetRoad(line.surface,incoming ? 0 : 1);
+  return out;
 }
 
 /** Restore the measurements under a corner only while its tangent is still the
@@ -214,8 +224,18 @@ export function wholeApproach(band:Band,live:BandLine,incoming:boolean):BandLine
   beside[side]=hidden.beside ?? null;
   beside[1-side]=adjacent(live,live.rows,incoming ? 1 : live.rows.length-2);
   const first=rows[0],last=rows.at(-1)!;
-  return bandLine({kind:"band",rows,ends,beside,...live.bend && {bend:arms(ends,distances(rows).at(-1)!)}},
+  const surface=restoreSurface(hidden,live,rows.length-1,incoming);
+  return bandLine({kind:"band",rows,ends,beside,surface,...live.bend && {bend:arms(ends,distances(rows).at(-1)!)}},
     {x:first[0],y:first[1]},{x:last[0],y:last[1]});
+}
+
+/** Put back the uncut pieces nearest the tip, leaving the rest of the approach as edited. Pure. */
+function restoreSurface(trim:Trim,live:BandLine,last:number,incoming:boolean) {
+  const visible=offsetRoad(live.surface,incoming ? 0 : last-live.rows.length+1),{hidden}=trim;
+  if (!hidden) return visible;
+  const old=offsetRoad(hidden.surface,incoming ? last-hidden.last : 0)!;
+  const rest=visible ?? [];
+  return incoming ? [...rest.filter(p=>p.to<=old[0].from),...old] : [...old,...rest.filter(p=>p.from>=old.at(-1)!.to)];
 }
 
 /** Trim an approach at its new corner. Save just the replaced measurements,
@@ -224,12 +244,15 @@ export function trimApproach(band:Band,line:BandLine,incoming:boolean,cut:number
   const {rows,length}=line, t=incoming ? 1-cut/length : cut/length;
   const out=cut<0 ? extendBand(line,incoming,at) : cut ? cutBand(line,t)[incoming ? 0 : 1] :
     piece(line,rows,directions(line),0,length);
+  if (!cut && line.surface) out.surface=line.surface;
   const trimmed:NonNullable<Band["trimmed"]>={...band.trimmed}, side=incoming ? "end" : "start";
   if (cut>0) {
     const n=out.rows.length-1, hidden=incoming ? rows.slice(n) : rows.slice(0,rows.length-n).reverse();
     const k=incoming ? rows.length-1 : 0, beside=adjacent(line,rows,incoming ? k-1 : 1);
     const direction={x:line.dx[k],y:line.dy[k]};
-    trimmed[side]={rows:[out.rows[incoming ? n : 0],...hidden],direction,...beside && {beside}};
+    const last=rows.length-1,surface=line.surface?.filter(p=>incoming ? p.to>=n : p.from<=last-n);
+    trimmed[side]={rows:[out.rows[incoming ? n : 0],...hidden],direction,...beside && {beside},
+      ...surface?.length && {hidden:{last,surface}}};
   } else delete trimmed[side];
   return trimmed.start || trimmed.end ? {...out,trimmed} : out;
 }
@@ -237,10 +260,12 @@ export function trimApproach(band:Band,line:BandLine,incoming:boolean,cut:number
 /** Reset the measured heights, including the rows a narrower corner would uncover. Pure. */
 export function zeroBand(band:Band):Band {
   const zero=(rows:readonly BandRow[])=>rows.map(([x,y,,...rest]):BandRow=>[x,y,0,...rest]);
-  const tip=(end?:Trim)=>end && {...end,rows:zero(end.rows)};
-  const {rows,trimmed}=band;
-  if (!trimmed && !rows.some(r=>r[2])) return band;
-  return {...band,rows:zero(rows),...trimmed && {trimmed:{start:tip(trimmed.start),end:tip(trimmed.end)}}};
+  const tip=(end?:Trim)=>end && {...end,rows:zero(end.rows),
+    ...end.hidden && {hidden:{...end.hidden,surface:flatRoad(end.hidden.surface)!}}};
+  const {rows,trimmed,surface}=band;
+  if (!trimmed && !surface && !rows.some(r=>r[2])) return band;
+  return {...band,rows:zero(rows),...surface && {surface:flatRoad(surface)},
+    ...trimmed && {trimmed:{start:tip(trimmed.start),end:tip(trimmed.end)}}};
 }
 
 /** One band for two that follow each other. Pure. */
@@ -248,7 +273,9 @@ export function joinBands(a: BandLine, b: BandLine): Band {
   const ends:[Vec,Vec]=[directions(a)[0], directions(b)[1]];
   const start=a.trimmed?.start, end=b.trimmed?.end;
   const from=adjacent(a,a.rows,1), to=adjacent(b,b.rows,b.rows.length-2);
+  const surface=[...a.surface ?? [],...offsetRoad(b.surface,a.rows.length-1) ?? []];
   return {kind:"band",rows:[...a.rows,...b.rows.slice(1)],ends,...(from || to) && {beside:[from,to]},
+    ...surface.length && {surface},
     ...(start || end) && {trimmed:{start,end}},...(a.bend || b.bend) && {bend:arms(ends,a.length+b.length)}};
 }
 
@@ -266,19 +293,26 @@ export function withHeights(band:Band,line:BandLine,shifted:BandRow[],marks:read
     extra.get(i)!.push(between(a,b,u));
   }
   if (!extra.size) return {...band,rows:shifted};
-  const ends=directions(line), rows:BandRow[]=[];
+  const ends=directions(line), rows:BandRow[]=[], old:number[]=[];
   line.rows.forEach(([x,y,,...rest],i)=>{
     rows.push([x,y,shifted[i][2],...rest]);
-    if (extra.has(i)) rows.push(...extra.get(i)!);
+    old.push(i);
+    for (const row of extra.get(i) ?? []) {
+      rows.push(row);
+      old.push(i+Math.hypot(row[0]-x,row[1]-y)/(line.s[i+1]-line.s[i]));
+    }
   });
-  return {kind:"band",rows,ends,...line.bend && {bend:arms(ends,line.length)}};
+  return {kind:"band",rows,ends,...line.bend && {bend:arms(ends,line.length)},
+    ...line.surface && {surface:reindexRoad(line.surface,old)}};
 }
 
-export function reverseBand({rows, ends,beside,bend,trimmed}: Band): Band {
+export function reverseBand({rows, ends,beside,bend,trimmed,surface}: Band): Band {
   const turned = ({x, y}: Vec) => ({x: -x, y: -y});
   const flip=(r:BandRow)=>r[5] ? [r[0],r[1],r[2],r[3],r[4],-r[5]] as const : r;
-  const tip=(v:Trim)=>({rows:v.rows.map(flip),direction:turned(v.direction),...v.beside && {beside:turned(v.beside)}});
+  const tip=(v:Trim)=>({rows:v.rows.map(flip),direction:turned(v.direction),...v.beside && {beside:turned(v.beside)},
+    ...v.hidden && {hidden:{...v.hidden,surface:reverseRoad(v.hidden.surface,v.hidden.last)!}}});
   return {kind: "band", rows: rows.map(flip).reverse(),
+    ...surface && {surface:reverseRoad(surface,rows.length-1)},
     ...trimmed && {trimmed:{...trimmed.end && {start:tip(trimmed.end)},...trimmed.start && {end:tip(trimmed.start)}}},
     ...ends && {ends: [turned(ends[1]), turned(ends[0])] as [Vec, Vec]},
     ...beside && {beside:[beside[1] && turned(beside[1]),beside[0] && turned(beside[0])]}, ...bend && {bend:{out:bend.in,in:bend.out}}};
@@ -294,14 +328,16 @@ export const MAX_ROWS = 50_000;
 /** Measurements behind a trimmed corner cost the same as those on the road. Pure. */
 export const storedRows=(band:Band)=>band.rows.length+(band.trimmed?.start?.rows.length ?? 0)+(band.trimmed?.end?.rows.length ?? 0);
 
-export function validBand({rows, ends, beside, trimmed}: Band) {
+export function validBand({rows, ends, beside, trimmed,surface}: Band) {
   const number = (v: number, most: number) => Number.isFinite(v) && Math.abs(v) <= most;
   const direction=(p:Vec)=>!!p && Number.isFinite(p.x) && Number.isFinite(p.y) && Math.abs(Math.hypot(p.x,p.y)-1)<1e-6;
   const measured=(rows:readonly BandRow[])=>Array.isArray(rows) && rows.length>=2 && rows.length<=MAX_ROWS &&
     rows.every((r: BandRow)=>Array.isArray(r) && (r.length===4 || r.length===6 && number(r[4]!,100) && r[4]!>0 && number(r[5]!,1))
       && number(r[0],1e7) && number(r[1],1e7) && number(r[2],1e4) && (r[3]===null || number(r[3],1e7)));
-  const tip=(end?:Trim)=>end===undefined || !!end && measured(end.rows) && direction(end.direction) && (end.beside===undefined || direction(end.beside));
-  return measured(rows) && (ends===undefined || Array.isArray(ends) && ends.length===2 && ends.every(direction))
+  const tip=(end?:Trim)=>end===undefined || !!end && measured(end.rows) && direction(end.direction) && (end.beside===undefined || direction(end.beside))
+    && (end.hidden===undefined || !!end.hidden && Number.isInteger(end.hidden.last) && end.hidden.last<MAX_ROWS &&
+      !!end.hidden.surface && validRoad(end.hidden.surface,end.hidden.last));
+  return measured(rows) && validRoad(surface,rows.length-1) && (ends===undefined || Array.isArray(ends) && ends.length===2 && ends.every(direction))
     && (beside===undefined || Array.isArray(beside) && beside.length===2 && beside.every(p=>p===null || direction(p)))
     && (trimmed===undefined || !!trimmed && typeof trimmed==="object" && !Array.isArray(trimmed) && tip(trimmed.start) && tip(trimmed.end));
 }

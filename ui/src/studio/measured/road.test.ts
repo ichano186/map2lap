@@ -1,0 +1,80 @@
+import {expect, test} from "bun:test";
+import {type Band, bandLine, trimApproach, wholeApproach} from "../band";
+import {cut,merge} from "../cut";
+import {resetHeights} from "../grades";
+import {add,blank,type Layout,movePoint,patch,reverse,setRoadWidth,trace} from "../layout";
+import {decode,edit,encode,history} from "../project";
+import {packRoad,readRoad} from "./road";
+
+const shape=()=>({
+  vertices:Float64Array.of(0,0,0, 0,1,-2.523491987654, 2,0,0, 2,1,-1.75),
+  indices:Uint32Array.of(0,1,2, 2,1,3),grip:Uint8Array.of(1,2)
+});
+function drawing() {
+  const rows=[0,5,10].map(x=>[x,0,120+x,null,8,0] as const);
+  return patch(add(blank(),[{x:0,y:0},{x:10,y:0}]),0,{curve:{kind:"band",rows,surface:[packRoad(0,2,shape())]}});
+}
+const band=(plan:Layout,i=0)=>plan.nodes[i].curve as Band;
+const piece=(plan:Layout,i=0)=>band(plan,i).surface![0];
+
+test("the blueprint preserves individual driving facets and their grip in the band's own coordinates",()=>{
+  const plan=decode(encode(drawing())),road=trace(plan).sections[0];
+  expect(readRoad(piece(plan))).toEqual(shape());
+  expect("line" in road && road.line.surface).toBe(band(plan).surface!);
+});
+
+test("reject a damaged packet, overlapping road pieces, invalid contact or a vertex outside its band",()=>{
+  const plan=drawing(),part=piece(plan);
+  for (const surface of [[{...part,data:part.data.slice(0,-5)}],[part,part],[{...part,to:3}],[{...part,to:1}],null]) {
+    const changed={...band(plan),surface} as Band;
+    expect(()=>decode(JSON.stringify(patch(plan,0,{curve:changed})))).toThrow();
+  }
+  for (const vertices of [Float64Array.of(-.01,0,0),Float64Array.of(1,2,0),Float64Array.of(1,1,NaN)]) {
+    const m=shape(); m.vertices.set(vertices);
+    expect(()=>packRoad(0,2,m)).toThrow();
+  }
+  expect(()=>packRoad(0,2,{...shape(),grip:Uint8Array.of(1,3)})).toThrow();
+  expect(()=>packRoad(0,2,{...shape(),indices:Uint32Array.of(0,8,2, 2,1,3)})).toThrow();
+});
+
+test("moving and widening share the measurement, reversing turns both axes, undo restores the same drawing",()=>{
+  const plan=drawing(),moved=movePoint(setRoadWidth(plan,12),1,{x:10,y:2});
+  expect(piece(moved)).toBe(piece(plan));
+  const reversed=reverse(moved),data=readRoad(piece(reversed));
+  expect(data.vertices.slice(3,6)).toEqual(Float64Array.of(2,0,-2.523491987654));
+  expect(readRoad(piece(reverse(reversed)))).toEqual(shape());
+  const changes=edit(history(plan),{commit:reversed});
+  expect(edit(changes,"undo").saved).toBe(plan);
+  expect(readRoad(piece(edit(edit(changes,"undo"),"redo").saved))).toEqual(data);
+  const flat=readRoad(piece(resetHeights(plan)));
+  expect(flat.vertices.filter((_,k)=>k%3===2).every(h=>h===0)).toBe(true);
+  expect(flat.grip).toEqual(shape().grip);
+});
+
+test("a cut through a facet keeps the same transverse seam in both pieces, including a cut between rows",()=>{
+  for (const t of [.25,.5,.75]) {
+    const plan=drawing(),pieces=decode(encode(cut(plan,0,t)!));
+    const seam=(i:number,q:number)=>{
+      const {vertices:v}=readRoad(piece(pieces,i)), row:number[][]=[];
+      for (let k=0;k<v.length;k+=3) if (v[k]===q) row.push([v[k+1],v[k+2]]);
+      return row.sort((a,b)=>a[0]-b[0]);
+    };
+    const a=seam(0,band(pieces).rows.length-1),b=seam(1,0);
+    expect(a).toEqual(b);
+    expect(a.length).toBe(3);
+    expect(a[2][1]).toBeCloseTo(-2.523491987654*(1-t)-1.75*t,10);
+    const whole=merge(pieces,{point:1})!.plan;
+    const again=band(decode(encode(whole)));
+    expect(again.surface!.map(p=>[p.from,p.to])).toEqual([[0,Math.ceil(t*2)],[Math.ceil(t*2),again.rows.length-1]]);
+    expect(readRoad(piece(plan))).toEqual(shape());
+  }
+});
+
+test("resizing a corner can uncover the original transverse surface after saving and reopening",()=>{
+  const plan=drawing(),live=bandLine(band(plan),plan.nodes[0],plan.nodes[1]);
+  const cut=trimApproach(band(plan),live,true,2,{x:8,y:0});
+  const kept=band(decode(encode(patch(patch(plan,0,{curve:cut}),1,{x:8}))));
+  const restored=wholeApproach(kept,bandLine(kept,plan.nodes[0],{x:8,y:0}),true);
+  expect(restored.rows).toEqual(live.rows);
+  expect(readRoad(restored.surface![0])).toEqual(shape());
+});
