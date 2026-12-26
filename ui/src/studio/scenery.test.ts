@@ -39,6 +39,40 @@ function build(plan:Layout,settings:TerrainSettings,active:FastDesign=alpine) {
   return {...initial,generate};
 }
 
+test("Fast Design leaves asphalt beside the route open for traffic, including lights and guard panels",()=>{
+  const design:FastDesign={...alpine,world:"amalfi",roadside:true};
+  const {sites,mesh}=build(route,flat,design);
+  const grip=new Uint8Array(mesh.bedStart/3);
+  const plots=()=>scenery(sites,{...mesh,grip},design,bank)
+    .filter(p=>p.layer && ["lights","barriers","vegetation","buildings","props"].includes(p.layer));
+  const grassy=plots();
+  expect(grassy.some(p=>p.layer==="lights")).toBe(true);
+  expect(grassy.some(p=>p.guard)).toBe(true);
+  expect(grassy.some(p=>p.layer==="vegetation")).toBe(true);
+  grip.fill(1);
+  // The actual surface still exists for terrain editing and the author's own placements.
+  const first=grassy.find(p=>p.layer==="vegetation")!;
+  expect(terrainSampler({...mesh,grip})(first.x,first.z)).not.toBeNull();
+  expect(plots()).toHaveLength(0);
+  grip.fill(2);
+  expect(plots()).toEqual(grassy);
+});
+
+test("a narrow side lane between the posts and off the panel midpoint still cuts a gap in the guard",()=>{
+  const design:FastDesign={...alpine,world:"amalfi",roadside:true};
+  const {sites,mesh}=build(route,flat,design);
+  const guard=scenery(sites,mesh,design,bank).find(p=>p.guard)!;
+  const {a,b}=guard.guard!,x=.75*a.x+.25*b.x,z=.75*a.z+.25*b.z;
+  const n=mesh.positions.length/3,grip=new Uint8Array(1+mesh.bedStart/3);
+  grip[0]=1;
+  const land={...mesh,grip,bedStart:mesh.bedStart+3,positions:Float32Array.from([...mesh.positions,x-.05,0,z-.2,x,0,z+.2,x+.05,0,z-.2]),
+    triangles:Uint32Array.from([n,n+1,n+2,...mesh.triangles])};
+  const spans=()=>scenery(sites,land,design,bank).some(p=>p.guard && p.x===guard.x && p.z===guard.z);
+  expect(spans()).toBe(false);
+  grip[0]=2;
+  expect(spans()).toBe(true);
+});
+
 test("all song designs generate repeatable scenery with bounded costs, without touching the land",()=>{
   for (const label of SONG_DESIGNS) {
     const world=designKey(label);

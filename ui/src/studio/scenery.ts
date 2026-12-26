@@ -72,8 +72,7 @@ export const solid=({name,surface}:Pick<Ground["verges"][number],"name"|"surface
 /** Include the actual kerbs, runoffs and walks when seating street furniture.
  * The terrain continues outside these bands and the bed is never a plot. Bridges, tunnels and painted ground are no place to stand.
  * painted: the author may put things on painted ground. Pure. */
-export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges">>,painted=false) {
-  const land=sampleFaces(mesh);
+export function terrainSampler(mesh:Pick<Ground,"positions"|"triangles"|"distances"|"weights">&Partial<Pick<Ground,"verges"|"grip">>,painted=false,land=sampleFaces(mesh)) {
   const strips=mesh.verges?.filter(m=>!/^(pit_\d+_)?(bridge|tunnel|painted)_/.test(m.name) || painted && m.name.startsWith("painted_")).filter(solid)
     .flatMap(m=>m.parts);
   if (!strips?.length) return land;
@@ -105,7 +104,7 @@ export function heightChange(sites:TerrainSites,land:Ground):HeightChange|undefi
 /** Query the exact, piecewise linear surface in the preview. Index the road bed too, since
  * the nearest edge of a crossing can belong to a different leg than the road underneath. Pure. */
 function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"positions"|"triangles">&
-  Partial<Pick<Ground,"distances"|"weights">>,base?:Float32Array) {
+  Partial<Pick<Ground,"distances"|"weights">>,base?:Float32Array,streets?:Uint8Array) {
   let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
   for (let i=0;i<p.length;i+=3) {
     x0=Math.min(x0,p[i]); x1=Math.max(x1,p[i]);
@@ -125,7 +124,7 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
     const near=row(Math.min(p[a+2],p[b+2],p[c+2])),far=row(Math.max(p[a+2],p[b+2],p[c+2]));
     for (let z=near;z<=far;z++) for (let x=left;x<=right;x++) buckets[z*stride+x].push(i);
   }
-  return (x:number,z:number,soil?:Soil)=>{
+  const sample=(x:number,z:number,soil?:Soil)=>{
     if (x<x0 || x>x1 || z<z0 || z>z1) return null;
     let height:number|null=null;
     for (const i of buckets[row(z)*stride+col(x)]) {
@@ -136,6 +135,7 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
       const u=((x-p[a])*ez-(z-p[a+2])*ex)/det;
       const v=((z-p[a+2])*dx-(x-p[a])*dz)/det;
       if (u<0 || v<0 || u+v>1) continue;
+      if (streets?.[i/3]===1) return null;
       if (distances && (distances[t[i]]<0 || distances[t[i+1]]<0 || distances[t[i+2]]<0)) return null;
       height=(1-u-v)*p[a+1]+u*p[b+1]+v*p[c+1];
       if (base) height-=(1-u-v)*base[t[i]]+u*base[t[i+1]]+v*base[t[i+2]];
@@ -151,6 +151,29 @@ function sampleFaces({positions:p,triangles:t,distances,weights}:Pick<Ground,"po
     }
     return height;
   };
+  // A guard panel can cross a lane between its posts. Clip the entire segment against
+  // the three triangle sides, in the same spatial index as the plot height query.
+  function crosses(a:{x:number;z:number},b=a) {
+    const left=Math.max(0,col(Math.min(a.x,b.x))),right=Math.min(stride-1,col(Math.max(a.x,b.x)));
+    const near=Math.max(0,row(Math.min(a.z,b.z))),far=Math.min(row(z1),row(Math.max(a.z,b.z)));
+    for (let r=near;r<=far;r++) for (let s=left;s<=right;s++) for (const i of buckets[r*stride+s]) {
+      if (streets![i/3]!==1) continue;
+      const j=3*t[i],k=3*t[i+1],l=3*t[i+2];
+      const sign=Math.sign((p[k]-p[j])*(p[l+2]-p[j+2])-(p[l]-p[j])*(p[k+2]-p[j+2]));
+      if (!sign) continue;
+      let from=0,to=1;
+      for (let e=0;e<3;e++) {
+        const u=3*t[i+e],v=3*t[i+(e+1)%3],dx=sign*(p[v]-p[u]),dz=sign*(p[v+2]-p[u+2]);
+        const start=(a.z-p[u+2])*dx-(a.x-p[u])*dz,end=(b.z-p[u+2])*dx-(b.x-p[u])*dz;
+        if (start<0 && end<0) {from=2;break;}
+        if (start<0) from=Math.max(from,start/(start-end));
+        if (end<0) to=Math.min(to,start/(start-end));
+      }
+      if (from<=to) return true;
+    }
+    return false;
+  }
+  return Object.assign(sample,{crosses:streets ? crosses : undefined});
 }
 
 /** Sample either edge by distance. Its outward direction includes width and banking changes. Pure. */
@@ -345,7 +368,10 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
   const land=generatedTerrain(design),{scale,relief}=land ?? LANDSCAPES[world];
   const seed=mesh.seed;
   const settings={form:world,width:sites.width,seed,scale,relief};
-  const {bay,sea,opened}=mesh,sampled=terrainSampler(mesh),floor=opened ? dry(sampled,opened) : sampled;
+  // Asphalt in the ground is a street even without a ground picture. Hand placements
+  // and terrain editing still use the real height on every surface.
+  const plots=sampleFaces(mesh,undefined,mesh.grip);
+  const {bay,sea,opened}=mesh,sampled=terrainSampler(mesh,false,plots),floor=opened ? dry(sampled,opened) : sampled;
   const reserve=footprints(),built=footprints();
   if (opened) standing(opened,reserve,built);
   const solid:Sample=bay ? (x,z,soil)=>radius(bay,x,z)<(soil ? 1.14 : 1) ? null : floor(x,z,soil)
@@ -375,6 +401,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     // An anchored assembly can reuse a loose prop, e.g. a pier on the Favelas start gate.
     const light=p.key.startsWith("lamp_") || p.key==="streets:work" || p.key==="streets:sconce";
     const layer=fixture ? (light ? "lights" : undefined) : p.guard ? "barriers" : groups.get(p.key);
+    if (plots.crosses && (p.guard ? plots.crosses(p.guard.a,p.guard.b) : layer==="lights" && plots.crosses(p))) return;
     // Give each anchor a stable threshold without consuming a planner's random roll.
     // Centimetre coordinates keep a redwood crown and its separate lower trunk together.
     const rank=pass && layer && Object.hasOwn(SCENERY_NAMES,layer)
