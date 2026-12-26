@@ -184,7 +184,7 @@ export function edgeField(edges:Edge[]) {
   return field;
 }
 
-export type Field=ReturnType<typeof edgeField>;
+export type Field=ReturnType<typeof edgeField> & {outlines?:number};
 type Distance=(x:number,z:number)=>number;
 const searches=new WeakMap<Field,()=>Distance>();
 
@@ -208,6 +208,9 @@ export function joinedField(first:Field,others:Field[]):Field {
     }
     return at;
   };
+  // The minimum of signed distances may belong to a more distant edge
+  // if that outline encloses the sample. Keep this distinction when reusing cuts.
+  field.outlines=others.length+1;
   searches.set(field,()=>{
     const parts=[first,...others].map(distanceTo);
     return (x,z)=>{

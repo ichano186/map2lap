@@ -7,13 +7,13 @@ type Limit=ReturnType<typeof footprint>;
 export interface Bed {
   coords:number[];edgeHeight:number[];distances:number[];indices:number[];bed:number;
 }
-export interface Inputs {edges:Edge[];outlines:Edge[];bed:Bed;limit?:Limit;brush:Set<string>}
+export interface Inputs {edges:Edge[];outlines:Edge[];bed:Bed;limit?:Limit;brush:Set<string>;fields:number}
 
 /** Record ranges in the assembled buffers. Interior vertices are consecutive, while cuts
  * shared across tile boundaries also need the key by which the first tile entered them. */
 export interface Piece {
   from:number;to:number;first:number;end:number;
-  extent:Bounds;reach:number;bounds:Bounds;
+  extent:Bounds;reach:number;bounds:Bounds;span?:number;
   added?:Map<string,number>;shared?:Map<number,string>;
 }
 
@@ -82,6 +82,46 @@ export function reaches(edges:Bounds[],e:Bounds,r:number) {
   return edges.some(s=>Math.max(0,s.x0-e.x1,e.x0-s.x1)**2+Math.max(0,s.z0-e.z1,e.z0-s.z1)**2<=r*r);
 }
 
+/** A far corner can make the reach of a whole hillside overlap an unrelated
+ * bend. Try the same bound on smaller boxes. Both the former and current edges
+ * must lie beyond every box, otherwise even one changed distance needs a cut. Pure. */
+function clear(roads:Bounds[],e:Bounds,r:number,field:Field,depth=0):boolean {
+  if (!reaches(roads,e,r)) return true;
+  const {x0,x1,z0,z1}=e,x=(x0+x1)/2,z=(z0+z1)/2;
+  // Limit work on ambiguous boxes. At five splits an ordinary 256 m tile
+  // is down to 8 m. Remaining uncertainty always falls back to the full cut.
+  if (depth>=5 || reaches(roads,{x0:x,x1:x,z0:z,z1:z},r-Math.hypot(x1-x0,z1-z0)/2)) return false;
+  const check=(part:Bounds)=>clear(roads,part,reach(part,field),field,depth+1);
+  return check({x0,x1:x,z0,z1:z}) && check({x0:x,x1,z0,z1:z}) &&
+    check({x0,x1:x,z0:z,z1}) && check({x0:x,x1,z0:z,z1});
+}
+
+/** A tile made entirely of uncut faces needs no triangulation while all its
+ * points remain farther from the road than the longest face span. Preserve the
+ * exact distance bands outside the old and new road's influence. Pure. */
+export function updateDistances({from,to,span}:Piece,coords:Float64Array,distances:Float32Array,
+    roads:Bounds[],distance:(x:number,z:number)=>number) {
+  if (span===undefined || !roads.length) return;
+  const updated=distances.slice(from,to);
+  // Neighbours arrive in grid or face order. Group a short run to amortise
+  // looking up the changed edges, including for tiles with no regular grid.
+  for (let first=from;first<to;first+=64) {
+    const end=Math.min(to,first+64);
+    let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity,r=0;
+    for (let i=first;i<end;i++) {
+      const x=coords[2*i],z=coords[2*i+1];
+      x0=Math.min(x0,x); x1=Math.max(x1,x); z0=Math.min(z0,z); z1=Math.max(z1,z);
+      r=Math.max(r,distances[i]);
+    }
+    // Include a Float32 unit for the stored distances rounding down.
+    if (reaches(roads,{x0,x1,z0,z1},r*(1+2**-23))) {
+      for (let i=first;i<end;i++) updated[i-from]=distance(coords[2*i],coords[2*i+1]);
+    }
+    for (let i=first;i<end;i++) if (updated[i-from]<=span) return;
+  }
+  return updated;
+}
+
 function inside({x0,z0,x1,z1}:Bounds,limit?:Limit) {
   // The cut also visits whole triangles within one face-span of a boundary.
   // Those still share the boundary vertex table even if the mask misses them.
@@ -91,9 +131,9 @@ function inside({x0,z0,x1,z1}:Bounds,limit?:Limit) {
 
 /** Compute the geometric dependencies of one edit. Brush heights affect the shape later.
  * An outline changes the cut itself, as does entering a new one-metre grid. Pure. */
-export function reuse(previous:Inputs|undefined,bed:Bed,edges:Edge[],sculpt?:Relief,limit?:Limit,outlines:Edge[]=[]) {
-  const brush=new Set(Object.keys(sculpt?.tiles ?? {})),input={bed,edges,brush,limit,outlines};
-  if (!previous) return {input,all:false,keep:()=>false};
+export function reuse(previous:Inputs|undefined,bed:Bed,edges:Edge[],field:Field,sculpt?:Relief,limit?:Limit,outlines:Edge[]=[]) {
+  const brush=new Set(Object.keys(sculpt?.tiles ?? {})),input={bed,edges,brush,limit,outlines,fields:field.outlines ?? 1};
+  if (previous?.fields!==input.fields) return {input,all:false,keep:()=>false,roads:[]};
   const roads=changes(previous.edges,edges);
   const border=limit?.planes.length!==previous.limit?.planes.length ||
     !!limit?.planes.some(({d},i)=>previous.limit!.planes[i].d!==d);
@@ -108,7 +148,10 @@ export function reuse(previous:Inputs|undefined,bed:Bed,edges:Edge[],sculpt?:Rel
   function keep({extent:e,reach:r}:Piece) {
     if (border && !(inside(e,limit) && inside(e,previous!.limit))) return false;
     if (strokes.some(s=>e.x1>=s.x0 && e.x0<=s.x1 && e.z1>=s.z0 && e.z0<=s.z1)) return false;
-    return !reaches(roads,e,r);
+    // A joining pit lane can cover the tile even when its nearest new edge
+    // is farther away than the old main road. Test both signed fields.
+    if (input.fields>1 && roads.length) return !reaches(roads,e,Math.max(r,reach(e,field)));
+    return clear(roads,e,r,field);
   }
-  return {input,all,keep};
+  return {input,all,keep,roads:input.fields===1 ? roads : []};
 }

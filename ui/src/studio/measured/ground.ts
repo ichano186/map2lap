@@ -8,7 +8,7 @@ import {readTile,type HeightMap,type HeightTile} from "./map";
 import {paintCuts,paintEdges} from "./outlines";
 import {heightTriangles} from "./triangles";
 import {wallSlices} from "./wall";
-import {extent,reach,reuse,type Bed,type Inputs,type Piece} from "./reuse";
+import {extent,reach,reuse,updateDistances,type Bed,type Inputs,type Piece} from "./reuse";
 import {mesh,type Assembled} from "./tileMesh";
 
 // The compressed tiles are immutable. Subsequent strokes on the same drawing use the
@@ -46,7 +46,7 @@ function refinement(sculpt:Relief) {
  * surfaces. Only the current drawing's footprint removes ground from the map. Pure. */
 export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,sculpt?:Relief,limit?:ReturnType<typeof footprint>,paint?:Area[]) {
   const previous=cache.get(map),outlines=paintEdges(paint);
-  const {input,all,keep}=reuse(previous?.input,bed,edges,sculpt,limit,outlines);
+  const {input,all,keep,roads}=reuse(previous?.input,bed,edges,nearest,sculpt,limit,outlines);
   if (previous && all) return previous.data;
   const tiles=samples(map),out=mesh(tiles,bed,edges.length*2),near=faceEdges(edges);
   const roadDistance=distanceTo(nearest);
@@ -108,9 +108,13 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
   }
   for (const [j,tile] of tiles.entries()) {
     const last=previous?.data.pieces[j];
-    if (previous && last && keep(last)) {
-      const copy=out.append(previous.data,last,secondary);
+    if (previous && last) {
+      const unchanged=keep(last);
+      const updated=!unchanged && !paintAt && !margin && !sculpt
+        ? updateDistances(last,previous.data.coords,previous.data.distances,roads,roadDistance) : undefined;
+      const copy=(unchanged || updated) && out.append(previous.data,last,secondary,updated);
       if (copy) {
+        if (updated) copy.reach=reach(last.extent,nearest);
         pieces.push(copy);
         out.end(j,copy);
         continue;
@@ -119,6 +123,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
     const box=last?.extent ?? extent(tile);
     piece=out.start(box,reach(box,nearest));
     if (paintAt) triangle=paintAt(box);
+    let longest=triangle===out.triangle ? 0 : Infinity;
     const {position:p,indices:t,grip}=heightTriangles(tile);
     const ix=new Uint32Array(p.length/3),distance=new Float32Array(ix.length).fill(NaN);
     const at=(i:number)=>({x:p[i*3],z:p[i*3+2],h:p[i*3+1]});
@@ -129,12 +134,17 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
       // The entire face is on one side if even its farthest point cannot reach the edge.
       const span=Math.max(Math.abs(p[3*b]-x)+Math.abs(p[3*b+2]-z),Math.abs(p[3*c]-x)+Math.abs(p[3*c+2]-z));
       const outer=margin ? margin(x,z).d : -Infinity;
-      if (outer>span || d(a)<-span) continue;
+      if (outer>span || d(a)<-span) { longest=Infinity; continue; }
       if (outer<-span && d(a)>span &&
           (!refine || !(refine(at(a),at(b)) || refine(at(b),at(c)) || refine(at(c),at(a))))) {
+        longest=Math.max(longest,span);
         triangle(add(a)-1,add(b)-1,add(c)-1,g);
-      } else cut([at(a),at(b),at(c)],g);
+      } else {
+        longest=Infinity;
+        cut([at(a),at(b),at(c)],g);
+      }
     }
+    if (longest<Infinity) piece.span=longest;
     out.end(j,piece);
     pieces.push(piece);
   }

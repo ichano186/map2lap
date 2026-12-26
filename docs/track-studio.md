@@ -502,6 +502,10 @@ scale on screen lives in `heightMap.ts`. Survey storage lives in `measured/map.t
 - The original photos already show these streets. Without photos or under **Keep terrain**, the preview samples
   a signed distance field and AC uses the normal ground paint mask, area-filtered from the saved pixel spans.
   Strokes cover that paint and erasing reveals it. **Generate terrain** replaces the whole surveyed base.
+- `measured/reuse.ts` checks both the former and current road edges. Where a large survey tile overlaps an edit,
+  smaller boxes can prove its nearest road is unchanged. For plain uncut faces, a changed distance alone leaves
+  the triangles intact only if every point is farther from the road than the longest face span. Such an edit
+  refreshes bridge and tunnel clearances. Independent pit lanes require a separate check of both signed fields.
 - The grip byte travels with the triangle through clipping, cliff refinement and paint. Both halves of a split
   face inherit its value. `export/grip.ts` groups the indices into `1GRASS_studio`, `1GRAVEL_ground_studio`
   and `1ROAD_ground_studio`. Only numbered `1ROAD_studio` meshes define the width of the AI line.

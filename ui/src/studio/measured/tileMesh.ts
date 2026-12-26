@@ -70,7 +70,7 @@ export function mesh(tiles:HeightTile[],bed:Bed,reserve:number) {
   /** Copy just the contiguous ranges from the preceding result. A new cut can move
    * their indices. Rebind the few shared vertices by name or recut this tile if
    * the preceding tile no longer provides exactly the same boundary. */
-  function append(previous:Assembled,part:Piece,secondary:Map<string,number>) {
+  function append(previous:Assembled,part:Piece,secondary:Map<string,number>,updated?:Float32Array) {
     const {from,to,first,end,added,shared}=part;
     if (added) for (const key of added.keys()) if (secondary.has(key)) return;
     if (shared) for (const key of shared.values()) if (!secondary.has(key)) return;
@@ -78,7 +78,10 @@ export function mesh(tiles:HeightTile[],bed:Bed,reserve:number) {
     room(n+length,f+count);
     const copy:Piece={...part,from:n,first:3*f};
     coords.set(previous.coords.subarray(2*from,2*to),2*n);
-    distances.set(previous.distances.subarray(from,to),n);
+    // Clearance above a tunnel depends on the distance to the road as well
+    // as on the mesh. Only retain the range identity if both are unchanged.
+    if (updated) copy.bounds={...part.bounds};
+    distances.set(updated ?? previous.distances.subarray(from,to),n);
     edgeHeight.set(previous.edgeHeight.subarray(from,to),n);
     grip.set(previous.grip.subarray(first/3,end/3),f);
     if (!dn && !shared) triangles.set(previous.triangles.subarray(first,end),3*f);

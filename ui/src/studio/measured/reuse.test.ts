@@ -113,3 +113,53 @@ test("a new trim, a different bed, a complete cut and a return to the original a
   expect(draw(map,0,undefined,undefined,plate).mesh).toEqual(draw(drawing(),0,undefined,undefined,plate).mesh);
   expect(draw(map).mesh).toEqual(original.mesh);
 });
+
+test("the unchanged straight still shields a hillside when a neighbouring bend moves",()=>{
+  const map={tiles:[tile(0)]};
+  function hillside(ground:HeightMap,delta:number) {
+    const points=[-40,-32,-14,36].flatMap(x=>[-8,-2].map(z=>({x,z:z+(x===-32 ? delta : 0),h:2})));
+    const {edges}=boundary(points);
+    return measuredGround(ground,bed,edges,edgeField(edges));
+  }
+  const old=hillside(map,0),near=hillside(map,1);
+  expect(near).toEqual(hillside({...map},1));
+  expect(near.pieces[0].bounds).toBe(old.pieces[0].bounds);
+});
+
+test("the nearest kerb can change by a millimetre at just one corner of a hollow",()=>{
+  const values=Float32Array.from({length:81},(_,i)=>Math.hypot(i%9-4,Math.floor(i/9)-4)-14);
+  const map={tiles:[encodeTile({x:0,z:0,across:8,down:8,step:2,values,
+    faces:new Uint8Array(64).fill(3),edges:new Float32Array(),triangles:new Uint32Array()})]};
+  let samples=0;
+  function hollow(ground:HeightMap,end:number) {
+    const road=boundary([-40,40].flatMap(x=>[-12,-6].map(z=>({x,z,h:8})))).edges;
+    const pit=boundary([-40,end].flatMap(x=>[10,16].map(z=>({x,z,h:4})))).edges;
+    const field=edgeField(road.concat(pit));
+    samples=0;
+    return measuredGround(ground,bed,road.concat(pit),(x,z)=>{ samples++; return field(x,z); });
+  }
+  const old=hollow(map,-22),near=hollow(map,-21.999);
+  expect(near.distances.filter((d,i)=>old.distances[i]!==d)).toHaveLength(1);
+  expect(samples).toBeLessThan(values.length);
+  expect(near.pieces[0].bounds).not.toBe(old.pieces[0].bounds);
+  expect(near).toEqual(hollow({...map},-21.999));
+  expect(hollow(map,-22)).toEqual(old);
+  const cut=hollow(map,3);
+  expect(cut.coords).not.toEqual(old.coords);
+  expect(cut).toEqual(hollow({...map},3));
+  expect(hollow(map,-22)).toEqual(old);
+});
+
+test("a pit lane can cover a tile even when the changed kerb ends farther away than the main road",()=>{
+  const map={tiles:[encodeTile({x:0,z:0,across:1,down:1,step:2,values:new Float32Array(4),
+    faces:new Uint8Array([3]),edges:new Float32Array(),triangles:new Uint32Array()})]};
+  function apron(ground:HeightMap,edge:number) {
+    const strip=(a:number,b:number)=>boundary([-40,40].flatMap(x=>[a,b].map(z=>({x,z,h:3})))).edges;
+    const road=strip(-4,-1),pit=strip(-26,edge);
+    return measuredGround(ground,bed,road.concat(pit),joinedField(edgeField(road),[edgeField(pit)]));
+  }
+  const old=apron(map,-10),wide=apron(map,10);
+  expect(wide.triangles.length).toBeLessThan(old.triangles.length);
+  expect(wide).toEqual(apron({...map},10));
+  expect(apron(map,-10)).toEqual(old);
+});
