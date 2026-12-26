@@ -1,5 +1,4 @@
 import type {footprint} from "../footprint";
-import {longer} from "../sculpt/finer";
 import {placeOf,TILE,type Relief} from "../sculpt/relief";
 import {faceEdges,splitFace,type Face} from "../surfaceClip";
 import {splitPatterns} from "../terrainCliffs";
@@ -7,10 +6,8 @@ import {edgeField,link,type Edge,type Field,type GroundPoint} from "../terrainFi
 import {readTile,type HeightMap,type HeightTile} from "./map";
 import {heightTriangles} from "./triangles";
 import {wallSlices} from "./wall";
-
-interface Bed {
-  coords:number[];edgeHeight:number[];distances:number[];indices:number[];bed:number;
-}
+import {extent,reach,reuse,type Bed,type Inputs,type Piece} from "./reuse";
+import {mesh,type Assembled} from "./tileMesh";
 
 // The compressed tiles are immutable. Subsequent strokes on the same drawing use the
 // decoded base, including after a switch back from a generated landscape.
@@ -21,47 +18,8 @@ function samples(map:HeightMap) {
   return tiles;
 }
 
-/** Storage for a tile set with a small, unknown number of additional road and brush cuts. */
-function mesh(tiles:HeightTile[],bed:Bed,reserve:number) {
-  const capacity=tiles.reduce((n,t)=>n+t.values.length+t.edges.length/3,bed.distances.length+reserve);
-  const faces=tiles.reduce((n,t)=>n+2*t.faces.length+t.triangles.length/3,bed.indices.length/3+2*reserve);
-  let coords=new Float64Array(2*capacity),distances=new Float32Array(capacity),edgeHeight=new Float32Array(capacity);
-  let triangles=new Uint32Array(3*faces),grip=new Uint8Array(faces);
-  const bounds={x0:Infinity,x1:-Infinity,z0:Infinity,z1:-Infinity};
-  const tileEnds=new Uint32Array(tiles.length);
-  let n=0,f=0;
-  const point=(x:number,z:number,h:number,d:number)=>{
-    if (n===distances.length) {
-      const size=n+Math.max(1,n>>1);
-      coords=longer(coords,2*size); distances=longer(distances,size); edgeHeight=longer(edgeHeight,size);
-    }
-    bounds.x0=Math.min(bounds.x0,x); bounds.z0=Math.min(bounds.z0,z);
-    bounds.x1=Math.max(bounds.x1,x); bounds.z1=Math.max(bounds.z1,z);
-    coords[2*n]=x; coords[2*n+1]=z; edgeHeight[n]=h; distances[n]=d;
-    return n++;
-  };
-  const triangle=(a:number,b:number,c:number,g:number)=>{
-    if (f===grip.length) {
-      const size=f+Math.max(1,f>>1);
-      triangles=longer(triangles,3*size); grip=longer(grip,size);
-    }
-    triangles[3*f]=a; triangles[3*f+1]=b; triangles[3*f+2]=c; grip[f++]=g;
-  };
-  const copy=(i:number)=>point(bed.coords[2*i],bed.coords[2*i+1],bed.edgeHeight[i],bed.distances[i]);
-  // The first points belong to the guide, pit, portals and verges. Their indices are
-  // shared with the shells. Only the preview bed moves past the measured ground.
-  for (let i=0;i<bed.bed;i++) copy(i);
-  const finish=()=>{
-    const offset=n-bed.bed, shift=(v:number)=>v>=bed.bed ? v+offset : v,bedStart=3*f;
-    for (let i=bed.bed;i<bed.distances.length;i++) copy(i);
-    const t=bed.indices;
-    for (let i=0;i<t.length;i+=3) triangle(shift(t[i]),shift(t[i+1]),shift(t[i+2]),0);
-    const heights=edgeHeight.subarray(0,n);
-    return {bounds,tileEnds,coords:coords.subarray(0,2*n),distances:distances.subarray(0,n),edgeHeight:heights,base:heights,
-      triangles:triangles.subarray(0,3*f),grip:grip.subarray(0,bedStart/3),bedStart,rim:new Uint32Array()};
-  };
-  return {point,triangle,finish,end:(i:number)=>{ tileEnds[i]=3*f; }};
-}
+interface History {input:Inputs; pieces:Piece[]; data:Assembled}
+const cache=new WeakMap<HeightMap,History>();
 
 /** Only subdivide where a one-metre sculpt sample can affect the surface. The
  * decision is per edge, so neighbours on either side take the same midpoint. Pure. */
@@ -85,7 +43,11 @@ function refinement(sculpt:Relief) {
 /** Native terrain sites from the measured base. Retain all original planes and tyre
  * surfaces. Only the current drawing's footprint removes ground from the map. Pure. */
 export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,sculpt?:Relief,limit?:ReturnType<typeof footprint>) {
+  const previous=cache.get(map),{input,all,keep}=reuse(previous?.input,bed,edges,sculpt,limit);
+  if (previous && all) return previous.data;
   const tiles=samples(map),out=mesh(tiles,bed,edges.length*2),near=faceEdges(edges);
+  const pieces:Piece[]=[];
+  let piece:Piece;
   const corners=limit?.corners.map(p=>({...p,h:0}));
   const ring=corners?.map((p,i)=>link(p,corners[(i+1)%corners.length]));
   const margin=ring && edgeField(ring),boundary=ring && faceEdges(ring);
@@ -101,7 +63,8 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
       // can be just as near in plan, several metres above this one.
       k=out.point(p.x,p.z,!cut && Math.abs(d)<1e-7 ? h : p.h,Math.max(0,d));
       secondary.set(key,k);
-    }
+      (piece.added ??= new Map()).set(key,k);
+    } else if (k<piece.from) (piece.shared ??= new Map()).set(k,key);
     return k;
   };
   const emit=([a,b,c]:Face,g:number,cut=false)=>out.triangle(vertex(a,cut),vertex(b,cut),vertex(c,cut),g);
@@ -146,6 +109,17 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
     road(face,g);
   }
   for (const [j,tile] of tiles.entries()) {
+    const last=previous?.pieces[j];
+    if (previous && last && keep(last)) {
+      const copy=out.append(previous.data,last,secondary);
+      if (copy) {
+        pieces.push(copy);
+        out.end(j,copy);
+        continue;
+      }
+    }
+    const box=last?.extent ?? extent(tile);
+    piece=out.start(box,reach(box,nearest));
     const {position:p,indices:t,grip}=heightTriangles(tile);
     const ix=new Uint32Array(p.length/3),distance=new Float32Array(ix.length).fill(NaN);
     const at=(i:number)=>({x:p[i*3],z:p[i*3+2],h:p[i*3+1]});
@@ -162,7 +136,10 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
         out.triangle(add(a)-1,add(b)-1,add(c)-1,g);
       } else cut([at(a),at(b),at(c)],g);
     }
-    out.end(j);
+    out.end(j,piece);
+    pieces.push(piece);
   }
-  return out.finish();
+  const data=out.finish();
+  cache.set(map,{input,pieces,data});
+  return data;
 }

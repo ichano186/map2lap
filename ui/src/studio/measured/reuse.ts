@@ -1,0 +1,109 @@
+import type {footprint} from "../footprint";
+import {placeOf,TILE,type Relief} from "../sculpt/relief";
+import type {Bounds,Edge,Field,GroundPoint} from "../terrainField";
+import type {HeightTile} from "./map";
+
+type Limit=ReturnType<typeof footprint>;
+export interface Bed {
+  coords:number[];edgeHeight:number[];distances:number[];indices:number[];bed:number;
+}
+export interface Inputs {edges:Edge[];bed:Bed;limit?:Limit;brush:Set<string>}
+
+/** Record ranges in the assembled buffers. Interior vertices are consecutive, while cuts
+ * shared across tile boundaries also need the key by which the first tile entered them. */
+export interface Piece {
+  from:number;to:number;first:number;end:number;
+  extent:Bounds;reach:number;bounds:Bounds;
+  added?:Map<string,number>;shared?:Map<number,string>;
+}
+
+const same=(a:GroundPoint,b:GroundPoint)=>a.x===b.x && a.z===b.z && a.h===b.h;
+const equal=(a:number[],b:number[])=>a.length===b.length && a.every((v,i)=>v===b[i]);
+const identical=(a:Bed,b:Bed)=>a.bed===b.bed && equal(a.coords,b.coords) && equal(a.distances,b.distances) &&
+  equal(a.edgeHeight,b.edgeHeight) && equal(a.indices,b.indices);
+
+/** Neither the number nor the order of the changed sections is fixed. Keep both the
+ * former and the current extents, so a road leaving a tile also uncovers the land. Pure. */
+function changes(old:Edge[],now:Edge[]) {
+  const changed:Bounds[]=[];
+  const match=(a:Edge,b:Edge)=>a.cap===b.cap && same(a.a,b.a) && same(a.b,b.b);
+  // Caps at bridges and tunnel mouths come after the two kerbs, often
+  // thousands of rows away from the adjacent edges. Compare entire runs.
+  const [short,long]=old.length<=now.length ? [old,now] : [now,old];
+  const delta=long.length-short.length;
+  const include=(edges:Edge[],i:number,end:number)=>{
+    for (;i<end;) {
+      const {a,b,cap}=edges[i++];
+      let x0=Math.min(a.x,b.x),x1=Math.max(a.x,b.x),z0=Math.min(a.z,b.z),z1=Math.max(a.z,b.z);
+      // Short blocks make the rejection test cheaper. Adjacent caps need not be near each other.
+      for (let n=1;n<32 && !cap && i<end && !edges[i].cap;n++) {
+        const {a,b}=edges[i++];
+        x0=Math.min(x0,a.x,b.x); x1=Math.max(x1,a.x,b.x);
+        z0=Math.min(z0,a.z,b.z); z1=Math.max(z1,a.z,b.z);
+      }
+      changed.push({x0,x1,z0,z1});
+    }
+  };
+  let i=0,j=0;
+  while (i<short.length) {
+    if (match(short[i],long[j])) { i++;j++;continue; }
+    const first=i,begin=j;
+    do {
+      if (j===i && delta && match(short[i],long[i+delta])) { j+=delta;break; }
+      i++;j++;
+    } while (i<short.length && !match(short[i],long[j]));
+    include(short,first,i);
+    include(long,begin,j);
+  }
+  include(long,j,long.length);
+  return changed;
+}
+
+/** A cell with one unoccupied half, or a tile holding only extra rock faces,
+ * still has to see edits touching any of its visible vertices. Pure. */
+export function extent({x,z,across,down,step,edges}:HeightTile) {
+  // A standalone face has no grid. Its placeholder origin is not a vertex.
+  let x0=across ? x : edges[0],z0=down ? z : edges[2],x1=x0+across*step,z1=z0+down*step;
+  for (let i=0;i<edges.length;i+=3) {
+    x0=Math.min(x0,edges[i]);x1=Math.max(x1,edges[i]);
+    z0=Math.min(z0,edges[i+2]);z1=Math.max(z1,edges[i+2]);
+  }
+  return {x0,x1,z0,z1};
+}
+
+/** The closest road to the centre is an upper bound everywhere in the box after
+ * adding the half-diagonal. A farther road cannot change any vertex distance. Pure. */
+export function reach({x0,x1,z0,z1}:Bounds,field:Field) {
+  return Math.abs(field((x0+x1)/2,(z0+z1)/2).d)+Math.hypot(x1-x0,z1-z0)/2;
+}
+
+function inside({x0,z0,x1,z1}:Bounds,limit?:Limit) {
+  // The cut also visits whole triangles within one face-span of a boundary.
+  // Those still share the boundary vertex table even if the mask misses them.
+  const span=x1-x0+z1-z0;
+  return !limit || limit.planes.every(({x,z,d})=>(x>0 ? x1 : x0)*x+(z>0 ? z1 : z0)*z<d-span);
+}
+
+/** Compute the geometric dependencies of one edit. Brush heights affect the shape later.
+ * The cut only depends on the set of one-metre grids that have been entered. Pure. */
+export function reuse(previous:Inputs|undefined,bed:Bed,edges:Edge[],sculpt?:Relief,limit?:Limit) {
+  const brush=new Set(Object.keys(sculpt?.tiles ?? {})),input={bed,edges,brush,limit};
+  if (!previous) return {input,all:false,keep:()=>false};
+  const roads=changes(previous.edges,edges);
+  const border=limit?.planes.length!==previous.limit?.planes.length ||
+    !!limit?.planes.some(({d},i)=>previous.limit!.planes[i].d!==d);
+  const strokes:Bounds[]=[];
+  for (const keys of [previous.brush,brush]) for (const key of keys) {
+    if (previous.brush.has(key)===brush.has(key)) continue;
+    const [x,z]=placeOf(key);
+    // The bilinear brush reads a neighbour one metre beyond each square.
+    strokes.push({x0:x-1,z0:z-1,x1:x+TILE+1,z1:z+TILE+1});
+  }
+  const all=!border && !roads.length && !strokes.length && identical(previous.bed,bed);
+  function keep({extent:e,reach:r}:Piece) {
+    if (border && !(inside(e,limit) && inside(e,previous!.limit))) return false;
+    if (strokes.some(s=>e.x1>=s.x0 && e.x0<=s.x1 && e.z1>=s.z0 && e.z0<=s.z1)) return false;
+    return !roads.some(s=>Math.max(0,s.x0-e.x1,e.x0-s.x1)**2+Math.max(0,s.z0-e.z1,e.z0-s.z1)**2<=r*r);
+  }
+  return {input,all,keep};
+}

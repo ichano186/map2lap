@@ -1,0 +1,83 @@
+import {expect, test} from "bun:test";
+import {footprint} from "../footprint";
+import {freshTile, type Relief} from "../sculpt/relief";
+import {boundary, edgeField, type Field} from "../terrainField";
+import {measuredGround} from "./ground";
+import {encodeTile, type HeightMap} from "./map";
+
+function tile(x:number,z=0) {
+  const across=8,down=8;
+  return encodeTile({x,z,across,down,step:2,values:Float32Array.from({length:81},(_,i)=>i/30),
+    faces:Uint8Array.from({length:64},(_,i)=>3|i%3<<4|(i+1)%3<<6),
+    edges:new Float32Array(),triangles:new Uint32Array()});
+}
+const drawing=()=>({tiles:[tile(0),tile(16),tile(32),tile(256),tile(272),tile(0,128)]});
+const bed={bed:1,coords:[0,0,1,1,2,2],edgeHeight:[3,4,5],distances:[0,-1,-1],indices:[0,1,2]};
+function draw(map:HeightMap,delta=0,sculpt?:Relief,width?:number,plate=bed) {
+  const points=[-10,15,20,245,295].flatMap(x=>[3,9].map(z=>({x,z:z+(x===15 ? delta : 0),h:2})));
+  const {edges}=boundary(points),field=edgeField(edges),visited=new Set<number>();
+  const nearest:Field=(x,z,...rest)=>{
+    visited.add(Math.floor(x/16));
+    return field(x,z,...rest);
+  };
+  const mesh=measuredGround(map,plate,edges,nearest,sculpt,width===undefined ? undefined : footprint(points,width));
+  return {mesh,visited};
+}
+
+test("a one millimetre road edit and Undo only recut nearby survey tiles, including shared vertices",()=>{
+  const map=drawing(),a=draw(map),b=draw(map,.001),back=draw(map);
+  expect(a.visited.has(16)).toBe(true);
+  expect(b.visited.has(0)).toBe(true);
+  expect(b.visited.has(16)).toBe(false);
+  expect(back.visited.has(16)).toBe(false);
+  expect(b.mesh).toEqual(draw(drawing(),.001).mesh);
+  expect(back.mesh).toEqual(a.mesh);
+  expect(b.mesh.coords).not.toEqual(a.mesh.coords);
+});
+
+test("unchanged land between two cuts and standalone outlying faces stay local",()=>{
+  const extra=encodeTile({x:0,z:0,across:0,down:0,step:1,values:new Float32Array(),faces:new Uint8Array(),
+    edges:new Float32Array([512,7,5, 514,8,7, 514,7,5]),triangles:new Uint32Array([0,1,2])});
+  const tiles=[tile(0),tile(256),tile(768),extra],map={tiles};
+  function run(ground:HeightMap,delta:number) {
+    const points=[-24,0,24,252,268,512,744,768,792].flatMap(x=>[3,9].map(z=>({x,z:z+([0,768].includes(x) ? delta : 0),h:2})));
+    const {edges}=boundary(points),field=edgeField(edges),visited=new Set<number>();
+    const nearest:Field=(x,z,...rest)=>{
+      visited.add(Math.floor(x/16));
+      return field(x,z,...rest);
+    };
+    const mesh=measuredGround(ground,bed,edges,nearest);
+    return {mesh,visited};
+  }
+  run(map,0);
+  const edited=run(map,.001);
+  expect(edited.mesh).toEqual(run({tiles},.001).mesh);
+  expect(edited.visited.has(0)).toBe(true);
+  expect(edited.visited.has(48)).toBe(true);
+  expect(edited.visited.has(16)).toBe(false);
+  expect(edited.visited.has(32)).toBe(false);
+});
+
+test("only the first brush stroke in a square needs its subdivision and readjusted indices",()=>{
+  const map=drawing(),before=draw(map);
+  const tile=freshTile(),sculpt={tiles:{"0,0":tile}};
+  const painted=draw(map,0,sculpt);
+  expect(painted.mesh.triangles.length).toBeGreaterThan(before.mesh.triangles.length);
+  expect(painted.visited.has(16)).toBe(false);
+  expect(painted.mesh).toEqual(draw(drawing(),0,sculpt).mesh);
+  const next=freshTile(); next.w[0]=255; next.d[0]=42;
+  const repeated=draw(map,0,{tiles:{"0,0":next}});
+  expect(repeated.mesh.triangles).toBe(painted.mesh.triangles);
+  expect(repeated.visited.size).toBe(0);
+  expect(draw(map).mesh).toEqual(before.mesh);
+});
+
+test("a new trim, a different bed, a complete cut and a return to the original all match a fresh survey",()=>{
+  const map=drawing(),original=draw(map);
+  for (const [d,width] of [[0,12],[0,200],[14,8],[-1,3],[0,3.8],[0,undefined]] as const) {
+    expect(draw(map,d,undefined,width).mesh).toEqual(draw(drawing(),d,undefined,width).mesh);
+  }
+  const plate={...bed,edgeHeight:[3,44,55]};
+  expect(draw(map,0,undefined,undefined,plate).mesh).toEqual(draw(drawing(),0,undefined,undefined,plate).mesh);
+  expect(draw(map).mesh).toEqual(original.mesh);
+});
