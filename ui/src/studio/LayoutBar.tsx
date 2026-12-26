@@ -11,6 +11,7 @@ import type {WheelKeys} from "../editor/types";
 import {lean} from "./selectionInfo";
 import {setLength, setRadius} from "./sizes";
 import {Icon} from "./StudioIcons";
+import {gridOf} from "./startPit";
 import {laneModel} from "./laneModel";
 import {requestRadius, useShapeKeys} from "./useShapeKeys";
 import {useBarWheel, useShortcuts} from "./useShortcuts";
@@ -90,7 +91,7 @@ function PointActions({model}: {model:Studio}) {
     <span className={styles.group}>
       <MergeAction model={model}/>
       {closed && i>0 && <ToolAction label="Set start" hint="Put the timing line here" onClick={()=>{
-        change(setStart(plan,i));
+        change(setStart({...plan,grid:gridOf(plan,road)},i));
         select({point:0});
       }}/>}
       <button type="button" className={styles.icon} title="Delete point (X or Delete)" aria-label="Delete point" onClick={model.erase}>

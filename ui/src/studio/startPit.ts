@@ -10,7 +10,7 @@ import type {Side} from "./edges";
 import {add, crossSection, isLap, movePoint, remove, reverseWay, setClosed, setStart, split, STRUCTURES, trace, type Deck, type Layout, type Structure, type TrackShape} from "./layout";
 import {profile, type Elevation} from "./profile";
 import {CLEAR, type GridGuide} from "./road";
-import {placeGrid,spotBox,validPlaces,type GridPlaces} from "./grid";
+import {BEHIND,columnsOf,lengthOf,stepOf,placeGrid,spotBox,validPlaces,type GridPlaces} from "./grid";
 
 /** Starting places: how many, metres from one row to the next, how many side by side, and on a route the point with the start line. A lap has
  * its line at its first point. laid: the route begins with a start area, which is as long as the grid and the boxes need and ends its grid at the line. */
@@ -29,13 +29,7 @@ export const SLOTS = [1, 32] as const, GAP = [6, 40] as const, COLUMNS = [1, 4] 
 export const GRID: Grid = {slots: 20, gap: 16};
 /** A car and some air beside it, in metres. */
 const ABREAST = 2.6;
-export const columnsOf = ({columns = 2}: Grid) => columns;
-/** Metres from one place to the next. The places of a row are set back evenly, so each car sees past the one beside it. Pure. */
-const stepOf = (grid: Grid) => grid.gap/columnsOf(grid);
-/** Length of a grid from the line to behind the last car. Pure. */
-const lengthOf = (grid: Grid) => grid.places ? Math.max(...grid.places.cars.map(c=>c.back))+BEHIND : (grid.slots-1)*stepOf(grid)+2*BEHIND;
-/** The first car stands this far behind the line, as in the export. */
-const BEHIND = 4;
+export {columnsOf} from "./grid";
 /** The middle of the cars in their boxes in metres from the edge of the road. The Song pit has its line between them and the lane at 9.75 m. */
 export const BOX = 12;
 /** A loose end lies this far ahead of the boxes. */
@@ -645,9 +639,23 @@ export function onWay(shape: PitShape, name: PitEnd, piece: number, p: Vec) {
  * whose road is gone becomes loose where it was. Pure. */
 export function reanchorPit(before: Layout, after: Layout): Layout {
   const pit = pitOf(after), line = after.grid?.line, lost = line !== undefined && !after.nodes.some(p => p.id === line);
-  const plan = lost ? {...after, grid: {...after.grid!, line: undefined}} : after;
-  if (!pit || pit !== before.pit || after.nodes === before.nodes && after.closed === before.closed) return plan;
-  const {stays, move, place, road, old} = tracker(before, after), boxes = old.length ? boxesOf(before, old, pit) : null;
+  let plan = lost ? {...after, grid: {...after.grid!, line: undefined}} : after;
+  if (after.nodes === before.nodes && after.closed === before.closed) return plan;
+  const places = before.closed && after.closed && before.grid === after.grid && after.grid?.places?.start.at &&
+    (before.nodes.some(p=>p.gap) || after.nodes.some(p=>p.gap)) && after.grid.places;
+  if ((!pit || pit !== before.pit) && !places) return plan;
+  const {stays, move, place, road, old} = tracker(before, after);
+  // An individual grid may start inside a section. Changing the approach changes
+  // its distance from the seam, not the section that carries the clock.
+  if (places && old.length && road.length) {
+    const start = anchorAt(before, old, places.start.at);
+    const anchor = stays(start) ? start : move(start)?.anchor;
+    const at = anchor && stationOf(after, road, anchor);
+    if (at != null && at !== places.start.at)
+      plan = {...plan, grid: {...plan.grid!, places: {...places, start: {...places.start, at}}}};
+  }
+  if (!pit || pit !== before.pit) return plan;
+  const boxes = old.length ? boxesOf(before, old, pit) : null;
   if (!boxes) return plan;
   // Boxes beside the line have no anchor of their own. The road there still tells which way it runs now.
   const middle = pit.place ?? anchorAt(before, old, boxes.centre);

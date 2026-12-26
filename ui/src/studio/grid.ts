@@ -1,5 +1,33 @@
-import {clamp,mul,plus,right,type Vec} from "./curves";
-import type {framesOf} from "./startPit";
+import {clamp,mul,plus,right,type Route,type Vec} from "./curves";
+import {stationOf} from "./brush/strokes";
+import {BAY,gridSlots} from "./designCourse";
+import type {Layout} from "./layout";
+import type {framesOf,Grid} from "./startPit";
+
+export const columnsOf = ({columns = 2}: Grid) => columns;
+/** Metres from one place to the next. The places of a row are set back evenly, so each car sees past the one beside it. Pure. */
+export const stepOf = (grid: Grid) => grid.gap/columnsOf(grid);
+/** Length of a grid from the line to behind the last car. Pure. */
+export const lengthOf = (grid: Grid) => grid.places ? Math.max(...grid.places.cars.map(c=>c.back))+BEHIND : (grid.slots-1)*stepOf(grid)+2*BEHIND;
+/** The first car stands this far behind the line, as in the export. */
+export const BEHIND = 4;
+
+/** A laid-out start belongs to the circuit while its road survives. A grid or the
+ * yard beside the line can straddle the lap seam. Ordinary routes and laps with
+ * no chosen start or boxes still open at the deleted section. Pure. */
+export function keepsStart(plan:Layout,road:Route,i:number) {
+  const pit=plan.pit!=="none" && plan.pit,grid=plan.grid;
+  if (!grid && !pit) return false;
+  const {length}=road,part=road.sections[i],line=grid?.places?.start.at ?? 0;
+  const hits=(from:number,to=from)=>[-length,0,length].some(shift=>
+    part.s<=to+shift && part.s+part.length>from+shift);
+  if (hits(line-(grid ? lengthOf(grid) : 0),line)) return false;
+  if (!pit) return true;
+  const middle=pit.place ? stationOf(plan,road,pit.place) : 0;
+  const half=(pit.count ?? grid?.slots ?? gridSlots(length,true))*BAY/2;
+  if (middle!==null && hits(middle-half,middle+half)) return false;
+  return ![pit.entry,pit.exit].some(({on})=>on && on.node===plan.nodes[i].id);
+}
 
 /** A placement on the road: lateral fraction of the full width, metres ahead and above
  * the banked deck, and facing angle in radians relative to the road. */

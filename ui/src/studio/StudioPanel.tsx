@@ -283,7 +283,9 @@ function Tools({model}: {model:Studio}) {
   const pick = (...names:Tool[]) => tools.filter(([value]) => names.includes(value)).map(([value,name,key,hint]) =>
     <Pick key={value} name={name} icon={<Icon name={value} size={16}/>} shortcut={key} title={hint}
       on={tool===value} disabled={off(value)} onClick={()=>take(value)}/>);
-  const note = tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points. Click the first point to close the circuit." :
+  const note = model.drawGap!==undefined && !model.pen && (tool==="points" || tool==="freehand") ?
+    "Draw into the gap. Click the point marked Close to join the road again." :
+    tool === "freehand" ? "Drag to sketch. Release to turn your line into editable points. Click the first point to close the circuit." :
     tool === "points" ? "Click to place points. Click the first one to close the circuit, or press Esc when you are done." :
     tool === "cut" ? "Click the road to cut it into sections. Then delete a piece with X, or join pieces again with J." :
     tool === "move" ? "Drag a section to move it with both its points." : empty && "Choose Start line, Points or Freehand to draw.";

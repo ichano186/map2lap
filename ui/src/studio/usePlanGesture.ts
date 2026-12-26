@@ -1,6 +1,6 @@
 import {useEffect, useEffectEvent, useRef, useState, type MouseEvent, type PointerEvent} from "react";
 import {curveAt, distance, dot, handlePair, minus, mul, nearest, plus, point, right, sectionAt, station, type Route, type Section, type Vec} from "./curves";
-import {drawStroke, type Camera} from "./drawing";
+import {drawFrom, drawStroke, type Camera} from "./drawing";
 import {pull} from "./bends";
 import {erasePoint} from "./cut";
 import {boundaryAt,boundaryRange,slideBoundary} from "./sectionBoundary";
@@ -94,7 +94,7 @@ function reshape(g: Gesture, delta: Vec) {
 export function usePlanGesture(model: Studio, space: Space) {
   const current = useRef<Gesture | null>(null);
   const [ink, setInk] = useState<{stroke: Vec[]; zoom: number; plan?: Layout} | null>(null);
-  const {plan,road,elevation,tool,select,change,setCursor,design} = model, painter = useBrushGesture(model,space), coat = useGroundGesture(model.ground,space), chisel = useSculptGesture(model.sculpt,space), objects = useObjectGesture(model,space);
+  const {plan,road,elevation,tool,select,change,setCursor,design,drawGap} = model, painter = useBrushGesture(model,space), coat = useGroundGesture(model.ground,space), chisel = useSculptGesture(model.sculpt,space), objects = useObjectGesture(model,space);
   /** The brush in hand that works on the land. */
   const landBrush = !design ? null : tool === "texture" ? coat : tool === "sculpt" && model.sculpt.possible ? chisel : null;
   const lift = () => { painter.hide(); coat.hide(); chisel.hide(); objects.hide(); };
@@ -167,7 +167,7 @@ export function usePlanGesture(model: Studio, space: Space) {
       const last = "point" in at && at.point === road.sections.length;
       return {action:{kind:"cut",...("point" in at ? {section:last ? at.point-1 : at.point,t:last ? 1 : 0} : at)},h};
     }
-    if (tool === "freehand" && (node === undefined || +node === plan.nodes.length-1)) {
+    if (tool === "freehand" && (node === undefined || +node === (drawGap ?? plan.nodes.length-1))) {
       const p = space.world(e,0);
       return p && {action:{kind:"sketch",stroke:[p],zoom:space.scale(p,0)},h:0};
     }
@@ -217,6 +217,12 @@ export function usePlanGesture(model: Studio, space: Space) {
   };
 
   const pick = (at: Tapped) => at && "stroke" in at ? model.brush.pick(at.stroke) : select(at);
+  const publish = (pen:ReturnType<typeof drawFrom>, drawn:Layout) => {
+    const next=pen.finish(drawn);
+    if (!change(next)) return;
+    if (!pen.plan.closed && drawn.closed) { select(null); model.setTool("select"); }
+    else select({point:next===drawn ? drawn.nodes.length-1 : next.nodes.findIndex(p=>p.id===drawn.nodes.at(-1)!.id)});
+  };
   const update = (e: PlanEvent, finish = false) => {
     const g = current.current;
     if (!g) {
@@ -248,21 +254,23 @@ export function usePlanGesture(model: Studio, space: Space) {
         // The suggested end that a stroke begins at is a point of the way now, like the start of any other stroke.
         const fresh = !model.pit?.[end].at, drawn = drawStroke(base,g.stroke,g.zoom,model.smoothing).nodes.slice(1);
         if (drawn.length) change([...fresh ? [g.stroke[0]] : [],...drawn].reduce((value:Layout,q) => pitOf(value)![end].on ? value : drawPit(value,road,end,q,reach),g.plan));
-      } else if (finish) {
-        const draft = drawStroke(g.plan,g.stroke,g.zoom,model.smoothing);
-        if (draft !== g.plan && change(draft)) {
-          if (draft.closed) { select(null); model.setTool("select"); }
-          else select({point:draft.nodes.length-1});
-        }
+      } else {
+        const pen=drawFrom(g.plan,drawGap);
+        if (!finish) return setInk({stroke:[...g.stroke],zoom:g.zoom,plan:pen.plan});
+        const draft=drawStroke(pen.plan,g.stroke,g.zoom,model.smoothing);
+        if (draft!==pen.plan) publish(pen,draft);
         setInk(null);
-      } else setInk({stroke:[...g.stroke],zoom:g.zoom});
+      }
     } else if (g.kind === "texture") coat.move(e,g.press,finish);
     else if (g.kind === "sculpt") chisel.move(e,g.press,finish);
     else if (g.kind === "brush") painter.move(e,g.press,g.moved,finish);
     else if (g.kind === "object") objects.move(e,g.press,g.moved,finish);
     else if (CLICKS.has(g.kind)) {
       if (!finish || g.moved) return;
-      if (g.kind === "add" && change(add(g.plan,[g.start]))) select({point:g.plan.nodes.length});
+      if (g.kind === "add") {
+        const pen=drawFrom(g.plan,drawGap),draft=add(pen.plan,[g.start]);
+        publish(pen,draft);
+      }
       if (g.kind === "cut") model.divide(g.section,g.t);
       if (g.kind === "line") model.placeLine(g.section,g.t);
       if (g.kind === "start") model.placeStart(g.start);
@@ -275,9 +283,13 @@ export function usePlanGesture(model: Studio, space: Space) {
     } else if (finish && g.kind === "pit") {
       // A click on a loose end draws on from it, as from the end of the road.
       if ((g.part === "entry" || g.part === "exit") && !g.shape.ends[g.part].on) model.penTo(g.part);
-    } else if (finish && (tool === "points" || tool === "freehand") && g.kind === "point" && !g.index && closable(plan)) {
-      // While drawing, a click on the start closes the lap.
-      if (change(closeCircuit(plan))) model.setTool("select");
+    } else if (finish && (tool === "points" || tool === "freehand") && g.kind === "point") {
+      // Click the opposite end to close a lap or to finish its replacement road.
+      const pen=drawFrom(g.plan,drawGap);
+      if (g.plan.nodes[g.index].id===pen.plan.nodes[0].id && closable(pen.plan)) {
+        const draft=closeCircuit(pen.plan);
+        publish(pen,draft);
+      }
     }
   };
 

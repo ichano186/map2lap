@@ -1,7 +1,7 @@
 import {folded, roundOff} from "./bends";
 import {clamp, curveAt, distance, minus, mul, plus, point, station, type Route, type Section, type Vec} from "./curves";
 import type {MarkedPart} from "./warnings";
-import {add, crossSections, type Layout} from "./layout";
+import {add, crossSections, without, type Layout} from "./layout";
 import type {Elevation} from "./profile";
 import type {Problem} from "./joints";
 import type {Ribbon} from "./road";
@@ -114,4 +114,20 @@ export function drawStroke(plan: Layout, stroke: Vec[], zoom: number, smoothing:
 export function tickStep(span: number) {
   const base = 10 ** Math.floor(Math.log10(span || 1));
   return base * (span/base < 1.5 ? 1 : span/base < 3.5 ? 2 : span/base < 7.5 ? 5 : 10);
+}
+
+/** Let the pen work from the upstream end of a circuit gap like an ordinary
+ * open road. Only the drawing order changes. The blueprint keeps its seam. Pure. */
+export function drawFrom(plan:Layout,gap?:number) {
+  if (gap===undefined || !plan.closed || !plan.nodes[gap]?.gap) return {plan,finish:(next:Layout)=>next};
+  const nodes=[...plan.nodes.slice(gap+1),...plan.nodes.slice(0,gap),without(plan.nodes[gap],"gap")];
+  const paper={...plan,nodes,closed:false,grid:undefined,pit:undefined};
+  function finish(next:Layout):Layout {
+    if (next===paper) return plan;
+    const nodes=next.nodes.slice(),end=nodes.length-1;
+    if (!next.closed) nodes[end]={...without(nodes[end],"drawnEnd"),gap:true};
+    const i=nodes.findIndex(p=>p.id===plan.nodes[0].id);
+    return {...plan,nodes:[...nodes.slice(i),...nodes.slice(0,i)],levels:next.levels,nextId:next.nextId};
+  }
+  return {plan:paper,finish};
 }

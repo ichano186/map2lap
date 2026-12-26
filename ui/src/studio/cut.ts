@@ -1,4 +1,5 @@
 import {angle, biarc, curveAt, distance, dot, minus, mul, norm, point, sectionAt, spiral, station, sweepOf, type Curve, type Route, type Section, type Vec} from "./curves";
+import {keepsStart} from "./grid";
 import {settle} from "./arcs";
 import {bandLine, joinBands, type BandRow} from "./band";
 import {cornerOf, count, crossSection, dressed, handles, isLap, leavesSection, levelFraction, next, remove, split, tidy, trace, without, type Knot, type Layout} from "./layout";
@@ -19,8 +20,8 @@ export function cut(plan: Layout, i: number, t: number, road: Route = trace(plan
   return !part || plan.nodes[i].gap || !leavesSection(s) || !leavesSection(part.length-s) ? null : split(plan, i, t);
 }
 
-/** Take a section out of the road. In the middle of a route a gap stays, at an end the route gets shorter, and a lap opens into
- * a route that starts behind the missing section. The rest of the road keeps its place, shape and height. Pure. */
+/** Take a section out of the road. A surviving start area keeps its lap order and
+ * the ordinary gap marks where to redraw. Otherwise a lap becomes a route. Pure. */
 export function drop(plan: Layout, i: number): Layout {
   const road = trace(plan), heights = profile(plan, road), part = road.sections[i], j = next(plan, i);
   const {id} = plan.nodes[i], end = plan.nodes[j].id;
@@ -30,8 +31,9 @@ export function drop(plan: Layout, i: number): Layout {
     // An automatic neighbour would bend towards its new neighbour.
     return beside.includes(k) && node.curve.kind === "auto" && road.sections[k] ? {...node, curve: handles(road.sections[k])} : node;
   });
-  if (isLap(plan)) nodes = [...nodes.slice(j), ...nodes.slice(0, j)];
-  let result: Layout = {...plan, closed: false, nodes, levels: plan.levels.filter(k => !(k.node === id && k.t))};
+  const closed = isLap(plan) && keepsStart(plan, road, i);
+  if (isLap(plan) && !closed) nodes = [...nodes.slice(j), ...nodes.slice(0, j)];
+  let result: Layout = {...plan, closed, nodes, levels: plan.levels.filter(k => !(k.node === id && k.t))};
   // An open end without a height falls to zero. Pin the height the road had there.
   if (plan.levels.length || "line" in part) for (const [node, s] of [[id, part.s], [end, part.s+part.length]] as const) {
     result = setLevel(result, result.nodes.findIndex(p => p.id === node), 0, heights.at(s).height);

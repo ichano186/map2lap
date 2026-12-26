@@ -135,8 +135,9 @@ while Shift, Ctrl or Alt is held: length or radius, width and banking. One turn 
   `sectionBoundary.ts` rejoins a subdivided curve or uses the existing rows where no single curve fits.
   Height marks, paint and pit entries keep their places. Point settings travel with the point. In a taper, an
   unedited cut inherits the width, banking and lanes at its new position.
-- **Delete** takes the selected section out. In the middle of a route a gap stays, at an end the route gets shorter, and a lap opens
-  into a route that starts behind the missing section. The rest of the road stays where it is.
+- **Delete** takes the selected section out. In the middle of a route a gap stays, at an end the route gets shorter.
+  A circuit keeps its start and pit lane when the section is away from them. **Merge** fills the gap directly.
+  **Points** and **Freehand** continue from the approach and rejoin at **Close**. **Open circuit** deliberately makes a route.
 - **Merge** joins the selected section with the next one, or the two sections at the selected point. Beside a gap it lays new road.
   The dashed line in the plan already shows its course.
 - `joints.ts` lists the problems: a gap, a joint that turns by more than one degree without a curve, a bend tighter than half the
@@ -225,6 +226,10 @@ gets the change in the heights of its rows (`moveHeights`), since a mark only ch
   its place in the numbering, course and profile, and `road.ts` passes the mark on so that no view draws road there. Delete freezes
   automatic neighbours and pins the heights at both ends. `tidy` joins gaps that meet and removes those at the ends of a route.
   `Knot.taper` keeps each piece's interval of the original width and banking transition through repeated cuts and reversal.
+  `grid.ts` checks whether a circuit has a chosen grid or pit lane and whether the section carries its timing line,
+  starting places, pit boxes or an attached entry or exit. Removing such a section or cutting out part of a lap without
+  a chosen grid or pits opens a route beginning after the deleted section. Otherwise the gap stays in lap order.
+  `drawing.ts` gives the pen a temporary open chain at that gap, then restores the original first point.
   Opening a circuit keeps the parts of each painted strip that still have road underneath.
   Merge restores the curve of a section that was cut. Any other pair becomes one Bézier with the same directions at both ends.
   With terrain or a design on, the ground and scenery still follow the missing stretch until it is closed.
@@ -270,6 +275,8 @@ that is there, a click puts the line at that place.
 
 - `grid` holds the number of places (20 in a new start area), the spacing of the rows, the columns (two without a value), and on a route the point with the line. A lap has its line at its first point, and closing
   a route makes the line that point. An individual grid (`grid.places`) can have its timing line inside a section.
+  When a gap before an individual timing line is redrawn, the line keeps its position on the same road section.
+  Intermediate splits keep their fractions of the lap length.
   Changing the car count keeps existing places. Changing the columns or spacing reflows the cars. Both keep the timing
   lines, splits and solo start. An open route extends behind the grid when necessary.
 - `pit` holds the side, and the number of boxes and their place on the road where the author changed them. Until then there is a box for each

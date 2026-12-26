@@ -49,17 +49,18 @@ export function Handles({model,view}: {model:Studio; view:Placing}) {
   </g>;
 }
 
-/** The first point is the start only on a lap. The start line of a route has the name itself, and a click on the first point closes the lap while drawing. */
+/** The first point names a start at the lap seam. A timing line elsewhere carries its own label. */
 export function Points({model,view}: {model:Studio; view:Placing}) {
-  const {plan,road,closed,selectedNode,issues,tool} = model, drawing = (tool === "points" || tool === "freehand") && !model.pen && closable(plan);
-  const begins = closed || !model.start ? "Start" : drawing ? "Close" : null;
+  const {plan,road,closed,selectedNode,issues,tool,drawGap} = model, drawing = (tool === "points" || tool === "freehand") && !model.pen;
+  const begins = !model.start || (closed && !model.start.line) ? "Start" : drawing && closable(plan) ? "Close" : null;
+  const close = drawing && drawGap!==undefined ? (drawGap+1)%plan.nodes.length : -1;
   return plan.nodes.map((node,i) => {
     const corner = cornerOf(plan,i);
     if (corner >= 0 && corner !== i) return null;
     const at = view.place(node.curve.kind === "corner" && corner === i ? node.curve.at : node,road.sections[i]?.s ?? road.length);
     if (!at) return null;
     const first = i === 0, last = !closed && !first && i === plan.nodes.length-1;
-    const label = first ? begins : last ? "Finish" : null;
+    const label = i===close ? "Close" : first ? begins : last ? "Finish" : null;
     return <g key={node.id} transform={at} className={styles.node} data-end={label}
       data-warning={issues.some(p=>p.kind==="kink" && p.point===i) || undefined}>
       {selectedNode === i && <circle className={styles.halo} r={11}/>}
@@ -87,7 +88,7 @@ const grip = (part: PitPart, {x,y,h}: P3) => ({"data-pit":part,"data-x":x,"data-
 
 /** The start line, the starting places and the pit lane with its boxes. Loose ends stand out until they are on the road. */
 export function StartMarks({shape,view,pen,lane,named}: {shape:StartShape; view:Placing; pen:PitEnd|null; lane:{end:PitEnd; piece:number}|null; named:boolean}) {
-  const {across,slots,pit} = shape, label = named && view.pin(across[0]), bad = (...kinds: string[]) => shape.problems.some(p=>kinds.includes(p.kind)) || undefined;
+  const {across,slots,pit} = shape, label = (named || shape.line>0) && view.pin(across[0]), bad = (...kinds: string[]) => shape.problems.some(p=>kinds.includes(p.kind)) || undefined;
   const centre = pit?.row[pit.row.length>>1];
   return <g className={styles.start}>
     <g className={styles.grid} data-testid="studio-grid-slots" data-warning={bad("grid")}>

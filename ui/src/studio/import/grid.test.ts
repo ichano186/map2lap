@@ -1,5 +1,7 @@
 import {expect,test} from "bun:test";
 import {courseSurface} from "../courseSurface";
+import {drop} from "../cut";
+import {drawFrom} from "../drawing";
 import {frame,markers} from "../export/markers";
 import {markings} from "../export/markings";
 import type {Scene} from "../export/scene";
@@ -7,7 +9,7 @@ import {add,blank,type Layout,reverse,setRoadWidth,trace} from "../layout";
 import {roadMesh} from "../pavement";
 import {profile,setLevel} from "../profile";
 import {decode,edit,encode,history} from "../project";
-import {fitStart,setLine,startShape} from "../startPit";
+import {closeCircuit,reanchorPit,fitStart,setLine,startShape} from "../startPit";
 import {withGrid} from "./grid";
 import {measuredRoad} from "./measuredRoad";
 import {streetDetails} from "../measured/roadParts";
@@ -178,4 +180,18 @@ test("the checkerboard and brackets are a single relative layer of road paint on
   expect(markings(scene,markers(scene)).parts).toEqual([]);
   expect(streetDetails(deck.facets,{texture:"plain",metres:16})).toEqual([]);
   expect(markings({...scene,gridPaint:false},markers(scene)).parts).toHaveLength(2);
+});
+
+test("a longer replacement before an individual timing line keeps the gate and cars at their section",()=>{
+  const loop=add({...blank(),width:8,closed:true},[{x:-250,y:0},{x:-120,y:0},{x:0,y:0},{x:120,y:0},{x:120,y:100},{x:-250,y:100}]);
+  const road={...loop,nodes:loop.nodes.map(p=>({...p,curve:{kind:"line" as const}}))};
+  const entries=[...gate("AC_TIME_0",28),point("AC_START_0",24,-1.7),point("AC_START_1",16,1.8),point("AC_HOTLAP_START_0",-4,0)];
+  const before=withGrid(road,entries), lost=reanchorPit(before,drop(before,0));
+  expect(lost.closed).toBe(true);
+  const pen=drawFrom(lost,0);
+  const longer=pen.finish(closeCircuit(add(pen.plan,[{x:-200,y:-60}])));
+  const after=decode(encode(reanchorPit(lost,longer)));
+  expect(trace(after).length).toBeGreaterThan(trace(before).length+10);
+  const {at}=grid(after);
+  for (const {name,matrix} of entries) for (let k=12;k<15;k++) expect(at(name)[k]).toBeCloseTo(matrix[k],5);
 });
