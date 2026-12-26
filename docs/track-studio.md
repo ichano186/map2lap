@@ -150,8 +150,10 @@ takes its press before the camera controls see it. The left button never moves t
 
 ## View bar and right panel
 
-The Studio starts in 3D. `StudioViewBar.tsx` above the view has four blocks: 3D or 2D, **Fit view** (F), the switches for heights, terrain and height grid, and
-night preview. Fit view only moves the camera; the loaded scene stays. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
+The Studio starts in 3D. `StudioViewBar.tsx` above the view groups 3D or 2D, **Fit view** (F), the switches for heights, terrain, vegetation and height grid, and
+night preview. Fit view only moves the camera. The loaded scene stays. Whatever has nothing to show in the current view is greyed out. The chosen view is a browser preference.
+**Vegetation** in the view bar hides plants and their shadows from the preview and skips them when selecting or erasing.
+It works across tabs and leaves the Blueprint, the Fast Design vegetation layer and exports unchanged.
 The right panel belongs to the selection. In Layout `SelectionPanel.tsx` shows its values and the fields that change them: **Road**, **Structure**,
 **Shape** and **Shoulder**, each at the same place for a section, a point and no selection. Without a selection the values at the top and **Width** are those of the
 whole track. In Design the left panel holds the tools, **Shape terrain**, **Ground textures**, [Objects](#objects) and **Runoff**, and the right one sets (`DesignPanel` in `StudioInfoPanel.tsx`): **Terrain**, **Relief**, **Start & pit**, **Road**, and

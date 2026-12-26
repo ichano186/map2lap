@@ -2566,7 +2566,8 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
   await page.getByTestId("studio-preview").locator("canvas").evaluate(canvas=>new MutationObserver(()=>{ document.body.dataset.replanned = "true"; }).observe(canvas,{attributeFilter:["data-terrain"]}));
   // Places on the land beside the road, which each view shows from its own side.
   const flat = view==="2D", spot = (plan: [number,number],space: [number,number]) => at(...(flat ? plan : space));
-  const one = spot([.45,.45],[.45,.58]), two = spot([.6,.45],[.62,.66]);
+  // Leave the entire sixfold footprint clear of the lane, including when rotated.
+  const one = spot([.45,.38],[.45,.58]), two = spot([.6,.38],[.62,.66]);
   await page.mouse.move(one.x,one.y);
   await placedObjects(page,1);
   expect(await rowsOf(page)).toEqual([]);
@@ -2589,12 +2590,12 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
   const empty = spot([.72,.5],[.72,.7]);
   await page.mouse.click(empty.x,empty.y);
   await expect(group).not.toContainText("selected");
-  await dragMouse(page,spot([.38,.4],[.38,.53]),spot([.53,.52],[.52,.64]));
+  await dragMouse(page,spot([.38,.33],[.38,.53]),spot([.53,.45],[.52,.64]));
   await metrics("1 object selected");
   expect(await rowsOf(page)).toEqual([first,second]);
 
   // One drag and one turn of the wheel are one step each.
-  const moved = spot([.38,.47],[.36,.56]);
+  const moved = spot([.38,.40],[.36,.56]);
   await dragMouse(page,one,moved);
   await expect.poll(async()=>(await rowsOf(page))[0]?.[2]).not.toBe(first[2]);
   const dragged = await rowsOf(page);
@@ -2675,7 +2676,7 @@ for (const view of ["3D","2D"] as const) test("objects are inserted, moved, turn
 
   await page.keyboard.press("c");
   await page.mouse.click(two.x,two.y);
-  const third = spot([.25,.45],[.26,.52]);
+  const third = spot([.25,.38],[.26,.52]);
   await page.mouse.move(third.x,third.y);
   await placedObjects(page,3);
   await page.mouse.click(third.x,third.y);

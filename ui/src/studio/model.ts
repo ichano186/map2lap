@@ -13,7 +13,7 @@ export interface Kit {
   models:Record<string,ModelSize & {parts:PackedPart[];windows?:PackedPart & {id:number;windows:RoomStyle};
     /** Terrain-following geometry. An anchor can be outside the visible part after trimming. */
     conform?:{radius:number;road?:Float32Array; anchors:{x:number;h:number;z:number;yaw:number;scale:number}[]};
-    ready?:Part[];hulls?:Hulls;guest?:{name:string;solid:boolean;building:boolean;missing:boolean;vehicle?:boolean}}>;
+    ready?:Part[];hulls?:Hulls;guest?:{name:string;solid:boolean;building:boolean;missing:boolean;vehicle?:boolean;vegetation?:boolean}}>;
   sheets:Record<string,Blob>;
   /** What the texture brush painted with, by its id in the Library. */
   paints?:Record<string,GroundScan>;

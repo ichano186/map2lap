@@ -153,6 +153,7 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   useEffect(()=>{ scene.current?.landed(showTerrain); },[track,showTerrain]);
   useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);
   useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid,track]);
+  useEffect(()=>{ scene.current?.vegetation(objects.showVegetation); },[objects.showVegetation,track]);
   const {plan}=model, {nodes,levels,closed,fastDesign,looks}=plan;
   // Finished geometry moves with the road's own shape, a landform, and what a design or a grandstand cuts into the land. Its density or variation does not.
   const cuts=!fastDesign ? looks?.stand : fastDesign.roadside && [fastDesign.world,looks?.gate,looks?.pit,looks?.stand,...["pits","gates","tunnels"].filter(l=>fastDesign.hidden?.includes(l as DesignLayer))].join();

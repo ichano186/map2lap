@@ -40,6 +40,7 @@ const paths = {
   group: "M7 21v-4 M2 17 7 8l5 9z M17 21v-3 M13 18l4-7 4 7z M14 8l3-5 3 5z",
   heights: "M12 3v18 M8 7l4-4 4 4 M8 17l4 4 4-4 M3 3h3 M3 12h3 M3 21h3",
   terrain: "M2 20 9 7l4 7 3-5 6 11z",
+  vegetation: "M12 2 6 10h3l-5 7h16l-5-7h3z M12 17v5",
   grid: "M3 5h18v14H3z M3 12h18 M9 5v14 M15 5v14",
   moon: "M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z",
   lock: "M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4",

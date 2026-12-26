@@ -13,7 +13,7 @@ import type {MostLanes} from "./layout";
 import {openedGround} from "./import/placing";
 import type {Floor,Surroundings} from "./import/surroundings";
 import {heightChange, placedDesign, previewCapacity, sceneryPreview, type Ground, type HeightChange, type Placement} from "./scenery";
-import {packScenery,previewLayers,shadowField,type SceneryPacket} from "./sceneryBatches";
+import {layerBatches,previewLayers,type SceneryPacket} from "./sceneryBatches";
 import {fittedKey,modelParts,type Kit,type ModelBank,type Paint,type Part} from "./model";
 import type {Relief} from "./sculpt/relief";
 import {netHeights,type NetGrid} from "./landNet";
@@ -131,15 +131,15 @@ async function placeOwn() {
   if (!own || !cached) return;
   const kit=await library(), {mesh}=cached, objects=own.objects ?? {models:[],rows:[]};
   if (placer?.mesh!==mesh) placer={mesh,place:objectPlacer(sites!,mesh,kit.models,land && floor,cached.change)};
-  const {items,poses,tilts,hidden,fitted}=placer.place(objects),view=fittedKit(kit,items),packet=packScenery(items,view.models);
+  const {items,poses,tilts,hidden,fitted}=placer.place(objects),view=fittedKit(kit,items);
+  const {packet,layers}=layerBatches(items,view.models,land ? undefined : sites!.bounds);
   const names=objects.models.map(m=>modelKey(m.id)),keys=objects.rows.map(r=>r[1]);
   for (const [i,key] of fitted) keys[i]=names.push(key)-1;
-  const shade=land ? undefined : shadowField(items,sites!.bounds).pixels;
   const ids=Int32Array.from(objects.rows,r=>r[0]), transfer:Transferable[]=[ids.buffer,poses.buffer,tilts.buffer,hidden.buffer,...packet.batches.map(b=>b.matrices.buffer)];
-  if (shade) transfer.push(shade.buffer);
+  for (const {shade} of layers) if (shade) transfer.push(shade.buffer);
   const {models,shapes,scans}=await forOwn(view,[...names,...packet.batches.map(b=>b.key)],transfer);
   standing={...standing,objects:own.objects,hidden:hidden.slice()};
-  self.postMessage({own:{turn:own.turn,ids,keys,names,poses,tilts,hidden,packet,shade,models,shapes,scans} satisfies OwnObjects},{transfer});
+  self.postMessage({own:{turn:own.turn,ids,keys,names,poses,tilts,hidden,packet,layers,models,shapes,scans} satisfies OwnObjects},{transfer});
 }
 
 /** Leave out what the author cleared, and pack the rest. Null while that is what the page already shows. */
@@ -184,7 +184,7 @@ async function paint({strew:job,guests,turn,floor:below}:PaintJob) {
   if (sower?.mesh!==cached?.mesh || below) sower=undefined;
   if (cached) sower ??= {mesh:cached.mesh,place:objectPlacer(sites!,cached.mesh,kit.models,land && brushed,cached.change)};
   const {objects,items,limited}=sower ? strew(job,{...standing,wild:planted?.feet ?? [],built:planted?.built ?? [],taken:land ? standing.taken : undefined},sower.place,kit.models) : {objects:{models:[],rows:[]},items:[],limited:false};
-  const view=fittedKit(kit,items),packet=packScenery(items,view.models), transfer:Transferable[]=packet.batches.map(b=>b.matrices.buffer);
+  const view=fittedKit(kit,items),{packet}=layerBatches(items,view.models), transfer:Transferable[]=packet.batches.map(b=>b.matrices.buffer);
   const {models,shapes,scans}=await forStrewn(view,packet.batches.map(b=>b.key),transfer);
   self.postMessage({strewn:{turn,objects,limited,packet,models,shapes,scans} satisfies StrewnObjects},{transfer});
 }

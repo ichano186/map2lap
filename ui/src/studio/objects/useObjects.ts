@@ -14,7 +14,7 @@ import {newSeed, useGroupBrush, type Mixture} from "./useGroupBrush";
 export const WIPE = [.5, 100] as const;
 const NONE: ReadonlySet<number> = new Set();
 
-export type ObjectView = Pick<ReturnType<typeof studioPreview>, "objectAt" | "objectsIn" | "outline" | "picked" | "wildAt" | "strew" | "unstrew">;
+export type ObjectView = Pick<ReturnType<typeof studioPreview>, "objectAt" | "objectsIn" | "outline" | "picked" | "wildAt" | "strew" | "unstrew" | "withoutVegetation">;
 interface Session {
   /** saved: the layout without the change that is being dragged. */
   plan: Layout; saved: Layout; tool: Tool; selection: Selection; select: (s: Selection) => void; setTool: (t: Tool) => void;
@@ -40,6 +40,12 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
   const shown = useMemo(() => held(plan, inHand, at, look), [plan, inHand, at, look]);
 
   const choose = (ids: readonly number[]) => { setLead(ids[0] < 0 ? view.current?.picked([ids[0]])[0] ?? null : null); select(ids.length ? {objects: [...new Set(ids)]} : null); };
+  const [showVegetation,setShowVegetation]=useState(true);
+  const toggleVegetation=()=>{
+    if (showVegetation && selected.length) choose(view.current?.withoutVegetation(selected) ?? []);
+    setDoomed([]);
+    setShowVegetation(!showVegetation);
+  };
   const full = () => notice("Object limit reached", "A blueprint holds "+MAX_OBJECTS.toLocaleString("en")+" objects of your own.");
   const group = useGroupBrush({plan, active: tool === "group", view, change, full});
   /** A layout in which all these objects are the author's, with their numbers there. */
@@ -135,7 +141,7 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
   };
   const count = plan.objects?.rows.length ?? 0, hidden = plan.objects?.rows.filter(r => status.hidden.has(r[0])).length ?? 0;
   type Point = {clientX: number; clientY: number};
-  return {attach: (next: ObjectView | null) => { view.current = next; }, own,
+  return {attach: (next: ObjectView | null) => { view.current = next; }, own,showVegetation,toggleVegetation,
     /** The view may still show for a moment what Undo has taken away. */
     objectAt: (e: Point, fixed = false) => { const hit = view.current?.objectAt(e, fixed); return hit && (hit.id < 0 || plan.objects?.rows.some(r => r[0] === hit.id)) ? hit : null; },
     /** Where an object stands on the map. */

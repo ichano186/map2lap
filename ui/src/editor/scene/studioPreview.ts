@@ -680,7 +680,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     if (built) built.floor(own.objects?.rows ?? [],floor=>{ if (own) land?.objects(own.objects,own.gone,own.placed,floor); });
     else land.objects(own.objects,own.gone,own.placed);
   };
-  let coat:readonly GroundStroke[]=[];
+  let coat:readonly GroundStroke[]=[], vegetation=true;
   function terrain(surface:RoadGuide,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,around?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes,heightMap?:HeightMap,resources?:Resources) {
     if (!settings) {
       if (!land) return;
@@ -699,6 +699,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
       } catch { terrainError(); return; }
       (opened ? scene : plain).add(land.group,land.veil);
       land.night(dark);
+      land.vegetation(vegetation);
       land.rename(title);
       land.plan(!!plan);
       stand();
@@ -716,6 +717,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
   }
   return {
     update,
+    vegetation(show:boolean) { vegetation=show; land?.vegetation(show); },
+    withoutVegetation:(ids:readonly number[])=>land?.withoutVegetation(ids) ?? [],
     night(value:boolean) {
       canvas.dataset.night=String(value);
       if (value===dark) return;

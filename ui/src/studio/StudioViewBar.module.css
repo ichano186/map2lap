@@ -7,7 +7,7 @@
 .group > button:enabled:hover { color: var(--text); background: var(--raised); }
 .group > button[aria-checked=true] { color: var(--accent); background: var(--accent-soft); }
 .group > button:disabled { opacity: .4; cursor: default; }
-@container (max-width: 800px) {
+@container (max-width: 940px) {
   .group > button span { display: none; }
 }
 @container (max-width: 450px) {

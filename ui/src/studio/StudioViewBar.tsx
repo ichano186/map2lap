@@ -29,6 +29,8 @@ export function StudioViewBar({model}: {model:Studio}) {
     {toggle("Heights","Elevation colours","heights","Colour the road and profile by elevation",showHeights,model.toggleHeights)}
     {toggle("Terrain","Terrain","terrain",design ? "The terrain always shows in Design" : plan.land ? "Show the land of the opened track" : "Show the terrain from Design while editing the layout",
       showTerrain,()=>model.setTerrainVisible(!showTerrain),!design && !!road.length)}
+    {toggle("Vegetation","Vegetation preview","vegetation",showTerrain ? "Show trees and other plants in the view" : "Show the terrain to see vegetation",
+      showTerrain && model.objects.showVegetation,model.objects.toggleVegetation,showTerrain)}
     {toggle("Grid","Height grid","grid",showTerrain ? "The ground covers the height grid" : "Show a vertical grid from the 3D road down to ground level",
       showGrid && preview3D,model.toggleGrid,preview3D && !showTerrain)}
     </div>

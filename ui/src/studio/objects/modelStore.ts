@@ -10,7 +10,8 @@ async function load({id, name}: ModelRef): Promise<Guest> {
   if (!answer.ok) return gone;
   const {category, native_car, collision, metres_per_unit: metres, anchor} = await answer.json() as Description, file = await fetch(url+"/original");
   // Only the supplied parked cars come with a box. The author's collision choice applies to any other vehicle.
-  return file.ok ? {id, name, glb: await file.arrayBuffer(), metres, anchor, solid: collision === "mesh", vehicle: native_car === true, building: category === "building"} : gone;
+  const vegetation=["tree","bush","grass","flower","plant"].includes(category);
+  return file.ok ? {id, name, glb: await file.arrayBuffer(), metres, anchor, solid: collision === "mesh", vehicle: native_car === true, building: category === "building",vegetation} : gone;
 }
 
 /** A model of the library with its geometry, fetched once. One that the library no longer has comes without geometry. */

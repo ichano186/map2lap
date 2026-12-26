@@ -15,6 +15,15 @@ const bank: Kit["models"] = {"tree/fir": size(4, 9, 4), "redwood:trunk0": size(2
 const item = (key: string, x: number, z: number, more: Partial<Placement> = {}): Placement => ({key, x, z, h: 3, yaw: 0, scale: 1, layer: "vegetation", ...more});
 const road = () => add(blank(), [{x: 0, y: 0}, {x: 300, y: 0}]);
 
+test("a plant picked up from a design keeps all its parts on the vegetation layer",()=>{
+  const shrub=guestKey("map2lap/tea"),models={...bank,[shrub]:size(1,1,1,{guest:{...guest(false).guest,vegetation:true}})};
+  const layers=(id:string)=>membersOf(id,item(modelKey(id),4,5,{layer:undefined}),models).map(p=>p.layer);
+  expect(layers("tree/fir|redwood:trunk0")).toEqual(["vegetation","vegetation"]);
+  expect(layers("alpine_arnica")).toEqual(["vegetation"]);
+  expect(layers("map2lap/tea")).toEqual(["vegetation"]);
+  expect(layers(HOUSE.id)).toEqual([undefined]);
+});
+
 test("a tree with its trunk and a pump with its moving parts are one object, and what hangs on the road is none", () => {
   const items = [item("rail", 0, 0, {layer: "barriers"}), item("tree/fir", 10, 20), item("redwood:trunk0", 10, 20), item("tree/fir", 30, 20), item("wasteland:pump", 50, 20, {layer: "props"}),
     ...["beam", "crank", "link"].map((k, i) => item("wasteland:"+k, 51+i, 20, {layer: "props"})), item("tree/fir", 90, 0, {layer: undefined}), item("tree/fir", 70, 0, {tilt: .3})];

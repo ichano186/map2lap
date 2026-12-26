@@ -24,6 +24,29 @@ function shown(...rows: [number, number, number, number, number, number, boolean
 }
 const ray = (x: number, y: number, z: number, dx = 0, dy = 0, dz = -1) => new THREE.Ray(new THREE.Vector3(x, y, z), new THREE.Vector3(dx, dy, dz).normalize());
 
+test("the vegetation switch leaves the prop behind the shrub reachable, even after an edit",()=>{
+  const objects=studioObjects();
+  const keys=["shrub","box"],bank=Object.fromEntries(keys.map(key=>[key,{...shape,parts:[wall()]}]));
+  const items=keys.map((key,i)=>({key,x:0,h:0,z:-10*i,yaw:0,scale:1})),packet=packScenery(items,bank);
+  packet.batches[0].layer="vegetation";
+  const data={turn:1,packet,ids:Int32Array.of(7,8),keys:[0,1],names:keys,poses:Float32Array.of(0,0,0,0,1,0,0,-10,0,1),
+    hidden:new Uint8Array(2),models:bank,shapes:bank,scans:{}};
+  objects.show(data);
+  const point=ray(1,1,20), camera=new THREE.OrthographicCamera(-50,50,50,-50,.1,1000);
+  camera.position.set(0,100,0);camera.lookAt(0,0,0);
+  const inside=()=>objects.within(camera,{x:-1,y:-1},{x:1,y:1});
+  expect(objects.at(point,Infinity)?.id).toBe(7);
+  objects.vegetation(false);
+  expect(objects.at(point,Infinity)?.id).toBe(8);
+  expect(inside()).toEqual([8]);
+  objects.show({...data,turn:2,models:{},shapes:{}});
+  expect(inside()).toEqual([8]);
+  expect(data.hidden).toEqual(new Uint8Array(2));
+  objects.vegetation(true);
+  expect(inside()).toEqual([7,8]);
+  objects.dispose();
+});
+
 test("a click takes the nearest object by its real shape", () => {
   const layer = shown([7, 0, 0, 0, 0, 1], [8, 0, 0, -10, 0, 1]);
   expect(layer.at(ray(1, 1, 20), Infinity)).toMatchObject({id: 7});

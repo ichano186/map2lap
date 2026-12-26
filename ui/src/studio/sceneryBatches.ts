@@ -54,23 +54,28 @@ export interface LayerMask {layer?:DesignLayer;trees:number;count:number;shade?:
 
 /** A group and its foundations form one draw list. Cache their contact shadows separately so
  * a visibility edit can run on the next frame, even when there are half a million trees. Pure. */
-export function previewLayers(items:Placement[],bank:ModelSizes,bounds:Bounds) {
+export function layerBatches(items:Placement[],bank:ModelSizes,bounds?:Bounds) {
   const grouped=new Map<DesignLayer|undefined,Placement[]>();
   for (const p of items) {
     if (!grouped.has(p.layer)) grouped.set(p.layer,[]);
     grouped.get(p.layer)!.push(p);
   }
   const packet:SceneryPacket={count:items.length,trees:0,batches:[]};
-  const shadows=shadowField([],bounds),layers:LayerMask[]=[];
+  const layers:LayerMask[]=[];
   for (const [layer,group] of grouped) {
     const {batches,trees,count}=packScenery(group,bank);
     for (const batch of batches) batch.layer=layer;
     packet.batches.push(...batches);
     packet.trees+=trees;
-    const shade=group.some(p=>p.shade) ? shadowField(group,bounds).pixels : undefined;
+    const shade=bounds && group.some(p=>p.shade) ? shadowField(group,bounds).pixels : undefined;
     layers.push({layer,trees,count,shade});
   }
-  return {packet,shadows,layers};
+  return {packet,layers};
+}
+
+/** The terrain owns the texture into which all visible layers cast their shadows. Pure. */
+export function previewLayers(items:Placement[],bank:ModelSizes,bounds:Bounds) {
+  return {...layerBatches(items,bank,bounds),shadows:shadowField([],bounds)};
 }
 
 /** Combine contact shadows with the same capped addition as shadeMap so overlaps stay identical. */

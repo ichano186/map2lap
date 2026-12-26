@@ -3,7 +3,7 @@ import type {Kit, Paint, Part} from "../model";
 
 /** A model of the library on its way to a worker. metres: metres per unit of the file. anchor: the point of the file that stands on the
  * ground. solid: cars hit it. building: it gets a foundation on a slope. Without glb the library has no such model any more. */
-export interface Guest {id: string; name: string; glb?: ArrayBuffer; metres: number; anchor: number[]; solid: boolean; building: boolean; vehicle?: boolean}
+export interface Guest {id: string; name: string; glb?: ArrayBuffer; metres: number; anchor: number[]; solid: boolean; building: boolean; vehicle?: boolean; vegetation?:boolean}
 /** The name of a library model among the models of the Studio kit. */
 export const guestKey = (id: string) => "own/"+id;
 
@@ -159,10 +159,10 @@ function box(): Part {
 }
 
 /** Take a library model into the kit, so that it is drawn and exported like a model of a design. */
-export async function admit(kit: Kit, {id, name, glb, metres, anchor, solid, building, vehicle}: Guest) {
+export async function admit(kit: Kit, {id, name, glb, metres, anchor, solid, building, vehicle, vegetation}: Guest) {
   const key = guestKey(id), {parts, sheets, dyes, ...shape} = glb ? readGlb(glb, key, metres, anchor)
     : {parts: [box()], sheets: {} as Record<string, Blob>, dyes: {}, size: [2, 2, 2], middle: [0, 1, 0], bottom: 0};
   for (const [sheet, colour] of Object.entries(dyes)) sheets[sheet] = await dyed(sheets[sheet], colour);
   Object.assign(kit.sheets, sheets);
-  kit.models[key] = {...shape, size: shape.size as [number, number, number], parts: [], ready: parts, guest: {name, solid, building, vehicle, missing: !glb}};
+  kit.models[key] = {...shape, size: shape.size as [number, number, number], parts: [], ready: parts, guest: {name, solid, building, vehicle, vegetation, missing: !glb}};
 }

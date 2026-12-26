@@ -13,7 +13,9 @@ const ids = Object.keys(worlds) as SongDesign[];
 const PARTS = new Map(ids.flatMap(world => Object.entries(worlds[world].assemblies ?? {})));
 /** Grandstands belong to the pits, but nothing holds them there, so they are handled like houses. */
 const STANDS: ReadonlySet<string> = new Set(Object.values(stands));
-const BUILDINGS = new Set([...STANDS, ...ids.flatMap(world => [...designLayers(world).models].filter(([, layer]) => layer === "buildings").map(([key]) => key))]);
+const subjects = ids.flatMap(world => [...designLayers(world).models]);
+const BUILDINGS = new Set([...STANDS, ...subjects.filter(([, layer]) => layer === "buildings").map(([key]) => key)]);
+const PLANTS = new Set(subjects.filter(([, layer]) => layer === "vegetation").map(([key]) => key));
 /** Houses that their design puts on a slab where the ground falls away. Those of all other designs go into the slope. */
 const ON_SLAB = new Set(ids.filter(world => worlds[world].terrain.foundations === "concrete").flatMap(world => [...worldModels(world)]));
 export const goesIntoSlope = (id: string, key: string) => modelKey(id) !== guestKey(id) && (STANDS.has(key) || !ON_SLAB.has(key));
@@ -26,6 +28,9 @@ export const isBuilding = (bank: Kit["models"], key: string) => bank[key]?.guest
 
 /** An object as all the placements that draw it. base: where it stands. Pure. */
 export function membersOf(id: string, base: Placement, bank: Kit["models"]): Placement[] {
+  // Keep the entire object on one layer when the author takes it up, including a tree's separate trunk.
+  const model=bank[base.key];
+  if (model?.tree || model?.guest?.vegetation || PLANTS.has(base.key)) base={...base,layer:"vegetation"};
   if (modelKey(id) === guestKey(id)) return [base];
   return id.split("|").flatMap((key, i) => {
     const {shade, shadeAt, foundation, ...bare} = base, one = {...bare, key, ...!i && {shade, shadeAt, foundation}}, parts = PARTS.get(key);

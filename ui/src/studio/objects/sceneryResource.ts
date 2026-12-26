@@ -161,7 +161,7 @@ export async function decodeScenery(hash:string,blob:Blob,signal?:AbortSignal):P
       || info.version<3 && !tree && !building && !vehicle && !meta.role && guardKind(meta.variant);
     const conform=strip ? {anchors:[],road,radius:Math.max(radius(shape),collision ? radius(collision) : 0)} : undefined;
     models[key]={...shape,tree,parts:[],ready,hulls,conform,
-      guest:tree ? undefined : {name:meta.name,solid:!!(solid || wall?.length),building:!!building,vehicle,missing:false}};
+      guest:tree ? undefined : {name:meta.name,solid:!!(solid || wall?.length),building:!!building,vehicle,vegetation:meta.layer==="vegetation",missing:false}};
   });
   const raw=await parts[0].arrayBuffer(), count=raw.byteLength/(4*(1+POSE_SIZE));
   const keys=new Uint32Array(raw,0,count), poses=new Float32Array(raw,count*4);
@@ -179,7 +179,11 @@ export async function readScenery(hash:string,signal?:AbortSignal):Promise<Scene
   // Match a browser's six concurrent requests to the local server.
   for (let i=0;i<library.length;i+=6) {
     signal?.throwIfAborted();
-    await Promise.all(library.slice(i,i+6).map(async ref=>admit(scene,await fetchGuest(ref))));
+    await Promise.all(library.slice(i,i+6).map(async ref=>{
+      const guest=await fetchGuest(ref);
+      if (guest.vegetation) ref.layer="vegetation";
+      await admit(scene,guest);
+    }));
   }
   return scene;
 }

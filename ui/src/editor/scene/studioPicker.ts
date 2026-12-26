@@ -24,6 +24,7 @@ export function studioPicker() {
   const lines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({vertexColors: true, depthTest: false, transparent: true}));
   lines.name = "Outlines"; lines.renderOrder = 6; lines.frustumCulled = false; lines.visible = false;
   let now: Pickable | null = null, chosen: ReadonlySet<number> = new Set(), doomed: ReadonlySet<number> = new Set();
+  let off: ((i:number)=>boolean) | undefined;
   const colour = {chosen: new THREE.Color(0xffb03e), doomed: new THREE.Color(0xe5484d)};
   /** The box of one object from its foot: lower corner and size, in metres of the model. */
   const box = (i: number) => {
@@ -36,7 +37,11 @@ export function studioPicker() {
   const outwards = (m: number[], a: number, b: number, d: number) => [m[0]*a+m[3]*b+m[6]*d, m[1]*a+m[4]*b+m[7]*d, m[2]*a+m[5]*b+m[8]*d] as const;
   const inwards = (m: number[], x: number, y: number, z: number) => [m[0]*x+m[1]*y+m[2]*z, m[3]*x+m[4]*y+m[5]*z, m[6]*x+m[7]*y+m[8]*z] as const;
   function draw() {
-    const wanted = now ? [...now.ids.keys()].filter(i => !now!.ids[i] || chosen.has(now!.ids[i]) || doomed.has(now!.ids[i])) : [];
+    const wanted:number[]=[];
+    if (now) for (let i=0;i<now.ids.length;i++) {
+      const id=now.ids[i];
+      if ((!id || chosen.has(id) || doomed.has(id)) && !off?.(i)) wanted.push(i);
+    }
     lines.visible = wanted.length > 0;
     if (!wanted.length) return;
     const position = new Float32Array(72*wanted.length), colours = new Float32Array(72*wanted.length);
@@ -77,12 +82,13 @@ export function studioPicker() {
         parts.set(key, list); trees.delete(key);
       }
     },
-    show(next: Pickable | null) {
+    /** A placement hidden by the road still has a red outline. A layer hidden in the view has none. */
+    show(next: Pickable | null, excluded?: (i:number)=>boolean) {
       // A newer terrain can be queued while the previous picker is still in use.
       for (const key of temporary) if (!supplied.has(key) && !next?.names.includes(key)) {
         temporary.delete(key); parts.delete(key); trees.delete(key); shapes.delete(key);
       }
-      now = next; draw();
+      now = next; off=excluded; draw();
     },
     /** The object under a ray that ends after `reach` metres, with the height at which it is hit and how far away. fixed: whether those count that can only be deleted. */
     at(ray: THREE.Ray, reach: number, fixed = false): {id: number; h: number; way: number} | null {
@@ -97,7 +103,7 @@ export function studioPicker() {
         const inside = bounds.containsPoint(local.origin);
         return inside ? 0 : local.intersectBox(bounds, hit) ? hit.distanceTo(local.origin)*scale : Infinity;
       };
-      for (let i = 0; i < (now?.ids.length ?? 0); i++) if (now!.ids[i] && !now!.hidden[i] && (fixed || !now!.fixed?.[i])) { const way = enter(i); if (way < reach) found.push({i, way}); }
+      for (let i = 0; i < (now?.ids.length ?? 0); i++) if (now!.ids[i] && !now!.hidden[i] && !off?.(i) && (fixed || !now!.fixed?.[i])) { const way = enter(i); if (way < reach) found.push({i, way}); }
       let best: {id: number; way: number} | null = null;
       for (const {i, way} of found.sort((a, b) => a.way-b.way)) {
         if (best && way > best.way) break;
@@ -113,7 +119,7 @@ export function studioPicker() {
     within(camera: THREE.Camera, a: {x: number; y: number}, b: {x: number; y: number}) {
       const middle = new THREE.Vector3(), result: number[] = [];
       camera.updateMatrixWorld();
-      for (let i = 0; i < (now?.ids.length ?? 0); i++) if (now!.ids[i] && !now!.hidden[i] && !now!.fixed?.[i]) {
+      for (let i = 0; i < (now?.ids.length ?? 0); i++) if (now!.ids[i] && !now!.hidden[i] && !off?.(i) && !now!.fixed?.[i]) {
         const {low, size} = box(i), {x, h, z, axes, scale} = pose(i), [u, v, w] = outwards(axes, ...low.map((from, k) => (from+size[k]/2)*scale) as [number, number, number]);
         middle.set(x+u, h+v, z+w).project(camera);
         if (Math.abs(middle.z) <= 1 && (middle.x-a.x)*(middle.x-b.x) <= 0 && (middle.y-a.y)*(middle.y-b.y) <= 0) result.push(now!.ids[i]);

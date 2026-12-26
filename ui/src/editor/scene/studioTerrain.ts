@@ -4,7 +4,7 @@ import type {Shell} from "../../studio/designShells";
 import {studioWorker} from "../../studio/offline";
 import {visibleLayers,type LayerMask} from "../../studio/sceneryBatches";
 import {hasSidewalk} from "../../studio/dress";
-import {EDGE_LAYERS,type FastDesign} from "../../studio/fastDesign";
+import {EDGE_LAYERS,type DesignLayer,type FastDesign} from "../../studio/fastDesign";
 import type {TerrainOptions} from "../../studio/landscape";
 import type {HeightMap} from "../../studio/measured/map";
 import type {Resources} from "../../studio/files/resources";
@@ -295,7 +295,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const veil=new THREE.Group();
   type Request={surface:RoadGuide;opened?:Surroundings;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook;lanes?:MostLanes;heightMap?:HeightMap;resources?:Resources};
   let last:Request|null=null, waiting:Request|null=null, busy=false;
-  let ownShade:Uint8Array|undefined;
+  let vegetation=true;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
   const layout=(d?:FastDesign)=>d?.roadside ?
@@ -311,11 +311,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       last.design?.layerDensity===next.design?.layerDensity && layout(last.design)===layout(next.design);
   }
   function showLayers() {
-    const hidden=last?.design?.hidden;
-    const {count,trees}=visibleLayers(ownShade?.length===shadowPixels.length ? [...layers,{trees:0,count:0,shade:ownShade}] : layers,shadowPixels,hidden);
+    const hidden=last?.design?.hidden ?? [];
+    const off:DesignLayer[]=vegetation ? hidden : [...hidden,"vegetation"];
+    const {count,trees}=visibleLayers([...layers,...own.shadows(shadowPixels.length)],shadowPixels,off);
     baseMaterial.uniforms.shade.value.needsUpdate=true;
-    scenery.hide(hidden);
-    if (now) wild.show({...now,hidden:Uint8Array.from(now.layers,l=>Number(!!l && !!hidden?.includes(l)))});
+    scenery.hide(off);
+    if (now) wild.show(now,off.length ? i=>off.includes(now!.layers[i]!) : undefined);
     verges.hide(hidden);
     const lights=sources.filter(s=>!s.layer || !hidden?.includes(s.layer)).flatMap(s=>s.lights);
     const design=last?.design;
@@ -389,12 +390,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   function sprouted({turn,objects,limited,packet,models,shapes,scans:pictures}:StrewnObjects) {
     strewn.load(models,pictures,undefined,shapes);
     const wantedStill=strokes.expects(turn);
-    if (wantedStill) { strewn.place(packet); canvas.dataset.strewn=String(objects.rows.length); showStrewn(true); }
+    if (wantedStill) { strewn.place(packet); strewn.hide(vegetation ? [] : ["vegetation"]); canvas.dataset.strewn=String(objects.rows.length); showStrewn(true); }
     strokes.answer(turn,{objects,limited,gone:objects.models.filter(m=>lent.get(m.id) && !lent.get(m.id)!.glb).map(m=>lent.get(m.id)!.name)});
     if (!objects.rows.length) strokes.release();
   }
   let report={hidden:new Set<number>() as ReadonlySet<number>,missing:[] as string[]};
-  const tell=()=>wanted?.placed(report.hidden,report.missing,now?.turn ?? 0);
+  const tell=()=>wanted?.placed(vegetation ? report.hidden : new Set([...report.hidden,...own.plantIds]),report.missing,now?.turn ?? 0);
   /** What the design placed, for clicking. */
   let now:Wild|null=null;
   const wild=studioPicker();
@@ -414,13 +415,12 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     own.show(data);
     // Only now the plants of the last stroke are drawn as the author's.
     if (strokes.resting && data.turn===asked && !stale) { showStrewn(false); strokes.release(); }
-    ownShade=data.shade;
     if (shadowPixels.length) showLayers();
     const hidden=new Set([...data.ids].filter((_,i)=>data.hidden[i]));
     report={hidden,missing:[...lent.values()].filter(g=>!g.glb && data.names.includes(guestKey(g.id))).map(g=>g.name)};
     tell();
     if (data.turn===asked) answered=asked;
-    canvas.dataset.objects=stale || answered!==asked ? "pending" : String(data.packet.count);
+    canvas.dataset.objects=stale || answered!==asked ? "pending" : String(own.count);
     if (stale) void furnish();
     changed();
   }
@@ -624,6 +624,21 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   }
   return {
     group,top,pick,own,wild,veil,
+    vegetation(show:boolean) {
+      if (vegetation===show) return;
+      vegetation=show;
+      own.vegetation(show);
+      strewn.hide(show ? [] : ["vegetation"]);
+      if (canvas.dataset.objects && canvas.dataset.objects!=="pending") canvas.dataset.objects=String(own.count);
+      if (shadowPixels.length) showLayers();
+      tell();
+    },
+    withoutVegetation(ids:readonly number[]) {
+      const keep=new Set(ids);
+      for (const id of own.plantIds) keep.delete(id);
+      if (now && ids.some(id=>id<0)) now.layers.forEach((l,i)=>{ if (l==="vegetation") keep.delete(now!.ids[i]); });
+      return [...keep];
+    },
     /** The net while it stands in for the land, to fit the camera to. */
     get net() { return reveal?.waits ? reveal.geometry : undefined; },
     /** One frame of the land coming into sight. False once it is all there. */
@@ -653,7 +668,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     /** The generated objects at a place that a test accepts, but those of a layer that is switched off. */
     wildAt(inside:(p:{x:number;y:number})=>boolean) {
       const off=last?.design?.hidden;
-      return now ? [...now.ids].filter((_,i)=>!off?.includes(now!.layers[i]!) && inside({x:now!.poses[5*i],y:now!.poses[5*i+2]})) : [];
+      return now ? [...now.ids].filter((_,i)=>(vegetation || now!.layers[i]!=="vegetation") && !off?.includes(now!.layers[i]!) && inside({x:now!.poses[5*i],y:now!.poses[5*i+2]})) : [];
     },
     objects(objects:Objects|undefined,gone:Gone|undefined,placed:Furnish["placed"],floor?:Floor) {
       if (wanted?.objects===objects && wanted?.gone===gone && wanted?.floor===floor || !wanted && !objects && !gone) { if (wanted) wanted.placed=placed; else wanted={objects,gone,placed,floor}; return; }
