@@ -1,7 +1,7 @@
 import {fetchBytes, fetchJson} from "../../editor/scene/requests";
 import type {ObjectList} from "../../editor/scene/inspect";
 import type {Layout} from "../layout";
-import {requireResources} from "../files/resources";
+import {localBlueprint} from "../files/resources";
 import {checkProjectSize,decode} from "../project";
 
 /** One file of a track, read in pieces. A Blob is one too. */
@@ -17,7 +17,7 @@ export const readText=async(file:TrackFile|undefined)=>file ? new TextDecoder().
 
 /** The drawing that Studio made a track from, or null: a track from the map has none, and that of an opened one does not hold its land. Neither
  * does a drawing know what the Editor saved later. */
-export async function drawingOf({files}:TrackSource):Promise<Layout|null> {
+export async function drawingOf({files}:TrackSource,missingGround?:()=>void):Promise<Layout|null> {
   if ([...files.keys()].some(path=>path.startsWith("data/map2lap_editor/"))) return null;
   let plan:Layout;
   try {
@@ -28,8 +28,7 @@ export async function drawingOf({files}:TrackSource):Promise<Layout|null> {
   } catch { return null; }
   if ("source" in plan) return null;
   // A valid embedded Blueprint with missing files must never fall back to another conversion.
-  await requireResources(plan.resources);
-  return plan;
+  return localBlueprint(plan,undefined,missingGround);
 }
 
 /** A file of an installed track on this computer's server. The revision refuses bytes of a track rebuilt in the meantime. */

@@ -21,11 +21,26 @@ function library(ids:string[]) {
   return reads;
 }
 
-test("a missing pack asks for the Blueprint ZIP instead of falling back to a new import",async()=>{
-  const reads=library([scenery]), file=project({scenery,ground});
+test("a missing scenery pack asks for the Blueprint ZIP instead of falling back to a new import",async()=>{
+  const reads=library([ground]), file=project({scenery,ground});
   await expect(drawingOf(source(file))).rejects.toThrow(/Blueprint file \(\.m2l\.zip\)/);
   expect(reads.sort()).toEqual([scenery,ground]);
   await expect(openBlueprint(file)).rejects.toThrow(/\.m2l\.zip/);
+});
+
+test("an installed or loose blueprint can open on Studio ground if only its pictures are absent",async()=>{
+  const road="3".repeat(64),reads=library([scenery,road]), file=project({scenery,ground,road});
+  let warned=0;
+  const missing=()=>warned++;
+  expect((await drawingOf(source(file),missing))?.resources).toEqual({scenery,road});
+  expect(reads.sort()).toEqual([scenery,ground,road]);
+  expect((await openBlueprint(file,undefined,missing)).resources).toEqual({scenery,road});
+  expect(await openBlueprint(project({ground}),undefined,missing)).toEqual(blank());
+  expect(warned).toBe(3);
+  expect(await drawingOf(source(project({road})),missing)).toEqual({...blank(),resources:{road}});
+  await expect(openBlueprint(project({ground,road:ground}),undefined,missing)).rejects.toThrow(/\.m2l\.zip/);
+  await expect(openBlueprint(project({ground,scenery:"4".repeat(64)}),undefined,missing)).rejects.toThrow(/\.m2l\.zip/);
+  expect(warned).toBe(3);
 });
 
 test("opening an installed road checks each pack once and does not fetch any model or picture",async()=>{

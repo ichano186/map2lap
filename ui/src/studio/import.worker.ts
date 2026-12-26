@@ -7,10 +7,11 @@ const send=(event:Progress)=>self.postMessage(event);
 self.onmessage=async({data:{name,title}}:MessageEvent<Request>)=>{
   try {
     const source=await installedTrack(name);
-    const own=await drawingOf(source);
+    let missingGround=false;
+    const own=await drawingOf(source,()=>{ missingGround=true; });
     const layout=own ?? await songDrawing(source) ??
       await toBlueprint(source,{name:title,preview:preview=>send({preview})});
-    send({layout,installed:!!own});
+    send({layout,installed:!!own,missingGround});
   } catch (error) {
     send({error:error instanceof Error ? error.message : "The track could not be read."});
   }

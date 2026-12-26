@@ -1,6 +1,6 @@
 import type {Layout} from "../layout";
 
-export interface Opened {layout:Layout; installed:boolean}
+export interface Opened {layout:Layout; installed:boolean; missingGround?:boolean}
 export type Progress={preview:Layout}|Opened|{error:string};
 export interface Request {name:string; title?:string}
 

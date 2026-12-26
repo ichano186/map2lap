@@ -39,8 +39,17 @@ requires a new choice. Transient failures still offer **Retry**.
 holds that drawing. So a second Save replaces the first, also after Undo went back past New. `guard` in `files/useFiles.ts` asks
 before New, Open, My tracks or the generator replaces unsaved work. Whatever replaces the drawing passes through it. A file, an installed track or
 the example can be had again and counts as unsaved only after an edit. **Open blueprint** lists saved blueprints and installed
-routes or circuits without a saved blueprint under Studio, Map2Lap and Songs (`shelve`). **Download blueprint** in the export dialog
-writes the same `.m2l.json` format.
+routes or circuits without a saved blueprint under Studio, Map2Lap and Songs (`shelve`).
+
+**Download blueprint** writes the same `.m2l.json` format. A project with its own files travels as one
+`.m2l.zip` containing the drawing, its resource packs and any user-supplied library models. Built-in models
+stay references. **Include ground pictures** shows the size before ZIP compression. Turning it off changes
+only the download. The local drawing keeps all its files.
+
+On opening, a missing ground picture pack falls back to Studio ground with a warning. Fast Design's
+**Remove** can restore only pictures present in the project. Missing road or scenery packs, damaged files
+and library errors remain errors. Opening a draft with unavailable pictures leaves its disk copy untouched
+until the first edit.
 
 **Export & install** gives a drawing its place in Assetto Corsa. The next export of the same drawing replaces that track unless the author adds a
 new one, which then gets a saved blueprint of its own. `studioinstall.replaceable` keeps tracks that Studio did not make, and those with

@@ -84,6 +84,21 @@ test("an existing browser draft migrates without blocking an offline edit or rec
   await expect(title(page)).toHaveValue("Offline");
 });
 
+test("missing ground pictures leave a disk draft intact until the first edit",async({page})=>{
+  const ground="4".repeat(64),road="3".repeat(64),resources={ground,road};
+  const plan=add({...blank(),name:"Valley",resources},[{x:0,y:0},{x:500,y:0}]);
+  const body=await update({plan,note:JSON.stringify({id:null,clean:true,track:null}),revision:"e".repeat(32)},{revision:null});
+  await expect(await page.request.post(path,{headers,data:Buffer.from(await body.arrayBuffer())})).toBeOK();
+  await page.route("**/api/studio/resources/"+road+"/status",r=>r.fulfill({json:{size:123}}));
+  await open(page);
+  await expect(title(page)).toHaveValue("Valley");
+  await expect(page.getByText("Ground pictures missing")).toBeVisible();
+  expect((await saved(page))?.plan.resources).toEqual(resources);
+  await rename(page,"New valley");
+  await expect.poll(async()=>(await saved(page))?.plan.name).toBe("New valley");
+  expect((await saved(page))?.plan.resources).toEqual({road});
+});
+
 test("the newest edit follows a retry even when the previous reply was lost",async({page})=>{
   await open(page);
   let lost=false;

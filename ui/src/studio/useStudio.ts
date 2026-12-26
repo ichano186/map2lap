@@ -30,7 +30,7 @@ import {openedLand, terrainFor} from "./landscape";
 import {dropLevel, profile, setLevel} from "./profile";
 import {decode, edit, history, MAX_LEVELS, MAX_NODES, validate} from "./project";
 import {openBlueprint} from "./files/blueprint";
-import {requireResources} from "./files/resources";
+import {localBlueprint} from "./files/resources";
 import {entitled, Kept, shelve, type Card, type Origin} from "./files/kept";
 import {openDraft} from "./files/draftStore";
 import {readSaved, readShelf, useFiles} from "./files/useFiles";
@@ -50,6 +50,8 @@ export const metres = (length: number) => length < 1000 ? Math.round(length)+" m
 export function notice(title: string, message: string) {
   toasts.post({id:"studio", title, message, tone:"warning", duration:BRIEF_TOAST_MS});
 }
+const missingPictures=()=>notice("Ground pictures missing",
+  "Studio uses its standard ground and may substitute asphalt. Remove cannot restore missing pictures. Open the full Blueprint ZIP to get them back.");
 
 /** Drawing area in CSS pixels. A hidden tab keeps its last non-zero size. */
 export function useSize(ref: RefObject<HTMLElement | null>) {
@@ -173,6 +175,8 @@ export function useStudio(active: boolean,controls:Controls) {
 
   useEffect(() => {
     if (draft.failed) notice("Could not read the draft", "Open a saved blueprint to restore your work.");
+    else if (draft.resourceError) notice("Could not load blueprint files",draft.resourceError);
+    else if (draft.missingGround) missingPictures();
     return draft.listen();
   }, [draft]);
   useEffect(() => {
@@ -235,7 +239,7 @@ export function useStudio(active: boolean,controls:Controls) {
     dispatch(by);
   };
   /** Put another layout in place of the drawing. from: where it is kept already. */
-  const replace = (value: Layout, from?: Origin) => {
+  const replace = (value: Layout, from?: Origin, missingGround=false) => {
     const plan = settle(value);
     kept.start(plan,from);
     supersede();
@@ -246,6 +250,7 @@ export function useStudio(active: boolean,controls:Controls) {
     setTerrainVisible(!!(value.terrain || value.fastDesign));
     // Another layout is no edit of this one: its own Fast Design must not count as a new one, which would empty its list of cleared places.
     put(plan,false);
+    if (missingGround) missingPictures();
     renew();
     fitView();
   };
@@ -257,12 +262,13 @@ export function useStudio(active: boolean,controls:Controls) {
   const {save,guard} = files;
   const forget = (id:string) => { kept.deleted(id); remember(timeline.saved); };
   /** A new layout, or one that can be had again at any time. */
-  const begins = (value:Layout) => guard(()=>replace(value,{id:null,clean:true}));
+  const begins = (value:Layout,missingGround=false) => guard(()=>replace(value,{id:null,clean:true},missingGround));
   const open = async (file: File) => {
     const signal=begin("opening");
     try {
-      const plan=await openBlueprint(file,signal);
-      if (!signal.aborted) begins(plan);
+      let missingGround=false;
+      const plan=await openBlueprint(file,signal,()=>{ missingGround=true; });
+      if (!signal.aborted) begins(plan,missingGround);
     } catch (error) {
       if (!signal.aborted) notice("Could not open blueprint",(error as Error).message+" Your draft is unchanged.");
     } finally { finish(signal); }
@@ -272,8 +278,8 @@ export function useStudio(active: boolean,controls:Controls) {
     const signal=begin("opening");
     try {
       const saved=decode(await readSaved(id!,signal));
-      await requireResources(saved.resources,signal);
-      if (!signal.aborted) replace(saved,{id:id!,clean:true,track});
+      const available=await localBlueprint(saved,signal);
+      if (!signal.aborted) replace(available,{id:id!,clean:true,track},available!==saved);
     } catch (error) {
       if (!signal.aborted) notice("Could not open blueprint",(error as Error).message);
     } finally { finish(signal); }
@@ -289,7 +295,7 @@ export function useStudio(active: boolean,controls:Controls) {
     const title=shelf?.installed.find(c=>c.track===name)?.name;
     toasts.post({id,tone:"info",title:"Opening track",message:title ?? "Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
     try {
-      const {layout,installed}=await openInstalled({name,title},signal,preview=>{
+      const {layout,installed,missingGround}=await openInstalled({name,title},signal,preview=>{
         clearSelection();
         setWorkspace("layout");
         setTerrainVisible(false);
@@ -299,7 +305,7 @@ export function useStudio(active: boolean,controls:Controls) {
       });
       if (signal.aborted) return;
       setImported(null);
-      replace(title ? entitled(layout,title) : layout,{id:null,clean:true,track:installed ? name : null});
+      replace(title ? entitled(layout,title) : layout,{id:null,clean:true,track:installed ? name : null},missingGround);
     } catch (error) {
       if (!signal.aborted) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
         action:{label:"Try again",run:()=>openTrack(name)}});

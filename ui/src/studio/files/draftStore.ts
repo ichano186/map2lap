@@ -3,6 +3,7 @@ import {blank,type Layout} from "../layout";
 import {checkProjectSize,decode,encode,STORAGE_KEY} from "../project";
 import {update,type Commit,type Snapshot} from "./draft";
 import {Kept,KEPT_KEY,type Origin} from "./kept";
+import {localBlueprint} from "./resources";
 
 const path="/api/studio/draft", headers={"Content-Type":"application/x-map2lap-draft"};
 const receipt="map2lap.studio.writing.v1", warning="studio-storage";
@@ -48,7 +49,11 @@ async function restore():Promise<Draft> {
 let opening:Promise<DraftStore>|undefined;
 /** Begin the read beside the model packs. Cache the store rather than the first blueprint,
  * so replacing a large drawing and expiring its undo step can release its survey. */
-export const openDraft=()=>opening ??= restore().then(initial=>new DraftStore(initial));
+export const openDraft=()=>opening ??= restore().then(async initial=>{
+  try { return new DraftStore(initial,await localBlueprint(initial.plan)); }
+  // An inaccessible pack does not make the saved drawing unreadable.
+  catch (error) { return new DraftStore(initial,initial.plan,(error as Error).message); }
+});
 
 /** Compare blueprint fields after a conflicting write, including the save binding. Avoid
  * constructing two complete files just to compare a large array of survey blocks. Pure. */
@@ -74,6 +79,8 @@ function small(plan:Layout) {
  * including a retry after the answer was lost. A stale page may never replace another window's draft. */
 class DraftStore {
   readonly failed:boolean;
+  readonly missingGround:boolean;
+  readonly resourceError?:string;
   plan:Layout;
   private saved:Snapshot;
   private migrate:boolean;
@@ -84,11 +91,14 @@ class DraftStore {
   private mirrored=false;
   private blocked=false;
 
-  constructor(initial:Draft) {
-    this.plan=initial.plan;
+  constructor(initial:Draft,plan:Layout,resourceError?:string) {
+    this.plan=plan;
+    this.missingGround=plan!==initial.plan;
+    this.resourceError=resourceError;
     this.failed=!!initial.failed;
     this.migrate=!!initial.migrate;
-    this.saved={revision:initial.revision,preserve:initial.preserve,plan:initial.revision && !this.migrate ? this.plan : undefined};
+    // Keep the original file untouched until the first edit. Then diff against the actual disk row.
+    this.saved={revision:initial.revision,preserve:initial.preserve,plan:initial.revision && !this.migrate ? initial.plan : undefined};
     this.note=JSON.stringify(initial.origin);
   }
 

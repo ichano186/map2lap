@@ -11,6 +11,7 @@ import {kn5Pieces} from "../src/studio/export/kn5Pack";
 import type {Shelf} from "../src/studio/files/kept";
 import {STORAGE_KEY} from "../src/studio/project";
 import {packResource} from "../src/studio/files/resources";
+import {makeZip} from "../src/studio/files/blueprintZip";
 
 test.use({contextOptions:{reducedMotion:"reduce"}});
 
@@ -135,6 +136,7 @@ test("Blueprint exports project files and restores them in an empty library",asy
   await button(page,"Export & install").click();
   const dialog=page.getByRole("dialog",{name:"Export track"});
   await button(dialog,/^Blueprint\s*\.m2l\.zip$/).click();
+  await expect(dialog.getByRole("switch",{name:"Include ground pictures"})).toHaveAttribute("aria-checked","true");
   const download=page.waitForEvent("download");
   await button(dialog,"Download blueprint").click();
   const file=await download;
@@ -155,6 +157,46 @@ test("Blueprint exports project files and restores them in an empty library",asy
   await expect(points(page)).toHaveCount(2);
   expect(await (await page.request.get(path,options)).body()).toEqual(bytes);
   await expect(page.getByLabel("Blueprint name")).toHaveValue("Raven");
+});
+
+test("ground pictures can be omitted from a single download without changing the saved blueprint",async({page})=>{
+  await open(page);
+  const ground="7".repeat(64),picture="**/api/studio/resources/"+ground;
+  const pack=Buffer.from(await packResource({name:"Cabin"},[]).arrayBuffer());
+  const scenery=createHash("sha256").update(pack).digest("hex");
+  const upload=await page.request.post("/api/studio/resources",{headers:{"Content-Type":"application/x-map2lap-resource"},data:pack});
+  await expect(upload).toBeOK();
+  const plan=add({...blank(),name:"Raven",resources:{ground,scenery}},[{x:0,y:0},{x:120,y:0}]);
+  let images=0;
+  await page.route(picture+"/status",r=>r.fulfill({json:{size:962000000}}));
+  await page.route(picture,r=>{images++;return r.abort();});
+  const input=page.getByTestId("studio-file");
+  await input.setInputFiles({name:"Raven.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
+  await expect(points(page)).toHaveCount(2);
+  await button(page,"Export & install").click();
+  const dialog=page.getByRole("dialog",{name:"Export track"});
+  const include=dialog.getByRole("switch",{name:"Include ground pictures"});
+  await button(dialog,/^Blueprint\s*\.m2l\.zip$/).click();
+  await expect(include).toHaveAttribute("aria-checked","true");
+  await expect(dialog).toContainText("962 MB before compression");
+  await include.click();
+  await expect(dialog).toContainText("Remove");
+  const download=page.waitForEvent("download");
+  await button(dialog,"Download blueprint").click();
+  const file=await download,buffer=readFileSync(await file.path()),contents=unzipSync(buffer);
+  expect(file.suggestedFilename()).toBe("Raven.m2l.zip");
+  expect(Object.keys(contents)).toEqual(["blueprint.m2l.json","resources/"+scenery]);
+  expect(JSON.parse(Buffer.from(contents["blueprint.m2l.json"]).toString()).resources).toEqual({scenery});
+  expect((await draft(page)).resources).toEqual({ground,scenery});
+  await button(page,"Export & install").click();
+  await expect(include).toHaveAttribute("aria-checked","true");
+  await button(dialog,"Cancel").click();
+  await button(page,"New blueprint").click();
+  await expect(points(page)).toHaveCount(0);
+  await input.setInputFiles({name:file.suggestedFilename(),mimeType:"application/zip",buffer});
+  await expect(points(page)).toHaveCount(2);
+  await expect(page.getByText("Ground pictures missing")).toHaveCount(0);
+  expect(images).toBe(0);
 });
 
 test("New asks before it drops a drawing, and Save asks an unnamed one for its name",async ({page})=>{
@@ -258,8 +300,8 @@ test("an installed Studio track and a file of somebody else open from the same w
 
 test("a missing pack asks for the Blueprint ZIP before replacing the draft and before export",async ({page})=>{
   const pack=Buffer.from(await packResource({name:"Meadow"},[new Blob(["grass"])]).arrayBuffer());
-  const ground=createHash("sha256").update(pack).digest("hex"),track="m2l_studio_meadow";
-  const plan=add({...blank(),name:"Meadow",resources:{ground}},[{x:0,y:0},{x:120,y:0}]),text=JSON.stringify(plan);
+  const road=createHash("sha256").update(pack).digest("hex"),track="m2l_studio_meadow";
+  const plan=add({...blank(),name:"Meadow",resources:{road}},[{x:0,y:0},{x:120,y:0}]),text=JSON.stringify(plan);
   const installed={track,group:"studio",replaceable:true,name:plan.name,closed:false,length_m:120,saved:1798217211,outline:[[0,0],[120,0]]};
   await page.route("/api/studio/layouts",r=>r.fulfill({json:{saved:[],installed:[installed]}}));
   await page.route("/api/studio/track/"+track,r=>r.fulfill({json:{objects:{},files:[
@@ -279,14 +321,40 @@ test("a missing pack asks for the Blueprint ZIP before replacing the draft and b
   await button(question(page),"Don't save").click();
   await expect(page.getByLabel("Blueprint name")).toHaveValue("Meadow");
   await expect(points(page)).toHaveCount(2);
-  // The receiving computer loses a picture again after opening the project.
-  await page.route("**/api/studio/resources/"+ground+"/status",r=>r.fulfill({status:404}));
+  // The receiving computer loses the road pack again after opening the project.
+  await page.route("**/api/studio/resources/"+road+"/status",r=>r.fulfill({status:404}));
   let installs=0;
   await page.route("**/api/studio/install*",r=>{installs++;return r.abort();});
   await button(page,"Export & install").click();
   await button(page.getByRole("dialog",{name:"Export track"}),/^(Replace track|Install track|Download ZIP)$/).click();
   await expect(page.getByTestId("toast-studio-export")).toContainText("Blueprint file (.m2l.zip)");
   expect(installs).toBe(0);
+});
+
+for (const via of ["installed","shelf","JSON","ZIP"]) test("missing ground pictures from "+via+" leave an editable blueprint on Studio ground",async({page})=>{
+  const ground="9".repeat(64),id="2".repeat(32),track="m2l_studio_lake";
+  const plan=add({...blank(),name:"Lake",resources:{ground}},[{x:0,y:0},{x:120,y:0}]),text=JSON.stringify(plan);
+  const card={track,name:plan.name,closed:false,length_m:120,saved:1798217211,outline:[[0,0],[120,0]]};
+  await page.route("/api/studio/layouts",r=>r.fulfill({json:{saved:via==="shelf" ? [{...card,id}] : [],installed:[{...card,group:"studio",replaceable:true}]}}));
+  await page.route("/api/studio/layouts/"+id,r=>r.fulfill({json:plan}));
+  await page.route("/api/studio/track/"+track,r=>r.fulfill({json:{objects:{},files:[
+    {path:"data/studio.m2l.json",size:text.length,revision:"1",handed_on:false}]}}));
+  await page.route("**/api/studio/track/"+track+"/file?*",r=>r.fulfill({body:text}));
+  await open(page);
+  if (via==="JSON" || via==="ZIP") {
+    const zip=via==="ZIP",file=zip ? await makeZip(new Map([["blueprint.m2l.json",new Blob([text])]])) : new Blob([text]);
+    await page.getByTestId("studio-file").setInputFiles({name:"Lake.m2l."+via.toLowerCase(),mimeType:zip ? "application/zip" : "application/json",
+      buffer:Buffer.from(await file.arrayBuffer())});
+  } else {
+    await button(page,"Open blueprint").click();
+    await button(shelves(page),"Lake").click();
+  }
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Lake");
+  await expect(page.getByText("Ground pictures missing")).toBeVisible();
+  await expect(page.getByTestId("toast-studio")).toContainText("Remove");
+  expect((await draft(page)).resources).toBeUndefined();
+  await page.getByRole("tab",{name:"Design",exact:true}).click();
+  await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-terrain","ready");
 });
 
 test("a missing pack on the shelf or in a JSON file preserves the open blueprint",async ({page})=>{

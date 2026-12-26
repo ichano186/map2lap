@@ -2,6 +2,7 @@ import {useEffect, useId, useRef, useState} from "react";
 import {createPortal} from "react-dom";
 import {get} from "../api";
 import {coresOf} from "../cores";
+import {fmtBytes} from "../format";
 import type {Settings} from "../types";
 import {OptionSwitch} from "../components/OptionSwitch";
 import {Seg} from "../components/Seg";
@@ -21,7 +22,7 @@ import {Icon} from "./StudioIcons";
 import type {Shelf} from "./files/kept";
 import {readShelf, saveFile} from "./files/useFiles";
 import {blueprintFile, extension, fileName} from "./files/blueprint";
-import {requireResources} from "./files/resources";
+import {requireResources,resourceSize,withoutGroundPictures} from "./files/resources";
 import {needsModels, shippedModels} from "./files/blueprintModels";
 import type {Studio} from "./useStudio";
 import {groundScan} from "./ground/library";
@@ -159,6 +160,23 @@ function useExport(onInstalled:()=>void) {
 
 export interface Installation {acReady:boolean; onInstalled:()=>void}
 
+function PictureChoice({resource,checked,onToggle}:{resource:string; checked:boolean; onToggle:()=>void}) {
+  const [size,setSize]=useState<number>();
+  const label="Include ground pictures";
+  useEffect(()=>{
+    const request=new AbortController();
+    resourceSize(resource,request.signal).then(setSize).catch(()=>{});
+    return ()=>request.abort();
+  },[resource]);
+  return <>
+    <div className={styles.toggle}>{label}
+      <OptionSwitch label={label} checked={checked} onToggle={onToggle}/>
+    </div>
+    {size && <p>{size<1e6 ? Math.ceil(size/1000)+" KB" : fmtBytes(size)} before compression</p>}
+    {!checked && <p>This copy uses Studio ground and may need standard asphalt. Remove cannot restore the omitted pictures.</p>}
+  </>;
+}
+
 export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Installation) {
   const {plan,road,surface,closed,controls,missing,imported,land,start:places}=model, waiting=!!land && !imported;
   // Without a way out the cars could not leave their boxes, so the export puts them on the grid.
@@ -173,11 +191,13 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
   const track=model.files.trackOf(plan), there=shelf?.installed.find(c=>c.track===track), earlier=there?.replaceable && track!==land?.track ? there : undefined;
   const replacing=direct && !!earlier && place==="replace";
   const [shipped,setShipped]=useState<Set<string>>();
-  const suffix=extension(plan,shipped);
+  const [includePictures,setIncludePictures]=useState(true);
+  const download=includePictures ? plan : withoutGroundPictures(plan), suffix=extension(download,shipped);
   const open=()=>{
     setShelf(null);
     setPlace("replace");
-    if (!plan.resources && !shipped && needsModels(plan)) void shippedModels().then(setShipped).catch(()=>{});
+    setIncludePictures(true);
+    if (!withoutGroundPictures(plan).resources && !shipped && needsModels(plan)) void shippedModels().then(setShipped).catch(()=>{});
     dialog.current?.showModal();
     // Without the list a new track is still possible.
     readShelf(new AbortController().signal).then(setShelf).catch(()=>setShelf({saved:[],installed:[]}));
@@ -220,8 +240,12 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
             ? (replacing ? `“${earlier.name}” gets this version.` : "Existing tracks are kept.")+" Close the game before installing." : "Open the ZIP in Content Manager to install the track."}
             {" "}Requires Custom Shaders Patch.</p>
           {shut && <p className={styles.warning}>{places?.ground ? "The pit lane is not connected to the road" : "The pit boxes do not fit"}, so all cars start on the grid.</p>}
-        </> : format==="layout" ? <p>{suffix===".m2l.zip" ? "The ZIP includes the blueprint and its project files." : "Keep an editable copy of your track."}
-          {" "}To reopen it, choose Open blueprint, then Open file.</p>
+        </> : format==="layout" ? <>
+          {plan.resources?.ground && <PictureChoice key={plan.resources.ground} resource={plan.resources.ground} checked={includePictures}
+            onToggle={()=>setIncludePictures(!includePictures)}/>}
+          <p>{suffix===".m2l.zip" ? "The ZIP includes the blueprint and its project files." : "Keep an editable copy of your track."}
+            {" "}To reopen it, choose Open blueprint, then Open file.</p>
+        </>
           : <p>Road and terrain are separate meshes in metres. {imported
           ? "Trees and parked cars are individually movable objects with shared mesh data. The ground shows its colours without the fine grain that the game adds."
           : world
@@ -234,7 +258,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
           dialog.current?.close();
           const before=model.files.cleanOf(plan), target=direct ? {replace:replacing ? track : null,
             done:(name:string,title:string)=>model.files.installed(plan,before,name,!!there && !replacing,title)} : undefined;
-          if (format==="layout") void hand(plan);
+          if (format==="layout") void hand(download);
           else if (imported) void convert(model,format,target);
           else void start({plan,format,memoryGb:controls.memoryGb},target);
         }}><Icon name={direct ? "export" : "download"}/>{action}</button>

@@ -1,6 +1,6 @@
 import type {Layout} from "../layout";
 import {checkProjectSize,decode,MAX_FILE,projectFile} from "../project";
-import {getResource,putResource,requireResources,unpackResource} from "./resources";
+import {getResource,localBlueprint,picturesOnly,putResource,unpackResource,withoutGroundPictures} from "./resources";
 import {makeZip,readZip} from "./blueprintZip";
 import {checkModel,includeModel,MAX_CARD,MAX_GLB,modelIds,needsModels,shippedModels} from "./blueprintModels";
 
@@ -34,7 +34,7 @@ export async function blueprintFile(plan:Layout,signal?:AbortSignal) {
 
 /** Check the whole directory and all resource tables before uploading. The server verifies each
  * digest while writing. Only a successful import may replace the active drawing. */
-export async function openBlueprint(file:Blob,signal?:AbortSignal) {
+export async function openBlueprint(file:Blob,signal?:AbortSignal,missingGround?:()=>void) {
   const zip=await readZip(file,signal), json=zip ? await zip.take(JSON_NAME,MAX_FILE) : file;
   checkProjectSize(json.size);
   const text=await json.text();
@@ -42,13 +42,12 @@ export async function openBlueprint(file:Blob,signal?:AbortSignal) {
   let plan:Layout;
   try { plan=decode(text); }
   catch { throw new Error("Choose a Track Studio blueprint (.m2l.json or .m2l.zip)."); }
-  if (!zip) {
-    await requireResources(plan.resources,signal);
-    return plan;
-  }
+  if (!zip) return localBlueprint(plan,signal,missingGround);
   const packs=new Map<string,Blob>();
+  let omitted=false;
   let scenery:unknown;
   for (const id of ids(plan)) {
+    if (picturesOnly(plan.resources,id) && !await zip.next("resources/"+id)) { omitted=true; continue; }
     const blob=await zip.take("resources/"+id);
     const {info}=await unpackResource(blob);
     if (id===plan.resources?.scenery) scenery=info;
@@ -69,5 +68,9 @@ export async function openBlueprint(file:Blob,signal?:AbortSignal) {
   await zip.finish();
   for (const [id,blob] of packs) await putResource(blob,signal,id);
   for (const importModel of models) await importModel(signal);
+  if (omitted) {
+    missingGround?.();
+    return withoutGroundPictures(plan);
+  }
   return plan;
 }

@@ -4,7 +4,7 @@ import {unzipSync,zipSync} from "fflate";
 import {blank} from "../layout";
 import {addObjects} from "../objects/objects";
 import {projectFile} from "../project";
-import {packResource} from "./resources";
+import {packResource,withoutGroundPictures} from "./resources";
 import {blueprintFile,fileName,openBlueprint} from "./blueprint";
 import {makeZip,readZip} from "./blueprintZip";
 
@@ -86,6 +86,40 @@ test("the road pack travels with its ground pictures and is restored under its o
   expect(await openBlueprint(file)).toEqual(measured);
   expect(reads.sort()).toEqual(Object.values(measured.resources).sort());
   expect(writes.sort()).toEqual(reads);
+});
+
+test("leaving pictures out of a download keeps the local blueprint and never reads the images",async ()=>{
+  const {packs,reads}=library();
+  const asphalt=packResource({name:"Asphalt"},[]),road=await key(asphalt);
+  packs.set(road,asphalt);
+  const local={...plan,resources:{...resources,road}},download=withoutGroundPictures(local);
+  const file=await blueprintFile(download);
+  expect(local.resources).toEqual({...resources,road});
+  expect(reads.sort()).toEqual([road,resources.scenery].sort());
+  const parts=unzipSync(await bytes(file));
+  expect(parts["resources/"+resources.ground]).toBeUndefined();
+  expect(Buffer.from(parts["blueprint.m2l.json"])).toEqual(Buffer.from(projectFile(download)));
+  expect(download.resources).toEqual({road,scenery:resources.scenery});
+  expect(await openBlueprint(file,undefined,()=>{throw new Error("Intentional omission");})).toEqual(download);
+  const bare=withoutGroundPictures({...drawing,resources:{ground:resources.ground}});
+  expect(fileName(bare)).toEndWith(".m2l.json");
+  expect(await openBlueprint(await blueprintFile(bare))).toEqual(drawing);
+});
+
+test("a ZIP missing only the picture entry opens with a warning and verifies its other packs",async ()=>{
+  const {writes}=library();
+  const json=new Blob([projectFile(plan)]);
+  const zip=await makeZip(new Map([["blueprint.m2l.json",json],["resources/"+resources.scenery,scenery]]));
+  let warned=0;
+  const missing=()=>warned++;
+  expect(await openBlueprint(zip,undefined,missing)).toEqual({...drawing,resources:{scenery:resources.scenery}});
+  expect(writes).toEqual([resources.scenery]);
+  expect(warned).toBe(1);
+  const broken=await makeZip(new Map([["blueprint.m2l.json",json]]));
+  await expect(openBlueprint(broken,undefined,missing)).rejects.toThrow();
+  await expect(openBlueprint(zip.slice(0,-1),undefined,missing)).rejects.toThrow();
+  expect(warned).toBe(1);
+  expect(writes).toEqual([resources.scenery]);
 });
 
 test("the server must accept the requested hash, even for an intact ZIP with valid CRCs",async ()=>{
