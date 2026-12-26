@@ -2,6 +2,7 @@ import {sectionAt} from "./curves";
 import {crossSection, isLap, mostLanes, splitAt} from "./layout";
 import {profile} from "./profile";
 import type {Ribbon, Row} from "./road";
+import {FINE_PITCH} from "./insideEdges";
 
 // Keep these in step with track/songdeck.py. Sixteen strips shorten a diagonal
 // across a changing bank to 62.5 cm on a ten-metre-wide road.
@@ -9,7 +10,7 @@ export const STRIPS = 16;
 export const PAINT_REPEAT = 12; // Length in metres of one dashed centre marking and gap.
 // About 2.2 million extra vertices at most for the preview of a very long import.
 export const EXTRA_PREVIEW_ROWS = 131072;
-const PITCH = .25, FINE_PITCH = .10;
+const PITCH = .25;
 // A change of one percentage point in ten metres, equivalent to a vertical
 // radius of about a kilometre. A steady climb can keep the normal pitch.
 const SLOPE_RATE = .001;
@@ -67,16 +68,25 @@ export function pavement(surface:Ribbon,extraBudget=Infinity,coarse?:(a:Row,b:Ro
     stations[cursor++]=s;
     // Keep the outside edges exactly on the coarser terrain chords.
     position[k++]=u*a.left.x+t*b.left.x;
-    position[k++]=u*(a.h+a.rise)+t*(b.h+b.rise);
+    position[k++]=u*(a.rim?.left ?? a.h+a.rise)+t*(b.rim?.left ?? b.h+b.rise);
     position[k++]=u*a.left.y+t*b.left.y;
     for (let j=1;j<STRIPS;j++) {
       const fraction=2*j/STRIPS-1;
+      if (a.rim || b.rim) {
+        const side=fraction<0 ? "left" : "right", f=Math.abs(fraction);
+        const edgeA=a.rim?.[side] ?? (side==="left" ? a.h+a.rise : a.h-a.rise);
+        const edgeB=b.rim?.[side] ?? (side==="left" ? b.h+b.rise : b.h-b.rise);
+        position[k++]=x+f*(u*a[side].x+t*b[side].x-x);
+        position[k++]=h+f*(u*edgeA+t*edgeB-h);
+        position[k++]=y+f*(u*a[side].y+t*b[side].y-y);
+        continue;
+      }
       position[k++]=x+fraction*dx;
       position[k++]=h-fraction*rise;
       position[k++]=y+fraction*dy;
     }
     position[k++]=u*a.right.x+t*b.right.x;
-    position[k++]=u*(a.h-a.rise)+t*(b.h-b.rise);
+    position[k++]=u*(a.rim?.right ?? a.h-a.rise)+t*(b.rim?.right ?? b.h-b.rise);
     position[k]=u*a.right.y+t*b.right.y;
   }
   parts.forEach(({rows},i)=>{
@@ -106,7 +116,7 @@ function courseNormals(position:Float32Array, ends:number[], closed:boolean) {
         const nx=y*w-z*v, ny=z*u-x*w, nz=x*v-y*u;
         const length=Math.sqrt(nx*nx+ny*ny+nz*nz)||1;
         normal[k]=nx/length;
-        normal[k+1]=ny/length;
+        normal[k+1]=nx || ny || nz ? ny/length : 1;
         normal[k+2]=nz/length;
       }
     }
