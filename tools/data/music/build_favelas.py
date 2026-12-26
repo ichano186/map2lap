@@ -483,22 +483,26 @@ class House:
         """Stand one face at local depth z, bottom at y."""
         self.face(key, (x - w / 2, y, z), (x - w / 2, y + h, z), (x + w / 2, y + h, z), (x + w / 2, y, z), **kw)
 
-    def box(self, key, x, y, z, w, h, d):
-        """Closed prism with its foot at x,y,z."""
+    def box(self, key, x, y, z, w, h, d, gone=()):
+        """Closed prism with its foot at x,y,z. gone: sides that another face covers (front, back, top, bottom)."""
         # A handrail, window trim or a piece of fruit is smaller than one pixel at 200 m.
         # Keep the outline of each slab, canopy and starter bar for the changeover.
         if self.lod and min(w, h, d) < 0.12 and not (key == "rust" and h > 0.3):
             return
         foot = [(x + i * w / 2, y, z + j * d / 2) for i, j in [(-1, -1), (1, -1), (1, 1), (-1, 1)]]
         top = [(u, y + h, v) for u, _, v in foot]
-        for j in range(4):
+        for j, side in enumerate(("left", "front", "right", "back")):
+            if side in gone:
+                continue
             # Narrow reveals use only a strip of the mortar grain, so it does not smear across a long lintel.
             span = d if j % 2 == 0 else w
             u, v = min(1.0, span / h), min(1.0, h / span)
             crop = [(u, v), (u, 0), (0, 0), (0, v)] if key in COLOURS else None
             self.face(key, foot[j - 1], top[j - 1], top[j], foot[j], uv=crop)
-        self.face(key, *foot)
-        self.face(key, *top[::-1])
+        if "bottom" not in gone:
+            self.face(key, *foot)
+        if "top" not in gone:
+            self.face(key, *top[::-1])
 
     def pole(self, key, a, b, r, n=5):
         """Narrow round extrusion from a to b."""
@@ -584,6 +588,11 @@ FLOOR = 2.85
 # While a house stands upright, the pavement follows the ramp. A metre of buried concrete
 # takes up the fall under the outer end of a nine metre frontage on the steeper streets.
 FOOT = 1.0
+# AC draws with a near plane of 0.1 m and 24 bits of depth, which makes one step 54 mm at 300 m, the reach of a house.
+# Closer faces flicker through each other. So a picture on a wall fills an exact opening of it (pierced), a face under
+# another one is left out (gone), and what projects does so by at least PROUD metres.
+PROUD = 0.052
+DECK = 0.06
 PANE = ("janela", "vidro", "cortina", "escuro")
 
 
@@ -604,29 +613,69 @@ def opening(b, x, y, z, w, h, depth, key, trim):
     b.panel(key, x, y, z + depth, w, h)
 
 
-def facade(b, key, w, y, z, holes):
-    """Subdivide around doors and windows, keeping the brick courses and runoff aligned over the whole floor."""
+def _turn(a, b, c):
+    """Signed area of a flat triangle, negative when it runs clockwise. Pure."""
+    return ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2
 
-    def patch(x0, x1, y0, y1):
-        if x1 - x0 < 0.0001 or y1 - y0 < 0.0001:
-            return
-        a, c = 0.5 - x0 / w, 0.5 - x1 / w
-        top, foot = 1 - y1 / FLOOR, 1 - y0 / FLOOR
-        b.panel(key, (x0 + x1) / 2, y + y0, z, x1 - x0, y1 - y0, uv=[(a, foot), (a, top), (c, top), (c, foot)])
 
-    left = -w / 2
-    for x, sill, width, height, depth, pane in sorted(holes):
-        x0, x1 = x - width / 2, x + width / 2
-        assert x0 >= left - 1e-6 and x1 <= w / 2 + 0.001, (x0, x1, w, left)
-        patch(left, x0, 0, FLOOR)
-        patch(x0, x1, 0, sill)
-        patch(x0, x1, sill + height, FLOOR)
+def _solid(triangles):
+    """Dissolve triangles without area into the neighbour along their long side. Pure.
+
+    They arise between openings of the same height."""
+    triangles = [list(t) for t in triangles]
+    while flat := next((t for t in triangles if abs(_turn(*t)) < 1e-9), None):
+        triangles.remove(flat)
+        a, middle, c = sorted(flat)
+        beside = next(t for t in triangles if a in t and c in t)
+        triangles.remove(beside)
+        triangles += [[middle if q == end else q for q in beside] for end in (a, c)]
+    return triangles
+
+
+def pierced(b, key, x, y, z, w, h, holes):
+    """A wall face with its foot at x,y,z and exact openings (left, right, foot, top).
+
+    The openings are in metres from the middle of that foot. Every triangle ends at the corners of the wall and its openings. A corner halfway along a neighbour's edge would
+    let single pixels of daylight through."""
+    from mathutils import Vector
+    from mathutils.geometry import tessellate_polygon
+
+    u, v = (min(1.0, w / h), min(1.0, h / w)) if key in COLOURS else (1.0, 1.0)
+    # An opening over the full height divides the wall into two.
+    split = sorted(q for q in holes if q[2] <= 0 and q[3] >= h)
+    ends = [-w / 2, *(end for q in split for end in q[:2]), w / 2]
+    for left, right in zip(ends[::2], ends[1::2]):
+        assert right > left - 1e-6, (key, ends)
+        if right - left < 0.0001:
+            continue
+        inside = [q for q in holes if q not in split and left < q[0] and q[1] < right]
+        rings = [[(i, k), (i, m), (j, m), (j, k)] for i, j, k, m in [(left, right, 0.0, h), *inside]]
+        points = [q for ring in rings for q in ring]
+        area = 0.0
+        for tri in _solid([points[c] for c in corners] for corners in tessellate_polygon(
+            [[Vector((*q, 0.0)) for q in ring] for ring in rings]
+        )):
+            turn = _turn(*tri)
+            area += abs(turn)
+            # Clockwise like panel(), so that it faces the street.
+            tri = tri if turn < 0 else tri[::-1]
+            b.face(key, *((x + i, y + k, z) for i, k in tri), uv=[(u * (0.5 - i / w), v * (1 - k / h)) for i, k in tri])
+        rest = h * (right - left) - sum((j - i) * (m - k) for i, j, k, m in inside)
+        assert abs(area - rest) < 1e-4, (key, holes, area, rest)
+    whole = [q for q in holes if -w / 2 < q[0] and q[1] < w / 2 and q[2] > 0 and q[3] < h]
+    assert len(split) + len(whole) == len(holes), holes
+
+
+def facade(b, key, w, y, z, holes, x=0.0):
+    """A storey of wall around doors and windows, keeping the brick courses and runoff aligned over the whole floor.
+
+    holes: (x, sill, width, height, depth, pane) from the middle of the wall. Depth 0: a picture flush with the wall."""
+    pierced(b, key, x, y, z, w, FLOOR, [(u - q / 2, u + q / 2, sill, sill + h) for u, sill, q, h, _, _ in holes])
+    for u, sill, width, height, depth, pane in holes:
         if depth and (not b.lod or depth > 1):
-            opening(b, x, y + sill, z, width, height, depth, pane, "slab" if depth < 0.5 else "cement")
+            opening(b, x + u, y + sill, z, width, height, depth, pane, "slab" if depth < 0.5 else "cement")
         else:
-            b.panel(pane, x, y + sill, z, width, height)
-        left = x1
-    patch(left, w / 2, 0, FLOOR)
+            b.panel(pane, x + u, y + sill, z, width, height)
 
 
 def bars(b, x, y, z, w, h, tone):
@@ -641,11 +690,12 @@ def ac_unit(b, x, y, z):
     """Split unit with brackets, a condenser fan, side grille and drain."""
     for dx in (-0.31, 0.31):
         b.box("steel", x + dx, y - 0.05, z - 0.21, 0.06, 0.065, 0.51)
-    b.box("pvc", x, y, z - 0.235, 0.88, 0.51, 0.42)
+    b.box("pvc", x, y, z - 0.235, 0.88, 0.51, 0.42, gone=() if b.lod else ("front",))
     if b.lod:
         return
-    b.panel("motor", x + 0.14, y + 0.01, z - 0.453, 0.49, 0.49)
-    b.panel("vent", x - 0.263, y + 0.105, z - 0.453, 0.235, 0.31)
+    pierced(b, "pvc", x, y, z - 0.445, 0.88, 0.51, [(-0.105, 0.385, 0.01, 0.5), (-0.3805, -0.1455, 0.105, 0.415)])
+    b.panel("motor", x + 0.14, y + 0.01, z - 0.445, 0.49, 0.49)
+    b.panel("vent", x - 0.263, y + 0.105, z - 0.445, 0.235, 0.31)
     b.box("steel", x - 0.27, y + 0.095, z - 0.455, 0.17, 0.052, 0.022)
     b.pole("pvc", (x - 0.4, y + 0.13, z - 0.13), (x - 0.56, y - 0.38, z - 0.04), 0.026)
 
@@ -706,14 +756,27 @@ def distant_rail(b, x, y, z, w, metal):
     """A few continuous steel strips keep the balcony's apparent colour and height at distance."""
     for level in (0.16, 0.86):
         b.panel(metal, x, y + level, z, w, 0.135)
+    # The posts stand between the strips. Their feet below the lower one are less than a pixel at this distance.
     for j in range(6):
-        b.panel(metal, x + (w - 0.114) * (j / 5 - 0.5), y, z, 0.103, 0.89)
+        b.panel(metal, x + (w - 0.114) * (j / 5 - 0.5), y + 0.295, z, 0.103, 0.565)
 
 
-def balcony(b, x, y, z, w, rng, washing):
+def deck(b, key, x, y, z, w, foot, front, roofed):
+    """Floor of a balcony from the wall at z to front metres before it, DECK above the storey's slab.
+
+    foot: its underside from y, over the street only: the slab's own edge projects below the wall. roofed: it lies on
+    the roof of a deeper storey. Closed at the back too, because the Library offers balconies without their house."""
+    if not b.lod:
+        b.box(key, x, y, z - front / 2, w, DECK, front)
+    if not roofed:
+        top, gone = (DECK, ("back",)) if b.lod else (0.0, ("top",))
+        b.box(key, x, y + foot, z - (front + 0.0615) / 2, w, top - foot, front - 0.0615, gone=gone)
+
+
+def balcony(b, x, y, z, w, rng, washing, roofed):
     """Projected slab, a handrail with end returns, laundry pole and rain pipe."""
-    b.box("cement", x, y - 0.12, z - 0.56, w, 0.155, 1.17)
-    b.box("tile", x, y - 0.076, z - 1.15, w, 0.11, 0.06)
+    deck(b, "cement", x, y, z, w, -0.12, 1.12, roofed)
+    b.box("tile", x, y + DECK - 0.11, z - 1.15, w, 0.11, 0.06, gone=("back",))
     metal = rng.choice(("pvc", "iron", "steel", "teal"))
     if b.lod:
         distant_rail(b, x, y, z - 1.06, w, metal)
@@ -880,9 +943,9 @@ def fruit(b, x, z, rng):
     """Crates of mixed fruit banked up towards the shop."""
     for j, key in enumerate(("lemon", "chili", "soda", "banana")):
         u = x + (j - 1.5) * 0.81
-        b.box("plank", u, 0.12, z, 0.75, 0.66, 0.68)
+        b.box("plank", u, 0.12, z + 0.015, 0.75, 0.66, 0.65)
         for i in range(4):
-            b.box("sand", u, 0.17 + i * 0.15, z - 0.35, 0.73, 0.11, 0.024)
+            b.box("sand", u, 0.17 + i * 0.15, z - 0.336, 0.73, 0.11, PROUD, gone=("back",))
         for i in range(4):
             for k in range(3):
                 px, pz = u + (i - 1.5) * 0.17, z + (k - 1) * 0.18
@@ -896,19 +959,21 @@ def counter(b, x, z, w, index, rng):
     """The service recess of a street shop, with a different occupation behind each opening."""
     if index in (2, 6):
         return
-    b.box("cement", x, -FOOT, z + 0.78, w, FOOT + 0.105, 1.88)
+    # The recess has a floor of its own behind the wall.
+    b.box("cement", x, -FOOT, z - 0.08, w, FOOT + 0.105, 0.16, gone=("back",))
     if index == 5:
-        b.box("cement", x, -FOOT, z - 0.52, 3.42, FOOT + 0.12, 0.77)
+        b.box("cement", x, -FOOT, z - 0.5325, 3.42, FOOT + 0.12, 0.745)
         fruit(b, x, z - 0.5, rng)
         return
     for side in (-1, 1):
         u = x + side * (w * 0.5 - 0.31)
-        b.box("steel", u, 0.1, z + 0.8, 0.55, 2.01, 0.57)
-        b.panel(f"shelf{index % 4}", u, 0.18, z + 0.5, 0.47, 1.83)
-        b.box("white", u, 1.98, z + 0.5, 0.52, 0.085, 0.048)
+        b.box("steel", u, 0.1, z + 0.8, 0.55, 2.01, 0.57, gone=("front",))
+        pierced(b, "steel", u, 0.1, z + 0.515, 0.55, 2.01, [(-0.235, 0.235, 0.08, 1.91)])
+        b.panel(f"shelf{index % 4}", u, 0.18, z + 0.515, 0.47, 1.83)
+        b.box("white", u, 1.98, z + 0.486, 0.52, 0.085, 0.048)
     b.box("madeira", x, 0.1, z + 0.29, w - 0.7, 0.87, 0.59)
     for i in range(4):
-        b.box("plank", x, 0.16 + 0.19 * i, z - 0.025, w - 0.65, 0.036, 0.055)
+        b.box("plank", x, 0.16 + 0.19 * i, z - 0.03, w - 0.65, 0.036, 0.055)
     b.box("tile", x, 0.97, z + 0.27, w - 0.48, 0.076, 0.78)
     if index in (0, 1, 7):
         for i in range(9):
@@ -927,28 +992,31 @@ def counter(b, x, z, w, index, rng):
                 ],
                 6,
             )
-        b.box("cement", x, -FOOT, z - 0.55, 1.92, FOOT + 0.06, 0.84)
+        b.box("cement", x, -FOOT, z - 0.565, 1.92, FOOT + 0.06, 0.81)
         seating(b, x, z - 0.68, "red" if index != 1 else "violet")
-        b.panel("caderno", x + 0.98, 0.22, z - 0.063, 0.62, 0.7)
+        b.panel("caderno", x + 0.98, 0.22, z - 0.115, 0.62, 0.7)
     elif index == 3:
         for i in range(3):
-            b.box("pvc", x, 1.04 + 0.26 * i, z + 0.2, 2.8, 0.038, 0.52)
+            b.box("pvc", x, 1.06 + 0.26 * i, z + 0.2, 2.8, 0.038, 0.52)
             for k in range(7):
-                b.box("sand" if k % 2 else "gold", x + (k - 3) * 0.36, 1.08 + i * 0.26, z + 0.2, 0.32, 0.11, 0.42)
+                loaf = "sand" if k % 2 else "gold"
+                b.box(loaf, x + (k - 3) * 0.36, 1.098 + i * 0.26, z + 0.2, 0.32, 0.11, 0.42, gone=("bottom",))
     else:
         for sign in (-1, 1):
-            b.box("linen", x + 0.9 * sign, 1.05, z + 0.29, 0.66, 0.8, 0.084)
-            b.panel("janela", x + 0.9 * sign, 1.09, z + 0.24, 0.58, 0.72)
+            b.box("linen", x + 0.9 * sign, 1.05, z + 0.29, 0.66, 0.8, 0.084, gone=("front",))
+            pierced(b, "linen", x + 0.9 * sign, 1.05, z + 0.248, 0.66, 0.8, [(-0.29, 0.29, 0.04, 0.76)])
+            b.panel("janela", x + 0.9 * sign, 1.09, z + 0.248, 0.58, 0.72)
 
 
 def shop(w, k):
-    """Recessed sales floor or tagged roller shutter, beside a narrower home entrance."""
+    """Recessed sales floor or tagged roller shutter, beside a narrower home entrance with a poster or vent above it."""
     side = (-1) ** k
     x, door = 0.83 * side, -side * (w / 2 - 0.85)
     depth = 0.135 if k in (2, 6) else 1.65
     key = {2: "tag0", 6: "tag1"}.get(k, f"shelf{k % 4}")
     width = w - 2.24
-    return [(door, 0.13, 1.03, 2.14, 0.21, "grade" if k % 2 else "porta"), (x, 0.105, width, 2.14, depth, key)]
+    above = (door, 2.31, 1.04, 0.34, 0.0, "cobogo") if k % 3 else (door, 2.32, 0.45, 0.44, 0.0, "cartaz")
+    return [(door, 0.13, 1.03, 2.14, 0.21, "grade" if k % 2 else "porta"), (x, 0.105, width, 2.14, depth, key), above]
 
 
 def storefront(b, w, z, k, rng):
@@ -960,13 +1028,13 @@ def storefront(b, w, z, k, rng):
     for end in (-1, 1):
         length = z - mount
         b.box("steel", x + end * (width * 0.5 - 0.16), 2.52, z - length * 0.5, 0.087, 0.11, length)
-    b.box("steel", x, 2.27, mount, width + 0.18, 0.58, 0.24)
-    b.panel(f"sign{k}", x, 2.29, mount - 0.125, width + 0.13, 0.53)
-    b.box("slab", door, -FOOT, z - 0.11, 1.22, FOOT + 0.13, 0.55)
-    if k % 3 == 0:
-        b.panel("cartaz", door, 2.32, z - 0.031, 0.45, 0.44)
-    else:
-        b.panel("cobogo", door, 2.31, z - 0.025, 1.04, 0.34)
+    # Its box ends at the slab above the shop, whose top is level with its own.
+    thick = min(0.24, z - 0.0615 - (mount - 0.12))
+    b.box("steel", x, 2.27, mount - 0.12 + thick / 2, width + 0.18, 0.58, thick, gone=("front",))
+    edge = width / 2 + 0.065
+    pierced(b, "steel", x, 2.27, mount - 0.12, width + 0.18, 0.58, [(-edge, edge, 0.02, 0.55)])
+    b.panel(f"sign{k}", x, 2.29, mount - 0.12, width + 0.13, 0.53)
+    b.box("slab", door, -FOOT, z - 0.1925, 1.22, FOOT + 0.13, 0.385, gone=("back",))
     for dx in (-0.5, 0.5):
         b.box("iron", x + dx * width, 0.12, z - 0.04, 0.075, 2.18, 0.105)
     if k in (1, 3, 7):
@@ -982,8 +1050,8 @@ def gallery_floor(k, level):
     return level and ((k + level) % 3 == 1 or (k in (2, 4, 5) and level == 1))
 
 
-def frontage(b, y, z, w, paint, k, store, rng):
-    """Street wall with a shop, mural, windows or balcony."""
+def frontage(b, y, z, w, paint, k, store, rng, roofed):
+    """Street wall with a shop, mural, windows or balcony. roofed: it is set back on the roof of the storey below."""
     floor = round(y / FLOOR)
     count = 3 if w >= 7.0 and k % 3 else 2
     centres = [w * ((i + 0.5) / count - 0.5) for i in range(count)]
@@ -1015,21 +1083,22 @@ def frontage(b, y, z, w, paint, k, store, rng):
             continue
         if sill < 0.3:
             drop = 0 if floor else FOOT
-            b.box("slab", x, y - drop, z - 0.09, wide + 0.12, drop + 0.13, 0.64)
+            b.box("slab", x, y - drop, z - 0.205, wide + 0.12, drop + 0.13, 0.41, gone=("back",))
             if not floor:
                 b.panel("cartaz", x - 0.69, y + 1.69, z - 0.055, 0.24, 0.31)
             continue
-        b.box("slab", x, y + sill - 0.078, z - 0.03, wide + 0.2, 0.085, 0.28)
-        b.box("tile" if k % 2 else "slab", x, y + sill + high, z - 0.021, wide + 0.23, 0.113, 0.195)
+        # Both end at the wall: the reveal has its own sill and soffit.
+        b.box("slab", x, y + sill - 0.078, z - 0.085, wide + 0.2, 0.085, 0.17, gone=("back",))
+        b.box("tile" if k % 2 else "slab", x, y + sill + high, z - 0.0595, wide + 0.23, 0.113, 0.119, gone=("back",))
         if floor < 2 or k % 2:
             bars(b, x, y + sill, z, wide, high, "steel" if k % 3 else "pvc")
         if (k + floor) % 3 == 0 and x == centres[-1]:
             ac_unit(b, x, y + 0.31, z)
     if gallery:
         washing = (k, floor) in ((0, 1), (4, 3), (7, 3), (8, 2), (14, 2))
-        balcony(b, 0, y, z, w - 0.19, rng, washing)
+        balcony(b, 0, y, z, w - 0.19, rng, washing, roofed)
         if not washing and (floor + k) % 2 == 0:
-            pot(b, (-1) ** k * (w / 2 - 0.65), y + 0.034, z - 0.58, rng)
+            pot(b, (-1) ** k * (w / 2 - 0.65), y + DECK, z - 0.58, rng)
     if not floor and not mural:
         roof(b, centres[door], 2.17, z - 0.51, 1.78, 1.17, "rust" if k % 3 else "zinco", 0.23)
         u = centres[door] + (0.86 if door == 0 else -0.86)
@@ -1038,20 +1107,37 @@ def frontage(b, y, z, w, paint, k, store, rng):
     b.part(f"Piso {floor + 1} | fachada")
 
 
-def back(b, y, z, w, k, level, hill, seed):
-    """Secondary elevations, visible around hairpins and across the valley."""
+def back(b, key, y, z, w, k, level, hill, seed):
+    """Secondary elevations, visible around hairpins and across the valley. Their pictures are flush with the wall."""
     if not hill and level == 1 and k in (1, 3) and seed % 2:
-        b.panel(f"art{(seed // 2 + k) % 4}", 0, y + 0.045, z - 0.027, 3.16, 2.76)
+        facade(b, key, w, y, z, [(0.0, 0.045, 3.16, 2.76, 0.0, f"art{(seed // 2 + k) % 4}")])
         return
-    if hill and not level and k == 0:
-        b.panel("grade", -0.25 * w, y + 0.1, z - 0.039, 1.1, 2.2)
-    for s in (1,) if hill and not level and k == 0 else (-1, 1):
-        x = w * 0.252 * s
-        b.panel(PANE[(seed + s + k + level) % 4], x, y + 0.91, z - 0.029, 1.31, 1.18)
-        if not hill:
-            b.box("slab", x, y + 0.82, z - 0.031, 1.47, 0.09, 0.122)
-            if level == 0:
-                b.panel("grade", x, y + 0.965, z - 0.043, 1.22, 1.08)
+    door = hill and not level and k == 0
+    panes = [(w * 0.252 * s, PANE[(seed + s + k + level) % 4]) for s in ((1,) if door else (-1, 1))]
+    holes = [(x, 0.91, 1.31, 1.18, 0.0, pane) for x, pane in panes]
+    if door:
+        holes.append((-0.25 * w, 0.1, 1.1, 2.2, 0.0, "grade"))
+    if hill or level:
+        facade(b, key, w, y, z, holes)
+    else:
+        # A steel grille covers all but the frame of these windows.
+        pierced(b, key, 0, y, z, w, FLOOR, [(x - 0.655, x + 0.655, 0.91, 2.09) for x, _ in panes])
+        for x, pane in panes:
+            pierced(b, pane, x, y + 0.91, z, 1.31, 1.18, [(-0.61, 0.61, 0.055, 1.135)])
+            b.panel("grade", x, y + 0.965, z, 1.22, 1.08)
+    if not hill:
+        for x, _ in panes:
+            b.box("slab", x, y + 0.82, z - 0.046, 1.47, 0.09, 0.092, gone=("back",))
+
+
+def cabin(b, key, x, y, z, w, h, d, *fronts):
+    """Room on a roof with a door or vent (picture, foot, width, height) flush in its front and in its back."""
+    b.box(key, x, y, z, w, h, d, gone=("front", "back"))
+    for side, (pane, foot, wide, high) in zip((1, -1), fronts, strict=True):
+        b.turn = 1 - side
+        pierced(b, key, side * x, y, side * z - d / 2, w, h, [(-wide / 2, wide / 2, foot, foot + high)])
+        b.panel(pane, side * x, y + foot, side * z - d / 2, wide, high)
+    b.turn = 0
 
 
 def hill_roof(b, w, d, y, k):
@@ -1059,12 +1145,9 @@ def hill_roof(b, w, d, y, k):
     side = (-1) ** k
     tank_x = side * (w / 2 - 0.95)
     if k % 2:
-        b.box("olaria", w * 0.16, y, 0.5, w * 0.48, 2.0, d * 0.54)
-        b.panel("porta", w * 0.16, y, 0.5 - d * 0.27 - 0.016, 0.84, 1.88)
-        b.turn = 2
-        b.panel("vidro", -w * 0.16, y + 0.65, -0.5 - d * 0.27 - 0.016, 1.19, 0.97)
-        b.turn = 0
-        b.box("roof", w * 0.16, y + 1.93, 0.5, w * 0.5, 0.17, d * 0.55)
+        door, window = ("porta", 0.02, 0.84, 1.88), ("vidro", 0.65, 1.19, 0.97)
+        cabin(b, "olaria", w * 0.16, y, 0.5, w * 0.48, 2.0, d * 0.54, door, window)
+        b.box("roof", w * 0.16, y + 1.93, 0.5, w * 0.48 + 0.12, 0.17, d * 0.54 + 0.12)
     elif k % 4 == 0:
         b.box("zinco", 0, y + 1.8, 0.24, w - 0.21, 0.17, d - 0.8)
         for u in (-1, 1):
@@ -1086,7 +1169,7 @@ def terrace(b, w, d, y, k, rng):
     for angle in range(4):
         b.turn = angle
         width, depth = (w, d) if angle % 2 == 0 else (d, w)
-        b.box("cement", 0, y, -depth / 2 + 0.07, width - 0.28 * (angle % 2), 0.28, 0.14)
+        b.box("cement", 0, y, -depth / 2 + 0.07, width - 0.28 * (angle % 2), 0.28, 0.14, gone=("top",))
         b.box("slab", 0, y + 0.28, -depth / 2 + 0.07, width + (0.04 if angle % 2 == 0 else -0.32), 0.045, 0.18)
     b.turn = 0
     if k % 3 == 0:
@@ -1098,12 +1181,9 @@ def terrace(b, w, d, y, k, rng):
             laundry(b, 0, y + 1.74, -z + 0.23, w - 0.52, rng)
     elif k % 3 == 1:
         x = 0.205 * w * side
-        b.box("tijolo", x, y, 0.37, w * 0.48, 2.47, d * 0.64)
-        b.panel("porta", x, y + 0.04, 0.37 - d * 0.32 - 0.031, 1.01, 2.02)
-        b.turn = 2
-        b.panel("cobogo", -x, y + 1.22, -0.37 - d * 0.32 - 0.019, 1.03, 0.72)
-        b.turn = 0
-        b.box("plank", x, y + 2.42, 0.37 + d * 0.316, w * 0.48, 0.29, 0.12)
+        door, vent = ("porta", 0.04, 1.01, 2.02), ("cobogo", 1.22, 1.03, 0.72)
+        cabin(b, "tijolo", x, y, 0.37, w * 0.48, 2.47, d * 0.64, door, vent)
+        b.box("plank", x, y + 2.42, 0.37 + d * 0.32, w * 0.48, 0.29, 0.12)
         roof(b, x, y + 2.42, 0.37, w * 0.51, d * 0.71, "roof")
     else:
         for s in (-1, 1):
@@ -1127,11 +1207,12 @@ def hill_footing(b, w, d, bottom, k):
     for side in range(4):
         b.turn = side
         span, depth = (d, w) if side % 2 else (w, d)
-        b.panel("tijolo", 0, -FLOOR, -depth / 2, span, FLOOR)
         if side:
-            back(b, -FLOOR, -depth / 2, span, side, -1, True, k)
+            back(b, "tijolo", -FLOOR, -depth / 2, span, side, -1, True, k)
+        else:
+            b.panel("tijolo", 0, -FLOOR, -depth / 2, span, FLOOR)
     b.turn = 0
-    b.box("cement", 0, -0.17, 0, w + 0.08, 0.17, d + 0.08)
+    b.box("cement", 0, -0.17, 0, w + 0.12, 0.17, d + 0.12)
 
 
 def flag(b, y, z):
@@ -1184,21 +1265,20 @@ def build_house(b, spec, k):
                 width = d / 2 - z
                 u = (d / 2 + z) * (0.5 if side == 1 else -0.5)
             if not side and not hill:
-                frontage(b, y, z, w, key, k, store, rng)
+                frontage(b, y, z, w, key, k, store, rng, z > -d / 2)
                 continue
             wall = "olaria" if key == "azulejo" else key
             offset = z if not side else -depth / 2
-            b.panel(wall, u, y, offset, width, FLOOR)
             if side % 2 and z > -d / 2:
                 # The last side window sits inside the shorter set-back storey.
-                b.panel("vidro", u, y + 1.0, offset - 0.03, 1.21, 1.1)
+                facade(b, wall, width, y, offset, [(0.0, 1.0, 1.21, 1.1, 0.0, "vidro")], u)
             else:
-                back(b, y, offset, width, side, level, hill, k)
+                back(b, wall, y, offset, width, side, level, hill, k)
         b.turn = 0
         b.box("slab" if level % 2 else "cement", 0, y + FLOOR - 0.142, 0, w + 0.108, 0.142, d + 0.123)
         if not hill and key in ("tijolo", "olaria"):
             for s in (-1, 1):
-                b.box("cement", s * (w / 2 - 0.11), y, z + 0.03, 0.25, FLOOR - 0.138, 0.22)
+                b.box("cement", s * (w / 2 + PROUD - 0.125), y, z + 0.03, 0.25, FLOOR - 0.138, 0.22)
         b.part(f"Piso {level + 1} | alvenaria e laje")
     h = len(paint) * FLOOR
     if hill:
@@ -1223,7 +1303,7 @@ def stairs(b, y, z, w):
     step = (w - 2.6) / count
     if b.lod:
         start, end = w / 2 - 0.23, -w / 2 + 2.37
-        b.box("cement", start - step / 2, y - FOOT, z - 0.65, step, FOOT, 1.06)
+        b.box("cement", start - step / 2, y - FOOT, z - 0.65, step, FOOT, 0.96)
         b.face(
             "slab",
             (start, y, z - 1.19),
@@ -1245,18 +1325,18 @@ def stairs(b, y, z, w):
             (end, y + FLOOR - 0.31, z - 1.19),
             (start, y - 0.31, z - 1.19),
         )
-        b.box("cement", -w / 2 + 1.23, y + FLOOR - 0.23, z - 0.63, 2.4, 0.23, 1.24)
+        b.box("cement", -w / 2 + 1.23, y + FLOOR - 0.23, z - 0.655, 2.4, 0.23, 1.19)
         return
     for j in range(count):
         x = w / 2 - 0.23 - (j + 0.5) * step
         h = (j + 1) * FLOOR / count
         base = y + h - 0.29 if j else y - FOOT
-        b.box("cement", x, base, z - 0.65, step + 0.003, y + h - 0.01 - base, 1.08)
+        b.box("cement", x, base, z - 0.65, step + 0.003, y + h - 0.044 - base, 1.08, gone=("top",))
         b.box("slab", x, y + h - 0.044, z - 0.65, step + 0.016, 0.044, 1.13)
         if j % 2 == 0:
             b.pole("steel", (x, y + h, z - 1.11), (x, y + h + 0.95, z - 1.11), 0.027)
     b.pole("steel", (w / 2 - 0.23, y + 0.95, z - 1.11), (-w / 2 + 2.37, y + FLOOR + 0.95, z - 1.11), 0.036)
-    b.box("cement", -w / 2 + 1.23, y + FLOOR - 0.23, z - 0.63, 2.4, 0.23, 1.24)
+    b.box("cement", -w / 2 + 1.196, y + FLOOR - 0.23, z - 0.655, 2.332, 0.23, 1.19)
     for x in (-w / 2 + 0.24, -w / 2 + 2.21):
         b.box("cinza", x, y - FOOT, z - 1.05, 0.23, FOOT + FLOOR - 0.23, 0.22)
     b.box("steel", -w / 2 + 1.22, y + FLOOR + 0.94, z - 1.11, 2.37, 0.054, 0.054)
@@ -1264,20 +1344,23 @@ def stairs(b, y, z, w):
         b.box("steel", -w / 2 + 0.12 + j * 0.237, y + FLOOR, z - 1.11, 0.033, 0.95, 0.033)
 
 
-def ironwork(b, x, y, z, w, style):
-    """Street-specific balcony fronts. A diamond lattice, paired scrolls and a grille over perforated brickwork."""
+def ironwork(b, x, y, z, w, style, roofed):
+    """Street-specific balcony fronts. A diamond lattice, paired scrolls and a grille over perforated brickwork.
+
+    roofed: the balcony lies on the roof of the deeper storey below."""
     metal = ("steel", "iron", "pvc", "teal")[style]
     face = z - 1.21
-    b.box("grout", x, y - 0.196, z - 0.57, w, 0.21, 1.37)
+    deck(b, "grout", x, y, z, w, -0.196, 1.255 if b.lod else 1.1825, roofed)
     if b.lod:
         distant_rail(b, x, y, face, w, metal)
         return
-    b.box("slab", x, y - 0.11, z - 1.25, w, 0.10, 0.135)
+    b.box("slab", x, y + DECK - 0.1, z - 1.25, w, 0.10, 0.135, gone=("back",))
     for end in (-1, 1):
         u = x + (w / 2 - 0.055) * end
-        b.box("cement", u, y, z - 0.607, 0.098, 0.86, 1.165)
+        b.box("cement", u, y + DECK, z - 0.63, 0.098, 0.86 - DECK, 1.12)
         b.box(metal, u, y + 0.88, z - 0.59, 0.074, 0.061, 1.24)
-        b.box("cement", u, y - 0.53, z - 0.38, 0.14, 0.35, 0.92)
+        if not roofed:
+            b.box("cement", u, y - 0.53, z - 0.455, 0.14, 0.334, 0.77)
     for level in (0.14, 0.82, 0.955):
         b.box(metal, x, y + level, face, w, 0.053, 0.056)
     n = round(w / 0.73)
@@ -1310,11 +1393,13 @@ def ironwork(b, x, y, z, w, style):
 
                     b.pole(metal, point(i), point(i + 1), 0.018, 4)
         else:
-            b.box("rust", u + pitch / 2, y + 0.03, face + 0.075, pitch - 0.035, 0.65, 0.124)
-            b.panel("cobogo", u + pitch / 2, y + 0.064, face + 0.009, pitch - 0.04, 0.57)
+            b.box("rust", u + pitch / 2, y + 0.03, face + 0.087, pitch - 0.035, 0.65, 0.124, gone=("front",))
+            hole = (0.02 - pitch / 2, pitch / 2 - 0.02, 0.034, 0.604)
+            pierced(b, "rust", u + pitch / 2, y + 0.03, face + 0.025, pitch - 0.035, 0.65, [hole])
+            b.panel("cobogo", u + pitch / 2, y + 0.064, face + 0.025, pitch - 0.04, 0.57)
 
 
-def tower_floor(b, k, w, d, level, paint, rng):
+def tower_floor(b, k, w, d, level, paint, rng, roofed):
     """The exposed posts, rain-darkened brick and hanging galleries of the taller street elevations."""
     y, z = level * FLOOR, -d / 2
     gate = not level and k == 1
@@ -1338,26 +1423,26 @@ def tower_floor(b, k, w, d, level, paint, rng):
     for u, sill, width, height, depth, pane in holes:
         if pane not in PANE:
             continue
-        b.box("slab", u, y + sill - 0.085, z - 0.046, width + 0.18, 0.089, 0.29)
+        b.box("slab", u, y + sill - 0.085, z - 0.0955, width + 0.18, 0.089, 0.191, gone=("back",))
         if level < 3:
             bars(b, u, y + sill, z, width, height, "iron")
     for s in (-1, 1):
         if b.lod:
-            b.panel("cement", s * (w * 0.5 - 0.115), y, z - 0.068, 0.24, FLOOR - 0.118)
+            b.panel("cement", s * (w * 0.5 + PROUD - 0.12), y, z - 0.068, 0.24, FLOOR - 0.118)
         else:
-            b.box("cement", s * (w * 0.5 - 0.115), y, z + 0.037, 0.24, FLOOR - 0.118, 0.21)
-            b.box("grout", s * (w * 0.5 - 0.045), y, -0.42, 0.15, FLOOR - 0.118, 0.19)
+            b.box("cement", s * (w * 0.5 + PROUD - 0.12), y, z + 0.037, 0.24, FLOOR - 0.118, 0.21)
+            b.box("grout", s * (w * 0.5 + PROUD - 0.075), y, -0.42, 0.15, FLOOR - 0.118, 0.19)
     if stair and not landing:
         stairs(b, y, z, w)
-        b.box("cement", -w / 2 + 1.08, y - FOOT, z - 0.26, 1.23, FOOT + 0.12, 0.58)
+        b.box("cement", -w / 2 + 1.08, y - FOOT, z - 0.275, 1.23, FOOT + 0.12, 0.55, gone=("back",))
     elif level and not landing:
-        ironwork(b, 0, y, z, w - 0.19, k)
+        ironwork(b, 0, y, z, w - 0.19, k, roofed)
         if (k, level) in ((0, 4), (2, 1)):
             laundry(b, 0, y + 2.24, z - 0.91, w - 0.6, rng)
         elif level % 2:
-            pot(b, (-1) ** k * (w * 0.5 - 0.61), y + 0.015, z - 0.56, rng)
+            pot(b, (-1) ** k * (w * 0.5 - 0.61), y + DECK, z - 0.56, rng)
     elif not stair:
-        b.box("cement", 0, y - FOOT, z - 0.26, w - 0.25, FOOT + 0.12, 0.58)
+        b.box("cement", 0, y - FOOT, z - 0.275, w - 0.25, FOOT + 0.12, 0.55, gone=("back",))
         if k == 1:
             b.panel("cartaz", -2.02, 0.91, z - 0.057, 0.42, 0.49)
         else:
@@ -1366,8 +1451,7 @@ def tower_floor(b, k, w, d, level, paint, rng):
     for side in (1, 2, 3):
         b.turn = side
         span, depth = (d, w) if side % 2 else (w, d)
-        b.panel(paint, 0, y, -depth / 2, span, FLOOR)
-        back(b, y, -depth / 2, span, side, level, False, 4 + k)
+        back(b, paint, y, -depth / 2, span, side, level, False, 4 + k)
     b.turn = 0
     b.box("cement", 0, y + FLOOR - 0.15, 0, w + 0.12, 0.15, d + 0.12)
     b.part(f"Laje {level + 1} | concreto e tijolo aparente")
@@ -1384,7 +1468,7 @@ def tower(b, spec, k):
         step = (int(level >= 3) + int(level >= 5)) if k == 0 else int(level >= 3)
         w, d = width - 0.82 * step, depth - 1.12 * step
         b.origin = 0.29 * step, 0.56 * step
-        tower_floor(b, k, w, d, level, paint, rng)
+        tower_floor(b, k, w, d, level, paint, rng, level in ((3, 5) if k == 0 else (3,)))
     terrace(b, w, d, (level + 1) * FLOOR, k, rng)
 
 

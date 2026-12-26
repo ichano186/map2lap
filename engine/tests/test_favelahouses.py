@@ -19,7 +19,95 @@ PLOTS = {
 }
 
 
+# AC draws with a near plane of 0.1 m and 24 bits of depth: one step is 54 mm at 300 m, the reach of a house. Of two
+# faces closer than that, pixels of the one behind show through and flicker. A pixel covers about 0.05 m² out there.
+CLEAR = 0.05
+PIXEL = 0.05
+
+
+def _over(p, faces):
+    """Faces of p[faces] with a parallel one less than CLEAR behind: (face, other, points, normal). Pure."""
+    tri = p[faces].astype(float)
+    normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    size = np.linalg.norm(normal, axis=1)
+    normal /= size[:, None]
+    large = np.flatnonzero(size / 2 > PIXEL / 2)
+    _, group = np.unique(np.round(normal[large], 2) + 0.0, axis=0, return_inverse=True)
+    grid = np.array([(i, j) for i in range(8) for j in range(8 - i)]) + 1 / 3
+    for g in range(group.max() + 1):
+        index = large[group.ravel() == g]
+        n = normal[index[0]]
+        u = np.cross(n, (0.0, 1.0, 0.0) if abs(n[1]) < 0.9 else (1.0, 0.0, 0.0))
+        u /= np.linalg.norm(u)
+        flat = tri[index] @ np.stack((u, np.cross(n, u)), axis=1)
+        edge = np.roll(flat, -1, axis=1) - flat
+        turn = np.sign(edge[:, 0, 0] * edge[:, 1, 1] - edge[:, 0, 1] * edge[:, 1, 0])
+        height = (tri[index] @ n).mean(axis=1)
+        low, high = flat.min(axis=1), flat.max(axis=1)
+        for k, i in enumerate(index):
+            gap = height[k] - height
+            near = (gap > -1e-5) & (gap < CLEAR) & (low < high[k]).all(axis=1) & (high > low[k]).all(axis=1)
+            for j in np.flatnonzero(near):
+                if j == k:
+                    continue
+                spots = flat[k, 0] + grid / 8 @ (flat[k, 1:] - flat[k, 0])
+                d = spots[:, None] - flat[j]
+                inside = ((edge[j, :, 0] * d[..., 1] - edge[j, :, 1] * d[..., 0]) * turn[j] > 1e-4).all(axis=1)
+                if inside.mean() * size[i] / 2 > PIXEL:
+                    yield i, index[j], tri[i, 0] + grid[inside] / 8 @ (tri[i, 1:] - tri[i, 0]), n
+
+
+def _outside(spots, n, tri):
+    """Whether a ray away from any of the spots leaves the house, straight ahead or 45 degrees to a side. Pure."""
+    a, e, f = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    u = np.cross(n, (0.0, 1.0, 0.0) if abs(n[1]) < 0.9 else (1.0, 0.0, 0.0))
+    v = np.cross(n, u)
+    for way in (n, n + u, n - u, n + v, n - v):
+        h = np.cross(way, f)
+        det = (e * h).sum(axis=1)
+        det[abs(det) < 1e-12] = np.inf
+        for spot in spots[:: max(1, len(spots) // 4)]:
+            o = spot + 2e-4 * n - a
+            q = np.cross(o, e)
+            s, t = (o * h).sum(axis=1) / det, q @ way / det
+            if not ((s >= 0) & (t >= 0) & (s + t <= 1) & ((f * q).sum(axis=1) / det > 1e-4)).any():
+                return True
+    return False
+
+
 class FavelaHousesTest(unittest.TestCase):
+    def test_no_wall_or_steel_flickers_through_signs_windows_and_murals(self):
+        for role, (v, f) in songstructures._parts("favelas").items():
+            with self.subTest(role=role):
+                tri = v["pos"][f].astype(float)
+                sheet = v["uv"][f].mean(axis=1) * 4096
+                seen = {(tuple(sheet[i].astype(int) // 128), tuple(spots[0].round(2)))
+                        for i, _, spots, n in _over(v["pos"], f) if _outside(spots, n, tri)}
+                self.assertFalse(seen, "atlas cell of 128 px and place of a face right in front of another")
+
+    def test_walls_have_no_corner_on_the_edge_of_a_neighbour(self):
+        # Rounding to pixels opens such an edge now and then: a bright dot that comes and goes in the wall.
+        for role, (v, f) in songstructures._parts("favelas").items():
+            p = v["pos"].astype(float)
+            tri = p[f]
+            normal = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+            size = np.linalg.norm(normal, axis=1)
+            # The four elevations of a storey: large upright faces with brick or paint of the upper half of the sheet.
+            wall = (size > 0.02) & (abs(normal[:, 1]) < 1e-3 * size) & (v["uv"][f][:, :, 1].max(axis=1) < 0.5)
+            with self.subTest(role=role):
+                corners = np.unique(tri[wall].reshape(-1, 3).round(4), axis=0)
+                # A slab covers the joint between two storeys of 2.85 m, where an upper one may be narrower.
+                corners = corners[abs((corners[:, 1] + 1.0) % 2.85 - 1.0) > 1e-3]
+                a, b = (np.roll(tri[wall], -k, axis=1).reshape(-1, 3) for k in (0, 1))
+                along = b - a
+                span = np.linalg.norm(along, axis=1)
+                split = 0
+                for c in corners:
+                    t = ((c - a) * along).sum(axis=1) / span
+                    off = np.linalg.norm(np.cross(c - a, along), axis=1) / span
+                    split += ((off < 2e-4) & (t > 1e-3) & (t < span - 1e-3)).sum()
+                self.assertEqual(split, 0)
+
     def test_downhill_steps_and_stair_supports_meet_the_sloping_pavement(self):
         # The frontage stays upright across the grade. A thin floating doorstep shows daylight
         # under its outer edge on the downhill side of a nine metre plot.
