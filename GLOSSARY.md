@@ -13,7 +13,7 @@ _Avoid_: server, the page's server
 The browser workspace for drawing routes and circuits from scratch or editing an installed road. Its Layout tab shapes the road.
 
 **Blueprint**
-The editable [Track Studio project](docs/track-studio.md) saved as a `.m2l.json` file. It holds the road, terrain, object placements and design settings.
+The editable [Track Studio project](docs/track-studio.md) saved as a `.m2l.json` file. It holds the road, terrain, edits and design settings, and a portable `.m2l.zip` also carries the [resources](docs/track-studio.md#project-resources) referenced by the project.
 
 **Measured terrain**
 The initial ground in a [Blueprint](docs/track-studio.md#measured-terrain). It records heights, edges and the physical surface of each triangle before the author shapes the land.
@@ -68,8 +68,7 @@ The legacy linear road-height solver/API (`app/trackband.py`). Its **own road** 
 that line, excluding neighbouring roads at other levels; the Road region tool reuses its helpers.
 
 **Road band**:
-The road of an installed track as Track Studio opens it: one section that stores its own course and heights
-([import boundary](docs/track-studio.md#import-boundary)). Cut adds points to it.
+A Studio road section that stores its own course and heights, optionally with measured [pavement triangles](docs/track-studio.md#import-boundary). Cut adds points to it.
 
 **Road region**:
 The mapped network selected by Smooth road’s terminal/branch points, clipped by actual road paint (`app/roadregion.py`).
