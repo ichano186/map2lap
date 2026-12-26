@@ -1,0 +1,28 @@
+import type {Layout} from "../layout";
+
+export interface Opened {layout:Layout; installed:boolean}
+export type Progress={preview:Layout}|Opened|{error:string};
+export interface Request {name:string; title?:string}
+
+/** Reading the local files, surveying and packing stay off the UI thread. The worker
+ * has no part in editing, undo, or writing the resulting drawing. */
+export function openInstalled(request:Request,signal:AbortSignal,preview:(layout:Layout)=>void):Promise<Opened> {
+  return new Promise((resolve,reject)=>{
+    signal.throwIfAborted();
+    const worker=new Worker("/src/studio/import.worker.js",{type:"module"});
+    const stop=()=>{
+      signal.removeEventListener("abort",cancel);
+      worker.terminate();
+    };
+    const cancel=()=>{ stop(); reject(signal.reason); };
+    signal.addEventListener("abort",cancel,{once:true});
+    worker.onmessage=({data}:MessageEvent<Progress>)=>{
+      if ("preview" in data) { preview(data.preview); return; }
+      stop();
+      if ("error" in data) reject(new Error(data.error));
+      else resolve(data);
+    };
+    worker.onerror=({message})=>{ stop(); reject(new Error(message || "Could not read the installed track.")); };
+    worker.postMessage(request);
+  });
+}

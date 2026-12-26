@@ -1,0 +1,66 @@
+import {putResource} from "../files/resources";
+import type {Layout} from "../layout";
+import {packScene} from "../objects/sceneryResource";
+import {validate} from "../project";
+import {deckEdges} from "./deckEdges";
+import {readText,type TrackSource} from "./files";
+import {roadFootprint} from "./footprint";
+import {extendGround} from "./horizon";
+import {readKn5,STRIDE,type Kn5} from "./kn5Read";
+import {routeOf,withRunUp} from "./line";
+import {measuredRoad,previewRoad} from "./measuredRoad";
+import {mappedRoads,projectRoute,roadSegments} from "./roads";
+import type {SceneMesh} from "./sceneModels";
+import {collectScenery} from "./sceneObjects";
+import {survey} from "./survey";
+
+interface Transfer {
+  name?:string;
+  signal?:AbortSignal;
+  preview?:(plan:Layout)=>void;
+  store?:typeof putResource;
+}
+
+/** Unaligned KN5 arrays need a copy. Release the single large byte buffer before
+ * building any textures or the height map. Keep mesh numbers for the object lists. */
+function takeMeshes(kn:Kn5):SceneMesh[] {
+  const {body,bodyAt}=kn;
+  const meshes=kn.meshes.map(source=>{
+    const start=source.at-bodyAt,indices=source.indexAt-bodyAt;
+    return {source,shown:source.renderable,
+      vertices:new Float32Array(body.slice(start,start+source.vertices*STRIDE)),
+      indices:new Uint16Array(body.slice(indices,indices+source.indices*2))};
+  });
+  kn.body=new ArrayBuffer(0);
+  return meshes;
+}
+
+/** Translate the source once. Only ordinary editable fields and the IDs of independent
+ * resource packs cross the boundary. The provisional layout never enters history. */
+export async function toBlueprint(source:TrackSource,{name=source.name,signal,preview,store=putResource}:Transfer={}):Promise<Layout> {
+  signal?.throwIfAborted();
+  const main=source.files.get(source.name+".kn5");
+  if (!main) throw new Error("This track has no KN5 file.");
+  const route=await readText(source.files.get("data/map2lap_route.txt"));
+  if (!route) throw new Error("This track has no saved route. Track Studio can open Map2Lap routes and circuits.");
+  signal?.throwIfAborted();
+  preview?.(previewRoad({name,route}));
+  signal?.throwIfAborted();
+  const [kn,roads]=await Promise.all([readKn5(main),mappedRoads(source.files)]);
+  const {points,materials}=kn, meshes=takeMeshes(kn);
+  const path=routeOf(route),places=points.filter(p=>/^M2_GRID_\d+$/.test(p.name))
+    .sort((a,b)=>Number(a.name.slice(8))-Number(b.name.slice(8))).map(p=>({x:p.matrix[12],y:p.matrix[14]}));
+  const road=measuredRoad({name,route,meshes,points,materials,roads});
+  const line=road.closed ? path : withRunUp(path,places);
+  const mask=roadFootprint(roadSegments(roads,line),deckEdges(meshes,projectRoute(line)));
+  signal?.throwIfAborted();
+  // Extract the objects with their original mesh numbers, before extending the measured boundary.
+  const scenery=collectScenery(source,kn,meshes,signal);
+  extendGround(kn,meshes);
+  const heightMap=survey(meshes,materials,mask);
+  const scene=await scenery;
+  signal?.throwIfAborted();
+  const resources=scene.keys.length ? {scenery:await store(packScene(scene),signal)} : undefined;
+  // The gates and buildings already stand at their measured places.
+  return validate({...road,heightMap,resources,looks:{gate:"none",pit:"none"}});
+}

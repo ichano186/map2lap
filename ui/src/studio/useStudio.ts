@@ -14,8 +14,8 @@ import {problemView,type Repair} from "./drawing";
 import {markProblems} from "./warnings";
 import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type OpenedLand, type Structure} from "./layout";
 import {courseSurface} from "./courseSurface";
-import {drawingOf,installedTrack} from "./import/files";
-import {songDrawing} from "./import/song";
+import {installedTrack} from "./import/files";
+import {openInstalled} from "./import/open";
 import {ImportedTrack} from "./import/track";
 import {reanchor} from "./brush/strokes";
 import {useBrush} from "./brush/useBrush";
@@ -102,7 +102,8 @@ export function useStudio(active: boolean,controls:Controls) {
   const fitView=()=>setFit({});
   // Counts the layouts that took the place of another. Each one gets a view of its own.
   const [layout, renew] = useReducer((n: number) => n+1, 0);
-  const plan = timeline.draft;
+  const [outline,setOutline]=useState<Layout|null>(null);
+  const plan = outline ?? timeline.draft;
   // Terrain sliders and name edits leave the sampled road and its triangulation intact.
   const {nodes,levels,width,closed,datum,strokes}=plan,lanes=plan.paving?.lanes;
   const shape=useMemo(()=>({nodes,levels,width,closed,datum,strokes,...lanes && {paving:{lanes}}}),[nodes,levels,width,closed,datum,strokes,lanes]);
@@ -208,6 +209,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const supersede=()=>{
     pending.current?.abort();
     pending.current=null;
+    setOutline(null);
     setReading(null);
     toasts.remove("studio-import");
   };
@@ -221,6 +223,7 @@ export function useStudio(active: boolean,controls:Controls) {
     // On success the installed files keep using this signal, including during later exports.
     if (pending.current?.signal===signal) {
       pending.current=null;
+      setOutline(null);
       setReading(null);
     }
   };
@@ -274,48 +277,46 @@ export function useStudio(active: boolean,controls:Controls) {
     } finally { finish(signal); }
   };
   const openSaved = (card:Card) => guard(()=>void readLayout(card));
-  /** Read an installed track, or null when it failed or another one was asked for since.
-   * title: what it is called in the game. before: the land that a drawing already has. */
-  const readTrack = async (name:string,title?:string,before?:OpenedLand):Promise<{track:ImportedTrack|null;layout:Layout;song:boolean}|null> => {
-    const id="studio-import", signal=begin(before ? "land" : "opening");
-    toasts.post({id,tone:"info",title:"Opening track",message:title ?? "Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
-    try {
-      const source=await installedTrack(name,signal);
-      if (signal.aborted) return null;
-      const own=before ? null : await drawingOf(source), song=before || own ? null : await songDrawing(source), drawn=own ?? song;
-      if (signal.aborted) return null;
-      const track=drawn ? null : await ImportedTrack.open(source);
-      if (signal.aborted) return null;
-      if (before && before.road!==track?.road) {
-        throw new Error("The track has been rebuilt since this blueprint was opened. Open it from My tracks to start from the new road.");
-      }
-      toasts.remove(id);
-      return {track,layout:drawn ?? track!.layout,song:!!song};
-    } catch (error) {
-      if (!signal.aborted) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
-        action:{label:"Try again",run:()=>before ? void bring(before) : openTrack(name)}});
-      return null;
-    } finally {
-      finish(signal);
-    }
-  };
-  /** The track becomes the layout; undo returns to the drawing before it. Of one that Studio made, the saved drawing opens: it has what was
-   * changed since the last export. */
+  /** Opening replaces the drawing once. Only a drawing written by Studio can
+   * point back at the installed folder for the next export. */
   const openTrack = (name:string) => guard(()=>void (async()=>{
-    const signal=begin("opening"), shelf=await readShelf(signal).catch(()=>null);
+    const id="studio-import", signal=begin("opening"), shelf=await readShelf(signal).catch(()=>null);
     if (signal.aborted) return;
     const card=shelf && shelve(shelf).find(c=>c.id && c.inGame && c.track===name);
     if (card) return readLayout(card);
-    const title=shelf?.installed.find(c=>c.track===name)?.name, opened=await readTrack(name,title);
-    if (!opened) return;
-    setImported(opened.track);
-    // The drawing inside a track was written before the track got its number.
-    replace(title && !opened.track ? entitled(opened.layout,title) : opened.layout,{id:null,clean:true,track:opened.track || opened.song ? null : name});
-    setTerrainVisible(true);
-    setLayoutView("3d");
+    const title=shelf?.installed.find(c=>c.track===name)?.name;
+    toasts.post({id,tone:"info",title:"Opening track",message:title ?? "Reading the installed track",progress:{value:null,label:"Open track"},dismissible:false});
+    try {
+      const {layout,installed}=await openInstalled({name,title},signal,preview=>{
+        clearSelection();
+        setWorkspace("layout");
+        setTerrainVisible(false);
+        setTool("select");
+        setOutline(preview);
+        fitView();
+      });
+      if (signal.aborted) return;
+      setImported(null);
+      replace(title ? entitled(layout,title) : layout,{id:null,clean:true,track:installed ? name : null});
+    } catch (error) {
+      if (!signal.aborted) toasts.post({id,tone:"error",title:"Could not open track",message:error instanceof Error ? error.message : "The track could not be read.",
+        action:{label:"Try again",run:()=>openTrack(name)}});
+    } finally {
+      finish(signal);
+    }
   })());
-  // A draft after a reload, a layout file and an undone drawing name their land. Bring it back too.
-  const bring=async (own:OpenedLand)=>{ const opened=await readTrack(own.track,undefined,own); if (opened) setImported(opened.track); };
+  // Only legacy drafts may still refer to a track by name.
+  const bring=async (own:OpenedLand)=>{
+    const signal=begin("land");
+    try {
+      const track=await ImportedTrack.open(await installedTrack(own.track,signal));
+      if (signal.aborted) return;
+      if (track.road!==own.road) throw new Error("The track has been rebuilt since this blueprint was opened. Open it from My tracks to start from the new road.");
+      setImported(track);
+    } catch (error) {
+      if (!signal.aborted) notice("Could not open track",(error as Error).message);
+    } finally { finish(signal); }
+  };
   const fetchLand=useEffectEvent((track:string,road:string)=>{
     if (!imported?.owns({land:{track,road}})) void bring({track,road});
   });

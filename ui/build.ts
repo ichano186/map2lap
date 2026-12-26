@@ -22,7 +22,7 @@ for (const [name, data] of kit.files) await Bun.write(join(STUDIO, name), data);
 await Bun.write(join(OUT, kit.texts.name), kit.texts.data);
 const built = await Bun.build({
   entrypoints: [join(import.meta.dir, "index.html"), join(import.meta.dir, "src/editor/tools/scatter.worker.ts"),
-               join(import.meta.dir, "src/editor/scene/geometry.worker.ts")],
+               join(import.meta.dir, "src/editor/scene/geometry.worker.ts"),join(import.meta.dir, "src/studio/import.worker.ts")],
   outdir: OUT,
   minify: true,
   splitting: true,              // (the 3D view with three.js in a part of its own: loaded on the Editor tab's first visit)

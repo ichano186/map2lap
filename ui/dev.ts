@@ -21,6 +21,7 @@ Bun.serve({
       return file ? new Response(file) : new Response("Not found", {status: 404});
     },
     "/src/studio/export.worker.js": () => studio("export"),
+    "/src/studio/import.worker.js": () => studio("import"),
     "/src/studio/terrain.worker.js": () => studio("terrain"),
     "/src/studio/helper.worker.js": () => studio("helper"),
     "/editorgeometry.wasm": () => new Response(Bun.file(import.meta.dir + "/assets/editorgeometry.wasm"), {headers: {"Content-Type": "application/wasm"}}),
