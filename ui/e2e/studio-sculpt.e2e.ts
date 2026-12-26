@@ -40,3 +40,64 @@ for (const measured of [false, true]) test("the brush updates part of the "+(mea
   await button(page, "Undo").click();
   await expect.poll(sculpt).toBeUndefined();
 });
+
+test("a second stroke on the same soil and Undo keep the uploaded land, narrowing it rebuilds", async ({page}) => {
+  await page.addInitScript(() => {
+    const workers = new WeakSet<Worker>();
+    const ground = new WeakSet<Float32Array>();
+    let replies = "", uploads = 0;
+    Worker.prototype.postMessage = new Proxy(Worker.prototype.postMessage, {apply(send, worker, args) {
+      if (args[0]?.settings && !workers.has(worker)) {
+        workers.add(worker);
+        worker.addEventListener("message", ({data}: MessageEvent) => {
+          if (data?.positions) {
+            ground.add(data.positions);
+            replies += "F";
+          } else if (data?.patch) replies += "P";
+          document.body.dataset.replies = replies;
+        });
+      }
+      return Reflect.apply(send, worker, args);
+    }});
+    const gl = WebGL2RenderingContext.prototype;
+    gl.bufferData = new Proxy(gl.bufferData, {apply(allocate, context, args) {
+      if (ground.has(args[1])) document.body.dataset.landBuffers = String(++uploads);
+      return Reflect.apply(allocate, context, args);
+    }});
+  });
+  const tile = encodeTile({x: -128, z: -128, step: 2, across: 128, down: 128, values: new Float32Array(129**2),
+    faces: new Uint8Array(128**2).fill(3), edges: new Float32Array(), triangles: new Uint32Array()});
+  const plan = add({...blank(), name: "Meadow", heightMap: {tiles: [tile]}}, [{x: -90, y: 0}, {x: 90, y: 0}]);
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await page.getByTestId("studio-file").setInputFiles({name: "meadow.m2l.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(plan.name);
+  await page.getByRole("tab", {name: "Design", exact: true}).click();
+  const canvas = page.getByTestId("studio-preview").locator("canvas"), body = page.locator("body");
+  await expect(canvas).toHaveAttribute("data-terrain", "ready");
+  await button(page, "Raise").click();
+  const size=page.getByLabel("Terrain brush size",{exact:true});
+  await size.fill("24");
+  await size.press("Enter");
+  const box = (await canvas.boundingBox())!;
+  const dab = async () => {
+    await page.mouse.move(box.x+box.width*.5, box.y+box.height*.62);
+    await expect(page.getByTestId("studio-brush-ring")).toBeVisible();
+    await page.mouse.down();
+    await page.mouse.move(box.x+box.width*.5+7, box.y+box.height*.62, {steps: 3});
+    await page.mouse.up();
+  };
+  await dab();
+  await expect(body).toHaveAttribute("data-replies", "FF");
+  await expect(body).toHaveAttribute("data-land-buffers", "2");
+  await dab();
+  await expect(body).toHaveAttribute("data-replies", "FFP");
+  await button(page, "Undo").click();
+  await expect(body).toHaveAttribute("data-replies", "FFPP");
+  await expect(body).toHaveAttribute("data-land-buffers", "2");
+  const width=page.getByLabel("Terrain width",{exact:true});
+  await width.fill("45");
+  await width.press("Enter");
+  await expect(body).toHaveAttribute("data-replies", "FFPPF");
+  await expect(body).toHaveAttribute("data-land-buffers", "3");
+});

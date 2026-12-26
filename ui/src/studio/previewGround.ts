@@ -18,7 +18,7 @@ function bounds(p:Float32Array,t?:Uint32Array,start=0,end=p.length/3):ViewBox {
 /** Three.js indexed vertex normals, including the preview bed. Match the renderer's
  * subtraction and rounding order exactly. Unused and zero-area points keep a zero
  * vector, unlike the up direction used by the soil and placement rules. Pure. */
-function lighting(p:Float32Array,t:Uint32Array) {
+export function lighting(p:Float32Array,t:Uint32Array) {
   const n=new Float32Array(p.length);
   for (let i=0;i<t.length;i+=3) {
     const a=3*t[i],b=3*t[i+1],c=3*t[i+2];
@@ -38,10 +38,16 @@ function lighting(p:Float32Array,t:Uint32Array) {
 
 /** Complete the surface in the terrain worker. Key pictures by their first index
  * so empty tiles and groups with no picture cannot shift the bounds. Pure. */
-export function previewGround({positions,triangles,normal}:Mesh,photos?:(Photo|null)[],ends?:Uint32Array) {
+export function previewBounds({positions,triangles}:Pick<Mesh,"positions"|"triangles">,photos?:(Photo|null)[],ends?:Uint32Array,
+  previous?:Record<number,ViewBox>,dirty?:Set<number>) {
   const photoBounds:Record<number,ViewBox>={};
   if (photos && ends) for (let j=0,start=0;j<ends.length;start=ends[j++]) {
-    if (photos[j] && ends[j]>start) photoBounds[start]=bounds(positions,triangles,start,ends[j]);
+    if (photos[j] && ends[j]>start) photoBounds[start]=
+      previous?.[start] && !dirty?.has(start) ? previous[start] : bounds(positions,triangles,start,ends[j]);
   }
-  return {normal:normal ?? lighting(positions,triangles),box:bounds(positions),photoBounds};
+  return {box:bounds(positions),photoBounds};
+}
+
+export function previewGround(mesh:Mesh,photos?:(Photo|null)[],ends?:Uint32Array) {
+  return {normal:mesh.normal ?? lighting(mesh.positions,mesh.triangles),...previewBounds(mesh,photos,ends)};
 }

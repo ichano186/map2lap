@@ -14,6 +14,7 @@ import {heightChange, placedDesign, previewCapacity, sceneryPreview, type Ground
 import {layerBatches,previewLayers,type SceneryPacket} from "./sceneryBatches";
 import {fittedKey,modelParts,type Kit,type ModelBank,type Paint,type Part} from "./model";
 import type {Relief} from "./sculpt/relief";
+import {groundPatch} from "./groundPatch";
 import {previewGround} from "./previewGround";
 import {prepareBrush} from "./sculpt/painter";
 import {netHeights,type NetGrid} from "./landNet";
@@ -46,6 +47,8 @@ export interface CancelTerrain {cancelTerrain:number}
 /** surface and sculpt: only together, when one of them changed.
  * net: the points whose heights the page wants ahead of everything else. */
 export interface TerrainJob {ticket:number; net?:NetJob; surface?:RoadGuide; settings:TerrainOptions; memoryGb:number; design?:FastDesign; sculpt?:Relief; paving?:RoadLook; lanes?:MostLanes;
+  /** The page still has the last mesh. These vertices already moved under the mouse. */
+  stroke?:Uint32Array;
   /** Omit an unchanged base, use null when removing one. */
   heightMap?:HeightMap|null;
   resources?:Resources;
@@ -61,7 +64,8 @@ export type TerrainMesh = Omit<Ground,"verges"> & {verges?:Shell[]};
 export interface Wild extends Pickable {turn:number; models:string[]; layers:(DesignLayer|undefined)[]; raise:Float32Array; fixed:Uint8Array}
 /** What a design placed, without what the author cleared. */
 export type Sown = ReturnType<typeof previewLayers> & {sources:{layer?:DesignLayer;lights:number[][]}[]; wild:Wild};
-export type TerrainResult = TerrainMesh & ReturnType<typeof previewGround> & Sown & {
+type Landscape=(TerrainMesh & ReturnType<typeof previewGround>) | (NonNullable<ReturnType<typeof groundPatch>> & {rim:Uint32Array;verges?:Shell[]});
+export type TerrainResult = Landscape & Sown & {
   /** Omit an unchanged surface outline. Null removes it when returning to photos. */
   sideRoads?:{mask:PavingUpload;scan:GroundScan}|null;
   photos?:(Photo|null)[];
@@ -72,7 +76,7 @@ export type TerrainResult = TerrainMesh & ReturnType<typeof previewGround> & Sow
 let sites:TerrainSites | undefined;
 let base:HeightMap | undefined;
 let sentPaving:HeightMap["paving"];
-let cached:{key:string;mesh:Ground;asphalt?:GroundPaving;change?:HeightChange;preview:ReturnType<typeof sceneryPreview>}|undefined;
+let cached:{key:string;mesh:Ground;photoBounds?:TerrainResult["photoBounds"];asphalt?:GroundPaving;change?:HeightChange;preview:ReturnType<typeof sceneryPreview>}|undefined;
 /** Ordinary shapes are immutable. Fitted ones belong to one placement in the current
  * drawing. Send their bounds each time, and their mesh only when its geometry changed. */
 function modelCache() {
@@ -221,7 +225,7 @@ function rise({grid,turn}:NetJob) {
 }
 
 let cancelled=0;
-async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources}:TerrainJob) {
+async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources,stroke}:TerrainJob) {
   const kit=await library();
   const {models:bank,ground,shells:sections}=kit;
   if (heightMap!==undefined) base=heightMap ?? undefined;
@@ -257,10 +261,15 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
   const details=sideStreets(kit,pictures?.details,settings,!!design);
   const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length,!!pictures,!!details?.length,!!outline]);
   const previous=cached;
+  let local:ReturnType<typeof groundPatch>;
   if (surface || cached?.key!==key) {
     const raw=shapeTerrain(sites!,settings,skin);
     const {mesh,asphalt}=pavedLand(raw,pictures || outline ? undefined : scan);
-    if (mesh.sculpted) mesh.sculpted=prepareBrush(mesh.sculpted,mesh.positions,mesh.triangles);
+    if (stroke && !reset && previous?.key===key && previous.asphalt?.end===asphalt?.end) {
+      local=groundPatch(previous.mesh,mesh,stroke,asphalt ? [asphalt.photo] : pictures?.tiles,asphalt ? Uint32Array.of(asphalt.end) : mesh.tileEnds,previous.photoBounds);
+    }
+    if (mesh.sculpted) mesh.sculpted=local ? {...mesh.sculpted,bounds:previous!.mesh.sculpted!.bounds}
+      : prepareBrush(mesh.sculpted,mesh.positions,mesh.triangles);
     cached={mesh,asphalt,key,change:design ? undefined : heightChange(sites!,mesh),preview:sceneryPreview(sites!,mesh,bank)};
   }
   const {mesh,change,asphalt}=cached;
@@ -353,8 +362,9 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
   const tileEnds=asphalt ? Uint32Array.of(asphalt.end) : mesh.tileEnds;
   // Let image reads overlap the last mesh passes. Soil normals belong to the cached
   // surface. A lighting field created just for this draw can move to the page outright.
-  const viewData=previewGround(mesh,photos,tileEnds);
-  if (!mesh.normal) transfer.push(viewData.normal.buffer);
+  const viewData:Landscape=local ? {...local,rim:mesh.rim} : {...mesh,...previewGround(mesh,photos,tileEnds)};
+  cached.photoBounds=viewData.photoBounds;
+  if ("normal" in viewData && !mesh.normal) transfer.push(viewData.normal.buffer);
   await images;
   await Promise.all([...frays].map(async ([name,{source,fringe}])=>{
     const {data,width,height}=await frayedSheet(kit.sheets[source!],fringe!);
@@ -372,7 +382,7 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
       transfer.push(mask.pixels.buffer);
     } else sideRoads=null;
   }
-  self.postMessage({...mesh,...viewData,photos,tileEnds,sideRoads,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
+  self.postMessage({...viewData,photos,tileEnds,sideRoads,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
   sentPaving=outline;
   if (previous!==cached) await placeOwn();
 }

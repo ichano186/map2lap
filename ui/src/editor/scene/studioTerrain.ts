@@ -11,7 +11,7 @@ import type {Resources} from "../../studio/files/resources";
 import {groundLayers,photoMaterials,refinedGroups} from "./studioPhotos";
 import {studioPaving,PAVING_SHADER} from "./studioPaving";
 import {studioDetail,viewBox} from "./studioDetail";
-import {uploadBrush} from "./studioSculpt";
+import {applyHeights,uploadBrush} from "./studioSculpt";
 import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {partGeometry,roadFinish} from "./studioMaterials";
 import {lineStrips,visibleLines,type RoadLook} from "../../studio/roadLook";
@@ -225,7 +225,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
 }
 
 /** Expose a cut edge down to a common base, without sharing normals with the grass. Pure. */
-function soilGeometry({positions,rim,hull,tint}:TerrainMesh,bottom:number) {
+function soilGeometry({positions,rim,hull,tint}:Pick<TerrainMesh,"positions"|"rim"|"hull"|"tint">,bottom:number) {
   if (hull) {
     const geometry=new THREE.BufferGeometry(),colours=new Float32Array(hull.position.length);
     const colour=hull.material.colour!.slice(0,3);
@@ -319,7 +319,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     delete canvas.dataset.reveal;
   }
   type Request={surface:RoadGuide;settings:TerrainOptions;memoryGb:number;design?:FastDesign;sculpt?:Relief;paving?:RoadLook;lanes?:MostLanes;heightMap?:HeightMap;resources?:Resources};
-  let last:Request|null=null, waiting:Request|null=null, busy=false, ticket=0;
+  let last:Request|null=null, waiting:Request|null=null, busy=false, ticket=0, displayed=0;
   let vegetation=true;
   let layers:LayerMask[]=[],shadowPixels:Uint8Array=new Uint8Array(0);
   // Only fitted structures change the terrain boundary or the road-attached meshes.
@@ -359,7 +359,11 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       (settings.form!=="favelas" || last.settings.seed===settings.seed) &&
       layout(last.design)===layout(design);
     const {parts,length,paint,cleared,line,pits,looks,drawn}=surface, guide=reuse ? undefined : {parts,length,paint,cleared,line,pits,looks,drawn};
-    worker.postMessage({ticket:++ticket,net:reveal?.waits ? {grid:reveal.grid,turn:netTurn} : undefined,
+    // A skipped or superseded result and a temporary subdivision have no common
+    // vertex numbering with the view. Only a height edit can use its existing mesh.
+    const stroke=!afterSkip && displayed===ticket && last && sculpted && last.sculpt!==sculpt &&
+      samePlacement({...next,sculpt:last.sculpt}) ? Uint32Array.from(hand?.touched() ?? []) : undefined;
+    worker.postMessage({ticket:++ticket,stroke,net:reveal?.waits ? {grid:reveal.grid,turn:netTurn} : undefined,
       heightMap:last?.heightMap===heightMap ? undefined : heightMap ?? null,resources,surface:guide,settings,memoryGb,design,sculpt,paving,lanes} satisfies TerrainJob);
     top.visible=soil.visible=true;
     last=next;
@@ -494,6 +498,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       if (!samePlacement(next)) { send(next); return; }
       last=next;
     }
+    // Another dab may have split the visible triangles while this job was running.
+    if ("patch" in data && displayed!==ticket-1) { send(last!,true); return; }
     sky=data.sky ? scans.get(data.sky) ?? null : null;
     describe({sky:data.sky ?? "daylight"});
     roadFinish(road,scans,data.road);
@@ -527,13 +533,25 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       lane.material.normalScale.set(1,-1);
     }
     const world=last?.design?.world ?? "plain";
-    const geometry=new THREE.BufferGeometry();
-    geometry.setAttribute("position",new THREE.BufferAttribute(data.positions,3));
-    geometry.setAttribute("verge",new THREE.BufferAttribute(data.distances,1));
-    const layers=groundLayers(baseMaterial,data.weights,data.tint);
-    if (layers) geometry.setAttribute("weights",layers);
-    geometry.setIndex(new THREE.BufferAttribute(data.triangles,1));
-    geometry.setAttribute("normal",new THREE.BufferAttribute(data.normal,3));
+    const under=live && hand?.relief();
+    let geometry=top.geometry;
+    if ("patch" in data) {
+      if (under) redraw(hand!.show(drawn));
+      applyHeights(geometry,data.patch);
+    } else {
+      geometry=new THREE.BufferGeometry();
+      geometry.setAttribute("position",new THREE.BufferAttribute(data.positions,3));
+      geometry.setAttribute("verge",new THREE.BufferAttribute(data.distances,1));
+      const layers=groundLayers(baseMaterial,data.weights,data.tint);
+      if (layers) geometry.setAttribute("weights",layers);
+      geometry.setIndex(new THREE.BufferAttribute(data.triangles,1));
+      geometry.setAttribute("normal",new THREE.BufferAttribute(data.normal,3));
+      releasePhotos();
+      top.material=photoMaterials(baseMaterial,scans,geometry,data.photos,data.tileEnds);
+      top.geometry.dispose();
+      top.geometry=geometry;
+      ({sculpted}=data);
+    }
     geometry.boundingBox=viewBox(data.box);
     geometry.boundingSphere=geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
     const {min,max}=geometry.boundingBox;
@@ -563,21 +581,20 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     uniforms.pattern.value=pattern ? {lava:1,ocean:2,city:3,desert:4}[pattern] : 0;
     uniforms.bounds.value.set(min.x,min.z,max.x-min.x,max.z-min.z);
     sow(data);
-    releasePhotos();
-    top.material=photoMaterials(baseMaterial,scans,geometry,data.photos,data.tileEnds);
     resolution.terrain(geometry,top.material,data.photoBounds);
-    top.geometry.dispose();
-    top.geometry=geometry;
+    displayed=ticket;
     // A stroke that is still under the mouse goes on over the new land.
-    const under=live && hand?.relief();
     hand=undefined;
     light=undefined;
-    ({sculpted}=data);
     drawn=last?.sculpt ?? untouched;
     if (under) redraw(brush()?.show(under));
-    soil.geometry.dispose();
-    // Finished land has no cut edge.
-    soil.geometry=soilGeometry(data,min.y-6);
+    // Finished land has no cut edge. A drawn rim follows its new minimum height.
+    if (!("patch" in data) || data.rim.length) {
+      soil.geometry.dispose();
+      const {position,weights}=geometry.attributes;
+      soil.geometry=soilGeometry("patch" in data ? {positions:position.array as Float32Array,rim:data.rim,hull:undefined,
+        tint:weights?.normalized ? weights.array as Uint8Array<ArrayBuffer> : undefined} : data,min.y-6);
+    }
     group.visible=veil.visible;
     cover();
     busy=false;
@@ -602,6 +619,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   /** Take over the finer land under the brush. What a vertex holds besides its place is the mean of both ends of the edge that it halves. */
   function refine(finer?:ReturnType<NonNullable<typeof hand>["refine"]>) {
     if (!finer) return;
+    displayed=-1;
     const old=top.geometry,geometry=new THREE.BufferGeometry(),{positions,triangles,parents}=finer,total=positions.length/3,start=total-parents.length/2;
     geometry.setAttribute("position",new THREE.BufferAttribute(positions,3));
     geometry.setIndex(new THREE.BufferAttribute(triangles,1));

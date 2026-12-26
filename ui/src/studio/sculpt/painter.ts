@@ -204,6 +204,8 @@ export function painter(land: Sculpted, mesh: Float32Array, triangles: ArrayLike
     adjacent: (i: number) => shown().adjacent(i),
     /** How far along a ray the shown land lies, in lengths of `along`. Null beside it. */
     cast: (from: readonly number[], along: readonly number[]) => shown().cast(from, along),
+    /** Temporary heights whose final positions and normals the worker must confirm. */
+    touched: () => before.keys(),
     /** The vertices of the shown land. Another array after refine. */
     positions: () => p,
     /** Go on with this stroke over what is there. Returns the vertices that moved. */

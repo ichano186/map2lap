@@ -511,7 +511,15 @@ scale on screen lives in `heightMap.ts`. Survey storage lives in `measured/map.t
   beside it along, and that would jump back on release.
   The worker records the XZ bounds of blocks of vertices and triangles. The mouse looks up only the blocks that reach the current tile
   and shares their 16 m squares between ray picking and the normals of adjacent faces. During a stroke the page sends only the moved
-  positions and their ring of updated normals to WebGL. A new mesh replaces this temporary view on release.
+  positions and their ring of updated normals to WebGL.
+- On release and undo the worker compares the shaped surface with the one the page has. With unchanged indexing,
+  XZ positions, tile boundaries and brush limits, `groundPatch.ts` returns the changed heights, normals and soil
+  colours. Include every vertex touched while dragging, even if its final height stayed the same. Each normal
+  takes all adjacent triangles in their original order. Only pictures sharing a moved vertex need new bounds.
+- Shaping a previously untouched spot may add finer triangles. Rebuild the mesh in that case, when a cliff
+  changes the order of faces, after a temporary subdivision under the mouse, or when a newer edit overtook
+  the result. A new layout, terrain width or design also needs the full mesh. A large edit falls back to the
+  full mesh before its neighbourhood takes more memory than the upload saves.
 - `finePoints` gives the mesh more vertices where the shaped land bends, 60,000 at most. The worker returns this finer land with the trees on it.
 - Raise and Lower move the land by metres per second. Smooth and Flatten bring it closer to their aim by time and by the way of the brush, so one fast
   pass leaves an even strip.
