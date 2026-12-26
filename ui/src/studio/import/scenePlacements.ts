@@ -75,7 +75,7 @@ async function descriptions(scene:SceneBuild,{files}:TrackSource,base:string,use
 
 /** Reverse view_matrices in app/trackmodels.py. Its matrix acts on the unscaled file coordinates.
  * Studio keeps metres around the library's anchor, so put the anchor back into the translation. */
-function place(scene:SceneBuild,key:number,row:number[],asset?:Asset) {
+export function placeInstance(scene:SceneBuild,key:number,row:number[],asset?:Asset) {
   const [,a,b,c,d,e,f,g,h,i,x,y,z]=row,[u,v,w]=asset?.anchor ?? [0,0,0];
   const size=Math.hypot(g,h,i), horizontal=Math.hypot(g,i);
   if (!(size>0)) throw bad();
@@ -107,7 +107,7 @@ async function instances(scene:SceneBuild,source:TrackSource,bank:Bank) {
         scene.model({name:variant,variant,layer:"props",solid:bank===cars,vehicle:bank===cars,parts:(winter ? snowy : shared)!.get(index)!});
       keys.set(variant,key);
     }
-    place(scene,key,row,asset);
+    placeInstance(scene,key,row,asset);
   }
 }
 

@@ -1,5 +1,6 @@
 import type {ObjectList} from "../../editor/scene/inspect";
 import type {Hulls,Paint,Part} from "../model";
+import {transformedParts,type Member} from "../transformParts";
 import type {SceneModel} from "../objects/sceneryResource";
 import {STRIDE,type Kn5Mesh} from "./kn5Read";
 import type {SceneBuild} from "./sceneBuild";
@@ -7,13 +8,15 @@ import type {SceneBuild} from "./sceneBuild";
 export interface SceneMesh {source:Kn5Mesh;vertices:Float32Array;indices:Uint16Array;shown:boolean}
 type Spot=[number,number,number];
 type Face=[mesh:number,first:number,count:number];
-interface Item {kind:string;sort:string;at?:Spot;faces:Face[];role?:SceneModel["role"]}
+type Mount=(at:Spot,yaw:number)=>Member;
+export type Fittings=Map<string,Map<number,Mount[]>>;
+interface Item {kind:string;sort:string;at?:Spot;faces:Face[];role?:SceneModel["role"]; fittings?:Mount[]}
 const step=STRIDE/4;
 const invalid=()=>new Error("The object list does not match the model geometry.");
 const label=(s:string)=>s[0].toUpperCase()+s.slice(1).replaceAll("_"," ");
 
 /** Doors, shop signs and mounted lights belong to the same transform as the building or pole. */
-function listed({kinds,sorts,at,parents,faces}:ObjectList):Item[] {
+function listed({kinds,sorts,at,parents,faces}:ObjectList,fittings?:Map<number,Mount[]>):Item[] {
   const count=kinds.length, roots=new Map<number,Item>();
   if (at.length!==count || parents.length!==count || faces.length!==count) throw invalid();
   for (let i=0;i<count;i++) if (parents[i]<0) roots.set(i,{kind:kinds[i],sort:sorts?.[i] || kinds[i],at:at[i],faces:[]});
@@ -26,6 +29,8 @@ function listed({kinds,sorts,at,parents,faces}:ObjectList):Item[] {
     const root=roots.get(n);
     if (!root) throw invalid();
     for (const piece of faces[k]) root.faces.push(piece);
+    const mounted=fittings?.get(k);
+    if (mounted) (root.fittings ??= []).push(...mounted);
   }
   return [...roots.values()];
 }
@@ -140,6 +145,7 @@ function build(scene:SceneBuild,item:Item,meshes:readonly SceneMesh[],paint:(ind
     if (surface) (hulls[surface as keyof Hulls] ??= []).push(part);
   }
   if (!parts.length) return;
+  if (item.fittings) parts.push(...transformedParts(item.fittings.map(mount=>mount(at,yaw))));
   const {kind,sort,role}=item,building=kind==="house" || kind==="gas station";
   const layer=building ? "buildings" : kind==="rock" ? "rocks" : kind==="tree" || kind==="bush" ? "vegetation" : "props";
   const index=scene.model({name:label(sort),layer,variant:sort,building,role,parts,hulls});
@@ -147,9 +153,9 @@ function build(scene:SceneBuild,item:Item,meshes:readonly SceneMesh[],paint:(ind
 }
 
 /** Convert the full object index on import. Mesh numbers must refer to the unfiltered KN5. */
-export function buildModels(scene:SceneBuild,objects:Record<string,ObjectList>,meshes:readonly SceneMesh[],paint:(index:number)=>Paint) {
+export function buildModels(scene:SceneBuild,objects:Record<string,ObjectList>,meshes:readonly SceneMesh[],paint:(index:number)=>Paint,fittings?:Fittings) {
   const used=new Set<number>();
-  for (const list of Object.values(objects)) for (const item of listed(list)) {
+  for (const tile of Object.keys(objects)) for (const item of listed(objects[tile],fittings?.get(tile))) {
     for (const [index] of item.faces) used.add(index);
     build(scene,item,meshes,paint);
   }
