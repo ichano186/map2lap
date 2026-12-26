@@ -4,7 +4,7 @@ import {splitMesh} from "./kn5";
 type Binding=[part:number,mask:number];
 /** A lamp uses -1, a separate pane uses 0. Only numbered masks and mesh ordinals are sent to the
  * visibility script. Count pieces exactly as splitMesh does, including large and empty parts. Pure. */
-export function glassOf(models:Mesh[]) {
+export function glassSlots() {
   const sheets=new Map<string,number>();
   function slot({night}:Paint) {
     if (night?.kind==="lamp") return -1;
@@ -13,7 +13,7 @@ export function glassOf(models:Mesh[]) {
     if (!sheets.has(night.mask)) sheets.set(night.mask,sheets.size+1);
     return sheets.get(night.mask);
   }
-  const glow=models.map(({parts})=>{
+  function bindings({parts}:Mesh) {
     const numbers:Binding[]=[];
     if (!parts.some(p=>p.material.night)) return numbers;
     let number=0;
@@ -26,8 +26,13 @@ export function glassOf(models:Mesh[]) {
       number+=count;
     }
     return numbers;
-  });
-  return {glow,masks:[...sheets.keys()]};
+  }
+  return {bindings,masks:()=>[...sheets.keys()]};
+}
+
+export function glassOf(models:Mesh[]) {
+  const bank=glassSlots();
+  return {glow:models.map(bank.bindings),masks:bank.masks()};
 }
 
 /** CSP's room shader loads its PNGs beside the model bank. Keep the masked pixels exactly. */

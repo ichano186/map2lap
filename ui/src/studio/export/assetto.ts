@@ -5,11 +5,12 @@ import {acMap, routeText} from "./acMap";
 import {archive} from "./archive";
 import {backdrop,worldFiles,type Effects} from "./environment";
 import {kn5} from "./kn5";
+import {cluster,viewRange} from "./clusters";
 import {drivingMeshes} from "./grip";
 import type {Team} from "../team";
 import {lanesOf} from "../lanes";
 import {traffic} from "../traffic";
-import {glassOf,windowSheets} from "./glass";
+import {glassSlots,windowSheets} from "./glass";
 import {drivableHulls,solidWalls} from "./hulls";
 import {guardWalls} from "./guardWalls";
 import {markings} from "./markings";
@@ -75,43 +76,51 @@ function frames(matrices:Float32Array,{start,count}:InstanceCell) {
   return rows;
 }
 
-/** Store four by four visibility cells together, bounding JSON allocation in both the worker and CSP.
- * The manifest covers every cell's entire draw distance even if its centre sits at the region edge. */
-export function writeRegions(models:Mesh[],add:(path:string,data:string)=>void) {
-  const size=4*CELL_M;
-  const {glow,masks}=glassOf(models), effects=models.map(({name,parts})=>effect(name,parts));
+/** Retain only placement and lighting metadata while the KN5 writer consumes
+ * the geometry. Region numbers and material masks follow the same model order. */
+function placements() {
+  const glass=glassSlots(), regions=new Map<string,Region>();
+  const models:{matrices:Float32Array;fx:ReturnType<typeof effect>;windows:Mesh["windows"];
+    first:number;glow:ReturnType<typeof glass.bindings>}[]=[];
   let houses=0;
-  const first=models.map(({matrices,windows})=>{
-    const n=houses;
+  function record(model:Mesh) {
+    const {cells,matrices,windows}=model, id=models.length;
+    models.push({matrices:matrices!,fx:effect(model.name,model.parts),windows,first:houses,glow:glass.bindings(model)});
     if (windows) houses+=matrices!.length/16;
-    return n;
-  });
-  const regions=new Map<string,Region>();
-  models.forEach(({cells},id)=>{
+    // Four by four cells keep JSON allocation bounded on long tracks.
+    const size=4*CELL_M;
     for (const cell of cells!) {
       const x=Math.round(cell.x/size)*size,z=Math.round(cell.z/size)*size;
       const key=x+"/"+z;
       if (!regions.has(key)) regions.set(key,{x,z,range:0,groups:[]});
-      const region=regions.get(key)!;
-      // A tall landmark stays visible at a greater distance than a roadside prop.
-      const range=cell.radius+Math.max(cell.minRange ?? 0,Math.min(2200,Math.max(300,cell.extent*22)));
+      const region=regions.get(key)!, range=viewRange(cell);
       region.range=Math.max(region.range,Math.hypot(cell.x-x,cell.z-z)+range);
       region.groups.push({id,cell,range});
     }
-  });
-  const index=[];
-  for (const {x,z,range,groups} of regions.values()) {
-    index.push([x,z,range]);
-    const cells=groups.map(({id,cell,range})=>{
-      const {windows}=models[id];
-      const base=windows ? {...effects[id],room:[windows.id,first[id]+cell.start,...windows.origin]} : effects[id];
-      const fx=glow[id].length ? {...base,glow:glow[id]} : base;
-      return [id,cell.x,cell.h,cell.z,range,frames(models[id].matrices!,cell),...(fx ? [fx] : [])];
-    });
-    add("extension/map2lap_studio_"+index.length+".json",JSON.stringify(cells));
+    return id;
   }
-  add("extension/map2lap_studio.json",JSON.stringify(index));
-  return masks;
+  function finish(add:(path:string,data:string)=>void) {
+    const index=[];
+    for (const {x,z,range,groups} of regions.values()) {
+      index.push([x,z,range]);
+      const cells=groups.map(({id,cell,range})=>{
+        const {windows,first,fx:light,glow,matrices}=models[id];
+        const base=windows ? {...light,room:[windows.id,first+cell.start,...windows.origin]} : light;
+        const fx=glow.length ? {...base,glow} : base;
+        return [id,cell.x,cell.h,cell.z,range,frames(matrices,cell),...(fx ? [fx] : [])];
+      });
+      add("extension/map2lap_studio_"+index.length+".json",JSON.stringify(cells));
+    }
+    add("extension/map2lap_studio.json",JSON.stringify(index));
+    return glass.masks();
+  }
+  return {record,finish};
+}
+
+export function writeRegions(models:Mesh[],add:(path:string,data:string)=>void) {
+  const regions=placements();
+  models.forEach(regions.record);
+  return regions.finish(add);
 }
 
 /** The invisible walls along the rails and shells of a design. material: any, nobody sees them. Pure. */
@@ -126,8 +135,12 @@ export function designWalls({meshes,guardKeys,guardLinks}:Pick<Scene,"meshes"|"g
 /** The models of a design in a library of their own, and the lists that place them while driving. Pure except for add. */
 export function placeModels(models:Mesh[],textures:Textures,script:string,add:(path:string,data:string|Uint8Array<ArrayBuffer>)=>void) {
   if (!models.length) return [];
-  add("extension/map2lap_studio.kn5",kn5(models.map(({parts},i)=>({name:"nocol_studio_"+i,parts})),textures));
-  const masks=writeRegions(models,add);
+  const regions=placements();
+  function* display() {
+    for (const model of cluster(models)) yield {name:"nocol_studio_"+regions.record(model),parts:model.parts};
+  }
+  add("extension/map2lap_studio.kn5",kn5(display(),textures));
+  const masks=regions.finish(add);
   add(SCRIPT,script);
   return masks;
 }

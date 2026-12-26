@@ -6,6 +6,14 @@ import type {Mesh, Paint, Part, Textures} from "./scene";
 
 const LIMIT=65535;
 
+/** Write the authored tangent or the planar axis for an unwrapped surface. */
+export function writeTangent(out:Float32Array,at:number,nx:number,ny:number,tangent:Float32Array|undefined,i:number) {
+  const n=Math.hypot(nx,ny);
+  out[at]=tangent ? tangent[4*i] : n ? ny/n : 1;
+  out[at+1]=tangent ? tangent[4*i+1] : n ? -nx/n : 0;
+  out[at+2]=tangent ? tangent[4*i+2] : 0;
+}
+
 /** AC vertices contain position, normal, UV and an orthogonal tangent. Pure. */
 function verticesOf({position,normal,uv,tangent}:Part,ids:Uint32Array) {
   const vertices=new Float32Array(ids.length*11);
@@ -20,10 +28,7 @@ function verticesOf({position,normal,uv,tangent}:Part,ids:Uint32Array) {
     vertices[k+3]=nx; vertices[k+4]=ny; vertices[k+5]=nz;
     vertices[k+6]=uv[2*i]; vertices[k+7]=uv[2*i+1];
     // The projected cliff basis follows its scan. Planar maps increase U along +X.
-    const n=Math.hypot(nx,ny);
-    vertices[k+8]=tangent ? tangent[4*i] : n ? ny/n : 1;
-    vertices[k+9]=tangent ? tangent[4*i+1] : n ? -nx/n : 0;
-    vertices[k+10]=tangent ? tangent[4*i+2] : 0;
+    writeTangent(vertices,k+8,nx,ny,tangent,i);
   }
   const sphere=[(minX+maxX)/2,(minY+maxY)/2,(minZ+maxZ)/2,Math.hypot(maxX-minX,maxY-minY,maxZ-minZ)/2];
   return {vertices,sphere};
@@ -87,10 +92,24 @@ export function shader(paint:Paint) {
   return {name:normalMap ? "ksPerPixelNM" : cutout ? "ksPerPixelAT" : "ksPerPixel",maps,props};
 }
 
-/** The drawn meshes as the parts of a track file, which an installed track is converted into as well. Pure. */
-export function kn5Track(meshes:Mesh[],textures:Textures,markers:Marker[]=[]):Kn5Track {
-  const paints=[...new Set(meshes.flatMap(m=>m.parts.map(p=>p.material)))], shaders=paints.map(shader);
-  const slots=new Map(paints.map((paint,i)=>[paint,i]));
+/** Pack each model before requesting the next so temporarily combined parts can be
+ * released as soon as their KN5 vertices are ready. Keep paint slots in encounter order. */
+export function kn5Track(source:Iterable<Mesh>,textures:Textures,markers:Marker[]=[]):Kn5Track {
+  const slots=new Map<Paint,number>(),meshes:Kn5Track["meshes"]=[];
+  for (const mesh of source) {
+    const exact=mesh.name==="nocol_music_sky" || mesh.name==="nocol_aquarium_water" ||
+      mesh.name==="nocol_morocco_bay" || mesh.name==="nocol_morocco_bay_open" ||
+      mesh.name.startsWith("KS_START_LIGHT_");
+    const shadows=mesh.name.startsWith("nocol_studio_") && mesh.name!=="nocol_studio_lines";
+    let number=0;
+    for (const part of mesh.parts) {
+      if (!slots.has(part.material)) slots.set(part.material,slots.size);
+      for (const {vertices,indices,sphere} of splitMesh(part,mesh.name)) meshes.push({
+        name:exact ? mesh.name : mesh.name+"_"+number++,vertices,indices,sphere,material:slots.get(part.material)!,active:true,shadows,visible:true,
+        transparent:!!part.material.transparent,renderable:!mesh.invisible && !mesh.name.startsWith("1WALL_"),layer:0,lodIn:0,lodOut:0});
+    }
+  }
+  const paints=[...slots.keys()], shaders=paints.map(shader);
   const maps=[...new Set(shaders.flatMap(m=>Object.values(m.maps)))];
   // Resource and library keys include private IDs. Only the local picture and material slots
   // are meaningful inside a KN5. Keep the public kit names used by CSP selectors.
@@ -105,19 +124,11 @@ export function kn5Track(meshes:Mesh[],textures:Textures,markers:Marker[]=[]):Kn
         return {name,values:[...values,...Array<number>(10-values.length).fill(0)]};
       }),
       maps:Object.entries(shaders[i].maps).map(([name,key],slot)=>({name,slot,texture:file(key)}))})),
-    meshes:meshes.flatMap(mesh=>{
-      const exact=mesh.name==="nocol_music_sky" || mesh.name==="nocol_aquarium_water" ||
-        mesh.name==="nocol_morocco_bay" || mesh.name==="nocol_morocco_bay_open" ||
-        mesh.name.startsWith("KS_START_LIGHT_");
-      const shadows=mesh.name.startsWith("nocol_studio_") && mesh.name!=="nocol_studio_lines";
-      return mesh.parts.flatMap(part=>[...splitMesh(part,mesh.name)].map(piece=>({...piece,part}))).map(({vertices,indices,sphere,part},number)=>({
-        name:exact ? mesh.name : mesh.name+"_"+number,vertices,indices,sphere,material:slots.get(part.material)!,active:true,shadows,visible:true,
-        transparent:!!part.material.transparent,renderable:!mesh.invisible && !mesh.name.startsWith("1WALL_"),layer:0,lodIn:0,lodOut:0}));
-    })};
+    meshes};
 }
 
 /** A small track file in one array. The byte stream is also read by the Editor. Pure. */
-export function kn5(meshes:Mesh[],textures:Textures,markers:Marker[]=[]) {
+export function kn5(meshes:Iterable<Mesh>,textures:Textures,markers:Marker[]=[]) {
   const track=kn5Track(meshes,textures,markers), out=new Uint8Array(kn5Size(track));
   let at=0;
   for (const piece of kn5Pieces(track)) { out.set(piece as Uint8Array,at); at+=(piece as Uint8Array).length; }
