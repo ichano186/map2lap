@@ -11,7 +11,7 @@ interface RoomStyle {grid:boolean;share:number}
 export interface Kit {
   /** ready, guest: a model of the library that the author placed. Its parts are unpacked already (objects/glbModel.ts). */
   models:Record<string,ModelSize & {parts:PackedPart[];windows?:PackedPart & {id:number;windows:RoomStyle};
-    ready?:Part[];guest?:{name:string;solid:boolean;building:boolean;missing:boolean}}>;
+    ready?:Part[];hulls?:Hulls;guest?:{name:string;solid:boolean;building:boolean;missing:boolean}}>;
   sheets:Record<string,Blob>;
   /** What the texture brush painted with, by its id in the Library. */
   paints?:Record<string,GroundScan>;
@@ -26,6 +26,13 @@ export type ModelBank=Record<string,{parts:Part[]}>;
 
 export interface Paint {
   name:string; colour?:number[]; texture?:string; cutout?:boolean; transparent?:boolean; normalMap?:string; wet?:boolean; emissive?:number[];
+  /** A painted wall combines a colour chip with detail and a neutral specular sheet. */
+  facade?:{chip:string;matte:string;tint:number[]};
+  alphaRef?:number; foliage?:boolean;
+  /** Ambient, diffuse, specular and exponent for an authored material. */
+  light?:readonly [number,number,number,number];
+  /** Cut a lit pattern out of the lit wall, or light the whole lens of a lamp. */
+  night?:{kind:"windows"|"lamp"|"emissive";mask?:string};
   /** One source sheet can supply the original roadside colour and a neutral terrain detail. */
   source?:string;
   dye?:Dye;
@@ -46,7 +53,10 @@ export interface Part {
   walls?:Uint32Array;
 }
 export type Surface="road"|"kerb"|"grass"|"gravel";
+/** Optional collision shapes on an editable model, in the same frame as the visible parts. */
+export interface Hulls {wall?:Part[]; kerb?:Part[]; gravel?:Part[]}
 export interface Mesh {
+  hulls?:Hulls;
   name:string; parts:Part[]; matrices?:Float32Array; cells?:InstanceCell[];
   windows?:{id:number;origin:number[]};
   /** Places of lamps within a fitted shell, each with an optional colour behind it. */

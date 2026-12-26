@@ -5,6 +5,8 @@ import {gates,pits,tijuca,worldIds,worlds,type Kind,type SongDesign} from "../de
 
 export type {Kind};
 export interface ModelSize {
+  /** Width is already baked into the editable mesh. TreeFX applies it at each foot. */
+  tree?: {name:string; width:number};
   size: [number,number,number];
   bottom: number;
   origin?: [number,number,number];
