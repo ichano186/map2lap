@@ -27,7 +27,7 @@ _gate = threading.RLock()
 def _paths(id):
     """The files of a saved layout: (drawing, card). Pure."""
     if not isinstance(id, str) or not KEY.fullmatch(id):
-        raise ValueError("No layout with this id")
+        raise ValueError("No blueprint with this id")
     folder = Path(objectlibrary.ROOT, "library", "layouts")
     return folder / (id + ".m2l.json"), folder / (id + ".json")
 
@@ -39,14 +39,14 @@ def _number(value):
 def _checked(card):
     """The fields of a card that the list shows. Pure."""
     if not isinstance(card, dict) or not isinstance(card.get("name"), str) or not 1 <= len(card["name"].strip()) <= 120:
-        raise ValueError("Give the layout a name up to 120 characters")
+        raise ValueError("Give the blueprint a name up to 120 characters")
     outline, track = card.get("outline"), card.get("track")
     if (type(card.get("closed")) is not bool or not _number(card.get("length_m")) or card["length_m"] < 0
             or not isinstance(outline, list) or len(outline) > OUTLINE
             or not all(isinstance(p, list) and len(p) == 2 and all(map(_number, p)) for p in outline)):
-        raise ValueError("Invalid layout")
+        raise ValueError("Invalid blueprint")
     if track is not None and not (isinstance(track, str) and TRACK.fullmatch(track)):
-        raise ValueError("Invalid layout")
+        raise ValueError("Invalid blueprint")
     return {"name": card["name"].strip(), "track": track, **{key: card[key] for key in ("closed", "length_m", "outline")}}
 
 
@@ -68,11 +68,11 @@ def save(id, raw):
     drawing, card = _paths(id)
     head, _, project = raw.partition(b"\n")
     if len(head) > MAX_CARD:
-        raise ValueError("Invalid layout")
+        raise ValueError("Invalid blueprint")
     record = {**_checked(json.loads(head or b"null")), "saved": time.time()}
     plan = json.loads(project or b"null")
     if not isinstance(plan, dict) or plan.get("version") != 1 or not isinstance(plan.get("nodes"), list):
-        raise ValueError("Invalid layout")
+        raise ValueError("Invalid blueprint")
     with _gate:
         drawing.parent.mkdir(parents=True, exist_ok=True)
         _write(drawing, project)
@@ -85,7 +85,7 @@ def project(id):
     try:
         return _paths(id)[0].read_bytes()
     except FileNotFoundError as error:
-        raise ValueError("This layout is no longer in Map2Lap") from error
+        raise ValueError("This blueprint is no longer in Map2Lap") from error
 
 
 def listing():

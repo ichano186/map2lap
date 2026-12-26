@@ -40,7 +40,7 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
   const shown = useMemo(() => held(plan, inHand, at, look), [plan, inHand, at, look]);
 
   const choose = (ids: readonly number[]) => { setLead(ids[0] < 0 ? view.current?.picked([ids[0]])[0] ?? null : null); select(ids.length ? {objects: [...new Set(ids)]} : null); };
-  const full = () => notice("Object limit reached", "A layout holds "+MAX_OBJECTS.toLocaleString("en")+" objects of your own.");
+  const full = () => notice("Object limit reached", "A blueprint holds "+MAX_OBJECTS.toLocaleString("en")+" objects of your own.");
   const group = useGroupBrush({plan, active: tool === "group", view, change, full});
   /** A layout in which all these objects are the author's, with their numbers there. */
   const own = (from: Layout, ids: readonly number[]) => {

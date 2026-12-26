@@ -45,7 +45,7 @@ def original(ac, project, replaced):
     """The folder of the track that a Studio project was opened from, and its files to hand on. replaced: files that Studio draws anew."""
     name = project["source"]
     if not isinstance(name, str) or not re.fullmatch(r"[A-Za-z0-9_-]+", name):
-        raise ValueError("The Studio project names no original track.")
+        raise ValueError("The blueprint names no original track.")
     try:
         root = raceview.installed_path(ac, name).parent
     except (trackview.NotOurs, OSError) as error:

@@ -60,17 +60,18 @@ function useExport(onInstalled:()=>void) {
     setBusy(false);
     toasts.remove(id);
   }
-  const fail=(message:string)=>{ stop(); toasts.post({id,tone:"error",title:"Could not export track",message}); };
+  const fail=(message:string,title="Could not export track")=>{ stop(); toasts.post({id,tone:"error",title,message}); };
   const progress=(message:string,value:number|null,cancel=true)=>toasts.post({id,tone:"info",title:"Exporting track",message,
     progress:{label:"Export track",value},...cancel && {action:{label:"Cancel",run:stop}},dismissible:false});
   async function deliver(file:Blob,name:string,target?:Target,count=0,warning?:string) {
     if (target) await install(file,name,target,onInstalled,warning);
     else {
       saveFile(file,name);
-      const details=[(file.size/1024**2).toFixed(1)+" MB"];
+      const title=name.endsWith(".m2l.json") ? "Blueprint exported" : "Track exported";
+      const details=[file.size<1024**2 ? (file.size/1024).toFixed(1)+" KB" : (file.size/1024**2).toFixed(1)+" MB"];
       if (count) details.push(count.toLocaleString()+" scenery objects");
       if (warning) details.push(warning);
-      toasts.post({id,tone:"success",title:"Track exported",message:name,detail:details.join(" · "),duration:BRIEF_TOAST_MS});
+      toasts.post({id,tone:"success",title,message:name,detail:details.join(" · "),duration:BRIEF_TOAST_MS});
     }
     setBusy(false);
   }
@@ -130,10 +131,10 @@ function useExport(onInstalled:()=>void) {
       worker.postMessage({...job,painted,cores,helper:typeof STUDIO_HELPER_WORKER==="undefined" ? undefined : STUDIO_HELPER_WORKER} satisfies ExportJob);
     } catch { fail("Could not start the export worker. Reload Track Studio and try again."); }
   }
-  /** The drawing itself, for a backup or for somebody else's Map2Lap. */
+  /** Download the editable blueprint in the same format as Save. */
   async function hand(plan:Layout) {
     try { await deliver(layoutFile(plan),fileName(plan)); }
-    catch (error) { fail((error as Error).message); }
+    catch (error) { fail((error as Error).message,"Could not export blueprint"); }
   }
   return {start,convert,hand,busy};
 }
@@ -161,7 +162,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
     readShelf(new AbortController().signal).then(setShelf).catch(()=>setShelf({saved:[],installed:[]}));
   };
   const world=SONG_DESIGNS.find(name=>designKey(name)===plan.fastDesign?.world);
-  const action=direct ? replacing ? "Replace track" : "Install track" : ac ? "Download ZIP" : format==="glb" ? "Download GLB" : "Download layout";
+  const action=direct ? replacing ? "Replace track" : "Install track" : ac ? "Download ZIP" : format==="glb" ? "Download GLB" : "Download blueprint";
   return <>
     <button className={styles.trigger} type="button" aria-haspopup="dialog" disabled={!road.length || !!missing.length || waiting || busy}
       title={!road.length ? "Draw a road to enable export" : missing.length ? "Close the gap in the road with Merge to enable export" :
@@ -185,7 +186,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
           <Icon name="cube" size={27}/><span>Blender<small>GLB scene</small></span>
         </button>
         <button type="button" aria-pressed={format==="layout"} onClick={()=>setFormat("layout")}>
-          <Icon name="points" size={27}/><span>Map2Lap<small>Layout file</small></span>
+          <Icon name="points" size={27}/><span>Blueprint<small>.m2l.json</small></span>
         </button>
       </div>
       <div className={styles.settings}>
@@ -198,7 +199,7 @@ export function ExportDialog({model,acReady,onInstalled}:{model:Studio} & Instal
             ? (replacing ? `“${earlier.name}” gets this version.` : "Existing tracks are kept.")+" Close the game before installing." : "Open the ZIP in Content Manager to install the track."}
             {" "}Requires Custom Shaders Patch.</p>
           {shut && <p className={styles.warning}>{places?.ground ? "The pit lane is not connected to the road" : "The pit boxes do not fit"}, so all cars start on the grid.</p>}
-        </> : format==="layout" ? <p>The drawing itself, for a backup or to send it to somebody. Open it with Open layout and then Open file.</p>
+        </> : format==="layout" ? <p>Keep an editable copy of your track. To reopen it, choose Open blueprint, then Open file.</p>
           : <p>Road and terrain are separate meshes in metres. {imported
           ? "Trees and parked cars are individually movable objects with shared mesh data. The ground shows its colours without the fine grain that the game adds."
           : world

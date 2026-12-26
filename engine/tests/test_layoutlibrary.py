@@ -145,13 +145,17 @@ class LayoutRoutesTest(unittest.TestCase):
         status, project = self.request("GET", path)[:2]
         self.assertEqual((200, PLAN), (status, json.loads(project)))
         self.assertEqual((200, {"deleted": True}), self.request("POST", path + "/delete", b"{}"))
-        self.assertEqual(404, self.request("GET", path)[0])
+        status, missing = self.request("GET", path)
+        self.assertEqual(404, status)
+        self.assertIn("blueprint", missing["error"])
 
     def test_other_pages_and_bad_uploads_are_refused(self):
         path = "/api/studio/layouts/" + ID
         self.assertEqual(403, self.request("POST", path, upload(), own=False)[0])
         self.assertEqual(403, self.request("POST", path + "/delete", b"{}", own=False)[0])
-        self.assertEqual(413, self.request("POST", path)[0])
+        status, refused = self.request("POST", path)
+        self.assertEqual(413, status)
+        self.assertIn("blueprint", refused["error"])
         self.assertEqual(400, self.request("POST", path, b"{}\n{}")[0])
         with patch.object(layoutlibrary, "save", side_effect=OSError):
             status, body = self.request("POST", path, upload())

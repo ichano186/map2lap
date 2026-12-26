@@ -91,5 +91,5 @@ async function welcome(guests:Guest[]) {
 self.onmessage=({data}:MessageEvent<ExportJob|PaintJob|DressJob|BlendJob|GuestJob|StudioPacks>)=>{
   if ("models" in data) { library(data); return; }
   if ("guests" in data) { ready=welcome(data.guests); ready.catch(()=>{}); return; }
-  ready.then(()=>"blend" in data ? blend(data) : "paints" in data ? pictures(data) : "dressing" in data ? dress(data) : build(data)).catch(e=>self.postMessage({error:e instanceof Error ? e.message : "Could not export this layout."}));
+  ready.then(()=>"blend" in data ? blend(data) : "paints" in data ? pictures(data) : "dressing" in data ? dress(data) : build(data)).catch(e=>self.postMessage({error:e instanceof Error ? e.message : "Could not export this blueprint."}));
 };

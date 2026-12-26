@@ -62,12 +62,12 @@ def _project(archive):
         match = ROOT.fullmatch(slot.filename)
         if match and match[2] == "data/studio.m2l.json":
             if slot.file_size > MAX_PROJECT:
-                raise ValueError(f"The Studio project exceeds {MAX_PROJECT // 1024**2} MiB.")
+                raise ValueError(f"The blueprint exceeds {MAX_PROJECT // 1024**2} MiB.")
             if slot.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
-                raise ValueError("Invalid Studio project.")
+                raise ValueError("Invalid Studio blueprint.")
             project = json.loads(archive.read(slot))
             if not isinstance(project, dict):
-                raise ValueError("Invalid Studio project.")
+                raise ValueError("Invalid Studio blueprint.")
             # Keep only what installation reads. The full recipe is streamed unchanged into the track.
             return {k: project[k] for k in ("name", "version", "nodes", "closed", "width", "source", "fastDesign") if k in project}
     return {}
@@ -484,7 +484,7 @@ def _finish(ac, stage, layout, source, original=None, replace=None):
     if not (layout["version"] == 1 and isinstance(layout["nodes"], list) and len(layout["nodes"]) >= (1 if original or band else 2)
             and isinstance(layout["name"], str) and len(layout["name"]) <= 120 and 0 < length < 1e7
             and isinstance(layout["closed"], bool) and 3 <= layout["width"] <= 40):
-        raise ValueError("Invalid Studio layout.")
+        raise ValueError("Invalid Studio blueprint.")
     lap = layout["closed"] and (len(layout["nodes"]) >= 3 or band)
     slots = int(ui["pitboxes"])
     if not all(math.isfinite(x) for point in points.values() for x in point):

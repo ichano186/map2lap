@@ -25,22 +25,22 @@ class LibraryHandlers:
                 except ValueError as error:
                     return self._send(404, {"error": str(error)})
             if not self._own_page("application/json" if delete else "application/x-map2lap-layout"):
-                return self._send(403, {"error": "Only the page itself can change saved layouts"})
+                return self._send(403, {"error": "Only the page itself can change saved blueprints"})
             if id is None:
-                return self._send(404, {"error": "No layout here"})
+                return self._send(404, {"error": "No blueprint here"})
             if delete:
                 return self._send(200, {"deleted": layoutlibrary.remove(id)})
             length = self.headers.get("Content-Length", "")
             if not length.isdecimal() or len(length) > 10 or not 0 < int(length) <= layoutlibrary.MAX_BYTES:
                 self.close_connection = True
-                return self._send(413, {"error": "This layout is empty or too large to save."})
+                return self._send(413, {"error": "This blueprint is empty or too large to save."})
             return self._send(200, layoutlibrary.save(id, self.rfile.read(int(length))))
         except ValueError as error:
             return self._send(400, {"error": str(error)})
         except MemoryError:
-            return self._send(500, {"error": "Insufficient memory to save this layout. Close other programs and try again."})
+            return self._send(500, {"error": "Insufficient memory to save this blueprint. Close other programs and try again."})
         except OSError:
-            return self._send(500, {"error": "Could not read or write the saved layouts. Check the free space and the library folder."})
+            return self._send(500, {"error": "Could not read or write the saved blueprints. Check the free space and the library folder."})
 
     def _library(self):
         """Material summaries, small previews and bounded same-page imports; no absolute file paths enter a request."""

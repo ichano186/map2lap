@@ -10,8 +10,10 @@ The local web page end users build and manage tracks with (`src/server.py`).
 _Avoid_: server, the page's server
 
 **Track Studio**
-The browser workspace for drawing routes and circuits from scratch or bending the road of an installed one. Its [layout](docs/track-studio.md)
-stores the plan, width, banking, elevation, terrain and optional Fast Design in a local draft or a `.m2l.json` file.
+The browser workspace for drawing routes and circuits from scratch or editing an installed road. Its Layout tab shapes the road.
+
+**Blueprint**
+The editable [Track Studio project](docs/track-studio.md) saved as a `.m2l.json` file. It holds the road, terrain, object placements and design settings.
 
 **Fast Design**
 A [Track Studio](docs/track-studio.md#fast-design) recipe that fits Song Track scenery to an authored road. Each design can keep the manual terrain or generate its own landscape with a separate variation seed.

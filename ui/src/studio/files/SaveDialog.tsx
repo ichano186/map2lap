@@ -26,9 +26,9 @@ function Question({model}:{model:Studio}) {
     onCancel={event=>{ event.preventDefault(); if (!busy) files.cancel(); }}
     onKeyDown={event=>{ if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase()==="s") { event.preventDefault(); answer(true); } }}>
     <form onSubmit={event=>{ event.preventDefault(); answer(true); }}>
-      <h2 id={title}>{!leaving ? "Save layout" : named ? `Save changes to “${plan.name}”?` : "Save this layout first?"}</h2>
-      <p>{leaving ? "If you don't save, your changes are lost." : "Map2Lap keeps it for you. Open layout lists it."}</p>
-      {!named && <input type="text" aria-label="Name" placeholder="Name of the layout" maxLength={120} value={name} disabled={busy}
+      <h2 id={title}>{!leaving ? "Save blueprint" : named ? `Save changes to “${plan.name}”?` : "Save this blueprint first?"}</h2>
+      <p>{leaving ? "If you don't save, your changes are lost." : "Find it later in Open blueprint under Studio."}</p>
+      {!named && <input type="text" aria-label="Name" placeholder="Blueprint name" maxLength={120} value={name} disabled={busy}
         onChange={event=>setName(event.target.value)}/>}
       <footer className={styles.footer}>
         <button type="button" disabled={busy} onClick={files.cancel}>Cancel</button>

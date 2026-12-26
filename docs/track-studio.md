@@ -1,35 +1,36 @@
-# Track Studio layouts
+# Track Studio blueprints
 
 Track Studio is a workspace of its own in the left navigation, below the Editor. It owns a browser-local drawing. The map pins of New track are independent of it.
-Layout, Design and Fast Design share one editable project. The [Editor](editor.md) works on installed tracks. Studio builds the road, terrain,
-scenery and export files locally. The editable layout recipe remains the source for further changes.
+Layout, Design and Fast Design share one editable project, the **Blueprint** (`.m2l.json`). Layout is the road workspace.
+The [Editor](editor.md) works on installed tracks. Studio builds the road, terrain, scenery and export files locally from the blueprint.
 
 ## Project and undo
 
 `ui/src/studio/useStudio.ts` owns the session. `project.ts` validates the version 1 recipe on file open, local restore and
 commit. Pointer moves preview a change against the layout at gesture start. Release makes one undo step and replaces the
 local draft under `map2lap.studio.layout.v1`. Cancel restores the last commit. Undo and redo end any active drag before
-moving through history. Opening another file or starting a new layout supersedes a pending track open and can also
+moving through history. Opening another file or starting a new blueprint supersedes a pending track open and can also
 be undone in the current session. Only the current draft survives a page reload.
 
-**Save layout** keeps the drawing in Map2Lap, in the user's `library/layouts/` (`src/app/layoutlibrary.py`): the layout file and a card with
-name, length and outline for the list. `files/kept.ts` knows which saved layout each step of the history belongs to and whether it
+**Save blueprint** keeps the file and a card with name, length and outline in the user's `library/layouts/` (`src/app/layoutlibrary.py`).
+`files/kept.ts` knows which saved blueprint each step of the history belongs to and whether it
 holds that drawing. So a second Save replaces the first, also after Undo went back past New. `guard` in `files/useFiles.ts` asks
 before New, Open, My tracks or the generator replaces unsaved work. Whatever replaces the drawing passes through it. A file, an installed track or
-the example can be had again and counts as unsaved only after an edit. **Open layout** shows one list
-(`shelve`) with a tab each for Studio, Map2Lap and Songs: each saved drawing, and each installed route or circuit that has none. Export can also write the drawing as a layout file.
+the example can be had again and counts as unsaved only after an edit. **Open blueprint** lists saved blueprints and installed
+routes or circuits without a saved blueprint under Studio, Map2Lap and Songs (`shelve`). **Download blueprint** in the export dialog
+writes the same `.m2l.json` format.
 
 **Export & install** gives a drawing its place in Assetto Corsa. The next export of the same drawing replaces that track unless the author adds a
-new one, which then gets a saved layout of its own. `studioinstall.replaceable` keeps tracks that Studio did not make, and those with
+new one, which then gets a saved blueprint of its own. `studioinstall.replaceable` keeps tracks that Studio did not make, and those with
 Editor changes or recorded lines. An opened track is never replaced by a drawing that takes its landscape from it. Installing saves the drawing
 as well. So **My tracks** can open the saved drawing of a track, which is as new as the installed one or newer.
 
 A track whose name is taken gets a number, "Ridge (2)" (`studioinstall._called`). The drawing takes that name in all steps of its history
 (`Kept.retitle`), so the name field, the list and the game agree. An installed drawing opens under the name of its track for the same reason.
 
-`project.MAX_FILE` and `studioinstall.MAX_PROJECT` allow 256 MiB for one layout, including shaped land and painted paths.
+`project.MAX_FILE` and `studioinstall.MAX_PROJECT` allow 256 MiB for one blueprint, including shaped land and painted paths.
 AC export checks the UTF-8 byte count before building the scenery. Browser storage has its own smaller quota. If the
-draft no longer fits, **Save layout** still keeps the full drawing in Map2Lap. The older draft that a reload then brings back
+draft no longer fits, **Save blueprint** still keeps the full drawing in Map2Lap. The older draft that a reload then brings back
 is unbound from the saved layout, so saving it cannot replace the newer one.
 
 ## Generated layouts
@@ -119,7 +120,7 @@ it is the tab **Transform** and has **Turn**, **Raise** and **Size** instead. A 
 keep their differences and it is one undo step. The block opens by itself when a tool is taken up. Sizes there are across the brush; Groups and Delete keep a radius. `ObjectLibrary` holds the keys of the object tools and the window of the library.
 `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A selected height mark has its field above the elevation graph.
 
-**Max grade** above the elevation graph locks the grade. It is off at first, and the layout file holds the limit as `maxGrade`.
+**Max grade** above the elevation graph locks the grade. It is off at first, and the blueprint holds the limit as `maxGrade`.
 `grades.ts` measures the drawn profile, since a climb between two level marks is up to one and a half times as steep in its middle as
 height over distance. A mark that is dragged, typed or added stops at the limit. A place that is too steep already may get gentler
 but not steeper. Shortening the road is never blocked. Steep places show red in the graph, and **Flatten** lowers peaks and raises
@@ -182,7 +183,7 @@ gets the change in the heights of its rows (`moveHeights`), since a mark only ch
   section back to the timing line on circuits.
 - The 3D height grid joins the centreline to a flat reference plane. It sits at zero or at least two metres below
   the lowest banked edge, whichever is lower, rounded down to whole metres. The switches for elevation colours
-  and the grid are browser preferences, independent of the layout file and undo history.
+  and the grid are browser preferences, independent of the blueprint and undo history.
 
 ## Start and pits
 
@@ -499,7 +500,7 @@ The tab beside Design holds the song world, the terrain source, scenery densitie
 
 A version 1 layout may have a `fastDesign` with a song world, scenery density in percent, a variation seed,
 the roadside switch and an optional `hidden` list. Older layouts show all groups. The selection participates in
-undo, draft storage, layout files and export. The centreline, profile, banking and terrain controls stay editable.
+undo, draft storage, blueprints and export. The centreline, profile, banking and terrain controls stay editable.
 Shuffling changes the scenery seed independently of the landscape.
 
 Scenery groups inherit `fastDesign.density`. An entry in `layerDensity` sets an absolute percentage from 0 to 200
@@ -763,7 +764,7 @@ returns the installed KN5 byte for byte, and one with Auto-Stitch in the same pa
 - **View.** Terrain hides the finished land and leaves the drawing with its grid. Night lights it as the Editor does after dusk, a little brighter.
   The light of lamps in tunnels and designs lies over the finished asphalt as a layer of its own (`studioPreview.ts`).
 - **Tracks drawn in Studio** open as their own drawing (`drawingOf`), unless the Editor saved them since.
-- **Reload.** `land` in the layout keeps the track's name and a mark of its build. The draft, a layout file and undo find the land again with it,
+- **Reload.** `land` in the layout keeps the track's name and a mark of its build. The draft, a blueprint and undo find the land again with it,
   and a track that was built again is refused.
 
 **A song track** opens as a drawing of its own (`import/song.ts`), whatever version built it. `acrossRoad` measures the deck across the saved

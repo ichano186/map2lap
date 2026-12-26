@@ -31,17 +31,17 @@ const saved = (page: Page): Promise<Layout> =>
   page.evaluate(key => JSON.parse(localStorage.getItem(key)!), STORAGE_KEY);
 
 /** Another layout is about to take the place of an unsaved one: let it go. */
-const dropChanges = (page: Page) => page.getByRole("dialog",{name:/^Save (changes|this layout)/}).getByRole("button",{name:"Don't save"}).click();
+const dropChanges = (page: Page) => page.getByRole("dialog",{name:/^Save (changes|this blueprint)/}).getByRole("button",{name:"Don't save"}).click();
 
 /** Save the layout under this name, start a new one and open the saved one again. between: what holds while the page is empty. */
 async function saveAndReopen(page: Page, name: string, between: () => Promise<unknown>) {
-  await page.getByLabel("Layout name").fill(name);
+  await page.getByLabel("Blueprint name").fill(name);
   await page.keyboard.press("Enter");
-  await button(page,"Save layout").click();
-  await expect(page.getByText("Layout saved")).toBeVisible();
-  await button(page,"New layout").click();
+  await button(page,"Save blueprint").click();
+  await expect(page.getByText("Blueprint saved")).toBeVisible();
+  await button(page,"New blueprint").click();
   await between();
-  await button(page,"Open layout").click();
+  await button(page,"Open blueprint").click();
   await page.getByRole("dialog",{name:"Your tracks"}).getByRole("button",{name,exact:true}).click();
 }
 
@@ -95,7 +95,7 @@ test("draw and reshape a section with fixed ends or move the whole curve offline
 
 test("spiral, direction, width, banking and linked elevation survive a reload and an export", async ({page}) => {
   await open(page);
-  await page.getByLabel("Layout name").fill("Goldcrest");
+  await page.getByLabel("Blueprint name").fill("Goldcrest");
   await click(page,.32,.6);
   await click(page,.65,.6);
   await click(page,.5,.6);
@@ -283,14 +283,14 @@ test("keys pick the tools and shapes, and the wheel turns the sizes in the bar i
   await expect(button(page,"Move")).toHaveAttribute("aria-pressed","true");
   await page.keyboard.press("m");
   // Letters typed into the name are text.
-  await page.getByLabel("Layout name").fill("");
-  await page.getByLabel("Layout name").pressSequentially("chvpx");
+  await page.getByLabel("Blueprint name").fill("");
+  await page.getByLabel("Blueprint name").pressSequentially("chvpx");
   await expect(button(page,"Select")).toHaveAttribute("aria-pressed","true");
 });
 
 test("both side panels are equally wide", async ({page}) => {
   await open(page);
-  const left=(await page.locator("aside",{has:page.getByLabel("Layout name")}).boundingBox())!;
+  const left=(await page.locator("aside",{has:page.getByLabel("Blueprint name")}).boundingBox())!;
   const right=(await side(page).boundingBox())!;
   expect(right.width).toBeCloseTo(left.width,0);
 });
@@ -621,7 +621,7 @@ test("the shoulders of a design show in Layout and can be pulled there like ente
   const plan:Layout=add({...blank(),name:"Pull",fastDesign:{world:"touge",seed:1,density:0,roadside:true,
     generated:{...worldDefaults("touge"),width:250}}},[{x:0,y:0},{x:60,y:0},{x:120,y:0}]);
   await page.getByTestId("studio-file").setInputFiles({name:"pull.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
-  await expect(page.getByLabel("Layout name")).toHaveValue("Pull");
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Pull");
   await page.getByRole("tab",{name:"Layout",exact:true}).click();
   await button(page,"2D").click();
   await expect(page.getByTestId("studio-edge")).toHaveCount(4);
@@ -794,7 +794,7 @@ test("the browser can preview an example offline and recover from an invalid loc
   await button(page,/Try an example/).click();
   const plan = await saved(page);
   await page.getByTestId("studio-file").setInputFiles({name:"broken.m2l.json",mimeType:"application/json",buffer:Buffer.from("{}")});
-  await expect(page.getByText("Could not open layout")).toBeVisible();
+  await expect(page.getByText("Could not open blueprint")).toBeVisible();
   expect(await saved(page)).toEqual(plan);
   await button(page,"3D").click();
   await expect(page.getByTestId("studio-preview").locator("canvas")).toBeVisible();
@@ -843,10 +843,10 @@ test("a freehand gesture previews the smoothed points before committing a single
 
 test("Ctrl+S includes a name still being typed, and Ctrl+Z works from a focused slider",async ({page})=>{
   await open(page);
-  const title = page.getByLabel("Layout name");
+  const title = page.getByLabel("Blueprint name");
   await title.fill("Ridge Run");
   await title.press("Control+s");
-  await expect(page.getByText("Layout saved")).toBeVisible();
+  await expect(page.getByText("Blueprint saved")).toBeVisible();
   expect((await saved(page)).name).toBe("Ridge Run");
   expect((await (await page.request.get("/api/studio/layouts")).json()).saved).toMatchObject([{name:"Ridge Run"}]);
   await button(page,/Try an example/).click();
@@ -882,7 +882,7 @@ test("WASD pans the active plan continuously and leaves drawing, fields, dialogs
   await page.clock.runFor(160);
   expect(await centre(point)).toEqual(diagonal);
   expect(await saved(page)).toEqual(draft);
-  const name=page.getByLabel("Layout name");
+  const name=page.getByLabel("Blueprint name");
   await name.fill("");
   await name.pressSequentially("wasd");
   await expect(name).toHaveValue("wasd");
@@ -1791,7 +1791,7 @@ test("Grand Prix exports its own pit, gantries and racing asphalt offline",async
 
 test("install a Studio route directly into AC, keeping the previous track on a second export", async ({page,backend})=>{
   await open(page);
-  await page.getByLabel("Layout name").fill("Studio Ridge");
+  await page.getByLabel("Blueprint name").fill("Studio Ridge");
   await click(page,.2,.6);
   await click(page,.8,.6);
   const error="Texture compression ran out of resources.";
@@ -1825,7 +1825,7 @@ test("the plants of a Fast Design are installed as TreeFX trees",async ({page})=
   await open(page);
   const project:Layout={...add(blank(),[{x:0,y:0},{x:700,y:0}]),name:"Tree Test",fastDesign:{world:"halong",seed:4,density:30,roadside:true}};
   await page.getByTestId("studio-file").setInputFiles({name:"trees.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(project))});
-  await expect(page.getByLabel("Layout name")).toHaveValue("Tree Test");
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Tree Test");
   await button(page,"Export & install").click();
   const response=page.waitForResponse("**/api/studio/install",{timeout:45000});
   await button(page,"Install track").click();
@@ -2837,16 +2837,16 @@ test("the grandstand has a style in Start & pit, and is moved and deleted like a
   expect((await saved(page)).looks).toEqual({stand:"grandprix"});
 });
 
-test("a layout file keeps the cleared places of its Fast Design, and opens above four megabytes",async ({page})=>{
+test("a blueprint keeps the cleared places of its Fast Design, and opens above four megabytes",async ({page})=>{
   await open(page);
   const plan: Layout = {version:1,width:10,name:"Cleared",closed:false,levels:[],nextId:3,nodes:[{id:1,x:0,y:0,curve:{kind:"auto"}},{id:2,x:260,y:0,curve:{kind:"auto"}}],
     fastDesign:{world:"alpine",seed:1,density:100,roadside:true},cleared:[[40,30],[80,-30]]};
   await page.getByTestId("studio-file").setInputFiles({name:"a.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan)+" ".repeat(5*1024*1024))});
-  await expect(page.getByLabel("Layout name",{exact:true})).toHaveValue("Cleared");
+  await expect(page.getByLabel("Blueprint name",{exact:true})).toHaveValue("Cleared");
   expect((await saved(page)).cleared).toEqual(plan.cleared);
   // So does the file of another variation, which is no change of this layout.
   await page.getByTestId("studio-file").setInputFiles({name:"b.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({...plan,name:"Other",fastDesign:{...plan.fastDesign,seed:2}}))});
-  await expect(page.getByLabel("Layout name",{exact:true})).toHaveValue("Other");
+  await expect(page.getByLabel("Blueprint name",{exact:true})).toHaveValue("Other");
   expect((await saved(page)).cleared).toEqual(plan.cleared);
 });
 
@@ -3071,7 +3071,7 @@ test("opening a file supersedes a pending My tracks request",async ({page})=>{
   await page.getByTestId("my-tracks-studio").click();
   await pending;
   await page.getByTestId("studio-file").setInputFiles({name:"new.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify({...blank(),name:"Later layout"}))});
-  await expect(page.getByLabel("Layout name")).toHaveValue("Later layout");
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Later layout");
   release();
   await expect(button(page,"Points")).toBeEnabled();
   expect((await saved(page)).name).toBe("Later layout");
@@ -3122,7 +3122,7 @@ test("undo during a slider drag leaves the earlier value in the saved plan",asyn
   expect((await saved(page)).terrain).toBeUndefined();
 });
 
-test("the project file limit is explained before reading the file",async ({page})=>{
+test("the blueprint file limit is explained before reading the file",async ({page})=>{
   await open(page);
   await page.getByTestId("studio-file").evaluate(input=>{
     const file=new File(["{}"],"large.m2l.json");
@@ -3145,7 +3145,7 @@ test("undoing a name change keeps loading the land belonging to the open file",a
   const plan={...blank(),name:"With land",land:{track:"hill",road:"3/ab"}};
   await page.getByTestId("studio-file").setInputFiles({name:"land.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
   await pending;
-  const name=page.getByLabel("Layout name");
+  const name=page.getByLabel("Blueprint name");
   await name.fill("Rename");
   await name.press("Enter");
   await page.keyboard.press("Control+z");

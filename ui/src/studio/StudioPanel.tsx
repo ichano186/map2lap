@@ -301,12 +301,12 @@ export function StudioPanel({model,...installation}: {model:Studio} & Installati
   const {plan, change, begins, workspace} = model;
   return <div className={styles.panel} data-studio-controls="">
     <div className={styles.row}>
-      <input type="text" aria-label="Layout name" placeholder="Layout name" maxLength={120} value={plan.name}
+      <input type="text" aria-label="Blueprint name" placeholder="Blueprint name" maxLength={120} value={plan.name}
         onChange={e => change({...plan,name:e.target.value},true)}
         onBlur={() => change(plan)} onKeyDown={e => {if (e.key==="Enter") e.currentTarget.blur();}}/>
-      <button className={styles.icon} aria-label="New layout" title="New layout" onClick={() => begins(blank())}><Icon name="new"/></button>
+      <button className={styles.icon} aria-label="New blueprint" title="New blueprint" onClick={() => begins(blank())}><Icon name="new"/></button>
       <OpenDialog model={model}/>
-      <button className={styles.icon} aria-label="Save layout" title="Save your drawing (Ctrl+S). Export & install puts it into Assetto Corsa" onClick={model.save}><Icon name="save"/></button>
+      <button className={styles.icon} aria-label="Save blueprint" title="Save your blueprint (Ctrl+S). Export & install puts it into Assetto Corsa" onClick={model.save}><Icon name="save"/></button>
     </div>
     <ExportDialog model={model} {...installation}/>
     <div className={styles.row}>

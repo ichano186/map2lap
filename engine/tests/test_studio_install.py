@@ -123,7 +123,7 @@ class StudioInstall(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "metadata"):
             studioinstall.install(self.ac, *self.archive(**{"data/map2lap.json": text}))
         self.assertEqual(studioinstall.MAX_PROJECT, 256 * 1024**2)
-        with mock.patch.object(studioinstall, "MAX_PROJECT", len(text) - 1), self.assertRaisesRegex(ValueError, "project"):
+        with mock.patch.object(studioinstall, "MAX_PROJECT", len(text) - 1), self.assertRaisesRegex(ValueError, "blueprint"):
             studioinstall.install(self.ac, *self.archive(**{"data/studio.m2l.json": text}))
 
     def test_lanes_for_traffic_are_checked_and_announced(self):
@@ -293,7 +293,7 @@ class StudioInstall(unittest.TestCase):
         info = json.loads((self.tracks / name / "data/map2lap.json").read_text())
         self.assertEqual("circuit", info["kind"])
         for curves in ((), ("auto",)):
-            with self.subTest(curves), self.assertRaisesRegex(ValueError, "layout"):
+            with self.subTest(curves), self.assertRaisesRegex(ValueError, "blueprint"):
                 studioinstall.install(self.ac, *self.archive(lap=True, **lap(*curves)))
 
     def test_a_track_in_use_stays_whole(self):

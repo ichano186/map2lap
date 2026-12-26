@@ -16,7 +16,7 @@ for(const world of ["alien","desert","ice","jungle","lava","ocean"] as const) {
       generated:{...worldDefaults(world),width:250}}},[{x:0,y:0},{x:500,y:0}]);
     plan.nodes[0].edges={left:{kerb:true,shoulder:.3},right:{kerb:true,shoulder:2,shoulderSurface:"gravel"}};
     await page.getByTestId("studio-file").setInputFiles({name:"kerbs.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
-    await expect(page.getByLabel("Layout name")).toHaveValue("Kerbs");
+    await expect(page.getByLabel("Blueprint name")).toHaveValue("Kerbs");
     await page.context().setOffline(true);
     await button(page,"Export & install").click();
     await button(page,/Blender/).click();
@@ -54,7 +54,7 @@ test("the ring of a brush lies on the shoulders as it does on the road and the l
   plan.levels=[{node:plan.nodes[0].id,t:0,h:20}];
   plan.nodes[0].edges={left:{shoulder:2},right:{shoulder:2}};
   await page.getByTestId("studio-file").setInputFiles({name:"ring.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
-  await expect(page.getByLabel("Layout name")).toHaveValue("Ring");
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Ring");
   await page.getByRole("tab",{name:"Design",exact:true}).click();
   await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-terrain","ready",{timeout:20000});
   await button(page,"Delete brush").click();
@@ -78,7 +78,7 @@ test.describe("with motion",()=>{
     await page.getByTestId("nav-studio").click();
     const plan:Layout=add({...blank(),name:"Net"},[{x:0,y:0},{x:400,y:0}]);
     await page.getByTestId("studio-file").setInputFiles({name:"net.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
-    await expect(page.getByLabel("Layout name")).toHaveValue("Net");
+    await expect(page.getByLabel("Blueprint name")).toHaveValue("Net");
     const canvas=page.getByTestId("studio-preview").locator("canvas"), tab=(name:string)=>page.getByRole("tab",{name,exact:true}).click();
     // The states pass within a second. Write them down in the page.
     await canvas.evaluate(c=>{
@@ -108,7 +108,7 @@ test.describe("with motion",()=>{
     await page.getByTestId("nav-studio").click();
     const plan:Layout=add({...blank(),name:"Change",fastDesign:{world:"desert",seed:1,density:0,roadside:true}},[{x:0,y:0},{x:400,y:0}]);
     await page.getByTestId("studio-file").setInputFiles({name:"change.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
-    await expect(page.getByLabel("Layout name")).toHaveValue("Change");
+    await expect(page.getByLabel("Blueprint name")).toHaveValue("Change");
     await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
     const canvas=page.getByTestId("studio-preview").locator("canvas");
     const settled=async ()=>{
@@ -130,7 +130,7 @@ test.describe("with motion",()=>{
     const plan:Layout=add({...blank(),name:"Worlds",fastDesign:{world:"desert",seed:1,density:0,roadside:true,
       generated:{...worldDefaults("desert"),width:250}}},[{x:0,y:0},{x:400,y:0}]);
     await page.getByTestId("studio-file").setInputFiles({name:"worlds.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
-    await expect(page.getByLabel("Layout name")).toHaveValue("Worlds");
+    await expect(page.getByLabel("Blueprint name")).toHaveValue("Worlds");
     await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
     const canvas=page.getByTestId("studio-preview").locator("canvas");
     const settled=async (design:string)=>{

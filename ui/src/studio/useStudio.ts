@@ -165,7 +165,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const pointStation = selectedNode>=0 ? road.sections[selectedNode]?.s ?? road.length : null;
 
   useEffect(() => {
-    if (initial.failed) notice("Could not read the local draft", "Open a saved layout file to restore a project.");
+    if (initial.failed) notice("Could not read the local draft", "Open a saved blueprint to restore your work.");
   }, [initial]);
   useEffect(() => {
     if (lastSaved.current === timeline.saved) return;
@@ -177,7 +177,7 @@ export function useStudio(active: boolean,controls:Controls) {
       // The browser still has an older draft. After a reload it must not take the place of the newer layout that Save keeps.
       localStorage.removeItem(KEPT_KEY);
       toasts.post({id:"studio-storage", title:"Local autosave unavailable", tone:"warning",
-        message:"Use Save layout to keep it in Map2Lap before leaving."});
+        message:"Use Save blueprint to keep it in Map2Lap before leaving."});
     }
   }, [timeline.saved, kept]);
 
@@ -264,13 +264,13 @@ export function useStudio(active: boolean,controls:Controls) {
   const begins = (value:Layout) => guard(()=>replace(value,{id:null,clean:true}));
   const open = async (file: File) => {
     try { checkProjectSize(file.size); }
-    catch (error) { notice("Could not open layout",(error as Error).message); return; }
+    catch (error) { notice("Could not open blueprint",(error as Error).message); return; }
     const signal=begin("opening");
     try {
       const plan=decode(await file.text());
       if (!signal.aborted) begins(plan);
     } catch {
-      if (!signal.aborted) notice("Could not open layout", "Choose a Track Studio .m2l.json file. Your draft is unchanged.");
+      if (!signal.aborted) notice("Could not open blueprint", "Choose a Track Studio blueprint (.m2l.json). Your draft is unchanged.");
     } finally { finish(signal); }
   };
   /** Open what Save keeps in Map2Lap. */
@@ -280,7 +280,7 @@ export function useStudio(active: boolean,controls:Controls) {
       const text=await readSaved(id!,signal);
       if (!signal.aborted) replace(decode(text),{id:id!,clean:true,track});
     } catch (error) {
-      if (!signal.aborted) notice("Could not open layout",(error as Error).message);
+      if (!signal.aborted) notice("Could not open blueprint",(error as Error).message);
     } finally { finish(signal); }
   };
   const openSaved = (card:Card) => guard(()=>void readLayout(card));
@@ -297,7 +297,7 @@ export function useStudio(active: boolean,controls:Controls) {
       const track=drawn ? null : await ImportedTrack.open(source);
       if (signal.aborted) return null;
       if (before && before.road!==track?.road) {
-        throw new Error("It was built again since this layout was opened. Open it from My tracks to start from the new road.");
+        throw new Error("The track has been rebuilt since this blueprint was opened. Open it from My tracks to start from the new road.");
       }
       toasts.remove(id);
       return {track,layout:drawn ?? track!.layout,song:!!song};

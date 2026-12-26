@@ -44,18 +44,18 @@ export function useFiles({plan,length,kept,remember,rename,each}:{plan:Layout; l
   const [question,setQuestion] = useState<Question|null>(null);
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const write = async (drawing:Layout,layout:string,quiet:boolean) => {
-    if (!quiet) toasts.post({id,tone:"info",title:"Saving layout",message:drawing.name,progress:{value:null,label:"Save layout"},dismissible:false});
+    if (!quiet) toasts.post({id,tone:"info",title:"Saving blueprint",message:drawing.name,progress:{value:null,label:"Save blueprint"},dismissible:false});
     try {
       const road = trace(drawing), card = cardOf(drawing,road,drawing.nodes===plan.nodes && drawing.levels===plan.levels ? length : road.length,kept.trackOf(drawing));
       const body = new Blob([JSON.stringify(card),"\n",projectFile(drawing)]);
       await ask("/"+layout,{method:"POST",headers:{"Content-Type":"application/x-map2lap-layout"},body});
       kept.saved(drawing,layout);
       remember(drawing);
-      if (!quiet) toasts.post({id,tone:"success",title:"Layout saved",message:drawing.name+" is saved in Map2Lap. Export & install puts it into Assetto Corsa.",
+      if (!quiet) toasts.post({id,tone:"success",title:"Blueprint saved",message:drawing.name+" is saved in Map2Lap. Export & install puts it into Assetto Corsa.",
         duration:BRIEF_TOAST_MS});
       return true;
     } catch (error) {
-      toasts.post({id,tone:"error",title:"Could not save layout",message:(error as Error).message,action:{label:"Download file",run:()=>{
+      toasts.post({id,tone:"error",title:"Could not save blueprint",message:(error as Error).message,action:{label:"Download blueprint",run:()=>{
         saveFile(layoutFile(drawing),fileName(drawing));
         toasts.remove(id);
       }}});

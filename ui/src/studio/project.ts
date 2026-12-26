@@ -90,7 +90,7 @@ function validShape(shape: Curve) {
 /** Check the whole editing recipe including cross references. Never swap in a partially readable project. Pure. */
 export function validate(value: unknown): Layout {
   const plan = value as Layout, ids = new Set<number>();
-  const invalid = new Error("Choose a valid Track Studio layout file.");
+  const invalid = new Error("Choose a valid Track Studio blueprint (.m2l.json).");
   if (!plan || plan.version !== 1 || typeof plan.name !== "string" || plan.name.length > 120 ||
       typeof plan.closed !== "boolean" || !valid(plan.width, ...WIDTH) || !Array.isArray(plan.nodes) ||
       plan.nodes.length > MAX_NODES || !Number.isSafeInteger(plan.nextId) || plan.nextId < 1 ||
@@ -158,7 +158,7 @@ export const encode = <T extends Layout>(plan: T) => JSON.stringify(plan.sculpt 
 
 /** The same byte budget for files on disk and inside AC archives (studioinstall.MAX_PROJECT). Pure. */
 export function checkProjectSize(bytes: number) {
-  if (bytes > MAX_FILE) throw new Error(`The Studio project exceeds ${MAX_FILE / 1024**2} MiB.`);
+  if (bytes > MAX_FILE) throw new Error(`The blueprint exceeds ${MAX_FILE / 1024**2} MiB.`);
 }
 
 /** Encode the plan once before an AC export spends time building scenery and textures. Pure. */

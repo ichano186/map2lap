@@ -12,7 +12,7 @@ import panel from "../StudioPanel.module.css";
 import styles from "./OpenDialog.module.css";
 
 const groups = [["studio","Studio"],["map2lap","Map2Lap"],["songs","Songs"]] as const;
-const nothing:Record<Group,string> = {studio:"Nothing here yet. Save your drawing and it shows up here.",map2lap:"No tracks from the map yet.",songs:"No song tracks yet."};
+const nothing:Record<Group,string> = {studio:"Your saved blueprints will appear here.",map2lap:"No tracks from the map yet.",songs:"No song tracks yet."};
 const SONGS = "Studio takes the road of a song and builds its world around it anew. The song track itself stays as it is, and so does its music.";
 const WIDE = 76, HIGH = 48, EDGE = 5;
 /** The outline of a layout, fitted into its small picture. Pure. */
@@ -33,7 +33,7 @@ function Row({card,open,remove}:{card:Listed; open:()=>void; remove?:()=>void}) 
       {drawn && card.inGame && <span className={styles.badge}>In Assetto Corsa</span>}
       <span className={styles.when}>{fmtDate(card.saved)}</span>
     </button>
-    {remove ? <button type="button" className={styles.delete} aria-label={"Delete "+card.name} title="Delete the saved drawing" onClick={remove}><Icon name="trash" size={16}/></button>
+    {remove ? <button type="button" className={styles.delete} aria-label={"Delete "+card.name} title="Delete the saved blueprint" onClick={remove}><Icon name="trash" size={16}/></button>
       : drawn && <span className={styles.none}/>}
   </li>;
 }
@@ -52,14 +52,14 @@ function Shelves({model,pick,close}:{model:Studio; pick:()=>void; close:()=>void
   const cards = shelf ? shelve(shelf).filter(card=>card.group===group) : [];
   const open = (run:()=>void) => { close(); run(); };
   const remove = async ({id,name,inGame}:Listed) => {
-    if (!confirm(`Delete the saved drawing “${name}”?\n\n${inGame ? "The track in Assetto Corsa stays. " : ""}This cannot be undone.`)) return;
+    if (!confirm(`Delete the saved blueprint “${name}”?\n\n${inGame ? "The track in Assetto Corsa stays. " : ""}This cannot be undone.`)) return;
     try {
       await deleteSaved(id!);
       model.forget(id!);
       setShelf(now=>now && {...now,saved:now.saved.filter(card=>card.id!==id)});
     } catch (error) {
       close();
-      toasts.post({id:"studio-save",tone:"error",title:"Could not delete layout",message:(error as Error).message});
+      toasts.post({id:"studio-save",tone:"error",title:"Could not delete blueprint",message:(error as Error).message});
     }
   };
   return createPortal(<dialog ref={dialog} className={styles.dialog} aria-labelledby={title} closedby="any"
@@ -77,7 +77,7 @@ function Shelves({model,pick,close}:{model:Studio; pick:()=>void; close:()=>void
           open={()=>open(()=>card.id ? model.openSaved(card) : model.openTrack(card.track!))}/>)}</ul>}
     </div>
     <div className={styles.footer}>
-      <span>A layout that somebody sent you?</span>
+      <span>Have a blueprint file (.m2l.json)?</span>
       <button type="button" onClick={()=>open(pick)}><Icon name="open"/>Open file…</button>
     </div>
   </dialog>,document.body);
@@ -86,7 +86,7 @@ function Shelves({model,pick,close}:{model:Studio; pick:()=>void; close:()=>void
 export function OpenDialog({model}:{model:Studio}) {
   const file = useRef<HTMLInputElement>(null), [open,setOpen] = useState(false);
   return <>
-    <button className={panel.icon} aria-label="Open layout" title="Open layout" aria-haspopup="dialog" onClick={()=>setOpen(true)}><Icon name="open"/></button>
+    <button className={panel.icon} aria-label="Open blueprint" title="Open blueprint" aria-haspopup="dialog" onClick={()=>setOpen(true)}><Icon name="open"/></button>
     <input type="file" ref={file} data-testid="studio-file" hidden accept=".json,application/json"
       onChange={event => {
         const chosen = event.currentTarget.files?.[0];

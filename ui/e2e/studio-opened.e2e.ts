@@ -7,7 +7,7 @@ async function openInstalled(page:Page) {
   await page.goto("/");
   await page.getByTestId("nav-my-tracks").click();
   await page.getByTestId("my-tracks-studio").click();
-  await expect(page.getByLabel("Layout name")).toHaveValue("Alpha Test");
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Alpha Test");
   await expect(page.getByTestId("studio-preview").locator("canvas")).toHaveAttribute("data-track-ready","true");
 }
 
@@ -106,7 +106,7 @@ test("Fit view and Reverse keep the full opened lap, boxes and gravel strip in p
   plan.pit={side:"right",place:anchor(.25),entry:{on:anchor(.15)},exit:{on:anchor(.35)}};
   plan.strokes=[{kind:"along",layer:"runoff",fill:"gravel",width:5,side:"left",from:anchor(.2),to:anchor(.4)}];
   await page.getByTestId("studio-file").setInputFiles({name:"loop.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
-  await expect(page.getByLabel("Layout name")).toHaveValue("Single band");
+  await expect(page.getByLabel("Blueprint name")).toHaveValue("Single band");
   await button(page,"Fit view").click();
   const canvas=(await page.getByTestId("studio-plan").boundingBox())!;
   const lap=(await page.getByTestId("studio-section").boundingBox())!;
