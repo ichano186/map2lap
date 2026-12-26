@@ -59,6 +59,19 @@ test("the ground picture reaches a diagonal road without a coloured hairline",as
 
 test("the original visible DDS reaches WebGL after the overview and again after Remove",async({page})=>{
   await page.addInitScript(()=>{
+    // A picture does not need terrain layers. Its worker must still send the
+    // finished lighting and view bounds, including after a surface replacement.
+    const seen=new WeakSet<Worker>();
+    Worker.prototype.postMessage=new Proxy(Worker.prototype.postMessage,{apply(send,worker,args){
+      if (!seen.has(worker)) {
+        seen.add(worker);
+        worker.addEventListener("message",({data}:MessageEvent)=>{
+          if (data?.photos && data.normal?.length===data.positions.length && data.photoBounds?.[0])
+            document.body.dataset.litTerrain="ready";
+        });
+      }
+      return Reflect.apply(send,worker,args);
+    }});
     const gl=WebGL2RenderingContext.prototype;
     for (const name of ["compressedTexImage2D","compressedTexSubImage2D"] as const) {
       Object.defineProperty(gl,name,{value:new Proxy(gl[name],{apply(target,ctx,args){
@@ -82,10 +95,12 @@ test("the original visible DDS reaches WebGL after the overview and again after 
   await page.getByRole("tab",{name:"Fast Design",exact:true}).click();
   const canvas=page.getByTestId("studio-preview").locator("canvas");
   await expect(page.locator("body")).toHaveAttribute("data-photos",/128.*1024/);
+  expect(await page.locator("body").getAttribute("data-lit-terrain")).toBe("ready");
   await button(page,"Choose design").click();
   await button(page,"Alpine").click();
   await expect(canvas).toHaveAttribute("data-design","alpine");
-  await page.evaluate(()=>{ delete document.body.dataset.photos; });
+  await page.evaluate(()=>{ delete document.body.dataset.photos; delete document.body.dataset.litTerrain; });
   await button(page,"Remove design").click();
   await expect(page.locator("body")).toHaveAttribute("data-photos",/128.*1024/);
+  expect(await page.locator("body").getAttribute("data-lit-terrain")).toBe("ready");
 });

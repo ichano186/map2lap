@@ -580,6 +580,9 @@ The Terrain switch brings the landscape back. The plan projects the same landsca
   onto a net of its own shape. Reopening unchanged land replays the net with its saved heights. After a visible edit the worker
   can sample just the net on the finished landscape.
   For other edits and for reduced motion the last picture stays visible until the replacement ground can draw.
+- `previewGround.ts` prepares the view bounds of the whole terrain and each photograph in the worker.
+  A surface without soil normals gets the same indexed lighting as Three.js, including the preview bed.
+  Those lighting values move directly into the view while the worker keeps its original surface for editing.
 - `studioUploads.ts` batches new materials, scans and model atlases for the visible camera. `studioBuffers.ts`
   uploads large vertex and index arrays in pieces, preserving the original triangle order, material groups and
   CPU arrays for picking. The road guide stays visible while new pavement arrives. The net waits for the whole

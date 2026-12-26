@@ -14,6 +14,7 @@ import {heightChange, placedDesign, previewCapacity, sceneryPreview, type Ground
 import {layerBatches,previewLayers,type SceneryPacket} from "./sceneryBatches";
 import {fittedKey,modelParts,type Kit,type ModelBank,type Paint,type Part} from "./model";
 import type {Relief} from "./sculpt/relief";
+import {previewGround} from "./previewGround";
 import {prepareBrush} from "./sculpt/painter";
 import {netHeights,type NetGrid} from "./landNet";
 import {pitSurface, shapeTerrain, terrainSites, type TerrainSites} from "./terrain";
@@ -59,7 +60,7 @@ export type TerrainMesh = Omit<Ground,"verges"> & {verges?:Shell[]};
 export interface Wild extends Pickable {turn:number; models:string[]; layers:(DesignLayer|undefined)[]; raise:Float32Array; fixed:Uint8Array}
 /** What a design placed, without what the author cleared. */
 export type Sown = ReturnType<typeof previewLayers> & {sources:{layer?:DesignLayer;lights:number[][]}[]; wild:Wild};
-export type TerrainResult = TerrainMesh & Sown & {
+export type TerrainResult = TerrainMesh & ReturnType<typeof previewGround> & Sown & {
   /** Omit an unchanged surface outline. Null removes it when returning to photos. */
   sideRoads?:{mask:PavingUpload;scan:GroundScan}|null;
   photos?:(Photo|null)[];
@@ -337,13 +338,19 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
   const sheets=new Set((photos ?? []).map(view=>view?.texture));
   // Only terrain photographs can also supply pavement. Keep the markings' own atlases full size.
   for (const {texture} of road?.pictures ?? []) if (texture && /^(survey_picture|street_blocks)_/.test(texture)) sheets.add(texture);
-  await Promise.all([...needed].map(async name=>{
+  const images=Promise.all([...needed].map(async name=>{
     const small=sheets.has(name) && await overview(kit.sheets[name]);
     if (small) levels[name]=small.source;
     const bitmap=small ? small.bytes : await previewSheet(kit.sheets[name],name===sky);
     scans[name]=bitmap;
     transfer.push(bitmap);
   }));
+  const tileEnds=asphalt ? Uint32Array.of(asphalt.end) : mesh.tileEnds;
+  // Let image reads overlap the last mesh passes. Soil normals belong to the cached
+  // surface. A lighting field created just for this draw can move to the page outright.
+  const viewData=previewGround(mesh,photos,tileEnds);
+  if (!mesh.normal) transfer.push(viewData.normal.buffer);
+  await images;
   await Promise.all([...frays].map(async ([name,{source,fringe}])=>{
     const {data,width,height}=await frayedSheet(kit.sheets[source!],fringe!);
     transfer.push(scans[name]=await createImageBitmap(new ImageData(data,width,height),{premultiplyAlpha:"none"}));
@@ -351,7 +358,6 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
   }));
   update.accept();
   for (const key of needed) sentSheets.add(key);
-  const tileEnds=asphalt ? Uint32Array.of(asphalt.end) : mesh.tileEnds;
   let sideRoads:TerrainResult["sideRoads"];
   if (sentPaving!==outline) {
     const atlas=outline && pavingAtlas(outline);
@@ -361,7 +367,7 @@ async function generate({ticket,net,surface,settings,memoryGb,design,sculpt,pavi
       transfer.push(mask.pixels.buffer);
     } else sideRoads=null;
   }
-  self.postMessage({...mesh,photos,tileEnds,sideRoads,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
+  self.postMessage({...mesh,...viewData,photos,tileEnds,sideRoads,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,levels,shells} satisfies TerrainResult,{transfer});
   sentPaving=outline;
   if (previous!==cached) await placeOwn();
 }

@@ -28,7 +28,7 @@ async function sample() {
   const next=()=>new Promise<void>(resolve=>{ ready=resolve; });
   const detail=studioDetail(()=>ready(),()=>{throw new Error("failed");});
   detail.load(paints.scans,{road:source,land:source});
-  detail.terrain(ground,shaders);
+  detail.terrain(ground,shaders,{0:[0,0,0,8,0,8]});
   detail.course(road,[street]);
   return {detail,next,street,ground,soil:shaders[1],map:paints.scans.get("land")!,original:paints.scans.get("road")!,raw};
 }
@@ -106,4 +106,21 @@ test("a brush can lift a previously hidden part of the ground into view",async()
   expect(soil.visible).toBe(true);
   await done;
   expect(map.width).toBe(1024);
+});
+
+test("the viewer can cull and promote a ground picture from worker bounds without reading its triangles",async()=>{
+  const {detail,next,soil,ground,map}=await sample();
+  ground.deleteAttribute("position");
+  detail.terrain(ground,[new THREE.ShaderMaterial(),soil],{0:[0,0,0,8,0,8]});
+  const camera=new THREE.PerspectiveCamera(60,1,.1,10000);
+  camera.position.set(4,8,4);
+  camera.lookAt(4,0,4);
+  const done=next();
+  detail.follow(camera,900);
+  await done;
+  expect(map.width).toBe(1024);
+  camera.position.x=5000;
+  detail.follow(camera,900);
+  expect(soil.visible).toBe(false);
+  expect(map.width).toBe(128);
 });

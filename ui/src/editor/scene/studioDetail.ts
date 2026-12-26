@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type {ViewBox} from "../../studio/previewGround";
 import {levelBytes,OVERVIEW,type PictureLevel} from "../../studio/pictureLevels";
 import {ddsTexture} from "./texture";
 
@@ -22,11 +23,15 @@ function replace(sheet:Sheet,image:Image) {
   }
 }
 
-/** Bounding box of one indexed material group. Use the actual UV span of a moved road
- * and the projection of a terrain photo to find the metres per image. Pure. */
-function extent(geometry:THREE.BufferGeometry,start:number,count:number,projection?:THREE.Vector4) {
+/** Read the worker's bounds without scanning the terrain a second time. Pure. */
+export function viewBox(box:ViewBox) {
+  return new THREE.Box3(new THREE.Vector3().fromArray(box),new THREE.Vector3().fromArray(box,3));
+}
+
+/** The road can move independently of the land. Read the actual UV span of each group. Pure. */
+function roadExtent(geometry:THREE.BufferGeometry,start:number,count:number) {
   const p=geometry.attributes.position.array,t=geometry.index!.array;
-  const uv=projection ? undefined : geometry.attributes.uv3?.array;
+  const uv=geometry.attributes.uv3?.array;
   let x=Infinity,y=Infinity,z=Infinity,X=-Infinity,Y=-Infinity,Z=-Infinity;
   let u=Infinity,v=Infinity,U=-Infinity,V=-Infinity;
   for (let k=start;k<start+count;k++) {
@@ -41,8 +46,7 @@ function extent(geometry:THREE.BufferGeometry,start:number,count:number,projecti
   }
   const box=new THREE.Box3(new THREE.Vector3(x,y,z),new THREE.Vector3(X,Y,Z));
   const span=Math.max(U-u,V-v);
-  const metres=projection ? 1/Math.min(Math.abs(projection.x),Math.abs(projection.y))
-    : span>0 ? Math.hypot(X-x,Y-y,Z-z)/span : Infinity;
+  const metres=span>0 ? Math.hypot(X-x,Y-y,Z-z)/span : Infinity;
   return {box,metres};
 }
 
@@ -60,7 +64,7 @@ export function studioDetail(changed:()=>void,failed:()=>void) {
       sheets.set(scan,{scan,name,source,base,pixels:0,wanted:OVERVIEW,maps:new Set([scan])});
     }
   }
-  function regions(geometry:THREE.BufferGeometry,materials:THREE.ShaderMaterial[]|THREE.MeshPhongMaterial[]) {
+  function regions(geometry:THREE.BufferGeometry,materials:THREE.ShaderMaterial[]|THREE.MeshPhongMaterial[],boxes?:Record<number,ViewBox>) {
     const list:Region[]=[];
     for (const {start,count,materialIndex} of geometry.groups) {
       const material=materials[materialIndex ?? 0];
@@ -70,7 +74,10 @@ export function studioDetail(changed:()=>void,failed:()=>void) {
       const sheet=map && sheets.get(map.userData.copy ?? map);
       if (!sheet || !map) continue;
       sheet.maps.add(map);
-      list.push({sheet,material,...extent(geometry,start,count,shader ? material.uniforms.photoUV.value : undefined)});
+      if (shader) {
+        const {x,y}=material.uniforms.photoUV.value;
+        list.push({sheet,material,box:viewBox(boxes![start]),metres:1/Math.min(Math.abs(x),Math.abs(y))});
+      } else list.push({sheet,material,...roadExtent(geometry,start,count)});
     }
     return list;
   }
@@ -80,12 +87,12 @@ export function studioDetail(changed:()=>void,failed:()=>void) {
     pavement=geometry;
     street=regions(geometry,materials);
   }
-  function terrain(geometry:THREE.BufferGeometry,materials:THREE.ShaderMaterial|THREE.ShaderMaterial[]) {
+  function terrain(geometry:THREE.BufferGeometry,materials:THREE.ShaderMaterial|THREE.ShaderMaterial[],boxes:Record<number,ViewBox>) {
     for (const region of street) region.material.visible=true;
     street=[];
     pavement=undefined;
     for (const sheet of sheets.values()) { sheet.maps.clear(); sheet.maps.add(sheet.scan); }
-    land=Array.isArray(materials) ? regions(geometry,materials) : [];
+    land=Array.isArray(materials) ? regions(geometry,materials,boxes) : [];
   }
   /** While brushing, newly raised or lowered faces may enter the frame. The next
    * terrain rebuild tightens these conservative bounds again. */

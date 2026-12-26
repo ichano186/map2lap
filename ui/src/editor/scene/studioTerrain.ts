@@ -10,7 +10,7 @@ import type {HeightMap} from "../../studio/measured/map";
 import type {Resources} from "../../studio/files/resources";
 import {groundLayers,photoMaterials,refinedGroups} from "./studioPhotos";
 import {studioPaving,PAVING_SHADER} from "./studioPaving";
-import {studioDetail} from "./studioDetail";
+import {studioDetail,viewBox} from "./studioDetail";
 import {uploadBrush} from "./studioSculpt";
 import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {partGeometry,roadFinish} from "./studioMaterials";
@@ -533,11 +533,10 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const layers=groundLayers(baseMaterial,data.weights,data.tint);
     if (layers) geometry.setAttribute("weights",layers);
     geometry.setIndex(new THREE.BufferAttribute(data.triangles,1));
-    if (data.normal) geometry.setAttribute("normal",new THREE.BufferAttribute(data.normal,3));
-    else geometry.computeVertexNormals();
-    geometry.computeBoundingBox();
-    geometry.boundingSphere=geometry.boundingBox!.getBoundingSphere(new THREE.Sphere());
-    const {min,max}=geometry.boundingBox!;
+    geometry.setAttribute("normal",new THREE.BufferAttribute(data.normal,3));
+    geometry.boundingBox=viewBox(data.box);
+    geometry.boundingSphere=geometry.boundingBox.getBoundingSphere(new THREE.Sphere());
+    const {min,max}=geometry.boundingBox;
     const uniforms=baseMaterial.uniforms;
     const {base}=data.skin ?? {},tiles=base ? [base] : data.skin?.layers ?? [];
     uniforms.tileCount.value=base ? 0 : tiles.length;
@@ -566,7 +565,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     sow(data);
     releasePhotos();
     top.material=photoMaterials(baseMaterial,scans,geometry,data.photos,data.tileEnds);
-    resolution.terrain(geometry,top.material);
+    resolution.terrain(geometry,top.material,data.photoBounds);
     top.geometry.dispose();
     top.geometry=geometry;
     // A stroke that is still under the mouse goes on over the new land.
