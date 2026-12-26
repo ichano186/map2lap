@@ -68,6 +68,16 @@ class TrackFilesTest(unittest.TestCase):
             studioconvert.take(root, "inside.ini", lambda: io.BytesIO(b"no"), copied)
         self.assertEqual(copied.read_bytes(), b"{}")
 
+    def test_only_model_notices_are_listed_once_without_paths(self):
+        root = Path(self.ac, "content/tracks/hill")
+        for key, text in (("a"*64, "© Models\n"), ("b"*64, "© Models\n"),
+                          ("c"*64, "Model two\r\n"), ("unrelated", "not a package")):
+            path = root / "data/map2lap_models/assets" / key / "LICENSE.txt"
+            path.parent.mkdir(parents=True)
+            path.write_bytes(text.encode("utf-8"))
+        (root / "LICENSE.txt").write_text("not a model")
+        self.assertEqual(trackfiles.listing(self.ac, "hill")["licenses"], ["© Models\n", "Model two\r\n"])
+
     def test_refuses_other_folders_and_a_rebuilt_track(self):
         with self.assertRaises(FileNotFoundError):
             trackfiles.opened(self.ac, "hill", "../secret.txt", "x")

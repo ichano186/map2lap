@@ -131,6 +131,35 @@ class StudioInstall(unittest.TestCase):
         with mock.patch.object(studioinstall, "MAX_PROJECT", len(text) - 1), self.assertRaisesRegex(ValueError, "blueprint"):
             studioinstall.install(self.ac, *self.archive(**{"data/studio.m2l.json": text}))
 
+    def test_geo_blueprint_keeps_its_anchor_and_only_its_own_model_notices(self):
+        notices = ["© Creator A\r\n", "© Creator B\n"]
+        project = dict(name="Coast", closed=False, width=9, version=1, nodes=[{}, {}],
+                       geo=[-34.6038995, -58.38160004], credits={"licenses": notices})
+        files = {"data/studio.m2l.json": json.dumps(project),
+                 "data/map2lap_route.txt": "anchor -34.60389950 -58.38160004\n0 0\n120 0\n",
+                 "ui/credits.txt": "\n\n".join(notices)}
+        result = studioinstall.install(self.ac, *self.archive(**files))
+        target = self.tracks / result["name"]
+        for path, text in files.items():
+            self.assertEqual((target / path).read_bytes(), text.encode("utf-8"))
+        for other in ({"ui/credits.txt": "different"}, {"ui/credits.txt": None},
+                      {"ui/credits.txt/file.ini": "other"}):
+            bad = {k: v for k, v in (files | other).items() if v is not None}
+            with self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(**bad))
+
+    def test_an_anchor_must_be_valid_and_match_the_blueprint(self):
+        def check(head, **metadata):
+            plan = dict(name="Coast", closed=False, width=9, version=1, nodes=[{}, {}], **metadata)
+            bad = {"data/studio.m2l.json": json.dumps(plan), "data/map2lap_route.txt": head + "\n0 0\n120 0\n"}
+            with self.assertRaises(ValueError):
+                studioinstall.install(self.ac, *self.archive(**bad))
+        check("anchor 42.9 9.36")
+        check("anchor 42.9 9.36", geo=[-42.9, 9.36])
+        check(" ", geo=[42.9, 9.36])
+        for geo in ([91, 4], [1, -181], [True, 1], ["42", 6], [1], None, [0, 0, 0]):
+            check(" ", geo=geo)
+
     def test_lanes_for_traffic_are_checked_and_announced(self):
         lane = dict(id=1, name="Lane 1 (1)", role=1, loop=False, points=[[0, 0, 0], [8, 0, 0], [16, 0, 0]])
         good = dict(lanes=[lane], intersections=[], areas=[], songDivider=0,

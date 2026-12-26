@@ -46,6 +46,7 @@ test("the first layout is visible before a complete independent Blueprint replac
   source.files.clear();
   const saved=decode(encode(plan));
   expect(saved.name).toBe("Hill");
+  expect(saved.geo).toEqual([46,15]);
   expect(saved.land).toBeUndefined();
   expect(saved.fastDesign).toBeUndefined();
   expect(early[0].nodes).toHaveLength(2);

@@ -59,6 +59,22 @@ export function simplify(stroke: Vec[], tolerance: number): Vec[] {
 const valid = (v: number, min: number, max: number) => Number.isFinite(v) && v >= min && v <= max;
 const vec = (p: Vec) => p && valid(p.x, -1e7, 1e7) && valid(p.y, -1e7, 1e7);
 
+/** Latitude and longitude of the origin in degrees, including the equator and antimeridian. Pure. */
+export const validGeo = (value: unknown): value is NonNullable<Layout["geo"]> =>
+  Array.isArray(value) && value.length === 2 && valid(value[0], -90, 90) && valid(value[1], -180, 180);
+
+/** The AC card takes plain text. Model notices stay in their own text file, including line breaks. Pure. */
+function validMetadata({geo,city,country,credits}: Layout) {
+  const plain = (s?:string) => s===undefined || typeof s==="string" && !/[<>\r\n]/.test(s) && !s.includes("\0");
+  if (geo!==undefined && !validGeo(geo) || !plain(city) || !plain(country)) return false;
+  if (credits===undefined) return true;
+  if (!credits || typeof credits!=="object" || Array.isArray(credits) || !plain(credits.map) ||
+      Object.keys(credits).some(key=>key!=="map" && key!=="licenses")) return false;
+  const {licenses}=credits;
+  return licenses===undefined || Array.isArray(licenses) && licenses.length>0 &&
+    licenses.every(text=>typeof text==="string" && text.length>0 && !text.includes("\0"));
+}
+
 function validLand(land:TerrainOptions,limits:Record<Exclude<keyof TerrainOptions,"form">,readonly [number,number]>) {
   return Number.isInteger(land.seed) && valid(land.seed,...limits.seed) && valid(land.width,...limits.width)
     && valid(land.relief,...limits.relief) && valid(land.scale,...limits.scale) && valid(land.blend,...limits.blend);
@@ -96,6 +112,7 @@ export function validate(value: unknown): Layout {
       typeof plan.closed !== "boolean" || !valid(plan.width, ...WIDTH) || !Array.isArray(plan.nodes) ||
       plan.nodes.length > MAX_NODES || !Number.isSafeInteger(plan.nextId) || plan.nextId < 1 ||
       !Array.isArray(plan.levels) || plan.levels.length > MAX_LEVELS) throw invalid;
+  if (!validMetadata(plan)) throw invalid;
   if (plan.maxGrade !== undefined && !valid(plan.maxGrade, ...GRADE)) throw invalid;
   const land = plan.terrain;
   if (land !== undefined && (!land || !["flat","hills","ridges"].includes(land.form) ||

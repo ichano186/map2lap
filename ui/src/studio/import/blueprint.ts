@@ -13,6 +13,7 @@ import {readKn5,STRIDE,type Kn5} from "./kn5Read";
 import {routeOf,withRunUp} from "./line";
 import {measuredRoad,previewRoad} from "./measuredRoad";
 import {roadPictures} from "./roadPictures";
+import {trackMetadata} from "./metadata";
 import {mappedRoads,projectRoute,roadSegments} from "./roads";
 import type {SceneMesh} from "./sceneModels";
 import {collectScenery} from "./sceneObjects";
@@ -50,7 +51,7 @@ export async function toBlueprint(source:TrackSource,{name=source.name,signal,pr
   signal?.throwIfAborted();
   preview?.(previewRoad({name,route}));
   signal?.throwIfAborted();
-  const [kn,roads]=await Promise.all([readKn5(main),mappedRoads(source.files)]);
+  const [kn,roads,metadata]=await Promise.all([readKn5(main),mappedRoads(source.files),trackMetadata(source,route)]);
   const {points,materials}=kn, meshes=takeMeshes(kn);
   const path=routeOf(route),places=points.filter(p=>/^M2_GRID_\d+$/.test(p.name))
     .sort((a,b)=>Number(a.name.slice(8))-Number(b.name.slice(8))).map(p=>({x:p.matrix[12],y:p.matrix[14]}));
@@ -71,5 +72,5 @@ export async function toBlueprint(source:TrackSource,{name=source.name,signal,pr
   if (photos) resources.ground=await store(photos,signal);
   if (skin) resources.road=await store(skin,signal);
   // The gates and buildings already stand at their measured places.
-  return validate({...road,heightMap,resources:Object.keys(resources).length ? resources : undefined,looks:{gate:"none",pit:"none"}});
+  return validate({...road,...metadata,heightMap,resources:Object.keys(resources).length ? resources : undefined,looks:{gate:"none",pit:"none"}});
 }

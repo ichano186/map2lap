@@ -68,6 +68,10 @@ export interface OpenedLand {track: string; road: string}
 export interface Layout extends TrackShape {
   version: 1;
   name: string;
+  geo?: [latitude: number, longitude: number]; // the local origin in degrees
+  city?: string;
+  country?: string;
+  credits?: {map?: string; licenses?: string[]};
   nextId: number;
   maxGrade?: number; // percent, while the grade is locked
   grid?: Grid; // starting places, chosen by the length of the road without it

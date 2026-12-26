@@ -180,13 +180,16 @@ export async function assetto(scene:Scene,textures:Textures,kit:AcFiles,name:str
   add("data/map2lap.json",JSON.stringify({studio:true,title,version:kit.version,track_version:kit.trackVersion,
     built:Date.now()/1000,kind:closed ? "circuit" : "route",length_m:length,width:plan.width,...lanes && {lanes:lanesOf(plan)},
     points:[],line:null,area:null,area_m:null,tiles:1}));
-  add("ui/ui_track.json",JSON.stringify({name:title,description:"Created in Map2Lap Track Studio. Requires Custom Shaders Patch.",
+  const {city="",country="",geo,credits}=plan;
+  if (credits?.licenses) add("ui/credits.txt",[...new Set(credits.licenses)].join("\n\n"));
+  const description="Created in Map2Lap Track Studio. Requires Custom Shaders Patch."+(credits?.map ? " "+credits.map : "");
+  add("ui/ui_track.json",JSON.stringify({name:title,description,
     author:"Map2Lap",version:kit.version,run:closed ? "free" : "point-to-point",tags:["map2lap",closed ? "circuit" : "point to point"],
-    length:String(length),width:String(plan.width),pitboxes:String(slots),city:"",country:"",geotags:[]}));
+    length:String(length),width:String(plan.width),pitboxes:String(slots),city,country,geotags:geo?.map(v=>v.toFixed(5)) ?? []}));
   const spot=(station:number)=>{ const [x,,y]=frame(scene.deck,station).surface(0); return {x,y}; };
   const map=await acMap(grid.rows,spot(grid.start),closed ? undefined : spot(grid.finish));
   add("data/map.ini",map.ini);
-  add("data/map2lap_route.txt",routeText(grid.rows));
+  add("data/map2lap_route.txt",routeText(grid.rows,geo && "anchor "+geo.map(v=>v.toFixed(8)).join(" ")));
   add("map.png",map.map);
   add("ui/preview.png",map.preview);
   add("ui/outline.png",map.outline);

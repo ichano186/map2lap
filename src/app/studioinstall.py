@@ -23,6 +23,7 @@ from track import kn5
 MAX_UPLOAD = 2**32-1
 # Match MAX_FILE in ui/src/studio/project.ts. Sculpt tiles and long paint strokes can exceed 200 MB together.
 MAX_PROJECT = 256 * 1024**2
+MAX_METADATA = 8 * 1024**2
 WORK = re.compile(r"\.studio-map2lap-([0-9]+)-[a-z0-9_]{8}")
 # The most grid places of a drawn track: SLOTS in ui/src/studio/startPit.ts.
 SLOTS = 32
@@ -71,7 +72,8 @@ def _project(archive):
             if not isinstance(project, dict):
                 raise ValueError("Invalid Studio blueprint.")
             # Keep only what installation reads. The full recipe is streamed unchanged into the track.
-            return {k: project[k] for k in ("name", "version", "nodes", "closed", "width", "source", "fastDesign") if k in project}
+            keys = ("name", "version", "nodes", "closed", "width", "source", "fastDesign", "geo", "credits")
+            return {k: project[k] for k in keys if k in project}
     return {}
 
 
@@ -79,6 +81,19 @@ def _bundle(archive, project):
     """Select the immutable assets from the saved world, independently of archive member order."""
     fixed = {name: data.encode("utf-8") for name, data in static_files().items()}
     visuals = {LIGHTS} if any(p.endswith("/"+LIGHTS) for p in archive.namelist()) else set()
+    credits = project.get("credits", {})
+    if not isinstance(credits, dict):
+        raise ValueError("Invalid Studio credits.")
+    if "licenses" in credits:
+        # A single text file carries all model notices. The Blueprint cannot name any files.
+        notices = credits["licenses"]
+        if not isinstance(notices, list) or not notices or any(not isinstance(s, str) or not s or "\0" in s for s in notices):
+            raise ValueError("Invalid Studio model notices.")
+        data = "\n\n".join(dict.fromkeys(notices)).encode("utf-8")
+        if len(data) > MAX_METADATA:
+            raise ValueError("Studio model notices are too large.")
+        fixed["ui/credits.txt"] = data
+        visuals.add("ui/credits.txt")
     placed, planted = (any(p.endswith("/"+path) for p in archive.namelist()) for path in (INDEX, studiotrees.LIST))
     if planted:
         fixed[CONFIG] = (fixed[CONFIG] if placed else b"") + studiotrees.CONFIG.encode("ascii")
@@ -291,7 +306,7 @@ def _check_meshes(path, scenery=False, known=None):
     return data
 
 
-def _json(path, maximum=8*1024**2):
+def _json(path, maximum=MAX_METADATA):
     if path.stat().st_size > maximum:
         raise ValueError("Studio metadata is too large.")
     return json.loads(path.read_bytes())
@@ -391,8 +406,23 @@ def _check_scenery(folder):
             raise ValueError("Invalid Studio window mask.") from exc
 
 
-def _check_map(stage, anchored=False):
-    """Only numeric map parameters and a two-column centreline belong to Studio. anchored: a real road keeps its place on earth."""
+def _check_anchor(header, layout, original):
+    """The geographic anchor in a Blueprint must agree with the first line of the route. Pure."""
+    if "geo" not in layout:
+        if header and not (original and ANCHOR.fullmatch(header)):
+            raise ValueError("Invalid Studio route header.")
+        return
+    geo = layout["geo"]
+    if not (isinstance(geo, list) and len(geo) == 2 and _numbers(geo) and abs(geo[0]) <= 90 and abs(geo[1]) <= 180
+            and ANCHOR.fullmatch(header)):
+        raise ValueError("Invalid Studio geographic anchor.")
+    # The route stores eight decimal places, while the Blueprint can keep the full input precision.
+    if any(abs(float(written) - value) > 0.5e-8 + math.ulp(value) for written, value in zip(header.split()[1:], geo)):
+        raise ValueError("The route does not match the Studio geographic anchor.")
+
+
+def _check_map(stage, layout, original):
+    """Check numeric map settings, the optional location in layout and the two-column centreline in stage."""
     keys = ("WIDTH", "HEIGHT", "MARGIN", "SCALE_FACTOR", "X_OFFSET", "Z_OFFSET", "DRAWING_SIZE", "MAX_SIZE")
     path = stage / "data/map.ini"
     if path.stat().st_size > 1024:
@@ -406,8 +436,7 @@ def _check_map(stage, anchored=False):
             raise ValueError("Invalid Studio map scale.")
     with (stage / "data/map2lap_route.txt").open(encoding="utf-8") as route:
         header = route.readline(64).strip()
-        if header and not (anchored and ANCHOR.fullmatch(header)):
-            raise ValueError("Invalid Studio route header.")
+        _check_anchor(header, layout, original)
         count = 0
         for line in route:
             x, z = line.split()
@@ -512,7 +541,7 @@ def _finish(ac, stage, layout, source, original=None, replace=None):
     meta = _json(stage / "data/map2lap.json")
     lanes = _check_traffic(stage / TRAFFIC) if not original and (stage / TRAFFIC).exists() else None
     ui = _json(stage / "ui/ui_track.json")
-    _check_map(stage, anchored=bool(original))
+    _check_map(stage, layout, original)
     length = meta["length_m"]
     # The road of an opened track or a song is a band, which has a shape of its own, so one point is enough for a lap with one.
     band = isinstance(layout["nodes"], list) and any((n.get("curve") or {}).get("kind") == "band" for n in layout["nodes"])
