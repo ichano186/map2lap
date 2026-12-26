@@ -39,7 +39,7 @@ export function cutter(positions: Float32Array, triangles: ArrayLike<number>, la
   const whole: Box = [Infinity, Infinity, -Infinity, -Infinity].map((v, i) => { for (let k = i%2 ? 2 : 0; k < p.length; k += 3) v = i < 2 ? Math.min(v, p[k]) : Math.max(v, p[k]); return v; }) as unknown as Box;
   /** Halve all edges longer than `most` metres on the triangles that touch a box. Returns both ends of the edge that each new vertex halves. */
   const cut = ([x0, z0, x1, z1]: Box, most: number) => {
-    const parents: number[] = [];
+    const parents: number[] = [], sources: number[] = [];
     extra = []; places = []; first = p.length/3;
     const put = (k: number, c: number, v: number) => { if (3*k+c < t.length) t[3*k+c] = v; else extra[3*k+c-t.length] = v; };
     const touches = (k: number) => { const [a, b, c, d] = box(k); return c >= x0 && a <= x1 && d >= z0 && b <= z1; };
@@ -71,7 +71,7 @@ export function cutter(positions: Float32Array, triangles: ArrayLike<number>, la
         }
         parts.forEach((part, i) => {
           const id = i ? (t.length+extra.length)/3 : k;
-          if (i) { extra.push(...part); cells.add(id); } else part.forEach((a, c) => put(k, c, a));
+          if (i) { extra.push(...part); sources.push(k); cells.add(id); } else part.forEach((a, c) => put(k, c, a));
           next.push(id);
         });
       }
@@ -84,7 +84,7 @@ export function cutter(positions: Float32Array, triangles: ArrayLike<number>, la
     t = longer(t, old+extra.length);
     t.set(extra, old);
     first = p.length/3;
-    return {positions: p, triangles: t, parents};
+    return {positions: p, triangles: t, parents, sources};
   };
   /** How far along a ray the land lies, in lengths of its direction. Null where the ray misses it. It walks from square to square, so land that was cut
    * finer costs nothing beforehand. */

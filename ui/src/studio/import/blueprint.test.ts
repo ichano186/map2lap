@@ -62,6 +62,7 @@ test("the first layout is visible before a complete independent Blueprint replac
   expect(scenePlacement(scene,0)).toMatchObject({x:50,z:20,h:35.1875});
   const kit:Kit={models:{},sheets:{}};
   const ground=saved.resources?.ground;
+  expect(saved.resources?.road).toBeDefined();
   expect(ground).toBeDefined();
   await attachPictures(kit,ground,async key=>blobs.get(key)!);
   const image=pictureSet(kit,ground)!.tiles[0]!;

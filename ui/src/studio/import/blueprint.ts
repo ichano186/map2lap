@@ -12,6 +12,7 @@ import {extendGround} from "./horizon";
 import {readKn5,STRIDE,type Kn5} from "./kn5Read";
 import {routeOf,withRunUp} from "./line";
 import {measuredRoad,previewRoad} from "./measuredRoad";
+import {roadPictures} from "./roadPictures";
 import {mappedRoads,projectRoute,roadSegments} from "./roads";
 import type {SceneMesh} from "./sceneModels";
 import {collectScenery} from "./sceneObjects";
@@ -53,7 +54,8 @@ export async function toBlueprint(source:TrackSource,{name=source.name,signal,pr
   const {points,materials}=kn, meshes=takeMeshes(kn);
   const path=routeOf(route),places=points.filter(p=>/^M2_GRID_\d+$/.test(p.name))
     .sort((a,b)=>Number(a.name.slice(8))-Number(b.name.slice(8))).map(p=>({x:p.matrix[12],y:p.matrix[14]}));
-  const road=measuredRoad({name,route,meshes,points,materials,roads});
+  const pictures=roadPictures(source,kn,signal);
+  const road=measuredRoad({name,route,meshes,points,materials,roads,pictures});
   const line=road.closed ? path : withRunUp(path,places);
   const mask=roadFootprint(roadSegments(roads,line),deckEdges(meshes,projectRoute(line)));
   signal?.throwIfAborted();
@@ -62,11 +64,12 @@ export async function toBlueprint(source:TrackSource,{name=source.name,signal,pr
   extendGround(kn,meshes);
   const pages:number[]=[],heightMap=survey(meshes,materials,mask,pages);
   const routePath=trace(road),surface=courseSurface(road,routePath,profile(road,routePath));
-  const [scene,photos]=await Promise.all([scenery,collectPictures(source,kn,meshes,pages,mask,surface,signal)]);
+  const [scene,photos,skin]=await Promise.all([scenery,collectPictures(source,kn,meshes,pages,mask,surface,signal),pictures.finish()]);
   signal?.throwIfAborted();
   const resources:Resources={};
   if (scene.keys.length) resources.scenery=await store(packScene(scene),signal);
   if (photos) resources.ground=await store(photos,signal);
+  if (skin) resources.road=await store(skin,signal);
   // The gates and buildings already stand at their measured places.
   return validate({...road,heightMap,resources:Object.keys(resources).length ? resources : undefined,looks:{gate:"none",pit:"none"}});
 }

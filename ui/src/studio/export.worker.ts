@@ -5,6 +5,7 @@ import {board} from "./designSigns";
 import {dressScene, trackScene, type Dressing, type Kit, type Textures} from "./export/scene";
 import {attachScene} from "./objects/initial";
 import {attachPictures} from "./ground/pictures";
+import {attachRoad} from "./measured/roadPictures";
 import {compressed, leavesOf} from "./export/dds";
 import {finishes, textures} from "./export/textures";
 import {planted} from "./export/trees";
@@ -66,6 +67,7 @@ async function build({plan,format,memoryGb,painted,helper,cores=1}:ExportJob) {
   const project=format==="ac" ? projectFile(plan) : null;
   const kit={...await library(),paints:painted};
   await Promise.all([attachScene(kit,plan.resources?.scenery),attachPictures(kit,plan.resources?.ground)]);
+  await attachRoad(kit,plan.resources?.road,plan.fastDesign,plan.paving);
   const progress=(label:string,value:number)=>self.postMessage({label,value} satisfies ExportMessage);
   progress("Building road and landscape",.08);
   const team:Team={start:()=>startWorker("/src/studio/helper.worker.js",helper),cores};

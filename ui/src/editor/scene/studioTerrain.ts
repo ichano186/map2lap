@@ -8,6 +8,7 @@ import {EDGE_LAYERS,type FastDesign} from "../../studio/fastDesign";
 import type {TerrainOptions} from "../../studio/landscape";
 import type {HeightMap} from "../../studio/measured/map";
 import type {Resources} from "../../studio/files/resources";
+import {photoMaterials,refinedGroups} from "./studioPhotos";
 import {grains,ROCK_SHADER,SIDE} from "../../studio/rockEdge";
 import {partGeometry,roadFinish} from "./studioMaterials";
 import {linesOf,lineStrips,type RoadLook} from "../../studio/roadLook";
@@ -65,7 +66,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
       tileCount:{value:0},metres:{value:new THREE.Vector4(1,1,1,1)},wallMetres:{value:0},wallDye:{value:new THREE.Vector3()},wallMean:{value:0},baseDye:{value:new THREE.Vector3()},baseMean:{value:0},
       soilR:{value:detail},soilG:{value:detail},soilB:{value:detail},soilA:{value:detail},wall:{value:detail},
       normalR:{value:detail},normalG:{value:detail},normalB:{value:detail},normalA:{value:detail},normalWall:{value:detail},
-      shade:{value:shade},bounds:{value:new THREE.Vector4()}},
+      shade:{value:shade},bounds:{value:new THREE.Vector4()},photoUV:{value:new THREE.Vector4()}},
     vertexShader:`
       attribute float verge;
       attribute vec4 weights;
@@ -90,6 +91,7 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
       uniform sampler2D soilR,soilG,soilB,soilA,wall;
       uniform sampler2D normalR,normalG,normalB,normalA,normalWall;
       uniform int tileCount;
+      uniform vec4 photoUV;
       uniform vec4 metres;
       uniform float wallMetres,wallMean,baseMean;
       uniform vec3 wallDye,baseDye;
@@ -140,7 +142,9 @@ function groundMaterial(detail:THREE.DataTexture,shade:THREE.DataTexture,paint:R
         }
         // The underside is bare earth.
         if (d<0.) colour=palette[3]*(.8+.24*flecks);
-        if (tileCount>0 && d>=0.) {
+        if (tileCount<0 && d>=0.) {
+          colour=sRGBTransferOETF(texture2D(soilR,p.xz*photoUV.xy+photoUV.zw)).rgb;
+        } else if (tileCount>0 && d>=0.) {
           vec3 soil=sRGBTransferOETF(texture2D(soilR,p.xz/metres.r)).rgb;
           if (tileCount==4) {
             soil=soil*layers.r+sRGBTransferOETF(texture2D(soilG,p.xz/metres.g)).rgb*layers.g
@@ -268,7 +272,11 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   let streets:Paving[]|undefined,strips:Shell[]=[];
   const {scans}=scenery.paints;
   const paint=studioGroundPaint(changed);
-  const top=new THREE.Mesh(new THREE.BufferGeometry(),groundMaterial(detail,new THREE.DataTexture(),paint.uniforms));
+  const baseMaterial=groundMaterial(detail,new THREE.DataTexture(),paint.uniforms);
+  const top=new THREE.Mesh<THREE.BufferGeometry,THREE.ShaderMaterial|THREE.ShaderMaterial[]>(new THREE.BufferGeometry(),baseMaterial);
+  function releasePhotos() {
+    if (Array.isArray(top.material)) for (const material of top.material) if (material!==baseMaterial) material.dispose();
+  }
   const soil=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
   const lane=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshPhongMaterial({side:THREE.DoubleSide}));
   const shells=studioShells(scenery.paints);
@@ -300,7 +308,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   function showLayers() {
     const hidden=last?.design?.hidden;
     const {count,trees}=visibleLayers(ownShade?.length===shadowPixels.length ? [...layers,{trees:0,count:0,shade:ownShade}] : layers,shadowPixels,hidden);
-    top.material.uniforms.shade.value.needsUpdate=true;
+    baseMaterial.uniforms.shade.value.needsUpdate=true;
     scenery.hide(hidden);
     if (now) wild.show({...now,hidden:Uint8Array.from(now.layers,l=>Number(!!l && !!hidden?.includes(l)))});
     verges.hide(hidden);
@@ -387,7 +395,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   const wild=studioPicker();
   group.add(wild.lines);
   function sow({packet,layers:masks,shadows,sources:lit,wild:next}:Sown) {
-    const {pixels,width,height}=shadows, {shade}=top.material.uniforms;
+    const {pixels,width,height}=shadows, {shade}=baseMaterial.uniforms;
     shade.value.dispose();
     const map=new THREE.DataTexture(pixels,width,height,THREE.RedFormat);
     map.magFilter=map.minFilter=THREE.LinearFilter;
@@ -481,7 +489,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     else geometry.computeVertexNormals();
     geometry.computeBoundingBox();
     const {min,max}=geometry.boundingBox!;
-    const uniforms=top.material.uniforms;
+    const uniforms=baseMaterial.uniforms;
     const {base}=data.skin ?? {},tiles=base ? [base] : data.skin?.layers ?? [];
     uniforms.tileCount.value=base ? 0 : tiles.length;
     const normalMaps=[uniforms.normalR,uniforms.normalG,uniforms.normalB,uniforms.normalA];
@@ -507,6 +515,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     uniforms.pattern.value=pattern ? {lava:1,ocean:2,city:3,desert:4}[pattern] : 0;
     if (!last?.opened) uniforms.bounds.value.set(min.x,min.z,max.x-min.x,max.z-min.z);
     sow(data);
+    releasePhotos();
+    top.material=photoMaterials(baseMaterial,scans,geometry,data.photos,data.tileEnds);
     top.geometry.dispose();
     top.geometry=geometry;
     // A stroke that is still under the mouse goes on over the new land.
@@ -547,6 +557,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     const old=top.geometry,geometry=new THREE.BufferGeometry(),{positions,triangles,parents}=finer,total=positions.length/3,start=total-parents.length/2;
     geometry.setAttribute("position",new THREE.BufferAttribute(positions,3));
     geometry.setIndex(new THREE.BufferAttribute(triangles,1));
+    refinedGroups(old,geometry,finer.sources);
     for (const [name,{array,itemSize:n,normalized}] of Object.entries(old.attributes as Record<string,THREE.BufferAttribute>)) if (name!=="position") {
       const next=new (array.constructor as new(length:number)=>typeof array)(total*n);
       next.set(array);
@@ -604,7 +615,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     /** One frame of the land coming into sight. False once it is all there. */
     reveal(now:number) {
       if (!reveal) return false;
-      const {front,back,edge,ink}=top.material.uniforms, on=reveal.step(now), {shown,bare}=reveal;
+      const {front,back,edge,ink}=baseMaterial.uniforms, on=reveal.step(now), {shown,bare}=reveal;
       front.value=on ? shown.to : Infinity;
       back.value=on ? shown.from : 0;
       edge.value=reveal.edge;
@@ -652,7 +663,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     },
     rename:scenery.paints.rename,
     night(value:boolean) {
-      top.material.uniforms.night.value=value;
+      baseMaterial.uniforms.night.value=value;
       paint.uniforms.paintDay.value=!value;
       scenery.night(value);
       own.night(value);
@@ -694,7 +705,7 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     },
     /** The map with all that was laid. */
     shaped:()=>sculpted ? hand?.relief() ?? drawn : null,
-    plan(value:boolean) { top.material.uniforms.plan.value=value; shells.group.visible=marks.visible=!value; },
+    plan(value:boolean) { baseMaterial.uniforms.plan.value=value; shells.group.visible=marks.visible=!value; },
     update(surface:RoadGuide,settings:TerrainOptions,memoryGb:number,design?:FastDesign,opened?:Surroundings,sculpt?:Relief,paving?:RoadLook,lanes?:MostLanes,heightMap?:HeightMap,resources?:Resources) {
       const next={surface,opened,settings,memoryGb,design,sculpt,paving,lanes,heightMap,resources};
       const prior=waiting ?? last, before=prior?.settings;
@@ -734,12 +745,13 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       paint.dispose();
       group.removeFromParent();
       detail.dispose();
-      top.material.uniforms.shade.value.dispose();
+      baseMaterial.uniforms.shade.value.dispose();
       shells.clear();
       verges.clear();
       scenery.dispose();
       top.geometry.dispose();
-      top.material.dispose();
+      releasePhotos();
+      baseMaterial.dispose();
       lane.geometry.dispose();
       lane.material.dispose();
       for (const material of finishes) { roadFinish(material,new Map()); material.dispose(); }

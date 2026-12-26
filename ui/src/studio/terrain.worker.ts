@@ -24,6 +24,8 @@ import type {OwnObjects} from "../editor/scene/studioObjects";
 import {admit,guestKey,type Guest} from "./objects/glbModel";
 import {clearOf,isBuilding,LANDSCAPE,modelKey,sitesOf,type Gone,type Site} from "./objects/generated";
 import {attachScene,initialScenery} from "./objects/initial";
+import {attachPictures,coverPhotos,type Photo} from "./ground/pictures";
+import {attachRoad} from "./measured/roadPictures";
 import type {Resources} from "./files/resources";
 import type {Pickable,Shape} from "../editor/scene/studioPicker";
 import type {Objects} from "./objects/objects";
@@ -51,6 +53,7 @@ export interface Wild extends Pickable {turn:number; models:string[]; layers:(De
 /** What a design placed, without what the author cleared. */
 export type Sown = ReturnType<typeof previewLayers> & {sources:{layer?:DesignLayer;lights:number[][]}[]; wild:Wild};
 export type TerrainResult = TerrainMesh & Sown & {
+  photos?:(Photo|null)[];
   models:ModelBank; shapes:Record<string,Shape>; reset:boolean; skin?:TerrainSkin; road?:RoadTile; sky?:string; scans:Scans;
   shells?:Shell[]; lane?:ReturnType<typeof pitSurface>; streets?:TerrainSites["streets"]};
 
@@ -59,7 +62,7 @@ let base:HeightMap | undefined;
 let land:Surroundings | undefined;
 let cached:{key:string;mesh:Ground;preview:ReturnType<typeof sceneryPreview>}|undefined;
 const sentModels=new Set<string>(),sentSheets=new Set<string>();
-let world:FastDesign["world"]|undefined;
+let set:string|undefined;
 let fixedLights:number[][]=[];
 let own:Pick<ObjectJob,"objects"|"gone"|"turn">|undefined, floor:Floor|undefined, placer:{mesh:Ground;place:ReturnType<typeof objectPlacer>}|undefined;
 /** The author's objects as the view shows them, for the brush, which stands its plants on the same land. brushed: that of an opened track around the brush. */
@@ -163,11 +166,12 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   const kit=await library();
   const {models:bank,ground,shells:sections}=kit;
   // A new design can release all textures and GPU buffers of the previous one.
-  const reset=world!==design?.world;
+  const identity=JSON.stringify([design?.world,resources?.ground,resources?.scenery,resources?.road]);
+  const reset=set!==identity;
   if (reset) {
     sentModels.clear();
     sentSheets.clear();
-    world=design?.world;
+    set=identity;
   }
   if (opened || !on) land=opened;
   if (heightMap!==undefined) base=heightMap ?? undefined;
@@ -175,9 +179,12 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   const {course,facilities,streets}=sites!;
   const shells=surface ? fitted(facilities,sections) : undefined;
   const lane=pitSurface(sites!);
+  if (!design) await attachPictures(kit,resources?.ground);
+  await attachRoad(kit,resources?.road,design,paving);
+  const pictures=coverPhotos(kit,resources?.ground,settings,!!design);
   // An opened track brings its own road, on which only a design can lay another.
   const road=land ? design && kit.roads?.[design.world] : roadTile(kit,design,paving,lanes);
-  const skin=design || !land ? landSkin(ground,design,settings) : undefined;
+  const skin=pictures ? undefined : design || !land ? landSkin(ground,design,settings) : undefined;
   // Shuffling the objects, density or roadside must not recarve a mountain pass, and neither must a colour.
   const key=JSON.stringify([{...settings,cover:undefined,cliff:undefined},!!skin?.cliff,skin?.layers.length]);
   const previous=cached;
@@ -193,6 +200,7 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   }
   const verges=previous!==cached && !land ? mesh.verges.map(v=>mesh.bay?.open && v.name==="morocco_bay_open"
     ? coastalWater(mesh.bay,mesh) : v) : undefined;
+  if (pictures?.details.length && verges) verges.push({name:"Pavement detail",parts:pictures.details,collision:false,paintable:true});
   // Geometry-dependent switches have already been applied by terrainSites. Keep all other
   // layers ready for local visibility changes, including those hidden in a reopened layout.
   const placed=placedDesign(sites!,design);
@@ -217,6 +225,8 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   }
   request(road?.texture);
   request(road?.normal);
+  for (const paint of road?.pictures ?? []) { request(paint.texture); request(paint.normalMap); }
+  for (const photo of pictures?.tiles ?? []) request(photo?.texture);
   if (streets) for (const tile of road?.variants ?? []) { request(tile.texture); request(tile.normal); }
   // Finished land keeps its own pictures.
   if (!land) {
@@ -271,7 +281,7 @@ async function generate({on,net,opened,surface,settings,memoryGb,design,sculpt,p
   const shaped={...mesh}, none=new Uint32Array();
   delete shaped.opened;
   const drawn:typeof shaped=land ? {...shaped,positions:new Float32Array(),distances:new Float32Array(),triangles:none,verges:[]} : shaped;
-  self.postMessage({...drawn,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,shells} satisfies TerrainResult,{transfer});
+  self.postMessage({...drawn,photos:pictures?.tiles,streets,verges,...sown,models,shapes,reset,skin,road,sky,lane,scans,shells} satisfies TerrainResult,{transfer});
   if (previous!==cached) await placeOwn();
 }
 

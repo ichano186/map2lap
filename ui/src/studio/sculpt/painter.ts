@@ -152,6 +152,7 @@ export function painter(land: Sculpted, mesh: Float32Array, triangles: ArrayLike
    * ends of the edge that each new vertex halves. */
   function refine({size, path}: Pick<SculptStroke, "size" | "path">) {
     const most = Math.max(FINE[0], Math.min(FINE[1], size/6)), r = size/2+most, ahead = Math.max(12, Math.min(40, size/2)), parents: number[] = [], start = banks.length;
+    const sources: number[] = [];
     let made: ReturnType<ReturnType<typeof cutter>["cut"]> = null;
     for (let k = 0; k < path.length; k++) {
       const [x, z] = path[k], [ax, az] = path[k-1] ?? path[k], n = Math.ceil(Math.hypot(x-ax, z-az)/ahead)+1;
@@ -161,7 +162,11 @@ export function painter(land: Sculpted, mesh: Float32Array, triangles: ArrayLike
         const box: Box = [u-r-ahead, v-r-ahead, u+r+ahead, v+r+ahead];
         done.push({box, most});
         const more = shown().cut(box, most);
-        if (more) { made = more; p = more.positions; for (const a of more.parents) parents.push(a); }
+        if (more) {
+          made = more; p = more.positions;
+          for (const a of more.parents) parents.push(a);
+          for (const f of more.sources) sources.push(f);
+        }
       }
     }
     if (!made) return null;
@@ -177,7 +182,7 @@ export function painter(land: Sculpted, mesh: Float32Array, triangles: ArrayLike
       settle(i, read);
       near?.add(i);
     }
-    return {positions: p, triangles: made.triangles, parents};
+    return {positions: p, triangles: made.triangles, parents, sources};
   }
   return {
     refine,
