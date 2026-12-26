@@ -39,7 +39,8 @@ function built(sideStreet=false):TrackSource {
   const textures=[{name:"meadow.dds",data:pixels}];
   if (sideStreet) textures.push({name:"stripe.png",data:Uint8Array.of(137,80,78,71)});
   const source=new Blob([...kn5Pieces({root:"source",meshes,materials,points:[],textures})] as BlobPart[]);
-  const roads={tile:[0,0],features:[{id:"1",layer:"roads",spec:{width:8},geometry:[[[0,8],[100,8]]]}]};
+  const roads={tile:[0,0],size:2048,layers:sideStreet ? undefined : [],
+    features:[{id:"1",layer:"roads",spec:{width:8},geometry:[[[0,8],[100,8]]]}]};
   return {name:"test",handedOn:new Set(),files:new Map([
     ["test.kn5",source],["data/map2lap_route.txt",new Blob(["anchor 46 15\n0 8\n100 8\n"])],
     ["data/map2lap_editor/0.zip",new Blob([zipSync({"tile.json":new TextEncoder().encode(JSON.stringify(roads))})])],
@@ -64,6 +65,7 @@ test("the first layout is visible before a complete independent Blueprint replac
   const path=trace(saved);
   expect(profile(saved,path).at(50).height).toBeCloseTo(35.1875,4);
   expect(saved.width).toBe(8);
+  expect(saved.heightMap!.paving).toEqual([]);
   const tile=heightTriangles(readTile(saved.heightMap!.tiles[0]));
   expect(tile.indices).toHaveLength(12);
   expect(tile.position[3*tile.indices[0]+1]).toBe(35.1875);

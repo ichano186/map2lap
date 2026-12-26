@@ -4,6 +4,14 @@ import {decode,edit,encode,history} from "../project";
 import {BUILT_TERRAIN,DEFAULT_TERRAIN,setGeneration,terrainFor} from "../landscape";
 import {DEFAULT_DESIGN} from "../fastDesign";
 import {encodeTile, readTile, atMetre, measuredWidth, type HeightTile} from "./map";
+import {encodePaving} from "../ground/pavingMask";
+
+test("the blueprint checks the optional ground paint independently of the wheel surface",()=>{
+  const tiles=[encodeTile(hillside())],paving=[encodePaving(0,0,2,Uint8Array.of(0,255,255,0))!];
+  const plan={...blank(),heightMap:{tiles,paving}};
+  expect(decode(encode(plan)).heightMap).toEqual({tiles,paving});
+  expect(()=>decode(encode({...plan,heightMap:{tiles,paving:["broken"]}}))).toThrow();
+});
 
 test("the full width follows used grid corners and loose triangles relative to the road edge",()=>{
   const tile=hillside(),edge=[{x:0,z:0,h:0},{x:0,z:5,h:0}];

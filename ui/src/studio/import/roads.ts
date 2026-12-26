@@ -5,6 +5,7 @@ import {bandLine,cutBand,type Band} from "../band";
 import type {Knot,Layout,Structure} from "../layout";
 import {STUB,WIDTH} from "../layout";
 import type {TrackFile} from "./files";
+import {gatherPaving,type PavingInput} from "./paving";
 
 /** Bridges closer together than this, in metres, are one, and a shorter one than SHORT_M is a culvert under the road. */
 const JOINED_M=3, SHORT_M=3;
@@ -24,7 +25,7 @@ const CLASS_WIDTH=new Map(Object.entries({
 }));
 
 /** The roads with a built width that the tiles of an installed track were made from. */
-export async function mappedRoads(files:Map<string,TrackFile>) {
+export async function mappedRoads(files:Map<string,TrackFile>,paving?:PavingInput[]) {
   const roads=new Map<string,MappedRoad>();
   const tiles=[...files].filter(([path])=>/^data\/map2lap_editor\/.*\.zip$/.test(path));
   // Leave two of the local HTTP connections for the KN5 and the first view. Process results in file order.
@@ -35,6 +36,7 @@ export async function mappedRoads(files:Map<string,TrackFile>) {
       const tile=unzipSync(new Uint8Array(bytes),{filter:f=>f.name==="tile.json"})["tile.json"];
       const part=JSON.parse(new TextDecoder().decode(tile));
       const key=Array.isArray(part.tile) && part.tile.length===2 && part.tile.every(Number.isInteger) ? part.tile.join("_") : null;
+      if (paving && key && Array.isArray(part.layers)) paving.push(gatherPaving(part,new Uint8Array(bytes)));
       const seen=new Set<string>();
       for (const f of part.features) {
         if (f.layer!=="roads" || seen.has(f.id)) continue;

@@ -1,10 +1,11 @@
 import {pack,unpack} from "./packet";
+import {validPaving} from "../ground/pavingMask";
 import {directions,support} from "../footprint";
 import type {GroundPoint} from "../terrainField";
 
 /** Surveyed ground in the blueprint. Each tile stands on its own and survives a round trip
  * without rounding the heights to the centimetres used for hand shaping. */
-export interface HeightMap {tiles: string[]}
+export interface HeightMap {tiles:string[]; paving?:string[]}
 
 /** Physical surface at a wheel contact. Independent of what is painted over it.
  * The low nibble selects faces, then two bits per half of the cell hold its tyre surface.
@@ -104,6 +105,7 @@ const checked=new WeakMap<HeightMap,Float64Array>();
 export function validHeightMap(map:HeightMap) {
   if (!map || !Array.isArray(map.tiles) || !map.tiles.length) return false;
   if (checked.has(map)) return true;
+  if (map.paving!==undefined && !validPaving(map.paving)) return false;
   const reach=new Float64Array(directions.length).fill(-Infinity);
   try {
     let size=0;

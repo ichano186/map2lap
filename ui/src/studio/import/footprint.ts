@@ -7,6 +7,41 @@ import {projectRoute,type RoadSegment} from "./roads";
 const WHEEL=1, PHOTO=.2;
 const key=(x:number,z:number,size:number)=>Math.floor(x/size)*2**21+Math.floor(z/size);
 
+/** Intersect each pixel row with a road of constant width and its two round ends.
+ * The same nearest-segment distance as picture(), once per row instead of once per pixel. */
+function stripe({a,b,half,main}:RoadSegment,left:number,top:number,pixel:number,n:number,scratch:Uint8Array) {
+  const dx=b.x-a.x,dz=b.y-a.y,len=dx*dx+dz*dz,r=half+PHOTO;
+  if (!len) return;
+  const start=Math.max(0,Math.ceil((Math.min(a.y,b.y)-r-top)/pixel-.5));
+  const end=Math.min(n-1,Math.floor((Math.max(a.y,b.y)+r-top)/pixel-.5));
+  const extent=r*Math.sqrt(len)/Math.abs(dz);
+  for (let j=start;j<=end;j++) {
+    const z=top+(j+.5)*pixel,u=z-a.y,v=z-b.y;
+    let l=Infinity,h=-Infinity;
+    if (Math.abs(u)<=r) {
+      const offset=Math.sqrt(r*r-u*u);
+      l=a.x-offset; h=a.x+offset;
+    }
+    if (Math.abs(v)<=r) {
+      const offset=Math.sqrt(r*r-v*v);
+      l=Math.min(l,b.x-offset); h=Math.max(h,b.x+offset);
+    }
+    // At fixed z, the two long sides lie on x = centre ± extent.
+    // Keep only their projection between the road's two end planes.
+    if (dz && (dx || u*v<=0)) {
+      const centre=a.x+u*dx/dz;
+      let from=centre-extent,to=centre+extent;
+      if (dx) {
+        const x0=a.x-u*dz/dx,x1=a.x+(len-u*dz)/dx;
+        from=Math.max(from,Math.min(x0,x1)); to=Math.min(to,Math.max(x0,x1));
+      }
+      if (from<=to) {l=Math.min(l,from);h=Math.max(h,to);}
+    }
+    const first=Math.max(0,Math.ceil((l-left)/pixel-.5)),last=Math.min(n,Math.floor((h-left)/pixel-.5)+1);
+    if (first<last) scratch.fill(main ? 1 : 0,j*n+first,j*n+last);
+  }
+}
+
 /** Project a point on the carriageway that becomes a Studio road. A side street
  * keeps its part of a junction. The ground beneath a deck is independent. Pure. */
 export function roadFootprint(roads:readonly RoadSegment[],decks?:Vec[][]) {
@@ -51,7 +86,16 @@ export function roadFootprint(roads:readonly RoadSegment[],decks?:Vec[][]) {
       if (grid.get(key(x,z,size))?.some(s=>s.main)) yield {x,z,size};
     }
   };
-  return {picture:(x:number,z:number)=>at(x,z,PHOTO),wheel:(x:number,z:number)=>at(x,z,WHEEL),pictureAreas};
+  function clearPicture(left:number,top:number,metres:number,n:number,alpha:Uint8Array,scratch:Uint8Array) {
+    const nearby=new Set<RoadSegment>();
+    for (const {x,z} of pictureAreas(left,top,metres)) for (const road of grid.get(key(x,z,size))!) nearby.add(road);
+    if (!nearby.size) return;
+    scratch.fill(0);
+    // Side streets always retain their own part of the junction, regardless of feature order.
+    for (const main of [true,false]) for (const road of nearby) if (road.main===main) stripe(road,left,top,metres/n,n,scratch);
+    for (let k=0;k<alpha.length;k++) if (scratch[k]) alpha[k]=0;
+  }
+  return {picture:(x:number,z:number)=>at(x,z,PHOTO),wheel:(x:number,z:number)=>at(x,z,WHEEL),pictureAreas,clearPicture};
 }
 export type Footprint=ReturnType<typeof roadFootprint>;
 

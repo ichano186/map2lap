@@ -16,6 +16,7 @@ import {measuredRoad,previewRoad} from "./measuredRoad";
 import {roadPictures} from "./roadPictures";
 import {trackMetadata} from "./metadata";
 import {mappedRoads,projectRoute,roadSegments} from "./roads";
+import {surveyPaving,type PavingInput} from "./paving";
 import type {SceneMesh} from "./sceneModels";
 import {collectScenery} from "./sceneObjects";
 import {survey} from "./survey";
@@ -52,7 +53,8 @@ export async function toBlueprint(source:TrackSource,{name=source.name,signal,pr
   signal?.throwIfAborted();
   preview?.(previewRoad({name,route}));
   signal?.throwIfAborted();
-  const [kn,roads,metadata]=await Promise.all([readKn5(main),mappedRoads(source.files),trackMetadata(source,route)]);
+  const layers:PavingInput[]=[];
+  const [kn,roads,metadata]=await Promise.all([readKn5(main),mappedRoads(source.files,layers),trackMetadata(source,route)]);
   const {points,materials}=kn, meshes=takeMeshes(kn);
   const path=routeOf(route),places=points.filter(p=>/^M2_GRID_\d+$/.test(p.name))
     .sort((a,b)=>Number(a.name.slice(8))-Number(b.name.slice(8))).map(p=>({x:p.matrix[12],y:p.matrix[14]}));
@@ -65,8 +67,10 @@ export async function toBlueprint(source:TrackSource,{name=source.name,signal,pr
   const scenery=collectScenery(source,kn,meshes,signal);
   extendGround(kn,meshes);
   const pages:number[]=[],heightMap=survey(meshes,materials,mask,pages);
+  const paint=layers.length ? surveyPaving(layers,mask,signal) : undefined;
   const routePath=trace(road),surface=courseSurface(road,routePath,profile(road,routePath));
-  const [scene,ground]=await Promise.all([scenery,collectPictures(source,kn,meshes,pages,mask,surface,signal)]);
+  const [scene,ground,paving]=await Promise.all([scenery,collectPictures(source,kn,meshes,pages,mask,surface,signal),paint]);
+  if (paving) heightMap.paving=paving;
   const {photos,skin}=await pictures.packs(road,ground);
   signal?.throwIfAborted();
   const resources:Resources={};
