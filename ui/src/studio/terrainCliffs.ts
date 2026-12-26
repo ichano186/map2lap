@@ -101,32 +101,51 @@ function displace(p:Float32Array,triangles:number[],distances:number[],fixed:Uin
   }
 }
 
-/** Adapt Song Tracks' cliff subdivision and horizontal carving to Studio's irregular height field.
- * steepness: for land where rock blends into grass. Only faces that are rock all over become walls then, and the rest around them blends. Pure. */
-export function carveCliffs(land:ShapedLand,seed:number,steepness?:Float32Array):ShapedLand {
-  const {positions:p,triangles:t,distances:d,rim}=land;
-  const bed=d.indexOf(-1), ground:number[]=[], walls:number[]=[];
-  const flatGrip=land.grip && new Uint8Array(land.grip.length),wallGrip=land.grip && [] as number[];
-  const fixed=new Uint8Array(bed);
-  for (const i of rim) fixed[i]=1;
-  let cost=0;
+/** Identify rock faces for vertical texture projection. When rock blends into grass
+ * only faces that are rock all over become walls. Keep each tyre surface with its face. Pure. */
+function cliffGroups(land:ShapedLand,steepness?:Float32Array) {
+  const {positions:p,triangles:t,distances:d,bedStart}=land;
+  const wall=new Uint8Array(bedStart/3);
+  let cost=0,cliffStart=bedStart;
   for (let i=0;i<land.bedStart;i+=3) {
     const a=t[i], b=t[i+1], c=t[i+2];
+    const reach=Math.min(d[a],d[b],d[c]);
+    if (reach<=2 || steepness && Math.min(steepness[a],steepness[b],steepness[c])!==1) continue;
     const x=p[3*b]-p[3*a],y=p[3*b+1]-p[3*a+1],z=p[3*b+2]-p[3*a+2];
     const u=p[3*c]-p[3*a],v=p[3*c+1]-p[3*a+1],w=p[3*c+2]-p[3*a+2];
     const area=Math.hypot(y*w-z*v,z*u-x*w,x*v-y*u);
-    const reach=Math.min(d[a],d[b],d[c]);
-    if (reach>2 && (steepness ? Math.min(steepness[a],steepness[b],steepness[c])===1 : z*u-x*w<steep*area)) {
-      if (land.grip) wallGrip!.push(land.grip[i/3]);
-      walls.push(a,b,c);
-      cost+=.5*area/(4+Math.max(0,reach-220)/40)**2;
-    } else {
-      if (land.grip) flatGrip![ground.length/3]=land.grip[i/3];
-      ground.push(a,b,c);
-      fixed[a]=fixed[b]=fixed[c]=1;
-    }
+    if (!steepness && z*u-x*w>=steep*area) continue;
+    wall[i/3]=1;
+    cliffStart-=3;
+    cost+=.5*area/(4+Math.max(0,reach-220)/40)**2;
   }
-  if (!walls.length) return land;
+  if (cliffStart===bedStart) return;
+  const triangles=new Uint32Array(t.length),grip=land.grip && new Uint8Array(bedStart/3);
+  let flat=0,rock=cliffStart;
+  for (let i=0;i<bedStart;i+=3) {
+    const k=wall[i/3] ? rock : flat;
+    triangles[k]=t[i]; triangles[k+1]=t[i+1]; triangles[k+2]=t[i+2];
+    if (grip) grip[k/3]=land.grip![i/3];
+    if (wall[i/3]) rock+=3;
+    else flat+=3;
+  }
+  triangles.set(t.subarray(bedStart),bedStart);
+  return {triangles,grip,cliffStart,cost};
+}
+
+/** A measured height map already defines its cliff shapes. Choosing a scan must leave
+ * those planes intact. Use Song Tracks' subdivision and carving on generated land. Pure. */
+export function carveCliffs(land:ShapedLand,seed:number,steepness?:Float32Array):ShapedLand {
+  const groups=cliffGroups(land,steepness);
+  if (!groups) return land;
+  const {positions:p,triangles:t,distances:d,rim}=land;
+  const {triangles:sorted,grip:surface,cliffStart,cost}=groups;
+  if (land.tileEnds) return {positions:p,distances:d,triangles:sorted,grip:surface,rim,cliffStart,bedStart:land.bedStart};
+  const bed=d.indexOf(-1),fixed=new Uint8Array(bed);
+  const ground=sorted.subarray(0,cliffStart),walls=Array.from(sorted.subarray(cliffStart,land.bedStart));
+  const wallGrip=surface && Array.from(surface.subarray(cliffStart/3));
+  for (const i of rim) fixed[i]=1;
+  for (const i of ground) fixed[i]=1;
   const points=Array.from(p.subarray(0,3*bed)), distance=Array.from(d.subarray(0,bed));
   // A triangular lattice needs roughly two new points per square of the target edge length.
   const {faces:cliff,grip:cliffGrip}=refine(points,distance,walls,Math.max(1,Math.sqrt(2*cost/extraVertices)),wallGrip);
@@ -141,9 +160,9 @@ export function carveCliffs(land:ShapedLand,seed:number,steepness?:Float32Array)
   triangles.set(ground);
   triangles.set(cliff,ground.length);
   for (let i=land.bedStart;i<t.length;i++) triangles[bedStart+i-land.bedStart]=t[i]<bed ? t[i] : t[i]+added;
-  const grip=flatGrip && new Uint8Array(bedStart/3);
+  const grip=surface && new Uint8Array(bedStart/3);
   if (grip) {
-    grip.set(flatGrip!.subarray(0,ground.length/3));
+    grip.set(surface!.subarray(0,ground.length/3));
     grip.set(cliffGrip!,ground.length/3);
   }
   return {positions,triangles,distances,rim,cliffStart:ground.length,bedStart,grip};
