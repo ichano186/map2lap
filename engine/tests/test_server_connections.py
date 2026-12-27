@@ -1,8 +1,10 @@
 """The server's connections: the Editor asks for a long track's parts by the ten thousand."""
+import io
 import json
 import os
 import socket
 import socketserver
+import struct
 import sys
 import threading
 import unittest
@@ -12,6 +14,29 @@ from http.client import HTTPConnection
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "src"))
 
 import server  # noqa: E402
+
+
+class RequestDisconnectTest(unittest.TestCase):
+    def test_abort_while_reading_a_request_line_closes_the_connection(self):
+        handler = object.__new__(server.Handler)
+        handler.rfile = mock.Mock()
+        handler.rfile.readline.side_effect = ConnectionAbortedError("client disconnected")
+        handler.handle_one_request()
+        self.assertTrue(handler.close_connection)
+
+    def test_unrelated_read_failure_remains_visible(self):
+        handler = object.__new__(server.Handler)
+        handler.rfile = mock.Mock()
+        handler.rfile.readline.side_effect = OSError("unexpected I/O failure")
+        with self.assertRaisesRegex(OSError, "unexpected I/O failure"):
+            handler.handle_one_request()
+
+    def test_reset_in_the_application_remains_visible(self):
+        handler = object.__new__(server.Handler)
+        handler.rfile = io.BytesIO(b"GET /api/status HTTP/1.1\r\nHost: localhost\r\n\r\n")
+        handler.do_GET = mock.Mock(side_effect=ConnectionResetError("upstream disconnected"))
+        with self.assertRaisesRegex(ConnectionResetError, "upstream disconnected"):
+            handler.handle_one_request()
 
 
 class ResponseDisconnectTest(unittest.TestCase):
@@ -78,6 +103,25 @@ class ConnectionsTest(unittest.TestCase):
         self.assertEqual(200, answer.status)
         self.assertIn("state", json.loads(body))
         self.assertIs(sock, self.connection.sock)
+
+    def test_reset_after_a_successful_get_quietly_ends_keepalive(self):
+        finished = threading.Event()
+        shutdown = self.srv.shutdown_request
+
+        def finish(request):
+            shutdown(request)
+            finished.set()
+
+        self.srv.shutdown_request = finish
+        self.srv.handle_error = mock.Mock()
+        self.assertEqual(200, self.ask()[0].status)
+        # A short-lived client can send a reset instead of a graceful FIN when it exits.
+        linger = struct.pack("HH" if os.name == "nt" else "ii", 1, 0)
+        self.connection.sock.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, linger)
+        self.connection.close()
+        self.assertTrue(finished.wait(5))
+        self.srv.handle_error.assert_not_called()
+        self.assertEqual(200, self.ask()[0].status)
 
     def test_a_request_with_a_body_ends_its_connection_so_an_unread_body_can_t_start_the_next(self):
         answer, _ = self.ask("POST", "/api/no_such_thing", body=b'{"a": 1}')

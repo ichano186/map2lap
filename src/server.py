@@ -1795,6 +1795,16 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
     protocol_version = "HTTP/1.1"
     disable_nagle_algorithm = True      # (the headers go out alone: a small body behind them else waits 40 ms for their receipt)
 
+    def handle_one_request(self):
+        """A client can reset a kept connection while we wait for its next request line."""
+        self.raw_requestline = None  # The same handler served the previous GET. The base class assigns this after readline.
+        try:
+            super().handle_one_request()
+        except (ConnectionAbortedError, ConnectionResetError):
+            if self.raw_requestline is not None:
+                raise  # A reset inside the application still needs reporting.
+            self.close_connection = True
+
     def _send(self, code, body, ctype="application/json; charset=utf-8", headers=None):
         data = body if isinstance(body, bytes) else json.dumps(body, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
