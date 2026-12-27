@@ -1108,6 +1108,8 @@ test("Fit view and F bring the whole track back in 3D and keep the loaded scene"
   await expect(high).toBeVisible();
   await canvas.evaluate(node=>{ node.dataset.kept = "yes"; });
   await button(page,"Fit view").click();
+  // Fit projects the height marks on the next draw. Read the reference after that frame has painted.
+  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
   const home = await centre(high), away = async () => { const now = await centre(high); return Math.hypot(now.x-home.x,now.y-home.y); };
   for (const fit of [()=>button(page,"Fit view").click(),()=>page.keyboard.press("f")]) {
     const box = (await canvas.boundingBox())!;
