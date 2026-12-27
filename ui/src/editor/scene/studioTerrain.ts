@@ -368,8 +368,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     busy=true;
   }
   /** The author's objects, as the view was last asked to show them. placed: hears which of them are hidden. */
-  type Furnish={objects:Objects|undefined;gone:Gone|undefined;placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void};
-  let wanted:Furnish|null=null, asked=0, answered=0, stale=false;
+  type Furnish={previewOf?:object;objects:Objects|undefined;gone:Gone|undefined;placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void};
+  let wanted:Furnish|null=null, sent:Furnish|null=null, asked=0, answered=0;
   const lent=new Map<string,Guest>();
   /** The models that the worker does not have yet. */
   async function lend(refs:readonly ModelRef[]=[]) {
@@ -382,8 +382,8 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   }
   /** Ask for them once the last answer is in and all models are here, so a drag never builds up a queue. */
   async function furnish() {
-    if (asked!==answered || !wanted) { stale=true; return; }
-    stale=false;
+    if (asked!==answered || !wanted) return;
+    sent=wanted;
     const {objects,gone}=wanted, turn=++asked;
     describe({objects:"pending"});
     const fresh=await lend(objects?.models);
@@ -426,10 +426,11 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
   let report={hidden:new Set<number>() as ReadonlySet<number>,missing:[] as string[]};
   const tell=()=>wanted?.placed(vegetation ? report.hidden : new Set([...report.hidden,...own.plantIds]),report.missing,now?.turn ?? 0);
   /** What the design placed, for clicking. */
-  let now:Wild|null=null;
+  let now:Wild|null=null, clearing:Sown|undefined;
   const wild=studioPicker();
   group.add(wild.lines);
   function sow({packet,layers:masks,shadows,sources:lit,wild:next}:Sown) {
+    clearing=undefined;
     const {pixels,width,height}=shadows, {shade}=baseMaterial.uniforms;
     shade.value.dispose();
     const map=new THREE.DataTexture(pixels,width,height,THREE.RedFormat);
@@ -441,16 +442,27 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if (other) tell();
   }
   function furnished(data:OwnObjects) {
+    // A terrain rebuild can answer an earlier turn again. Only the matching
+    // answer frees the worker to take the latest edit.
+    if (data.turn!==asked) { own.defer(data); return; }
+    answered=asked;
+    const pending=sent!==wanted;
+    if (pending) {
+      // Keep a drag moving even when the pointer outruns the worker. After
+      // release or Undo its old positions must never replace the hit targets.
+      const moving=!!sent?.previewOf;
+      void furnish();
+      if (!moving) { own.defer(data); return; }
+    }
+    if (clearing) sow(clearing);
     own.show(data);
     // Only now the plants of the last stroke are drawn as the author's.
-    if (strokes.resting && data.turn===asked && !stale) { showStrewn(false); strokes.release(); }
+    if (strokes.resting && !pending) { showStrewn(false); strokes.release(); }
     if (shadowPixels.length) showLayers();
     const hidden=new Set([...data.ids].filter((_,i)=>data.hidden[i]));
     report={hidden,missing:[...lent.values()].filter(g=>!g.glb && data.names.includes(guestKey(g.id))).map(g=>g.name)};
     tell();
-    if (data.turn===asked) answered=asked;
-    describe({objects:stale || answered!==asked ? "pending" : String(own.count)});
-    if (stale) void furnish();
+    if (!pending) describe({objects:String(own.count)});
     changed();
   }
   worker.onmessage=({data}:MessageEvent<TerrainResult|{skipped:true}|{risen:Float32Array;turn:number}|{own:OwnObjects}|{sown:Sown}|{strewn:StrewnObjects}|null>)=>{
@@ -468,8 +480,9 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
     if ("risen" in data) { if (data.turn===netTurn) { reveal?.rise(data.risen); changed(); } return; }
     if ("own" in data) { furnished(data.own); return; }
     if ("strewn" in data) { sprouted(data.strewn); return; }
-    // A landscape on its way already leaves out the same places.
-    if ("sown" in data) { if (!busy) { sow(data.sown); showLayers(); } return; }
+    // A clearing arrives just before its placement. Keep them together even
+    // when the next edit needs the same clearing and the worker omits it.
+    if ("sown" in data) { if (!busy) clearing=data.sown; return; }
     paused=false;
     // The worker sends each model once. Retain the assets even when a newer edit supersedes this frame.
     if (data.reset) {
@@ -737,9 +750,15 @@ export function studioTerrain(canvas:HTMLCanvasElement,renderer:THREE.WebGLRende
       const off=last?.design?.hidden;
       return now ? [...now.ids].filter((_,i)=>(vegetation || now!.layers[i]!=="vegetation") && !off?.includes(now!.layers[i]!) && inside({x:now!.poses[5*i],y:now!.poses[5*i+2]})) : [];
     },
-    objects(objects:Objects|undefined,gone:Gone|undefined,placed:Furnish["placed"]) {
-      if (wanted?.objects===objects && wanted?.gone===gone || !wanted && !objects && !gone) { if (wanted) wanted.placed=placed; else wanted={objects,gone,placed}; return; }
-      wanted={objects,gone,placed};
+    objects(objects:Objects|undefined,gone:Gone|undefined,placed:Furnish["placed"],previewOf?:object) {
+      if (wanted?.objects===objects && wanted?.gone===gone) {
+        if (wanted) { wanted.placed=placed; wanted.previewOf=previewOf; }
+        else wanted={objects,gone,placed,previewOf};
+        return;
+      }
+      // Escape can be followed by another drag from the same saved layout.
+      if (sent?.previewOf!==previewOf) sent=null;
+      wanted={objects,gone,placed,previewOf};
       void furnish();
     },
     strew(stroke:Stroke,keep:boolean) { return strokes.ask(stroke,keep); },

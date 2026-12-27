@@ -146,6 +146,8 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
     /** Where an object stands on the map. */
     placeOf: (id: number): Vec | null => { const row = plan.objects?.rows.find(r => r[0] === id); return row ? {x: row[2], y: row[3]} : view.current?.picked([id])[0]?.pose ?? null; },
     under, sweep, objectsIn: (a: Point, b: Point) => view.current?.objectsIn(a, b) ?? [],
+    // A gesture previews several placements against a single committed layout.
+    previewOf: shown !== saved.objects ? saved : undefined,
     stamp: inHand, shown, at, setAt, look, selected, count, hidden, choose, take, insert, paint, group, library, openLibrary: setLibrary, closeLibrary: () => setLibrary(null), place, pickCopy, remove, values, set, wheel,
     brush, setBrush, wipe, radius, setRadius, share, setShare, doomed, setDoomed, placed};
 }

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type {Scans} from "../../studio/pictures";
-import type {ModelBank} from "../../studio/model";
+import {fittedKey, type ModelBank} from "../../studio/model";
 import type {LayerMask, SceneryPacket} from "../../studio/sceneryBatches";
 import type {Pace} from "./studioPace";
 import {studioPicker, type Pickable, type Shape} from "./studioPicker";
@@ -15,6 +15,7 @@ export function studioObjects(renderer?: THREE.WebGLRenderer, pace?: Pace) {
   const scenery = studioScenery(renderer, pace), group = new THREE.Group(), {lines, learn, show, dispose, ...picker} = studioPicker();
   group.add(scenery.group, lines);
   let plants=true, current:OwnObjects | null=null;
+  let pending: Pick<OwnObjects, "models" | "shapes"> | undefined;
   const plantIds=new Set<number>();
   const refresh=()=>{
     scenery.hide(plants ? [] : ["vegetation"]);
@@ -35,7 +36,24 @@ export function studioObjects(renderer?: THREE.WebGLRenderer, pace?: Pace) {
     shadows(size:number) {
       return current?.layers?.flatMap(({shade,layer})=>shade?.length===size && (plants || layer!=="vegetation") ? [{shade,trees:0,count:0}] : []) ?? [];
     },
+    /** A skipped placement can be the only delivery of a model. Keep its assets without
+     * replacing the geometry of a fitted object that is still drawn and clickable. */
+    defer({models, shapes, scans}: OwnObjects) {
+      scenery.paints.load(scans);
+      pending ??= {models: {}, shapes: {}};
+      Object.assign(pending.models, models);
+      Object.assign(pending.shapes, shapes);
+    },
     show(next: OwnObjects) {
+      if (pending) {
+        // Fitted shapes are sent on every use. A cut absent now is no longer needed.
+        for (const key of Object.keys(pending.shapes)) if (fittedKey(key) && !next.shapes[key]) {
+          delete pending.shapes[key];
+          delete pending.models[key];
+        }
+        next = {...next, models: Object.assign(pending.models, next.models), shapes: Object.assign(pending.shapes, next.shapes)};
+        pending = undefined;
+      }
       scenery.load(next.models, next.scans, undefined, next.shapes);
       learn(next.shapes, next.models);
       scenery.place(next.packet);

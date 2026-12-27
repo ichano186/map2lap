@@ -153,8 +153,8 @@ export function StudioPreview({model,planCamera,heights}: {model:Studio; planCam
   useEffect(()=>{ watch({show:stroke=>scene.current?.sculpt(stroke),shaped:()=>scene.current?.shaped() ?? null}); return ()=>watch(null); },[]);
   const painted=model.plan.ground;
   useEffect(()=>{ scene.current?.paint(painted ?? []); },[painted]);
-  const placed=useEffectEvent(objects.placed);
-  useEffect(()=>{ scene.current?.objects(own,gone,(hidden,missing,landscape)=>placed(hidden,missing,landscape)); },[own,gone]);
+  const placed=useEffectEvent(objects.placed), previewOf=objects.previewOf;
+  useEffect(()=>{ scene.current?.objects(own,gone,(hidden,missing,landscape)=>placed(hidden,missing,landscape),previewOf); },[own,gone,previewOf]);
   useEffect(()=>{ scene.current?.outline(objects.selected,objects.doomed); },[objects.selected,objects.doomed]);
   useEffect(()=>{ scene.current?.bands(strips,surface); },[strips,surface]);
   useEffect(()=>{ scene.current?.grid(showGrid); },[showGrid]);

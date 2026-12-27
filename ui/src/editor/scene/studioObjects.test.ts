@@ -2,6 +2,9 @@ import {expect, test} from "bun:test";
 import * as THREE from "three";
 import type {Part} from "../../studio/model";
 import {packScenery} from "../../studio/sceneryBatches";
+import type {ObjectJob, Sown, StrewnObjects} from "../../studio/terrain.worker";
+import {studioTerrain} from "./studioTerrain";
+import {freely} from "./studioPace";
 import {studioObjects, type OwnObjects} from "./studioObjects";
 
 /** A wall of 4 × 3 m, 20 cm thick, whose left half is open. */
@@ -191,4 +194,121 @@ test("fitted panels are picked and outlined at their actual length and bank",()=
   geometry.computeBoundingBox();
   [3,3.8,.05].forEach((s,i)=>expect(geometry.boundingBox!.max.getComponent(i)).toBeCloseTo(s,4));
   layer.dispose();
+});
+
+/** Pause the placement worker between requests. The page still draws and picks real meshes. */
+function placements() {
+  let send:(job:ObjectJob)=>void;
+  const next=()=>new Promise<ObjectJob>(resolve=>{ send=resolve; });
+  const worker={postMessage:(job:ObjectJob)=>send(job),terminate(){}} as Worker;
+  const canvas={dataset:{}} as HTMLCanvasElement;
+  let reports=0;
+  const noop=()=>{};
+  const view=studioTerrain(canvas,{} as THREE.WebGLRenderer,freely(),noop,noop,noop,worker);
+  view.show(true);
+  function put(h:number,scale=6,previewOf?:object) {
+    view.objects({models:[{id:"wall",name:"Wall"}],rows:[[1,0,0,0,0,h,scale],[2,0,40,0,0,h,6]]},undefined,()=>reports++,previewOf);
+  }
+  function answer({turn,objects}:ObjectJob,first=false) {
+    const rows=objects!.rows,items=rows.map(([,,x,z,,h,scale])=>({key:"wall",x,h,z,scale,yaw:0}));
+    const face=wall();
+    face.material.texture="brick";
+    const own:OwnObjects={turn,packet:packScenery(items,{wall:shape}),ids:Int32Array.of(1,2),keys:[0,0],names:["wall"],
+      poses:Float32Array.from(items.flatMap(p=>[p.x,p.h,p.z,0,p.scale])),hidden:new Uint8Array(2),
+      models:first ? {wall:{parts:[face]}} : {},shapes:first ? {wall:shape} : {},scans:first ? {brick:{width:1,height:1,close(){}}} : {}};
+    worker.onmessage!(new MessageEvent("message",{data:{own}}));
+  }
+  const pick=(x:number,y=1)=>view.own.at(ray(x,y,20),Infinity)?.id;
+  function clearing() {
+    // When an edit clears a design object, the worker sends the remaining scenery
+    // just before the placement, and skips that message when the clearing stays.
+    const sown:Sown={packet:packScenery([],{}),layers:[],sources:[],shadows:{pixels:Uint8Array.of(0),width:1,height:1},
+      wild:{turn:1,ids:new Int32Array(),keys:[],names:[],poses:new Float32Array(),hidden:new Uint8Array(),
+        fixed:new Uint8Array(),models:[],raise:new Float32Array(),layers:[]}};
+    worker.onmessage!(new MessageEvent("message",{data:{sown}}));
+  }
+  async function stroke() {
+    const models=[{id:"wall",name:"Wall"}],entries=[{model:"wall",weight:1,minScale:1,maxScale:1}];
+    const asked=next(),result=view.strew({models,path:[{x:0,y:0}],options:{entries,radius:5,density:10,spacing:2,seed:1}},true);
+    const strewn:StrewnObjects={turn:(await asked).turn,objects:{models,rows:[[1,0,0,0,0,0,1]]},limited:false,
+      packet:packScenery([{key:"wall",x:0,h:0,z:0,scale:1,yaw:0}],{wall:shape}),
+      models:{wall:{parts:[wall()]}},shapes:{wall:shape},scans:{}};
+    worker.onmessage!(new MessageEvent("message",{data:{strewn}}));
+    await result;
+  }
+  return {next,put,answer,pick,view,canvas,clearing,stroke,get reports(){ return reports; }};
+}
+
+test("undo and resize supersede a delayed raise before the next Ctrl-click",async()=>{
+  const p=placements(),start=p.next();
+  p.put(0);
+  p.answer(await start,true);
+  const raise=p.next();
+  p.put(90);
+  const high=await raise,resize=p.next();
+  p.put(0);
+  p.put(0,3);
+  p.answer(high);
+  expect(p.pick(41)).toBe(2);
+  expect(p.pick(41,91)).toBeUndefined();
+  expect(p.reports).toBe(1);
+  expect(p.canvas.dataset.objects).toBe("pending");
+  const latest=await resize;
+  expect(latest.objects!.rows[0][6]).toBe(3);
+  // A terrain rebuild can deliver another placement from the previous turn.
+  p.answer(high);
+  expect(p.pick(41)).toBe(2);
+  p.answer(latest);
+  expect(p.pick(4)).toBe(1);
+  expect(p.pick(8)).toBeUndefined();
+  expect(p.pick(41)).toBe(2);
+  expect(p.canvas.dataset.objects).toBe("2");
+  expect(p.reports).toBe(2);
+  p.view.dispose();
+});
+
+test("a superseded first placement supplies its model and texture to the latest one",async()=>{
+  const p=placements();
+  await p.stroke();
+  const start=p.next();
+  p.put(90);
+  const high=await start,undo=p.next();
+  p.put(0);
+  p.clearing();
+  p.answer(high,true);
+  expect(p.view.own.count).toBe(0);
+  expect(p.canvas.dataset.instances).toBeUndefined();
+  expect(p.canvas.dataset.strewn).toBe("1");
+  p.answer(await undo);
+  expect(p.canvas.dataset.strewn).toBe("0");
+  expect(p.canvas.dataset.instances).toBe("0");
+  expect(p.pick(41)).toBe(2);
+  const mesh=p.view.own.group.getObjectByName("wall") as THREE.Mesh<THREE.BufferGeometry,THREE.MeshLambertMaterial>;
+  expect(mesh.material.map?.image).toMatchObject({width:1,height:1});
+  p.view.dispose();
+});
+
+test("a continuous drag draws intermediate positions until Escape, even with another drag and redo",async()=>{
+  const p=placements(),drag={},start=p.next();
+  p.put(10,6,drag);
+  const early=await start,move=p.next();
+  p.put(40,6,drag);
+  p.answer(early,true);
+  expect(p.pick(41,11)).toBe(2);
+  expect(p.canvas.dataset.objects).toBe("pending");
+  const later=await move,release=p.next();
+  // Escape cancels the gesture. A new drag can start from the very same layout.
+  p.put(0);
+  p.put(3,6,drag);
+  p.answer(later);
+  expect(p.pick(41,41)).toBeUndefined();
+  p.answer(await release);
+  expect(p.pick(41,4)).toBe(2);
+  expect(p.pick(41)).toBeUndefined();
+  const redo=p.next();
+  p.put(90);
+  p.answer(await redo);
+  expect(p.pick(41,91)).toBe(2);
+  expect(p.canvas.dataset.objects).toBe("2");
+  p.view.dispose();
 });

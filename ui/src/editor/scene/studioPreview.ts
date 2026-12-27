@@ -2,7 +2,6 @@ import * as THREE from "three";
 import {lighting} from "./studioAtlas";
 import type {Vec} from "../../studio/curves";
 import type {Ribbon} from "../../studio/road";
-import type {Gone} from "../../studio/objects/generated";
 import type {EdgePoint, EdgeStrip} from "../../studio/roadEdges";
 import type {GroundStroke} from "../../studio/ground/strokes";
 import type {Relief} from "../../studio/sculpt/relief";
@@ -25,7 +24,7 @@ import {studioTerrain} from "./studioTerrain";
 import {bindSurface,courseFaces,courseGuide} from "./studioSurface";
 import type {GroundHit} from "./navigation";
 import {studioCamera} from "./studioCamera";
-import type {ModelRef,Objects} from "../../studio/objects/objects";
+import type {ModelRef} from "../../studio/objects/objects";
 import type {Strewn} from "../../studio/objects/useGroupBrush";
 import type {ScatterOptions} from "../tools/scatter";
 
@@ -552,7 +551,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     return ray;
   };
   /** The author's objects, kept for when the terrain is shown again. */
-  let own:{objects:Objects|undefined; placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void; gone:Gone|undefined}|null=null;
+  type PlacementArgs=Parameters<ReturnType<typeof studioTerrain>["objects"]>;
+  let own:PlacementArgs|null=null;
   let outlined:[ids:readonly number[],doomed:readonly number[]]=[[],[]];
   /** The line of sight through a pixel of either view. */
   const sight=(e:{clientX:number;clientY:number})=>{
@@ -633,7 +633,7 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     render();
   };
   const stand=()=>{
-    if (own && land) land.objects(own.objects,own.gone,own.placed);
+    if (own && land) land.objects(...own);
   };
   let coat:readonly GroundStroke[]=[], vegetation=true;
   function terrain({show,settled,ahead}:{show:boolean;settled:boolean;ahead?:{take(map?:HeightMap):Worker|undefined}},surface:Ribbon,settings:TerrainOptions|null,memoryGb:number,design?:FastDesign,sculpt?:Relief,paving?:RoadLook,heightMap?:HeightMap,resources?:Resources) {
@@ -717,8 +717,8 @@ export function studioPreview(canvas:HTMLCanvasElement, annotate:(value:Projecte
     /** Textures painted on the land. */
     paint(strokes:readonly GroundStroke[]) { coat=strokes; land?.paint(strokes); },
     /** Show the objects that the author placed. placed: hears which of them are hidden and which models are gone. */
-    objects(objects:Objects|undefined,gone:Gone|undefined,placed:(hidden:ReadonlySet<number>,missing:string[],landscape:number)=>void) {
-      own={objects,gone,placed};
+    objects(...args:PlacementArgs) {
+      own=args;
       stand();
     },
     /** The object under the pointer, with the height at which it is hit. One that a design placed has a negative number. fixed: whether those
