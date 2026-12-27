@@ -26,14 +26,20 @@ function backwards(surface:Ribbon) {
   return count;
 }
 
-test("the two inside edges of a tight street corner meet without turning the road over or moving its course",()=>{
-  const rows=Array.from({length:31},(_,i)=>[Math.min(i-15,0),Math.max(i-15,0),i/20,null,10,0] as const);
+for (const dip of [0,1e-6]) test("the inside edges of a tight corner meet without moving the road "+(dip ? "with a measured dip" : "on a steady grade"),()=>{
+  const rows=Array.from({length:31},(_,i)=>[Math.min(i-15,0),Math.max(i-15,0),i/20-(i===10 ? dip : 0),null,10,0] as const);
   const plan=patch(add(blank(),[{x:-15,y:0},{x:0,y:15}]),0,{curve:{kind:"band",rows}});
   const road=trace(plan),surface=ribbon(plan,road,profile(plan,road));
+  const part=road.sections[0];
+  if (!("line" in part)) throw new Error("Missing measured road");
+  expect(part.line.rows).toEqual(rows);
   expect(backwards(surface)).toBe(0);
   for (const [i,row] of surface.parts[0].rows.entries()) {
     const [x,y,h]=rows[i];
-    expect([row.x,row.y,row.h]).toEqual([x,y,h]);
+    expect([row.x,row.y]).toEqual([x,y]);
+    // A steady grade is interpolated from its ends. Even a one-micrometre dip needs the measured rows.
+    if (dip) expect(row.h).toBe(h);
+    else expect(Math.abs(row.h-h)).toBeLessThanOrEqual(2*Number.EPSILON*Math.abs(h));
     if (i>=11 && i<=19) expect(row.right).toEqual({x:-5,y:5});
   }
 });

@@ -25,29 +25,38 @@ function turns(plan:Layout) {
 }
 const place=(plan:Layout,s:number)=>sectionAt(trace(plan),s).position;
 
-test("Fix bend cuts around the selected turn. The other streets, heights, marks and original stations stay put",()=>{
-  const plan=setLevel(setLevel(streets(),0,.1,301),0,.9,305), was=trace(plan);
+for (const marked of [false,true]) test("Fix bend keeps the other streets, heights and stations "+(marked ? "with height marks" : "without height marks"),()=>{
+  const plan=marked ? setLevel(setLevel(streets(),0,.1,301),0,.9,305) : streets();
+  const was=trace(plan),original=profile(plan,was);
   for (const [t,here,other] of [[.33,200,400],[.67,400,200]]) {
     const done=bends.fixBend(plan,0,t)!;
     expect(done).not.toBeNull();
     expect(done.nodes.map(n=>n.curve.kind)).toEqual(["band","arc","band","auto"]);
     expect(validate(done)).toBe(done);
     expect(settle(done)).toBe(done);
-    const now=trace(done), marks=profile(done,now).keys;
+    const now=trace(done),heights=profile(done,now),marks=heights.keys;
     const [before,turn,after]=now.sections;
     expect(before.length).toBeGreaterThan(here-10);
     expect(after.length).toBeGreaterThan(600-here-10);
     expect(turn.length).toBeLessThan(12);
-    expect(marks.find(m=>m.h===301)?.s).toBeCloseTo(60,7);
-    expect(now.length-marks.find(m=>m.h===305)!.s).toBeCloseTo(60,7);
+    if (marked) {
+      expect(marks.find(m=>m.h===301)?.s).toBeCloseTo(60,7);
+      expect(now.length-marks.find(m=>m.h===305)!.s).toBeCloseTo(60,7);
+    }
     expect(bendScore(done).total).toBe(1);
     const [left]=turns(done);
     expect(distance(point(now.sections[left.section],left.t),sectionAt(was,other).position)).toBeLessThan(1e-6);
     for (const p of [before,after]) {
       if (!("line" in p)) throw new Error("Missing measured road");
-      for (const [x,y,h,s,width,bank] of p.line.rows) {
+      for (const [i,[x,y,h,s,width,bank]] of p.line.rows.entries()) {
         expect(distance({x,y},sectionAt(was,s!).position)).toBeLessThan(1e-6);
-        expect(h).toBeCloseTo(300+s!/100,7);
+        // keepApproaches adjusts the base beneath marks to preserve the driven height beside the new arc.
+        const expected=original.at(s!).height,actual=heights.at(p.s+p.line.s[i]).height;
+        if (marked) expect(Math.abs(actual-expected)).toBeLessThanOrEqual(Number.EPSILON*Math.abs(expected));
+        else {
+          expect(h).toBe(300+s!/100);
+          expect(actual).toBe(expected);
+        }
         expect([width,bank]).toEqual([8,.01]);
       }
     }
