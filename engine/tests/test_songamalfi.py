@@ -137,6 +137,44 @@ class AmalfiDetailTest(unittest.TestCase):
                     self.assertGreaterEqual(len(windows), 4, name)
                     self.assertGreater((walls@axis).max()-windows.max(), .10, name)
 
+    def test_church_vault_meets_both_eaves_and_the_back_wall(self):
+        for role in ("church", "churchlod"):
+            parts = songamalfi.KIT.models()[role]
+            wall, normals, _, _ = parts["crema"]
+            p, _, _, faces = parts["lime"]
+            tri = p[faces]
+            # The long roof faces span the nave from inside the front gable to the end of the church.
+            roof = tri[np.ptp(tri[:, :, 2], axis=1) > 1.].reshape(-1, 3)
+            for sign in (-1, 1):
+                x = sign*(wall[:, 0]*sign).max()
+                side = wall[np.isclose(wall[:, 0], x) & (wall[:, 2] > 1.)]  # beyond the front gable
+                eave = roof[np.isclose(roof[:, 0], x)]
+                self.assertGreaterEqual(len(eave), 2, role)
+                np.testing.assert_allclose(eave[:, 1], side[:, 1].max(), atol=1e-4)
+                self.assertLessEqual(eave[:, 2].min(), .6, role)  # gable thickness
+                self.assertAlmostEqual(eave[:, 2].max(), side[:, 2].max(), places=4, msg=role)
+                end = wall[(normals[:, 0]*sign > .99) & np.isclose(wall[:, 0], x) & (wall[:, 1] > eave[:, 1].max())]
+                self.assertGreaterEqual(len(end), 2, role)
+                np.testing.assert_allclose([end[:, 2].min(), end[:, 2].max()], [0., .6], atol=1e-4)
+            back = tri[np.all(np.isclose(tri[:, :, 2], wall[:, 2].max()), axis=1)]
+            a, b, c = np.moveaxis(back, 1, 0)
+            self.assertGreater(np.cross(b-a, c-a)[:, 2].sum(), 0., role)
+
+    def test_church_has_recessed_night_windows_on_each_side_and_at_the_back(self):
+        for role in ("church", "churchlod"):
+            parts = songamalfi.KIT.models()[role]
+            wall = parts["crema"][0]
+            p, n, _, _ = parts["window"]
+            for axis, sign in ((0, -1), (0, 1), (2, 1)):
+                # Only the nave. The drum and the front oculus are above the eaves.
+                glass = p[(n[:, axis]*sign > .99) & (p[:, 1] < 9.)]
+                self.assertGreaterEqual(len(glass), 8, (role, axis, sign))
+                depth = (wall[:, axis]*sign).max()-glass[:, axis]*sign
+                self.assertTrue(np.all((depth > .1) & (depth < .5)), role)
+
+    def test_church_trim_stays_inside_the_same_plot_at_both_distances(self):
+        np.testing.assert_allclose(songamalfi.KIT.size("church"), songamalfi.KIT.size("churchlod"), atol=1e-4)
+
     def test_jambs_face_into_the_opening_and_round_railings_face_out(self):
         sys.path.insert(0, str(ROOT/"tools/data/music"))
         try:

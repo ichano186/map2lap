@@ -132,7 +132,7 @@ def _windows(m, key, span, low, top, shutters, rng, rear):
                 m.box("iron", (x, f*STOREY+.85, -.09), (.135, .07, .14))
 
 
-def shell(m, paint, w, d, top, side=None, low=.5, shutters=None, rng=None):
+def shell(m, paint, w, d, top, side=None, low=.5, shutters=None, rng=None, nave=False):
     """Turn each wall outwards. Plinths reach FOOT metres down, including the partly buried uphill side."""
     for angle, origin, span in ((0., (0., 0., 0.), w), (pi, (0., 0., d), w),
                                 (-pi/2., (-w/2., 0., d/2.), d), (pi/2., (w/2., 0., d/2.), d)):
@@ -146,7 +146,10 @@ def shell(m, paint, w, d, top, side=None, low=.5, shutters=None, rng=None):
             kit.wall(part, "stone", -span/2.-.05, span/2.+.05, -FOOT, base, -.05)
             if angle:
                 part.box("stone", (0., low-.04, -.04), (span+.10, .10, .12))
-                kit.wall(part, side or paint, -span/2., span/2., low, top, 0.)
+                if nave:
+                    _nave_wall(part, paint, span, low, top, angle)
+                else:
+                    kit.wall(part, side or paint, -span/2., span/2., low, top, 0.)
         m.turned(part, angle, origin)
 
 
@@ -353,7 +356,7 @@ def laundry(m, a, b, y, z, rng):
         at += w+rng.uniform(.05, .22)
 
 
-def vault(m, x0, x1, z0, z1, y, rise, key="lime"):
+def vault(m, x0, x1, z0, z1, y, rise, key="lime", trim=True):
     """A whitewashed barrel vault, the old roof of this coast, its axis along Z, with its two tympana."""
     n = 5 if m.lod else 17
     t = np.linspace(pi, 0., n)
@@ -363,7 +366,7 @@ def vault(m, x0, x1, z0, z1, y, rise, key="lime"):
     for z, order in ((z0, -1), (z1, 1)):
         p = [(a, b, z) for a, b in ring][::order]
         m.face(key, p[::-1], [(q[0], q[1]) for q in p[::-1]])
-    if not m.lod:
+    if trim and not m.lod:
         kit.tube(m, key, np.column_stack((ring, np.full(n, z0-.02))), .06, 6)
 
 
@@ -700,12 +703,41 @@ def dome(m, centre, r, squash=1.12):
     m.box("dark", top+(0., 3.3, 0.), (.55, .06, .06))
 
 
+def _nave_wall(m, paint, span, low, top, angle):
+    """The nave's flanks and choir, each turned out by shell. Match the dome's lit glass in both views."""
+    rear = angle == pi
+    piers = np.linspace(-span/2.+.32, span/2.-.32, 4 if rear else 5)
+    bays = (piers[1:]+piers[:-1])/2.
+    if angle == pi/2.:
+        bays = bays[1:]  # The bell tower stands against the first bay.
+    arches = [(x, 2.85, 2., 4.95) if rear and i == 1 else (x, 3.65, 1.45, 3.45) for i, x in enumerate(bays)]
+    depth = .28
+    arcade(m, paint, -span/2., span/2., low, top, 0., arches, depth)
+    for x, sill, w, h in arches:
+        kit.pane(m, "window", x, sill, depth, w, h)
+        if m.lod:
+            continue
+        # The masonry masks the corners of the glass. The thin glazing bars sit inside the reveal.
+        # Keep the dressings within the stone plinth so the building retains its plot and pivot.
+        m.box("white", (x, sill-.10, -.04), (w+.46, .18, .11), skip=((2, 1),))
+        kit.pane(m, "dark", x, sill, depth-.045, .075, h)
+        for y in (sill+(h-w/2.)/2., sill+h-w/2.):
+            kit.pane(m, "dark", x, y-.04, depth-.04, w, .08)
+    for x in piers:
+        if m.lod:
+            kit.pane(m, "white", x, low, -.04, .46, top-low)
+        else:
+            m.box("white", (x, (low+top)/2., -.025), (.46, top-low, .13), skip=((1, 1), (2, 1)))
+            m.box("white", (x, top-.28, -.04), (.64, .32, .12), skip=((1, 1), (2, 1)))
+
+
 def church(m):
     """The parish church over the beach: a pale facade with pilasters and a round window, a tiled dome, a bell tower."""
     rng = _rng("church")
     w, d, high = 13., 20., 11.
-    shell(m, "crema", w, d, high-1.8, low=.6)
-    kit.wall(m, "crema", -w/2., w/2., 0., high-1.8, 0., [(0., 0., 2.2, 4.), (-4.1, 0., 1.4, 2.8), (4.1, 0., 1.4, 2.8)], .4)
+    eaves = high-1.8
+    shell(m, "crema", w, d, eaves, low=.6, nave=True)
+    kit.wall(m, "crema", -w/2., w/2., 0., eaves, 0., [(0., 0., 2.2, 4.), (-4.1, 0., 1.4, 2.8), (4.1, 0., 1.4, 2.8)], .4)
     for x, a, h in ((0., 2.2, 4.), (-4.1, 1.4, 2.8), (4.1, 1.4, 2.8)):
         m.box("greenpaint", (x, h/2., .33), (a, h, .08), grain=1)
         m.box("white", (x, h+.16, -.12), (a+.7, .28, .34))
@@ -718,23 +750,27 @@ def church(m):
     # The curved gable between two scrolls.
     n = 6 if m.lod else 26
     xs = np.linspace(-w/2., w/2., n)
-    crest = high-1.8+np.where(abs(xs) < 3.6, 3.4+.9*np.cos(xs/3.6*pi/2.), 3.4*np.exp(-(abs(xs)-3.6)/1.2))
+    crest = eaves+np.where(abs(xs) < 3.6, 3.4+.9*np.cos(xs/3.6*pi/2.), 3.4*np.exp(-(abs(xs)-3.6)/1.2))
     for z, order in ((0., 1), (.6, -1)):
         for a, b, p, q in zip(xs, xs[1:], crest, crest[1:]):
-            f = [(b, high-1.8, z), (a, high-1.8, z), (a, p, z), (b, q, z)]
+            f = [(b, eaves, z), (a, eaves, z), (a, p, z), (b, q, z)]
             m.face("crema", f[::order], [(-v[0], v[1]) for v in f][::order])
+    for x, order in ((xs[0], -1), (xs[-1], 1)):
+        cap = [(x, eaves, 0.), (x, crest[0]+.02, 0.), (x, crest[0]+.02, .6), (x, eaves, .6)]
+        m.face("crema", cap[::order], [(z, y) for _, y, z in cap][::order])
     kit.sheet(m, "white", np.array([[(x, y+.02, z) for x, y in zip(xs, crest)] for z in (-.16, .7)]), two=True)
     kit.tube(m, "white", np.column_stack((xs, crest, np.full(n, -.12))), .13, 6)
     for x in (-6.1, -2.6, 2.6, 6.1):
-        m.box("white", (x, (high-1.8)/2., -.07), (.62, high-1.8, .22), grain=1)
+        m.box("white", (x, eaves/2., -.07), (.62, eaves, .22), grain=1)
         m.box("white", (x, high-2.05, -.12), (.86, .34, .34))
     m.box("white", (0., high-1.75, -.12), (w+.4, .30, .46))
     ring = [(1.05*cos(t), high+.1+1.05*sin(t), -.05) for t in np.linspace(0., tau, 10 if m.lod else 29)]
     kit.tube(m, "white", ring, .16, 8, False)
     m.face("window", [(p[0], p[1], -.03) for p in ring[:-1]], [(p[0], p[1]) for p in ring[:-1]])
     m.face("window", [(p[0], p[1], -.03) for p in ring[:-1]][::-1], [(p[0], p[1]) for p in ring[:-1]][::-1])
-    # Nave and transept roofs, drum and dome.
-    vault(m, -w/2.+.3, w/2.-.3, .6, d-.2, high-1.8, 2.3)
+    # The nave has no flat ceiling. Run the vault out to the walls and into the front gable.
+    vault(m, -w/2., w/2., .5, d, eaves, 2.3, trim=False)
+    m.box("white", (0., eaves, d/2.+.04), (w+.34, .28, d+.08))
     centre = (0., high+.2, d*.60)
     kit.lathe(m, "crema", centre, [(4.3, -1.6), (4.3, 2.4)], 24, True)
     kit.lathe(m, "white", centre, [(4.3, 2.3), (4.62, 2.42), (4.62, 2.72), (4.3, 2.85)], 24)
