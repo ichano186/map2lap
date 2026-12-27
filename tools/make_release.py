@@ -51,7 +51,7 @@ DIST = os.path.join(HERE, "dist")
 NAME = "Map2Lap"
 # developer-only parts (in the repository, not in the release)
 SKIP = ("tools/", "docs/", ".githooks/", ".gitignore", ".gitattributes", "AGENTS.md", "CLAUDE.md", "GLOSSARY.md",
-        "engine/tests/", "native/", "ui/", "library/", "out/")
+        "engine/tests/", "native/", "ui/", "library/", "out/", "requirements-dev.txt", "third_party/librain/")
 # what only the other system needs
 ONLY = {"win": ("Start Map2Lap.bat", "engine/earthfast.pyd", "src/bin/modelconvert-win64.exe"),
         "linux": ("start.sh", "Map2Lap.desktop", "engine/earthfast.abi3.so", "src/bin/modelconvert-linux-x64")}
@@ -103,10 +103,10 @@ def release_asset(name):
             and suffix not in (".ogg", ".mp3", ".wav", ".flac", ".m4a", ".opus", ".aac"))
 
 
-def files(system):
-    """The project's files for system ("win", "linux"): tracked and new ones git doesn't ignore, without SKIP and
-    without the other system's ONLY. With those of assets/, which code() leaves out."""
-    out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=HERE,
+def files(system, *, tracked_only=False):
+    """Files for system ("win", "linux"). Asset checks include new files to catch uncommitted changes."""
+    extra = [] if tracked_only else ["--others", "--exclude-standard"]
+    out = subprocess.run(["git", "ls-files", "-z", "--cached", *extra], cwd=HERE,
                          capture_output=True, check=True).stdout.decode("utf-8").split("\0")
     other = tuple(f for s, fs in ONLY.items() if s != system for f in fs)
     return sorted(f for f in set(out) if f and not f.startswith(SKIP) and f not in other
@@ -114,8 +114,8 @@ def files(system):
 
 
 def code(system):
-    """What goes into the archive of system."""
-    return [f for f in files(system) if not f.startswith("assets/")]
+    """Only tracked code goes into the archive. Local configuration files can contain private data."""
+    return [f for f in files(system, tracked_only=True) if not f.startswith("assets/")]
 
 
 def check_assets():

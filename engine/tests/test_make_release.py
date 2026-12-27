@@ -86,6 +86,18 @@ class ArchiveTest(unittest.TestCase):
                 self.assertEqual(b"", names["Map2Lap/"+assetsync.DONE])
                 self.assertEqual(b"server", names["Map2Lap/src/server.py"])
 
+    def test_only_tracked_release_files_reach_users(self):
+        self.write({"requirements-dev.txt": b"debug-tools", "third_party/librain/PORT.md": b"archived experiment",
+                    "requirements.txt": b"runtime"})
+        self.commit()
+        self.write({"private.txt": b"local", "src/local-config.txt": b"local"})
+        for system in ("win", "linux"):
+            with self.subTest(system=system):
+                names = self.build(system)
+                self.assertIn("Map2Lap/requirements.txt", names)
+                self.assertEqual([], [n for n in names if n.endswith(("requirements-dev.txt", "PORT.md",
+                                                                       "private.txt", "local-config.txt"))])
+
     def test_a_machine_without_textures_library_and_studio_files_can_pack(self):
         for folder in ("textures", "library", "studio"):
             for file in sorted((self.root / "assets" / folder).rglob("*"), reverse=True):
