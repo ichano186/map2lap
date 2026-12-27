@@ -1,5 +1,5 @@
 import {expect, test} from "bun:test";
-import {bridgeOver, crossings, setStructure} from "./bridges";
+import {bridgeOver, crossings, ROOF, setStructure} from "./bridges";
 import {cut, drop} from "./cut";
 import {buildStructure, carry, deckValues, liftSection, setDeck, setTube} from "./decks";
 import {problems} from "./joints";
@@ -15,12 +15,13 @@ import type {SongDesign} from "../designCatalog";
 import {DEFAULT_DESIGN, type FastDesign} from "./fastDesign";
 import {designKey, SONG_DESIGNS} from "../musicSettings";
 import {DEFAULT_TERRAIN, worldDefaults} from "./landscape";
+import {encodeTile} from "./measured/map";
 import {shapeTerrain, terrainSites} from "./terrain";
 
 const surfaceOf = (plan: Layout) => { const road = trace(plan); return ribbon(plan, road, profile(plan, road)); };
 /** East along y=0, then back over it from north to south at x=100, at a height of its own. */
-function eight(height: number) {
-  let plan = add(blank(), [{x:0,y:0},{x:200,y:0},{x:300,y:-100},{x:200,y:-200},{x:100,y:-150},{x:100,y:150}]);
+function eight(height: number, offset = 0) {
+  let plan = add(blank(), [{x:0,y:0},{x:200,y:0},{x:300,y:-100},{x:200,y:-200},{x:100+offset,y:-150},{x:100-offset,y:150}]);
   plan = {...plan, nodes: plan.nodes.map((p, i) => i === 0 || i === 4 ? {...p, curve: {kind: "line"}} : p)};
   for (const [i, h] of [[0,0],[1,0],[4,height],[5,height]]) plan = setLevel(plan, i, 0, h);
   return plan;
@@ -452,4 +453,34 @@ test("the upper runoff leaves both tunnel portals open across the full width of 
   // The crossing in the middle stays paved by the upper road.
   expect(ground(100, 0)).toBeNull();
   expect(crossings(surface)[0].gap).toBeCloseTo(6.5);
+});
+
+test("the upper retaining wall ends above the roof at an oblique crossing", () => {
+  const plan = eight(6.5, 100), all = crossings(surfaceOf(plan));
+  const below = carry(plan, all, all[0].lower, "tunnel")!, surface = surfaceOf(below.plan);
+  const design = designed("halong"), settings = design.generated!;
+  const sites = terrainSites(surface, settings.width, design), land = shapeTerrain(sites, settings);
+  const ground = terrainSampler({positions: land.positions, triangles: land.triangles.subarray(0, land.bedStart)});
+  const {rows, clear} = surface.parts[below.section];
+  for (let x = rows[0].x+1; x < rows.at(-1)!.x-1; x += .1) for (const z of [-4.8, 0, 4.8]) {
+    const h = ground(x, z);
+    if (h !== null) expect(h).toBeGreaterThan(rows[0].h+clear+ROOF);
+  }
+  expect(ground(100, 0)).toBeNull();
+});
+
+test("the soil of a tunnel in a flat survey stops at the road across its roof", () => {
+  const plan = eight(6.5, 100), all = crossings(surfaceOf(plan));
+  const below = carry(plan, all, all[0].lower, "tunnel")!, surface = surfaceOf(below.plan);
+  const across = 100, down = 40;
+  const tile = encodeTile({x: 50, z: -20, across, down, step: 1, values: new Float32Array((across+1)*(down+1)),
+    faces: new Uint8Array(across*down).fill(3), edges: new Float32Array(), triangles: new Uint32Array()});
+  const sites = terrainSites(surface, DEFAULT_TERRAIN.width, undefined, undefined, {tiles: [tile]});
+  const land = shapeTerrain(sites, DEFAULT_TERRAIN);
+  const ground = terrainSampler({positions: land.positions, triangles: land.triangles.subarray(0, land.bedStart)});
+  for (const z of [-4, 0, 4]) {
+    const x = 100-z*2/3;
+    expect(ground(x, z)).toBeNull();
+    for (const side of [-1, 1]) expect(ground(x+9*side, z)).toBeGreaterThan(6);
+  }
 });

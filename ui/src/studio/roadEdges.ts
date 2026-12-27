@@ -15,7 +15,7 @@ import {atRow, automaticShoulder, paves, vergePlan, type VergeRow, type VergeSit
 /** Closed outlines of the portal cuts before fitting the shoulders. The road and the cuts have separate distance fields, so both
  * ends of each cut need a cap even where the approach joins it. Pure. */
 function openings(guide: Row[], points: GroundPoint[], open: boolean, clear: number[], tunnel?: boolean[]) {
-  return tunnel?.some(Boolean) ? mouths(guide, points, tunnel, {open, clear, before: () => true, after: () => true}).edges : [];
+  return tunnel?.some(Boolean) ? mouths(guide, points, tunnel, {open, clear, reserve: true, before: () => true, after: () => true}).edges : [];
 }
 
 /** The road and pit boundary with the structures that a design puts beside it. whole: the road with all its bridges and tunnels, where the

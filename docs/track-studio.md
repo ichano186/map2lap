@@ -518,9 +518,10 @@ scale on screen lives in `heightMap.ts`. Survey storage lives in `measured/map.t
   verge. Crossing streets keep their own surface, including those under a bridge. A mapped tunnel may use a
   separate deck or lie directly on the ground. Only a separate deck leaves the intervening ground untouched.
 - `tunnelTube.ts` checks the surveyed height at each tunnel row. Where the ground would enter the tube,
-  the opening follows both walls. The lining closes the roof there. Any intervening mountain stays over
-  the roof. The cut is part of the current terrain mesh, so moving the tunnel or undoing an edit reveals
-  the same saved triangles. A moved bridge clears ground reaching its new slab.
+  the opening follows both walls. Soil covers the cut between the portal frames and stops at any upper
+  road. It uses the tile's ground material and the regular brush samples. Any intervening mountain stays
+  over the roof. The cut and cover belong to the current terrain mesh, so moving the tunnel or undoing an
+  edit reveals the same saved triangles. A moved bridge clears ground reaching its new slab.
 - The coarse bed in the preview sits below all measured road facets, including dips between the two kerbs.
   Only the driving surface and the surrounding terrain supply tyre contact to the export.
 - Optional `heightMap.paving` holds the visible outlines of paved side streets. `import/paving.ts` combines
@@ -614,12 +615,12 @@ it, and Cut makes a shorter one.
 - On measured land, these limits stop at the original landform. Shaping the ground uses the same limits
   until its vertices, the landform or a nearby structure change. Bridge and tunnel limits are independent.
   An unchanged tile can keep them even when a new cut elsewhere shifts its vertex indices.
-- `tunnelTube.ts` opens the ground at the portals. A height field has no upright faces, so the tube stands free for about nine metres
-  while the ground beside it rises at 1:1.5 to its roof. A tunnel shorter than two such mouths gets no ground on top. It also builds
-  the lining, the portal frames and the ceiling lamps. Lining and portals collide. The lamps glow and light the road in the preview.
-  In AC they only glow. A tunnel in Space is a free tube.
-- Before fitting shoulders and runoff, `roadEdges.ts` reserves each portal opening on the road and pit lane. An upper road may use
-  the roof beyond that opening. If its runoff overlaps the opening itself, the two terrain outlines intersect and fill the tunnel.
+- `tunnelTube.ts` brings the ground over the lining up to the back of each portal frame, even on a short tunnel.
+  The high rim sits inside the frame. Close samples across that rim stop a triangle from reaching down to a corner
+  of the road. A retaining wall above the tunnel stops at the soil over its roof. The lining and portals collide.
+  Ceiling lamps glow and light the road in the preview. In AC they only glow. A tunnel in Space is a free tube.
+- Before fitting shoulders and runoff, `roadEdges.ts` reserves room for the whole approach bank on the road and pit lane.
+  This wider clearance keeps the upper runoff away from the lower road while the ground closes over the roof.
 - The view draws the edges of a tunnel through the hill, and the plan dashes them.
 - Pits, design tunnels, arches, lamps and guard rails stay off bridges and tunnels, and everything tall stays off the road below a
   bridge. A start or finish gate is left out inside a tunnel. Trees and houses may stand on top of one.

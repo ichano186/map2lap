@@ -1,10 +1,10 @@
 import {expect,test} from "bun:test";
 import {add,blank,movePoint,patch as patchRoad,trace,type Layout} from "../layout";
 import {profile} from "../profile";
-import {ribbon} from "../road";
+import {CLEAR,ribbon} from "../road";
 import {shapeTerrain,terrainSites} from "../terrain";
 import {terrainSampler} from "../scenery";
-import {setStructure} from "../bridges";
+import {setStructure,ROOF} from "../bridges";
 import {measuredTerrain,terrainFor,DEFAULT_TERRAIN,worldDefaults} from "../landscape";
 import {DEFAULT_DESIGN} from "../fastDesign";
 import {freshTile,TILE} from "../sculpt/relief";
@@ -258,12 +258,23 @@ test("a tunnel replaces the duplicate floor between its walls and leaves a real 
   for (const plan of [exposed,decode(saved),{...exposed,fastDesign:{...DEFAULT_DESIGN,world:"favelas" as const}}]) {
     const h=floor(plan);
     for (let x=-29.5;x<30;x++) {
-      for (const z of [-2,0,2]) expect(h(x,z)).toBeNull();
+      for (const z of [-2,0,2]) expect(h(x,z)).toBeGreaterThan(CLEAR+ROOF);
       expect(h(x,6)).toBe(0);
     }
   }
+  const brush=freshTile();
+  brush.d.fill(1);
+  expect(floor({...exposed,sculpt:{tiles:{"0,0":brush}}})(10,1)).toBeGreaterThan(7);
+  brush.d.fill(-10);
+  expect(floor({...exposed,sculpt:{tiles:{"0,0":brush}}})(10,1)).toBeGreaterThan(CLEAR+ROOF);
   expect(encode(exposed)).toBe(saved);
-  expect(floor(portal(15))(0,0)).toBe(15);
+  expect(floor(portal(CLEAR+ROOF-.05))(0,0)).toBeGreaterThan(CLEAR+ROOF);
+  const mountain=floor(portal(15));
+  expect(mountain(0,0)).toBe(15);
+  for (const x of [-29,29]) expect(mountain(x,0)).toBeGreaterThan(CLEAR+ROOF);
+  const uncovered=setStructure(exposed,1,undefined);
+  expect(floor(uncovered)(0,5)).toBe(0);
+  expect(floor(exposed)(0,0)).toBeGreaterThan(CLEAR+ROOF);
 });
 
 test("the open part of a tunnel is clear without cutting away a mountain over its other half",()=>{
@@ -274,7 +285,7 @@ test("the open part of a tunnel is clear without cutting away a mountain over it
   const road=add({...blank(),width:6,heightMap:{tiles:[tile]}},[-100,-40,40,100].map(x=>({x,y:0})));
   const plan=setStructure(road,1,"tunnel"),land=build(plan);
   const height=terrainSampler({positions:land.positions,triangles:land.triangles.subarray(0,land.bedStart)});
-  expect(height(-22,0)).toBeNull();
+  expect(height(-22,0)).toBeGreaterThan(CLEAR+ROOF);
   expect(height(22,0)).toBe(19);
   for (let x=-39;x<40;x++) expect(height(x,0) ?? Infinity).toBeGreaterThan(5.5);
 });

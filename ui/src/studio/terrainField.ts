@@ -10,7 +10,7 @@ export interface GroundPoint {
   previous?:GroundPoint[]; capCuts?:GroundPoint[];
 }
 export interface Bounds {x0:number; z0:number; x1:number; z1:number}
-export interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number; row:number; cap?:boolean}
+export interface Edge {a:GroundPoint; b:GroundPoint; dx:number; dz:number; length2:number; row:number; cap?:boolean; pitch?:number}
 interface Branch extends Bounds {from:number; to:number; left?:Branch; right?:Branch}
 
 /** One edge between two corners, with the road on its right, and the guide row where it starts. Pure. */

@@ -13,8 +13,8 @@ import {isEarth,reliefAt,smooth,type TerrainOptions} from "./landscape";
 import type {RoadGuide} from "./road";
 import {bridgeRuns,bridgeShells} from "./bridgeDeck";
 import {ROOF,TUBE} from "./bridges";
-import {clearances} from "./terrainClearance";
-import {mouths,tunnelShells} from "./tunnelTube";
+import {clearances,coverHeight} from "./terrainClearance";
+import {mouths,tunnelCovers,tunnelShells} from "./tunnelTube";
 import {steepness} from "./rockEdge";
 import {carveCliffs,type ShapedLand} from "./terrainCliffs";
 import {boundary,edgeField, joinedField, paintedField, regionalHeight, type Field, type GroundPoint, type roadBoundary} from "./terrainField";
@@ -193,10 +193,10 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
   const closeTo=lanes.length ? edgeField(lanes.flatMap(l=>l.edges)) : undefined;
   // Sample the end caps too. Otherwise the triangulation cuts across wide, banked finishes.
   const spacing=Math.max(3.2,surface.length/20000);
-  for (const {a,b,dx,dz,length2,cap,row} of edges) {
+  for (const {a,b,dx,dz,length2,cap,row,pitch} of edges) {
     // Two outlines side by side need points closer together than the gap between them.
     const tight=closeTo && Math.abs(closeTo((a.x+b.x)/2,(a.z+b.z)/2,false,Math.sqrt(length2)+4).d)<Math.sqrt(length2)/2+3;
-    const n=Math.ceil(Math.sqrt(length2)/(tight ? .6 : spacing));
+    const n=Math.ceil(Math.sqrt(length2)/(pitch ?? (tight ? .6 : spacing)));
     for (let j=1;j<n;j++) push(a.x+dx*j/n,a.z+dz*j/n,a.h+(b.h-a.h)*j/n,0);
     // A rapid change of width can put the next rim inside the diametral
     // circle of a cap interval. Split at its projection so the triangulation
@@ -371,7 +371,8 @@ export function terrainSites(surface:RoadGuide,width:number,design?:FastDesign,s
   // Painted ground lies level with the road unless it is draped over the land. Trees and houses keep clear of it as they do of the road, and the slope begins behind it.
   const apart=paint ? paintedField(treeless,paint) : treeless;
   const levelled=[...surface.paint?.filter(a=>!a.drape) ?? [],...standArea(surface.looks,facilities,apart)],level=levelled.length ? areaField(levelled) : undefined;
-  const data=measured ? measuredGround(measured,{coords,edgeHeight,distances,indices,bed},edges,nearest,sculpt,limit,surface.paint) : {
+  const data=measured ? measuredGround(measured,{coords,edgeHeight,distances,indices,bed},edges,nearest,sculpt,limit,surface.paint,
+    tunnelCovers([{points,off,mouth},...lanes])) : {
     bounds,coords:new Float64Array(coords),edgeHeight:new Float32Array(edgeHeight),base,bedStart,
     distances:new Float32Array(distances),triangles:new Uint32Array(indices),rim:new Uint32Array(rim),grip:undefined,tileEnds:undefined,pieces:undefined};
   const banks=level && data.distances.map((d,i)=>d>0 ? Math.max(0,Math.min(d,level(data.coords[2*i],data.coords[2*i+1]).d)) : d);
@@ -404,8 +405,12 @@ function retainingBase(sites:TerrainSites,height:(x:number,z:number,d:number,i:n
     const taper=Math.min(2,reach*cosine+walk-2);
     const drop=Math.min(8,(fill-1)*.5)*smooth(clamp(room/12,0,1))*smooth(clamp((outer-2)/taper,0,1));
     if (!drop) return point;
+    // A wall at an upper runoff can cross a tunnel obliquely. Stop its foot
+    // in the soil over the lining, without raising the upper verge itself.
+    const bottom=sites.tube ? Math.max(h-drop,coverHeight(sites.tube(x,z),sites.lean)) : h-drop;
+    if (bottom>=h) return point;
     lowered=true;
-    return {x,z,h:h-drop};
+    return {x,z,h:bottom};
   });
   return lowered ? joinedField(edgeField(sites.outline(feet)),sites.lanes.map(l=>edgeField(l.edges))) : undefined;
 }

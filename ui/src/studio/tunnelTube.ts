@@ -1,22 +1,24 @@
 import {block, bridgeRuns, facets, type P} from "./bridgeDeck";
-import {BANK_RUN, ROOF} from "./bridges";
+import {BANK_RUN, COVER, ROOF} from "./bridges";
 import {roadAt} from "./designCourse";
 import type {Shell} from "./designShells";
 import type {Row} from "./road";
+import {faceEdges, splitFace, type Face} from "./surfaceClip";
 import type {TerrainSites} from "./terrain";
-import {link, type GroundPoint} from "./terrainField";
+import {boundary, edgeField, link, type GroundPoint} from "./terrainField";
 import {atRow} from "./vergePlan";
 
 const WALL = .5;     // thickness of the lining in metres
 const HAUNCH = 1.2;  // slanted corner between wall and ceiling
 const FOOT = 1;      // depth of the walls below the road
 const LAMPS = 14;    // distance of the ceiling lamps in metres
-const LIP = .1;      // the ground meets the tube this far below its roof
+const LIP = .1;      // the approach bank reaches the side of the tube just below its roof
 /** The portal frame stands out beside, above and in front of the tube. */
 const FRAME = {side: 1, top: .6, front: .4, back: .6};
 
 interface Ends {
   open: boolean;
+  reserve?: boolean; // the wider approach kept free of runoff before the verges are built
   before: (i: number) => boolean; // no road on the ground reaches this row, or none leaves it
   after: (i: number) => boolean;
   clear: number[]; // free height inside per row
@@ -28,46 +30,66 @@ function carriesOn(tunnel: boolean[], [from, to]: [number, number], count: numbe
   return {first: !open && from === 0 && tunnel[count-2], last: !open && to === count-1 && tunnel[0]};
 }
 
-/** The openings in the ground at the ends of every tunnel. A height field has no upright faces, so the tube stands in the open until
- * the bank beside it reaches its roof. A tunnel too short for that has no ground on top. `rows` names the caps of the road that a
- * mouth replaces, and `openings` holds the left and right corners of each one in turn along the road. Pure. */
-export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {open, before, after, clear, ground}: Ends) {
-  const edges: ReturnType<typeof link>[] = [], corners: GroundPoint[] = [], openings: GroundPoint[][] = [], rows: number[] = [], last = guide.length-1;
+/** The openings at the ends of each tunnel. The ground starts inside the portal frame.
+ * A survey keeps its hills and needs fill only over the cut-out part. Pure. */
+export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {open, before, after, clear, ground, reserve}: Ends) {
+  const edges: ReturnType<typeof link>[] = [], corners: GroundPoint[] = [], covers: Face[] = [], openings: GroundPoint[][] = [], rows: number[] = [], last = guide.length-1;
   for (const run of bridgeRuns(tunnel, guide.length)) {
     const [from, to] = run, a = guide[from].s, b = guide[to].s, on = carriesOn(tunnel, run, guide.length, open);
-    // The sides of a mouth follow the bank up from the road until the ground reaches the roof.
-    const full = clear[from]+ROOF-LIP, mouth = BANK_RUN*full;
+    // Stop halfway through the back of the frame to avoid a coplanar edge.
+    // On very short tunnels leave at least the middle third under soil.
+    const lip = Math.min((b-a)/3, FRAME.back/2), roof = clear[from]+ROOF;
+    const mouth = reserve || ground ? BANK_RUN*(roof-LIP) : lip;
     // A survey can contain the driving floor itself under a freestanding tube.
     // Join these rows to the portal openings, retaining any real hill over the roof.
-    const exposed = ground && guide.slice(from,to+1).map(r => (ground(r.x, r.y) ?? Infinity) < r.h+full);
-    const rise = (s: number) => Math.min(full, on.first ? Infinity : (s-a)/BANK_RUN, on.last ? Infinity : (b-s)/BANK_RUN);
+    const exposed = ground && guide.slice(from,to+1).map(r => (ground(r.x, r.y) ?? -Infinity) <= r.h+roof);
     let index = from;
     /** Both sides of the opening at one station. The ends of the tunnel share the corners of the road. */
     const pair = (s: number): GroundPoint[] => {
-      if (s === a) return [points[2*from], points[2*from+1]];
-      if (s === b) return [points[2*to], points[2*to+1]];
+      if (s === a && !on.first) return [points[2*from], points[2*from+1]];
+      if (s === b && !on.last) return [points[2*to], points[2*to+1]];
       while (guide[index+1].s < s) index++;
       const i = index, t = (s-guide[i].s)/(guide[i+1].s-guide[i].s);
-      const bare = exposed && exposed[i+1-from] && (s === guide[i+1].s || exposed[i-from]);
-      const up = bare ? 0 : rise(s);
-      return [0, 1].map(side => {
+      const up = reserve ? 0 : roof+COVER;
+      const sides = [0, 1].map(side => {
         const p = points[2*i+side], q = points[2*i+2+side];
         return {x: p.x+(q.x-p.x)*t, z: p.z+(q.z-p.z)*t, h: p.h+(q.h-p.h)*t+up};
       });
+      if (reserve) return sides;
+      // Meet the side of the frame beyond the outer face of the lining.
+      const [l, r] = sides, w = Math.hypot(l.x-r.x, l.z-r.z) || 1;
+      return sides.map((p, j) => {
+        const reach = (j ? 1 : -1)*(FRAME.side+WALL)/2/w;
+        return {x: p.x+(r.x-l.x)*reach, z: p.z+(r.z-l.z)*reach, h: p.h+(r.h-l.h)*reach};
+      });
     };
     const cut = (s0: number, s1: number) => {
-      const stations = [s0, ...guide.slice(from, to+1).map(r => r.s).filter(s => s > s0 && s < s1), s1], pairs = stations.map(pair);
+      const start = s0 === a && !on.first, end = s1 === b && !on.last;
+      const lo = start && ground ? a+lip : s0, hi = end && ground ? b-lip : s1;
+      const stations = [lo, ...guide.slice(from, to+1).map(r => r.s).filter(s => s > lo && s < hi), hi];
+      if (lo > s0) stations.unshift(s0);
+      if (hi < s1) stations.push(s1);
+      const pairs = stations.map(pair);
+      if (ground) {
+        for (let i = start ? 2 : 1; i < pairs.length-(end ? 1 : 0); i++) {
+          const [l, r] = pairs[i-1], [m, n] = pairs[i];
+          covers.push([l, r, m], [m, r, n]);
+        }
+      }
       corners.push(...pairs.flat());
       openings.push(pairs.flat());
       // Walk both sides like the road, with the opening to the right.
       for (let i = 1; i < pairs.length; i++) edges.push(link(pairs[i-1][0], pairs[i][0]), link(pairs[i][1], pairs[i-1][1]));
       const [l, r] = pairs[0], [m, n] = pairs.at(-1)!;
-      if (s0 !== a || before(from)) edges.push(link(r, l));
-      if (s1 !== b || after(to)) edges.push(link(m, n));
+      // Across a high lip the terrain samples must be closer than the road
+      // end, or a low corner enters the triangulation on top of the roof.
+      const pitch = !ground && !reserve ? FRAME.back/2 : undefined;
+      if (s0 !== a || before(from)) edges.push({...link(r, l), pitch});
+      if (s1 !== b || after(to)) edges.push({...link(m, n), pitch});
     };
     if (!on.first && !before(from)) rows.push(from);
     if (!on.last && !after(to)) rows.push(!open && to === last ? 0 : to);
-    if (!on.first && !on.last && b-a < 2*mouth+1) cut(a, b);
+    if ((reserve || ground) && !on.first && !on.last && b-a < 2*mouth+1) cut(a, b);
     else {
       const spans: [number, number][] = [];
       const include = (left: number, right: number) => {
@@ -87,7 +109,28 @@ export function mouths(guide: Row[], points: GroundPoint[], tunnel: boolean[], {
       for (const [left, right] of spans) cut(left, right);
     }
   }
-  return {edges: edges.filter(e => e.length2 > 0), corners, rows, openings};
+  return {edges: edges.filter(e => e.length2 > 0), corners, rows, openings, covers};
+}
+
+interface Tube {
+  points: GroundPoint[];
+  off?: boolean[];
+  mouth?: ReturnType<typeof mouths>;
+}
+
+/** Stop new soil over a measured cut at the asphalt or runoff of an upper road. Pure. */
+export function tunnelCovers(lines: Tube[]) {
+  const covers = lines.flatMap(l => l.mouth?.covers ?? []);
+  if (!covers.length) return covers;
+  const edges = lines.flatMap(l => boundary(l.points, l.off).edges);
+  if (!edges.length) return covers;
+  const near = faceEdges(edges), field = edgeField(edges);
+  return covers.flatMap(face => {
+    const parts = splitFace(face, near(face));
+    if (parts) return parts.outside;
+    const [a, b, c] = face;
+    return field((a.x+b.x+c.x)/3, (a.z+b.z+c.z)/3).d < 0 ? [] : [face];
+  });
 }
 
 /** Lining, portals and lamps of every tunnel. The road and its shoulders are the floor. Pure. */

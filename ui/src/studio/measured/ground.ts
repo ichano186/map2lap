@@ -75,13 +75,16 @@ function refinement(sculpt:Relief) {
 
 /** Native terrain sites from the measured base. Retain all original planes and tyre
  * surfaces. Only the current drawing's footprint removes ground from the map. Pure. */
-export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,sculpt?:Relief,limit?:ReturnType<typeof footprint>,paint?:Area[]) {
+export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,sculpt?:Relief,limit?:ReturnType<typeof footprint>,paint?:Area[],covers:Face[]=[]) {
   const previous=cache.get(map),outlines=paintEdges(paint);
   const {input,all,keep,roads}=reuse(previous?.input,bed,edges,nearest,sculpt,limit,outlines);
   if (previous && all) return previous.data;
   const tiles=samples(map),out=mesh(tiles,bed,edges.length*2),near=faceEdges(edges);
   const roadDistance=distanceTo(nearest);
   const pieces:Piece[]=[];
+  // The cut removes the driving floor, or a gap left by an earlier portal.
+  // Fill that space with ordinary soil belonging to the neighbouring tile.
+  const remaining=new Set(covers);
   let piece:Piece;
   const corners=limit?.corners.map(p=>({...p,h:0}));
   const ring=corners?.map((p,i)=>link(p,corners[(i+1)%corners.length]));
@@ -89,14 +92,14 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
   const refine=sculpt && refinement(sculpt);
   const half=(a:GroundPoint,b:GroundPoint)=>({x:(a.x+b.x)/2,z:(a.z+b.z)/2,h:(a.h+b.h)/2});
   const secondary=new Map<string,number>();
-  const vertex=(p:GroundPoint,cut:boolean)=>{
+  const vertex=(p:GroundPoint,cut:boolean|"cover")=>{
     const key=p.x+","+p.z+","+p.h+(cut ? "c" : "");
     let k=secondary.get(key);
     if (k===undefined) {
       const {d,h}=nearest(p.x,p.z);
       // A cut already belongs to one particular edge. At a cliff the other bank
       // can be just as near in plan, several metres above this one.
-      k=out.point(p.x,p.z,!cut && Math.abs(d)<1e-7 ? h : p.h,Math.max(0,d));
+      k=out.point(p.x,p.z,!cut && Math.abs(d)<1e-7 ? h : p.h,cut==="cover" ? Math.abs(d) : Math.max(0,d));
       secondary.set(key,k);
       (piece.added ??= new Map()).set(key,k);
     } else if (k<piece.from) (piece.shared ??= new Map()).set(k,key);
@@ -104,7 +107,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
   };
   const paintAt=outlines.length ? paintCuts(outlines,out,vertex) : undefined;
   let triangle=out.triangle;
-  const emit=([a,b,c]:Face,g:number,cut=false)=>triangle(vertex(a,cut),vertex(b,cut),vertex(c,cut),g);
+  const emit=([a,b,c]:Face,g:number,cut:boolean|"cover"=false)=>triangle(vertex(a,cut),vertex(b,cut),vertex(c,cut),g);
   const inside=([a,b,c]:Face,field:Field)=>field((a.x+b.x+c.x)/3,(a.z+b.z+c.z)/3).d<0;
   function road(face:Face,g:number) {
     const nearby=near(face),parts=splitFace(face,nearby);
@@ -116,7 +119,7 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
       } else if (!inside(face,nearest)) emit(face,g);
     }
   }
-  function cut(face:Face,g:number) {
+  function cut(face:Face,g:number,cover=false) {
     if (refine) {
       const v=face.slice();
       let mask=0;
@@ -126,9 +129,15 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
       }
       if (mask) {
         const t=splitPatterns[mask];
-        for (let k=0;k<t.length;k+=3) cut([v[t[k]],v[t[k+1]],v[t[k+2]]],g);
+        for (let k=0;k<t.length;k+=3) cut([v[t[k]],v[t[k+1]],v[t[k+2]]],g,cover);
         return;
       }
+    }
+    if (cover) {
+      // The surface over a cut has the same brush samples as the rest of the
+      // ground. Here their distance is inward from the surrounding banks.
+      emit(upward(face),g,"cover");
+      return;
     }
     if (boundary && margin) {
       const parts=splitFace(face,boundary(face),true);
@@ -139,6 +148,14 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
   }
   for (const [j,tile] of tiles.entries()) {
     const last=previous?.data.pieces[j];
+    const box=last?.extent ?? extent(tile),cover:Face[]=[];
+    for (const face of remaining) {
+      const [a,b,c]=face,x=(a.x+b.x+c.x)/3,z=(a.z+b.z+c.z)/3;
+      if (x>=box.x0 && x<=box.x1 && z>=box.z0 && z<=box.z1) {
+        cover.push(face);
+        remaining.delete(face);
+      }
+    }
     if (previous && last) {
       const unchanged=keep(last);
       const updated=!unchanged && !paintAt && !margin && !sculpt
@@ -151,7 +168,6 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
         continue;
       }
     }
-    const box=last?.extent ?? extent(tile);
     piece=out.start(box,reach(box,nearest));
     if (paintAt) triangle=paintAt(box);
     let longest=triangle===out.triangle ? 0 : Infinity;
@@ -175,7 +191,8 @@ export function measuredGround(map:HeightMap,bed:Bed,edges:Edge[],nearest:Field,
         cut([at(a),at(b),at(c)],g);
       }
     }
-    if (longest<Infinity) piece.span=longest;
+    for (const face of cover) cut(face,0,true);
+    if (!cover.length && longest<Infinity) piece.span=longest;
     out.end(j,piece);
     pieces.push(piece);
   }

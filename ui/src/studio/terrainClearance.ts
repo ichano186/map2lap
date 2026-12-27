@@ -3,6 +3,11 @@ import type {HeightMap} from "./measured/map";
 import {changes,reach,reaches} from "./measured/reuse";
 import type {TerrainSites} from "./terrain";
 
+/** The half metre of soil over the roof falls away on a 1:2 bank beside the tube. Pure. */
+export function coverHeight(at:{h:number;d:number},lean:number) {
+  return at.h+COVER+lean-Math.max(0,at.d)/2;
+}
+
 interface Limits {floor?:Float32Array; roof?:Float32Array}
 interface Previous extends Pick<TerrainSites,"structures"|"lean"|"pieces">,Limits {
   landform?:Float32Array;
@@ -53,7 +58,7 @@ export function clearances(sites:TerrainSites,landform:Float32Array):Limits {
         if (under) {
           // Cover a tunnel where the hill is too low. The fill falls at 1:2 to both sides and rises no steeper
           // than 1:1.5 from any road on the ground, which also shapes the slope around the portals.
-          result[i]=Math.min(at.h+COVER+lean-slope,edgeHeight[i]+d/BANK_RUN);
+          result[i]=Math.min(coverHeight(at,lean),edgeHeight[i]+d/BANK_RUN);
           if (base) result[i]=Math.min(result[i],base[i]);
         } else {
           // Keep a truck's height free below a bridge and grade it into the surroundings at 1:2.
