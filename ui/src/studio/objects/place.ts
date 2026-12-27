@@ -1,11 +1,13 @@
 import type {Kit} from "../model";
+import {islets} from "../coast";
 import {fitPlacement, stripPose} from "./conform";
 import {heightChange, landOf, type Ground, type HeightChange, type Placement} from "../scenery";
 import {burial} from "../scenerySites";
 import type {TerrainSites} from "../terrain";
 import {asphalt, cover, HEADROOM, newAsphalt, obstructs, occupied, reach} from "./clearance";
 import {changedSupport, support} from "./footingChanges";
-import {goesIntoSlope, isBuilding, kitKeys, membersOf, modelKey, type Picked, type Site} from "./generated";
+import {goesIntoSlope, isBuilding, kitKeys, membersOf, modelKey, rockModels, type Picked, type Site} from "./generated";
+import {rockTunnels} from "./rocks";
 import {fittedPanel,panelOf} from "./panel";
 import {around, frame} from "./frame";
 import {poseOf, RAISE, SCALE, type ObjectRow, type Objects} from "./objects";
@@ -21,9 +23,12 @@ function resolve(id:string,bank:Kit["models"]) {
 function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],change?:HeightChange,models?:Map<string,ReturnType<typeof resolve>>) {
   const positionsOnly=!!models;
   const ground = landOf(mesh), roads = asphalt(sites);
+  const tubes=rockTunnels(sites);
   let checked = !!change || positionsOnly;
   const blocked=(x:number,z:number,base:number,top:number)=>roads(x,z).some(road=>obstructs(base,top,road));
   blocked.reaches=roads.reaches;
+  const exposed=(x:number,z:number,base:number,top:number)=>roads(x,z,tubes?.ceiling).some(road=>obstructs(base,top,road));
+  exposed.reaches=roads.reaches;
   return (id:string,x:number,z:number,turn:number,scale:number,raise=0,number=0,tilt=0,lean=0,panel?:number[])=>{
     let resolved=models?.get(id);
     if (!resolved) {
@@ -44,7 +49,7 @@ function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],change?:Heigh
     }
     const {size, middle = [0, 0, 0], bottom} = model;
     // There is no land under the road. What hangs high enough above its own foot, such as a footbridge, counts from the asphalt there.
-    const below = bottom*scale >= HEADROOM ? roads(x, z) : [], foot = ground(x, z) ?? (below.length ? Math.min(...below) : null);
+    const below = bottom*scale >= HEADROOM ? roads(x, z) : [], foot = ground(x, z, islets.has(key)) ?? (below.length ? Math.min(...below) : null);
     const heights: number[] = [];
     // The foundation stays level, so a house that is tilted keeps the ground that it has upright.
     if (building) cover({x,z,yaw}, middle[0]*scale, middle[2]*scale, size[0]*scale/2, size[2]*scale/2, (u, v) => { const h = ground(u, v); if (h !== null) heights.push(h); });
@@ -74,13 +79,19 @@ function footing(sites:TerrainSites,mesh:Ground,bank:Kit["models"],change?:Heigh
       item.shadeAt=[x+c*mx+s*mz,z+c*mz-s*mx];
     }
     if (tilt || lean) item.pose = [...frame(yaw, tilt, lean).flatMap((v, k) => k%3 === 2 ? [v*scale, 0] : [v*scale]), x, h, z, 1];
+    // A fitted outcrop leaves the tunnel clear. All other levels still test its entire footprint.
+    if (tubes && rockModels.has(key) && (model.ready?.length || model.parts.length)) {
+      if (foot===null || occupied(item,model,exposed,tilt,lean)) return {item,hidden:true};
+      const rock=positionsOnly ? item : fitPlacement(model,item,-number,undefined,undefined,tubes);
+      return {item:rock,hidden:!!rock.hidden};
+    }
     const hidden=foot===null || occupied(item,model,blocked,tilt,lean);
     return {item,hidden};
   };
 }
 
-/** Puts what the author placed on one landscape, for the view and both exports alike. An object that the road runs through, that is under water
- * or beside the land is hidden, not gone. poses: x, height, z, angle and size of every row, hidden ones too, and tilts: its tilt and lean in radians.
+/** Puts what the author placed on one landscape, for the view and both exports alike. Objects without support or road clearance stay in the
+ * drawing, hidden. poses: x, height, z, angle and size of every row, hidden ones too, and tilts: its tilt and lean in radians.
  * An object tips over its foot and stays at its height. While one object is dragged, the others are looked up from the time before. */
 export function objectPlacer(sites: TerrainSites, mesh: Ground, bank: Kit["models"], change?: HeightChange) {
   let probe:ReturnType<typeof footing>|undefined;

@@ -17,13 +17,26 @@ const cell=(x:number,z:number)=>x*2**21+z;
 const matches=(p:GroundPoint,row:Float32Array,i:number)=>
   Math.fround(p.x)===row[3*i] && Math.fround(p.h)===row[3*i+1] && Math.fround(p.z)===row[3*i+2];
 
-/** Heights of all asphalt at a place: on the ground, on bridges, in tunnels and of the pits. Pure. */
-export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">,saved?:Float32Array) {
+/** Each asphalt triangle starts at one of the two corners of its source row. Pure. */
+export function tunnelHeights(sites:Pick<TerrainSites,"points"|"lanes"|"tunnel"|"clear">) {
+  const tubes=new Map<GroundPoint,number>();
+  const read=({points,tunnel,clear}:Pick<TerrainSites,"points"|"tunnel"|"clear">)=>tunnel?.forEach((on,i)=>{
+    if (on) for (const k of [2*i,2*i+1]) tubes.set(points[k],clear[i]);
+  });
+  read(sites);
+  for (const lane of sites.lanes) read({...lane,points:lane.own});
+  return tubes;
+}
+
+/** Heights of asphalt on every level, including the pit lanes. A tunnel cut indexes
+ * only its lined rows and excludes those same rows when testing other levels. Pure. */
+export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">,saved?:Float32Array,only?:ReadonlyMap<GroundPoint,number>) {
   let minX=Infinity,minZ=Infinity,maxX=-Infinity,maxZ=-Infinity;
   const cells = new Map<number, GroundPoint[][]>();
   const long:GroundPoint[][]=[];
   for (const edge of [points, ...lanes.map(l => l.own)]) for (let i = 0; i+3 < edge.length; i += 2) {
     const a=edge[i],b=edge[i+1],c=edge[i+2],d=edge[i+3];
+    if (only && !only.has(a)) continue;
     // An unchanged pair of rows contributes no new surface. A lane has no previous main-road rows.
     if (saved && edge===points && matches(a,saved,i) && matches(b,saved,i+1) && matches(c,saved,i+2) && matches(d,saved,i+3)) continue;
     const x0=Math.min(a.x,b.x,c.x,d.x),x1=Math.max(a.x,b.x,c.x,d.x);
@@ -58,11 +71,12 @@ export function asphalt({points, lanes}: Pick<TerrainSites, "points"|"lanes">,sa
     for (let i=left;i<=right;i++) for (let j=top;j<=bottom;j++) if (cells.has(cell(i,j))) return true;
     return false;
   };
-  const heights=(x: number, z: number) => {
+  const heights=(x: number, z: number, cut?:ReadonlyMap<GroundPoint,number>) => {
     const found: number[] = [];
     if (!within(x,z)) return found;
     const local=near(x,z);
     for (const [a, b, c] of local ? long.length ? local.concat(long) : local : long) {
+      if (cut?.has(a)) continue;
       const dx = b.x-a.x, dz = b.z-a.z, ex = c.x-a.x, ez = c.z-a.z, det = dx*ez-dz*ex;
       if (!det) continue;
       const u = ((x-a.x)*ez-(z-a.z)*ex)/det, v = ((z-a.z)*dx-(x-a.x)*dz)/det;

@@ -16,6 +16,7 @@ const STANDS: ReadonlySet<string> = new Set(Object.values(stands));
 const subjects = ids.flatMap(world => [...designLayers(world).models]);
 const BUILDINGS = new Set([...STANDS, ...subjects.filter(([, layer]) => layer === "buildings").map(([key]) => key)]);
 const PLANTS = new Set(subjects.filter(([, layer]) => layer === "vegetation").map(([key]) => key));
+export const rockModels = new Set(subjects.filter(([, layer]) => layer === "rocks").map(([key]) => key));
 /** Houses that their design puts on a slab where the ground falls away. Those of all other designs go into the slope. */
 const ON_SLAB = new Set(ids.filter(world => worlds[world].terrain.foundations === "concrete").flatMap(world => [...worldModels(world)]));
 export const goesIntoSlope = (id: string, key: string) => modelKey(id) !== guestKey(id) && (STANDS.has(key) || !ON_SLAB.has(key));

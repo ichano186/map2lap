@@ -35,6 +35,8 @@ const fleets:Partial<Record<SongDesign,Fleet[]>>={
 };
 
 export const boats=(world:SongDesign)=>fleets[world]?.flatMap(f=>f.models) ?? [];
+/** These models can sit at the waterline in offshore() and on dry ground in outcrop(). */
+export const islets=new Set((Object.keys(profiles) as SongDesign[]).flatMap(world=>worlds[world].subjects?.rocks ?? []));
 
 /** Place one sea below the lowest banked edge, including the pit. A new
  * elevation key can lower the whole sea, never flood the next bend. Pure. */

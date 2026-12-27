@@ -427,6 +427,9 @@ so in the plan the ground moves with the middle button, WASD or Pan. Shift, Ctrl
   beside the land. Hidden objects stay in the project, count in the panel and come back when their place is free. Below a bridge and above a tunnel they stay if they fit.
   A model that begins 4.5 m or more above its foot, such as the footbridges of City, may also stand over the road and counts from the asphalt.
 - `objects/clearance.ts` checks the trunk of a tree, actual collision walls where available, and a rotated rectangular footprint for other models.
+- The coastal rocks of Amalfi and Ha Long stand at the waterline over submerged ground. Moving one ashore seats it on the land.
+  `objects/rocks.ts` cuts the inside of a tunnel out of each rock, including the space above both shoulders. Fast Design and Transform
+  use the same cut. The Blueprint keeps the original model and its placement so moving it away restores the whole rock.
 - `objects/glbModel.ts` turns a library model into the parts of the Studio kit, so all copies share one mesh. A model that the library no longer has shows as a box.
   The export names it and stops.
 - In AC the models stream with the scenery. A model imported with collision adds its faces to `1WALL_studio` at each place, which `export/scene.ts` limits.

@@ -77,10 +77,17 @@ function cleared(face:Vertex[],current:Plane[][],before:Plane[][]) {
   return pieces.concat(saved);
 }
 
-/** Subtract only the swept volume of new asphalt. A horizontal or vertical face may span
+export type CutRoad=Pick<RoadChange,"current"|"fresh"> & {before?:RoadChange["before"];ceiling?:ReadonlyMap<GroundPoint,number>};
+
+/** Subtract the swept volume of new asphalt or the inside of a tunnel. A horizontal or vertical face may span
  * several lanes with all its corners in the clear. Mesh and collision use the same cuts. Pure. */
-export function roadCut({current,before,fresh}:RoadChange,p:GroundPoint,m:number[],radius:number) {
-  if (![...current.over(p.x-radius,p.z-radius,p.x+radius,p.z+radius)].some(fresh)) return;
+export function roadCut({current,before,fresh,ceiling}:CutRoad,p:GroundPoint,m:number[],radius:number) {
+  const nearby=current.over(p.x-radius,p.z-radius,p.x+radius,p.z+radius);
+  if (![...nearby].some(fresh)) return;
+  // Only the buried foot of a tall rock needs a road lookup, including while it moves.
+  let highest=ceiling ? -Infinity : Infinity;
+  if (ceiling) for (const [a,b,c] of nearby)
+    highest=Math.max(highest,Math.max(a.h,b.h,c.h)+(ceiling.get(a) ?? HEADROOM));
   const cache=new Map<GroundPoint[],Plane[]>();
   return (part:Part)=>cutFaces(part,face=>{
     let x0=Infinity,z0=Infinity,h0=Infinity,x1=-Infinity,z1=-Infinity,h1=-Infinity;
@@ -90,21 +97,23 @@ export function roadCut({current,before,fresh}:RoadChange,p:GroundPoint,m:number
       z0=Math.min(z0,z); z1=Math.max(z1,z);
       h0=Math.min(h0,h); h1=Math.max(h1,h);
     }
+    if (h0>=highest) return [face];
     const prisms=(road:typeof current)=>{
       const result:Plane[][]=[];
       for(const tri of road.over(x0,z0,x1,z1)) {
         const [a,b,c]=tri;
+        const top=ceiling?.get(a) ?? HEADROOM;
         if (Math.min(a.x,b.x,c.x)>x1 || Math.max(a.x,b.x,c.x)<x0 ||
             Math.min(a.z,b.z,c.z)>z1 || Math.max(a.z,b.z,c.z)<z0 ||
-            Math.min(a.h,b.h,c.h)-DECK>=h1 || Math.max(a.h,b.h,c.h)+HEADROOM<=h0) continue;
+            Math.min(a.h,b.h,c.h)-DECK>=h1 || Math.max(a.h,b.h,c.h)+top<=h0) continue;
         if (road===current && !fresh(tri)) continue;
         let planes=cache.get(tri);
-        if (!planes) {planes=volume(tri,p,m);cache.set(tri,planes);}
+        if (!planes) {planes=volume(tri,p,m,top);cache.set(tri,planes);}
         if (planes.length) result.push(planes);
       }
       return result;
     };
     const nearby=prisms(current);
-    return nearby.length ? cleared(face,nearby,prisms(before)) : [face];
+    return nearby.length ? cleared(face,nearby,before ? prisms(before) : []) : [face];
   })[0];
 }

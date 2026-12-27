@@ -1,6 +1,7 @@
 import {BLOCK} from "./sculpt/finer";
 import {placementRandom} from "./scenerySites";
 import {guardPlants} from "./objects/canopy";
+import {guardRocks} from "./objects/rocks";
 import {populate} from "./placement";
 import {moorings,radius} from "./harbour";
 import {offshore} from "./coast";
@@ -426,13 +427,14 @@ function footprints(size=20) {
   return Object.assign(reserve,{free});
 }
 
-/** Height available to hand-placed objects, including painted ground. Pure. */
-export function landOf(mesh:Ground):Sample {
+/** A coastal rock rests at the waterline over submerged ground. Beyond the mesh it has no footing. Pure. */
+export function landOf(mesh:Ground) {
   const {bay,sea}=mesh,floor=terrainSampler(mesh,true,sampleFaces(mesh,{blocks:mesh.sculpted?.bounds?.faces}));
-  return (x,z,soil)=>{
+  return (x:number,z:number,islet=false)=>{
     if (bay && radius(bay,x,z)<1) return null;
-    const y=floor(x,z,soil);
-    return y!==null && sea!==undefined && y<=sea ? null : y;
+    const y=floor(x,z);
+    if (y!==null && sea!==undefined && y<=sea) return islet ? sea : null;
+    return y;
   };
 }
 
@@ -597,6 +599,7 @@ function plots(sites:TerrainSites,mesh:Ground,bank:ModelSizes,design:FastDesign,
     populate(group,sea);
   }
   guardPlants(items,sites,bank,cutouts);
+  guardRocks(items,sites,bank);
   return {items,ranks};
 }
 

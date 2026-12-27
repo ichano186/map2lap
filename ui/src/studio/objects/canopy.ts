@@ -6,7 +6,7 @@ import type {ModelSize,ModelSizes} from "../sceneryCatalog";
 import type {TerrainSites} from "../terrain";
 import {boundary,edgeField,joinedField,type GroundPoint} from "../terrainField";
 import {volume} from "./carve";
-import {asphalt,HEADROOM} from "./clearance";
+import {asphalt,HEADROOM,tunnelHeights} from "./clearance";
 import {frame} from "./frame";
 
 type Road=Pick<TerrainSites,"points"|"lanes"|"tunnel"|"clear">;
@@ -116,15 +116,11 @@ function passage(sites:Road,cutouts?:Kit["cutouts"]) {
   const edges=(points:GroundPoint[])=>edgeField(boundary(points).edges);
   const field=joinedField(edges(sites.points),sites.lanes.map(l=>edges(l.own)));
   let width=0;
-  const road=asphalt(sites),tubes=new Map<GroundPoint,number>();
-  for (const {points,tunnel,clear} of [sites,...sites.lanes.map(l=>({...l,points:l.own}))]) {
+  const road=asphalt(sites),tubes=tunnelHeights(sites);
+  for (const points of [sites.points,...sites.lanes.map(l=>l.own)]) {
     // Bound a query for a distant plant but still find the banks from underneath a wide deck.
     for (let i=0;i<points.length;i+=2)
       width=Math.max(width,Math.hypot(points[i].x-points[i+1].x,points[i].z-points[i+1].z));
-    // The first corner of either triangle lies on the row where its stretch begins.
-    tunnel?.forEach((on,i)=>{
-      if (on) for (const k of [2*i,2*i+1]) tubes.set(points[k],clear[i]);
-    });
   }
   return (tree:Placement,model:Plant)=>{
     const {x,z,scale,yaw}=tree,shape=branches(model);

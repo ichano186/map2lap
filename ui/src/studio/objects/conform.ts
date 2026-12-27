@@ -1,15 +1,32 @@
 import type {Footprint} from "../footprint";
 import {withinLand} from "../ground/trim";
-import type {Kit,Part} from "../model";
+import {decode,type Kit,type Part} from "../model";
 import type {HeightChange,Placement} from "../scenery";
 import {normals} from "../terrainSkin";
-import {roadCut} from "./carve";
-import type {RoadChange} from "./clearance";
+import {roadCut,type CutRoad} from "./carve";
+import {reach} from "./clearance";
 import {frame} from "./frame";
 import {settled} from "./objects";
 import {bounds} from "./sceneryResource";
 
 type Model=Kit["models"][string];
+
+// A drag may fit the same rock many times. Keep its original parts, never a previous cut.
+const originals=new WeakMap<Model,Part[]>();
+function parts(model:Model) {
+  if (model.ready) return model.ready;
+  let parts=originals.get(model);
+  if (!parts) originals.set(model,parts=model.parts.map(decode));
+  return parts;
+}
+
+/** An upright tower only reaches as far as the corners of its footprint. Pure. */
+function radius(model:Model,p:Placement) {
+  if (model.conform) return model.conform.radius;
+  if (p.pose || model.hulls) return reach(model);
+  const {size,middle=[0,0,0]}=model;
+  return Math.hypot(size[0]/2+Math.abs(middle[0]),size[2]/2+Math.abs(middle[2]));
+}
 
 /** A single drawing or export gets only its own modified shapes. No project buffer is overwritten. Pure. */
 export function fittedKit(kit:Kit,items:Placement[]) {
@@ -69,15 +86,15 @@ function raised(part:Part,{x,z,scale}:Placement,m:number[],change:HeightChange) 
 /** Clip the shape itself, including all of its wheel and wall surfaces. The footprint planes
  * move into the local frame so a cut interpolates the original UVs exactly as for pavement.
  * Different instances of a shared model can end up with different shapes. Pure. */
-export function fitPlacement(model:Model,p:Placement,index:number,change?:HeightChange,limit?:Footprint,road?:RoadChange):Placement {
+export function fitPlacement(model:Model,p:Placement,index:number,change?:HeightChange,limit?:Footprint,road?:CutRoad):Placement {
   if (change?.area) {
-    const {x0,x1,z0,z1}=change.area,r=model.conform!.radius*p.scale;
+    const {x0,x1,z0,z1}=change.area,r=radius(model,p)*p.scale;
     if (p.x+r<x0 || p.x-r>x1 || p.z+r<z0 || p.z-r>z1) change=undefined;
   }
   if (!change && !limit && !road) return p;
   const a=p.pose,m=a ? [a[0],a[1],a[2],a[4],a[5],a[6],a[8],a[9],a[10]] : frame(p.yaw).map(v=>v*p.scale);
   const planes=limit?.planes.map(({x,z,d})=>({x:m[0]*x+m[2]*z,h:m[3]*x+m[5]*z,z:m[6]*x+m[8]*z,d:d-p.x*x-p.z*z}));
-  const cut=road && roadCut(road,p,m,model.conform!.radius*p.scale);
+  const cut=road && roadCut(road,p,m,radius(model,p)*p.scale);
   if (!change && !limit && !cut) return p;
   let edited=false;
   const fit=(part:Part)=>{
@@ -87,7 +104,7 @@ export function fitPlacement(model:Model,p:Placement,index:number,change?:Height
     if (result!==part) edited=true;
     return result ? [result] : [];
   };
-  const ready=model.ready!.flatMap(fit);
+  const ready=parts(model).flatMap(fit);
   if (!ready.length) return {...p,hidden:true};
   const h=model.hulls,hulls=h && {wall:h.wall?.flatMap(fit),kerb:h.kerb?.flatMap(fit),gravel:h.gravel?.flatMap(fit)};
   if (!edited) return p;
