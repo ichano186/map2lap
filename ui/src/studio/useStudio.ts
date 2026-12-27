@@ -183,7 +183,8 @@ export function useStudio(active: boolean,controls:Controls) {
     draft.commit(timeline.saved,kept.note(timeline.saved));
   }, [timeline.saved,kept,draft]);
 
-  const cancel = () => dispatch("cancel");
+  const [sliderSession, stopSliders] = useReducer((n: number) => n+1, 0);
+  const cancel = () => { stopSliders(); dispatch("cancel"); };
   const put = (value: Layout, preview: boolean) => {
     if (value.nodes.length > MAX_NODES || value.levels.length > MAX_LEVELS) {
       notice("Layout limit reached", "Remove some points or use more freehand smoothing.");
@@ -241,6 +242,7 @@ export function useStudio(active: boolean,controls:Controls) {
   };
   const travel = (by: "undo" | "redo") => {
     if (by === "undo" && objects.group.takeBack()) return;
+    stopSliders();
     if (reading) supersede();
     clearSelection();
     dispatch(by);
@@ -472,7 +474,7 @@ export function useStudio(active: boolean,controls:Controls) {
     return () => window.removeEventListener("keydown", onKey);
   }, [active]);
   return {reading, ahead, openTrack, brush, objects, ground, sculpt, plan, road, surface, issues, start, pit:pits, pen, penTo, lane, placeStart, placeLine, strips, edgeSides, setEdgeSide, elevation, heightScale, showHeights, toggleHeights, showGrid, toggleGrid, selection, select, selectedNode, section, level, tool, setTool, smoothing, setSmoothing,
-    design, workspace, graph, setGraph, switchMode, showTerrain, setTerrainVisible, terrain, settled:plan===timeline.saved, active, controls,
+    design, workspace, graph, setGraph, switchMode, showTerrain, setTerrainVisible, terrain, settled:plan===timeline.saved, active, controls, sliderSession,
     canPreviewNight, night:canPreviewNight && night, setNight,
     cursor, setCursor, overProfile, location, pointStation, missing, drawGap, preview3D, setPreview3D, layout, fit, fitView, drawing, visit, change, cancel, travel, canUndo:!!timeline.past.length,
     canRedo:!!timeline.future.length, replace, files, guard, begins, forget, save, open, openSaved, erase, erasable, divide, join, canMerge, raise, build, solve, reshapeDeck, resizeTube, show, closed:isLap(plan)};

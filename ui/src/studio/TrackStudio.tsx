@@ -5,7 +5,7 @@ import type {Controls} from "../editor/scene/controls";
 import {BrushSettings, DesignTabs, inUse} from "./BrushSettings";
 import type {Installation} from "./ExportDialog";
 import {ElevationView} from "./ElevationView";
-import {AutoNumbers} from "./StudioFields";
+import {AutoNumbers, SliderSession} from "./StudioFields";
 import {SaveDialog} from "./files/SaveDialog";
 import {heightText} from "./heightMap";
 import {ProblemList} from "./ProblemList";
@@ -44,7 +44,7 @@ export default function TrackStudio({active,panel,controls,open,...installation}
   const painting = model.workspace==="design";
   // Fit a restored layout only after we know whether the panel shares the drawing area.
   if (!width) return <div ref={host} className={styles.shell}/>;
-  return <div ref={host} className={styles.shell}>
+  return <div ref={host} className={styles.shell}><SliderSession value={model.sliderSession}>
     {createPortal(<StudioPanel model={model} {...installation}/>,panel)}
     <SaveDialog model={model}/>
     <div className={styles.work}>
@@ -84,5 +84,5 @@ export default function TrackStudio({active,panel,controls,open,...installation}
       {painting && <ObjectLibrary model={model}/>}
     </div>
     {panelOpen && <AutoNumbers value={model}><StudioInfoPanel model={model} collapse={()=>setPanelOpen(false)}/></AutoNumbers>}
-  </div>;
+  </SliderSession></div>;
 }

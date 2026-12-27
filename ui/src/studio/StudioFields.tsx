@@ -6,6 +6,9 @@ import styles from "./StudioFields.module.css";
 /** Only Layout and the land dimensions in Design apply typed numbers during a pause. */
 export const AutoNumbers = createContext<Studio | null>(null);
 
+/** Undo, Redo and Cancel end a held press, even if Tab has moved focus elsewhere. */
+export const SliderSession = createContext(0);
+
 /** Leave typing to the native field. A pause keeps its focus, Enter and blur finish the edit. */
 export function NumberBox({label, value, min, max, step = .1, suffix, set}: {
   label:string; value:number|null; min:number; max:number; step?:number; suffix:string; set:(v:number)=>void;
@@ -56,17 +59,19 @@ export function NumberBox({label, value, min, max, step = .1, suffix, set}: {
 export function Slider({label, value, valueText, min, max, step = 1, set}: {
   label:string; value:number; valueText?:string; min:number; max:number; step?:number; set:(v:number, preview:boolean)=>void;
 }) {
+  const session = useContext(SliderSession);
   // A press on the thumb alone must not turn an inherited value into an override.
-  const drag = useRef<"idle" | "pressed" | "changed">("idle");
+  const drag = useRef<{session:number; changed:boolean} | null>(null);
   return <input type="range" min={min} max={max} step={step} aria-label={label} aria-valuetext={valueText} value={value}
-    onPointerDown={e => { drag.current = "pressed"; e.currentTarget.setPointerCapture(e.pointerId); }}
+    onPointerDown={e => { drag.current = {session,changed:false}; e.currentTarget.setPointerCapture(e.pointerId); }}
     onChange={e => {
-      const live = drag.current !== "idle";
-      if (live) drag.current = "changed";
-      set(e.currentTarget.valueAsNumber,live);
+      // The native thumb keeps moving after Undo until the button comes up.
+      if (drag.current && drag.current.session !== session) return;
+      if (drag.current) drag.current.changed = true;
+      set(e.currentTarget.valueAsNumber,!!drag.current);
     }}
     onLostPointerCapture={e => {
-      if (drag.current === "changed") set(e.currentTarget.valueAsNumber,false);
-      drag.current = "idle";
+      if (drag.current?.changed && drag.current.session === session) set(e.currentTarget.valueAsNumber,false);
+      drag.current = null;
     }} />;
 }

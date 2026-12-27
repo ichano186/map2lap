@@ -3181,16 +3181,42 @@ test("undo during a slider drag leaves the earlier value in the saved plan",asyn
   await button(page,/Try an example/).click();
   await page.getByRole("tab",{name:"Design",exact:true}).click();
   const width=page.getByLabel("Adjust terrain width");
+  const diskWidth=async()=>{
+    const file=await page.request.get("/api/studio/draft",{headers:{"Content-Type":"application/x-map2lap-draft"}});
+    return file.status()===200 ? ((await file.json()) as Layout).terrain?.width : null;
+  };
   await width.press("ArrowRight");
+  await expect.poll(diskWidth).toBe(121);
   const p=await centre(width);
   await page.mouse.move(p.x,p.y);
   await page.mouse.down();
   await page.mouse.move(p.x+18,p.y,{steps:2});
   await page.keyboard.press("Control+z");
   await expect(width).toHaveValue("120");
-  await page.mouse.move(p.x+30,p.y);
+  await expect.poll(diskWidth).toBeUndefined();
+  // Keep the button down long enough for a resumed drag to show up before release.
+  await page.mouse.move(p.x+30,p.y,{steps:4});
+  await page.waitForTimeout(200);
+  const held=await width.inputValue();
   await page.mouse.up();
   expect((await saved(page)).terrain).toBeUndefined();
+  expect(held).toBe("120");
+  await expect(width).toHaveValue("120");
+  await expect.poll(diskWidth).toBeUndefined();
+  // Keyboard focus can leave a captured thumb. Redo still has to end its gesture.
+  await page.mouse.down();
+  await button(page,"Redo").press("Enter");
+  await expect(width).toHaveValue("121");
+  await page.mouse.move(p.x+40,p.y,{steps:2});
+  await page.mouse.up();
+  await expect(width).toHaveValue("121");
+  await expect.poll(diskWidth).toBe(121);
+  await dragMouse(page,p,{x:p.x-30,y:p.y});
+  const moved=Number(await width.inputValue());
+  expect(moved).toBeGreaterThan(121);
+  await expect.poll(diskWidth).toBe(moved);
+  await page.keyboard.press("Control+z");
+  await expect.poll(diskWidth).toBe(121);
 });
 
 test("the blueprint file limit is explained before reading the file",async ({page})=>{
