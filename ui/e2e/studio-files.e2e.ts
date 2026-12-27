@@ -7,6 +7,8 @@ import {button, expect, test} from "./fixtures";
 import {add, blank, type Layout} from "../src/studio/layout";
 import {addObjects} from "../src/studio/objects/objects";
 import {packScene} from "../src/studio/objects/sceneryResource";
+import {groundImage,packPictures} from "../src/studio/ground/pictures";
+import {maskPng} from "../src/studio/export/mask";
 import {kn5Pieces} from "../src/studio/export/kn5Pack";
 import type {Shelf} from "../src/studio/files/kept";
 import {STORAGE_KEY} from "../src/studio/project";
@@ -161,18 +163,28 @@ test("Blueprint exports project files and restores them in an empty library",asy
 
 test("ground pictures can be omitted from a single download without changing the saved blueprint",async({page})=>{
   await open(page);
-  const ground="7".repeat(64),picture="**/api/studio/resources/"+ground;
-  const pack=Buffer.from(await packResource({name:"Cabin"},[]).arrayBuffer());
-  const scenery=createHash("sha256").update(pack).digest("hex");
-  const upload=await page.request.post("/api/studio/resources",{headers:{"Content-Type":"application/x-map2lap-resource"},data:pack});
-  await expect(upload).toBeOK();
+  const upload=async(pack:Blob):Promise<string>=>{
+    const response=await page.request.post("/api/studio/resources",{headers:{"Content-Type":"application/x-map2lap-resource"},data:Buffer.from(await pack.arrayBuffer())});
+    await expect(response).toBeOK();
+    return (await response.json()).id;
+  };
+  const image=new Blob([maskPng(1,1,Uint8Array.of(42,91,36,255))],{type:"image/png"});
+  const ground=await upload(packPictures({tiles:[{material:1,uv:[1,1,0,0]}],sheets:{[groundImage(1)]:image},patches:{},details:[]}));
+  const scenery=await upload(packScene({models:[],sheets:{},keys:new Uint32Array(),poses:new Float32Array()}));
   const plan=add({...blank(),name:"Raven",resources:{ground,scenery}},[{x:0,y:0},{x:120,y:0}]);
+  // Layout reads the picture pack once in the background. Finish that transfer before opening the export dialog.
+  const picture="/api/studio/resources/"+ground;
   let images=0;
   await page.route(picture+"/status",r=>r.fulfill({json:{size:962000000}}));
-  await page.route(picture,r=>{images++;return r.abort();});
+  page.on("request",r=>{if (new URL(r.url()).pathname===picture) images++;});
+  const preview=page.waitForResponse(picture);
   const input=page.getByTestId("studio-file");
   await input.setInputFiles({name:"Raven.m2l.json",mimeType:"application/json",buffer:Buffer.from(JSON.stringify(plan))});
   await expect(points(page)).toHaveCount(2);
+  const response=await preview;
+  expect(response.ok()).toBe(true);
+  expect(await response.finished()).toBeNull();
+  expect(images).toBe(1);
   await button(page,"Export & install").click();
   const dialog=page.getByRole("dialog",{name:"Export track"});
   const include=dialog.getByRole("switch",{name:"Include ground pictures"});
@@ -196,7 +208,7 @@ test("ground pictures can be omitted from a single download without changing the
   await input.setInputFiles({name:file.suggestedFilename(),mimeType:"application/zip",buffer});
   await expect(points(page)).toHaveCount(2);
   await expect(page.getByText("Ground pictures missing")).toHaveCount(0);
-  expect(images).toBe(0);
+  expect(images).toBe(1);
 });
 
 test("New asks before it drops a drawing, and Save asks an unnamed one for its name",async ({page})=>{

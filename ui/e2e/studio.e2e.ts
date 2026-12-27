@@ -985,8 +985,10 @@ test("WASD moves the 3D camera and the Design plan offline without changing the 
   await page.keyboard.press("a");
   await expect.poll(async ()=>(await centre(high)).x).toBeGreaterThan(design.x+5);
   await button(page,"2D").click();
+  // The Design plan has a different viewport height from Layout.
+  const designStart=await centre(point);
   await page.keyboard.press("s");
-  await expect.poll(async ()=>(await centre(point)).y).toBeLessThan(start.y-5);
+  await expect.poll(async ()=>(await centre(point)).y).toBeLessThan(designStart.y-5);
   expect(await saved(page)).toEqual(draft);
 });
 
@@ -1172,16 +1174,22 @@ test("in 3D the height readout follows the road and the chart, while the grid st
   await h.press("Enter");
   await button(page,"3D").click();
   const preview = page.getByTestId("studio-preview");
-  const canvas = preview.locator("canvas");
-  await canvas.hover();
+  // The camera centres this straight horizontally. Perspective shifts its ends by different amounts.
+  const points=preview.getByTestId("studio-point");
+  await expect(points).toHaveCount(2);
+  const a=await centre(points.first()),b=await centre(points.last());
+  const {x}=await centre(preview.locator("canvas")),y=a.y+(x-a.x)*(b.y-a.y)/(b.x-a.x);
+  await page.mouse.move(x,y);
   const hover = preview.getByTestId("studio-height-readout");
-  await expect(hover).toContainText("11 m",{timeout:2000});
-  await page.getByTestId("studio-elevation").hover();
-  await expect(hover).toContainText("%");
+  await expect(hover).toHaveText("11 m · +6.9%",{timeout:2000});
+  // Point a quarter of the way along the profile so a stale 3D readout would fail.
+  const section=(await page.getByTestId("studio-elevation-section").boundingBox())!;
+  await page.mouse.move(section.x+section.width/4,section.y+section.height/2);
+  await expect(hover).toHaveText("5.5 m · +6.9%");
   await page.getByRole("switch",{name:"Elevation colours"}).click();
   await expect(page.getByRole("switch",{name:"Height grid"})).toBeChecked();
   await expect(hover).toBeHidden();
-  await canvas.click();
+  await page.mouse.click(x,y);
   await expect(button(page,"Arc")).toBeVisible();
 });
 
@@ -1245,13 +1253,22 @@ test("Design builds real terrain offline, remembers the recipe and leaves the la
   await expect(width).toHaveValue("85");
 });
 
-test("Fast Design applies every song world offline over the existing hills without changing the route",async ({page})=>{
-  await open(page);
+/** Record asset loads and Studio calls after opening. Only a local draft save can run while editing offline. */
+function designRequests(page:Page) {
+  const origin=new URL(page.url()).origin;
   const requests:string[]=[];
   page.on("request",request=>{
-    const path=new URL(request.url()).pathname;
-    if (/^\/(?:api\/studio\/|studio[\/-])|\/designs\.json$/.test(path)) requests.push(path);
+    const url=new URL(request.url());
+    if (url.href===origin+"/api/studio/draft" && request.method()==="POST" && request.headers()["content-type"]==="application/x-map2lap-draft") return;
+    if (url.origin!==origin || /^\/(?:api\/(?:studio|library|assets)\b|studio[/-])|\/designs\.json$/.test(url.pathname))
+      requests.push(request.method()+" "+url.href);
   });
+  return requests;
+}
+
+test("Fast Design applies every song world offline over the existing hills without changing the route",async ({page})=>{
+  await open(page);
+  const requests=designRequests(page);
   await button(page,/Try an example/).click();
   await page.context().setOffline(true);
   const design=page.getByRole("tab",{name:"Design",exact:true}), fast=page.getByRole("tab",{name:"Fast Design",exact:true});
@@ -1305,11 +1322,7 @@ test("Fast Design applies every song world offline over the existing hills witho
 test("generated landscapes follow every Fast Design offline and remember the controls for each world",async ({page})=>{
   test.setTimeout(420000);   // (all 17 worlds: two minutes alone, more beside the other tests)
   await open(page);
-  const requests:string[]=[];
-  page.on("request",r=>{
-    const path=new URL(r.url()).pathname;
-    if (/^\/(?:api\/studio\/|studio[\/-])|\/designs\.json$/.test(path)) requests.push(path);
-  });
+  const requests=designRequests(page);
   await button(page,/Try an example/).click();
   await page.context().setOffline(true);
   const design=page.getByRole("tab",{name:"Design",exact:true}), fast=page.getByRole("tab",{name:"Fast Design",exact:true});
