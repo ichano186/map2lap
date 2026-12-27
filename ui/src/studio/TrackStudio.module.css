@@ -1,7 +1,18 @@
 .shell { --height-low: #2b60c2; --height-mid: #008b85; --height-high: #c36300; --height-ink: white;
   position: absolute; inset: 0; display: flex; background: var(--bg); }
-/* In Design the graph and the values of the tool in hand lie on each other, so the view above keeps its size when they change. */
+/* The lower panels share one grid cell, so the view above keeps its size when they change. */
 .low { --tabs: 280px; flex: none; position: relative; display: grid; }
+.low[data-layout] { --tabs: 218px; }
+/* A folded list needs just the tab row, even when the height controls would wrap. */
+.low[data-folded] { height: 43px; border-top: 1px solid var(--line); background: var(--panel); }
+.low[data-folded] > section { display: none; }
+/* The tabs above the lower panels. Their width is known, so the heads can begin beside them. */
+.choice { position: absolute; z-index: 1; top: 1px; left: 12px; width: min(var(--tabs),100% - 24px); height: 42px; display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.choice > button { padding: 4px; border: 0; background: transparent; color: var(--text); cursor: pointer; display: flex; }
+.choice > button:hover { color: var(--accent); }
+.choice > div { flex: 1; }
+.choice button[role=tab] { padding: 5px 4px; }
+.count { margin-left: 5px; font-size: 12px; color: var(--warn); }
 .low > section { grid-area: 1 / 1; min-width: 0; }
 .work { display: flex; flex-direction: column; flex: 1; min-width: 0; }
 [data-theme=dark] .shell { --height-low: #62a3ff; --height-mid: #40d6be; --height-high: #ffc257; --height-ink: #0c2024; }
@@ -28,4 +39,8 @@
   .legend { top: 108px; }
   .bar { top: 9px; right: 9px; gap: 4px; }
   .history button { padding: 6px; }
+}
+/* When the view switches move to the second row, keep the warning beside Undo. */
+@container (max-width: 450px) {
+  .warning { position: static; }
 }

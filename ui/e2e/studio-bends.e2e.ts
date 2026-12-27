@@ -149,7 +149,7 @@ async function visible(page:Page,name:string,on:boolean) {
 
 test("the plan follows the elevation panel size until a manual pan or zoom",async({page})=>{
   await compare(page,async()=>{
-    const graph=button(page,/^Elevation \(m\)/), start=points(page).first();
+    const graph=button(page,"Values below the view"), start=points(page).first();
     const offset=async()=>{
       const a=await centre(start), b=await centre(page.getByTestId("studio-plan"));
       return {x:Math.round(a.x-b.x),y:Math.round(a.y-b.y)};
@@ -264,11 +264,30 @@ test("problem patches are local, with a different visit for each bend in a secti
     const a=await centre(view),b=await centre(patches.nth(i)),box=(await view.boundingBox())!;
     return Math.hypot(a.x-b.x,a.y-b.y)/Math.min(box.width,box.height);
   };
+  // Zoom until neither turn is in view. Visiting a problem must also bring it back into the graph.
+  for (let i=0;i<5;i++) await select(page,"Zoom into the graph");
   await select(page,"2 problems");
+  const list=page.getByRole("tabpanel",{name:"Problems"}), rows=list.getByRole("button");
+  await expect(rows).toHaveCount(2);
+  expect(await rows.first().innerText()).not.toBe(await rows.last().innerText());
+  await expect(rows.first()).toHaveAttribute("aria-current","true");
   await expect.poll(()=>difference(0)).toBeLessThan(.09);
   await expect(button(page,"Fix bend")).toBeEnabled();
   await press(page,"n");
   await expect.poll(()=>difference(1)).toBeLessThan(.09);
+  await expect(rows.last()).toHaveAttribute("aria-current","true");
+  await rows.first().click();
+  await expect.poll(()=>difference(0)).toBeLessThan(.09);
+  await select(page,"2 problems");
+  await expect.poll(()=>difference(1)).toBeLessThan(.09);
+  await page.getByRole("tab",{name:"Elevation",exact:true}).click();
+  const marker=page.getByTestId("studio-elevation-cursor"), graph=page.getByTestId("studio-elevation");
+  const cursorOffset=async()=>Math.abs((await centre(marker)).x-(await centre(graph)).x);
+  await expect(marker).toBeInViewport({timeout:2000});
+  await expect.poll(cursorOffset).toBeLessThan(20);
+  await press(page,"n");
+  await expect.poll(()=>difference(0)).toBeLessThan(.09);
+  await expect.poll(cursorOffset).toBeLessThan(20);
   expect(await saved(page)).toEqual(before);
 });
 

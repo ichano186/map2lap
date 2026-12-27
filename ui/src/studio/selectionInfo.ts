@@ -2,7 +2,7 @@ import {twoRadii} from "./arcs";
 import {cornerInfo} from "./corners";
 import {angle, curveAt, station, type Section} from "./curves";
 import {heightText} from "./heightMap";
-import {jointAngle} from "./joints";
+import {jointAngle, type Problem} from "./joints";
 import {cornerTurn, crossSection, sectionAtPoint, pointNumber} from "./layout";
 import {metres, type Studio} from "./useStudio";
 
@@ -10,6 +10,21 @@ type Rows = [label: string, value: string][];
 /** The most rows any selection has. The panel keeps their room, so nothing below it moves. */
 export const ROWS = 9;
 const NONE = "–";
+
+/** The same warning in the list and at the selected place. Pure. */
+export function problemText({plan, road}: Pick<Studio, "plan" | "road">, issue: Problem) {
+  switch (issue.kind) {
+    case "gap": return "The road is missing here";
+    case "fold": return "The road folds";
+    case "kink": return "Kink of "+Math.round(Math.abs(jointAngle(plan, issue.point, road)))+"°";
+    case "crossing": {
+      if (!issue.bridged) return "Crosses itself";
+      const short = Math.ceil(issue.missing*10-1e-6)/10+" m";
+      return issue.buried ? "Tunnel "+short+" too high" : "Bridge "+short+" too low";
+    }
+    default: return issue.text;
+  }
+}
 
 /** Signed grade in driving direction. Pure. */
 export const gradeText = (grade: number) => {

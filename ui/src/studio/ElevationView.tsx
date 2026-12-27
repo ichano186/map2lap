@@ -42,11 +42,16 @@ function widened(start:HeightScale,keys:HeightKey[]) {
   return {min,max,step:min===start.min && max===start.max ? start.step : tickStep((max-min)/4)};
 }
 
+/** A problem can lie anywhere in the section. Keep its exact position while it is still selected. Pure. */
+function cursorAt({location,fit,selection,issues,pointStation}:Studio) {
+  return location ?? (fit.select===selection && fit.issue && issues.includes(fit.issue) ? fit.s : null) ?? pointStation;
+}
+
 function Chart({model,scope,setScope,hint}: {model: Studio; scope:Scope; setScope:(scope:Scope)=>void; hint:string}) {
   const host = useRef<HTMLDivElement>(null);
   const {width,height} = useSize(host);
   const {plan,road,elevation,surface,change,select,setCursor,level,section} = model;
-  const cursor = model.location ?? model.pointStation;
+  const cursor = cursorAt(model);
   const {keys} = elevation;
   const scale = model.showHeights ? model.heightScale : null;
   const drag = useRef<Drag | null>(null), lifted = useRef<ReturnType<typeof crossings>>([]);
@@ -83,12 +88,15 @@ function Chart({model,scope,setScope,hint}: {model: Studio; scope:Scope; setScop
   const zoomHeight=(factor:number,at=.5)=>setManual(zoomHeights(axis,factor,at));
   /** Zoom around a place, which stays where it is. at: its share of the graph's width. */
   const zoomBy = (factor:number,at=.5) => { const next = clamp(zoom*factor,1,most); show(first+at/zoom-at/next,next,at); };
-  // A section picked in the other views comes into sight.
-  const [seen,setSeen] = useState(section);
-  if (seen!==section) {
-    setSeen(section);
+  // Two visits can centre different problems within the same section.
+  const {fit}=model, [seen,setSeen] = useState({section,fit});
+  if (seen.section!==section || seen.fit!==fit) {
+    setSeen({section,fit});
     const part = road.sections[section];
-    if (part && (part.s+part.length<=from || part.s>=to)) show((part.s+part.length/2)/road.length-.5/zoom);
+    if (seen.fit!==fit && fit.spot && fit.s!==undefined && road.length) {
+      setView({start:fit.s/road.length-.5/zoom,zoom});
+      if (manual) setManual(moveHeightsBy(manual,fit.spot.h-(min+max)/2));
+    } else if (seen.section!==section && part && (part.s+part.length<=from || part.s>=to)) show((part.s+part.length/2)/road.length-.5/zoom);
   }
   const x = (s:number) => left + (s-from)*scaled;
   const y = (v:number) => top + h*(max-v)/(max-min);
@@ -283,7 +291,7 @@ function Chart({model,scope,setScope,hint}: {model: Studio; scope:Scope; setScop
           <circle r={selected(key) ? 6 : 4.5} className={styles.handle} data-selected={selected(key)}/>
           <circle r={10} data-key={i} data-testid="studio-height" fill="transparent"/>
         </g>)}
-        {cursor!==null && cursor>=from && cursor<=to && <g className={styles.cursor}>
+        {cursor!==null && cursor>=from && cursor<=to && <g className={styles.cursor} data-testid="studio-elevation-cursor">
           <line x1={x(cursor)} x2={x(cursor)} y1={top} y2={top+h}/>
           <circle cx={x(cursor)} cy={y(elevation.at(cursor).height)} r={4}/>
         </g>}
@@ -324,8 +332,7 @@ function Edge({tall,resize}: {tall:number|null; resize:(height:number|null)=>voi
     onKeyDown={(e:Key)=>{ const by = e.key==="ArrowUp" ? 20 : e.key==="ArrowDown" ? -20 : 0; if (by) { e.preventDefault(); set(now()+by); } }}/>;
 }
 
-/** docked: Design has its tabs in place of the title. away: it shows the values of a tool here. The graph then only keeps its room, so the
- * view above stays as large as it is. */
+/** Layout and Design put tabs in place of the title. The graph keeps its size and zoom under the other tabs. */
 export function ElevationView({model,open,setOpen,docked,away}: {model:Studio; open:boolean; setOpen:(open:boolean)=>void; docked:boolean; away:boolean}) {
   const [scope,setScope] = useState<Scope>("point");
   const [tall,setTall] = useState(()=>{ const kept = Number(localStorage.getItem(HEIGHT_KEY)); return kept>0 ? clamp(kept,LOW,tallest()) : null; });
@@ -347,7 +354,7 @@ export function ElevationView({model,open,setOpen,docked,away}: {model:Studio; o
       leave();
     };
   },[visible,setCursor]);
-  const cursor = model.location ?? model.pointStation;
+  const cursor = cursorAt(model);
   const at = cursor===null ? null : elevation.at(cursor);
   const reset = () => {
     if (model.change(resetHeights(plan)) && level) model.select({level:{...level,h:0}});

@@ -353,7 +353,7 @@ test("a folded bend is repaired with one key, also while the right panel is clos
     buffer:Buffer.from(JSON.stringify({version:1,name:"Fold",closed:false,width:10,nextId:5,levels:[],nodes}))});
   await button(page,"Collapse panel").click();
   await button(page,"1 problem").click();
-  await expect(page.getByText("The road folds")).toBeVisible();
+  await expect(page.getByRole("toolbar",{name:"Selection"})).toContainText("The road folds");
   await page.keyboard.press("r");
   await expect(button(page,/problem/)).toHaveCount(0);
   // Both ends of the narrow hairpin move to make room between the approaches.
@@ -755,7 +755,7 @@ test("a kink is reported, becomes a street corner with an exact radius and turns
   await button(page,"Straight").click();
   const before=await saved(page);
   await button(page,"1 problem").click();
-  await expect(page.getByText("Kink of 90°")).toBeVisible();
+  await expect(page.getByRole("toolbar",{name:"Selection"})).toContainText("Kink of 90°");
   await button(page,"Corner").click();
   await expect(button(page,"Corner")).toHaveAttribute("aria-pressed","true");
   await expect(button(page,/problem/)).toHaveCount(0);
@@ -1066,7 +1066,7 @@ test("plan elevation remains legible while reshaping a circuit offline and with 
   await open(page);
   await button(page,/Try an example/).click();
   await page.context().setOffline(true);
-  await button(page,/^Elevation \(m\)/).click();
+  await button(page,"Values below the view").click();
   await expect(page.getByTestId("studio-elevation")).toBeHidden();
   await expect(page.getByTestId("studio-height-high")).toContainText("28 m",{timeout:2000});
   await expect(page.getByTestId("studio-height-low")).toContainText("-6 m");

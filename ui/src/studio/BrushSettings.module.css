@@ -1,12 +1,6 @@
 /* Below the view in Design, on the elevation graph and exactly as large. It takes its size from there and never gives one. */
 .dock { container-type: size; min-width: 0; border-top: 1px solid var(--line); background: var(--panel); font-size: 13px; user-select: none; display: flex; flex-direction: column; }
 .dock[data-away] { visibility: hidden; }
-/* The tabs above both. Their width is known, so the heads can begin beside them. */
-.choice { position: absolute; z-index: 1; top: 1px; left: 12px; width: var(--tabs); height: 42px; display: flex; align-items: center; gap: 6px; font-size: 14px; }
-.choice > button { padding: 4px; border: 0; background: transparent; color: var(--text); cursor: pointer; display: flex; }
-.choice > button:hover { color: var(--accent); }
-.choice > div { flex: 1; }
-.choice button[role=tab] { padding: 5px 4px; }
 .head { flex: none; display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 18px 0 calc(var(--tabs) + 24px); white-space: nowrap; }
 .head p { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; text-align: right; }
 .body { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 24px; padding: 2px 18px 10px; }

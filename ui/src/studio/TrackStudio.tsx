@@ -1,12 +1,14 @@
 import {useEffect, useEffectEvent, useRef, useState} from "react";
 import {createPortal} from "react-dom";
+import {Seg} from "../components/Seg";
 import type {Controls} from "../editor/scene/controls";
-import {BrushSettings, DockTabs, inUse} from "./BrushSettings";
+import {BrushSettings, DesignTabs, inUse} from "./BrushSettings";
 import type {Installation} from "./ExportDialog";
 import {ElevationView} from "./ElevationView";
 import {AutoNumbers} from "./StudioFields";
 import {SaveDialog} from "./files/SaveDialog";
 import {heightText} from "./heightMap";
+import {ProblemList} from "./ProblemList";
 import {LayoutBar} from "./LayoutBar";
 import {ObjectLibrary} from "./objects/ObjectControls";
 import {PlanView} from "./PlanView";
@@ -31,11 +33,11 @@ export default function TrackStudio({active,panel,controls,open,...installation}
   const [low,setLow] = useState(true), use = inUse(model), [seen,setSeen] = useState(use);
   if (use!==seen) { setSeen(use); if (use) { model.setGraph(false); setLow(true); } }
   const {issues,travel,canUndo,canRedo} = model;
-  const visited = useRef({issues,next:0});
-  const visit = () => {
-    if (visited.current.issues!==issues) visited.current={issues,next:0};
-    model.visit(issues[visited.current.next++ % issues.length]);
-  };
+  const [layoutTab,setLayoutTab] = useState<"elevation"|"problems">("elevation");
+  const visited=model.fit.issue;
+  const visit=()=>model.visit(issues[visited ? (issues.indexOf(visited)+1)%issues.length : 0]);
+  const openTab=(tab:typeof layoutTab)=>{ setLow(true); setLayoutTab(tab); };
+  const listing=!model.design && layoutTab==="problems";
   const problem = !model.design && issues.length>0;
   const warning = useRef<HTMLButtonElement>(null);
   useShortcuts(active,{n:problem && visit});
@@ -52,8 +54,8 @@ export default function TrackStudio({active,panel,controls,open,...installation}
         {model.showHeights && model.heightScale && <div className={styles.legend} data-testid="studio-height-legend">
           <span>{heightText(model.heightScale.low.h)}</span><span className={styles.ramp}/><span>{heightText(model.heightScale.high.h)}</span></div>}
         <div className={styles.bar}>
-          {problem && <button ref={warning} className={styles.warning} onClick={visit}
-            title="Select the next place to fix (N)">{issues.length} {issues.length===1 ? "problem" : "problems"}</button>}
+          {problem && <button ref={warning} className={styles.warning} onClick={()=>{ openTab("problems"); visit(); }}
+            title="Show problems and select the next place to fix (N)">{issues.length} {issues.length===1 ? "problem" : "problems"}</button>}
           <div className={styles.history}>
             <button aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!canUndo} onClick={()=>travel("undo")}><Icon name="undo"/></button>
             <button aria-label="Redo" title="Redo (Ctrl+Shift+Z)" disabled={!canRedo} onClick={()=>travel("redo")}><Icon name="redo"/></button>
@@ -63,11 +65,21 @@ export default function TrackStudio({active,panel,controls,open,...installation}
         </div>
         {!model.design && <LayoutBar model={model}/>}
       </div>
-      <div className={styles.low}>
+      <div className={styles.low} data-layout={!model.design || undefined} data-folded={listing && !low || undefined}>
         <AutoNumbers value={model.design ? null : model}>
-          <ElevationView model={model} open={low} setOpen={setLow} docked={painting} away={painting && !model.graph}/>
+          <ElevationView model={model} open={low} setOpen={setLow} docked={model.workspace!=="fast"} away={listing || painting && !model.graph}/>
         </AutoNumbers>
-        {painting && <><BrushSettings model={model} open={low} away={model.graph}/><DockTabs model={model} open={low} setOpen={setLow}/></>}
+        {painting && <BrushSettings model={model} open={low} away={model.graph}/>}
+        {listing && low && <ProblemList model={model}/>}
+        {model.workspace!=="fast" && <div className={styles.choice}>
+          <button type="button" onClick={()=>setLow(!low)} aria-expanded={low} aria-label="Values below the view">
+            <Icon name={low ? "unfold" : "fold"} size={16}/>
+          </button>
+          {painting ? <DesignTabs model={model} setOpen={setLow}/> :
+            <Seg choices={[["elevation","Elevation"],["problems",<>Problems{problem &&
+              <span aria-hidden="true" className={styles.count}>{issues.length}</span>}</>]] as const}
+              value={layoutTab} onChoose={openTab} tabs={{label:"Below the view"}}/>}
+        </div>}
       </div>
       {painting && <ObjectLibrary model={model}/>}
     </div>

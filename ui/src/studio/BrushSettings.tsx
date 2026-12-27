@@ -11,7 +11,6 @@ import {some} from "./objects/ObjectControls";
 import {UNCHANGED, type Look} from "./objects/stamp";
 import {GroundLook} from "./ground/GroundLook";
 import {NumberBox, Slider} from "./StudioFields";
-import {Icon} from "./StudioIcons";
 import styles from "./BrushSettings.module.css";
 import panel from "./StudioPanel.module.css";
 import type {Studio, Tool} from "./useStudio";
@@ -93,7 +92,7 @@ export function inUse(model: Studio) {
 
 /** The tabs below the view in Design. They and the tools in the left panel follow each other: Transform and Brush take up a tool,
  * and a tool taken up brings its tab. They stay in place while what is below them changes. */
-export function DockTabs({model, open, setOpen}: {model: Studio; open: boolean; setOpen: (open: boolean) => void}) {
+export function DesignTabs({model, setOpen}: {model: Studio; setOpen: (open: boolean) => void}) {
   const {graph, setGraph, sculpt} = model, held = heldOf(model);
   const [last, setLast] = useState<Held>("sculpt");
   // Delete is no brush to come back to by accident.
@@ -108,11 +107,8 @@ export function DockTabs({model, open, setOpen}: {model: Studio; open: boolean; 
       model.select(null);
     }
   };
-  return <div className={styles.choice}>
-    <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Values below the view"><Icon name={open ? "unfold" : "fold"} size={16}/></button>
-    <Seg choices={[["transform", "Transform"], ["brush", "Brush"], ["elevation", "Elevation"]] as const} value={graph ? "elevation" : held === "object" ? "transform" : "brush"}
-      onChoose={choose} tabs={{label: "Below the view"}}/>
-  </div>;
+  return <Seg choices={[["transform", "Transform"], ["brush", "Brush"], ["elevation", "Elevation"]] as const} value={graph ? "elevation" : held === "object" ? "transform" : "brush"}
+    onChoose={choose} tabs={{label: "Below the view"}}/>;
 }
 
 /** The values of the tool in hand, below the view, one place for all brushes and objects of Design. Each brush keeps its own.

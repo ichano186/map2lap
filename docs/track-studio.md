@@ -145,7 +145,9 @@ while Shift, Ctrl or Alt is held: length or radius, width and banking. One turn 
   `road.ts` records each run of folded rows and its tightest place. `joints.ts` joins continuous runs across cuts
   and the timing line, so the two entries of a roundabout can have separate warnings within a single section.
   `warnings.ts` marks the affected stretch plus five metres on either side in both views. The problems button
-  and **N** select and centre each place in turn. Only a gap blocks export.
+  opens the **Problems** tab and centres the next place. The list, the view and the elevation graph use the
+  same position from `drawing.ts`. After selecting a row, the button and **N** continue from that place.
+  Only a gap blocks export.
 - **Fix bend** rounds the selected turn. **Make corner** gives it an editable inside radius. `localBend.ts`
   places cuts where the new curve meets the approaches. It stops at another fold, an existing arc or corner,
   a tunnel portal or the end of a bridge. A full bend repair in `bends.ts` is available for a single short
@@ -176,8 +178,9 @@ and shoulder apply to the whole track. A shoulder edit changes only the chosen f
 Different widths show as **Mixed**, different surfaces leave all surface buttons unselected.
 In Design the left panel holds the tools, **Shape terrain**, **Ground textures**, [Objects](#objects) and **Runoff**, and the right one sets (`DesignPanel` in `StudioInfoPanel.tsx`): **Terrain**, **Relief**, **Start & pit**, **Road**, and
 **Kerb & barrier** of the section clicked there. Values to read are in Layout and Fast Design.
-Below the view, Design has the tabs **Transform**, **Brush** and **Elevation** where Layout and Fast Design only have the elevation graph. Tabs and tools follow each other:
-Transform and Brush take up the tool, Brush the one held last, and a tool taken up brings its tab (`DockTabs`, `inUse`). Graph and values lie in one grid cell and share height and
+Below the view, Layout has **Elevation** and **Problems**. Fast Design has the elevation graph.
+Design has the tabs **Transform**, **Brush** and **Elevation**. Tabs and tools follow each other.
+Transform and Brush take up the tool, Brush the one held last, and a tool taken up brings its tab (`DesignTabs`, `inUse`). Graph and values lie in one grid cell and share height and
 folding, so the view above never changes its size with a tab. Whichever is out of sight keeps its state. **Steepest** above the elevation graph selects the steepest place.
 All five brushes share it (`BrushSettings.tsx`): Shape terrain, Runoff, Ground textures, Groups and Delete. Each keeps its own values, and what a brush does not have
 is off. Beside the values are the textures, their mix and the colour of Ground textures (`ground/GroundLook.tsx`), off for the other brushes. With no brush in the hand

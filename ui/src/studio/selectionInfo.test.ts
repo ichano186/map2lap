@@ -3,7 +3,7 @@ import {makeCorner} from "./corners";
 import {add, applyCurve, blank, patchSection, trace, type Layout} from "./layout";
 import {profile, setLevel} from "./profile";
 import {ribbon} from "./road";
-import {ROWS, selectionInfo, trackInfo} from "./selectionInfo";
+import {problemText, ROWS, selectionInfo, trackInfo} from "./selectionInfo";
 
 const plan3=()=>applyCurve(add(blank(),[{x:0,y:0},{x:100,y:0},{x:200,y:0},{x:300,y:100}]),1,{kind:"line"});
 function info(plan:Layout,at:{point?:number;section?:number;level?:{node:number;t:number;h:number}}) {
@@ -73,4 +73,17 @@ test("the track and selection panels read a long imported band without spreading
   first.rows=[...Array<typeof row>(700000).fill(row), ...first.rows];
   expect(Object.fromEntries(trackInfo({plan,surface})).Width).toBe("10 m");
   expect(selectionInfo({plan,road,elevation,surface,selectedNode:-1,section:0,level:null}).title).toMatch(/Section/);
+});
+
+test("the selection and the list name the same problem, including the missing clearance and pit instructions",()=>{
+  const plan=applyCurve(plan3(),2,{kind:"line"}), view={plan,road:trace(plan)};
+  expect(problemText(view,{kind:"kink",point:2})).toBe("Kink of 45°");
+  expect(problemText(view,{kind:"fold",section:1,t:.25})).toBe("The road folds");
+  expect(problemText(view,{kind:"gap",section:0})).toBe("The road is missing here");
+  const crossing={kind:"crossing" as const,section:2,other:0,t:.7,depth:0,missing:1.04,bridged:false,buried:false};
+  expect(problemText(view,crossing)).toBe("Crosses itself");
+  expect(problemText(view,{...crossing,bridged:true})).toBe("Bridge 1.1 m too low");
+  expect(problemText(view,{...crossing,bridged:true,buried:true})).toBe("Tunnel 1.1 m too high");
+  const text="Pit exit is not connected.";
+  expect(problemText(view,{kind:"exit",section:0,t:.1,text})).toBe(text);
 });

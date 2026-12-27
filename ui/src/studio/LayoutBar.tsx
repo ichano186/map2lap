@@ -4,11 +4,11 @@ import {cornerInfo, CORNER_RADIUS} from "./corners";
 import {clamp, curveAt} from "./curves";
 import {cornerAtFold, fixBend} from "./bends";
 import {foldHere} from "./warnings";
-import {jointAngle, smoothJoint} from "./joints";
+import {smoothJoint} from "./joints";
 import {WIDTH, crossSection, sectionAtPoint, patchPoint, patchSection, pointNumber, setStart, trace, type Layout, type Structure} from "./layout";
 import {BANK, CORNER} from "./project";
 import type {WheelKeys} from "../editor/types";
-import {lean} from "./selectionInfo";
+import {lean, problemText} from "./selectionInfo";
 import {setLength, setRadius} from "./sizes";
 import {Icon} from "./StudioIcons";
 import {gridOf} from "./startPit";
@@ -48,17 +48,17 @@ const MergeAction = ({model}: {model:Studio}) => <ToolAction label="Merge" short
   hint="Join the two sections that meet here into one, or close a gap (J)"/>;
 
 /** The road passes over itself here. A bridge or a tunnel solves that, and brings the height that is missing. */
-function useCrossing({issues,active,solve}: Studio, i:number) {
+function useCrossing(model: Studio, i:number) {
+  const {issues,active,solve} = model;
   const issue = issues.find(p=>p.kind==="crossing" && (p.section===i || p.other===i));
   const crossing = issue?.kind==="crossing" ? issue : undefined;
-  const short = crossing && crossing.missing>.01 ? Math.ceil(crossing.missing*10-1e-6)/10+" m" : null;
   const build = (structure:Structure) => solve(c=>c.upper.section===crossing!.section && c.upper.t===crossing!.t,structure);
   const repair = () => build(crossing!.buried ? "tunnel" : "bridge");
   useShortcuts(active,{b:!!crossing && (crossing.bridged ? repair : ()=>build("bridge"))});
   if (!crossing) return null;
   return <span className={styles.group}>
     <span className={styles.warning} title="A bridge needs 5.7 m between the two road surfaces and a tunnel 6.5 m, more where the road is banked">
-      {crossing.buried ? "Tunnel "+short+" too high" : crossing.bridged ? "Bridge "+short+" too low" : "Crosses itself"}</span>
+      {problemText(model,crossing)}</span>
     {crossing.bridged ? <button type="button" className={styles.fix} title="Change its height by what is missing (B)" onClick={repair}>
       {crossing.buried ? "Lower it" : "Raise it"}<Key>B</Key></button> : <>
       <button type="button" className={styles.fix} title="Lead the upper road over the other one, as high as it takes (B)" onClick={()=>build("bridge")}>
@@ -71,18 +71,17 @@ function useCrossing({issues,active,solve}: Studio, i:number) {
 function PointActions({model}: {model:Studio}) {
   const {plan,road,closed,change,select,selectedNode:i} = model;
   const corner = cornerInfo(plan,i);
-  const kink = Math.round(Math.abs(jointAngle(plan,i,road)));
   const smooth = () => {
     const next = smoothJoint(plan,i);
     if (next) change(next);
     else notice("This joint cannot be smoothed","Move the points further apart, or make it a corner.");
   };
   const crossing = useCrossing(model,corner ? corner.index : -1);
-  const kinked = model.issues.some(p=>p.kind==="kink" && p.point===i);
-  useShortcuts(model.active,{r:kinked && smooth});
+  const kinked = model.issues.find(p=>p.kind==="kink" && p.point===i);
+  useShortcuts(model.active,{r:!!kinked && smooth});
   return <>
     {kinked && <span className={styles.group}>
-      <span className={styles.warning}>Kink of {kink}°</span>
+      <span className={styles.warning}>{problemText(model,kinked)}</span>
       <button type="button" className={styles.fix} title="Let the road continue through this point without a change of direction"
         onClick={smooth}>Smooth<Key>R</Key></button>
     </span>}
@@ -129,7 +128,7 @@ function SectionActions({model}: {model:Studio}) {
   useShortcuts(model.active,{t:add,r:!!fold && (()=>fix(false))});
   return <>
     {fold && <span className={styles.group}>
-      {!fold.joined && <span className={styles.warning}>The road folds</span>}
+      {!fold.joined && <span className={styles.warning}>{problemText(model,{kind:"fold",section:i,t})}</span>}
       <button type="button" className={styles.fix} title="Widen this bend" onClick={()=>fix(false)}>Fix bend<Key>R</Key></button>
       <button type="button" className={styles.fix} title="Cut around this turn and give it an editable inside radius" onClick={()=>fix(true)}>Make corner</button>
     </span>}
@@ -172,7 +171,7 @@ function GapBar({model}: {model:Studio}) {
   useShortcuts(model.active,{r:model.join});
   return <div data-studio-controls="" role="toolbar" aria-label="Selection">
     <ToolOptions title="Gap" actions={<span className={styles.group}>
-      <span className={styles.warning}>The road is missing here</span>
+      <span className={styles.warning}>{problemText(model,{kind:"gap",section:model.section})}</span>
       <button type="button" className={styles.fix} title="Join the two ends with a new piece of road (J or R)" onClick={model.join}>Merge<Key>J</Key></button>
     </span>}/>
   </div>;

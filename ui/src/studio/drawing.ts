@@ -15,16 +15,21 @@ const limitZoom = (zoom: number) => clamp(zoom,.00001,32);
 /** The centre of a repair and how many metres to show across the shorter side of the view. */
 export interface Repair extends Vec {h:number; span:number}
 
+/** The place named in the list and visited in the graph and both road views. Pure. */
+export function problemPlace(road:Route,issue:Problem) {
+  const section=issue.kind==="kink" ? issue.point : issue.section;
+  const t=issue.kind==="kink" ? 0 : "t" in issue ? issue.t : .5;
+  return {section,t,s:station(road.sections[section],t)};
+}
+
 /** Frame the place that failed the check. A bend can fold far from the middle of its section. Pure. */
 export function problemView({plan,road}:Ribbon,elevation:Elevation,issue:Problem) {
-  const section=issue.kind==="kink" ? issue.point : issue.section, part=road.sections[section];
-  const across=crossSections(plan);
-  const t=issue.kind==="kink" ? 0 : "t" in issue ? issue.t : .5;
-  const width=across(section,t).width;
+  const {section,t,s}=problemPlace(road,issue), part=road.sections[section];
+  const width=crossSections(plan)(section,t).width;
   // Five road widths on each side show the approach and exit. Leave both ends of a longer gap in reach.
   const span=Math.max(10*width,issue.kind==="gap" ? part.length+4*width : 0);
-  const spot:Repair={...point(part,t),h:elevation.at(station(part,t)).height,span};
-  return {spot,select:issue.kind==="kink" ? {point:issue.point} : {section,t}};
+  const spot:Repair={...point(part,t),h:elevation.at(s).height,span};
+  return {spot,s,issue,select:issue.kind==="kink" ? {point:issue.point} : {section,t}};
 }
 
 /** A repair remains centred when the height panel opens or the view changes size. Pure. */

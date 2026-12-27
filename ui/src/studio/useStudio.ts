@@ -10,7 +10,7 @@ import {holdLevel, over} from "./grades";
 import {crossings, type Crossing} from "./bridges";
 import {buildStructure, carry, setDeck, setTube} from "./decks";
 import {problems,type Problem} from "./joints";
-import {problemView,type Repair} from "./drawing";
+import {problemView} from "./drawing";
 import {markProblems} from "./warnings";
 import {blank, cornerOf, count, isLap, trace, type Layout, type Level, type Structure} from "./layout";
 import {courseSurface} from "./courseSurface";
@@ -101,8 +101,9 @@ export function useStudio(active: boolean,controls:Controls) {
   // Below the view, Design shows the elevation graph or the values of the tool in hand.
   const [graph,setGraph]=useState(false);
   const [terrainVisible,setTerrainVisible]=useState(!!(draft.plan.terrain || draft.plan.fastDesign));
-  const [fit,setFit] = useState<{spot?:Repair}>({});
-  const fitView=()=>setFit({});
+  const [fit,setFit] = useState<Partial<ReturnType<typeof problemView>>>({});
+  // Fit view moves the camera but keeps our place in the problem list.
+  const fitView=()=>setFit(now=>({...now,spot:undefined}));
   // Counts the layouts that took the place of another. Each one gets a view of its own.
   const [layout, renew] = useReducer((n: number) => n+1, 0);
   const [outline,setOutline]=useState<Layout|null>(null);
@@ -123,7 +124,7 @@ export function useStudio(active: boolean,controls:Controls) {
   const visit=(issue:Problem)=>{
     const target=problemView(surface,elevation,issue);
     select(target.select);
-    setFit({spot:target.spot});
+    setFit(target);
   };
   const strips = useMemo(() => edgeStrips(surface, plan.fastDesign), [surface, plan.fastDesign]);
   // Design and Fast Design share one view of the finished land. Only Design paints on it.
@@ -265,7 +266,7 @@ export function useStudio(active: boolean,controls:Controls) {
       put(plan,false);
       if (missingGround) missingPictures();
       renew();
-      fitView();
+      setFit({});
     };
     // While opening a file, let React yield between the road and its controls.
     // Local commands such as New still finish in the click that issued them.
@@ -322,7 +323,7 @@ export function useStudio(active: boolean,controls:Controls) {
         setTerrainVisible(false);
         setTool("select");
         setOutline(preview);
-        fitView();
+        setFit({});
       },ahead.prepare);
       if (signal.aborted) return;
       replace(title ? entitled(layout,title) : layout,{id:null,clean:true,track:installed ? name : null},missingGround,previewed);
