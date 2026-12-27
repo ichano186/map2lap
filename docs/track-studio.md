@@ -185,7 +185,9 @@ folding, so the view above never changes its size with a tab. Whichever is out o
 All five brushes share it (`BrushSettings.tsx`): Shape terrain, Runoff, Ground textures, Groups and Delete. Each keeps its own values, and what a brush does not have
 is off. Beside the values are the textures, their mix and the colour of Ground textures (`ground/GroundLook.tsx`), off for the other brushes. With no brush in the hand
 it is the tab **Transform** and has **Turn**, **Raise** and **Size** instead. A drag of a slider there counts from the saved layout, so several objects
-keep their differences and it is one undo step. The block opens by itself when a tool is taken up. Sizes there are across the brush; Groups and Delete keep a radius. `ObjectLibrary` holds the keys of the object tools and the window of the library.
+keep their differences and it is one undo step. The block opens by itself when a tool is taken up. Brush size is the diameter, up to 100 m. Groups and Delete keep a radius.
+Smooth starts at 5 m and remembers its own size. Raise, Lower and Flatten share a size starting at 40 m. Along road sets the width of runoff from the road edge, up to 40 m.
+`ObjectLibrary` holds the keys of the object tools and the window of the library.
 `selectionInfo.ts` makes the rows of both. Grades carry the sign of the driving direction. A selected height mark has its field above the elevation graph.
 
 **Max grade** above the elevation graph locks the grade. It is off at first, and the blueprint holds the limit as `maxGrade`.

@@ -1,3 +1,4 @@
+import {BRUSH_SIZE} from "../brush/size";
 import type {Vec} from "../curves";
 
 export const SCULPTS = ["raise", "lower", "smooth", "flatten"] as const;
@@ -7,7 +8,7 @@ export type Dab = [x: number, z: number, seconds: number];
 /** One stroke that shapes the land for as long as the mouse is held. amount: metres per second for Raise and Lower, else how fast the land takes the wanted
  * shape. level: the height that Flatten aims for. */
 export interface SculptStroke {kind: Sculpt; size: number; amount: number; soft: number; level?: number; path: Dab[]}
-export const SCULPT_LIMITS = {size: [4, 200], speed: [.2, 60], strength: [.05, 1], soft: [.1, 1]} as const;
+export const SCULPT_LIMITS = {size: [4, BRUSH_SIZE[1]], speed: [.2, 60], strength: [.05, 1], soft: [.1, 1]} as const;
 export const bySpeed = (kind: Sculpt) => kind === "raise" || kind === "lower";
 
 /** Smooth looks at the land again after this many seconds, so it goes on for as long as the brush is held. */

@@ -1,3 +1,4 @@
+import {BRUSH_SIZE} from "../brush/size";
 import {COVERS, smooth} from "../landscape";
 import {patches} from "./patches";
 
@@ -21,7 +22,7 @@ export const reliefOf = (id: string) => "paint_"+textureOf(id).base.slice(0, 16)
 /** One stroke of the texture brush. It stays at its place in the world when the road moves. texture: see TEXTURE, or null for
  * the eraser. mix: several textures in place of the one, which is the first of them, in patches of about `patch` metres. */
 export interface GroundStroke {texture: string | null; mix?: string[]; patch?: number; size: number; strength: number; soft: number; path: [x: number, z: number][]}
-export const GROUND_LIMITS = {size: [1, 80], strength: [.05, 1], soft: [0, 1], patch: [1, 40]} as const;
+export const GROUND_LIMITS = {size: BRUSH_SIZE, strength: [.05, 1], soft: [0, 1], patch: [1, 40]} as const;
 export const MAX_GROUND = 2000, MAX_PATH = 2000;
 /** The preview keeps the textures of one track on the graphics card together, at about 11 MB each. */
 export const MAX_TEXTURES = 16;

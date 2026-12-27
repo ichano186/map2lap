@@ -31,6 +31,15 @@ const fillAt = (plan: Layout, x: number, y: number) => { const {on} = field(plan
 const places = (plan: Layout) => plan.strokes!.flatMap(s => s.kind === "along" ? [stretchOf(plan, trace(plan), s)!] : []).map(s => [s.side, Math.round(s.from), Math.round(s.to)]);
 const bounds = (loops: Vec[][]) => { const all = loops.flat(); return [Math.min(...all.map(p => p.x)), Math.min(...all.map(p => p.y)), Math.max(...all.map(p => p.x)), Math.max(...all.map(p => p.y))]; };
 
+test("free runoff and its eraser reach 100 metres across, along the road stays at 40", () => {
+  const path = [[100, -65]], paint = validate(free(road, path, {width: 100}));
+  expect(fillAt(paint, 100, -114)).toBe("gravel");
+  expect(fillAt(paint, 100, -116)).toBeNull();
+  expect(fillAt(validate(free(paint, path, {width: 100, erase: true})), 100, -114)).toBeNull();
+  expect(() => validate(free(road, path, {width: 100.5}))).toThrow();
+  expect(() => validate(along(road, {}, {width: 40.5}))).toThrow();
+});
+
 test("a stroke along the road is as wide as entered between two square ends", () => {
   const [{loops}] = surfaceOf(along(road)).paint, [x0, y0, x1] = bounds(loops);
   expect(loops).toHaveLength(1);

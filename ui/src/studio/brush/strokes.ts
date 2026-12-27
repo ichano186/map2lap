@@ -1,7 +1,7 @@
 import {curveAt, distance, dot, minus, mul, nearest, plus, point, project, right, sectionAt, station, type Route, type Vec} from "../curves";
 import {SIDES, type Side} from "../edges";
 import {count, next, trace, type Layout, type TrackShape} from "../layout";
-import {LAYERS, layerOf, type LayerId} from "./layers";
+import {LAYERS, layerOf, widthLimits, type LayerId} from "./layers";
 
 /** A place on the road that stays with its section, as height marks do. */
 export interface Anchor {node: number; t: number}
@@ -208,8 +208,8 @@ export function validStrokes(strokes: Stroke[], ids: Set<number>) {
   const anchor = (a: Anchor) => !!a && ids.has(a.node) && number(a.t, 0, 1);
   return Array.isArray(strokes) && strokes.length <= MAX_STROKES && strokes.every(s => {
     if (!s || !Object.hasOwn(LAYERS, s.layer)) return false;
-    const {fills, width} = layerOf(s.layer);
-    if (!fills.some(f => f.id === s.fill) || !number(s.width, ...width) || s.drape !== undefined && s.drape !== true) return false;
+    const {fills} = layerOf(s.layer);
+    if (!fills.some(f => f.id === s.fill) || !number(s.width, ...widthLimits(s.layer, s.kind)) || s.drape !== undefined && s.drape !== true) return false;
     if (s.kind === "along") return SIDES.includes(s.side) && anchor(s.from) && anchor(s.to) && (s.ease === undefined || s.ease === true);
     return s.kind === "free" && (s.erase === undefined || s.erase === true) && Array.isArray(s.spots) && s.spots.length > 0 && s.spots.length <= MAX_SPOTS &&
       s.spots.every(p => anchor(p) && number(p.along, -1e5, 1e5) && number(p.off, -1e5, 1e5));

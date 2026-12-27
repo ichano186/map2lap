@@ -17,12 +17,15 @@ export interface ShapedView {show: (stroke: SculptStroke | null) => void; shaped
 /** The brush that shapes the land. The preview watches the stroke under the mouse without the page drawing itself again, and release puts it into the
  * layout as one undo step. possible: whether this land can be shaped. */
 export function useSculpt({plan, change, possible, full}: {plan: Layout; change: (draft: Layout) => boolean; possible: boolean; full: () => void}) {
-  const [look, set] = useState<SculptLook>({kind: "raise", size: 40, speed: 8, strength: .5, soft: 1}), view = useRef<ShapedView | null>(null);
+  const [settings, set] = useState<Omit<SculptLook, "size">>({kind: "raise", speed: 8, strength: .5, soft: 1}), view = useRef<ShapedView | null>(null);
+  const [size, setSize] = useState(40), [smoothSize, setSmoothSize] = useState(5);
+  const smooth = settings.kind === "smooth", look = {...settings, size: smooth ? smoothSize : size};
   const show: ShapedView["show"] = stroke => view.current?.show(stroke);
   return {look, possible, shaped: !!plan.sculpt, show,
     /** The view that the brush works on. */
     watch: (to: ShapedView | null) => { view.current = to; },
-    setLook: (patch: Partial<SculptLook>) => set(now => ({...now, ...patch})),
+    setSize: smooth ? setSmoothSize : setSize,
+    setLook: (patch: Partial<typeof settings>) => set(now => ({...now, ...patch})),
     clear: () => change({...plan, sculpt: undefined}),
     begin: (at: Vec, h: number): SculptPress => {
       const {kind, size, speed, strength, soft} = look;

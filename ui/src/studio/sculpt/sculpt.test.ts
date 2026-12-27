@@ -100,6 +100,14 @@ test("Flatten is quick, and one fast pass leaves an even strip", () => {
   expect(Math.max(...pass(.5, .15))).toBeLessThan(.25*before);
 });
 
+test("a five metre Smooth brush changes heights inside a radius of two and a half metres", () => {
+  const bump = brushed([stroke({size: 8})]), before = reader(bump);
+  const after = reader(brushed([stroke({kind: "smooth", size: 5, amount: .5})], flat, route, bump));
+  expect(after(100, 60)[0]).toBeLessThan(before(100, 60)[0]);
+  expect(after(102, 60)[0]).not.toBe(before(102, 60)[0]);
+  expect(after(103, 60)).toEqual(before(103, 60));
+});
+
 test("one fast pass of Smooth takes most of the bumps, and holding it a moment does more", () => {
   const bumps = brushed([0, 1, 2, 3, 4, 5, 6].map(k => stroke({kind: k%2 ? "lower" : "raise", size: 14, amount: 6, path: [[70+12*k, 80, 1]]})));
   const rough = (map: Relief, width = 60) => { const read = reader(map), h = Array.from({length: width}, (_, i) => { const [d] = read(110-width/2+i, 80); return d; }); return Math.max(...h)-Math.min(...h); };
@@ -292,4 +300,7 @@ test("a layout from the first brushes, which held the strokes, opens with its la
   const old = (path: number[][]) => look(mesh(decode(JSON.stringify({...route, terrain: flat, sculpt: [{...stroke({}), path}]})).sculpt)).at(100, 60)-land([]).at(100, 60);
   // Without times a stroke had one height as a whole.
   for (const path of [[[100, 60, 1]], [[100, 60]], [[60, 60], [140, 60]]]) expect(old(path)).toBeCloseTo(8, 0);
+  const wide = decode(JSON.stringify({...route, terrain: flat, sculpt: [stroke({size: 120, soft: .1})]}));
+  // The old brush reached 60 m each way. Opening or re-saving must keep the part beyond the new 50 m radius.
+  for (const plan of [wide, decode(encode(wide))]) expect(reader(plan.sculpt!)(153, 60)[0]).toBeCloseTo(8);
 });

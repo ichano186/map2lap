@@ -15,6 +15,15 @@ const three = STARTERS;
 const id = (i: number) => i.toString(16).padStart(64, "0");
 const spot = (strokes: GroundStroke[], x: number, z: number) => [...groundCover(strokes, three, {x: x-.05, z: z-.05, dx: .1, dz: .1, w: 1, h: 1}) ?? [0, 0, 0]];
 
+test("texture and eraser strokes reach 100 metres across and round-trip", () => {
+  const paint = stroke({size: 100, soft: 0}), erase = {...paint, texture: null};
+  expect(decode(JSON.stringify({...blank(), ground: [paint, erase]})).ground).toEqual([paint, erase]);
+  expect(validGround([{...paint, size: 100.5}])).toBe(false);
+  expect(spot([paint], 49, 0)[0]).toBe(255);
+  expect(spot([paint], 51, 0)[0]).toBe(0);
+  expect(spot([paint, erase], 49, 0)[0]).toBe(0);
+});
+
 test("a stroke is full in its middle, soft at its rim and gone behind it", () => {
   const line = [stroke({path: [[0, 0], [20, 0]]})];
   expect(spot(line, 10, 0)).toEqual([255, 0, 0]);

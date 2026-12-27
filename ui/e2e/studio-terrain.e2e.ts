@@ -291,6 +291,13 @@ test("the ring of a brush lies on the shoulders as it does on the road and the l
   const steps=points.map(([x,y],i)=>{ const [u,v]=points.at(i-1)!; return Math.hypot(x-u,y-v); }).sort((a,b)=>a-b);
   // Even seen from the side, neighbouring points of a circle of 48 lie about equally far apart.
   expect(steps.at(-1)!/steps[24]).toBeLessThan(3);
+  await size.fill("99");
+  await size.press("Enter");
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2+16);
+  await page.keyboard.down("Control");
+  await page.mouse.wheel(0,-100);
+  await page.keyboard.up("Control");
+  await expect(size).toHaveValue("100");
 });
 
 test("night preview works with a hand-placed lamp and stays selected after hiding terrain or switching to 2D",async ({page})=>{

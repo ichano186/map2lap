@@ -1,6 +1,7 @@
 import {useMemo, useRef, useState} from "react";
 import type {studioPreview} from "../../editor/scene/studioPreview";
 import type {WheelKeys} from "../../editor/types";
+import {BRUSH_RADIUS} from "../brush/size";
 import type {Vec} from "../curves";
 import type {Layout} from "../layout";
 import type {Selection, Tool} from "../useStudio";
@@ -10,8 +11,6 @@ import {changeObjects, MAX_CLEARED, MAX_OBJECTS, poseOf, removeObjects, type Mod
 import {along, held, near, pickUp, put, thinned, turnedBy, UNCHANGED, type Look, type Stamp} from "./stamp";
 import {newSeed, useGroupBrush, type Mixture} from "./useGroupBrush";
 
-/** Radius of the delete brush in metres. */
-export const WIPE = [.5, 100] as const;
 const NONE: ReadonlySet<number> = new Set();
 
 export type ObjectView = Pick<ReturnType<typeof studioPreview>, "objectAt" | "objectsIn" | "outline" | "picked" | "wildAt" | "strew" | "unstrew" | "withoutVegetation">;
@@ -121,7 +120,7 @@ export function useObjects({plan, saved, tool, selection, select, setTool, chang
   /** One notch of the wheel with a key held. from: the layout after the last notch. Returns the next one, true where nothing has to be kept, and null for the camera. */
   const wheel = (keys: WheelKeys, by: number, from: Layout): Layout | true | null => {
     if (tool === "group") return group.wheel(keys, by) || null;
-    if (tool === "remove" && brush && keys === "ctrl") { setRadius(r => Math.min(WIPE[1], Math.max(WIPE[0], r+by*(r+by < 5 ? .5 : 1)))); return true; }
+    if (tool === "remove" && brush && keys === "ctrl") { setRadius(r => Math.min(BRUSH_RADIUS[1], Math.max(BRUSH_RADIUS[0], r+by*(r+by < 5 ? .5 : 1)))); return true; }
     if (inHand) { setLook(turnedBy(keys, by)); return true; }
     if (tool !== "select" || !selected.length) return null;
     const last = taken.current?.of === selected && taken.current.ids.every(id => from.objects?.rows.some(r => r[0] === id)) ? taken.current.ids : null;

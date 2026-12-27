@@ -2,14 +2,15 @@ import {useEffect, useRef, useState} from "react";
 import {stepped} from "../../editor/tools/useBrush";
 import type {GroupEntry, ScatterOptions} from "../../editor/tools/scatter";
 import type {WheelKeys} from "../../editor/types";
+import {BRUSH_RADIUS} from "../brush/size";
 import type {Vec} from "../curves";
 import type {Layout} from "../layout";
 import {forgetGuest} from "./modelStore";
 import type {ModelRef, Objects} from "./objects";
 import {planted} from "./strew";
 
-/** Least, most and step of each number, as in the Editor. */
-export const GROUP = {radius: [.5, 500, .5], density: [1, 1000, 1], spacing: [.1, 100, .1]} as const;
+/** Least, most and step for each wheel adjustment. */
+export const GROUP = {radius: [...BRUSH_RADIUS, .5], density: [1, 1000, 1], spacing: [.1, 100, .1]} as const;
 export interface Mixture {name: string; entries: GroupEntry[]; randomPosition?: boolean; models: ModelRef[]}
 /** What a stroke would plant. gone: names of models that the library no longer has. */
 export interface Strewn {objects: Objects; limited: boolean; gone: string[]}

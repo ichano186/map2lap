@@ -4,6 +4,35 @@ import {encodeTile} from "../src/studio/measured/map";
 
 test.use({contextOptions: {reducedMotion: "reduce"}});
 
+test("Smooth starts at five metres and remembers its own size between sculpt tools", async ({page}) => {
+  const plan = add({...blank(), name: "Meadow"}, [{x: -90, y: 0}, {x: 90, y: 0}]);
+  await page.goto("/");
+  await page.getByTestId("nav-studio").click();
+  await page.getByTestId("studio-file").setInputFiles({name: "meadow.m2l.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(plan))});
+  await expect(page.getByLabel("Blueprint name")).toHaveValue(plan.name);
+  await page.getByRole("tab", {name: "Design", exact: true}).click();
+  const size = page.getByLabel("Terrain brush size", {exact: true}), slider = page.getByLabel("Adjust terrain brush size", {exact: true});
+  await button(page, "Smooth").click();
+  await expect(size).toHaveValue("5");
+  await slider.press("End");
+  await expect(size).toHaveValue("100");
+  await slider.press("Home");
+  await slider.press("ArrowRight");
+  await expect(size).toHaveValue("5");
+  await size.fill("17");
+  await size.press("Enter");
+  await button(page, "Raise").click();
+  await expect(size).toHaveValue("40");
+  await size.fill("130");
+  await size.press("Enter");
+  await button(page, "Lower").click();
+  await expect(size).toHaveValue("100");
+  await button(page, "Smooth").click();
+  await expect(size).toHaveValue("17");
+  await button(page, "Flatten").click();
+  await expect(size).toHaveValue("100");
+});
+
 for (const measured of [false, true]) test("the brush updates part of the "+(measured ? "measured" : "drawn")+" terrain while held and undoes in one step", async ({page}) => {
   await page.addInitScript(() => {
     const gl = WebGL2RenderingContext.prototype;

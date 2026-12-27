@@ -4,7 +4,7 @@ import type {Studio} from "./useStudio";
 
 const setLook = () => {};
 let told: [string, number] | null = null;
-const studio = (kind = "raise", mix = false, along = true, wiping = true) => ({sculpt: {look: {kind, size: 40, speed: 8, strength: .5, soft: 1}, setLook},
+const studio = (kind = "raise", mix = false, along = true, wiping = true) => ({sculpt: {look: {kind, size: 40, speed: 8, strength: .5, soft: 1}, setLook, setSize: () => {}},
   ground: {look: {size: 8, strength: .7, soft: .5, patch: 4, mix}, setLook}, brush: {layer: "runoff", kind: along ? "along" : "free", width: 10, setWidth: () => {}},
   objects: {group: {size: {radius: 10, density: 12, spacing: 2}, set: (key: string, value: number) => { told = [key, value]; }}, radius: 5, setRadius: (value: number) => { told = ["remove", value]; },
     brush: wiping, share: .3, setShare: (value: number) => { told = ["share", value]; }}}) as unknown as Studio;
@@ -23,6 +23,14 @@ test("every brush shows the same places and only its own values can be changed",
   expect(usable(studio(), "remove")).toEqual(["Size", "Strength"]);
   // A click deletes the object under it, whatever the brush would leave.
   expect(usable(studio("raise", false, true, false), "remove")).toEqual(["Size"]);
+});
+
+test("every brush reaches 100 metres in both controls, independently of runoff width", () => {
+  for (const held of ["sculpt", "brush", "texture", "group", "remove"] as const) {
+    const [size] = brushFields(studio("smooth", false, false), held);
+    expect([size.limits[1], (size.slide ?? size.limits)[1]], held).toEqual([100, 100]);
+  }
+  expect(brushFields(studio(), "brush")[0].limits).toEqual([1, 40]);
 });
 
 test("the brushes for objects show their size across, like all others, and keep their radius", () => {

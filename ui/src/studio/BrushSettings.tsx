@@ -1,11 +1,11 @@
 import {useState} from "react";
 import {Seg} from "../components/Seg";
 import {notes} from "./brush/BrushControls";
-import {layerOf} from "./brush/layers";
+import {layerOf, widthLimits} from "./brush/layers";
+import {BRUSH_SIZE} from "./brush/size";
 import {GROUND_LIMITS} from "./ground/strokes";
 import {bySpeed, SCULPT_LIMITS} from "./sculpt/sculpt";
 import {GROUP} from "./objects/useGroupBrush";
-import {WIPE} from "./objects/useObjects";
 import {RAISE, SCALE} from "./objects/objects";
 import {some} from "./objects/ObjectControls";
 import {UNCHANGED, type Look} from "./objects/stamp";
@@ -26,12 +26,12 @@ interface Field {label: string; name: string; value: number; limits: readonly [n
 export function brushFields({ground, sculpt, brush, objects}: Pick<Studio, "ground" | "sculpt" | "brush"> & {objects: Pick<Studio["objects"], "group" | "radius" | "setRadius" | "brush" | "share" | "setShare">}, held: Held): Field[] {
   const share = (value: number) => Math.round(100*value), percent = ([low, high]: readonly [number, number]) => [100*low, 100*high] as const;
   const {look} = sculpt, coat = ground.look, moves = bySpeed(look.kind), of = {sculpt: "Terrain", texture: "Texture", brush: layerOf(brush.layer).title, group: "Group", remove: "Delete"}[held];
-  const {group} = objects, across = ([low, high]: readonly [number, number, ...number[]]) => [2*low, 2*high] as const;
-  const size: Pick<Field, "value" | "limits" | "step" | "slide" | "title" | "set"> = held === "sculpt" ? {value: look.size, limits: SCULPT_LIMITS.size, step: 1, set: (v: number) => sculpt.setLook({size: v})}
+  const {group} = objects;
+  const size: Pick<Field, "value" | "limits" | "step" | "title" | "set"> = held === "sculpt" ? {value: look.size, limits: SCULPT_LIMITS.size, step: 1, set: v => sculpt.setSize(v)}
     : held === "texture" ? {value: coat.size, limits: GROUND_LIMITS.size, step: .5, set: (v: number) => ground.setLook({size: v})}
-    : held === "group" ? {value: 2*group.size.radius, limits: across(GROUP.radius), step: 1, slide: [1, 100], title: "Shift with the wheel", set: (v: number) => group.set("radius", v/2)}
-    : held === "remove" ? {value: 2*objects.radius, limits: across(WIPE), step: 1, slide: [1, 60], title: "Ctrl with the wheel", set: (v: number) => objects.setRadius(v/2)}
-    : {value: brush.width, limits: layerOf(brush.layer).width, step: .5, set: brush.setWidth};
+    : held === "group" ? {value: 2*group.size.radius, limits: BRUSH_SIZE, step: 1, title: "Shift with the wheel", set: v => group.set("radius", v/2)}
+    : held === "remove" ? {value: 2*objects.radius, limits: BRUSH_SIZE, step: 1, title: "Ctrl with the wheel", set: v => objects.setRadius(v/2)}
+    : {value: brush.width, limits: widthLimits(brush.layer, brush.kind), step: .5, set: brush.setWidth};
   const part = (key: "strength" | "soft", label: string, whole: number): Field => ({label, name: of+" "+label.toLowerCase(), step: 1, suffix: "%", ...held === "remove" && key === "strength" && objects.brush ? {value: share(objects.share), limits: [1, 100], title: "How many of the objects under the brush a stroke deletes", set: v => objects.setShare(v/100)}
     : held === "brush" || held === "group" || held === "remove" ? {value: whole, limits: [0, 100]}
     : held === "texture" ? {value: share(coat[key]), limits: percent(GROUND_LIMITS[key]), set: v => ground.setLook({[key]: v/100})}
