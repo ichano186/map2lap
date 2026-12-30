@@ -10,6 +10,7 @@ export function BuildPanel({options, onOptions, corridor, disabled}: {
 }) {
   const {terrain_cell_m: terrainCell, parked_cars: parkedCars, tree_spacing_m: treeSpacing, ground_quality: groundQuality,
          auto_stitch: autoStitch, generate_ai_line: generateAiLine} = options;
+  const smooth = options.road_smoothing === "smooth";
   return (
     <section className={styles.panel} data-testid="build-options" aria-labelledby="build-options-title">
       <h2 id="build-options-title" data-testid="build-options-title" className={styles.title}>Build options</h2>
@@ -41,6 +42,12 @@ export function BuildPanel({options, onOptions, corridor, disabled}: {
           Experimental. Smooths bridge and tunnel joins.</span></div>
         <OptionSwitch label="Auto-Stitch" checked={autoStitch} disabled={disabled} description="auto-stitch-hint"
                       onToggle={() => onOptions({auto_stitch: !autoStitch})} />
+      </div>
+      <div className={`${styles.row} ${styles.smoothing}`}>
+        <div><b className={styles.label}>Road smoothing</b><span id="road-smoothing-hint" className={styles.detail}>
+          Takes the fine ripple out of sloping roads. Builds take longer.</span></div>
+        <OptionSwitch label="Road smoothing" checked={smooth} disabled={disabled} description="road-smoothing-hint"
+                      onToggle={() => onOptions({road_smoothing: smooth ? "standard" : "smooth"})} />
       </div>
       {corridor && <div className={`${styles.row} ${styles.aiLine}`}>
         <div><b className={styles.label}>AI line</b><span id="ai-line-hint" className={styles.detail}>

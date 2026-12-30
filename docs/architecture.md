@@ -29,7 +29,7 @@ Single steps run as modules from `src\`, e.g. `-m track.kn5 <file.kn5>`.
 | Toll stations | `engine/buildings/toll.py`, `engine/tollsource.py` |
 | Benches, picnic tables, information boards | `engine/pois.py`, `scenery/seating.py`, `scenery/informationsigns.py` |
 | Parked cars and stalls | `engine/parking.py`, `track/buildscenery.py`, `track/make_obj.py` |
-| Build options (spacing, parked cars, ground quality, Auto-Stitch, AI line) | `app/buildoptions.py` |
+| Build options (spacing, parked cars, ground quality, Auto-Stitch, Road smoothing, AI line) | `app/buildoptions.py` |
 | Auto-Stitch | `app/autostitch.py`, `app/trackstitch.py`, `kn5.without_faces`; check with `tools/auto_stitch.py` |
 | HD ground | `track/groundquality.py` |
 | Terrain lattice spacing | `engine/acgrid.py` |
@@ -119,6 +119,7 @@ Environment switches are read on the Python side and enter the cache key. The pa
 | `BNE_AC_GRID_M=1` | 1 m terrain lattice instead of 2 m |
 | `BNE_GROUND_QUALITY=hd` | finer baked ground colour; geometry and physics unchanged |
 | `BNE_AUTO_STITCH=1` | Auto-Stitch after the converter |
+| `BNE_ROAD_SMOOTH=2` | Road smoothing: a road's height points 2 m apart instead of 4 m |
 | `BNE_PARKED_CARS=0` | stalls without cars |
 | `BNE_TREE_SPACING_M` | thin generated trees after scenery (not restorable later) |
 | `BNE_INFER_SIDEWALKS=0` | sidewalks only where mapped |

@@ -83,6 +83,11 @@ The build option that stitches bridge and tunnel ends along the route over the f
 into the finished kn5 as part of the built road, not as Editor stitches (`app/autostitch.py`); see
 [architecture.md](docs/architecture.md#build-switches).
 
+**Road smoothing**:
+The build option that halves the step between a road's height points (`grading.vertex_step`: 2 m for 4 m): the graded
+road swings in slope once per step on a grade, a fine ripple on every sloping road, gone at 2 m. The grading pass has
+twice the segments; see [architecture.md](docs/architecture.md#build-switches).
+
 **Racing kerb**:
 An Editor-added, red-white `1KERB_` collision mesh following one selected mapped road edge between two clicks.
 Its width, height and profile are retained in the draft and regenerated on Save; see [editor-tools.md](docs/editor-tools.md).

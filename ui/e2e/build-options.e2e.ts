@@ -104,6 +104,32 @@ test("Auto-Stitch starts off, joins the track code and the build, and a rebuild 
   expect((await rebuilt).postDataJSON()).toMatchObject({auto_stitch: true});
 });
 
+test("Road smoothing starts off, joins the track code and the build, and a rebuild keeps it", async ({page, backend}) => {
+  await page.goto("/");
+  const toggle = page.getByTestId("build-options").getByRole("switch", {name: "Road smoothing"});
+  await expect(toggle).toHaveAccessibleDescription("Takes the fine ripple out of sloping roads. Builds take longer.");
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await page.getByLabel("Track name").fill("Smoothed");
+  await clickMap(page, .3, .3);
+  await clickMap(page, .6, .6);
+  const row = card(page).locator("dl > div").filter({has: page.getByText("Road smoothing", {exact: true})});
+  await expect(row.locator("dd")).toHaveText("On");
+  await expect(page.getByRole("textbox", {name: "Track code"})).toHaveValue(/^M2L9-/);
+  const requested = page.waitForRequest(r => r.url().endsWith("/api/build"));
+  await page.locator("#go").click();
+  expect((await requested).postDataJSON()).toMatchObject({road_smoothing: "smooth"});
+  await expect.poll(backend.calls).toContainEqual(["road_smoothing", "smoothed", "smooth"]);
+  await expect(card(page)).toContainText("Installed in Assetto Corsa.");
+
+  await page.getByTestId("nav-my-tracks").click();
+  await page.locator("#pane-mine").getByRole("button").filter({hasText: "Smoothed"}).click();
+  await expect(toggle).toBeChecked();
+  const rebuilt = page.waitForRequest(r => r.url().endsWith("/api/rebuild"));
+  await page.locator("#go").click();
+  expect((await rebuilt).postDataJSON()).toMatchObject({road_smoothing: "smooth"});
+});
+
 test("the running area keeps its five steps and selected options when the page reopens", async ({page}) => {
   const plan = {title: "Forest", phases: ["tiles", "scenery", "distant", "kn5", "clean"],
     options: {terrain_cell_m: 1, ground_quality: "hd", parked_cars: false, tree_spacing_m: 4, auto_stitch: false}};

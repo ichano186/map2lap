@@ -1,11 +1,12 @@
 """Track codes: a track's inputs in one line to share (M2L1 defaults, M2L2 scenery/grid options, M2L3 HD ground,
-M2L4 Auto-Stitch, M2L5 deferred AI line, M2L6 mapped sidewalks only, M2L7 mixed routing, M2L8 custom pins).
+M2L4 Auto-Stitch, M2L5 deferred AI line, M2L6 mapped sidewalks only, M2L7 mixed routing, M2L8 custom pins, M2L9 road
+smoothing).
 
 A build is a function of its inputs (the pins and corridor width, or the area), the Map2Lap version and the map data
 (nothing in it is random: positions are hashed), so the code holds the inputs and the track version they were built
 with: {"v": track version, "t": title, "p": [[lat, lon], ...], "w": corridor m} or {"v", "t", "a": [S, W, N, E]},
-compact JSON, deflated, base64url; optional g/c/s/q/j/i hold terrain spacing, parked cars, minimum tree spacing, ground quality,
-Auto-Stitch (structure joins) and build-time AI line generation.
+compact JSON, deflated, base64url; optional g/c/s/q/j/i/m hold terrain spacing, parked cars, minimum tree spacing, ground quality,
+Auto-Stitch (structure joins), build-time AI line generation and road smoothing.
 On a points code, "k": "circuit" closes the lap back to pin 1. A points code without k is a Route.
 The route itself is not in it. The selected router uses today's map. "r" holds enabled mixed routing options.
 """
@@ -24,6 +25,7 @@ AI_PREFIX = "M2L5-"          # older apps would generate the AI line during the 
 SIDEWALK_PREFIX = "M2L6-"
 ROUTING_PREFIX = "M2L7-"
 CUSTOM_PREFIX = "M2L8-"
+SMOOTH_PREFIX = "M2L9-"      # older apps would build the road with the standard smoothing: another road; with any other choice
 DIGITS = 6                  # decimals of a coordinate (11 cm)
 MAX_CHARS = 20000           # a pasted code longer than this is no code
 
@@ -53,6 +55,8 @@ def encode(info):
         d["j"] = True
     if not options["generate_ai_line"]:
         d["i"] = False
+    if options["road_smoothing"] != "standard":
+        d["m"] = options["road_smoothing"]
     if info.get("area"):
         d["a"] = [round(float(v), DIGITS) for v in info["area"]]
     else:
@@ -61,7 +65,8 @@ def encode(info):
         if info.get("kind") == "circuit":
             d["k"] = "circuit"
     raw = json.dumps(d, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-    prefix = (CUSTOM_PREFIX if "custom_pins" in routing else ROUTING_PREFIX if routing else SIDEWALK_PREFIX if not options["infer_sidewalks"] else
+    prefix = (SMOOTH_PREFIX if "m" in d else
+              CUSTOM_PREFIX if "custom_pins" in routing else ROUTING_PREFIX if routing else SIDEWALK_PREFIX if not options["infer_sidewalks"] else
               AI_PREFIX if not options["generate_ai_line"] else STITCH_PREFIX if options["auto_stitch"] else HD_PREFIX if options["ground_quality"] == "hd"
               else GRID_PREFIX if options != buildoptions.DEFAULTS else PREFIX)
     return prefix + base64.urlsafe_b64encode(zlib.compress(raw, 9)).decode("ascii").rstrip("=")
@@ -70,7 +75,8 @@ def encode(info):
 def decode(code):
     """The track version, title and build settings of a code, with kind for points codes. BadCode if invalid. Pure."""
     code = "".join(str(code or "").split())        # (pasted with line breaks or spaces)
-    prefixes = (PREFIX, GRID_PREFIX, HD_PREFIX, STITCH_PREFIX, AI_PREFIX, SIDEWALK_PREFIX, ROUTING_PREFIX, CUSTOM_PREFIX)
+    prefixes = (PREFIX, GRID_PREFIX, HD_PREFIX, STITCH_PREFIX, AI_PREFIX, SIDEWALK_PREFIX, ROUTING_PREFIX, CUSTOM_PREFIX,
+                SMOOTH_PREFIX)
     prefix = next((p for p in prefixes if code.startswith(p)), None)
     if prefix is None or len(code) > MAX_CHARS:
         raise BadCode("not a Map2Lap track code")
@@ -80,19 +86,26 @@ def decode(code):
         if "k" in d and (d["k"] != "circuit" or "a" in d):
             raise ValueError("kind")
         routes = d.get("r", {})
-        allowed = {"custom_pins"} if prefix == CUSTOM_PREFIX else buildoptions.ROUTING.keys()
+        if (prefix == SMOOTH_PREFIX) != (d.get("m", "standard") != "standard"):
+            raise ValueError("road smoothing")
+        if prefix == SMOOTH_PREFIX:         # (with any routing choice, each checked as under its own prefix)
+            allowed = buildoptions.ROUTING.keys() | {"custom_pins"}
+            if routes and ("a" in d or not buildoptions.routing({**routes, "points": d["p"]})):
+                raise ValueError("routing")
+        else:
+            allowed = {"custom_pins"} if prefix == CUSTOM_PREFIX else buildoptions.ROUTING.keys()
         if not isinstance(routes, dict) or routes.keys() - allowed:
             raise ValueError("routing")
         if prefix in (ROUTING_PREFIX, CUSTOM_PREFIX):
             if "a" in d or not buildoptions.routing({**routes, "points": d["p"]}):
                 raise ValueError("routing")
-        elif "r" in d:
+        elif "r" in d and prefix != SMOOTH_PREFIX:
             raise ValueError("routing")
         out = {"track_version": d.get("v"), "title": str(d.get("t") or ""),
                **buildoptions.checked({"infer_sidewalks": d.get("f", True), "terrain_cell_m": d.get("g", 2), "parked_cars": d.get("c", True),
                                        "tree_spacing_m": d.get("s", 0), "ground_quality": d.get("q", "sd"),
                                        "auto_stitch": d.get("j", False), "generate_ai_line": d.get("i", True),
-                                       "area": d.get("a"), **routes})}
+                                       "road_smoothing": d.get("m", "standard"), "area": d.get("a"), **routes})}
         if "a" in d:
             s, w, n, e = (float(v) for v in d["a"])
             if not (-90 <= s < n <= 90 and -180 <= w < e <= 180):

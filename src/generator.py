@@ -598,6 +598,7 @@ def _build(points, width, name, title, log, clean, area, progress, cache_gb, upt
     log(f"Parked cars: {'on' if options['parked_cars'] else 'off'}")
     log(f"Tree minimum spacing: {options['tree_spacing_m']:g} m")
     log(f"Auto-Stitch: {'on' if options['auto_stitch'] else 'off'}")
+    log(f"Road smoothing: {options['road_smoothing']}")
     _log_blocked_sources(log)
     points = _map_pins(points) if routing else [(lat, wrap_lon(lon)) for lat, lon in points or ()]
     kind = "area" if area else kind

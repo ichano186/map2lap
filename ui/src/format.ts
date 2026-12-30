@@ -38,6 +38,7 @@ export function buildOptionRows(options: Partial<BuildOptions>, area = false) {
     ["Infer missing sidewalks", onOff(options.infer_sidewalks ?? true)],
     ["Parked cars", onOff(cars)],
     ["Auto-Stitch", onOff(stitch)],
+    ["Road smoothing", onOff((options.road_smoothing ?? "standard") === "smooth")],
     ...(!area && options.custom_pins?.length ? [["Custom pins", options.custom_pins.join(", ")]] : []),
     ...(!area && options.pedestrian_roads ? [["Pedestrian streets", "On"]] : []),
     ...(!area && options.connect_raceways ? [["Connect raceways", "On"]] : []),

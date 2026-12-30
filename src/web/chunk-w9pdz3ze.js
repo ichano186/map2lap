@@ -1,0 +1,2 @@
+import{E,qe,Gi}from"./chunk-mpbxph2y.js";var f=4;function ys(o,e,r,i=Gi(o,e,r)){let t=o.looks&&{looks:o.looks};if(!i)return{...qe(o,e,r),...t};let n=o.pit===void 0?void 0:i.ground,{places:u}=i.grid,d=o.grid&&(!E(o)||u)?{start:i.line,finish:u?.finish?.s??(E(o)?i.line:e.length-f)}:void 0;return{...qe(o,e,r,i.stations),...n!==void 0&&{pits:n},...d&&{line:d},...o.grid&&{grid:i.grid},...t,drawn:!0}}
+export{ys};

@@ -47,10 +47,24 @@ PLAN_SETS_MAX = 16          # cell sets whose merged plans are kept (Grader._pla
 SPREAD_CELLS = 16           # plans(): more map cells in the points' bbox: only the cells around the points
 T_MIN, T_MAX = 5.0, 12.0    # m, transition back to the natural ground (5: roads close together meet gently)
 SLOPE_RUN = 2.0             # transition = SLOPE_RUN x the height difference (1:2 slope)
-VERTEX_STEP = 4.0           # m between the plan's vertices (segments for the grading pass; linear between: at 16 m a
-                            # crest or a sag was a kink every 16 m, 'bumpy roads, worst uphill and at speed' on r/BeamNG,
-                            # 2026-10-17: a San Francisco street's slope changed 4.4 % rms per 2 m, 1.2 % at 4 m;
-                            # grading a 1 km block 0.06 -> 0.14 s)
+
+
+def vertex_step(smoothing):
+    """m between a plan's vertices for the build option "Road smoothing" (app/buildoptions.py: "1" standard, "2"
+    smooth). Pure."""
+    if smoothing not in ("1", "2"):
+        raise ValueError("BNE_ROAD_SMOOTH must be 1 or 2")
+    return 4.0 if smoothing == "1" else PROFILE_STEP
+
+
+# m between the plan's vertices (segments for the grading pass; linear between: at 16 m a crest or a sag was a kink
+# every 16 m, 'bumpy roads, worst uphill and at speed' on r/BeamNG, 2026-10-17: a San Francisco street's slope changed
+# 4.4 % rms per 2 m, 1.2 % at 4 m; grading a 1 km block 0.06 -> 0.14 s).
+# The graded road is not straight between them: every segment near a point counts with its nearest point's height
+# (BLEND_R), so on a grade the slope swings once per segment, by a tenth of the grade at 4 m: Jalan Raya Puncak at
+# 11 % between 10.5 and 11.7 %, a buzz of 7 a second at 100 km/h. With the build option "Road smoothing" the step is
+# the profile's own (PROFILE_STEP) and the swing 0.07 % there; the grading pass has twice the segments.
+VERTEX_STEP = vertex_step(os.environ.get("BNE_ROAD_SMOOTH", "1"))
 BUCKET = 32.0               # m, query-point buckets
 ROAD_LIFT = 0.04            # m the physics ground is raised under roads (see Grader.apply)
 BLEND_R = 4.0               # m: roads near each other blend their targets by 1 / (1 + (d / BLEND_R)^2)
@@ -235,7 +249,7 @@ UNDER_JOINT_FLAT_M = 12.0   # at a junction, every road takes the deepest dip wi
 UNDER_JOINT_FADE_M = 20.0   # ... blended back to its own over this
 # m around a cell's plans whose roads and spans its dips are solved on: the farthest a dip or a loose end reaches
 # (underpass_offsets: flat + the longest ramp, a junction's share) and a span's length; every cell sees the same
-UNDER_NEAR_M = 4 * VERTEX_STEP  # m past a cell's box its plans' dips are made (to their pieces' cut ends there)
+UNDER_NEAR_M = 16.0             # m past a cell's box its plans' dips are made (to their pieces' cut ends there)
 UNDER_REACH_M = UNDER_FLAT_M + UNDER_MAX_DROP_M * math.pi / UNDER_GRADE + 2 * UNDER_JOINT_FLAT_M \
     + UNDER_JOINT_FADE_M + 10.0
 # ... and under any other short overpass, by what its ramps could not raise it (BR-381 near Pouso Alegre: a local

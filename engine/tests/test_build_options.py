@@ -132,6 +132,37 @@ class TrackCodeGridTest(unittest.TestCase):
         return {"title": "Grid", "track_version": "0.6.0", "points": [[46., 14.], [46.01, 14.01]],
                 "width": 100, **extra}
 
+    def test_road_smoothing_survives_sharing_and_reaches_the_workers(self):
+        """The build option for smoother roads: a track built with it is another track than without, a code holds it
+        (an app that does not know it must refuse the code, not build the bumpier road), the grading reads it."""
+        self.assertEqual(buildoptions.checked({})["road_smoothing"], "standard")
+        self.assertEqual(buildoptions.environment({})["BNE_ROAD_SMOOTH"], "1")
+        self.assertEqual(trackcode.encode(self.info()), trackcode.encode(self.info(road_smoothing="standard")))
+        for choice, factor in (("smooth", "2"),):
+            with self.subTest(choice=choice):
+                settings = self.info(road_smoothing=choice, ground_quality="hd")
+                code = trackcode.encode(settings)
+                self.assertTrue(code.startswith("M2L9-"))
+                self.assertEqual(trackcode.decode(code)["road_smoothing"], choice)
+                self.assertEqual(trackcode.decode(code)["ground_quality"], "hd")
+                self.assertEqual(buildoptions.environment(settings)["BNE_ROAD_SMOOTH"], factor)
+                with mock.patch.dict(os.environ, buildoptions.environment(settings)):
+                    self.assertEqual(buildoptions.from_environment()["road_smoothing"], choice)
+                self.assertNotEqual(mytracks._same(self.info()), mytracks._same(self.info(road_smoothing=choice)))
+        self.assertEqual(trackcode.decode(trackcode.encode(self.info()))["road_smoothing"], "standard")
+        for value in ("Smooth", "extra", 2, True, None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                buildoptions.checked({"road_smoothing": value})
+        with mock.patch.dict(os.environ, BNE_ROAD_SMOOTH="5"), self.assertRaises(ValueError):
+            buildoptions.from_environment()
+        body = base64.urlsafe_b64encode(zlib.compress(json.dumps(
+            {"p": [[46, 14], [47, 15]], "w": 100, "m": "smooth"}).encode())).decode()
+        with self.assertRaises(trackcode.BadCode):
+            trackcode.decode("M2L2-" + body)            # (the option only under its own prefix)
+        with self.assertRaises(trackcode.BadCode):
+            trackcode.decode("M2L9-" + base64.urlsafe_b64encode(zlib.compress(json.dumps(
+                {"p": [[46, 14], [47, 15]], "w": 100}).encode())).decode())
+
     def test_one_metre_route_and_area_codes_retain_their_spacing(self):
         for info in (self.info(terrain_cell_m=1), self.info(terrain_cell_m=1, area=[46, 14, 47, 15])):
             code = trackcode.encode(info)
@@ -215,7 +246,8 @@ class BuildGridTest(unittest.TestCase):
         with mock.patch.object(server.threading, "Thread") as thread:
             status, _ = server.start_build("stitch", "Stitch", [(46, 14), (47, 15)], 100, None, auto_stitch=True)
         self.assertEqual(status, 200)
-        self.assertEqual(thread.call_args.kwargs["kwargs"], {"auto_stitch": True, "generate_ai_line": True, "infer_sidewalks": True})
+        self.assertEqual(thread.call_args.kwargs["kwargs"], {"auto_stitch": True, "generate_ai_line": True, "infer_sidewalks": True,
+                                                            "road_smoothing": "standard"})
         with mock.patch.object(server.threading, "Thread") as thread:
             self.assertEqual(server.start_build("stitch", "Stitch", [(46, 14), (47, 15)], 100, None, auto_stitch=1)[0], 400)
             thread.assert_not_called()
@@ -243,7 +275,17 @@ class BuildGridTest(unittest.TestCase):
         self.assertEqual(server.job["plan"], {"title": "Grid", "phases": server.generator.AREA_PHASES,
                          "options": {"terrain_cell_m": 1, "ground_quality": "hd", "tree_spacing_m": 0,
                                      "auto_stitch": False, "parked_cars": True, "generate_ai_line": True, "infer_sidewalks": True,
-                                     "pedestrian_roads": False, "connect_raceways": False}})
+                                     "road_smoothing": "standard", "pedestrian_roads": False, "connect_raceways": False}})
+
+    def test_road_smoothing_is_captured_per_build(self):
+        with mock.patch.object(server.threading, "Thread") as thread:
+            status, _ = server.start_build("grid", "Grid", [(46, 14), (47, 15)], 100, None, road_smoothing="smooth")
+        self.assertEqual(status, 200)
+        self.assertEqual(thread.call_args.kwargs["kwargs"]["road_smoothing"], "smooth")
+        self.assertEqual(server.job["plan"]["options"]["road_smoothing"], "smooth")
+        with mock.patch.object(server.threading, "Thread") as thread:
+            status, answer = server.start_build("grid", "Grid", [(46, 14), (47, 15)], 100, None, road_smoothing="max")
+        self.assertEqual((status, thread.called), (400, False), answer)
 
     def test_car_and_tree_options_are_captured_per_build_and_shared_in_codes(self):
         with mock.patch.object(server.threading, "Thread") as thread:

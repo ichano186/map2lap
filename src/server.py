@@ -118,10 +118,11 @@ def build_log(name, clean):
 
 def run_build(args, name, clean, started, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, ground_quality="sd",
               auto_stitch=False, generate_ai_line=True, infer_sidewalks=True, *, pedestrian_roads=False,
-              connect_raceways=False, custom_pins=None):
+              connect_raceways=False, custom_pins=None, road_smoothing="standard"):
     options = dict(terrain_cell_m=terrain_cell_m, parked_cars=parked_cars, tree_spacing_m=tree_spacing_m,
                    ground_quality=ground_quality, auto_stitch=auto_stitch, generate_ai_line=generate_ai_line,
-                   infer_sidewalks=infer_sidewalks, pedestrian_roads=pedestrian_roads, connect_raceways=connect_raceways)
+                   infer_sidewalks=infer_sidewalks, pedestrian_roads=pedestrian_roads, connect_raceways=connect_raceways,
+                   road_smoothing=road_smoothing)
     if custom_pins:
         options["custom_pins"] = custom_pins
     model = Path(settings.ac_path(), "content", "tracks", name, name + ".kn5")
@@ -421,7 +422,8 @@ def run_music_build(ac, song_id, started, kind, setting, lanes, mixed_lanes, pre
 
 def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=True, tree_spacing_m=0, ground_quality="sd",
                 kind="route", *, circuit_source=None, ai_source=None, auto_stitch=False, generate_ai_line=True,
-                infer_sidewalks=True, pedestrian_roads=False, connect_raceways=False, custom_pins=None):
+                infer_sidewalks=True, pedestrian_roads=False, connect_raceways=False, custom_pins=None,
+                road_smoothing="standard"):
     """Start a build (new and rebuild); returns (HTTP code, response)."""
     if not settings.is_ac(settings.ac_path()):
         return 400, {"error": "Assetto Corsa folder not found: set it in Settings"}
@@ -432,7 +434,8 @@ def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=
                                         "pedestrian_roads": pedestrian_roads, "connect_raceways": connect_raceways,
                                         "points": points, "custom_pins": [] if custom_pins is None else custom_pins,
                                         "tree_spacing_m": tree_spacing_m, "ground_quality": ground_quality,
-                                        "infer_sidewalks": infer_sidewalks, "auto_stitch": auto_stitch, "generate_ai_line": generate_ai_line, "area": area})
+                                        "infer_sidewalks": infer_sidewalks, "auto_stitch": auto_stitch, "generate_ai_line": generate_ai_line,
+                                        "road_smoothing": road_smoothing, "area": area})
     except ValueError as e:
         return 400, {"error": str(e)}
     s = settings.load()
@@ -465,7 +468,8 @@ def start_build(name, title, points, width, area, terrain_cell_m=2, parked_cars=
     threading.Thread(target=run_build, args=(args, name, clean, started, options["terrain_cell_m"],
                                            options["parked_cars"], options["tree_spacing_m"], options["ground_quality"]),
                      kwargs={"infer_sidewalks": options["infer_sidewalks"], "auto_stitch": options["auto_stitch"],
-                             "generate_ai_line": options["generate_ai_line"], **buildoptions.routing(options)}, daemon=True).start()
+                             "generate_ai_line": options["generate_ai_line"], "road_smoothing": options["road_smoothing"],
+                             **buildoptions.routing(options)}, daemon=True).start()
     return 200, {"ok": True, "plan": plan}
 
 
@@ -1159,7 +1163,8 @@ def lobby_build(lobby_id):
                                  code.get("width"), code.get("area"), code["terrain_cell_m"], code["parked_cars"],
                                  code["tree_spacing_m"], code["ground_quality"], kind=code.get("kind", "route"),
                                  infer_sidewalks=code["infer_sidewalks"], auto_stitch=code["auto_stitch"],
-                                 generate_ai_line=code["generate_ai_line"], **buildoptions.routing(code))
+                                 generate_ai_line=code["generate_ai_line"], road_smoothing=code["road_smoothing"],
+                                 **buildoptions.routing(code))
     if status != 200:
         raise multiplayer.Refused(answer.get("error") or "The build could not start.", status)
     # The build is already running locally. Its completion still needs a checksum and report after a timeout.
@@ -2860,7 +2865,8 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                                         body.get("width", 100), body.get("area"), body.get("terrain_cell_m", 2),
                                         body.get("parked_cars", True), body.get("tree_spacing_m", 0),
                                         body.get("ground_quality", "sd"), auto_stitch=body.get("auto_stitch", False),
-                                        infer_sidewalks=body.get("infer_sidewalks", True), generate_ai_line=body.get("generate_ai_line", True), **mode))
+                                        infer_sidewalks=body.get("infer_sidewalks", True), generate_ai_line=body.get("generate_ai_line", True),
+                                        road_smoothing=body.get("road_smoothing", "standard"), **mode))
             elif self.path == "/api/rebuild":           # a track from "My tracks" with its settings,
                 name = generator.slug(body.get("name") or "")      # replaced or (copy) as a new one next to it
                 info = mytracks.load(os.path.join(settings.ac_path(), "content", "tracks", name))
@@ -2883,6 +2889,7 @@ class Handler(EditorHandlers, LibraryHandlers, RoadToolHandlers, BaseHTTPRequest
                                         auto_stitch=body.get("auto_stitch", info.get("auto_stitch", False)),
                                         infer_sidewalks=body.get("infer_sidewalks", info.get("infer_sidewalks", True)),
                                         generate_ai_line=body.get("generate_ai_line", info.get("generate_ai_line", True)),
+                                        road_smoothing=body.get("road_smoothing", info.get("road_smoothing", "standard")),
                                         **buildoptions.routing(info), **mode))
             elif self.path == "/api/kunos/play":
                 name, layout = body.get("name"), body.get("layout")

@@ -1831,6 +1831,35 @@ class MajorRoadTest(unittest.TestCase):
                                                                                     p["id001"].z)
         self.assertLess(bump - (100.0 + 0.04 * 20.0), 1.6, "most of the bump smoothed out of the motorway")
 
+    def test_the_road_smoothing_option_halves_the_plans_steps_and_takes_the_ripple_out_of_a_grade(self):
+        """Between a plan's vertices the graded road is not straight: every segment near a point counts with its
+        nearest point's height, so on a grade the slope swings once per segment, a ripple as long as the plan's step
+        and as strong as the road is steep (Jalan Raya Puncak, 11 %: its slope between 10.5 and 11.7 % every 4 m, a
+        buzz of 7 a second at 100 km/h). At half the step (BNE_ROAD_SMOOTH=2, the build option) it is gone."""
+        self.assertEqual([grading.vertex_step("1"), grading.vertex_step("2")], [4.0, 2.0])
+        for value in ("0", "3", "smooth", ""):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                grading.vertex_step(value)
+        self.assertEqual(grading.VERTEX_STEP, 4.0)
+
+        def swing(step):
+            """The road's slope's range (m per m) along a straight road climbing 11 % on a bank 1 m high."""
+            x = np.arange(0.0, 200.0 + step, step)
+            p = grading.Plan(np.stack([x, 0 * x], 1), 100.0 + 0.11 * x, 7.5, road_half=4.5)     # (that road's plan)
+            s = np.arange(80.0, 120.0, 0.5)
+            z = grading.grade_points(s, 0 * s, 99.0 + 0.11 * s, [p])
+            return float(np.ptp(np.diff(z) / 0.5))
+        self.assertGreater(swing(4.0), 0.008, "the ripple at the standard step")
+        self.assertLess(swing(2.0), 0.1 * swing(4.0))
+        self.addCleanup(setattr, grading, "VERTEX_STEP", grading.VERTEX_STEP)
+        steps = {}
+        for step in (4.0, 2.0):
+            grading.VERTEX_STEP = step
+            xy = self.plans()["id000"].xy
+            steps[step] = float(np.median(np.hypot(*np.diff(xy[:, :2], axis=0).T)))
+        self.assertAlmostEqual(steps[4.0], 4.0, delta=0.2)
+        self.assertAlmostEqual(steps[2.0], 2.0, delta=0.1)
+
     def test_a_slip_road_meets_the_motorway(self):
         p = self.plans()
         mway, link = p["id001"], p["id002"]

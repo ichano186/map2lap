@@ -4,8 +4,11 @@ import math
 import os
 
 ROUTING = {"pedestrian_roads": "Include pedestrian streets", "connect_raceways": "Connect raceways"}
+# Road smoothing: the choice -> BNE_ROAD_SMOOTH, the grading's step between a road's height points
+# (engine/grading/settings.py, vertex_step: 4 m, or 2 m without the ripple a grade has at 4 m).
+ROAD_SMOOTHING = {"standard": 1, "smooth": 2}
 DEFAULTS = {"terrain_cell_m": 2, "parked_cars": True, "tree_spacing_m": 0.0, "ground_quality": "sd", "auto_stitch": False,
-            "generate_ai_line": True, "infer_sidewalks": True, **dict.fromkeys(ROUTING, False)}
+            "generate_ai_line": True, "infer_sidewalks": True, "road_smoothing": "standard", **dict.fromkeys(ROUTING, False)}
 
 
 def routing(values):
@@ -66,8 +69,11 @@ def checked(values):
     generate_ai_line = values.get("generate_ai_line", True)
     if type(generate_ai_line) is not bool:
         raise ValueError("AI line must be on or off")
+    smoothing = values.get("road_smoothing", "standard")
+    if type(smoothing) is not str or smoothing not in ROAD_SMOOTHING:
+        raise ValueError("Road smoothing must be standard or smooth")
     return {"infer_sidewalks": infer, "ground_quality": quality, "terrain_cell_m": grid, "parked_cars": cars, "tree_spacing_m": float(spacing),
-            "auto_stitch": stitch, "generate_ai_line": generate_ai_line or bool(values.get("area")),
+            "auto_stitch": stitch, "generate_ai_line": generate_ai_line or bool(values.get("area")), "road_smoothing": smoothing,
             **dict.fromkeys(ROUTING, False), **routing(values)}
 
 
@@ -78,6 +84,7 @@ def environment(values):
             "BNE_AC_GRID_M": str(options["terrain_cell_m"]), "BNE_PARKED_CARS": "1" if options["parked_cars"] else "0",
             "BNE_TREE_SPACING_M": str(options["tree_spacing_m"]), "BNE_GROUND_QUALITY": options["ground_quality"],
             "BNE_AUTO_STITCH": "1" if options["auto_stitch"] else "0",
+            "BNE_ROAD_SMOOTH": str(ROAD_SMOOTHING[options["road_smoothing"]]),
             "M2L_GENERATE_AI_LINE": "1" if options["generate_ai_line"] else "0",
             **routing_environment(options)}
 
@@ -102,7 +109,10 @@ def from_environment():
         raise ValueError("BNE_PARKED_CARS must be 0 or 1")
     if stitch not in ("0", "1"):
         raise ValueError("BNE_AUTO_STITCH must be 0 or 1")
+    smoothing = {str(factor): choice for choice, factor in ROAD_SMOOTHING.items()}.get(os.environ.get("BNE_ROAD_SMOOTH", "1"))
+    if smoothing is None:
+        raise ValueError("BNE_ROAD_SMOOTH must be 1 or 2")
     return checked({"infer_sidewalks": infer == "1", "terrain_cell_m": float(os.environ.get("BNE_AC_GRID_M", "2")), "parked_cars": cars == "1",
                     "tree_spacing_m": float(os.environ.get("BNE_TREE_SPACING_M", "0")),
                     "ground_quality": os.environ.get("BNE_GROUND_QUALITY", "sd"), "auto_stitch": stitch == "1",
-                    "generate_ai_line": line == "1", **routes})
+                    "generate_ai_line": line == "1", "road_smoothing": smoothing, **routes})

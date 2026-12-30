@@ -78,7 +78,7 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
   const [title, setTitleState] = useState("My Route");
   const [width, setWidthState] = useState(100);
   const [settings, setOptionsState] = useState<BuildOptions>({infer_sidewalks: true, terrain_cell_m: 2, parked_cars: true,
-    tree_spacing_m: 2, ground_quality: "sd", auto_stitch: false, generate_ai_line: true});
+    tree_spacing_m: 2, ground_quality: "sd", auto_stitch: false, generate_ai_line: true, road_smoothing: "standard"});
   const [points, setPoints] = useState<Point[]>([]);
   const [nextCustom, setNextCustom] = useState(false);
   const [legacy, setLegacy] = useState<RoutingOptions | null>(null);
@@ -316,7 +316,8 @@ export function useNewTrack(onTouch: () => void, onShowNew: () => void, onMove: 
     clearSelection();
     setModeState(c.area ? "area" : c.kind === "circuit" ? "circuit" : "route");
     setOptionsState({infer_sidewalks: c.infer_sidewalks ?? true, terrain_cell_m: c.terrain_cell_m ?? 2, parked_cars: c.parked_cars ?? true, tree_spacing_m: c.tree_spacing_m ?? 0, ground_quality: c.ground_quality ?? "sd",
-                     auto_stitch: c.auto_stitch ?? false, generate_ai_line: c.generate_ai_line ?? true});
+                     auto_stitch: c.auto_stitch ?? false, generate_ai_line: c.generate_ai_line ?? true,
+                     road_smoothing: c.road_smoothing ?? "standard"});
     if (c.title) {
       setTitleState(c.title);
       titleAuto.current = false;

@@ -207,7 +207,8 @@ export function App() {
   const options: BuildOptions = mine ? {infer_sidewalks: picked?.infer_sidewalks ?? true, terrain_cell_m: picked?.terrain_cell_m ?? 2, parked_cars: picked?.parked_cars ?? true,
     custom_pins: picked?.custom_pins, pedestrian_roads: picked?.pedestrian_roads, connect_raceways: picked?.connect_raceways,
     tree_spacing_m: picked?.tree_spacing_m ?? 0, ground_quality: picked?.ground_quality ?? "sd", auto_stitch: picked?.auto_stitch ?? false,
-    generate_ai_line: picked?.generate_ai_line ?? true, ...(picked ? rebuildOptions[picked.name] : {})} : track.options;
+    generate_ai_line: picked?.generate_ai_line ?? true, road_smoothing: picked?.road_smoothing ?? "standard",
+    ...(picked ? rebuildOptions[picked.name] : {})} : track.options;
   const setOptions = (value: Partial<BuildOptions>) => {
     if (mine && picked) setRebuildOptions(old => ({...old, [picked.name]: {...old[picked.name], ...value}}));
     else track.setOptions(value);
