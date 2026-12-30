@@ -20,7 +20,9 @@ from .industrial import pit_building, pit_building_hint, pit_fronts
 from .places import castle_rings, church_rings, footprint_names, footprint_signs, footprint_uses, names_for, signs_for
 from .garages import deck_plan, on_deck
 from .grandstands import face_grandstand, fit_grandstand
-from .sites import _covers_garage, _ml_false, _ml_steep, _on_support, _passages, road_across, road_through
+from .sites import (
+    _covers_garage, _ml_false, _ml_steep, _on_support, _passages, clear_of_carriageways, road_across, road_through
+)
 from .build import _part_heights, _shared_walls, uncovered_area
 from .planner import plan
 from .toll import layout_toll
@@ -140,7 +142,7 @@ class _PartsOf:
 def tile_buildings(frame, x0, y0, x1, y1, layers, elev, water=None, part_layers=(), west_town=False, roads_xy=None,
                    tunnels_xy=None, garages_xy=None, supports=None, bridges_xy=None, water_xy=None, decks=None,
                    ml_roads_xy=None, ways_xy=None, skip=frozenset(), min_size=None, own=None, uses=None,
-                   country=None, worship=(), castles=(), toll_context=None, venue_context=None):
+                   country=None, worship=(), castles=(), toll_context=None, venue_context=None, carriageways_xy=None):
     """[(Spec, gmin, gmax)] of the buildings whose footprint centroid is in the tile [x0, x1) x [y0, y1) (own: the
     tile's box when it says which points are its own, roads.box_owns: a geotile's)
     (anchor frame), rings relative to (x0, y0). layers: mapgeom.Features of buildings (one per map cell; a
@@ -158,7 +160,10 @@ def tile_buildings(frame, x0, y0, x1, y1, layers, elev, water=None, part_layers=
     country's language: an ISO code), any building its other signs (signs_for: public buildings, hotels, pharmacies,
     offices). worship: worship_boxes relative to (x0, y0): the footprints they name are churches (church_rings);
     castles: castle_boxes relative to (x0, y0): the footprints on a castle's site or a ruin's (castle_rings).
-    venue_context(): sport targets, pit-lane segments and protected ways relative to (x0, y0), loaded for venues only."""
+    venue_context(): sport targets, pit-lane segments and protected ways relative to (x0, y0), loaded for venues only.
+    carriageways_xy: carriageway_lines relative to (x0, y0): a footprint standing on the ground is cut back to their
+    edge or left out (clear_of_carriageways); one lifted over a road, a toll roof and a building drawn as its parts
+    stay as mapped."""
     parts_of = _PartsOf(frame, part_layers)     # building id -> [(ring in the anchor frame, (own height, bottom))]
     seen = set()
     rings, attrs, looks, mins = [], [], [], []
@@ -312,12 +317,20 @@ def tile_buildings(frame, x0, y0, x1, y1, layers, elev, water=None, part_layers=
             is_ml = "src_dataset" in a and str(a["src_dataset"][i]) != "OpenStreetMap"
             if is_ml and _ml_false(ring, bridges_xy, water_xy, ml_roads_xy if ml_roads_xy is not None else roads_xy):
                 continue
+            mh = at.get("min_height")
+            mh = float(mh) if mh is not None and np.isfinite(mh) and mh > 0 else 0.0
+            on_ground = not at.get('toll') and mh <= 0.5
+            over_road = bool(on_ground and roads_xy
+                             and (road_through(ring, roads_xy) >= ROAD_THROUGH_M or road_across(ring, roads_xy)))
+            if carriageways_xy and on_ground and not over_road:
+                # a wall in a lane: Cisarua's shops stood up to 4.4 m inside Jalan Raya Puncak's 7 m carriageway
+                ring = clear_of_carriageways(ring, carriageways_xy, is_ml)
+                if ring is None:
+                    continue
             if key is not None:
                 seen.add(key)
             rings.append(ring)
-            mh = at.get("min_height")
-            mh = float(mh) if mh is not None and np.isfinite(mh) and mh > 0 else 0.0
-            if not at.get('toll') and mh <= 0.5 and roads_xy and (road_through(ring, roads_xy) >= ROAD_THROUGH_M or road_across(ring, roads_xy)):
+            if over_road:
                 mh = OVER_ROAD_CLEAR_M
                 h = at.get("height")
                 if h is None or not np.isfinite(h) or h < mh + 3.0:

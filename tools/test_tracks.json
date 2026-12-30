@@ -746,7 +746,7 @@
   ],
   "width": 60.0,
   "reference": {
-   "road_obstructions": 9,
+   "road_obstructions": 4,
    "clearance_partial_m": 130.0,
    "clearance_missing_m": 0.0,
    "off_road_m": 0,
@@ -763,6 +763,40 @@
    "warp_m": 0,
    "max_warp": 0.0,
    "max_warp_at_m": 847.0
+  }
+ },
+ "cisarua_test": {
+  "title": "Cisarua Test",
+  "about": "Indonesia: a kampung street, then Jalan Raya Puncak through Cisarua, a two-lane trunk road with shops and houses at its edge. Machine-learned footprints reach into both carriageways: no building wall stands in one.",
+  "points": [
+   [
+    -6.684429,
+    106.94968
+   ],
+   [
+    -6.687835,
+    106.958646
+   ]
+  ],
+  "width": 60.0,
+  "reference": {
+   "road_obstructions": 3,
+   "clearance_partial_m": 0.0,
+   "clearance_missing_m": 0.0,
+   "off_road_m": 0,
+   "over_deck_spots": 0,
+   "max_over_deck": 0.0,
+   "length_m": 1350,
+   "over_05g_m": 58,
+   "lanes_over_05g_m": 86,
+   "max_g": 9.74,
+   "max_g_at_m": 44.0,
+   "edges_m": 1,
+   "transitions": 2,
+   "max_g_transition": 0.49,
+   "warp_m": 0,
+   "max_warp": 0.0,
+   "max_warp_at_m": 1117.0
   }
  }
 }

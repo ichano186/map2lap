@@ -14,7 +14,10 @@ from .frontages import frontage_kind, prepare_frontage
 from .places import castle_boxes, use_data, worship_boxes
 from .garages import DRIVEWAY, DRIVEWAY_W
 from .grandstands import VIEW_REACH_M
-from .sites import bridge_lines, garage_rings, road_lines, support_rings, tunnel_lines, venue_edges, water_rings, way_lines
+from .sites import (
+    bridge_lines, carriageway_lines, garage_rings, road_lines, support_rings, tunnel_lines, venue_edges, water_rings,
+    way_lines
+)
 from .photo import district_town
 from .tiles import tile_buildings
 
@@ -270,10 +273,13 @@ def _front_fence(spec, a, d, Le, f, A, D, L2, half, z, driveway, roads=None):
     return rows
 
 
-def road_tile_items(frame, tx, ty, md, ground, decks=None, skip=frozenset(), country=None):
+def road_tile_items(frame, tx, ty, md, ground, decks=None, skip=frozenset(), country=None, road_widths=None):
     """tile_buildings of road tile (tx, ty), from the map cells under it. decks: the bridge decks near it
     [(xy (k, 2), z (k,))] in the anchor frame (roads.BridgeProfiles.parts): buildings they run through get a way.
-    skip: building ids left out (gas station canopies). country: ISO code (the signs' invented names)."""
+    skip: building ids left out (gas station canopies). country: ISO code (the signs' invented names).
+    road_widths: (urban, widths, left_hand) the tile's roads are drawn with (roads.road_specs): given them, the
+    buildings keep off the carriageways as drawn (carriageway_lines); without (the far buildings: no road is driven
+    there), they stand as mapped."""
     import roads
     box = roads.tile_bbox(tx, ty)
     x0, y0, x1, y1 = box
@@ -288,7 +294,11 @@ def road_tile_items(frame, tx, ty, md, ground, decks=None, skip=frozenset(), cou
         ways = way_lines(frame, [c.layers.get("roads") for c in cells], x0, y0, with_width=True)
         return targets, pits, ways
 
+    carriageways = None
+    if road_widths is not None:
+        carriageways = carriageway_lines(frame, [c.layers.get("roads") for c in cds], x0, y0, *road_widths)
     return tile_buildings(frame, x0, y0, x1, y1, [c.layers.get("buildings") for c in cds], ground,
+                          carriageways_xy=carriageways,
                           own=box if hasattr(box, "owns") else None, uses=use_data(frame, md, keys, x0, y0),
                           venue_context=venue,
                           country=country, worship=worship_boxes(frame, md, keys, x0, y0),

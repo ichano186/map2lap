@@ -51,8 +51,8 @@ from .garages import (
 )
 from .grandstands import STAND_CUT_DEPTH_M, face_grandstand, stand_earthwork
 from .sites import (
-    PASSAGE_CLEAR, PASSAGE_H, PASSAGE_W, THROUGH_CLASSES, _covers_garage, _ml_false, _ml_steep, _on_support, _passages,
-    road_across, road_lines, road_through, tunnel_lines
+    CARRIAGEWAY_CLEAR_M, PASSAGE_CLEAR, PASSAGE_H, PASSAGE_W, THROUGH_CLASSES, _covers_garage, _ml_false, _ml_steep,
+    _on_support, _passages, carriageway_lines, clear_of_carriageways, road_across, road_lines, road_through, tunnel_lines
 )
 from .build import build, build_parts, collision_mesh
 from .toll import TollRoad, layout_toll, draw_toll

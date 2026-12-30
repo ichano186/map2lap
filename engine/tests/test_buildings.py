@@ -1238,6 +1238,126 @@ class RoadLinesTest(unittest.TestCase):
         self.assertTrue(bld._ml_false(ring, [], [], lines), "a lorry-sized outline on its lanes: not a building")
 
 
+class CarriagewayTest(unittest.TestCase):
+    """A building's wall never stands in a ground carriageway: Jalan Raya Puncak through Cisarua (a 7 m trunk road,
+    shops at its edge) had 44 walls up to 4.4 m inside its lanes on 14 km, and no room for a car at one of them."""
+    STREET = [(np.array([[0.0, 0.0], [200.0, 0.0]]), 3.5)]         # a 7 m carriageway along y = 0
+
+    def box(self, x0, y0, x1, y1):
+        return np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]], np.float64)
+
+    def test_a_footprint_reaching_into_the_carriageway_is_cut_back_to_its_edge(self):
+        house = self.box(50, 2, 62, 14)                             # 1.5 m of it on the asphalt
+        got = bld.clear_of_carriageways(house, self.STREET)
+        edge = 3.5 + bld.CARRIAGEWAY_CLEAR_M
+        self.assertAlmostEqual(got[:, 1].min(), edge, places=6)
+        self.assertAlmostEqual(got[:, 1].max(), 14.0, places=6, msg="its back wall where it was")
+        self.assertAlmostEqual(got[:, 0].min(), 50.0, places=6)
+        self.assertAlmostEqual(got[:, 0].max(), 62.0, places=6)
+        np.testing.assert_allclose(got[0], got[-1], err_msg="a closed ring, as it came")
+
+    def test_a_footprint_beside_the_carriageway_stays_as_mapped(self):
+        house = self.box(50, 9, 62, 19)
+        self.assertIs(bld.clear_of_carriageways(house, self.STREET), house)
+        self.assertIs(bld.clear_of_carriageways(house, []), house)
+
+    def test_a_machine_learned_footprint_centred_on_the_asphalt_is_no_building(self):
+        """A stall or a parked lorry on a wide street: its centre 4.5 m from the centre line passed the 4 m test of
+        _ml_false and stood on a 10.6 m street's asphalt. A mapped (OpenStreetMap) one there is a structure the map
+        knows (a gate over the road): the rules for those decide."""
+        wide = [(self.STREET[0][0], 5.3)]
+        stall = self.box(50, 2, 56, 7)
+        self.assertIsNone(bld.clear_of_carriageways(stall, wide, ml=True))
+        self.assertIs(bld.clear_of_carriageways(stall, wide), stall)
+
+    def test_a_sliver_left_at_the_edge_is_no_building(self):
+        self.assertIsNone(bld.clear_of_carriageways(self.box(50, 2.6, 62, 5.2), self.STREET),
+                          "1.2 m of depth left: a wall, not a room")
+        self.assertIsNotNone(bld.clear_of_carriageways(self.box(50, 2.6, 62, 9.0), self.STREET))
+
+    def test_a_corner_house_clears_both_streets(self):
+        cross = self.STREET + [(np.array([[0.0, -100.0], [0.0, 100.0]]), 3.5)]
+        got = bld.clear_of_carriageways(self.box(2, 2, 14, 14), cross)
+        edge = 3.5 + bld.CARRIAGEWAY_CLEAR_M
+        self.assertGreaterEqual(got[:, 0].min(), edge - 1e-6)
+        self.assertGreaterEqual(got[:, 1].min(), edge - 1e-6)
+        self.assertAlmostEqual(got[:, 0].max(), 14.0, places=6)
+
+    def test_a_house_inside_a_bend_clears_the_whole_curve(self):
+        """The road bends round the house: one cut along the nearest piece left its other corner on the asphalt."""
+        bend = [(np.array([[0.0, 0.0], [50.0, 0.0], [50.0, 50.0]]), 3.5)]
+        got = bld.clear_of_carriageways(self.box(36, 2, 48, 14), bend)
+        edge = 3.5 + bld.CARRIAGEWAY_CLEAR_M
+        self.assertGreaterEqual(got[:, 1].min(), edge - 1e-6)
+        self.assertLessEqual(got[:, 0].max(), 50.0 - edge + 1e-6)
+
+    def box_corners(self, ring):
+        c, u, hl, hw = bld.oriented_box(ring[:-1])
+        v = np.array([-u[1], u[0]])
+        return np.array([c + u * i * hl + v * j * hw for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))])
+
+    def test_a_house_at_an_angle_to_the_road_keeps_its_drawn_box_clear(self):
+        """A pitched roof's house is drawn as its oriented box (mesh.drawn_ring): cut along the road, a shop turned
+        10 degrees to Jalan Raya Puncak had its outline clear and its box's corner 0.44 m on the asphalt again. A
+        rectangle is cut along its own wall: its walls stay square to each other."""
+        t = math.radians(10.0)
+        turn = np.array([[math.cos(t), -math.sin(t)], [math.sin(t), math.cos(t)]])
+        shop = (self.box(-3, -4, 3, 4) @ turn.T) + [55.0, 6.0]
+        got = bld.clear_of_carriageways(shop, self.STREET)
+        edge = 3.5 + bld.CARRIAGEWAY_CLEAR_M
+        self.assertEqual(len(got), 5, "a rectangle still")
+        self.assertAlmostEqual(self.box_corners(got)[:, 1].min(), edge, places=3)
+        self.assertAlmostEqual(got[:, 1].max(), shop[:, 1].max(), places=6, msg="its back wall where it was")
+
+    def test_an_irregular_outline_is_cut_along_the_road_only_where_it_stands_in_it(self):
+        """An L with its open corner at the road is drawn as its outline (a flat roof: planner's fill test): the box
+        around it reaches the asphalt, no wall does."""
+        ell = np.array([[50, 9], [70, 9], [70, 30], [40, 30], [40, 2], [50, 2], [50, 9]], np.float64)    # counter-clockwise, as clean_ring's
+        clear = ell + [0.0, 3.0]
+        self.assertIs(bld.clear_of_carriageways(clear, self.STREET), clear)
+        got = bld.clear_of_carriageways(ell, self.STREET)
+        self.assertAlmostEqual(got[:, 1].min(), 3.5 + bld.CARRIAGEWAY_CLEAR_M, places=6)
+        self.assertAlmostEqual(bld._area2(got[:-1]) / 2, bld._area2(ell[:-1]) / 2 - 10 * 2.0, places=3)
+
+    def test_tile_buildings_keeps_walls_off_the_carriageway(self):
+        import geodesy
+        frame = geodesy.EnuFrame(-6.69, 106.95)
+
+        def ll(x, y, w, d):
+            e = np.array([x, x + w, x + w, x, x]); n = np.array([y, y, y + d, y + d, y])
+            la, lo, _ = frame.enu_to_geodetic(e, n, 0.0)
+            return np.stack([lo, la], 1)
+
+        street = np.array([[0.0, 40.0], [256.0, 40.0]])
+        b = Feats(["shop", "stall", "arcade", "house"],
+                  [ll(20, 42, 12, 12), ll(60, 42, 5, 5), ll(100, 10, 80, 60), ll(200, 60, 12, 12)],     # the stall's centre 4.5 m out
+                  **{"class": ["", "", "", ""], "height": [6.0, 3.0, 16.0, 6.0],
+                     "src_dataset": ["OpenStreetMap", "Microsoft ML Buildings", "OpenStreetMap", "OpenStreetMap"]})
+        items = bld.tile_buildings(frame, 0, 0, 256, 256, [b], lambda la, lo: np.zeros(np.shape(la)),
+                                   roads_xy=[street], carriageways_xy=[(street, 5.3)])
+        rings = sorted((it[0].ring for it in items), key=lambda r: r[:, 0].min())
+        self.assertEqual(len(rings), 3, "the machine-learned stall on the asphalt is left out")
+        shop, arcade, house = rings
+        self.assertAlmostEqual(shop[:, 1].min(), 40 + 5.3 + bld.CARRIAGEWAY_CLEAR_M, delta=0.01)
+        self.assertAlmostEqual(arcade[:, 1].min(), 10.0, delta=0.01, msg="a structure over the street is lifted, not cut")
+        self.assertAlmostEqual(house[:, 1].min(), 60.0, delta=0.01)
+
+    def test_carriageway_lines_are_the_public_roads_on_the_ground_with_their_drawn_half_width(self):
+        import roads
+        from test_roads import FRAME, features
+        f = features([[(-100, 128), (356, 128)], [(-100, 60), (356, 60)], [(50, 0), (50, 256)]],
+                     ["residential", "residential", "service"], levels=[(0, 1.0, 0.45, 0.5)],
+                     flags=[(0, "is_bridge", 0.45, 0.5)])
+        got = bld.carriageway_lines(FRAME, [f], 0.0, 0.0)
+        self.assertEqual(len(got), 3, "two ground pieces either side of the bridge and the second street; a service "
+                                      "road runs up to and into buildings")
+        want = roads.road_specs(f)[1].width / 2
+        for line, half in got:
+            self.assertAlmostEqual(half, want)
+            self.assertFalse(((line[:, 0] > 110) & (line[:, 0] < 120) & (np.abs(line[:, 1] - 128) < 1)).any(),
+                             "nothing on the bridge's stretch")
+
+
 class SteepMachineLearnedTest(unittest.TestCase):
     """machine-learned outlines on a volcano's bare slopes (rocks, shadows) are left out; huts are not."""
     def ring(self, x=100.0, y=100.0, s=6.0):

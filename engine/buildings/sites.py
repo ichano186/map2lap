@@ -6,6 +6,7 @@ import numpy as np
 import fast
 import mapgeom
 
+from .looks import MIN_AREA_M2
 from .styles import oriented_box
 from .mesh import _inside
 from .industrial import pit_lane
@@ -495,6 +496,159 @@ def line_boxes(lines):
         _BOXES.clear()
     _BOXES[id(lines)] = (lines, b)      # (the list kept: its id cannot be another list's meanwhile)
     return b
+
+
+CARRIAGEWAY_CLEAR_M = 0.5       # m between a carriageway's edge and a wall: a gutter's width (a wall at the very edge
+                                # still takes a mirror; an arcade that really stands at the lane loses this much depth)
+CARRIAGEWAY_MIN_DEPTH_M = 2.0   # m of depth a footprint keeps behind the cut at least: less is a wall, not a room
+                                # (fails for a real kiosk under 2 m deep that the map puts half on the asphalt)
+CARRIAGEWAY_CUTS = 8            # cuts per footprint at most: a corner house takes two, one inside a bend a few more
+CARRIAGEWAY_STEP_M = 0.5        # m between the points of a footprint's outline tested against the carriageways
+CARRIAGEWAY_BOX_FILL = 0.8      # share of its oriented box a footprint fills from which it is cut along its own wall:
+                                # planner's fill test gives those a pitched roof, and mesh.drawn_ring then draws the
+                                # box, not the outline (fails for a church filling 0.6 to 0.8 of its box: planner
+                                # pitches its roof too, and its box's corner can stay on the asphalt)
+
+
+def carriageway_lines(frame, road_layers, x0, y0, urban=None, widths=None, left_hand=False, margin=50.0, size=256.0):
+    """[(polyline (k, 2) relative to (x0, y0), half width m)] of the public roads' carriageways on the ground near the
+    tile, as the road tiles draw them: roads.road_specs with the same urban (the land cover), widths (roadwidth's
+    measured streets) and left_hand. A road's bridges and tunnels are left out (a house under a viaduct stands), and
+    so are service roads and tracks: they run up to and into buildings (a garage's ramp, a yard's gate)."""
+    import roads as roadsmod
+    out = []
+    for f in road_layers:
+        if f is None or len(f.kind) == 0:
+            continue
+        cls = f.attrs.get("class")
+        if cls is None:
+            continue
+        bb = f.boxes(frame)
+        near = np.flatnonzero((bb[:, 2] - x0 >= -margin) & (bb[:, 0] - x0 <= size + margin)
+                              & (bb[:, 3] - y0 >= -margin) & (bb[:, 1] - y0 <= size + margin))
+        if not len(near):
+            continue
+        specs = roadsmod.road_specs(f, urban, widths, left_hand)
+        for i in near.tolist():
+            if str(cls[i]) not in THROUGH_CLASSES or specs[i] is None:
+                continue
+            if roadsmod.level_ranges(f, i):
+                lls = [np.asarray(p, np.float64) for p in roadsmod.ground_parts(f, i, urban, widths)]
+            else:
+                a = f.coord_off[f.ring_off[f.part_off[i]]]
+                b = f.coord_off[f.ring_off[f.part_off[i + 1]]]
+                lls = [f.lonlat[a:b]]
+            for ll in lls:
+                if len(ll) < 2:
+                    continue
+                e, n = mapgeom.enu_xy(f, frame, ll)
+                out.append((np.stack([e - x0, n - y0], 1), float(specs[i].width) / 2))
+    return out
+
+
+def _outline_points(ring, step):
+    """Points every step m along the closed ring (k, 2), its corners among them. Pure."""
+    a, b = ring[:-1], ring[1:]
+    n = np.maximum(1, np.ceil(np.hypot(*(b - a).T) / step).astype(int))
+    return np.concatenate([a[i] + (b[i] - a[i]) * (np.arange(n[i]) / n[i])[:, None] for i in range(len(a))])
+
+
+def _deepest_in(points, c, corridors):
+    """Where the points (n, 2) reach furthest into a carriageway's clear strip: (the point, its depth m in the strip,
+    the strip's edge point beside it, unit normal there on the side of c) for the corridor [(line, half width)] they
+    stand deepest in, or None when clear of all. At a line's corner or end the normal points from it to c (the strip
+    is round there). Pure."""
+    best = None
+    for ln, half in corridors:
+        a, b = ln[:-1], ln[1:]
+        d = b - a
+        t = np.clip(((points[:, None] - a[None]) * d[None]).sum(2) / np.maximum((d * d).sum(1), 1e-12)[None], 0.0, 1.0)
+        q = a[None] + t[..., None] * d[None]
+        dist = np.hypot(*(points[:, None] - q).transpose(2, 0, 1))
+        k, s = np.unravel_index(int(np.argmin(dist)), dist.shape)
+        depth = half + CARRIAGEWAY_CLEAR_M - float(dist[k, s])
+        if depth <= 1e-6 or (best is not None and depth <= best[1]):
+            continue
+        u = d[s] / max(float(np.hypot(*d[s])), 1e-9)
+        nrm = np.array([-u[1], u[0]])
+        if t[k, s] in (0.0, 1.0):
+            away = c - q[k, s]
+            if float(np.hypot(*away)) > 1e-6:
+                nrm = away / float(np.hypot(*away))
+        elif float((c - q[k, s]) @ nrm) < 0:
+            nrm = -nrm
+        best = (points[k], depth, q[k, s] + nrm * (half + CARRIAGEWAY_CLEAR_M), nrm)
+    return best
+
+
+def _box_ring(ring):
+    """(closed ring (5, 2) of the oriented box around the closed ring, its long axis u (2,), the share of it the
+    ring fills). Pure."""
+    c, u, hl, hw = oriented_box(ring[:-1])
+    v = np.array([-u[1], u[0]])
+    box = np.array([c + u * i * hl + v * j * hw for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1), (-1, -1))])
+    x, y = ring[:-1, 0], ring[:-1, 1]
+    area = abs(float(x @ np.roll(y, -1) - y @ np.roll(x, -1))) / 2
+    return box, u, area / max(4 * hl * hw, 1e-6)
+
+
+def _carriageway_cut(ring, c, corridors):
+    """One cut of the closed ring where it stands deepest in a carriageway's clear strip (corridors: [(line, half
+    width)]; c: the footprint's centre, the side that stays): (point on the cut's line, its unit normal to the kept
+    side), or None when it stands clear. A footprint filling its oriented box (CARRIAGEWAY_BOX_FILL) is drawn as that
+    box, so the box is what must stand clear, and the cut runs along the box's wall facing the road, as far in as
+    takes its deepest corner out; any other is cut along the strip's edge. Pure."""
+    box, u, fill = _box_ring(ring)
+    if fill < CARRIAGEWAY_BOX_FILL:
+        hit = _deepest_in(_outline_points(ring, CARRIAGEWAY_STEP_M), c, corridors)
+        return None if hit is None else (hit[2], hit[3])
+    hit = _deepest_in(_outline_points(box, CARRIAGEWAY_STEP_M), c, corridors)
+    if hit is None:
+        return None
+    p, depth, _edge, nrm = hit
+    axes = [u, -u, np.array([-u[1], u[0]]), np.array([u[1], -u[0]])]
+    wall = max(axes, key=lambda w: float(w @ nrm))          # the wall's normal: at most 45 degrees off the road's
+    return p + wall * (depth / float(wall @ nrm)), wall
+
+
+def clear_of_carriageways(ring, corridors, ml=False):
+    """The footprint ring (k, 2; counter-clockwise, closed or not: it comes back the same way) cut back to
+    CARRIAGEWAY_CLEAR_M outside every carriageway reaching into it (corridors: carriageway_lines' [(line, half
+    width)]): a wall in a lane is never right, whether the map draws the outline too far out or we draw the road too
+    wide. ring itself when none reaches it. None when what is left is no building: a machine-learned outline (ml)
+    with its centre on the asphalt (a stall, a lorry: _ml_false's test at the road's own width), less than
+    CARRIAGEWAY_MIN_DEPTH_M of depth or MIN_AREA_M2. A mapped outline with its centre on the asphalt stays as it is:
+    the map says a structure stands on or over the road (a gate, an arcade), and road_through's and road_across's
+    rules lift it. Pure."""
+    r = np.asarray(ring, np.float64)[:, :2]
+    closed = len(r) > 1 and np.allclose(r[0], r[-1])
+    if not closed:
+        r = np.r_[r, r[:1]]
+    lo, hi = r.min(0), r.max(0)
+    near = []
+    for ln, half in corridors:
+        ln = np.asarray(ln, np.float64)[:, :2]
+        m = float(half) + CARRIAGEWAY_CLEAR_M
+        if len(ln) >= 2 and (ln.max(0) >= lo - m).all() and (ln.min(0) <= hi + m).all():
+            near.append((ln, float(half)))
+    if not near:
+        return ring
+    c = r[:-1].mean(0)
+    if any(_line_dist(c, [ln]) < half for ln, half in near):
+        return None if ml else ring
+    cut = r
+    for _ in range(CARRIAGEWAY_CUTS):
+        line = _carriageway_cut(cut, c, near)
+        if line is None:
+            break
+        cut = _clip_half(cut, line[0], line[1], True, min_area=MIN_AREA_M2)
+        if cut is None:
+            return None
+    if cut is r:
+        return ring
+    if 2 * oriented_box(cut[:-1])[3] < CARRIAGEWAY_MIN_DEPTH_M:
+        return None
+    return cut if closed else cut[:-1]
 
 
 def road_through(ring, lines, step=2.0):

@@ -13,6 +13,7 @@
 | Walls, roofs, roof shapes, eaves, drawn outline | `buildings/mesh.py` (`drawn_ring`, `_roof_eaves`) |
 | Window axes and entrance placement | `native/earthfast/src/facade.rs`, `building_walls`; pattern data `buildings/facade.py` (`FacadePattern`) |
 | Entrances, driveways, fence gaps | `buildings/doors.py` |
+| What a footprint must not stand on: roads, carriageways, tunnels, water | `buildings/sites.py` (`_ml_false`, `clear_of_carriageways`, `road_through`) |
 | Garages and farm openings, industrial openings, small utility buildings | `buildings/garages.py`, `industrial.py`, `utility.py` |
 | Public and shop frontages, canopies, signs | `buildings/frontages.py`, `looks.CIVIC_CLASSES` |
 | Grandstands, pit buildings | `buildings/grandstands.py` |
@@ -41,8 +42,15 @@
   Building parts inherit material and colour from the parent only where they have none.
 - Openings, doors and equipment are painted quads on the shared atlases: no holes in walls, no change to collision, no
   unique texture per building.
-- A pitched roof uses the outline's oriented rectangle, so walls can move off the mapped footprint (unchecked against
-  roads). Irregular outlines fall back to flat roofs.
+- A pitched roof uses the outline's oriented rectangle, so walls can move off the mapped footprint. Irregular outlines
+  fall back to flat roofs.
+- **No wall stands in a carriageway.** A footprint on the ground that a public road's carriageway reaches into, as the
+  road tile draws it (`sites.carriageway_lines`: the land cover's and `roadwidth`'s widths), is cut back to a gutter's
+  width outside its edge (`sites.clear_of_carriageways`); one that fills its oriented rectangle is cut along its own
+  wall, so the drawn rectangle stands clear too. A machine-learned outline centred on the asphalt, and a sliver left
+  behind the cut, are left out. Not cut: a mapped outline centred on the asphalt, a building lifted over a road, toll
+  roofs, buildings drawn as their parts, distant buildings, and anything beside service roads and tracks (those run
+  into buildings on purpose). Example: Jalan Raya Puncak through Cisarua (`cisarua_test`).
 - Some callers (`gasstations.py`, `plazas.py`, `photo.py`, `make_obj.py`) call `region_style` without elevation; tests
   guard that the affected style pairs still agree.
 - Adding source columns needs a new version only for the affected map layer cache.
